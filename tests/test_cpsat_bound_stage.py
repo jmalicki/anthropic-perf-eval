@@ -141,8 +141,8 @@ def test_fma_latency_sees_flow_contention(tmp_path):
 
 def test_fma_latency_is_per_select():
     """--fma-latency: latency 2 only for a select whose multiply-add form needs the subtract; a
-    select with a precomputed delta is one multiply_add that never reads the true arm, so its
-    true-arm edge is dropped (a relaxation, valid with or without that edge in the model)."""
+    select with a precomputed delta is one multiply_add that never reads the true arm: the true-arm
+    edge holds for the vselect form only, the multiply-add form waits for the true arm's operands."""
     from scripts.research.time_indexed_bound import ops_with_alternatives
 
     def vr(i):
@@ -166,9 +166,15 @@ def test_fma_latency_is_per_select():
             "run_options": {"enable_valu_shift": False},
         }
 
-    for fma_ops, deps, fma_alt in ((2, [(0, 1), (1, 1)], {"valu": 1, "_lat": 2}), (1, [(0, 1)], {"valu": 1})):
+    cases = (
+        (2, [(0, 1), (1, 1)], [{"flow": 1}, {"valu": 1, "_lat": 2}]),
+        # delta select: the true arm (op 1) only before the vselect form; the multiply-add form
+        # waits for the true arm's operands (op 0) instead
+        (1, [(0, 1)], [{"flow": 1, "_after": ((1, 1),)}, {"valu": 1, "_after": ((0, 1),)}]),
+    )
+    for fma_ops, deps, alts in cases:
         sel = {i: (d, a) for i, d, a in ops_with_alternatives(sched(fma_ops), fma_latency=True)}[2]
-        assert sorted(sel[0]) == deps and sel[1] == [{"flow": 1}, fma_alt]
+        assert sorted(sel[0]) == deps and sel[1] == alts
         plain = {i: (d, a) for i, d, a in ops_with_alternatives(sched(fma_ops))}[2]
         assert sorted(plain[0]) == [(0, 1), (1, 1)] and plain[1] == [{"flow": 1}, {"valu": 1}]
 

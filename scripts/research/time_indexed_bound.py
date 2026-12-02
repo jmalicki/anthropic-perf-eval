@@ -121,14 +121,22 @@ def ops_with_alternatives(d, fma_latency=False):
                 uniq.append(a)
         deps = [(p, 0 if p in eliminable else 1) for p in o["dep_ids"] if p in ssa]
         if fma_latency and opc == "select_choice" and o.get("select_fma_vector_ops", 2) == 1:
-            # A select with a precomputed delta: its multiply-add form (one op) never reads the true
-            # arm (srcs = [cond, true, base], emit_select_choice_shared_delta), so that edge holds
-            # only for the vselect form. Dropping it for both forms relaxes; the delta's own edge
-            # (delta_vreg, not in dep_ids) is dropped with it.
+            # A select with a precomputed delta: its multiply-add form (one op) reads cond, base and
+            # the delta, never the true arm (srcs = [cond, true, base], true = base + delta;
+            # emit_select_choice_shared_delta). So the true-arm edge belongs to the vselect form
+            # only, and the multiply-add form waits for the true arm's own operands (base and
+            # delta) instead: per-encoding edges, key "_after" (exact with W3's fix, and a
+            # relaxation of the model without it, where the true-arm edge is unconditional).
             srcs = o.get("srcs") or []
             true_v = srcs[1].get("VReg", {}).get("id") if len(srcs) > 1 and isinstance(srcs[1], dict) else None
             true_op = producer_of.get(true_v)
-            deps = [(p, lat) for p, lat in deps if p != true_op]
+            if true_op is not None and true_op in ssa and any(p == true_op for p, _ in deps):
+                deps = [(p, lat) for p, lat in deps if p != true_op]
+                t_lat = 0 if true_op in eliminable else 1
+                fma_after = tuple(sorted((q, 0 if q in eliminable else 1) for q in ssa[true_op]["dep_ids"] if q in ssa))
+                uniq = [
+                    {**a, "_after": ((true_op, t_lat),)} if "flow" in a else {**a, "_after": fma_after} for a in uniq
+                ]
         for md in o.get("mem_deps") or []:
             # Memory edges (schedule_output.rs MemDepOut: {source, kind, latency}); RAW/WAW latency
             # 1, WAR latency 0; take the latency given, else 0.
@@ -247,7 +255,7 @@ def lp_feasible(ops, head, tail, horizon, time_limit=3600.0, buckets=None, scrat
         k0, k1 = bucket_at[lo], bucket_at[hi]
         span[i] = (k0, k1)
         prev = None
-        alt_lat = any("_lat" in a for a in alts)
+        alt_lat = any("_lat" in a or "_after" in a for a in alts)
         prev_alt = [None] * len(alts)
         for k in range(k0, k1 + 1):
             xs = []
@@ -295,11 +303,37 @@ def lp_feasible(ops, head, tail, horizon, time_limit=3600.0, buckets=None, scrat
             return None
         return yalt[p, ai, min(k, k1)]
 
+    def add_edge_rows(lhs_of_k, k0, k1, p, lat):
+        """lhs(k) <= fraction of p visible by the end of bucket k (issued at least lat, or its
+        encoding's own latency, earlier), for buckets k0..k1."""
+        palts = alts_of[p]
+        for k in range(k0, k1 + 1):
+            c = lp.RowConstraint(-inf, 0, "")
+            c.SetCoefficient(lhs_of_k(k), 1)
+            if any("_lat" in a or "_after" in a for a in palts):
+                for ai, a in enumerate(palts):
+                    u = buckets[k][1] - max(lat, a.get("_lat", lat))
+                    kp = bucket_at.get(u, -1) if u >= 0 else -1
+                    var = yalt_ref(p, ai, kp) if kp >= 0 else None
+                    if var is not None:
+                        c.SetCoefficient(var, c.GetCoefficient(var) - 1)
+            else:
+                u = buckets[k][1] - lat
+                kp = bucket_at.get(u, -1) if u >= 0 else -1
+                var, const = yref(p, kp) if kp >= 0 else (None, 0.0)
+                if var is not None:
+                    c.SetCoefficient(var, -1)
+                else:
+                    c.SetBounds(-inf, const)
+
     for i, deps, alts in ops:
         k0, k1 = span[i]
+        for ai, a in enumerate(alts):
+            for p, lat in a.get("_after", ()):
+                add_edge_rows(lambda k, i=i, ai=ai: yalt[i, ai, k], k0, k1, p, lat)
         for p, lat in deps:
             palts = alts_of[p]
-            if any("_lat" in a for a in palts):
+            if any("_lat" in a or "_after" in a for a in palts):
                 # Encoding-dependent latency: Y[c,k] <= sum_a Y_a[p, bucket(e_k - lat_a)].
                 for k in range(k0, k1 + 1):
                     c = lp.RowConstraint(-inf, 0, "")
@@ -523,12 +557,21 @@ def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb
         """Lanes of p issued in encoding ai at cycles <= u (a linear expression)."""
         return sum(k * v for t, v, k in lanes_by[p, ai] if t <= u)
 
+    def visible_lanes(p, lat, t):
+        """Lanes of p visible at t (issued at least lat, or its encoding's latency, earlier)."""
+        palts = alts_of[p]
+        return sum(alt_lanes_by(p, ai, t - max(lat, a.get("_lat", lat))) for ai, a in enumerate(palts))
+
     for i, deps, alts in ops:
         lo, hi = head[i], horizon - 1 - tail[i]
+        for ai, a in enumerate(alts):
+            for p, lat in a.get("_after", ()):
+                for t in range(lo, hi + 1):
+                    m.Add(alt_lanes_by(i, ai, t) <= visible_lanes(p, lat, t))
         for p, lat in deps:
             plo, phi = head[p], horizon - 1 - tail[p]
             palts = alts_of[p]
-            if any("_lat" in a for a in palts):
+            if any("_lat" in a or "_after" in a for a in palts):
                 for t in range(lo, hi + 1):
                     m.Add(
                         Y[i, t]
