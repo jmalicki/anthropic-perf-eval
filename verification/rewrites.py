@@ -1333,17 +1333,40 @@ def _stored_pointer_instance(covering: bool, stride: int = 7, ctx=None):
 
 
 def check_stored_pointer_lane_class(ctx=None) -> tuple[str, str, float, dict]:
-    """R37-lane-class (bounded instance, per stride): the end-to-end statement on 3 symbolic
-    stores, with the congruence arithmetic spelled out: lane k of a load from base + m*i (no
+    """R37-lane-class (bounded instance, per stride): lane k of a load from base + m*i (no
     wraparound) reads a word of the class base + k (mod m), so bounded class writers and a
     covering store bound it. The memory part holds for any number of stores by the inductive
     checks below (R37-init/-preserve/-conclude); this check ties it to the address arithmetic
     for each stride the analysis accepts (`PROVED_STRIDES` in address_bounds.rs, which the
-    analysis asserts)."""
+    analysis asserts).
+
+    Split in two, each for every stride, so no query bit-blasts a 32-bit remainder per store
+    (that made one query take ~20 s per odd stride and time out in CI):
+    * the congruence: the loaded word w = base + m*i + k is in the class (URem(w - base - k, m)
+      = 0) under the same preconditions;
+    * the memory: STORED_POINTER_STORES symbolic stores, the class an uninterpreted predicate
+      (so any class, this one included), class writers bounded, a covering store and w in the
+      class give a bounded load.
+    Together they are the earlier end-to-end instance: the second needs of the class only that
+    w is in it, which the first proves."""
     violations = []
     for stride in STORED_POINTER_STRIDES:  # the strides the analysis is applied to
-        pre, loaded, lo, hi = _stored_pointer_instance(covering=True, stride=stride, ctx=ctx)
-        violations.append(And(*pre, Not(And(ULE(lo, loaded), ULE(loaded, hi)))))
+        base, i, k = (_bv(n) for n in ("base", "i", "k"))
+        m = _const(stride)
+        w = base + m * i + k
+        pre = And(ULE(k, _const(VLEN - 1)), ULE(i, _const(1 << 12)), ULE(base, _const(1 << 16)))
+        violations.append(And(pre, URem(w - base - k, m) != _const(0)))
+    word = BitVecSort(WIDTH)
+    in_class = Function("in_class", word, BoolSort())
+    mem, w, lo, hi = Array("mem0", word, word), _bv("w"), _bv("lo"), _bv("hi")
+    pre, covered = [in_class(w)], []
+    for j in range(STORED_POINTER_STORES):
+        a, v = _bv(f"a{j}"), _bv(f"v{j}")
+        pre.append(Or(Not(in_class(a)), And(ULE(lo, v), ULE(v, hi))))
+        covered.append(a == w)
+        mem = Store(mem, a, v)
+    loaded = Select(mem, w)
+    violations.append(And(*pre, Or(*covered), Not(And(ULE(lo, loaded), ULE(loaded, hi)))))
     return _refute("R37-stored-pointer-lane-class", *violations, ctx=ctx)
 
 
