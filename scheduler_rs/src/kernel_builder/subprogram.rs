@@ -327,6 +327,8 @@ pub fn cut_program(
     // Edges inside the cut only; releases and live-out marks.
     for op in cut_ops.iter_mut() {
         op.dep_ids.retain(|id| cut_ids.contains(id));
+        op.vselect_only_deps.retain(|id| cut_ids.contains(id));
+        op.fma_only_deps.retain(|id| cut_ids.contains(id));
         op.mem_deps.retain(|(id, _)| cut_ids.contains(id));
         op.cycle = -1;
         let release = value_reads(op).filter_map(|v| live_ins.get(&owner(v))).map(|l| l.ready).max().unwrap_or(0);
@@ -817,6 +819,79 @@ mod tests {
         let (stats, status) = LAST_SOLVE.take().unwrap();
         assert_eq!(status, CpsatStatus::Infeasible);
         assert_eq!(stats.stop, "proved");
+    }
+
+    #[cfg(feature = "cpsat")]
+    fn fixed_shared_subprogram_subtraction(lane_ready: i32, cond_ready: i32) -> Result<i32, String> {
+        use super::super::emit_ssa::SsaEmitContext;
+        use super::super::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
+        use super::super::ssa_program::SsaProgram;
+        use crate::cpsat_scheduler::window::WindowReference;
+
+        let mut emit = SsaEmitContext::new();
+        emit.reserve_zero_vreg();
+        let (true_value, _) = emit.fresh_vector_group();
+        let false_value = emit.fresh_vector();
+        let condition = emit.fresh_vector();
+        emit.emit_select_choice(condition, true_value, false_value);
+        emit.emit_select_choice(condition, true_value, false_value);
+        let ids: Vec<_> = emit.ops.iter().map(|op| op.id).collect();
+        let program = SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: emit.zero_vreg,
+            vector_group_lanes: emit.vector_group_lanes,
+        };
+        let cpsat = CpSatPipelineConfig {
+            deterministic_time_limit: Some(1.0),
+            force_zero_gap: true,
+            enable_cse_groups: true,
+            ..Default::default()
+        };
+        let mut ctx =
+            PipelineContext::new(program, PipelineConfig { cpsat: Some(cpsat), verbose: false, ..Default::default() });
+        apply_cut(
+            &mut ctx,
+            &SubprogramSpec {
+                ops: ids.clone(),
+                live_ins: [
+                    (vreg_name(true_value), LiveInSpec { ready: lane_ready, addr: Some(100) }),
+                    (vreg_name(false_value), LiveInSpec { ready: 0, addr: Some(108) }),
+                    (vreg_name(condition), LiveInSpec { ready: cond_ready, addr: Some(116) }),
+                ]
+                .into_iter()
+                .collect(),
+                ..Default::default()
+            },
+        )?;
+        ctx.subprogram.as_mut().unwrap().fixed = Some(WindowReference {
+            cycles: vec![8, 9],
+            select_fma_ops: ids.into_iter().collect(),
+            cse_sub_cycles: vec![3],
+            ..Default::default()
+        });
+        ctx.run_pass(&super::super::pipeline::passes::CpSatSchedulePass)?;
+        let groups = &ctx.final_decisions.cse_group_results;
+        assert_eq!(groups.len(), 1);
+        assert!(groups[0].sub_active);
+        Ok(groups[0].sub_cycle)
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    #[cfg_attr(not(feature = "deep-tests"), ignore = "deep tier (CP-SAT solves): --features deep-tests")]
+    fn test_shared_subprogram_subtraction_rejects_an_unready_live_in_lane() {
+        let error = fixed_shared_subprogram_subtraction(4, 0).unwrap_err();
+        assert!(error.contains("infeasible"), "{error}");
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    #[cfg_attr(not(feature = "deep-tests"), ignore = "deep tier (CP-SAT solves): --features deep-tests")]
+    fn test_shared_subprogram_subtraction_can_precede_its_consumers_condition() {
+        assert_eq!(fixed_shared_subprogram_subtraction(3, 8).unwrap(), 3);
     }
 
     #[test]

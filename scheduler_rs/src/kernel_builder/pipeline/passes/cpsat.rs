@@ -44,6 +44,11 @@ impl Pass for CpSatSchedulePass {
         let segment =
             ctx.subprogram.as_ref().map(|boundary| boundary.segment_inputs(&ctx.ops, &ctx.vector_group_lanes));
 
+        let live_in_ready = ctx
+            .subprogram
+            .as_ref()
+            .map(|boundary| boundary.live_ins.iter().map(|(&value, info)| (value, info.ready)).collect());
+
         // Build CP-SAT config
         let mut cpsat_config = cpsat_pipeline_config.to_full_kernel_config(scratch_budget);
         cpsat_config.enable_valu_shift = enable_valu_shift;
@@ -136,6 +141,7 @@ impl Pass for CpSatSchedulePass {
                 const_add_imm_hints: Some(if reference.is_some() { &fixed_add_imm } else { &const_add_imm_hints }),
                 eliminate_vbroadcast_hints: None,
                 initial_live: segment.as_ref().map(|(initial_live, _)| initial_live.as_slice()),
+                live_in_ready: live_in_ready.as_ref(),
                 live_out_vregs: segment.as_ref().map(|(_, live_out)| live_out).filter(|s| !s.is_empty()),
                 live_through_vregs: None,
                 cse_groups: cse_groups_ref,
@@ -211,7 +217,8 @@ impl Pass for CpSatSchedulePass {
             .ops
             .iter()
             .map(|o| {
-                let on_fma = ctx.final_decisions.select_choice_encoding.get(&o.id) == Some(&crate::types::SelectChoiceEncoding::Fma);
+                let on_fma = ctx.final_decisions.select_choice_encoding.get(&o.id)
+                    == Some(&crate::types::SelectChoiceEncoding::Fma);
                 (o.id, o.deps_of_chosen_form(on_fma).collect())
             })
             .collect();
