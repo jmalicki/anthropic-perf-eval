@@ -42,6 +42,8 @@ def main() -> None:
     ap.add_argument("--solution")
     ap.add_argument("--lb", type=int)
     ap.add_argument("--hint-from", help="replace the hint by a full solution (JSON list) of a model with the same variables")
+    ap.add_argument("--order", help="comma-separated variable names v1,v2,...: add v1 <= v2 <= ... "
+                    "(a HEURISTIC restriction unless a symmetry proof covers it)")
     ap.add_argument("--ub", type=int, help="makespan <= U (feasibility probe: INFEASIBLE proves makespan >= U+1)")
     a = ap.parse_args()
     m = load_model(a.model)
@@ -65,6 +67,8 @@ def main() -> None:
         # capacity_load is a redundant row; before #297 it over-counted constants that need no load
         # and could cut valid schedules. Neutralising it only removes that (possibly invalid) cut.
         notes.append(f"neutralised {drop_named_constraints(m, ('capacity_load',))} capacity_load row")
+    if "no-group-sym" in vs:
+        notes.append(f"neutralised {drop_named_constraints(m, ('group_sym_',))} checked group-symmetry rows")
     if "merge-valu-alu" in vs:
         # RELAXATION: one cumulative of capacity 6*8 + 12 = 60 lane-slots, a vector op demanding 8 and a
         # scalar lane 1, replaces the VALU and ALU cumulatives (every schedule of the model satisfies it).
@@ -106,6 +110,15 @@ def main() -> None:
         d = m.variables[names["makespan"]].domain
         d[0] = max(d[0], a.lb)
         notes.append(f"makespan >= {a.lb}")
+    if a.order:
+        vv = [names[n] for n in a.order.split(",")]
+        for x, y in zip(vv, vv[1:]):
+            c = m.constraints.add()
+            c.name = f"order_h_{x}_{y}"
+            c.linear.vars.extend([y, x])
+            c.linear.coeffs.extend([1, -1])
+            c.linear.domain.extend([0, 2**62])
+        notes.append(f"H: {len(vv) - 1} ordering rows {a.order}")
     if a.hint_from:
         with open(a.hint_from) as f:
             sol = json.load(f)
