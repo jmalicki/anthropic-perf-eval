@@ -72,6 +72,10 @@ from .temporary_memory import TEMPORARY_MEMORY_CHECKS, EXPECT_SAT as TEMPORARY_M
 from .makespan_rows import MAKESPAN_ROW_CHECKS, EXPECT_SAT as MAKESPAN_ROW_EXPECT_SAT
 from .group_symmetry import GROUP_SYMMETRY_CHECKS, EXPECT_SAT as GROUP_SYMMETRY_EXPECT_SAT
 from .resource_bounds import RESOURCE_BOUND_CHECKS, EXPECT_SAT as RESOURCE_BOUND_EXPECT_SAT
+from .makespan_rows_class import (
+    EXPECT_SAT as MAKESPAN_ROW_CLASS_EXPECT_SAT,
+    MAKESPAN_ROW_CLASS_CHECKS,
+)
 from .const_alt_dominance import CONST_ALT_CHECKS, EXPECT_SAT as CONST_ALT_EXPECT_SAT
 
 THEOREM_CHECKS = [
@@ -244,6 +248,8 @@ THEOREM_CHECKS += TEMPORARY_MEMORY_CHECKS
 
 # Soundness of the CP-SAT makespan rows (verification/makespan_rows.py).
 THEOREM_CHECKS += MAKESPAN_ROW_CHECKS
+# The same rows for every graph, by local lemmas (verification/makespan_rows_class.py).
+THEOREM_CHECKS += MAKESPAN_ROW_CLASS_CHECKS
 # Group symmetry breaking (verification/group_symmetry.py).
 THEOREM_CHECKS += GROUP_SYMMETRY_CHECKS
 # Resource-aware issue-cycle bounds of energetic tightening (verification/resource_bounds.py).
@@ -312,6 +318,7 @@ def run_verification(
             *STATIC_BOUND_EXPECT_SAT,
             *WINDOW_ROW_EXPECT_SAT,
             *MAKESPAN_ROW_EXPECT_SAT,
+            *MAKESPAN_ROW_CLASS_EXPECT_SAT,
             *GROUP_SYMMETRY_EXPECT_SAT,
             *RESOURCE_BOUND_EXPECT_SAT,
             *CONST_ALT_EXPECT_SAT,

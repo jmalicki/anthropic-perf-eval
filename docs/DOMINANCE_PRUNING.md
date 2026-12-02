@@ -127,6 +127,7 @@ notes:
 |---|---|---|
 | PROVED-CLASS | Z3: no instance of the stated class violates the claim. Free symbols are unbounded integers or uninterpreted functions, never sampled | THEOREM, or SCOPED GUARANTEE when the class is a stated scope |
 | CHECKED-INSTANCE | Holds on the instances built, possibly many random graphs. Still a test | OBSERVATION |
+| LEMMAS-PROVED-CLASS, COMPOSITION-ARGUED | Every local lemma (one edge, one op, one cycle count) is PROVED-CLASS with all sizes symbolic; the step that composes them over a whole graph (induction over a topological order, a sum over cycles) is a written argument, not a Z3 query. Weaker than PROVED-CLASS only by that written step | THEOREM with the composition named as argued |
 | ARGUED | A prose exchange argument. Unchecked, and can be wrong (section 5) | CONJECTURE until checked |
 | HEURISTIC | No argument: a debt | — |
 | UNSOUND-REMOVED | Shown to cut an optimum; removed or kept out | Refuted claim, with its counterexample |
@@ -188,8 +189,8 @@ the claim is conditional on it.
 
 ## 4. Ledger
 
-Each row has exactly one **Status**: PROVED-CLASS, CHECKED-INSTANCE, ARGUED, HEURISTIC or
-UNSOUND-REMOVED (section 2). The other columns:
+Each row has exactly one **Status**: PROVED-CLASS, LEMMAS-PROVED-CLASS (composition argued),
+CHECKED-INSTANCE, ARGUED, HEURISTIC or UNSOUND-REMOVED (section 2). The other columns:
 
 - **Level**: where the restriction acts (section 1).
 - **Scope**: **kernel-specific**, **instance**, or **pattern-class**. A pattern-class row also
@@ -205,7 +206,7 @@ UNSOUND-REMOVED (section 2). The other columns:
 | 5 | Declared symmetry rows `sym_ord_*`, `sym_lex_*` | 5 | model.rs:1109, 1178 | Orders inside ordering groups; one anchor per round | Kernel-specific (emission-declared groups) | **on** | HEURISTIC | BUGS.md "Emission-declared symmetry rows are not justified"; `GS2`, `GS3` (SAT) |
 | 6 | Symmetry-aware ASAP tightening from the declared ordering | 3 | bounds.rs:1015 | Early cycles | Kernel-specific; inherits row 5 | **on** | HEURISTIC | CLAUDE.md `--asap-alap-tightening` |
 | 7 | Resource-aware issue-cycle bounds (`energetic`) | 3 | resource_bounds.rs | Early and late cycles | Pattern: unit-task DAGs with these op kinds. Constants count no slot, which covers ALU alternatives as a relaxation | **on** | CHECKED-INSTANCE | `RB1-bounds-sound` (random graphs) |
-| 8 | Makespan rows (`static`, `bucketed`) | 3 | makespan_rows.rs | Makespans below head/tail bounds | Pattern: same | off | CHECKED-INSTANCE | `MR1-rows-sound`, `MR2-rows-sound-bucket-1` |
+| 8 | Makespan rows (`static`, `bucketed`) | 3 | makespan_rows.rs | Makespans below head/tail bounds | Pattern: same | off | LEMMAS-PROVED-CLASS, COMPOSITION-ARGUED | `MRC1`-`MRC6` in verification/makespan_rows_class.py, with all sizes symbolic and every literal value: head and tail steps over one edge of any kind (data, memory, eliminable vbroadcast, either select path, shifted or not, both lane models), the cycle count, `op_work` against the occupied units, `makespan_ge_prefix_end`, and `suffix_start`. The composition (induction over the topological order, sums over windows) is argued in that file. Assumes A1-A5 there: the edge rows, `max_cycle` over `c`, completion and `fma`, every counted interval in its cumulative (so not window probes), and the classes passed. Guard (SAT): `MRC5-fma-without-early`. Tests: `MR1`-`MR3` |
 | 9 | Old per-group counting rule | 3 | removed | Earliest cycles raised by counting | (counterexample) | removed | UNSOUND-REMOVED | `RB-old-counting-rule` (SAT); docs/ENERGETIC_REASONING_FOR_UNIT_TASKS.md |
 | 10 | R_precedence_demand | 3 | never shipped | Demand-window exclusions | (counterexample: 3-op chain) | removed | UNSOUND-REMOVED | docs/ASAP_ALAP_SLOT_TIGHTENING.md |
 | 11 | T7 slot tightening | 3 | replaced | Slot exclusions | (counterexample, 2r/16b: 368 against 36) | removed | UNSOUND-REMOVED | docs/SLOT_TIGHTENING_T7_COUNTEREXAMPLE.md; `T7-*` |
@@ -240,7 +241,8 @@ UNSOUND-REMOVED (section 2). The other columns:
 | Status | Rows | Count |
 |---|---|---|
 | PROVED-CLASS | 1, 2, 3, 14, 16 | 5 |
-| CHECKED-INSTANCE | 4, 7, 8 | 3 |
+| LEMMAS-PROVED-CLASS, COMPOSITION-ARGUED | 8 | 1 |
+| CHECKED-INSTANCE | 4, 7 | 2 |
 | ARGUED | 13, 20 | 2 |
 | HEURISTIC | 5, 6, 12, 15, 18, 19, 21-36 | 22 |
 | UNSOUND-REMOVED | 9, 10, 11, 17 | 4 |
