@@ -185,6 +185,7 @@ pub(crate) fn apply(
     batch_size: usize,
     limit: Option<usize>,
     explicit: Option<&[(usize, usize)]>,
+    share_sink: bool,
 ) -> Result<(SsaProgram, TransformOutcome), String> {
     let requested: HashSet<_> = explicit.into_iter().flatten().copied().collect();
     let unchanged = |program, summary: String, refused| {
@@ -255,14 +256,31 @@ pub(crate) fn apply(
         // pair per producer group. Only reuse a bank when both point leases
         // are valid again on the original graph.
         if pairs.len() < 4 {
-            if let Some(pair) = windows.iter().enumerate().find_map(|(i, &bank)| {
-                windows[i + 1..]
+            // Every reused window still needs an independent lease at this site.
+            let common = pairs.first().map(|p| p.sink).filter(|&sink| share_sink && available(sink));
+            let shared_pair = common.and_then(|sink| {
+                windows
                     .iter()
                     .copied()
-                    .filter(|sink| bank.base == sink.base && !bank.location.may_alias(&sink.location))
-                    .map(|sink| BankPair { bank, sink })
-                    .find(|&pair| pairs.iter().all(|&previous| pair.disjoint(previous)))
-            }) {
+                    .find(|w| {
+                        w.base == sink.base
+                            && pairs.iter().all(|p| {
+                                !w.location.may_alias(&p.bank.location) && !w.location.may_alias(&p.sink.location)
+                            })
+                    })
+                    .map(|bank| BankPair { bank, sink })
+            });
+            let next = shared_pair.or_else(|| {
+                windows.iter().enumerate().find_map(|(i, &bank)| {
+                    windows[i + 1..]
+                        .iter()
+                        .copied()
+                        .filter(|sink| bank.base == sink.base && !bank.location.may_alias(&sink.location))
+                        .map(|sink| BankPair { bank, sink })
+                        .find(|&pair| pairs.iter().all(|&previous| pair.disjoint(previous)))
+                })
+            });
+            if let Some(pair) = next {
                 pairs.push(pair);
                 uses.push(0);
             }
@@ -311,13 +329,15 @@ pub(crate) fn apply(
     let original_count = program.vreg_count;
     let mut edit = Surgery::new(program)?;
     let mut shared = BTreeMap::new();
+    let mut sinks = BTreeMap::new();
     for (site, i) in selected {
         let pair = pairs[i];
         let pointers = shared.entry(i).or_insert_with(|| {
             let at = site.root.index;
             let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
             let (bank, bank_lanes) = addresses(&mut edit, pair.bank, at, &stamp);
-            let (_, sink_lanes) = addresses(&mut edit, pair.sink, at, &stamp);
+            let key = (pair.sink.base, pair.sink.location.word_range().0);
+            let sink_lanes = *sinks.entry(key).or_insert_with(|| addresses(&mut edit, pair.sink, at, &stamp).1);
             Addresses { bank, bank_lanes, sink_lanes }
         });
         lower(&mut edit, site, pair, pointers);
@@ -350,6 +370,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shared_sink_preserves_every_bank_and_the_restored_frame() {
+        let spec = ProblemSpec {
+            rounds: 8,
+            forest_height: 7,
+            n_nodes: 255,
+            packet_groups: 4,
+            packet_levels: 3,
+            index_form: IndexForm::Mirrored,
+            select_bit_source: SelectBitSource::Path,
+            ..Default::default()
+        };
+        let original = raw_program(&spec);
+        let (edited, report) =
+            apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(4), None, true).unwrap();
+        assert_eq!(report.sites, 4, "{}", report.summary);
+        let mut banks = HashSet::new();
+        let mut sinks = HashSet::new();
+        for op in &edited.ops {
+            if let Some(MemLocation { offset: MemOffset::Pair { first, second }, width: 1, .. }) = op.mem_loc {
+                banks.insert(first);
+                sinks.insert(second);
+            }
+        }
+        assert_eq!(banks.len(), 4 * VLEN);
+        assert_eq!(sinks.len(), VLEN);
+        assert!(banks.is_disjoint(&sinks));
+        for seed in [1, 7, 12345] {
+            let (mut expected, _, _) = memory(&spec, seed);
+            let mut got = expected.clone();
+            run(&original, &mut expected);
+            run(&edited, &mut got);
+            assert_eq!(got, expected, "seed {seed}");
+        }
+    }
+
+    #[test]
     fn matches_exclusive_packet_choices_and_preserves_restored_memory() {
         let spec = ProblemSpec {
             rounds: 8,
@@ -362,7 +418,8 @@ mod tests {
             ..Default::default()
         };
         let original = raw_program(&spec);
-        let (edited, report) = apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(2), None).unwrap();
+        let (edited, report) =
+            apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(2), None, false).unwrap();
         assert_eq!(report.sites, 2, "{}", report.summary);
         for seed in [1, 7, 12345] {
             let (mut expected, _, _) = memory(&spec, seed);
@@ -381,7 +438,7 @@ mod tests {
             .unwrap()
             .root;
         pinned.ops.last_mut().unwrap().keep_live = Some(vec![root.when_true]);
-        let (_, report) = apply(pinned, spec.n_nodes, spec.batch_size, None, None).unwrap();
+        let (_, report) = apply(pinned, spec.n_nodes, spec.batch_size, None, None, false).unwrap();
         assert_eq!(report.sites, 1, "{}", report.summary);
     }
 }
