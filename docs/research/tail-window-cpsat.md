@@ -4,7 +4,7 @@
 R4-8 without vector constants, with a floor of 889 (our best is 892, floor 890). Yet the greedy
 schedules them at 931–932.
 
-W2's diagnosis is ordering, not volume:
+W2 identified an ordering problem:
 - Earlier groups' R14 loads take LOAD slots from the last groups' deep gathers in cycles
   ~700–880.
 - Group 31 starts R13+ 37 cycles late.
@@ -28,12 +28,9 @@ from ~cycle 700 to the end, with everything before pinned, and close part of the
   across more than one window, so the single window is the primary run, with rolling as a
   fallback when it is too slow.
 
-**The warm start.** The probe's reference is the greedy that feeds CP-SAT. With the default
-`--cpsat-greedy-bounds full`, that greedy is a different schedule from `--use-greedy`'s
-(longer at 16 rounds). To probe the 931 schedule itself, run with
-`--cpsat-greedy-bounds policy-only`. The all-fixed check, which solves the model with every
-op pinned, then has to report the reference makespan. That proves the warm start is a
-solution of the model.
+**The warm start.** The probe's reference is the greedy that feeds CP-SAT. The run uses `--cpsat-greedy-bounds policy-only`. The all-fixed check solves the model
+with every op pinned to that warm start to verify it is feasible. The table below records
+the separate greedy-only comparison.
 
 **Size.**
 - On the 892, `[700, 892)` holds 2,654 ops; `[650, 892)` holds 3,382 and `[600, 892)`
@@ -84,16 +81,17 @@ floor 889). This is its `plan/justify10` point (934):
 
 `scripts/research/tail_window_probe.py` rebuilds one integration-run point through W2's own
 builder (`greedy_neighbourhood.build_one`: same plan, options and address encoding) with
-CP-SAT on and the window spec set. Run it from W2's worktree:
+CP-SAT on and the window spec set. For the historical experiment, run it from a worktree at `bb443fde` with the options artifacts
+from the original integration run. The artifact paths in the example are specific to that run.
 
 ```sh
-cd ~/src/ape-wt/w2-int2 && .venv/bin/python PATH/scripts/research/tail_window_probe.py \
+.venv/bin/python /path/to/scripts/research/tail_window_probe.py \
   --options artifacts/integration/r16/CP+FOLD+HR+PI+R15-16+R4-8/options.json \
-  --set greedy_stagger_cycles=8 --start 700 --deterministic-time 60 --out /tmp/tail931
+  --set greedy_stagger_cycles=8 --start 700 --deterministic-time 30 --out /tmp/tail931
 # the 892 itself:
-cd ~/src/ape-wt/w2-int2 && .venv/bin/python PATH/scripts/research/tail_window_probe.py \
+.venv/bin/python /path/to/scripts/research/tail_window_probe.py \
   --options ~/.cache/anthropic-perf-eval/frontier/892/options.json --start 700 \
-  --deterministic-time 60 --out /tmp/tail892
+  --deterministic-time 30 --out /tmp/tail892
 ```
 
 The equivalent generator call, for a kernel that has command-line flags:
@@ -119,7 +117,8 @@ All four runs used the same setup:
   large, so a W just past the end would prune more;
 - encodings free and no symmetry rows;
 - `cpsat_greedy_bounds="policy-only"`;
-- a deterministic-time budget of 30 with 2 workers, taking 236–280 s of wall time each;
+- a configured deterministic-time budget of 30 with 2 workers. The historical record has no
+  consumed deterministic time or stop reason for the individual runs;
 - the code W2's 12-entry 891 was built from, `study/integration2` at `bb443fde`.
 
 | Run | Greedy-only | Warm start (CP-SAT pipeline) | Window status | Saved | Lower bound |
@@ -130,18 +129,17 @@ All four runs used the same setup:
 | (d) 891 recipe at stagger 10 (the 891 point), cap lifted | 891 | 906 | feasible | 0 | 898 |
 
 - Every resulting kernel is PROVED and PASSED. Run (a) also passed strict upstream at 905.
-- **The window solve improved nothing** at this budget. Its bound leaves at most 7 cycles
-  (898). With the cap kept, the bound was weaker within the same budget (864); the incumbent
-  was the same.
+- The reduced window search found no improvement over any of the four CP-SAT warm starts.
+  For the uncapped arms, the reported window lower bound of 898 leaves a gap of 7 cycles in
+  (a) and (b), and 8 in (d). With the cap kept in (c), the run reported a lower bound of 864
+  and the same incumbent as (a). These bounds apply to the tested pinned-prefix window models.
 - **The warm start differs from the greedy-only schedule.** The CP-SAT pipeline's warm start
   (`policy-only` greedy with justification) is 905–906 at every point.
   - For (a) and the greedy-only `plan/justify10` build, the scheduler JSON shows the same
     op graph (13,202 ops), and the run options differ only in the CP-SAT ones. The peaks
     are 1,427 and 1,451 words.
-  - The warm start is better than the greedy-only collapse (905 against 932) and worse than
-    the greedy-only 891 (906).
-  - So it is a different greedy and justification outcome, not a CP-SAT search result.
-    cpsat-search's finding, that the greedy-only collapse is justification blocked by
-    scratch, fits this. It was not verified here, because the builds were non-verbose.
+  - The warm start takes 905 cycles versus 932 on arm (a), and 906 versus 891 on arm (d).
+  - This difference arises before the window search. The runs did not log enough detail
+    to test whether scratch pressure blocked greedy-only justification.
 - **Handed over:** the collapse question now belongs to the coarse stage and LNS
   (cpsat-search).
