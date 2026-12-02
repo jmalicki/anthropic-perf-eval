@@ -63,6 +63,10 @@ fn gcd(a: i64, b: i64) -> i64 {
     a as i64
 }
 
+fn signed_word(value: i128) -> i64 {
+    i64::from(value as i32)
+}
+
 impl Bound {
     fn integer(value: i64) -> Self {
         let signed = i64::from(value as i32);
@@ -80,30 +84,43 @@ impl Bound {
         }
     }
 
+    /// Translate both offsets by the same multiple of 2^32. The bound
+    /// still overapproximates the same machine words, with a smaller origin.
+    fn with_offsets(base: [i64; 3], lo: i128, hi: i128, step: i64) -> Option<Self> {
+        let width = i64::try_from(hi - lo).ok()?;
+        let lo = signed_word(lo);
+        Some(Self { base, lo, hi: lo.checked_add(width)?, step })
+    }
+
     fn add(self, rhs: Self) -> Option<Self> {
-        let mut base = self.base;
-        for (coef, other) in base.iter_mut().zip(rhs.base) {
-            *coef = coef.checked_add(other)?;
-        }
-        Some(Self {
+        let base = std::array::from_fn(|i| signed_word(i128::from(self.base[i]) + i128::from(rhs.base[i])));
+        Self::with_offsets(
             base,
-            lo: self.lo.checked_add(rhs.lo)?,
-            hi: self.hi.checked_add(rhs.hi)?,
-            step: gcd(self.stride(), rhs.stride()),
-        })
+            i128::from(self.lo) + i128::from(rhs.lo),
+            i128::from(self.hi) + i128::from(rhs.hi),
+            gcd(self.stride(), rhs.stride()),
+        )
     }
 
     fn scale(self, factor: i64) -> Option<Self> {
         if factor == 0 {
             return Some(Self::integer(0));
         }
-        let mut base = self.base;
-        for coef in &mut base {
-            *coef = coef.checked_mul(factor)?;
-        }
-        let x = self.lo.checked_mul(factor)?;
-        let y = self.hi.checked_mul(factor)?;
-        Some(Self { base, lo: x.min(y), hi: x.max(y), step: self.stride().checked_mul(factor.abs())? })
+        let factor = i128::from(factor);
+        let base = self.base.map(|coef| signed_word(i128::from(coef) * factor));
+        // For x = base + lo + k * stride, multiplication reduces the
+        // origin and the stride independently modulo 2^32. Keep k's finite
+        // extent, including when the reduced stride is negative or zero.
+        let stride = self.stride();
+        let count = if stride == 0 {
+            0
+        } else {
+            (i128::from(self.hi) - i128::from(self.lo)) / i128::from(stride)
+        };
+        let step = signed_word(i128::from(stride) * factor);
+        let first = i128::from(self.lo) * factor;
+        let last = first + count * i128::from(step);
+        Self::with_offsets(base, first.min(last), first.max(last), step.abs())
     }
 
     fn point(self) -> Option<i64> {
@@ -394,6 +411,34 @@ impl<'a> AddressBounds<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modular_record_stride_preserves_the_finite_carried_address_range() {
+        let layout = MemoryLayout::problem_with_tree(2047, 256);
+        let factor = i64::from(0xaaaa_aaacu32 as i32);
+        let origin = Bound { base: [0, 1, 0], lo: 120, hi: 120, step: 0 };
+        let records = Bound { hi: 120 + 3 * 127, step: 3, ..origin };
+        let bias = Bound { base: [1, 0, 0], lo: 507, hi: 507, step: 0 }
+            .add(origin.scale(factor).unwrap().scale(-1).unwrap()).unwrap();
+        let digits = Bound { base: [0; 3], lo: -3, hi: 0, step: 1 };
+        let address = records.scale(factor).unwrap().add(bias).unwrap().add(digits).unwrap();
+        assert_eq!(address.physical_access(&layout, 8, &[7, 8]), Some(-1543..-1024));
+        for header in [7u32, 8] {
+            let indices = header + 2047;
+            let bias = (header + 507).wrapping_sub((indices + 120).wrapping_mul(factor as u32));
+            let footprint = address.physical_access(&layout, 8, &[i64::from(header)]).unwrap();
+            for record in 0..128 {
+                for digit in 0..4 {
+                    let start = (indices + 120 + 3 * record)
+                        .wrapping_mul(factor as u32).wrapping_add(bias).wrapping_sub(digit);
+                    assert!((0..8).all(|lane| footprint.contains(&(i64::from(start + lane) - i64::from(indices)))));
+                }
+            }
+        }
+        let unknown_stride = Bound { step: 1, ..records };
+        let overapprox = unknown_stride.scale(factor).unwrap().add(bias).unwrap().add(digits).unwrap();
+        assert!(overapprox.physical_access(&layout, 8, &[7, 8]).is_none());
+    }
 
     #[test]
     fn bounds_affine_window_through_tree_index_boundary() {
