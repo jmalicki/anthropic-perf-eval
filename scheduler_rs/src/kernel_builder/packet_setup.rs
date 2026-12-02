@@ -313,6 +313,12 @@ impl PacketTable {
         self.stored_words() - self.input_words()
     }
 
+    /// Whether the primary storage pointers coincide. A split lease keeps its secondary
+    /// tree band separate; callers check the bands with `tree_word_span`.
+    pub(super) fn shares_storage_with(self, other: Self) -> bool {
+        (self.region == MemRegion::Tree) == (other.region == MemRegion::Tree)
+    }
+
     /// Wholly in tree memory, no lease (`PacketRecord::tree_resident`).
     pub(super) fn is_tree_resident(self) -> bool {
         self.region == MemRegion::Tree && self.tree_lease.is_none()
