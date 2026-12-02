@@ -153,9 +153,11 @@ class Terms:
                 if not self.is_bool(cond):
                     self.unproven_bool_conds.add(cond)
                 return self.select(cond, dterm[1], c)
-        # A select with a shared (precomputed) delta: cond * delta + f with cond provably 0 or 1
-        # is select(cond, f + delta, f). Only for a proven boolean condition, so a genuine
-        # multiply-add (hash stages: a non-boolean multiplier) is left alone.
+            # A constant delta gives a Boolean select with true arm base + delta modulo 2**32.
+            if dterm[0] == "const" and self.is_bool(cond):
+                return self.select(cond, self.binop("+", c, delta), c)
+        # A shared symbolic delta has the same interpretation with a proven Boolean
+        # condition. Leave ordinary multipliers untouched.
         for cond, delta in ((a, b), (b, a)):
             if self.is_bool(cond) and self.const_value(cond) is None:
                 return self.select(cond, self.binop("+", c, delta), c)
