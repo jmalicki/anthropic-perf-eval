@@ -12,7 +12,8 @@
 #   <name>/greedy.log           its log
 #   <name>/<variant>.pb         the whole-program model handed to CP-SAT (last model of the run)
 #   <name>/<variant>.log        the CP-SAT build log
-# Variants:
+# Variants (VARIANTS="open restricted" by default; also open-rows, open-dom, open-all; INSTANCES and
+# SMALL_ONLY=1 restrict the run):
 #   open        valid model of the problem for these emitted ops: no greedy ALAP cap, no declared
 #               symmetry rows (they are not justified by a proven symmetry, BUGS.md), objective
 #               makespan only. Its bound is a bound for the emission.
@@ -36,11 +37,21 @@ export_instance() {
   mkdir -p "$dir"
   uv run generate_ssa_kernel.py --rounds "$rounds" --batch-size "$batch" "${COMMON[@]}" --use-greedy \
       --output-json "$dir/greedy.json" > "$dir/greedy.log" 2>&1 || echo "greedy $name failed (see log)"
-  for variant in open restricted; do
+  for variant in ${VARIANTS:-open restricted}; do
     local extra=()
-    if [ "$variant" = open ]; then
-      extra=(--cpsat-greedy-alap-slack none --cpsat-symmetry-rows none)
-    fi
+    local OPEN=(--cpsat-greedy-alap-slack none --cpsat-symmetry-rows none)
+    case "$variant" in
+      open) extra=("${OPEN[@]}") ;;
+      restricted) extra=() ;;
+      # open + makespan rows (with the select multiply_add charge of df3d7652)
+      open-rows) extra=("${OPEN[@]}" --cpsat-makespan-rows bucketed) ;;
+      # open + proved dominance/symmetry: sorted+pinned lanes (verification/lane_model.py) and
+      # checked group symmetry (verification/group_symmetry.py) instead of none
+      open-dom) extra=(--cpsat-greedy-alap-slack none --cpsat-symmetry-rows checked --cpsat-lane-model sorted-pinned) ;;
+      open-all) extra=(--cpsat-greedy-alap-slack none --cpsat-symmetry-rows checked --cpsat-lane-model sorted-pinned
+                       --cpsat-makespan-rows bucketed) ;;
+      *) echo "unknown variant $variant"; continue ;;
+    esac
     CPSAT_EXPORT_MODEL="$dir/$variant.pb" uv run generate_ssa_kernel.py --rounds "$rounds" --batch-size "$batch" \
         "${COMMON[@]}" "${extra[@]}" --cpsat-deterministic-time 0.01 --cpsat-time-limit 120 --cpsat-workers 1 \
         --output-json "$dir/$variant.sched.json" > "$dir/$variant.log" 2>&1 || true
@@ -48,11 +59,11 @@ export_instance() {
   done
 }
 
-export_instance r2b16 2 16
-export_instance r3b64 3 64
-export_instance r4b64 4 64
-export_instance r6b64 6 64
-export_instance r4b256 4 256
+for inst in ${INSTANCES:-r2b16:2:16 r3b64:3:64 r4b64:4:64 r6b64:6:64 r4b256:4:256}; do
+  IFS=: read -r name rounds batch <<< "$inst"
+  export_instance "$name" "$rounds" "$batch"
+done
+[ -n "${SMALL_ONLY:-}" ] && exit 0
 
 # 16-round contrast: the 895 plan's window W = 50 at cycles [430, 480) (encodings free) and the
 # whole-program model, both from the 895 greedy warm start (as in docs/CPSAT_MODEL_SIZES.md).
