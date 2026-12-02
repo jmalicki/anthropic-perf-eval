@@ -63,7 +63,7 @@ from .precedence_fixpoint import (
 
 from .lane_model import EXPECT_SAT as LANE_EXPECT_SAT, LANE_CHECKS
 from .count_energy import check_registered_rule
-from .rewrites import EXPECT_SAT as REWRITE_EXPECT_SAT, REWRITE_CHECKS
+from .rewrites import EXPECT_SAT as REWRITE_EXPECT_SAT, REWRITE_CHECKS, rewrite_proof_timeout
 from .allocation_conjectures import ALLOCATION_CHECKS, EXPECT_SAT as ALLOCATION_EXPECT_SAT
 from .static_bounds_proof import STATIC_BOUND_CHECKS, EXPECT_SAT as STATIC_BOUND_EXPECT_SAT
 from .window_rows_proof import WINDOW_ROW_CHECKS, EXPECT_SAT as WINDOW_ROW_EXPECT_SAT
@@ -258,12 +258,13 @@ def _spec_url(theorem_id: str) -> str:
 def run_verification(
     *,
     theorems: list[str] | None = None,
-    timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    timeout_ms: int | None = None,
     verbose: bool = True,
     seed: int = 42,
 ) -> int:
     """Run Z3 verification. Returns 0 if all pass, 1 otherwise."""
-    z3.set_param("timeout", timeout_ms)
+    default_budget_ms = DEFAULT_TIMEOUT_MS if timeout_ms is None else timeout_ms
+    z3.set_param("timeout", default_budget_ms)
     try:
         z3.set_param("sat.random_seed", seed)
     except (z3.Z3Exception, TypeError):
@@ -271,7 +272,8 @@ def run_verification(
     if verbose:
         z3.set_param("verbose", 1)
         z3.set_param("stats", True)
-    print(f"Z3 verification (timeout={timeout_ms}ms, seed={seed})")
+    budget_label = "default timeout" if timeout_ms is None else "timeout"
+    print(f"Z3 verification ({budget_label}={default_budget_ms}ms, seed={seed})")
     print(f"Spec: {SPEC_PATH} (anchors #t1..#t16)")
     print("-" * 60)
     failures = []
@@ -281,7 +283,8 @@ def run_verification(
         print(f"\n[{name}] {desc}...", end=" ", flush=True)
         t0 = time.perf_counter()
         try:
-            result_name, result_str, _, stats = check_fn()
+            with rewrite_proof_timeout(timeout_ms):
+                result_name, result_str, _, stats = check_fn()
             elapsed = time.perf_counter() - t0
         except Exception as e:
             print(f"ERROR: {e}")
@@ -362,8 +365,7 @@ def main() -> int:
     parser.add_argument(
         "--timeout",
         type=int,
-        default=DEFAULT_TIMEOUT_MS,
-        help=f"Timeout in ms (default: {DEFAULT_TIMEOUT_MS})",
+        help=f"Timeout in ms (default: {DEFAULT_TIMEOUT_MS}; REWRITE_PROOF_TIMEOUT_MS can set the rewrite default)",
     )
     parser.add_argument(
         "-q",

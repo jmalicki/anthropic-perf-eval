@@ -16,12 +16,16 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from z3 import And, Array, BitVec, BitVecSort, BitVecVal, BoolSort, BoolVal, Function, If, Implies, Int, K, LShR, Not, Or, Select, Solver, Store, ULE, ULT, URem
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from problem import HASH_STAGES  # noqa: E402
+
+from verification.fixtures import DEFAULT_TIMEOUT_MS  # noqa: E402
 
 WIDTH = 32
 # The constant XORed in by the last hash stage; emission defers it into the next round.
@@ -46,14 +50,26 @@ def _stats(solver) -> dict:
 
 # Per-query Z3 budget: a query that runs out returns "unknown", which every caller reports as a
 # failure (the proofs need "unsat", the negatives "sat"), instead of hanging the test suite.
-# Every query here takes well under a second today; REWRITE_PROOF_TIMEOUT_MS overrides.
-PROOF_TIMEOUT_MS = int(os.environ.get("REWRITE_PROOF_TIMEOUT_MS", "60000"))
+_proof_timeout_override: ContextVar[int | None] = ContextVar("rewrite_proof_timeout", default=None)
+
+
+@contextmanager
+def rewrite_proof_timeout(timeout_ms: int | None):
+    """Use the verification runner's explicit timeout for queries in this scope."""
+    token = _proof_timeout_override.set(timeout_ms)
+    try:
+        yield
+    finally:
+        _proof_timeout_override.reset(token)
 
 
 def _solver(ctx=None) -> Solver:
-    """A Z3 solver with the per-query timeout (`PROOF_TIMEOUT_MS`)."""
+    """A Z3 solver with the runner, environment or default rewrite proof timeout."""
+    timeout_ms = _proof_timeout_override.get()
+    if timeout_ms is None:
+        timeout_ms = int(os.environ.get("REWRITE_PROOF_TIMEOUT_MS", str(DEFAULT_TIMEOUT_MS)))
     solver = Solver(ctx=ctx)
-    solver.set("timeout", PROOF_TIMEOUT_MS)
+    solver.set("timeout", timeout_ms)
     return solver
 
 
