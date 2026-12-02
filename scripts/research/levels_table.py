@@ -39,11 +39,41 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
-from scripts.research.cpsat_bound_diagnosis import load, objective_var, with_lower_bound  # noqa: E402
+def load(path):
+    from ortools.sat import cp_model_pb2
+
+    m = cp_model_pb2.CpModelProto()
+    m.ParseFromString(Path(path).read_bytes())
+    return m
+
+
+def objective_var(m):
+    """(var, coeff, offset) of a one-variable objective, else (None, None, None)."""
+    obj = m.objective
+    if len(obj.vars) == 1:
+        return obj.vars[0], obj.coeffs[0], obj.offset
+    return None, None, None
+
+
+def with_lower_bound(m, lb):
+    """Copy of m with the makespan (the one objective variable) raised to >= lb, a bound proved
+    elsewhere (D only if that proof covers this model)."""
+    from ortools.sat import cp_model_pb2
+
+    if lb is None:
+        return m
+    var, coeff, off = objective_var(m)
+    if var is None:
+        sys.exit("objective is not a single variable")
+    out = cp_model_pb2.CpModelProto()
+    out.CopyFrom(m)
+    dom = list(out.variables[var].domain)
+    lo = max(dom[0], int(-(-(lb - off) // coeff)))
+    del out.variables[var].domain[:]
+    out.variables[var].domain.extend([lo, dom[-1]])
+    return out
+
 
 # Choice literals by name prefix (scheduler_rs model.rs). Each is one alternative offered beyond
 # the default encoding of its op.
