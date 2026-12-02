@@ -766,6 +766,28 @@ mod cpsat_tests {
         assert!(error.contains("certified makespan lower bound cannot be used with vector-constant alternatives"));
     }
 
+    #[test]
+    fn computes_a_derived_vector_without_materializing_its_scalar() {
+        let (mut ops, _) = program(&[1, 2], true);
+        let first_root = ops.iter().find(|op| op.produces_constant == Some(1)).unwrap().id;
+        let second_root = ops.iter_mut().find(|op| op.produces_constant == Some(2)).unwrap();
+        second_root.dep_ids.insert(first_root);
+        let second_root = second_root.id;
+        let derived = ops
+            .iter()
+            .find(|op| {
+                op.vector_const_alternatives.as_ref().is_some_and(|encodings| {
+                    encodings.iter().any(|encoding| matches!(encoding, VecConstEncoding::Derive { .. }))
+                })
+            })
+            .unwrap()
+            .id;
+        let result = solve(&ops);
+        assert_eq!(result.makespan, 3);
+        assert!(result.vector_const_resolution.alternative_taken.contains(&derived));
+        assert!(result.vector_const_resolution.absent_roots.contains(&second_root));
+    }
+
     /// The model with offers contains the model without them: never a longer schedule.
     #[test]
     fn offers_never_lengthen_the_schedule() {
