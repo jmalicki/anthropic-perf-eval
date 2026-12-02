@@ -209,6 +209,13 @@ def solve_facts(log: str) -> dict:
         "bound_raw": response.get("best_bound"),
         "wall_clock_limit_hit": "WARNING: CP-SAT stopped on the wall-clock limit" in log,
     }
+    # Stop reason (cpsat_plain.py convention): a run that stopped on the wall clock is not reproducible.
+    if facts["status"] in ("OPTIMAL", "INFEASIBLE"):
+        facts["stopped_on"] = facts["status"].lower()
+    elif facts["wall_clock_limit_hit"]:
+        facts["stopped_on"] = "wall-clock (not reproducible)"
+    else:
+        facts["stopped_on"] = "dtime"
     # makespan bound: the objective is scale*makespan + tie-break, so floor(bound / scale)
     if response.get("best_bound") is not None:
         facts["makespan_bound"] = int(response["best_bound"] // scale)
@@ -343,7 +350,7 @@ def solve(args) -> None:
             print(
                 f"  {arm}: status {x.get('status')} makespan {x.get('cycles')} bound {x.get('makespan_bound')} "
                 f"dtime consumed {x.get('deterministic_time')} (budget {budget}) to-final-incumbent "
-                f"{x.get('dtime_to_final_incumbent_est')} model {x.get('model_variables')} vars / "
+                f"{x.get('dtime_to_final_incumbent_est')} stopped on {x.get('stopped_on')} wall {x.get('walltime')}s model {x.get('model_variables')} vars / "
                 f"{x.get('model_constraints')} constraints / {x.get('model_intervals')} intervals",
                 flush=True,
             )
