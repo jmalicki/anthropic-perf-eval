@@ -91,7 +91,7 @@ impl Pass for CpSatSchedulePass {
             .filter(|(_, e)| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
             .map(|(id, _)| *id)
             .collect();
-        let cpsat_result = schedule_ssa_cpsat(
+        let mut cpsat_result = schedule_ssa_cpsat(
             &ctx.ops,
             cpsat_config,
             SsaCpsatHints {
@@ -130,6 +130,7 @@ impl Pass for CpSatSchedulePass {
             Some(&ctx.vector_group_lanes),
             &cpsat_result.cycle_assignments,
             cpsat_result.alt_resolution.as_ref(),
+            &mut cpsat_result.schedule_constraints,
         )?;
 
         let cycles = cpsat_result.makespan;
@@ -168,7 +169,10 @@ impl Pass for CpSatSchedulePass {
         let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx
             .ops
             .iter()
-            .map(|o| (o.id, o.dep_ids.iter().copied().collect()))
+            .map(|o| {
+                let on_fma = ctx.final_decisions.select_choice_encoding.get(&o.id) == Some(&crate::types::SelectChoiceEncoding::Fma);
+                (o.id, o.deps_of_chosen_form(on_fma).collect())
+            })
             .collect();
 
         ctx.cpsat_extra = Some(CpSatExtra {
