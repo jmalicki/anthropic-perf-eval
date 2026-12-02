@@ -1912,6 +1912,20 @@ pub fn schedule_ssa_cpsat(
         }
     }
 
+    // A shared SUB reads both full vectors at its own issue cycle. Reuse the
+    // scratch alias map so every scalar lane of an assembled vector contributes
+    // the readiness of its defining op, just as a single vector definer does.
+    use crate::kernel_builder::round_budget::ScratchAliases;
+    let cse_producers: Vec<Vec<usize>> = cse_groups.map_or_else(Vec::new, |groups| {
+        let definitions: HashMap<_, _> =
+            ops.iter().enumerate().filter_map(|(idx, op)| Some((op.dest?, idx))).collect();
+        let aliases = hints.vector_group_lanes.map_or_else(
+            ScratchAliases::default,
+            |lanes| ScratchAliases::new(lanes, |value| definitions.contains_key(value)),
+        );
+        groups.iter().map(|group| group.input_producers(&definitions, &aliases)).collect()
+    });
+
     // 6c-bis. CSE shared SUB: constraints per group (Phase A: SUB on VALU only); its
     // variables were created in section 4
     let mut cse_shared_sub_valu_intervals: Vec<IntervalVar> = Vec::new();
@@ -1920,18 +1934,9 @@ pub fn schedule_ssa_cpsat(
             let sub_active_var = cse_subs[g].active();
             let sub_cycle_var = cse_subs[g].cycle();
 
-            // Producer precedence: when sub is active, sub_cycle >= producer result visible cycle
-            // (completion + 1 for a shiftable producer, + 1 more for a select on the
-            // multiply-add path).
-            // For complex_phi, one or both producers are None; we only add precedence for present producers.
-            if let Some(pt) = group.producer_true_idx {
-                let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[pt].visible());
-                model.set_constraint_name(c, &format!("cse_sub_after_producer_true_g{}", g));
-                model.only_enforce_if(c, [sub_active_var]);
-            }
-            if let Some(pf) = group.producer_false_idx {
-                let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[pf].visible());
-                model.set_constraint_name(c, &format!("cse_sub_after_producer_false_g{}", g));
+            for &producer in &cse_producers[g] {
+                let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[producer].visible());
+                model.set_constraint_name(c, &format!("cse_sub_after_producer_{}_g{}", producer, g));
                 model.only_enforce_if(c, [sub_active_var]);
             }
 
@@ -4619,11 +4624,7 @@ pub fn schedule_ssa_cpsat(
         }
         let horizon_i64 = horizon as i64;
         for (g, group) in groups.iter().enumerate() {
-            // sub_cycle hint: first cycle at which both producers' results are visible: producer
-            // cycle + 1, + 1 more for a producer that is itself a select on the multiply-add path
-            // (the same delay as the cse_sub_after_producer constraints). Do not unwrap
-            // producer_true_idx/producer_false_idx; for complex_phi groups we use only present
-            // producer hints and fall back to 0 when none exist.
+            // Use the same operand definitions in the hint and the precedence rows.
             let producer_on_fma_path = |idx: usize| -> bool {
                 select_choice_with_fma_delay.contains(&idx)
                     && match select_choice_mode {
@@ -4635,9 +4636,7 @@ pub fn schedule_ssa_cpsat(
                     }
             };
             let sub_cycle_hint = greedy_hints.map_or(0, |hints| {
-                let visible_cycles = [group.producer_true_idx, group.producer_false_idx]
-                    .into_iter()
-                    .flatten()
+                let visible_cycles = cse_producers[g].iter().copied()
                     .filter_map(|idx| hints.get(idx).copied().map(|t| (idx, t)))
                     .filter(|&(_, t)| t >= 0)
                     .map(|(idx, t)| t + 1 + i32::from(producer_on_fma_path(idx)));
@@ -5684,10 +5683,10 @@ pub fn schedule_ssa_cpsat(
                 );
             }
             // Shared CSE subs read true_val/false_val at sub_cycle; those must be visible by then.
-            if let Some(groups) = cse_groups {
+            if !cse_producers.is_empty() {
                 verify_cse_sub_precedence(
                     check_ops,
-                    groups,
+                    &cse_producers,
                     &cse_group_results,
                     check_cycles,
                     &shifted_ops,
