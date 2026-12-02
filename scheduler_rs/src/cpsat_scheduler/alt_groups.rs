@@ -351,8 +351,7 @@ impl AltVars {
     /// Create the literals, their constraints (exactly one implementation per group; an optional
     /// producer is present iff one of its readers is) and their hint (implementation 0, every
     /// producer present iff a reader is present in the hint).
-    pub(crate) fn create(model: &mut cp_sat::builder::CpModelBuilder, exp: &Expansion) -> AltVars {
-        use cp_sat::builder::LinearExpr;
+    pub(crate) fn create(model: &mut cp_sat::builder::CpModelBuilder, exp: &Expansion, joint: bool) -> AltVars {
         let u: Vec<Vec<_>> = exp
             .groups
             .iter()
@@ -400,22 +399,45 @@ impl AltVars {
                 break;
             }
         }
+        let vars = AltVars { u, presence, hinted };
+        if !joint {
+            vars.add_producer_constraints(model, exp, None);
+        }
+        vars
+    }
+
+    pub(crate) fn add_producer_constraints(
+        &self,
+        model: &mut cp_sat::builder::CpModelBuilder,
+        exp: &Expansion,
+        joint: Option<&super::vector_const_choice::GroupOperands>,
+    ) {
+        use cp_sat::builder::LinearExpr;
         for (i, o) in exp.optional.iter().enumerate() {
             if let Some(Optional::Producer { readers }) = o {
-                let p = presence[i].expect("producer literal");
+                let p = self.presence[i].expect("producer literal");
                 let mut sum = LinearExpr::default();
                 for &r in readers {
-                    let pr = presence[r].expect("a producer's readers are optional");
+                    if joint.is_some_and(|j| j.replaced.contains(&(i, r))) {
+                        continue;
+                    }
+                    let pr = self.presence[r].expect("a producer's ordinary readers are optional");
                     let c = model.add_implication(pr, p);
                     model.set_constraint_name(c, &format!("alt_needed_{}_{}", i, r));
                     sum = sum + LinearExpr::from(pr);
                 }
+                if let Some(joint) = joint {
+                    for (_, uses) in joint.reads.range((i, 0)..=(i, usize::MAX)) {
+                        for &(read, _) in uses {
+                            sum = sum + LinearExpr::from(read);
+                        }
+                    }
+                }
                 let c = model.add_le(LinearExpr::from(p), sum);
                 model.set_constraint_name(c, &format!("alt_unneeded_{}", i));
-                model.add_hint(p, i64::from(hinted[i]));
+                model.add_hint(p, i64::from(self.hinted[i]));
             }
         }
-        AltVars { u, presence, hinted }
     }
 
     /// Enforce constraint `c` only when every optional op among `idxs` is present.

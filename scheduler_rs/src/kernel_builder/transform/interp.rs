@@ -223,6 +223,13 @@ pub fn run_with(p: &SsaProgram, mem: &mut [u32], select: SelectLowering) -> Resu
                     }
                 }
             }
+            // VALU equality of a scratch block with itself is lane-uniform even
+            // when the shared scratch address names the reserved scalar zero.
+            Opcode::Eq
+                if n == VLEN && op.srcs.len() == 2 && op.srcs[0] == op.srcs[1] && Some(vreg(0)?) == p.zero_vreg =>
+            {
+                Some(vec![1; VLEN])
+            }
             opc if op.srcs.len() == 2 => {
                 let (a, b) = (lanes(0, &regs, n)?, lanes(1, &regs, n)?);
                 Some(a.iter().zip(&b).map(|(&x, &y)| alu(opc, x, y)).collect::<Result<_, _>>()?)
