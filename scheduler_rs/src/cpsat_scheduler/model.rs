@@ -3812,7 +3812,7 @@ pub fn schedule_ssa_cpsat(
             model.set_constraint_name(c, "capacity_flow");
         }
         // Load: load_cap*makespan >= loads issued = load_count - sum(binary add_imm) - (N-way
-        // ConstChoices that do not load). Every ConstChoice is in load_count; an N-way one that
+        // ConstChoices that do not load) - (forced add_imm ConstChoices). Every ConstChoice is in load_count; an N-way one that
         // takes AddImm or an ALU derivation issues no load (T15-load-row-nway; counting only the
         // binary literals cut valid schedules, T15-load-row-binary-only).
         if !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::CapacityLoad)
@@ -3823,7 +3823,10 @@ pub fn schedule_ssa_cpsat(
                 .iter()
                 .filter_map(|idx| const_choice_encoding_vars.get(idx))
                 .fold(LinearExpr::default(), |acc, vars| acc + 1 - LinearExpr::from(vars[0]));
-            let lhs = LinearExpr::from(makespan) * load_cap + y + not_loading_nway;
+            // `--const-choice add_imm`: every ConstChoice is forced onto Flow (no literal) and
+            // issues no load, though it sits on the Load engine in load_count.
+            let forced_add_imm = if const_choice_mode == ConstChoiceMode::ForceAddImm { const_choice_count } else { 0 };
+            let lhs = LinearExpr::from(makespan) * load_cap + y + not_loading_nway + forced_add_imm;
             let rhs = model.new_int_var([(load_count, load_count)]);
             let c = model.add_ge(lhs, LinearExpr::from(rhs));
             model.set_constraint_name(c, "capacity_load");

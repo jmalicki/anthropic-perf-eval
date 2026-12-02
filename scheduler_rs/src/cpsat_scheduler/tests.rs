@@ -253,6 +253,46 @@ mod ssa_tests {
         assert!(with_row.lb_cycles.unwrap_or(0) <= 2);
     }
 
+    /// `--const-choice add_imm`: forced add_imm ConstChoices issue no load, so the `capacity_load`
+    /// row must not count them. Four plain loads and two forced add_imm constants fit in 2 cycles
+    /// (2 loads + 1 add_imm per cycle); counting the add_imms as loads would require 3.
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_capacity_load_row_skips_forced_add_imm() {
+        use crate::types::{ConstEncoding, Operand, VReg};
+        let mut ops: Vec<SsaOp> = (1..=4)
+            .map(|id| {
+                let mut op =
+                    SsaOp::new(id, Engine::Load, Opcode::Const, Some(VReg::scalar(id as u32)), vec![Operand::Imm(
+                        100 + id as i64,
+                    )]);
+                op.produces_constant = Some(100 + id as i64);
+                op
+            })
+            .collect();
+        for (id, value) in [(5usize, 5i64), (6, 6)] {
+            let mut op = SsaOp::new(id, Engine::Load, Opcode::ConstChoice, Some(VReg::scalar(id as u32)), vec![
+                Operand::Imm(value),
+            ]);
+            op.produces_constant = Some(value);
+            op.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::AddImm { value }]);
+            ops.push(op);
+        }
+        let config = SsaCpsatConfig {
+            time_limit_secs: 10.0,
+            verbose: false,
+            enable_valu_shift: false,
+            scratch_budget: 1536,
+            const_choice_mode: ConstChoiceMode::ForceAddImm,
+            ..Default::default()
+        };
+        let r = schedule_ssa_cpsat(&ops, config, SsaCpsatHints::default(), None)
+            .expect("validated")
+            .expect("feasible");
+        assert_eq!(r.status, CpsatStatus::Optimal);
+        assert_eq!(r.makespan, 2, "forced add_imm ConstChoices counted as loads");
+    }
+
     /// Sanity check: ForceAddImm must be feasible. If this fails, AddImm constraints are wrong.
     #[cfg(feature = "cpsat")]
     #[test]
