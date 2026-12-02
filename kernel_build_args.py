@@ -12,6 +12,7 @@ import dataclasses
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 from typing import Any, Optional
@@ -138,6 +139,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_horizon_max_latency", "horizon_at_least_max_latency_path"),
     ("cpsat_horizon_num_ops", "horizon_at_least_num_ops"),
     ("cpsat_makespan_interval", "makespan_interval"),
+    ("cpsat_compact_precedence", "compact_precedence"),
     ("cpsat_push_tasks_toward_start", "push_all_tasks_toward_start"),
     ("cpsat_cumulative_propagators", "cumulative_propagators"),
     ("cpsat_ttef_max_intervals", "timetable_edge_finding_max_intervals"),
@@ -190,6 +192,10 @@ def certified_lower_bound(path: str) -> dict:
         data = json.loads(raw)
     except (OSError, ValueError) as e:
         raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
+    if data.get("scratch_budget"):
+        raise argparse.ArgumentTypeError(
+            f"{path}: the CP-SAT makespan floor requires a certificate computed without --scratch-budget"
+        )
     cert = data.get("certificate") or {}
     bound, at = data.get("lp_bound"), data.get("certificate_at")
     if not (cert.get("valid") is True and isinstance(bound, int) and at == bound - 1 and data.get("ssa_sha256")):
@@ -281,8 +287,9 @@ EMISSION_DEFAULTS = {
     "early_branch_bit_groups": None,
     "affine_packet_limit": None,
     "two_bit_path_prefix": None,
-    # Address form per three-bit packet address site, keyed by the address op's destination
-    # VReg id (scheduler_rs transform/address_forms.rs): "a" (emitted), "b" or "c". None/{} = off.
+    # Address form per three-bit packet address site (scheduler_rs transform/address_forms.rs):
+    # "a" (emitted), "b" or "c". Keyed by the site's round and group, "r<R>.g<G>" (stable under
+    # emission changes), or, legacy, by the address op's destination VReg id (int). None/{} = off.
     "address_forms": None,
     "reassociate_gather_xor": False,
     "cached_pair_high": "sum",
@@ -321,7 +328,29 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
                    "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
-                   "vector-constants", "hash-tail-fold"]
+                   "vector-constants", "vector-constants-choice", "hash-tail-fold"]
+
+
+_SITE_KEY = re.compile(r"r([0-9]+)\.g([0-9]+)")
+
+
+def address_form_key(key):
+    """Return a canonical site key or integer legacy destination VReg id."""
+    site = _SITE_KEY.fullmatch(key) if isinstance(key, str) else None
+    if site:
+        round_, group = map(int, site.groups())
+        if max(round_, group) <= 0xFFFFFFFF:
+            return address_form_site_key(round_, group)
+    text = key[1:] if isinstance(key, str) and key.startswith("v") else key
+    if type(text) is int or (isinstance(text, str) and text.isascii() and text.isdecimal()):
+        dest = int(text)
+        if 0 <= dest <= 0xFFFFFFFF:
+            return dest
+    raise ValueError(f"invalid address_forms key {key!r}: expected r<round>.g<group> or a destination VReg id")
+
+
+def address_form_site_key(round_, group):
+    return f"r{round_}.g{group}"
 
 
 def _address_forms_arg(text):
@@ -500,7 +529,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--address-forms", dest="address_forms", type=_address_forms_arg, default=argparse.SUPPRESS,
                        help="Address form per three-bit packet address site: JSON object (or a path to one) "
-                            "mapping the address op's destination VReg id to a, b or c (count-bounds producer; "
+                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b or c "
+                            "(count-bounds producer; "
                             "transform/address_forms.rs). Absent = the emitted program, byte-identical")
     group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
                        help="Maximum eligible --transform two-bit-path sites per producing round.")
@@ -738,15 +768,13 @@ def emission_options(get) -> dict:
     if forms is None and isinstance(plan, dict):
         forms = plan.get("address_forms", plan.get("build_options", {}).get("address_forms"))
     if forms is not None and not isinstance(forms, dict):
-        raise ValueError("address_forms must map destination VReg ids to 'a', 'b' or 'c'")
+        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b' or 'c'")
     address_forms = {}
     for key, form in (forms or {}).items():
-        if type(key) is not int and not (isinstance(key, str) and key.isascii() and key.isdecimal()):
-            raise ValueError(f"invalid address_forms destination VReg id {key!r}")
-        dest = int(key)
-        if not 0 <= dest <= 0xFFFFFFFF or dest in address_forms or form not in ("a", "b", "c"):
+        norm = address_form_key(key)
+        if norm in address_forms or form not in ("a", "b", "c"):
             raise ValueError(f"invalid or duplicate address_forms choice {key!r}: {form!r}")
-        address_forms[dest] = form
+        address_forms[norm] = form
     options["address_forms"] = address_forms or None
     if isinstance(plan, dict) and options["shared_route"] is None:
         options["shared_route"] = plan.get("shared_route")
@@ -901,6 +929,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Raise the horizon (greedy makespan + 20) to the number of ops (default: on). "
                             "--no-cpsat-horizon-num-ops keeps the tight horizon; it relies on the greedy "
                             "schedule being feasible.")
+    group.add_argument("--cpsat-compact-precedence", action=argparse.BooleanOptionalAction, default=None,
+                       help="Remove CP-SAT difference rows implied by retained constraints (default: on).")
     group.add_argument("--cpsat-makespan-interval", action=argparse.BooleanOptionalAction, default=None,
                        help="Add an interval [makespan, horizon) with demand = capacity to each engine "
                             "cumulative, as OR-Tools' rcpsp_sat.py does, so the LP relaxation and energy cuts "
@@ -1108,7 +1138,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     _constraint_names = ", ".join(scheduler_rs.optional_constraint_group_names())
     group.add_argument("--disable-cpsat-constraints", type=str, default=None,
                        metavar="GROUP1,GROUP2,...",
-                       help=f"Disable CP-SAT constraint groups. Valid: {_constraint_names}")
+                       help="Disable CP-SAT constraint groups. Use an empty value to enable every group. "
+                            f"Valid: {_constraint_names}")
     group.add_argument("--no-cse-groups", action="store_true",
                        help="Disable CSE groups (debugging depth-3)")
     group.add_argument("--enable-trace-ids", action="store_true",
@@ -1280,14 +1311,16 @@ def args_to_build_kwargs(
     per_section_optimize = None if per_section is None or per_section <= 0 else per_section
     tree_reduce_max_depth = max(2, min(4, get("tree_reduce_max_depth", 3)))
 
-    disable_raw = get("disable_cpsat_constraints") or os.environ.get("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS")
+    disable_raw = get("disable_cpsat_constraints")
+    if disable_raw is None:
+        disable_raw = os.environ.get("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS")
     optional_constraint_groups_to_disable = None
-    if disable_raw:
-        optional_constraint_groups_to_disable = []
-        for s in disable_raw.split(","):
-            t = s.strip()
-            if t:
-                optional_constraint_groups_to_disable.append(scheduler_rs.OptionalConstraintGroup.from_str(t))
+    if disable_raw is not None:
+        optional_constraint_groups_to_disable = [
+            scheduler_rs.OptionalConstraintGroup.from_str(group.strip())
+            for group in disable_raw.split(",")
+            if group.strip()
+        ]
 
     # CP-SAT tuning: send only what was set; record the effective values (defaults filled in by Rust).
     cpsat_tuning = {

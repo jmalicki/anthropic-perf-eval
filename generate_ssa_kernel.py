@@ -457,8 +457,10 @@ def bound_stage(args):
     build_kernel_with_args(g, verbose=False, output_json=greedy_json)
     with open(greedy_json) as f:
         n_ops = len(json.load(f).get("ssa_ops") or [])
+    # --fma-latency: a select without a precomputed delta takes 2 cycles on the multiply-add path,
+    # as in the model (closes the r3 G=2 and G=4 bounds to the proved optima; cpsat-bound-diagnosis.md).
     cmd = [sys.executable, "-m", "scripts.research.time_indexed_bound", greedy_json, "--certify", "--no-check",
-           "--json", cert_path]
+           "--fma-latency", "--json", cert_path]
     if n_ops > BOUND_STAGE_EXACT_OPS:
         cmd += ["--fine", "24", "--mid", "1000000"]
     print(f"bound stage: time-indexed LP and certificate ({n_ops} ops)...")
@@ -487,8 +489,11 @@ def check_bound_applies(bound, scheduler_json):
 
     with open(scheduler_json) as f:
         sched = json.load(f)
-    digest = graph_sha256(ops_with_alternatives(sched))
-    if digest != bound.get("ssa_sha256"):
+    # The certificate is for one of the two relaxations (with or without the multiply-add
+    # path's latency 2, --fma-latency); both are valid for the model, so either digest applies.
+    digests = {graph_sha256(ops_with_alternatives(sched, fma)) for fma in (False, True)}
+    digest = graph_sha256(ops_with_alternatives(sched, True))
+    if bound.get("ssa_sha256") not in digests:
         raise SystemExit(f"--cpsat-makespan-lower-bound: the certificate is for op graph {bound.get('ssa_sha256')}, "
                          f"this build scheduled {digest}; the bound does not apply to this model")
     # The injected floor is certified exactly for the LP, but that every schedule of the model is a

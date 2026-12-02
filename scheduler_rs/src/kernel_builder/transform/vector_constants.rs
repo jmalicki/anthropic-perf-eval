@@ -195,3 +195,64 @@ mod tests {
         assert_eq!(closure(&[1]), vec![1]);
     }
 }
+
+/// Rule name of the choice form (`--transform vector-constants-choice`).
+pub const VECTOR_CONSTANTS_CHOICE_RULE: &str = "vector-constants-choice";
+
+/// Offer, instead of applying, the derivations of `vector-constants`: every live broadcast of a
+/// value in the table gets `SsaOp::vector_const_alternatives` = `[Broadcast, Ones]` for 1, or
+/// `[Broadcast, Derive(op, operand values)]` when every operand value is itself a live broadcast
+/// of the program (so its producer exists whatever is chosen). No op changes: the scheduler
+/// chooses per constant (CP-SAT; the greedy and, until that model lands, everything takes
+/// `Broadcast`, so the emitted kernel is the one without this rule).
+pub(crate) fn apply_vector_constant_offers(mut program: SsaProgram) -> Result<(SsaProgram, RuleReport), String> {
+    use crate::types::VecConstEncoding;
+    let mut report = RuleReport { rule: VECTOR_CONSTANTS_CHOICE_RULE, ..Default::default() };
+    if program.zero_vreg.is_none() {
+        report.refused = Some("no reserved zero VReg to compare with itself".into());
+        return Ok((program, report));
+    }
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let live = graph.live();
+    let constant: BTreeMap<VReg, i64> = program
+        .ops
+        .iter()
+        .filter(|op| matches!(op.opcode, Opcode::ConstChoice | Opcode::Const))
+        .filter_map(|op| Some((op.dest?, word(op.produces_constant.or_else(|| op.srcs.first()?.as_imm())?))))
+        .collect();
+    // Live broadcasts of table values: op index -> value; and the values present.
+    let sites: Vec<(usize, i64)> = program
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|&(i, op)| {
+            live[i]
+                && op.opcode == Opcode::Vbroadcast
+                && op.keep_live.is_none()
+                && op.trace_id.is_none()
+                && op.dest.is_some_and(|d| !program.vector_group_lanes.contains_key(&d))
+        })
+        .filter_map(|(i, op)| {
+            let v = *constant.get(&op.srcs.first()?.as_vreg()?)?;
+            derivation(v).map(|_| (i, v))
+        })
+        .collect();
+    let present: std::collections::BTreeSet<i64> = sites.iter().map(|&(_, v)| v).collect();
+    let mut offered = 0;
+    for &(i, v) in &sites {
+        let (opcode, srcs) = derivation(v).expect("table value");
+        let alt = if opcode == Opcode::Eq {
+            Some(VecConstEncoding::Ones)
+        } else if srcs.iter().all(|s| present.contains(s)) {
+            Some(VecConstEncoding::Derive { opcode, operands: srcs.to_vec() })
+        } else {
+            None
+        };
+        if let Some(alt) = alt {
+            program.ops[i].vector_const_alternatives = Some(vec![VecConstEncoding::Broadcast, alt]);
+            offered += 1;
+        }
+    }
+    report.sites.insert("offer", offered);
+    Ok((program, report))
+}
