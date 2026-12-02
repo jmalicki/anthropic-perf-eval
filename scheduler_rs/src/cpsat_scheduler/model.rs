@@ -3937,6 +3937,9 @@ pub fn schedule_ssa_cpsat(
     model.set_constraint_name(c, "makespan_eq_max_cycle");
     for (cv_idx, t) in times.iter().enumerate() {
         let c = model.add_ge(max_cycle, LinearExpr::from(t.issue()));
+        if let Some(present) = vc_vars.presence(cv_idx) {
+            model.only_enforce_if(c, [present]);
+        }
         model.set_constraint_name(c, &format!("max_cycle_ge_c_{}", cv_idx));
     }
     for (idx, completion_var) in times.iter().enumerate().filter_map(|(i, t)| t.completion().map(|v| (i, v))) {
@@ -4152,7 +4155,7 @@ pub fn schedule_ssa_cpsat(
     // SelectChoice: when FMA (no-delta) use fma_cycle_var (last cycle), else the issue cycle. ConstChoice: every path ends at the issue cycle.
     // Optional group ConditionalMakespan: every one of these rows is implied by
     // makespan = max_cycle + 1 with max_cycle >= issue, completion and multiply_add cycles above
-    // (those are unconditional, so they are at least as strong as the enforced rows here).
+    // An optional scalar root participates in either bound only when it is present.
     let conditional_makespan_rows =
         !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::ConditionalMakespan);
     for (idx, t) in times.iter().enumerate().filter(|_| conditional_makespan_rows) {
@@ -4161,6 +4164,9 @@ pub fn schedule_ssa_cpsat(
             let c = model.add_ge(makespan, alternative.value + 1);
             if let Some(when) = alternative.when {
                 model.only_enforce_if(c, [when]);
+            }
+            if let Some(present) = vc_vars.presence(idx) {
+                model.only_enforce_if(c, [present]);
             }
             model.set_constraint_name(c, &format!("makespan_ge_{}_{}", alternative.label, idx));
         }
@@ -4986,7 +4992,13 @@ pub fn schedule_ssa_cpsat(
         CpsatStatus::Optimal | CpsatStatus::Feasible => {
             // Extract cycle assignments for all ops: the completion cycle of a shifted op, the
             // issue cycle otherwise (ForceAlu fixes every shift literal to 1, ForceValu to 0).
-            let cycle_assignments: Vec<i32> = times.iter().map(|t| t.reported_cycle(&response)).collect();
+            let cycle_assignments: Vec<i32> = times.iter().enumerate().map(|(idx, t)| {
+                if vc_vars.presence(idx).is_some_and(|present| !present.solution_value(&response)) {
+                    -1
+                } else {
+                    t.reported_cycle(&response)
+                }
+            }).collect();
 
             // Reported makespan must match the objective's leading digits (floor(objective/scale)).
             // The model constrains makespan >= cycle_var+1 for every cycle_var; for shiftable ops we
@@ -5264,12 +5276,7 @@ pub fn schedule_ssa_cpsat(
                 (&resolved_ops, &resolved_cycles)
             } else if !vector_const_resolution.is_empty() {
                 resolved_ops = super::vector_const_choice::resolve_in_place(ops, &vector_const_resolution, None)?;
-                resolved_cycles = ops
-                    .iter()
-                    .zip(&cycle_assignments)
-                    .map(|(op, &c)| if vector_const_resolution.absent_roots.contains(&op.id) { -1 } else { c })
-                    .collect();
-                (&resolved_ops, &resolved_cycles)
+                (&resolved_ops, &cycle_assignments)
             } else {
                 (ops, &cycle_assignments)
             };

@@ -393,14 +393,18 @@ impl Resolution {
 /// The ops of the resolved program, or an error when the resolution names an op that does
 /// not offer what it took or an absent root that is still read.
 pub fn resolve(ops: Vec<SsaOp>, resolution: &Resolution, zero: Option<VReg>) -> Result<Vec<SsaOp>, String> {
-    let taken_ones = Plan::find(&ops, None, true, false)?
+    resolve_program(&ops, resolution, zero)
+}
+
+fn resolve_program(ops: &[SsaOp], resolution: &Resolution, zero: Option<VReg>) -> Result<Vec<SsaOp>, String> {
+    let taken_ones = Plan::find(ops, None, true, false)?
         .sites
         .iter()
         .any(|s| s.alt == AltOperands::Ones && resolution.alternative_taken.contains(&ops[s.idx].id));
     if taken_ones && zero.is_none() {
         return Err("a Ones alternative was taken but the program has no zero VReg".into());
     }
-    let mut out = resolve_in_place(&ops, resolution, zero)?;
+    let mut out = resolve_in_place(ops, resolution, zero)?;
     out.retain(|op| !resolution.absent_roots.contains(&op.id));
     Ok(out)
 }
@@ -421,7 +425,7 @@ pub fn apply_resolution(
     if resolution.is_empty() {
         return Ok(());
     }
-    let mut resolved = resolve_in_place(ops, resolution, zero)?;
+    let resolved = resolve_program(ops, resolution, zero)?;
     if !resolution.absent_roots.is_empty() {
         let mut next = 0;
         let indices: Vec<_> = ops
@@ -464,7 +468,6 @@ pub fn apply_resolution(
                 true
             }
         });
-        resolved.retain(|op| !resolution.absent_roots.contains(&op.id));
     }
     *ops = resolved;
     Ok(())
@@ -506,13 +509,18 @@ pub(crate) fn resolve_in_place(
     }
     for op in &mut out {
         op.vector_const_alternatives = None;
+        if resolution.absent_roots.contains(&op.id) {
+            op.dep_ids.clear();
+            op.mem_deps.clear();
+        }
     }
     for id in &resolution.absent_roots {
         let i = *by_id.get(id).ok_or_else(|| format!("absent root {} is not an op", id))?;
         let dest = ops[i].dest;
-        if let Some(reader) =
-            out.iter().find(|op| op.id != *id && (op.reads().any(|v| Some(v) == dest) || op.dep_ids.contains(id)))
-        {
+        if let Some(reader) = out.iter().find(|op| {
+            !resolution.absent_roots.contains(&op.id)
+                && (op.reads().any(|v| Some(v) == dest) || op.dep_ids.contains(id))
+        }) {
             return Err(format!("absent root {} is still read by op {}", id, reader.id));
         }
     }
