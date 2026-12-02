@@ -11,6 +11,17 @@ The same native 884 model can enter search within two deterministic units and re
 
 Every row uses the same two-unit budget, one interleaved worker, seed 1 and OR-Tools 9.15.6755. CP-SAT can finish a unit of internal work after its budget expires. The three feasible responses returned the exact original hint. Branch counts record entry into search. None of these trials shortened the schedule.
 
+At a matched four-unit budget, all four formulations returned the supplied 884 schedule. Dense static, factored static and floor alone each reported the 880 bound. Dense static first published the hint at 2.364688 units, compared with 1.620288 for factored static and 1.334486 for floor alone. The factored form used 31.5% less deterministic time to this checkpoint while preserving every static inequality. The three arms finished at 4.000221, 4.001175 and 4.001080 units, respectively, with 8,505, 8,733 and 8,792 response branches. The no-row control returned bound 878 at 4.001102 units.
+
+Two reduced native graphs check time to a proved optimum. Both used height 3, batch 8, a makespan objective, one interleaved worker, seed 1 and a one-unit deterministic limit. The exported models had identical constraints outside the tested family and identical original hints.
+
+| Rounds | Proved optimum | No rows | Floor alone | Static | Factored static |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 18 | 0.0001941744 | 0.0001941744 | 0.0002919274 | 0.0002919274 |
+| 2 | 34 | 0.0103752143 | 0.0103752143 | 0.0113656573 | 0.0113656573 |
+
+All entries are deterministic time to optimality. These smaller instances show the limit of the full-size result. Factoring saved 27 and 59 coefficient entries, respectively, with identical search effort to the dense static formulation.
+
 ## What changes in the model
 
 The native option `--cpsat-makespan-rows floor` emits the strongest constant bound already computed by the static mode. It counts compulsory work between static precedence heads and tails, taking the minimum across permitted encodings. For this graph that is one constraint, `makespan >= 880`. The 56 additional inequalities in the full static formulation can propagate consequences of individual encoding decisions later during search. Floor mode provides a way to measure what that extra propagation costs and what it buys.

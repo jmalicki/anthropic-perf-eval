@@ -8,6 +8,7 @@ and those tags are the value of the notes. Read a claim's tag before relying on 
 
 | File | What it covers |
 |---|---|
+| [Head/tail work formulations](head-tail-work-formulations.md) | Matched deterministic cost of the native constant floor, dense static constraints and shared Boolean counts on the 884 graph |
 | [cpsat_9_15_internals.md](cpsat_9_15_internals.md) | How OR-Tools CP-SAT 9.15 handles a cumulative over thousands of unit intervals: presolve, propagators, the linear relaxation, cut generators, the bound workers, LNS under interleaved search, what changed in 10.0-rc.1, and eight ranked changes with a test for each |
 | [optimal_instruction_scheduling_literature.md](optimal_instruction_scheduling_literature.md) | Exact instruction scheduling in compilers (Malik, McInnes, van Beek; Wilken, Heffernan; Unison; Shobaki): implied constraints, dominance rules, lower bounds, identical sub-graphs, register pressure, and the proof obligations each technique carries for our model |
 | [recent_or_survey.md](recent_or_survey.md) | Operations-research and constraint-programming work since about 2015 on this problem class: search in other solvers, propagation for unit-duration cumulatives, time-indexed and decomposition bounds, structure exploitation, hardware scheduling; ranked shortlist |
