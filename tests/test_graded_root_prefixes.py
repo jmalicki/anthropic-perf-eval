@@ -29,7 +29,6 @@ def test_native_prefix_refuses_ineligible_incumbent_options(archived, rounds, re
     errors = study.refusal_checks(rows[:rounds], options, rounds, tmp_path)
     assert refusal in errors["resized-incumbent"]
     assert "three-bit packet-to-tree address carry" in errors["flow-bias-without-r8-carry"]
-    assert "not the destination" in errors["stale-address-form-vregs"]
 
 
 def test_seven_round_prefix_rematches_r3_but_has_no_r7_bank(archived, tmp_path):
@@ -40,7 +39,8 @@ def test_seven_round_prefix_rematches_r3_but_has_no_r7_bank(archived, tmp_path):
         rows, study.variants(seed, 7)[label], label, tmp_path, forms
     )
     assert missing == []
-    assert set(options["address_forms"]).isdisjoint(map(int, seed["address_forms"]))
+    # Site-keyed (round, group): the rematched R3 choices are the archived ones, key for key.
+    assert options["address_forms"] == seed["address_forms"]
     result = study.measure(rows, options, 7, label, tmp_path, address_check)
     assert result["address_forms_checked"] == 32
     assert result["transform_sites"]["address-forms"] == 30

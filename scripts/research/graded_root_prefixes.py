@@ -10,7 +10,7 @@ import random
 
 import problem
 from generate_ssa_kernel import save_kernel_to_json
-from kernel_build_args import build_kernel_with_args
+from kernel_build_args import build_kernel_with_args, address_form_key
 from scripts.address_forms_producer import implements, match_sites, rematch_packet_addresses
 from scripts.emission_encoded_gather_choices import unplaced_graph
 from solver.count_bounds.replay import ReplayFailure, memory_matches
@@ -81,8 +81,9 @@ def refusal_checks(rows, seed, rounds, out):
     checks = {
         "resized-incumbent": resized,
         "flow-bias-without-r8-carry": dict(repaired, packet_address_flow_bias=True),
-        "stale-address-form-vregs": dict(repaired, address_forms=seed["address_forms"]),
     }
+    # (No "stale-address-form-vregs" check: saved address forms are keyed by site (round, group),
+    # so the archived R3 choices apply to a prefix verbatim; only id-keyed maps went stale.)
     refusals = {}
     for name, options in checks.items():
         try:
@@ -209,7 +210,7 @@ def measure(rows, options, rounds, label, out, address_check=None):
 def archived_address_choices(access, options, out):
     graph = unplaced_graph(native_args(access, dict(options, address_forms=None)),
                            out / "r16-address-discovery.ssa.json")
-    forms = {int(key): form for key, form in options["address_forms"].items()}
+    forms = {address_form_key(key): form for key, form in options["address_forms"].items()}
     site_forms, encoding, _ = rematch_packet_addresses(graph, forms, {})
     return site_forms, (encoding, graph)
 

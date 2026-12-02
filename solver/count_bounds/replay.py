@@ -75,12 +75,14 @@ def implements(scheduler, encoding, require_all=False, source=None) -> dict:
     ssa = {str(o["id"]): o for o in d["ssa_ops"]}
     src_ssa = None
     addresses = {}
+    address_sites = []
     if source is not None:  # H7: the SSA ids must denote the same program
         src = source if isinstance(source, dict) else json.loads(Path(source).read_text())
         if any(form in ("a", "b", "c") for form in encoding.values()):
             from scripts.address_forms_producer import match_sites
 
-            address_ids = {str(s["address"]) for s in match_sites(src)}
+            address_sites = match_sites(src)
+            address_ids = {str(s["address"]) for s in address_sites}
             addresses = {sid: form for sid, form in encoding.items() if str(sid) in address_ids}
         diffs = same_emission(src, d, address_forms=bool(addresses))
         if diffs:
@@ -90,7 +92,7 @@ def implements(scheduler, encoding, require_all=False, source=None) -> dict:
     checked, unchecked, bad = [], [], []
     if addresses:
         from scripts.address_forms_producer import implements as implements_addresses
-        from scripts.address_forms_producer import materialise
+        from scripts.address_forms_producer import address_forms_by_dest
 
         try:
             implements_addresses(d, addresses, src)
@@ -98,9 +100,14 @@ def implements(scheduler, encoding, require_all=False, source=None) -> dict:
             raise ReplayFailure(str(exc)) from exc
         checked.extend(addresses)
         opts = d.get("run_options") or {}
-        selected = {str(k): v for k, v in (opts.get("address_forms") or {}).items()}
-        expected = {str(k): v for k, v in materialise(addresses, src)["address_forms"].items()}
-        if any(form != "a" and expected.get(key) != form for key, form in selected.items()):
+        selected = address_forms_by_dest(opts.get("address_forms"), address_sites)
+        by_address = {str(sid): form for sid, form in addresses.items()}
+        expected = {
+            site["dest"]: by_address[str(site["address"])]
+            for site in address_sites
+            if str(site["address"]) in by_address
+        }
+        if any(form != "a" and expected.get(dest) != form for dest, form in selected.items()):
             raise ReplayFailure("build changed an address form outside the selection")
         by_dest = {o["dest"]: o for o in d["ssa_ops"] if o.get("dest")}
     for sid, alt in encoding.items():
