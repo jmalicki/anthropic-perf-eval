@@ -1,0 +1,212 @@
+{
+  "native_revision": "188b1f3e3a61e2a34cbcc75e4e3d7890cde085ea",
+  "ortools": "9.15.6755",
+  "verified_parent_replays": {
+    "1": {
+      "cycles": 886,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 886
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 886
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 886
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 886
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "instr_sha256": "b5a84df95390b000cbeb64fbaeb968ec9649cfe402fede1c0e1eb20fbc26b5a9",
+      "scratch_peak": 1271
+    },
+    "3": {
+      "cycles": 885,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 885
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 885
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 885
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 885
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "instr_sha256": "c33c57fc262321f5f9e5598b79eb71af4bb3df6500098262fab4dbd0eddd7431",
+      "scratch_peak": 1216
+    }
+  },
+  "parent_replays_strict_upstream_passed": 2,
+  "parent_replays_frozen_frame_passed": 2,
+  "runs": {
+    "first": {
+      "model_without_hints_sha256": "113506e511db9dcf31e2acb30387295a9c3c86fd2cc114890bb5113eed60ebef",
+      "parents": [
+        {
+          "score": 886,
+          "sha256": "4e0ca54821c2888fe5983bab38e5859323ed8a09fe2ca0a8d964414ad337df5f"
+        },
+        {
+          "score": 885,
+          "sha256": "1aa3ca0aa6e8d18cc51fd73eb2930e7a9ae9de5cf5e9f98f08849635614a2c89"
+        }
+      ],
+      "verified_parents": 2,
+      "target": 884,
+      "agreed_operation_cycles": 294,
+      "arms": {
+        "unrestricted": {
+          "status": "UNKNOWN",
+          "stop": "deterministic budget",
+          "best": null,
+          "bound": 878.0,
+          "configured_deterministic_time": 0.65,
+          "consumed_deterministic_time": 0.6506863952397859,
+          "branches": 114,
+          "conflicts": 0,
+          "solutions": [],
+          "first_nonhint": null,
+          "origin": "",
+          "native_model_assignment_checked": false,
+          "scope": "full",
+          "restrictions": {},
+          "model_sha256": "596681e0c50ad6f807f1b80083f6f4d135005dd73387bd5897a72e1925244266"
+        },
+        "agreement": {
+          "status": "UNKNOWN",
+          "stop": "deterministic budget",
+          "best": null,
+          "bound": 881.0,
+          "configured_deterministic_time": 0.65,
+          "consumed_deterministic_time": 0.6508135541620186,
+          "branches": 161,
+          "conflicts": 0,
+          "solutions": [],
+          "first_nonhint": null,
+          "origin": "",
+          "native_model_assignment_checked": false,
+          "scope": "neighborhood",
+          "restrictions": {
+            "cycle_domains": 294,
+            "fixed_cycles": 294,
+            "mode_domains": 3132,
+            "fixed_modes": 3132
+          },
+          "model_sha256": "034eac76df8b236068e361527df1fab656c2d1d7625fccc9d15e99a80389bca6"
+        },
+        "envelope": {
+          "status": "UNKNOWN",
+          "stop": "deterministic budget",
+          "best": null,
+          "bound": 883.0,
+          "configured_deterministic_time": 0.65,
+          "consumed_deterministic_time": 0.6506865523866076,
+          "branches": 243,
+          "conflicts": 0,
+          "solutions": [],
+          "first_nonhint": null,
+          "origin": "",
+          "native_model_assignment_checked": false,
+          "scope": "neighborhood",
+          "restrictions": {
+            "cycle_domains": 12032,
+            "mode_domains": 3132,
+            "fixed_modes": 3132
+          },
+          "model_sha256": "92651934c848eb4f2f3563639b8cbe24e55a93b89c95990db564906113e59dd5"
+        }
+      },
+      "probing": 0,
+      "padding": 1
+    },
+    "relink": {
+      "model_without_hints_sha256": "113506e511db9dcf31e2acb30387295a9c3c86fd2cc114890bb5113eed60ebef",
+      "parents": [
+        {
+          "score": 886,
+          "sha256": "4e0ca54821c2888fe5983bab38e5859323ed8a09fe2ca0a8d964414ad337df5f"
+        },
+        {
+          "score": 885,
+          "sha256": "1aa3ca0aa6e8d18cc51fd73eb2930e7a9ae9de5cf5e9f98f08849635614a2c89"
+        }
+      ],
+      "verified_parents": 2,
+      "target": 884,
+      "agreed_operation_cycles": 294,
+      "arms": {
+        "relink": {
+          "status": "UNKNOWN",
+          "stop": "deterministic budget",
+          "best": null,
+          "bound": 883.0,
+          "configured_deterministic_time": 0.65,
+          "consumed_deterministic_time": 0.6505104764544449,
+          "branches": 235,
+          "conflicts": 3,
+          "solutions": [],
+          "first_nonhint": null,
+          "origin": "",
+          "native_model_assignment_checked": false,
+          "scope": "neighborhood",
+          "restrictions": {
+            "cycle_domains": 12032,
+            "mode_domains": 3132,
+            "fixed_modes": 3132,
+            "hint_ops_from_shorter": 6435,
+            "hint_ops_from_longer": 5597,
+            "relink_cut": 451
+          },
+          "model_sha256": "27ce44268d4e90e55e1c5957125197aace975a6e842e8c570e446c514d884f79"
+        }
+      },
+      "probing": 0,
+      "padding": 1
+    },
+    "deep": {
+      "model_without_hints_sha256": "113506e511db9dcf31e2acb30387295a9c3c86fd2cc114890bb5113eed60ebef",
+      "parents": [
+        {
+          "score": 886,
+          "sha256": "4e0ca54821c2888fe5983bab38e5859323ed8a09fe2ca0a8d964414ad337df5f"
+        },
+        {
+          "score": 885,
+          "sha256": "1aa3ca0aa6e8d18cc51fd73eb2930e7a9ae9de5cf5e9f98f08849635614a2c89"
+        }
+      ],
+      "verified_parents": 2,
+      "target": 884,
+      "agreed_operation_cycles": 294,
+      "arms": {},
+      "probing": 0,
+      "padding": 1,
+      "free_shared_modes": true,
+      "repair_hint": true,
+      "lane_envelope": false
+    }
+  }
+}
