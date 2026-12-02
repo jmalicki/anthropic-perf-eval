@@ -769,7 +769,10 @@ mod cpsat_tests {
     #[test]
     fn computes_a_derived_vector_without_materializing_its_scalar() {
         let (mut ops, _) = program(&[1, 2], true);
-        let first_root = ops.iter().find(|op| op.produces_constant == Some(1)).unwrap().id;
+        let first_root = ops.iter_mut().find(|op| op.produces_constant == Some(1)).unwrap();
+        first_root.opcode = Opcode::Const;
+        first_root.const_alternatives = None;
+        let first_root = first_root.id;
         let second_root = ops.iter_mut().find(|op| op.produces_constant == Some(2)).unwrap();
         second_root.dep_ids.insert(first_root);
         let second_root = second_root.id;
