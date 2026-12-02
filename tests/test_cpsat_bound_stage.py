@@ -101,6 +101,84 @@ def test_memory_edges_are_read_as_written():
     assert graph_sha256(ops_with_alternatives(sched(edge))) != graph_sha256(ops_with_alternatives(sched(None)))
 
 
+def test_fma_latency_sees_flow_contention(tmp_path):
+    """Two groups' selects (no precomputed delta) ready in the same cycle: FLOW takes one per
+    cycle, the multiply-add path takes 2 cycles, so one group loses a cycle (the mechanism of the
+    last cycle at r3, docs/research/cpsat-bound-diagnosis.md). The LP sees it only with
+    --fma-latency: 4 without (the critical path), 5 with (certified at 4)."""
+    ops = []
+    for b in (0, 10):
+        ops += [
+            {"id": b, "engine": "load", "opcode": "vload", "dep_ids": [], "dest": "v_v"},
+            {"id": b + 1, "engine": "flow", "opcode": "select_choice", "dep_ids": [b], "dest": "s_v"},
+            {"id": b + 2, "engine": "valu", "opcode": "^", "dep_ids": [b + 1], "dest": "x_v"},
+            {"id": b + 3, "engine": "store", "opcode": "vstore", "dep_ids": [b + 2], "dest": None},
+        ]
+    frag = tmp_path / "frag.json"
+    frag.write_text(json.dumps({"ssa_ops": ops, "run_options": {"enable_valu_shift": False}}))
+    got = {}
+    for flag in ([], ["--fma-latency"]):
+        out = tmp_path / f"cert{len(flag)}.json"
+        _run(
+            [
+                "-m",
+                "scripts.research.time_indexed_bound",
+                str(frag),
+                "--no-check",
+                "--certify",
+                "--json",
+                str(out),
+                *flag,
+            ]
+        )
+        cert = json.loads(out.read_text())
+        if cert["lp_bound"] > cert["critical_path"]:  # at the critical path no certificate is needed
+            assert cert["certificate"]["valid"] is True and cert["certificate_at"] == cert["lp_bound"] - 1
+        assert cert["fma_latency"] is bool(flag)
+        got[bool(flag)] = cert["lp_bound"]
+    assert got == {False: 4, True: 5}
+
+
+def test_fma_latency_is_per_select():
+    """--fma-latency: latency 2 only for a select whose multiply-add form needs the subtract; a
+    select with a precomputed delta is one multiply_add that never reads the true arm: the true-arm
+    edge holds for the vselect form only, the multiply-add form waits for the true arm's operands."""
+    from scripts.research.time_indexed_bound import ops_with_alternatives
+
+    def vr(i):
+        return {"VReg": {"id": i, "width": "vector"}}
+
+    def sched(fma_ops):
+        return {
+            "ssa_ops": [
+                {"id": 0, "engine": "load", "opcode": "vload", "dep_ids": [], "dest": "v0_v"},
+                {"id": 1, "engine": "valu", "opcode": "+", "dep_ids": [0], "dest": "v1_v"},
+                {
+                    "id": 2,
+                    "engine": "flow",
+                    "opcode": "select_choice",
+                    "dep_ids": [0, 1],
+                    "dest": "v2_v",
+                    "srcs": [vr(0), vr(1), vr(0)],
+                    "select_fma_vector_ops": fma_ops,
+                },
+            ],
+            "run_options": {"enable_valu_shift": False},
+        }
+
+    cases = (
+        (2, [(0, 1), (1, 1)], [{"flow": 1}, {"valu": 1, "_lat": 2}]),
+        # delta select: the true arm (op 1) only before the vselect form; the multiply-add form
+        # waits for the true arm's operands (op 0) instead
+        (1, [(0, 1)], [{"flow": 1, "_after": ((1, 1),)}, {"valu": 1, "_after": ((0, 1),)}]),
+    )
+    for fma_ops, deps, alts in cases:
+        sel = {i: (d, a) for i, d, a in ops_with_alternatives(sched(fma_ops), fma_latency=True)}[2]
+        assert sorted(sel[0]) == deps and sel[1] == alts
+        plain = {i: (d, a) for i, d, a in ops_with_alternatives(sched(fma_ops))}[2]
+        assert sorted(plain[0]) == [(0, 1), (1, 1)] and plain[1] == [{"flow": 1}, {"valu": 1}]
+
+
 @pytest.mark.deep
 def test_bound_stage_at_three_rounds(tmp_path):
     """r3b64: the LP bound is 53, certified at 52; the CP-SAT model starts from it (its own

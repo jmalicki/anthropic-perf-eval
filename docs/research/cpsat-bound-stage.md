@@ -26,7 +26,8 @@ outside and injected.
   fail, never pass. Nothing else of GLOP's answer is used for the value.
 - **Argued (not machine-proved), stated in the script's docstring:** every schedule of the CP-SAT model is a point
   of the relaxation at its makespan (encodings as alternatives, lanes of a shifted op split over cycles
-  with lane-wise precedence, minimum latencies, scratch ignored). Checked on each benchmark instance's own
+  with lane-wise precedence, minimum latencies except the multiply-add path of a select without a
+  precomputed delta (2 cycles, `--fma-latency`, which the bound stage passes), scratch ignored). Checked on each benchmark instance's own
   schedule (`schedule_point_violations`: 0). Not machine-proved for the model as a whole.
 - **Checked at run time:** the certificate is for the op graph this build scheduled (digest of ops,
   dependencies with latencies and alternatives); otherwise the generator stops.
