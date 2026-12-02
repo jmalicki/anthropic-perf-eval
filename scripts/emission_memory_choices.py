@@ -50,6 +50,8 @@ PLAN_KEYS = (
     PACKET_BANK_SITES,
     "packet_grandchild_shared_sink",
     "packet_child_shared_bank_sites",
+    "packet_child_dedicated_bank",
+    "relax_dead_sink_waw",
     "deep_pointer_mode",
     "deep_pointer_prefix",
     PACKET_ADDRESS_REUSE,

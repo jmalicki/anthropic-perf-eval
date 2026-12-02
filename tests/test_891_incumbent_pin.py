@@ -1,4 +1,4 @@
-"""Pin the graded 891-, 890- and 889-cycle packet plans.
+"""Pin the graded packet plans from 891 through 888 cycles.
 
 Each full-size build must reproduce its saved tape and pass the unmodified upstream harness.
 """
@@ -19,7 +19,7 @@ PLANS = ROOT / "docs/studies"
 
 
 @pytest.mark.ci_only
-@pytest.mark.parametrize("cycles", [891, 890, 889])
+@pytest.mark.parametrize("cycles", [891, 890, 889, 888])
 def test_graded_plan_replays_proved_passed_and_strict(cycles):
     from scripts.research.greedy_neighbourhood import build_one
 
