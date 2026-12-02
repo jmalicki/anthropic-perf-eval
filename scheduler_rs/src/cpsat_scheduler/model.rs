@@ -4732,6 +4732,12 @@ pub fn schedule_ssa_cpsat(
                 added.new_vars
             );
         }
+        if verbose && tuning.makespan_rows == MakespanRows::FactoredStatic {
+            eprintln!(
+                "  Factored static work: {} shared counts, {} nonzeros saved",
+                added.new_vars, added.factored_nonzeros_saved,
+            );
+        }
         // Every row holds in every schedule (verification/makespan_rows.py), so a greedy
         // schedule within the slot limits satisfies them; a violation is a bug in the rows.
         let violations = if greedy_hints.is_some() { added.hint_violations(&hint) } else { Vec::new() };

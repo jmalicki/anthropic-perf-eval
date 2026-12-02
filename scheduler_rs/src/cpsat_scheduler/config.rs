@@ -260,6 +260,8 @@ pub enum MakespanRows {
     /// work of the ops that cannot start before cycle t (or must be followed by q cycles)
     /// fits in [t, makespan - q).
     Static,
+    /// The static rows with repeated Boolean work columns expressed as shared counts.
+    FactoredStatic,
     /// `Static`, plus prefix/suffix variables per bucket of static heads that follow the
     /// solution: the ops of the first k buckets end by `prefix_end_k`, the ops of the last
     /// buckets start no earlier than `suffix_start_k`, and each set's work fits in its span.
