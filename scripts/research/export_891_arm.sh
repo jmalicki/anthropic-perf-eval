@@ -18,7 +18,8 @@ for point in s9 s8; do
     CAP=""; [ $cap = open ] && CAP='cpsat_greedy_alap_slack="none"'
     echo "=== $point $cap $(date)"
     SCHEDULER_EXPORT_ON_ERROR_PATH=$OUT/$cap.error.json CPSAT_EXPORT_MODEL=$OUT/$cap.pb PYTHONPATH=$PP "$PY" "$HERE/export_point_model.py" \
-      --options "$OPTS" --out "$OUT" --tag $cap --set $STAG $CAP > "$OUT/$cap.log" 2>&1 || echo "FAILED $point $cap"
+      --options "$OPTS" --out "$OUT" --tag $cap --set $STAG $CAP > "$OUT/$cap.log" 2>&1
+    test -s "$OUT/$cap.pb" || { echo "Missing model export: $OUT/$cap.pb" >&2; exit 1; }
     grep -E "greedy point|exported|address sites|build ended" "$OUT/$cap.log" || true
   done
   mv "$OUT/cap15.greedy.ssa.json" "$OUT/greedy.ssa.json"; rm -f "$OUT/open.greedy.ssa.json"

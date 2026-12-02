@@ -120,9 +120,7 @@ The largest primary exclusion is 429 cycles in both comparisons.
 
 **Fixed-target feasibility [P].** The two regenerated open models have identical ordered
 constraint protos (404,048), variable names by index (75,086), assumptions and objectives.
-At the export site we captured each model's ordered SSA ops and greedy hint cycles.
-All 13,203 ops matched by graph fields and auxiliary uses; all issue cycles matched their
-respective export. The 891 target hint supplies 75,079 values. The other seven variables
+The 891 target proto supplies 75,079 hint values. The other seven variables
 have singleton domains. Every target value lies in the stagger-8 open model's domains.
 Fixing the full vector includes the 147 shared-subtraction cycles as well as all shift,
 select, constant and scratch decisions. With declared symmetry intact, CP-SAT returned
@@ -136,22 +134,50 @@ Strict upstream correctness and speed checks returned 891 cycles, and the frozen
 memory frame held. This replay covers the known target kernel. The 928 search incumbent
 has separate provenance and still needs lowering and replay.
 
-**Reproduction.** The source revision is `325799d6`. The tracked
-`docs/studies/stage1-graded-891-plan.json` at `f920d5e3` supplies `build_options`
-and the incumbent address encoding. Export those options to JSON, then run
-`scripts/research/export_891_arm.sh` with the matching source checkout, scheduler
-extension directory and a new output directory. Set `OPTS` to the options JSON
-and `PY` to the extension's matching Python. In a separate process using pip OR-Tools
-9.15.6755, run the following from the study checkout with the output directory as `BENCH`:
+**Reproduction.** Start in this study checkout with a clean source worktree at
+`325799d6` and its release-mode, CP-SAT-enabled scheduler extension
+(`sh scripts/build_scheduler_rs.sh --release --features cpsat` from that worktree).
+Set `SRC` to its absolute path and `PY` to the absolute path of its Python interpreter.
+The locked Python dependencies include pip OR-Tools 9.15.6755. Run each command below
+in its own process so the Rust scheduler and pip OR-Tools load separately.
 
 ```sh
-python scripts/research/cpsat_fix_check.py "$BENCH/r16-vc9-s8/open.pb" \
+set -eu
+STUDY=$(pwd -P)
+test "$(git -C "$SRC" rev-parse HEAD)" = "$(git rev-parse 325799d6)"
+BENCH=$(mktemp -d)
+BENCH=$(cd "$BENCH" && pwd -P)
+git show f920d5e3:docs/studies/stage1-graded-891-plan.json > "$BENCH/plan.json"
+"$PY" -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["build_options"]))' \
+  < "$BENCH/plan.json" > "$BENCH/options.json"
+PP=$("$PY" -c 'import pathlib, scheduler_rs; p=pathlib.Path(scheduler_rs.__file__); print(p.parent.parent if p.name=="__init__.py" else p.parent)')
+PY="$PY" OPTS="$BENCH/options.json" sh "$STUDY/scripts/research/export_891_arm.sh" "$SRC" "$PP" "$BENCH"
+"$PY" "$STUDY/scripts/research/cpsat_fix_check.py" "$BENCH/r16-vc9-s8/open.pb" \
   --target-model "$BENCH/r16-vc9-s9/open.pb" --solve --full-hint --expected-makespan 891
 ```
 
-This two-proto command checks the model witness. The additional graph check accepts the
-source and target model-aligned scheduler JSONs as positional arguments. A standalone
-stagger-8 greedy JSON has the 932-cycle schedule and cannot supply that source sidecar.
+The last command verifies the complete assignment against the stagger-8 model, with all
+constraints retained. It requires only the two model protos. It certifies model feasibility;
+the following native control independently regenerates and replays the pinned kernel from
+the same recipe. Run this block with the same shell variables:
+
+```sh
+(
+  cd "$SRC" || exit 1
+  PYTHONPATH="$PP" "$PY" - "$BENCH" <<'PYCODE'
+import hashlib, json, sys
+from pathlib import Path
+from scripts.research.greedy_neighbourhood import build_one
+
+out = Path(sys.argv[1])
+plan = json.loads((out / "plan.json").read_text())
+pin = plan["incumbent"]
+row = build_one(plan, plan["build_options"], 16, out, "native", pin["address_encoding"])
+assert row.get("proved") and row.get("passed") and row.get("cycles") == 891, row.get("error")
+assert hashlib.sha256(Path(row["kernel"]).read_bytes()).hexdigest() == pin["kernel_sha256"]
+PYCODE
+) && PATH="$(dirname "$PY"):$PATH" sh "$SRC/scripts/check_upstream.sh" --strict --kernel "$BENCH/native.kernel.json"
+```
 
 | Regenerated proto | SHA-256 |
 |---|---|
