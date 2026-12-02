@@ -87,3 +87,10 @@ def test_native_chain_matches_the_861_form_where_load_binds():
     # Four groups, background with FLOW at half: the 861 form takes 43, the gather 56.
     row = rungs.run("native-chain", 4, 480, 240, 80, 20)
     assert row["status"] == "PROVED" and row["cycles_worst"] == 43
+
+
+
+def test_native_chain_workspace_covers_exactly_its_store_addresses():
+    program = rungs.build_native_chain(4)
+    assert program.workspace == rungs.stored_words(program.code, program.constants)
+    assert max(program.workspace) == rungs.MEM_OUT + 100

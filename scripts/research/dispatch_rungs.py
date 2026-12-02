@@ -385,9 +385,9 @@ def build_native_chain(groups, mem_out=MEM_OUT):
       U = 8 K + family bases (one FMA over a resident base vector), T = K[+1] + U (one add);
       lane 2j of T is pair j's target. No per-group constant LOADs.
     - One chain through every lane pair of every group, one rejoin.
-    - A case is one bundle: both XORs folded in (x = V ^ node), lane a's two children
-      stored through the two STORE slots, lane b's two children copied by ALU, and the
-      next jump. The 861's cases take two bundles because they share them with other work.
+    - A case is one bundle with both XORs (x = V ^ node), one VSTORE for each lane's
+      record, and the next jump. The 861's cases take two bundles because they share
+      them with other work.
     """
     consts = Consts()
     table = TMP_BASE
@@ -459,7 +459,7 @@ def build_native_chain(groups, mem_out=MEM_OUT):
         if nxt is not None:
             for c in cases:
                 tables[c] = [family_pc[nxt] + n for n in range(64)]
-    program_workspace = frozenset(range(mem_out, mem_out + 24 * groups + 8))
+    program_workspace = frozenset(range(mem_out, mem_out + 24 * groups + VLEN - 3))
     code.append({})
     stages.append([exit_pc])
     return Program("native-chain", code, ports, consts.words, stages, tables,
@@ -873,6 +873,7 @@ def main() -> int:
                     help="a background mix for a loaded variant (repeatable). Default: 40 cycles at the "
                          "895's average issue rates (480 240 80 40), and the same with FLOW (480 240 80 20) "
                          "or LOAD (480 240 40 40) at half, so that LOAD or FLOW binds")
+    ap.add_argument("--layout", choices=LAYOUT_HEADERS, help="use concrete header and memory addresses")
     ap.add_argument("--json", type=Path)
     args = ap.parse_args()
     mixes = [tuple(m) for m in (args.background or [(480, 240, 80, 40), (480, 240, 80, 20), (480, 240, 40, 40)])]
@@ -880,7 +881,7 @@ def main() -> int:
     for g in args.groups:
         for load in [(0, 0, 0, 0)] + mixes:
             for name in args.programs:
-                row = run(name, g, *load)
+                row = run(name, g, *load, layout=args.layout)
                 rows.append(row)
                 i = row["issues_per_path"][0] if row["issues_per_path"] else {}
                 print(f"G={g} bg={load} {name:16s} {row['status']:8s} worst {row['cycles_worst']} "

@@ -23,10 +23,12 @@ of fixes from the rung analysis:
 
 **Memory.**
 - The records are read from, and the child slots written to, the `indices` region: records
-  at `inp_indices_p + 224..247` (the 895's packet table), slots at `inp_indices_p + 0..103`.
+  at `inp_indices_p + 224..247` (the 895's packet table), slots at `inp_indices_p + 0..100` for G4.
 - The memory contract API of #262 (`MemoryContract.preset(...).may_write`, the benchmark
   instance's region ranges) confirms that the only region written is `indices`. That is
-  allowed under `frame-preserving` and under `graded`, on both layouts.
+  allowed under `frame-preserving` and under `graded`, on both layouts. The fragment
+  proof checks the declared scratch and memory outputs. The contract check classifies
+  the addresses written by the fragment.
 - The 861's own encoding stores children into header word 1 and tree words, which only
   `graded` allows.
 
@@ -170,6 +172,10 @@ The additions specific to `native-chain`:
 
 ```sh
 uv run python -m scripts.research.dispatch_rungs --programs native-chain native-gather 861-dispatch-store
+for layout in frozen7 local8; do
+  uv run python -m scripts.research.dispatch_rungs --programs native-chain --groups 4 \
+    --background 480 240 80 20 --layout "$layout"
+done
 uv run pytest tests/test_dispatch_rungs.py
 # Supply the kernel and scheduler JSON from the historical integration run.
 uv run python -m scripts.research.dispatch_sizing \
