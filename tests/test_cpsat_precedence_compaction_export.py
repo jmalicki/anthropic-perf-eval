@@ -6,6 +6,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.deep
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -14,15 +18,33 @@ def _run(tmp_path, compact):
     schedule = tmp_path / ("compact.json" if compact else "baseline.json")
     env = dict(os.environ, CPSAT_EXPORT_MODEL=str(path))
     result = subprocess.run(
-        [sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", "2", "--batch-size", "16",
-         "--cpsat-deterministic-time", "0.3", "--cpsat-time-limit", "100", "--validate", "-q",
-         "--output-json", str(schedule),
-         *(["--no-cpsat-compact-precedence"] if not compact else [])],
-        cwd=ROOT, env=env, capture_output=True, text=True, timeout=150,
+        [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            "--rounds",
+            "2",
+            "--batch-size",
+            "16",
+            "--cpsat-deterministic-time",
+            "0.3",
+            "--cpsat-time-limit",
+            "100",
+            "--validate",
+            "-q",
+            "--output-json",
+            str(schedule),
+            *(["--no-cpsat-compact-precedence"] if not compact else []),
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=150,
     )
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-4000:]
     assert json.loads(schedule.read_text())["run_options"]["cpsat_tuning"]["compact_precedence"] is compact
     from ortools.sat import cp_model_pb2
+
     model = cp_model_pb2.CpModelProto()
     model.ParseFromString(path.read_bytes())
     return model
@@ -69,7 +91,9 @@ def test_compacted_native_export_preserves_model_and_interval_references(tmp_pat
     removed = []
     new_index = 0
     for old_index, old in enumerate(baseline.constraints):
-        if new_index < len(compact.constraints) and _without_interval_refs(old) == _without_interval_refs(compact.constraints[new_index]):
+        if new_index < len(compact.constraints) and _without_interval_refs(old) == _without_interval_refs(
+            compact.constraints[new_index]
+        ):
             old_to_new[old_index] = new_index
             new_index += 1
         else:
@@ -91,9 +115,15 @@ def test_window_exports_ignore_compaction_setting(tmp_path):
         directory = tmp_path / name
         directory.mkdir()
         spec = {
-            "window_sizes": [5], "stride_fraction": 1.0, "encodings": ["free"],
-            "sweep": True, "rolling": False, "cycle_range": [0, 1],
-            "deterministic_time": 0.1, "time_limit_secs": 60, "workers": 1,
+            "window_sizes": [5],
+            "stride_fraction": 1.0,
+            "encodings": ["free"],
+            "sweep": True,
+            "rolling": False,
+            "cycle_range": [0, 1],
+            "deterministic_time": 0.1,
+            "time_limit_secs": 60,
+            "workers": 1,
             "output": str(tmp_path / f"{name}-report.json"),
         }
         spec_path = tmp_path / f"{name}-spec.json"
@@ -101,10 +131,26 @@ def test_window_exports_ignore_compaction_setting(tmp_path):
         env = dict(os.environ, CPSAT_EXPORT_MODEL_DIR=str(directory), CPSAT_WINDOW_PROBE=str(spec_path))
         env.pop("CPSAT_EXPORT_MODEL", None)
         result = subprocess.run(
-            [sys.executable, str(ROOT / "generate_ssa_kernel.py"), "--rounds", "2", "--batch-size", "16",
-             "--no-validate", "--cpsat-deterministic-time", "0.1", "--cpsat-time-limit", "60", "-q",
-             "--cpsat-compact-precedence" if enabled else "--no-cpsat-compact-precedence"],
-            cwd=ROOT, env=env, capture_output=True, text=True, timeout=100,
+            [
+                sys.executable,
+                str(ROOT / "generate_ssa_kernel.py"),
+                "--rounds",
+                "2",
+                "--batch-size",
+                "16",
+                "--no-validate",
+                "--cpsat-deterministic-time",
+                "0.1",
+                "--cpsat-time-limit",
+                "60",
+                "-q",
+                "--cpsat-compact-precedence" if enabled else "--no-cpsat-compact-precedence",
+            ],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=100,
         )
         assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-4000:]
         files = sorted(directory.glob("*.pb"))

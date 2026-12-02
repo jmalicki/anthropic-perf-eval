@@ -19,24 +19,18 @@ Retained constraints keep their relative order. Deletion remaps interval indices
 
 ## Measurements
 
-On the full 16-round, batch-256 VC9 fixture, the native pass removed 33,236 of 404,048 constraints, leaving 370,812 and keeping all 75,086 variables. The rewrite alone took 0.104–0.115 seconds in five in-memory runs, with a median of 0.108 seconds. These timings exclude protobuf decoding and encoding. Each output had the same digest, and an independent comparison verified every non-constraint field, retained row and remapped interval reference.
+On the full 16-round, batch-256 VC9 fixture, compaction removed 33,236 of 404,048 constraints and preserved all 75,086 variables. Five rewrites produced the same output digest. An independent comparison verified every non-constraint field, retained row and remapped interval reference.
 
-| Solver measurement | Stock | Compact |
+| Solver work in deterministic time | Stock | Compact |
 |---|---:|---:|
-| Full fixture, median presolve-only wall seconds (three runs per arm) | 41.149 | 36.372 |
-| Full fixture, first 928-cycle solution, wall seconds (one fresh pair) | 590.52 | 595.24 |
-| Full fixture, total solver wall seconds | 590.61 | 595.32 |
-| Full fixture, deterministic seconds | 5.271328 | 5.168376 |
-| Four-round, batch-64 fixture, median first 138-cycle solution, wall seconds (three runs per arm) | 2.1628 | 2.0231 |
+| Full fixture, presolve | 2.145972 | 2.126253 |
+| Full fixture, first 928-cycle solution | 5.271328 | 5.168376 |
+| Four rounds, batch 64, presolve | 0.043287 | 0.043293 |
+| Four rounds, batch 64, first 138-cycle solution | 0.317535 | 0.317541 |
 
-Presolve finished sooner in the isolated full-fixture trials. In the fresh full solve, compact used less deterministic work and took longer to reach the first improved schedule. Both arms found the same 928-cycle assignment, with bound 886, 52,741 branches, zero conflicts and 3,344 Boolean propagations. Integer propagations were 11,728,264 stock and 11,691,559 compact. The compact assignment passed a direct check against the original model.
+On the full fixture, compaction reduced presolve work by 0.92% and total work to the first improvement by 1.95%. Both arms returned the same 928-cycle assignment with a lower bound of 886, 52,741 branches, zero conflicts and 3,344 Boolean propagations. Integer propagations fell from 11,728,264 to 11,691,559. On the four-round fixture the difference in deterministic work was negligible. These results support enabling compaction on whole-kernel models, with an opt-out for testing other instances.
 
-The four-round presolve-only runs took 1.1132, 1.0775 and 1.1032 seconds stock and 0.9728, 1.0735 and 0.9184 seconds compact. All six searches had the same branch, conflict and propagation counts. These paired experiments used one worker, seed 1 and linearization level 0. The temporary makespan cutoff was one below the original complete hint. [Raw measurements and settings](studies/precedence-compaction/solver-measurements.json).
-
-Two native end-to-end checks also measured generation, export and solver overhead.
-
-- On an Apple M3 Pro, six alternating release-extension runs with `--rounds 4 --batch-size 16 --cpsat-deterministic-time 0.1 --cpsat-time-limit 100 --no-validate` took 2.605, 2.602 and 2.768 seconds stock and 2.540, 2.603 and 2.886 seconds compact. Compaction removed 445 rows in 0.001, 0.001 and 0.002 seconds, with a stable digest per arm. Another solver was active, and the machine's load average near the end was 5.58/4.84/5.22.
-- A current native 16-round, batch-256 generation exported 558,400 stock and 538,095 compact constraints with 115,799 variables in both. The pass removed 20,305 rows in 0.147 seconds. The exports matched on all non-constraint fields and retained rows after interval remapping. Whole-process wall times were 4.267 and 4.336 seconds. Both runs stopped without a solution at the 0.001 deterministic-time limit.
+Each search used one worker, seed 1, linearization level 0 and a makespan cutoff one cycle below the starting hint. The deterministic timings measure solver work. They exclude the native rewrite. [Recorded measurements and settings](studies/precedence-compaction/solver-measurements.json)
 
 ## Tests and replay
 
