@@ -547,6 +547,9 @@ pub struct WindowSolveStats {
 
 /// See [`WindowSolveStats`].
 pub(crate) static LAST_WINDOW_SOLVE: std::sync::Mutex<Option<WindowSolveStats>> = std::sync::Mutex::new(None);
+/// The last CP-SAT solve of this process, window or not (model size, wall and deterministic
+/// time, stop reason, status): read by the sub-program entry point to report its solve.
+pub(crate) static LAST_SOLVE: std::sync::Mutex<Option<(WindowSolveStats, String)>> = std::sync::Mutex::new(None);
 
 /// One window solve in the probe report.
 #[derive(Debug, Clone, serde::Serialize)]

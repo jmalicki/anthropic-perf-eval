@@ -103,6 +103,12 @@ def cmd_schedule(args) -> int:
         "live_ins": len(stats.get("subprogram_live_ins", {})),
         "live_outs": len(stats.get("subprogram_live_outs", {})),
         "peak_live": stats.get("peak_live"),
+        "cpsat_status": stats.get("cpsat_status"),
+        "cpsat_stop": stats.get("cpsat_stop"),
+        "dtime": stats.get("cpsat_deterministic_time"),
+        "wall": stats.get("cpsat_wall_secs"),
+        "vars": stats.get("cpsat_variables"),
+        "constraints": stats.get("cpsat_constraints"),
         "valu_shifted": stats.get("valu_shifted"),
     }
     if args.out_json:
