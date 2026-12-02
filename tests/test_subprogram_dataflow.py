@@ -1,0 +1,71 @@
+"""Dataflow replay of a cut sub-program: live-ins seeded from the scheduler JSON's
+`subprogram` section, live-outs checked at the end (verification/kernel_dataflow.py).
+
+Hand-built scheduler JSONs: no scheduler_rs build or solve is needed.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from verification.kernel_dataflow import check  # noqa: E402
+
+
+def _vreg(vid: int, width: str = "vector") -> dict:
+    return {"VReg": {"id": vid, "width": width}}
+
+
+def _sched(live_out_addr: int = 200) -> dict:
+    """c = (a + b) ^ a, with a, b live-ins at 100 and 108 and c a live-out."""
+    return {
+        "ssa_ops": [
+            {"id": 0, "engine": "valu", "opcode": "+", "dest": "v10_v", "srcs": [_vreg(1), _vreg(2)],
+             "dep_ids": [], "cycle": 0},
+            {"id": 1, "engine": "valu", "opcode": "^", "dest": "v11_v", "srcs": [_vreg(10), _vreg(1)],
+             "dep_ids": [0], "cycle": 1},
+        ],
+        "vector_group_lanes": {},
+        "subprogram": {
+            "live_ins": {"v1_v": {"ready": 0, "addr": 100}, "v2_v": {"ready": 0, "addr": 108}},
+            "live_outs": {"v11_v": live_out_addr},
+        },
+    }
+
+
+def test_cut_kernel_is_proved():
+    instrs = [{"valu": [("+", 300, 100, 108)]}, {"valu": [("^", 200, 300, 100)]}]
+    report = check(instrs, _sched())
+    assert report.ok, [f.message for f in report.findings]
+
+
+def test_wrong_live_in_address_is_caught():
+    # Reads b where it should read a in the second op.
+    instrs = [{"valu": [("+", 300, 100, 108)]}, {"valu": [("^", 200, 300, 108)]}]
+    report = check(instrs, _sched())
+    kinds = {f.kind for f in report.findings}
+    assert "wrong-live-out" in kinds, kinds
+
+
+def test_live_out_overwritten_is_caught():
+    # The right value is computed, then clobbered by a later write to the live-out's words.
+    instrs = [
+        {"valu": [("+", 300, 100, 108)]},
+        {"valu": [("^", 200, 300, 100)]},
+        {"valu": [("+", 200, 100, 100)]},
+    ]
+    report = check(instrs, _sched())
+    assert any(f.kind == "wrong-live-out" for f in report.findings), [f.message for f in report.findings]
+
+
+def test_whole_kernel_json_unchanged_without_subprogram():
+    # Without the section, a read of an undefined VReg other than the zero VReg is an error,
+    # as before.
+    sched = _sched()
+    del sched["subprogram"]
+    try:
+        check([{"valu": [("+", 300, 100, 108)]}], sched)
+    except ValueError as exc:
+        assert "undefined VRegs" in str(exc)
+    else:
+        raise AssertionError("undefined live-ins must still be rejected without a subprogram section")

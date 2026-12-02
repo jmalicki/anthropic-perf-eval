@@ -160,10 +160,16 @@ class Terms:
     def mem(self, addr: int) -> int:
         return self._intern(("mem", addr))
 
+    def live_in(self, vid: int, lane: int) -> int:
+        """Lane `lane` of live-in value `vid` of a cut sub-program: an unknown input word."""
+        return self._intern(("live_in", f"v{vid}[{lane}]"))
+
     def show(self, tid: int, depth: int = 3) -> str:
         term = self.defs[tid]
         if term[0] == "const":
             return f"{term[1]:#x}" if term[1] > 9 else str(term[1])
+        if term[0] == "live_in":
+            return f"live_in({term[1]})"
         if depth == 0:
             return "…"
         return f"{term[0]}(" + ", ".join(self.show(t, depth - 1) for t in term[1:]) + ")"
@@ -182,6 +188,20 @@ class SsaValues:
     stores: dict[int, tuple[int, str]] = field(default_factory=dict)  # addr term -> (value term, where)
     undefined_vregs: list[int] = field(default_factory=list)
     demanded_selects: dict[int, tuple[int, list[int]]] = field(default_factory=dict)
+    # Cut sub-program: scratch word -> (value term, name) each live-out must hold at the end.
+    live_outs: dict[int, tuple[int, str]] = field(default_factory=dict)
+
+
+def _vreg_id_width(name: str) -> tuple[int, int]:
+    """`v12_v` -> (12, 8); `v7_s` -> (7, 1)."""
+    return int(name[1:].split("_")[0]), (VLEN if name.endswith("_v") else 1)
+
+
+def subprogram_boundary(sched: dict) -> tuple[dict, dict]:
+    """Live-ins (`name -> {ready, addr}`) and live-outs (`name -> addr`) of a cut sub-program's
+    scheduler JSON; both empty for a whole kernel."""
+    sub = sched.get("subprogram") or {}
+    return sub.get("live_ins", {}), sub.get("live_outs", {})
 
 
 def _where(op: dict) -> str:
@@ -204,6 +224,9 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
             vid = int(op["dest"][1:].split("_")[0])
             # ConstChoice may list an AddImm alternative with the same dest; first wins.
             def_op.setdefault(vid, op)
+
+    live_in_names, live_out_names = subprogram_boundary(sched)
+    live_in_width = dict(_vreg_id_width(name) for name in live_in_names)
 
     if "vector_group_lanes" not in sched or "ssa_ops" not in sched:
         raise ValueError("scheduler JSON lacks ssa_ops/vector_group_lanes; regenerate it with the "
@@ -241,6 +264,10 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
                 out.names.setdefault(tid, f"v{vid}[{k}] ({where})" if len(result) > 1 else f"v{vid} ({where})")
         elif vid in groups:  # write group: assembled from scalar lanes
             result = [value(lane)[0] for lane in groups[vid]]
+        elif vid in live_in_width:  # cut sub-program: an input in scratch at the start
+            result = [terms.live_in(vid, k) for k in range(live_in_width[vid])]
+            for k, tid in enumerate(result):
+                out.names.setdefault(tid, f"live-in v{vid}[{k}]")
         else:  # reserved zero VReg: scratch[0], never written
             out.undefined_vregs.append(vid)
             result = [terms.const(0)]
@@ -303,6 +330,12 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
                 memory.store(target, val)
         elif op.get("dest"):
             value(int(op["dest"][1:].split("_")[0]))
+    for name, addr in live_out_names.items():
+        if addr is None:
+            raise ValueError(f"live-out {name} has no scratch address")
+        vid, width = _vreg_id_width(name)
+        for k, tid in enumerate(value(vid)[:width]):
+            out.live_outs[addr + k] = (tid, f"{name}[{k}]")
     # Only the reserved zero VReg may be read without a definition.
     if len(set(out.undefined_vregs)) > 1:
         raise ValueError(f"SSA program reads {len(set(out.undefined_vregs))} undefined VRegs "
@@ -605,6 +638,13 @@ def check(kernel: dict | list, sched: dict) -> Report:
 def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
     ssa = ssa_values(sched, terms, ssa_memory)
     state = _Replay(terms, ssa)
+    # A cut sub-program starts with its live-ins in scratch at their addresses.
+    for name, spec in subprogram_boundary(sched)[0].items():
+        if spec.get("addr") is None:
+            raise ValueError(f"live-in {name} has no scratch address")
+        vid, width = _vreg_id_width(name)
+        for k in range(width):
+            state.scratch[spec["addr"] + k] = terms.live_in(vid, k)
 
     # Non-SSA terms computed by the kernel and not yet shown to be lowering temporaries
     # (a temporary is consumed by an op that produces an SSA value).
@@ -698,6 +738,13 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
         if target not in ssa.stores:
             findings.append(Finding("extra-store", cycle,
                                     f"cycle {cycle}: {slot} stores to mem[{terms.show(target)}]; no SSA op does"))
+
+    for addr, (want, name) in sorted(ssa.live_outs.items()):
+        got = state.read(addr)
+        if got != want:
+            findings.append(Finding(
+                "wrong-live-out", len(instrs),
+                f"live-out {name} at scratch {addr} holds {state.name(got)} at the end; SSA computes {state.name(want)}"))
 
     if kernel_memory is not None:
         for word in sorted(ssa_memory.written | kernel_memory.written):

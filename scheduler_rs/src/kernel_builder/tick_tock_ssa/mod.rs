@@ -124,6 +124,9 @@ pub struct SsaScheduleResult {
     pub shared_route_report: Option<crate::kernel_builder::transform::shared_route::SharedRouteReport>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
     pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
+    /// Live-ins and live-outs when the schedule is of a cut (`kernel_builder::subprogram`);
+    /// None for a whole kernel.
+    pub subprogram: Option<crate::kernel_builder::subprogram::SubprogramBoundary>,
 }
 
 /// SSA-based TickTock Kernel Builder.
@@ -172,6 +175,9 @@ pub struct SsaTickTockKernelBuilder {
     /// `greedy_forced_shifts` applies (`PipelineConfig::forced_shift_ids`): the greedy-only
     /// build does not apply the mode itself. Set after `new()`.
     pub greedy_valu_shift_mode: crate::cpsat_scheduler::ValuShiftMode,
+    /// When set, `build_and_schedule_cpsat` schedules this cut of the program instead of the
+    /// whole kernel (`kernel_builder::subprogram`). Set after `new()`.
+    pub subprogram: Option<crate::kernel_builder::subprogram::SubprogramSpec>,
 }
 
 /// Scratch write size in words for an op (1 for scalar, 8 for vector). Store writes to mem, not scratch.
@@ -706,6 +712,7 @@ pub fn export_partial_result_on_error(
         shared_route_report: ctx.shared_route_report.clone(),
         route_lane_report: ctx.route_lane_report.clone(),
         pure_cse: ctx.pure_cse.clone(),
+        subprogram: ctx.subprogram.clone(),
     };
 
     // Build error message for comment
@@ -803,6 +810,7 @@ impl SsaTickTockKernelBuilder {
             cpsat_scratch_time: crate::cpsat_scheduler::ScratchTime::default(),
             greedy_forced_shifts: None,
             greedy_valu_shift_mode: crate::cpsat_scheduler::ValuShiftMode::Optimize,
+            subprogram: None,
         }
     }
 
@@ -1168,6 +1176,19 @@ impl SsaTickTockKernelBuilder {
                 "After DCE every defined VReg must have a use (CP-SAT scratch model expects this). Dead: {:?}",
                 dead
             );
+        }
+
+        // A cut of the program (sub-program entry point): schedule it alone from here on, with
+        // the same passes and the same CP-SAT model, and return its schedule.
+        if let Some(spec) = self.subprogram.clone() {
+            let run = super::subprogram::apply_cut(&mut ctx, &spec)
+                .and_then(|()| super::subprogram::run_subprogram_cpsat(&mut ctx));
+            if let Err(e) = run {
+                let error = KernelBuilderError::Other(e);
+                export_partial_result_on_error_safe(&ctx, &error);
+                return Err(error);
+            }
+            return ctx.into_result().map_err(KernelBuilderError::Other);
         }
 
         let barrier_count = count_barriers(&ctx.ops);

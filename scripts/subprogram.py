@@ -1,0 +1,144 @@
+"""Cut a sub-program out of the compiler's SSA program and schedule it with the production CP-SAT
+model (solver/subprogram.py, scheduler_rs kernel_builder/subprogram.rs).
+
+    # The chain cone (depth-5..9 tree access of groups [0, G), back to the hash outputs)
+    uv run python -m scripts.subprogram cone SCHED.json --groups 1 --out cut.json
+
+    # Schedule it: same options as the build that wrote SCHED.json
+    uv run python -m scripts.subprogram schedule --options OPTS.json [--plan PLAN.json] \\
+        --cut cut.json --out-json cut_sched.json --save-kernel cut_kernel.json \\
+        --cpsat-deterministic-time 10 [--workers 8]
+
+`schedule` prints the schedule length, the solver's bound (`lb_cycles`; equal to the length only
+when the solve proved it for this model), the cut's live-ins / live-outs and the dataflow replay
+verdict (verification/kernel_dataflow.py: the lowered cut equals its SSA program for all inputs,
+live-ins as unknown words). Op ids in a cut are those of SCHED.json's `ssa_ops`: the program must be
+built with the same options (and extension) for them to match.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+# The chain cone stops at these phases (their values are live-ins), as the hand fragment does.
+CONE_STOP_PHASES = {"hash", "load_data", "init", None}
+CONE_LIVE_IN_OPCODES = {"const_choice", "vbroadcast", "const"}
+
+
+def chain_cone(sched: dict, groups: int, rounds: range = range(5, 10)) -> list[int]:
+    """Op ids of the tree-access cone of groups [0, groups) over `rounds`: its XOR heads and stores,
+    closed backwards over dep_ids, stopping at hash / load / init ops, rounds before the first,
+    constants and broadcasts (live-ins, as in the hand fragment)."""
+    ops = {o["id"]: o for o in sched["ssa_ops"]}
+
+    def info(o):
+        si = o.get("source_info") or {}
+        return si.get("round"), si.get("phase"), si.get("group")
+
+    heads = [
+        o["id"] for o in ops.values()
+        if info(o)[0] in rounds and info(o)[1] == "tree_access" and info(o)[2] in range(groups)
+        and (o["opcode"] == "^" and o["engine"] in ("alu", "valu") or o["engine"] == "store")
+    ]
+    seen: set[int] = set()
+    stack = list(heads)
+    while stack:
+        i = stack.pop()
+        if i in seen or i not in ops:
+            continue
+        o = ops[i]
+        rnd, phase, _ = info(o)
+        if phase in CONE_STOP_PHASES or rnd is None or rnd < rounds.start or o["opcode"] in CONE_LIVE_IN_OPCODES:
+            continue
+        seen.add(i)
+        stack.extend(o.get("dep_ids") or [])
+    return sorted(seen)
+
+
+def cmd_cone(args) -> int:
+    sched = json.load(open(args.sched))
+    cut = {"ops": chain_cone(sched, args.groups, range(args.first_round, args.last_round + 1))}
+    text = json.dumps(cut)
+    if args.out:
+        open(args.out, "w").write(text)
+    else:
+        print(text)
+    print(f"{len(cut['ops'])} ops", file=sys.stderr)
+    return 0
+
+
+def cmd_schedule(args) -> int:
+    from solver.subprogram import schedule_ssa_subprogram
+    from verification.kernel_dataflow import check, format_report
+
+    options = json.load(open(args.options)) if args.options else {}
+    if args.plan:
+        from solver.emission_plan import expand_plan
+
+        plan = json.load(open(args.plan))
+        options["emission_plan"] = expand_plan(
+            plan, options.get("rounds", 16), options.get("batch_size", 256) // 8, options.get("forest_height", 10))
+    cut = json.load(open(args.cut))
+    if args.scratch_budget is not None:
+        cut["scratch_budget"] = args.scratch_budget
+    tuning = json.loads(options.get("cpsat_tuning_json") or "{}") if isinstance(options.get("cpsat_tuning_json"), str) else {}
+    if args.workers is not None:
+        tuning["workers"] = args.workers
+    if tuning:
+        options["cpsat_tuning_json"] = json.dumps(tuning)
+    options["cpsat_deterministic_time"] = args.cpsat_deterministic_time
+    options.setdefault("cpsat_time_limit", args.cpsat_time_limit)
+    instrs, stats = schedule_ssa_subprogram(cut, output_json=args.out_json, verbose=args.verbose, **options)
+    if args.save_kernel:
+        json.dump({"instrs": instrs}, open(args.save_kernel, "w"))
+    lb = stats.get("lb_cycles")
+    proved = lb is not None and lb == stats["cycles"]
+    summary = {
+        "cycles": stats["cycles"],
+        "lb_cycles": lb,
+        "status": "OPTIMAL (bound = length, this model)" if proved else "FEASIBLE",
+        "ops": len(cut["ops"]),
+        "live_ins": len(stats.get("subprogram_live_ins", {})),
+        "live_outs": len(stats.get("subprogram_live_outs", {})),
+        "peak_live": stats.get("peak_live"),
+        "valu_shifted": stats.get("valu_shifted"),
+    }
+    if args.out_json:
+        report = check(instrs, json.load(open(args.out_json)))
+        summary["dataflow"] = "PROVED" if report.ok else "FAILED"
+        if not report.ok:
+            print(format_report(report), file=sys.stderr)
+    print(json.dumps(summary))
+    return 0 if summary.get("dataflow", "PROVED") == "PROVED" else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("cone", help="write the chain cone of a scheduler JSON as a cut")
+    c.add_argument("sched")
+    c.add_argument("--groups", type=int, required=True)
+    c.add_argument("--first-round", type=int, default=5)
+    c.add_argument("--last-round", type=int, default=9)
+    c.add_argument("--out")
+    c.set_defaults(func=cmd_cone)
+    s = sub.add_parser("schedule", help="schedule a cut with the production CP-SAT model")
+    s.add_argument("--options", help="build options JSON (build_kernel_with_args overrides)")
+    s.add_argument("--plan", help="emission plan JSON (expanded with the options' shape)")
+    s.add_argument("--cut", required=True)
+    s.add_argument("--out-json")
+    s.add_argument("--save-kernel")
+    s.add_argument("--scratch-budget", type=int)
+    s.add_argument("--workers", type=int)
+    s.add_argument("--cpsat-deterministic-time", type=float, default=10.0)
+    s.add_argument("--cpsat-time-limit", type=float, default=600.0, help="wall-clock backstop")
+    s.add_argument("--verbose", action="store_true")
+    s.set_defaults(func=cmd_schedule)
+    args = ap.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -913,6 +913,8 @@ pub fn schedule_ssa_cpsat(
         && !live_out_vregs.is_some_and(|vregs| !vregs.is_empty())
         && !live_through_vregs.is_some_and(|vregs| !vregs.is_empty())
         && !greedy_hints.is_some_and(|cycles| cycles.iter().any(|&cycle| cycle < 0))
+        // Release cycles of a cut sub-program's live-in readers distinguish groups too.
+        && !ops.iter().any(|op| op.earliest_issue.is_some())
     {
         let orbits = super::group_symmetry::group_orbits(ops, hints.vector_group_lanes, cse_groups.unwrap_or(&[]));
         super::group_symmetry::symmetric_domains(ops, &orbits, &mut [&mut final_asap, &mut final_alap]);

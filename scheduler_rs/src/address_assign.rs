@@ -155,6 +155,13 @@ pub struct AddressAssignConfig {
     /// even if this allocation happened to fit, so a scheduler/allocator disagreement is never
     /// silent.
     pub scratch_pools: bool,
+    /// Cut sub-program (`kernel_builder::subprogram`): values the program reads but no op of
+    /// it writes. They are in scratch when the program starts: live from cycle 0 to their last
+    /// read (a live-in with a declared address is also in `fixed_vregs`). Empty for a kernel.
+    pub live_in_vregs: HashSet<VReg>,
+    /// Cut sub-program: values written here that the rest of the program reads; they stay
+    /// live after the last cycle (end = last cycle + 1). Empty for a kernel.
+    pub live_out_vregs: HashSet<VReg>,
 }
 
 impl Default for AddressAssignConfig {
@@ -172,6 +179,8 @@ impl Default for AddressAssignConfig {
             cse_consumer_op_ids: HashSet::new(),
             cse_shared_sub_temp_intervals: Vec::new(),
             scratch_pools: false,
+            live_in_vregs: HashSet::new(),
+            live_out_vregs: HashSet::new(),
         }
     }
 }
@@ -381,6 +390,14 @@ pub fn compute_live_intervals(
             intervals.insert(vreg, LiveInterval::new(s, e));
         }
     }
+    // Live-ins of a cut sub-program: in scratch from cycle 0; the second pass extends them to
+    // their last read.
+    for vreg in &config.live_in_vregs {
+        if intervals.contains_key(vreg) {
+            return Err(format!("live-in {:?} is also written by an op of the sub-program", vreg));
+        }
+        intervals.insert(*vreg, LiveInterval::new(0, 0));
+    }
 
     // Second pass: extend end to last READ cycle (LivenessUse).
     for op in ops {
@@ -572,6 +589,20 @@ pub fn compute_live_intervals(
     if let Some(zero) = config.zero_vreg {
         let max_cycle = ops.iter().filter(|op| op.cycle >= 0).map(|op| op.cycle).max().unwrap_or(0);
         intervals.insert(zero, LiveInterval::new(0, max_cycle));
+    }
+
+    // Live-outs of a cut sub-program stay in scratch after its last cycle, where the rest of
+    // the program reads them: no value written in any cycle of this program may reuse them.
+    if !config.live_out_vregs.is_empty() {
+        let max_cycle = ops.iter().filter(|op| op.cycle >= 0).map(|op| op.cycle).max().unwrap_or(0);
+        let last_lane = config.shifted_alu_cycles.values().flatten().copied().max().unwrap_or(0);
+        let end = max_cycle.max(last_lane) + 2;
+        for vreg in &config.live_out_vregs {
+            let Some(interval) = intervals.get_mut(vreg) else {
+                return Err(format!("live-out {:?} is not written by any op of the sub-program", vreg));
+            };
+            interval.end = interval.end.max(end);
+        }
     }
 
     // Debug: print all intervals for VRegs used by vstores

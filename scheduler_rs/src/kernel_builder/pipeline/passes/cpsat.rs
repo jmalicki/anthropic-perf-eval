@@ -29,7 +29,20 @@ impl Pass for CpSatSchedulePass {
             .ok_or_else(|| "CpSatSchedulePass requires cpsat config".to_string())?;
 
         let enable_valu_shift = ctx.config.compiler.enable_valu_shift;
-        let scratch_budget = ctx.cpsat_scratch_budget();
+        // A cut sub-program's live-ins at declared addresses hold those words throughout, as
+        // address assignment reserves them (`fixed_vregs`): they come off the budget instead of
+        // entering the scratch model. (0 = no scratch constraint stays 0.)
+        let scratch_budget = match (&ctx.subprogram, ctx.cpsat_scratch_budget()) {
+            (Some(boundary), budget) if budget > 0 => budget
+                .checked_sub(boundary.fixed_words())
+                .filter(|&b| b > 0)
+                .ok_or_else(|| format!(
+                    "sub-program: live-ins at fixed addresses take {} words, the scratch budget is {}",
+                    boundary.fixed_words(), budget
+                ))?,
+            (_, budget) => budget,
+        };
+        let segment = ctx.subprogram.as_ref().map(|boundary| boundary.segment_inputs(&ctx.ops));
 
         // Build CP-SAT config
         let mut cpsat_config = cpsat_pipeline_config.to_full_kernel_config(scratch_budget);
@@ -103,15 +116,17 @@ impl Pass for CpSatSchedulePass {
                 select_choice_hints: select_hints,
                 const_add_imm_hints: Some(&const_add_imm_hints),
                 eliminate_vbroadcast_hints: None,
-                initial_live: None,
-                live_out_vregs: None,
+                initial_live: segment.as_ref().map(|(initial_live, _)| initial_live.as_slice()),
+                live_out_vregs: segment.as_ref().map(|(_, live_out)| live_out).filter(|s| !s.is_empty()),
                 live_through_vregs: None,
                 cse_groups: cse_groups_ref,
                 vector_group_lanes: Some(&ctx.vector_group_lanes),
                 zero_reserved: ctx.zero_vreg.is_some(),
                 ..Default::default()
             },
-            Some(!greedy_budget_exceeded),
+            // The greedy counts neither a cut's live-ins nor its live-outs past their last
+            // read: its schedule is not known to fit then.
+            Some(!greedy_budget_exceeded && ctx.subprogram.is_none()),
         )
         .and_then(|o| o.ok_or_else(|| "CP-SAT scheduling failed".to_string()))?;
 

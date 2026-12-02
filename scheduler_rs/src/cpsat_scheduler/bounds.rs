@@ -641,12 +641,16 @@ pub fn compute_ssa_asap(ops: &[SsaOp], shiftable_set: &HashSet<usize>) -> HashMa
         in_degree.insert(op.id, op.dep_ids.len() + op.mem_deps.len());
     }
 
-    // Start with ops that have no dependencies
+    // Start with ops that have no dependencies. An op's own earliest issue cycle (set only on
+    // readers of a live-in of a cut sub-program) is its starting value either way.
     let mut queue: VecDeque<usize> = VecDeque::new();
     for op in ops {
+        if let Some(release) = op.earliest_issue {
+            asap.insert(op.id, release.max(0));
+        }
         if op.dep_ids.is_empty() && op.mem_deps.is_empty() {
             queue.push_back(op.id);
-            asap.insert(op.id, 0);
+            asap.entry(op.id).or_insert(0);
         }
     }
 

@@ -1447,6 +1447,19 @@ pub struct SsaOp {
     /// and never its ownership (a transform must verify a site from the ops' definitions).
     /// See `RegionTag` for exactly what a tag records.
     pub region: Option<RegionTag>,
+
+    /// Earliest cycle this op may issue, from outside its dependencies: set only on a cut
+    /// sub-program (`kernel_builder::subprogram`), on readers of a live-in value that becomes
+    /// readable at that cycle. `None` (every op the emitter builds) adds nothing. ASAP
+    /// (`compute_ssa_asap`, and so every CP-SAT domain, the lanes of a shifted op included) and
+    /// the greedy's readiness both start from it.
+    pub earliest_issue: Option<i32>,
+
+    /// The destination is read after this program ends: set only on a cut sub-program, on
+    /// producers of its live-outs (values the rest of the program reads). Such an op is not a
+    /// dead store even when no op of the cut reads its destination. `false` for every op the
+    /// emitter builds.
+    pub live_out: bool,
 }
 
 // ============================================================================
@@ -1767,6 +1780,8 @@ impl SsaOp {
             mem_loc: None,
             mem_deps: Vec::new(),
             region: None,
+            earliest_issue: None,
+            live_out: false,
         }
     }
 
