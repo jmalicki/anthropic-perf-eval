@@ -288,7 +288,43 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
         if ctx.eliminated_vbroadcast_ops.contains(&ssa_op.id) {
             continue;
         }
-        if ctx.shifted_ops.contains(&ssa_op.id) {
+        if let Some(splat) = &ssa_op.vector_literal_splat {
+            let dest = ssa_op.dest.ok_or("literal splat has no destination")?;
+            let base = *ctx.vreg_to_addr.get(&dest).ok_or("literal splat has no scratch address")?;
+            for (lane, &(engine, cycle)) in splat.lanes.iter().enumerate() {
+                let addr = base + lane as i64;
+                let mut slot = ArrayVec::new();
+                let mut reads = HashSet::new();
+                match engine {
+                    Engine::Load => {
+                        slot.push(SlotVal::Str("const".into()));
+                        slot.push(SlotVal::Int(addr));
+                    }
+                    Engine::Flow => {
+                        slot.push(SlotVal::Str("add_imm".into()));
+                        slot.push(SlotVal::Int(addr));
+                        slot.push(SlotVal::Int(0));
+                        reads.insert(0);
+                    }
+                    _ => return Err("invalid literal splat engine".into()),
+                }
+                slot.push(SlotVal::Int(splat.value));
+                result.push(Op {
+                    id: SsaId::encode_with_sub_index(ssa_op.id, lane).as_usize(),
+                    engine,
+                    slot,
+                    cycle,
+                    dep_ids: HashSet::new(),
+                    reads,
+                    writes: [addr].into(),
+                    last_use_reads: HashSet::new(),
+                    produces_constant: Some(splat.value),
+                    trace_id: None,
+                    from_const_choice: None,
+                    from_select_choice: None,
+                });
+            }
+        } else if ctx.shifted_ops.contains(&ssa_op.id) {
             // Expand shifted VALU op to 8 ALU ops
             // Use individual cycles if available (from CP-SAT), otherwise use completion_cycle
             let alu_cycles = ctx.shifted_alu_cycles.get(&ssa_op.id);

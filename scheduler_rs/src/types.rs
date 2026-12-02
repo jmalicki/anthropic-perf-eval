@@ -352,6 +352,14 @@ pub enum VecConstEncoding {
     Derive { opcode: Opcode, operands: Vec<i64> },
 }
 
+/// Native schedule for a vector literal materialized into its contiguous lanes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VectorLiteralSplat {
+    pub value: i64,
+    /// Physical lane order, each with its actual LOAD or FLOW issue cycle.
+    pub lanes: Vec<(Engine, i32)>,
+}
+
 // ============================================================================
 // AluDeriveInfo
 // ============================================================================
@@ -1391,6 +1399,8 @@ pub struct SsaOp {
     /// other op and on broadcasts nothing is offered for (then the broadcast lowers as today).
     /// The scheduler picks one per op (CP-SAT); until that model exists, `Broadcast` is used.
     pub vector_const_alternatives: Option<Vec<VecConstEncoding>>,
+    /// Selected by CP-SAT. Its logical SSA issue cycle is the last lane write.
+    pub vector_literal_splat: Option<VectorLiteralSplat>,
 
     /// Source location for debugging (file:line where this op was emitted)
     pub source: Option<&'static std::panic::Location<'static>>,
@@ -1788,6 +1798,7 @@ impl SsaOp {
             cycle: -1,
             produces_constant: None,
             vector_const_alternatives: None,
+            vector_literal_splat: None,
             source: None,
             var_type: None,
             source_info: None,
