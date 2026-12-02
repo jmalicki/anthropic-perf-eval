@@ -102,12 +102,12 @@ def test_refuses_a_later_setup_reading_the_overwritten_band():
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
 
 
-def _chain_options(deep_pointer, flow=False):
+def _chain_options(deep_pointer, flow=False, lookup="anchor"):
     """Chain part B on a small shape: depth-5 records in the tree at a 4-word stride; the
     depth-7 gather (round 7) takes its address from the depth-5 record address."""
     groups = BATCH // 8
     options = _graded_options() | {"forest_height": 8, "rounds": 10}
-    options["packet_records"] = _records(stride=4, continue_pointer=True, continue_pointer_flow=flow)
+    options["packet_records"] = _records(stride=4, continue_pointer=True, continue_pointer_flow=flow, lookup=lookup)
     if deep_pointer:
         options |= {
             "deep_pointer_mode": "window-flow",
@@ -122,6 +122,25 @@ def test_chained_address_two_levels_below_replays(deep_pointer, flow):
     options = _chain_options(deep_pointer, flow)
     instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
     assert not stats["budget_exceeded"]
+    _replay_values(instructions, options)
+
+
+@pytest.mark.parametrize("flow", [False, True])
+def test_chained_address_from_a_mirrored_lookup_replays(flow, tmp_path):
+    """The R39 continuation reads the depth-5 record address of a group that reached it by
+    the mirrored (unanchored) lookup: that address must be the tree-based one setup wrote."""
+    import json
+
+    from verification.kernel_dataflow import check, format_report
+
+    options = _chain_options(False, flow, lookup="mirrored")
+    out = tmp_path / "sched.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    report = check(instructions, json.load(open(out)))
+    assert report.ok, format_report(report)
     _replay_values(instructions, options)
 
 
