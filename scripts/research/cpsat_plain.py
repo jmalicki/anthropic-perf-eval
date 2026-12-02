@@ -47,6 +47,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--drop-prefix", default="")
     ap.add_argument("--no-hint", action="store_true")
+    ap.add_argument("--lb", type=int, help="raise the makespan domain's lower bound (valid bound only)")
     ap.add_argument("--complete-hint", action="store_true",
                     help="first complete a partial hint (fix hinted primary values, solve the rest)")
     ap.add_argument("--complete-dtime", type=float, default=20.0)
@@ -62,6 +63,10 @@ def main() -> int:
     dropped = drop_named_constraints(m, tuple(a.drop_prefix.split(","))) if a.drop_prefix else 0
     hint = dict(zip(m.solution_hint.vars, m.solution_hint.values))
     hint_ms = hint.get(names["makespan"])
+    if a.lb is not None:
+        # a valid lower bound (e.g. cpsat-bench/<inst>/ti_lp.json; D: proved by the LP)
+        d = m.variables[names["makespan"]].domain
+        d[0] = max(d[0], a.lb)
     if a.no_hint:
         m.ClearField("solution_hint")
     completion = None
@@ -111,7 +116,7 @@ def main() -> int:
     name = s.status_name(st)
     ms = r.solution[names["makespan"]] if name in ("OPTIMAL", "FEASIBLE") else None
     out = dict(model=a.model, preset=a.preset, workers=a.workers, seed=a.seed, dtime_budget=a.dtime,
-               dropped_rows=dropped, hint_makespan=hint_ms, hint_completion=completion, status=name, makespan=ms,
+               dropped_rows=dropped, lb=a.lb, hint_makespan=hint_ms, hint_completion=completion, status=name, makespan=ms,
                bound=r.best_objective_bound, dtime=round(r.deterministic_time, 2), wall=round(r.wall_time, 1),
                stopped_on=("optimal" if name in ("OPTIMAL", "INFEASIBLE") else
                            "dtime" if r.deterministic_time >= a.dtime * 0.98 else
