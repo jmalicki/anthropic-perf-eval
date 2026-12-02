@@ -41,6 +41,7 @@ def main() -> None:
     ap.add_argument("--variants", default="")
     ap.add_argument("--solution")
     ap.add_argument("--lb", type=int)
+    ap.add_argument("--hint-from", help="replace the hint by a full solution (JSON list) of a model with the same variables")
     ap.add_argument("--ub", type=int, help="makespan <= U (feasibility probe: INFEASIBLE proves makespan >= U+1)")
     a = ap.parse_args()
     m = load_model(a.model)
@@ -101,6 +102,15 @@ def main() -> None:
         d = m.variables[names["makespan"]].domain
         d[0] = max(d[0], a.lb)
         notes.append(f"makespan >= {a.lb}")
+    if a.hint_from:
+        with open(a.hint_from) as f:
+            sol = json.load(f)
+        vals = sol if isinstance(sol, list) else sol["values"]
+        assert len(vals) == len(m.variables), "solution from a model with a different variable list"
+        m.ClearField("solution_hint")
+        m.solution_hint.vars.extend(range(len(vals)))
+        m.solution_hint.values.extend(vals)
+        notes.append(f"hint from {a.hint_from} (makespan {vals[names['makespan']]})")
     if a.ub is not None:
         d = m.variables[names["makespan"]].domain
         d[-1] = min(d[-1], a.ub)
