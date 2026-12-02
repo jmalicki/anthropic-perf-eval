@@ -474,7 +474,17 @@ pub fn compute_live_intervals(
     // Only extend when the VReg is never read: if it is read at the same cycle as def ([C, C]),
     // we must not extend, so that two such VRegs (e.g. two vstore value sources at cycle C)
     // remain distinct for allocation and get different addresses.
-    let used_vregs: HashSet<VReg> = ops.iter().flat_map(|op| op.srcs.iter().filter_map(|s| s.as_vreg())).collect();
+    // An operand the op does not read on its chosen form is no use: a delta select on the
+    // multiply-add form does not read its true arm (`SsaOp::true_arm_read_only_by_vselect`).
+    let used_vregs: HashSet<VReg> = ops
+        .iter()
+        .flat_map(|op| {
+            let unread = (op.opcode == Opcode::SelectChoice && config.select_fma_ops.contains(&op.id))
+                .then(|| op.true_arm_read_only_by_vselect())
+                .flatten();
+            op.srcs.iter().filter_map(|s| s.as_vreg()).filter(move |v| Some(*v) != unread)
+        })
+        .collect();
     for (vreg, interval) in intervals.iter_mut() {
         if interval.start == interval.end && !used_vregs.contains(vreg) {
             // Dead VReg: written but never read. Extend by 1 to prevent

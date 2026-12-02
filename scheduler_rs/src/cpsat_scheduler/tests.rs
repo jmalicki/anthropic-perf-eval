@@ -8049,7 +8049,7 @@ mod delta_select_true_arm_tests {
             &ops,
             SsaCpsatConfig {
                 time_limit_secs: 30.0,
-                verbose: false,
+                verbose: std::env::var("DELTA_SELECT_TEST_VERBOSE").is_ok(),
                 enable_valu_shift: false,
                 scratch_budget: 1536,
                 select_choice_mode: mode,
@@ -8059,7 +8059,7 @@ mod delta_select_true_arm_tests {
             None,
         )
         .unwrap()
-        .unwrap()
+        .unwrap_or_else(|| panic!("no solution with {:?}", mode))
     }
 
     #[cfg(feature = "cpsat")]
