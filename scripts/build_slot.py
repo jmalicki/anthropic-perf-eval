@@ -257,6 +257,13 @@ def queue_lock():
         yield
 
 
+def queue_snapshot() -> tuple[list[Entry], dict[str, int]]:
+    if not os.path.isdir(_path("queue")):
+        return [], {}
+    with queue_lock():
+        return live_entries(), priorities()
+
+
 def enqueue(who: str, slot: str, purpose: str, minutes: float):
     """Create and lock this process's queue entry; return (open locked file, path)."""
     seq = time.monotonic_ns()
@@ -350,6 +357,9 @@ def inherited_slot_fd(slot: str) -> int | None:
     try:
         fd = int(os.environ.get("PERF_EVAL_BUILD_SLOT_FD", ""))
         if os.path.samestat(os.fstat(fd), os.stat(path)) and is_locked(path):
+            # A separate open of the same inode must not pass while the true owner
+            # holds the flock. Reapplying LOCK_EX to the inherited description is safe.
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return fd
     except (OSError, ValueError, OverflowError):
         pass
@@ -576,8 +586,7 @@ def _queue_lines(entries: list[Entry], prio: dict[str, int]) -> list[str]:
 
 def status_data(with_procs: bool = True) -> dict:
     slots = {s: holder(s) for s in SLOTS}
-    entries = live_entries()
-    prio = priorities()
+    entries, prio = queue_snapshot()
     data = {"slots": slots, "queue": [e.__dict__ for e in ordered(entries, prio)], "priorities": prio}
     if with_procs:
         holder_pids = {}
@@ -631,8 +640,8 @@ def cmd_status(args) -> int:
 
 
 def cmd_queue(args) -> int:
-    entries = live_entries()
-    print("\n".join(_queue_lines(entries, priorities()) or ["queue empty"]))
+    entries, prio = queue_snapshot()
+    print("\n".join(_queue_lines(entries, prio) or ["queue empty"]))
     return 0
 
 

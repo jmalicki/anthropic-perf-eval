@@ -260,3 +260,20 @@ def test_wrapper_forwards_termination_and_releases_slot(tmp_path):
     holder.proc.send_signal(signal.SIGTERM)
     assert holder.proc.wait(timeout=WAIT) == 128 + signal.SIGTERM
     assert "A  free" in _cli(lock, "status", "--no-procs").stdout
+
+
+def test_separate_descriptor_cannot_reuse_a_held_slot(tmp_path):
+    lock = tmp_path / "locks"
+    holder = Job(tmp_path, "holder", "A", lock)
+    _poll(holder.running, "holder")
+    cmd = [sys.executable, SCRIPT, "run", "--slot", "A", "--who", "stale", "--purpose", "p", "--minutes", "1"]
+    with open(lock / "slot-A.lock", "r+") as independent:
+        fd = independent.fileno()
+        env = dict(_env(lock), PERF_EVAL_BUILD_SLOT="A", PERF_EVAL_BUILD_SLOT_FD=str(fd))
+        with subprocess.Popen([*cmd, "--", sys.executable, "-c", "pass"], env=env, pass_fds=(fd,)) as waiter:
+            try:
+                _poll(_queued(lock, 1), "unrelated descriptor to queue")
+                assert waiter.poll() is None
+            finally:
+                holder.finish()
+            assert waiter.wait(timeout=WAIT) == 0
