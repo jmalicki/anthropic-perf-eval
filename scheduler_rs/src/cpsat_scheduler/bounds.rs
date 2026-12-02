@@ -788,6 +788,8 @@ pub fn compute_ssa_alap(ops: &[SsaOp], horizon: i32, shiftable_set: &HashSet<usi
                 // A vselect-only edge does not bound its producer: the multiply-add form never
                 // reads it (the order still counts it).
                 if op.vselect_only_deps.contains(&dep_id) {
+                    // Unbounded by this consumer: the horizon, unless another consumer bounds it.
+                    alap.entry(dep_id).or_insert(horizon - 1);
                     if let Some(deg) = out_degree.get_mut(&dep_id) {
                         *deg -= 1;
                         if *deg == 0 {
