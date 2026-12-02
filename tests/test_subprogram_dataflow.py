@@ -126,10 +126,7 @@ def test_context_reconstructs_a_live_in_from_scalar_lane_definitions():
     lanes = list(range(20, 28))
     sched["vector_group_lanes"]["1"] = lanes
     context = {
-        "ssa_ops": [
-            {"id": lane, "opcode": "const", "dest": f"v{lane}_s", "srcs": [{"Imm": lane}]}
-            for lane in lanes
-        ],
+        "ssa_ops": [{"id": lane, "opcode": "const", "dest": f"v{lane}_s", "srcs": [{"Imm": lane}]} for lane in lanes],
     }
     terms = Terms()
     values = ssa_values(sched, terms, context=context)
@@ -148,13 +145,27 @@ def test_cli_reports_incumbent_at_wall_limit_as_incomplete(tmp_path, monkeypatch
         "solver.subprogram.schedule_ssa_subprogram",
         lambda *args, **kwargs: (
             [],
-            {"cycles": 8, "lb_cycles": 7, "cpsat_status": "Feasible",
-             "cpsat_stop": "wall-clock backstop", "cpsat_deterministic_time": 0.125},
+            {
+                "cycles": 8,
+                "lb_cycles": 7,
+                "cpsat_status": "Feasible",
+                "cpsat_stop": "wall-clock backstop",
+                "cpsat_deterministic_time": 0.125,
+            },
         ),
     )
     args = Namespace(
-        options=None, plan=None, cut=cut, scratch_budget=None, workers=1, cpsat_deterministic_time=1.0,
-        cpsat_time_limit=5.0, out_json=None, verbose=False, save_kernel=None, context=None,
+        options=None,
+        plan=None,
+        cut=cut,
+        scratch_budget=None,
+        workers=1,
+        cpsat_deterministic_time=1.0,
+        cpsat_time_limit=5.0,
+        out_json=None,
+        verbose=False,
+        save_kernel=None,
+        context=None,
     )
     assert cmd_schedule(args) == 2
     summary = json.loads(capsys.readouterr().out)
