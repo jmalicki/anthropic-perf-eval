@@ -13,7 +13,8 @@ levels 4 and 6.
 OR-Tools 9.15.6755, the hint in each export, interleaved search with four workers, seed 0 and a target
 of 30 deterministic units. The solver checks its budget at batch boundaries. Constraint counts
 exclude the intervals shown separately. Choice columns count named literals, including literals
-for alternatives disabled by other rows.
+for alternatives disabled by other rows. Runs interrupted before their deterministic budget
+are reported as incomplete at consumed deterministic time.
 
 Within the 431-op benchmark emission, the comparable sequence is 1 → 2 → 3 → 6 → 7. It ends with
 a 54-cycle incumbent and a certified floor of 53. With one seed, energetic tightening reduced
@@ -39,7 +40,7 @@ described in [the bound-stage notes](../cpsat-bound-stage.md). The Z3 lane compa
 check and the resource-bound and bucket-row instance checks all returned UNSAT in their
 stated scopes (`LANE-sorted-pinned-dag`, `RB1-bounds-sound`, `MR2-rows-sound-bucket-1`).
 
-| Level | Step | vars | domain width | cons | intervals | choice literals | status | best | bound | dtime used | to best | to OPTIMAL | restrictions |
+| Level | Step | vars | domain width | cons | intervals | choice literals | status | best | bound | dtime used | to best (dtime) | to OPTIMAL (dtime) | restrictions |
 |---|---|---:|---:|---:|---:|---|---|---:|---:|---:|---:|---:|---|
 | 5 | 0. open, pre-fix rows (export 7259e57b; old capacity_valu / capacity_load) | 3307 | 1228814 | 13235 | 2506 | const_choice 18, const_choice_enc 14, cse_sub_active 8, select_choice 8, shift 200 | FEASIBLE | 55 | 47 | 30.097 | 3.781 |  | capacity_valu / capacity_load overcount (bug)<br>energetic ASAP/ALAP (D) |
 | 5 | 1. open, rows fixed (#297, #317), no ASAP/ALAP tightening | 3307 | 1229027 | 13235 | 2506 | const_choice 18, const_choice_enc 14, cse_sub_active 8, select_choice 8, shift 200 | FEASIBLE | 54 | 47 | 30.649 | 24.892 |  |  |
@@ -86,20 +87,36 @@ before using `--legacy-fma-field`. The corrected relaxation graph digest is
 At horizon 52 the checked integer Farkas margin is 1,531,227 at scale 1,000,000. Steps 6 and 7
 use the same export, SHA-256
 `1e56921cdb9746c53244541d94ca9efa9d21c66191b3ac1f09f6f826febea0da`.
-The solver script's JSON records each model's input hash and search trajectory. Steps 1 through 3
+The solver checks the pinned model SHA-256, graph digest, bound, and exact certificate result
+before injecting a floor. Its output records each model's input hash and search trajectory. Steps 1 through 3
 were byte-identical to their historical exports. Step 3's data is the seed-0 run in the saved
 five-seed experiment.
 
-The Stage 1 inputs were prepared with `scripts/research/stage1_small.py` from #320 at
-`bedf7484`, using the 902 base reduced to `r3-b64` and its `FOLD+HR` pick. The script's
-`plan`, `calibrate`, `solve` and two `cpsat` invocations prepare these inputs. Set `LEVELS_STAGE1_DIR` to the export directory containing `base.cpsat.pb` and `pick.cpsat.pb`.
+The Stage 1 tools are on #320 at `bedf7484`, for the packet-free 902 reduction and the
+`FOLD+HR` pick. From a worktree at that revision, build the inputs with
+`scripts/research/stage1_small_run.sh "$STAGE1_ROOT" r3-b64`. The wrapper runs
+`plan`, `calibrate`, `solve`, `cpsat --arm pick`, and `cpsat --arm base`
+with `--shape r3-b64 --out "$STAGE1_ROOT/r3-b64"`.
+From the comparison checkout, validate and measure those exports.
+
+```bash
+export LEVELS_STAGE1_DIR="$STAGE1_ROOT/r3-b64"
+for arm in base pick; do
+  uv run python -m scripts.research.check_select_latency \
+    "$LEVELS_STAGE1_DIR/$arm.greedy.ssa.json=$LEVELS_STAGE1_DIR/$arm.cpsat.pb"
+  uv run python -m scripts.research.time_indexed_bound "$LEVELS_STAGE1_DIR/$arm.greedy.ssa.json" \
+    --legacy-fma-field --fma-latency --certify --json "$LEVELS_STAGE1_DIR/$arm.floor.json"
+done
+uv run python -m scripts.research.levels_table docs/research/levels/r3b64.json \
+  --only 8a,8b --dtime 30 --workers 4
+```
+
 The same latency audit matched the eight two-cycle selects in both Stage 1 exports. Their
 corrected relaxation graph digests are
 `f49e330a1c19c9e2093afda3ea64e4232c44e5212e711cfd3b043fe26ed5d7ce` and
 `cff3a8500b1cd729c04ceb1f77b6989e85441734fb5590025b1224ac7c6cb29b`.
-Run `time_indexed_bound.py --legacy-fma-field --fma-latency --certify` on each arm's greedy
-SSA to verify the floors, then run `levels_table.py --only 8a,8b` on the same spec. The exact
-checks at horizons 49 and 47 gave margins 171,552 and 30,049 at scale 1,000,000. The exported model SHA-256 hashes are
+The exact checks at horizons 49 and 47 gave margins 171,552 and 30,049 at scale 1,000,000.
+The exported model SHA-256 hashes are
 `733ac06151565401bd8c5a445598f25f66fa3952076169902349791f7d7a80ab` (base) and
 `ea79e3d2dadf924baa8017940aeaba5dc0e5b5730a8148b96bf806c88148ca00` (pick).
 

@@ -22,8 +22,9 @@ argued) or H (heuristic: "OPTIMAL" is then optimal for the restricted model only
 
 Every solve: the model's own hint, OR-Tools' default portfolio in interleaved search, the same
 worker count and budget (floored at 10: smaller budgets are not comparable, WORKER_RULES).
-A solve is a solver-slot (S) job: run in the background. With --replay-dir the script saves the
-seed-0 incumbent and original model for each solved step. Pass that step's directory to
+Runs stopped early are reported incomplete at consumed deterministic time and excluded from
+seed comparisons. A solve is a solver-slot (S) job. --replay-dir saves the seed-0 incumbent and original model
+for each solved step. Pass that step's directory to
 CPSAT_REPLAY_DIR when rebuilding the generator with the same options. CP-SAT fixes all
 variables to the saved assignment, then the normal lowering and validation path runs.
 
@@ -39,8 +40,15 @@ import hashlib
 import json
 import os
 import re
-import time
+import statistics
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.research.solver_budget import budget_stop, run_status  # noqa: E402
 
 
 def load(path):
@@ -129,6 +137,48 @@ def hint_makespan(m):
     return coeff * hint[var] + off
 
 
+def certified_floor(step, model_hash):
+    """Verify the pinned export and the checked relaxation certificate for this step."""
+    floor = step.get("lb")
+    if "certificate" not in step:
+        return floor
+    path = Path(os.path.expandvars(os.path.expanduser(step["certificate"])))
+    if model_hash != step["pb_sha256"]:
+        raise ValueError(f"{step['step']}: model SHA-256 differs from the pinned export")
+    cert = json.loads(path.read_text())
+    if not (
+        isinstance(floor, int)
+        and cert.get("lp_bound") == floor
+        and cert.get("certificate_at") == floor - 1
+        and (cert.get("certificate") or {}).get("valid") is True
+        and cert.get("ssa_sha256") == step["graph_sha256"]
+    ):
+        raise ValueError(f"{step['step']}: certificate {path} does not verify the pinned floor and graph")
+    return floor
+
+
+def seed_summary(runs):
+    complete = [run for run in runs if run["complete"]]
+    bests = sorted(run["best"] for run in complete if run["best"] is not None)
+    bounds = [run["bound"] for run in complete if run["bound"] is not None]
+    to_best = [run["dtime_to_best"] for run in complete if run["dtime_to_best"] is not None]
+    used = [run["dtime_used"] for run in complete]
+    to_optimal = [run["dtime_to_optimal"] for run in complete if run["dtime_to_optimal"] is not None]
+    return {
+        "n": len(runs),
+        "complete": len(complete),
+        "best_min": bests[0] if bests else None,
+        "best_median": statistics.median(bests) if bests else None,
+        "bests": bests,
+        "bound_max": max(bounds, default=None),
+        "optimal": len(to_optimal),
+        "dtime_used_median": statistics.median(used) if used else None,
+        "dtime_to_best_median": statistics.median(to_best) if to_best else None,
+        "dtime_to_optimal_median": statistics.median(to_optimal) if to_optimal else None,
+        "runs": runs,
+    }
+
+
 def solve(m, dtime, workers, wall, seed=0, params=None, *, save_solution=None):
     from google.protobuf import text_format
     from ortools.sat.python import cp_model
@@ -150,7 +200,6 @@ def solve(m, dtime, workers, wall, seed=0, params=None, *, save_solution=None):
     log = []
     s.log_callback = log.append
     traj = []
-    t0 = time.time()
 
     class CB(cp_model.CpSolverSolutionCallback):
         def on_solution_callback(self):
@@ -158,7 +207,6 @@ def solve(m, dtime, workers, wall, seed=0, params=None, *, save_solution=None):
                 {
                     "objective": self.objective_value,
                     "dtime": round(self.deterministic_time, 3),
-                    "wall": round(time.time() - t0, 2),
                 }
             )
 
@@ -169,31 +217,27 @@ def solve(m, dtime, workers, wall, seed=0, params=None, *, save_solution=None):
     dtime_best = next((t["dtime"] for t in traj if best is not None and t["objective"] <= best), None)
     if save_solution is not None and best is not None:
         save_solution.write_text(json.dumps(list(r.solution)) + "\n")
-    used = round(r.deterministic_time, 3)
+    used = r.deterministic_time
+    stopped_on = budget_stop(name, r.deterministic_time, p.max_deterministic_time, r.wall_time, p.max_time_in_seconds)
     bound_events = []
     for line in log:
-        mm = re.match(r"^#(Bound|Done|Model)\s+([\d.]+)s\s+best:(\S+)\s+next:\[(\S*?),", line)
-        if mm and mm.group(1) == "Bound":
-            bound_events.append((float(mm.group(2)), mm.group(4)))
+        mm = re.match(r"^#Bound\s+[\d.]+s\s+best:\S+\s+next:\[(\S*?),", line)
+        if mm:
+            bound_events.append(mm.group(1))
     return {
         "status": name,
         "best": best,
-        "first_bound": bound_events[0][1] if bound_events else None,
+        "first_bound": bound_events[0] if bound_events else None,
         "bound_events": bound_events[:20],
         "bound": r.best_objective_bound,
-        "dtime_budget": dtime,
+        "dtime_budget": p.max_deterministic_time,
         "dtime_used": used,
         "dtime_to_best": dtime_best,
         "dtime_to_optimal": used if name == "OPTIMAL" else None,
-        "wall": round(r.wall_time, 1),
-        "workers": workers,
-        "stopped_on": (
-            "optimal"
-            if name in ("OPTIMAL", "INFEASIBLE")
-            else "dtime"
-            if used >= dtime * 0.98
-            else "wall-clock (not reproducible)"
-        ),
+        "workers": p.num_workers,
+        "seed": p.random_seed,
+        "stopped_on": stopped_on,
+        "complete": stopped_on in ("proof", "dtime"),
         "incumbents": [(t["objective"], t["dtime"]) for t in traj],
     }
 
@@ -217,9 +261,9 @@ def run(spec, dtime, workers, wall, info_only, seeds=1, only=None, *, replay_dir
             continue
         path = Path(os.path.expandvars(os.path.expanduser(step["pb"])))
         raw_model = path.read_bytes()
-        m = with_lower_bound(parse_model(raw_model), step.get("lb"))
         row["pb"] = str(path)
         row["pb_sha256"] = hashlib.sha256(raw_model).hexdigest()
+        m = with_lower_bound(parse_model(raw_model), certified_floor(step, row["pb_sha256"]))
         row.update(model_size(m))
         if not info_only:
             save_solution = None
@@ -233,31 +277,21 @@ def run(spec, dtime, workers, wall, info_only, seeds=1, only=None, *, replay_dir
             runs.extend(solve(m, budget, workers, wall, seed) for seed in range(1, seeds))
             row.update(runs[0])
             if seeds > 1:
-                bests = sorted(r["best"] for r in runs if r["best"] is not None)
-                bounds = sorted(r["bound"] for r in runs)
-                to_best = sorted(r["dtime_to_best"] for r in runs if r["dtime_to_best"] is not None)
-                row["seeds"] = {
-                    "n": seeds,
-                    "best_min": bests[0] if bests else None,
-                    "best_median": bests[len(bests) // 2] if bests else None,
-                    "bests": bests,
-                    "bound_max": bounds[-1],
-                    "optimal": sum(r["status"] == "OPTIMAL" for r in runs),
-                    "dtime_to_best_median": to_best[len(to_best) // 2] if to_best else None,
-                    "runs": runs,
-                }
+                row["seeds"] = seed_summary(runs)
         rows.append(row)
         print(
             f"[{step.get('level')}] {step['step']}: "
             + json.dumps(
                 {
-                    k: row.get(k)
+                    k: run_status(row) if k == "status" else row.get(k)
                     for k in (
                         "variables",
                         "constraints",
                         "intervals",
                         "choice_literals",
                         "status",
+                        "complete",
+                        "stopped_on",
                         "best",
                         "bound",
                         "dtime_used",
@@ -273,7 +307,7 @@ def run(spec, dtime, workers, wall, info_only, seeds=1, only=None, *, replay_dir
 
 def markdown(rows):
     out = [
-        "| Level | Step | vars | domain width | cons | intervals | choice literals | status | best | bound | dtime used | to best | to OPTIMAL | restrictions |",
+        "| Level | Step | vars | domain width | cons | intervals | choice literals | status | best | bound | dtime used | to best (dtime) | to OPTIMAL (dtime) | restrictions |",
         "|---|---|---:|---:|---:|---:|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for r in rows:
@@ -287,20 +321,27 @@ def markdown(rows):
         def f(x):
             return "" if x is None else (f"{x:g}" if isinstance(x, float) else str(x))
 
+        status = run_status(r)
         sd = r.get("seeds")
         if sd:
+            incomplete = [run_status(run) for run in sd["runs"] if not run["complete"]]
+            status = f"{sd['complete']}/{sd['n']} complete, {sd['optimal']} OPTIMAL"
+            if incomplete:
+                status += "<br>" + "<br>".join(incomplete)
             best = (
                 f"min {sd['best_min']:g} / med {sd['best_median']:g}" if sd["best_min"] is not None else "no incumbent"
             )
             r = {
                 **r,
-                "best": f"{best} ({sd['n']} seeds)",
+                "best": best,
                 "bound": sd["bound_max"],
+                "dtime_used": sd["dtime_used_median"],
                 "dtime_to_best": sd["dtime_to_best_median"],
+                "dtime_to_optimal": sd["dtime_to_optimal_median"],
             }
         out.append(
             f"| {r['level']} | {r['step']} | {r['variables']} | {r['domain_width']} | {r['constraints']} | {r['intervals']} | {ch} | "
-            f"{f(r.get('status'))} | {f(r.get('best'))} | {f(r.get('bound'))} | {f(r.get('dtime_used'))} | "
+            f"{status} | {f(r.get('best'))} | {f(r.get('bound'))} | {f(r.get('dtime_used'))} | "
             f"{f(r.get('dtime_to_best'))} | {f(r.get('dtime_to_optimal'))} | {restr} |"
         )
     return "\n".join(out)
@@ -337,7 +378,9 @@ def main(argv=None):
     md = markdown(rows)
     print(md)
     if a.out:
-        Path(a.out).write_text(json.dumps({"dtime": a.dtime, "workers": a.workers, "rows": rows}, indent=1))
+        Path(a.out).write_text(
+            json.dumps({"dtime": max(a.dtime, MIN_BUDGET), "workers": a.workers, "rows": rows}, indent=1)
+        )
     if a.md:
         Path(a.md).write_text(md + "\n")
 

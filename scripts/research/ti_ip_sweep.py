@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts.research.solver_budget import run_status  # noqa: E402
 from scripts.research.time_indexed_bound import heads_tails, ip_solve, lp_bound, ops_with_alternatives  # noqa: E402
 
 
@@ -49,6 +51,7 @@ def main(argv=None):
     ap.add_argument("instances", nargs="+")
     ap.add_argument("--dtime", type=float, default=60.0)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--wall", type=float, default=7200.0, help="wall-clock backstop (s)")
     ap.add_argument("--out")
     ap.add_argument(
         "--legacy-fma-field",
@@ -74,7 +77,7 @@ def main(argv=None):
         ops = ops_with_alternatives(d, **timing)
         head, tail, _ = heads_tails(ops)
         horizon = d.get("total_cycles") or floor + 30
-        ip = ip_solve(ops, head, tail, horizon, a.dtime, a.workers, minimize=True, lb=floor)
+        ip = ip_solve(ops, head, tail, horizon, a.dtime, a.workers, minimize=True, lb=floor, wall=a.wall)
         sched = ip.pop("schedule", None)
         if a.save_schedules and sched:
             Path(a.save_schedules).mkdir(parents=True, exist_ok=True)
@@ -89,29 +92,36 @@ def main(argv=None):
                 out_s[i] = per
             dest = Path(a.save_schedules) / f"{name}.ti_schedule.json"
             dest.write_text(
-                json.dumps({"objective": ip.get("objective"), "status": ip["status"], "ops": out_s}, indent=0)
+                json.dumps(
+                    {
+                        **{k: ip.get(k) for k in ("objective", "status", "dtime_used", "complete", "stopped_on")},
+                        "ops": out_s,
+                    },
+                    indent=0,
+                )
             )
             print(f"  schedule -> {dest}", flush=True)
+        bound = ip.get("bound")
         row = {
             "instance": name,
             "ops": len(ops),
             "lp_floor": floor,
             "lp_certified": True,
             "ip": ip,
-            "ip_floor": int(ip["objective"]) if ip["status"] == "OPTIMAL" else int(-(-ip.get("bound", 0) // 1)),
+            "ip_floor": max(floor, math.ceil(bound)) if ip["complete"] and bound is not None else None,
             "full_model": known or None,
             "horizon": horizon,
         }
         rows.append(row)
         print(json.dumps({k: v for k, v in row.items()}), flush=True)
-    print("| instance | ops | LP floor | TI IP status | TI IP opt / bound | dtime used | wall | full model |")
-    print("|---|---:|---:|---|---|---:|---:|---|")
+    print("| instance | ops | LP floor | TI IP status | TI IP opt / bound | dtime used | full model |")
+    print("|---|---:|---:|---|---|---:|---|")
     for r in rows:
         ip = r["ip"]
         ob = f"{ip.get('objective', '')} / {ip.get('bound', '')}"
         print(
-            f"| {r['instance']} | {r['ops']} | {r['lp_floor']} | {ip['status']} | {ob} | {ip['dtime_used']} | "
-            f"{ip['wall']} | {r['full_model'] or ''} |"
+            f"| {r['instance']} | {r['ops']} | {r['lp_floor']} | {run_status(ip)} | {ob} | {ip['dtime_used']} | "
+            f"{r['full_model'] or ''} |"
         )
     if a.out:
         Path(a.out).write_text(json.dumps({"dtime": a.dtime, "workers": a.workers, "rows": rows}, indent=1))

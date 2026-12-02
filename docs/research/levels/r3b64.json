@@ -112,7 +112,10 @@
     "class": "D",
     "why": "LP certificate; relaxation validity argued, not machine-proved"
    }
-  ]
+  ],
+  "certificate": "$LEVELS_EXPORT_DIR/floor.json",
+  "pb_sha256": "1e56921cdb9746c53244541d94ca9efa9d21c66191b3ac1f09f6f826febea0da",
+  "graph_sha256": "d989c5592cfabfb32d5ac0a4e58fea4140ee3e4189eab0b3009b51433194765c"
  },
  {
   "level": 5,
@@ -137,7 +140,10 @@
   "pb": "$LEVELS_STAGE1_DIR/base.cpsat.pb",
   "lb": 50,
   "lb_source": "Corrected #335 FMA-latency LP, exact Farkas check at 49",
-  "note": "Separate fixed emission from the benchmark arm (steps 0–7)."
+  "note": "Separate fixed emission from the benchmark arm (steps 0–7).",
+  "certificate": "$LEVELS_STAGE1_DIR/base.floor.json",
+  "pb_sha256": "733ac06151565401bd8c5a445598f25f66fa3952076169902349791f7d7a80ab",
+  "graph_sha256": "f49e330a1c19c9e2093afda3ea64e4232c44e5212e711cfd3b043fe26ed5d7ce"
  },
  {
   "level": 4,
@@ -162,6 +168,9 @@
   "pb": "$LEVELS_STAGE1_DIR/pick.cpsat.pb",
   "lb": 48,
   "lb_source": "Corrected #335 FMA-latency LP, exact Farkas check at 47",
-  "note": "Separate fixed emission from the benchmark arm (steps 0–7)."
+  "note": "Separate fixed emission from the benchmark arm (steps 0–7).",
+  "certificate": "$LEVELS_STAGE1_DIR/pick.floor.json",
+  "pb_sha256": "ea79e3d2dadf924baa8017940aeaba5dc0e5b5730a8148b96bf806c88148ca00",
+  "graph_sha256": "cff3a8500b1cd729c04ceb1f77b6989e85441734fb5590025b1224ac7c6cb29b"
  }
 ]
