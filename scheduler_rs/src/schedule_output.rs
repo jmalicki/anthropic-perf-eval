@@ -221,8 +221,8 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
 #[cfg(all(test, feature = "cpsat"))]
 mod tests {
     use super::serialize_ssa_ops;
-    use crate::cpsat_scheduler::{schedule_ssa_cpsat, SelectChoiceMode, SsaCpsatConfig, SsaCpsatHints};
-    use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
+    use crate::cpsat_scheduler::{schedule_ssa_cpsat, CpsatObjective, CpsatTuning, SsaCpsatConfig, SsaCpsatHints};
+    use crate::types::{Engine, Opcode, Operand, SelectChoiceEncoding, SsaOp, VReg};
 
     #[test]
     fn terminal_delta_selects_charge_fma_at_issue_even_with_sub_temps() {
@@ -248,9 +248,9 @@ mod tests {
         let result = schedule_ssa_cpsat(
             &ops,
             SsaCpsatConfig {
-                select_choice_mode: SelectChoiceMode::ForceFma,
                 enable_valu_shift: false,
                 verbose: false,
+                tuning: CpsatTuning { objective: CpsatObjective::Makespan, workers: 1, ..Default::default() },
                 ..Default::default()
             },
             SsaCpsatHints { initial_live: Some(&live), ..Default::default() },
@@ -260,6 +260,7 @@ mod tests {
         .expect("feasible one-cycle schedule");
         assert_eq!(result.cycle_assignments, [0, 0]);
         assert_eq!(result.makespan, 1);
+        assert!(result.select_choice_encoding.values().any(|e| matches!(e, SelectChoiceEncoding::Fma)));
         let encoded = serde_json::to_value(serialize_ssa_ops(&ops)).unwrap();
         for exported in encoded.as_array().unwrap() {
             assert_eq!(exported["select_result_latency"], 2);
