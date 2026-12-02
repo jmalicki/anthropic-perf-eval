@@ -855,6 +855,32 @@ mod tests {
     }
 
     #[test]
+    fn projected_floor_agrees_with_the_existing_floor_without_choices() {
+        let empty = HashSet::new();
+        let ops = vec![
+            op(0, Engine::Load, Opcode::Load, &[]),
+            op(1, Engine::Valu, Opcode::Vbroadcast, &[0]),
+            op(2, Engine::Valu, Opcode::Add, &[1]),
+            op(3, Engine::Store, Opcode::Store, &[2]),
+        ];
+        let zero_latency = HashSet::from([1]);
+        let shiftable = HashSet::from([2]);
+        let classes = OpClasses { shiftable: &shiftable, eliminable_vbs: &zero_latency };
+        let caps = RowCaps { valu: 6, alu: 12, load: 2, store: 2, flow: 1 };
+        let paths = static_paths(&ops, &zero_latency);
+        let projected = projected_paths(&ops, Some(&Expansion {
+            optional: vec![None; ops.len()],
+            ..Default::default()
+        }), &empty, &zero_latency).unwrap();
+        assert_eq!(paths.head, projected.head);
+        assert_eq!(paths.tail, projected.tail);
+        assert_eq!(
+            static_bound(&ops, &paths, &classes, &caps),
+            projected_bound(&ops, &projected, &classes, &caps, None, &empty),
+        );
+    }
+
+    #[test]
     fn projected_paths_stay_inside_one_form() {
         let ops = vec![
             op(0, Engine::Load, Opcode::Load, &[]),
