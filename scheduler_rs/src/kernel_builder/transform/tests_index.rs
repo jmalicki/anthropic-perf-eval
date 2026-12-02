@@ -373,7 +373,8 @@ fn test_prune_index_refuses_an_index_it_cannot_show_is_zero() {
         let mut p = clone_program(&p2);
         let values_p = p.ops.iter().position(|o| o.opcode == Opcode::Load && o.srcs.first().and_then(|s| s.as_vreg()).map_or(false, |w| p.ops[def(&p2, w)].produces_constant == Some(6))).unwrap();
         let vp = p.ops[values_p].dest.unwrap();
-        p.ops[addr].srcs[0] = Operand::VReg(vp);
+        // The vload reads the values pointer itself (group 0's block starts at the pointer).
+        p.ops[vload].srcs[0] = Operand::VReg(vp);
         let (kinds, rejected) = prune_sites(&p, &rule);
         assert_eq!(kinds.get(&PruneKind::ZeroUpdate), Some(&31));
         assert_eq!(reason_count(&rejected, "factor is a load of mem[mem[6] + 0], not of the input indices"), 1, "{:?}", rejected);
@@ -603,8 +604,15 @@ fn test_values_only_delta_table() {
                         format_counts(&report.total_delta)
                     ));
                     // Each site's own delta is uniform over groups when every group uses one
-                    // encoding.
-                    assert_eq!(report.site_classes.len(), 1, "{} {:?}", name, report.site_classes);
+                    // encoding, except group 0, whose block starts at the pointer: it stores
+                    // through the pointer itself and has no address add to remove.
+                    let counts: Vec<usize> = report.site_classes.values().copied().collect();
+                    assert!(
+                        counts.len() == 1 || (counts.len() == 2 && counts.contains(&1)),
+                        "{} {:?}",
+                        name,
+                        report.site_classes
+                    );
                 }
             }
         }
