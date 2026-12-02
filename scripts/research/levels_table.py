@@ -20,9 +20,12 @@ best incumbent, status, consumed deterministic time, deterministic time of the b
 and of OPTIMAL (when reached), and the restrictions with their class: D (dominated, proved or
 argued) or H (heuristic: "OPTIMAL" is then optimal for the restricted model only).
 
-Every solve: the model's own hint, interleaved search with the production portfolio, the same
+Every solve: the model's own hint, OR-Tools' default portfolio in interleaved search, the same
 worker count and budget (floored at 10: smaller budgets are not comparable, WORKER_RULES).
-A solve is a solver-slot (S) job: run in the background.
+A solve is a solver-slot (S) job: run in the background. With --replay-dir the script saves the
+seed-0 incumbent and original model for each solved step. Pass that step's directory to
+CPSAT_REPLAY_DIR when rebuilding the generator with the same options. CP-SAT fixes all
+variables to the saved assignment, then the normal lowering and validation path runs.
 
 Run: uv run python -m scripts.research.levels_table SPEC.json --dtime 30 --workers 4 --out OUT.json [--md OUT.md]
      uv run python -m scripts.research.levels_table SPEC.json --info-only   (sizes only, no solve: no slot)
@@ -32,20 +35,24 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import json
 import os
 import re
-import sys
 import time
 from pathlib import Path
 
 
 def load(path):
+    return parse_model(Path(path).read_bytes())
+
+
+def parse_model(raw):
     from ortools.sat import cp_model_pb2
 
-    m = cp_model_pb2.CpModelProto()
-    m.ParseFromString(Path(path).read_bytes())
-    return m
+    model = cp_model_pb2.CpModelProto()
+    model.ParseFromString(raw)
+    return model
 
 
 def objective_var(m):
@@ -57,21 +64,21 @@ def objective_var(m):
 
 
 def with_lower_bound(m, lb):
-    """Copy of m with the makespan (the one objective variable) raised to >= lb, a bound proved
-    elsewhere (D only if that proof covers this model)."""
+    """Apply a makespan floor certified separately for this model."""
     from ortools.sat import cp_model_pb2
 
     if lb is None:
         return m
     var, coeff, off = objective_var(m)
-    if var is None:
-        sys.exit("objective is not a single variable")
+    if var is None or var < 0 or coeff != 1 or off != 0 or m.objective.scaling_factor != 1:
+        raise ValueError("makespan floor requires an unscaled, unshifted makespan objective")
     out = cp_model_pb2.CpModelProto()
     out.CopyFrom(m)
-    dom = list(out.variables[var].domain)
-    lo = max(dom[0], int(-(-(lb - off) // coeff)))
-    del out.variables[var].domain[:]
-    out.variables[var].domain.extend([lo, dom[-1]])
+    domain = out.variables[var].domain
+    restricted = [endpoint for lo, hi in zip(domain[::2], domain[1::2]) if hi >= lb for endpoint in (max(lo, lb), hi)]
+    if not restricted:
+        raise ValueError(f"makespan floor {lb} exceeds the model domain")
+    domain[:] = restricted
     return out
 
 
@@ -99,7 +106,9 @@ def model_size(m):
                 break
     bools = sum(1 for v in m.variables if list(v.domain) == [0, 1])
     # Total width of the integer domains: what domain reductions (ASAP/ALAP) remove.
-    domain_width = sum(v.domain[-1] - v.domain[0] + 1 for v in m.variables if list(v.domain) != [0, 1])
+    domain_width = sum(
+        hi - lo + 1 for v in m.variables if list(v.domain) != [0, 1] for lo, hi in zip(v.domain[::2], v.domain[1::2])
+    )
     return {
         "variables": len(m.variables),
         "booleans": bools,
@@ -120,13 +129,12 @@ def hint_makespan(m):
     return coeff * hint[var] + off
 
 
-def solve(m, dtime, workers, wall, seed=0, params=None):
+def solve(m, dtime, workers, wall, seed=0, params=None, *, save_solution=None):
     from google.protobuf import text_format
     from ortools.sat.python import cp_model
 
     model = cp_model.CpModel()
     model.Proto().parse_text_format(text_format.MessageToString(m))
-    var, coeff, off = objective_var(m)
     s = cp_model.CpSolver()
     p = s.parameters
     p.max_deterministic_time = dtime
@@ -159,6 +167,8 @@ def solve(m, dtime, workers, wall, seed=0, params=None):
     name = s.status_name(st)
     best = r.objective_value if name in ("OPTIMAL", "FEASIBLE") else None
     dtime_best = next((t["dtime"] for t in traj if best is not None and t["objective"] <= best), None)
+    if save_solution is not None and best is not None:
+        save_solution.write_text(json.dumps(list(r.solution)) + "\n")
     used = round(r.deterministic_time, 3)
     bound_events = []
     for line in log:
@@ -188,23 +198,39 @@ def solve(m, dtime, workers, wall, seed=0, params=None):
     }
 
 
-def run(spec, dtime, workers, wall, info_only, seeds=1, only=None):
+def run(spec, dtime, workers, wall, info_only, seeds=1, only=None, *, replay_dir=None):
     rows = []
     for step in spec:
         if only and not any(step["step"].startswith(f"{k}.") for k in only):
             continue
         row = {k: step.get(k) for k in ("level", "step", "restrictions", "note", "lb", "lb_source")}
+        if reason := step.get("not_applicable"):
+            row["note"] = reason
+            row["status"] = "N/A"
+            rows.append(row)
+            print(f"[{step.get('level')}] {step['step']}: N/A ({reason})", flush=True)
+            continue
         if step.get("pending"):
             row["pending"] = step["pending"]
             rows.append(row)
             print(f"[{step.get('level')}] {step['step']}: pending ({step['pending']})", flush=True)
             continue
-        path = os.path.expandvars(os.path.expanduser(step["pb"]))
-        m = with_lower_bound(load(path), step.get("lb"))
-        row["pb"] = path
+        path = Path(os.path.expandvars(os.path.expanduser(step["pb"])))
+        raw_model = path.read_bytes()
+        m = with_lower_bound(parse_model(raw_model), step.get("lb"))
+        row["pb"] = str(path)
+        row["pb_sha256"] = hashlib.sha256(raw_model).hexdigest()
         row.update(model_size(m))
         if not info_only:
-            runs = [solve(m, max(dtime, MIN_BUDGET), workers, wall, seed) for seed in range(seeds)]
+            save_solution = None
+            if replay_dir is not None:
+                target = replay_dir / step["step"].split(".", 1)[0]
+                target.mkdir(parents=True, exist_ok=False)
+                (target / "model.pb").write_bytes(raw_model)
+                save_solution = target / "solution.json"
+            budget = max(dtime, MIN_BUDGET)
+            runs = [solve(m, budget, workers, wall, save_solution=save_solution)]
+            runs.extend(solve(m, budget, workers, wall, seed) for seed in range(1, seeds))
             row.update(runs[0])
             if seeds > 1:
                 bests = sorted(r["best"] for r in runs if r["best"] is not None)
@@ -251,9 +277,10 @@ def markdown(rows):
         "|---|---|---:|---:|---:|---:|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for r in rows:
-        restr = "; ".join(f"{x['name']} ({x['class']})" for x in r.get("restrictions") or [])
-        if r.get("pending"):
-            out.append(f"| {r['level']} | {r['step']} | | | | | | pending: {r['pending']} | | | | | | {restr} |")
+        restr = "<br>".join(f"{x['name']} ({x['class']})" for x in r.get("restrictions") or [])
+        if r.get("pending") or r.get("status") == "N/A":
+            status = f"pending ({r['pending']})" if r.get("pending") else f"N/A ({r['note']})"
+            out.append(f"| {r['level']} | {r['step']} | | | | | | {status} | | | | | | {restr} |")
             continue
         ch = ", ".join(f"{k} {v}" for k, v in (r.get("choice_literals") or {}).items())
 
@@ -262,9 +289,12 @@ def markdown(rows):
 
         sd = r.get("seeds")
         if sd:
+            best = (
+                f"min {sd['best_min']:g} / med {sd['best_median']:g}" if sd["best_min"] is not None else "no incumbent"
+            )
             r = {
                 **r,
-                "best": f"min {sd['best_min']:g} / med {sd['best_median']:g} ({sd['n']} seeds)",
+                "best": f"{best} ({sd['n']} seeds)",
                 "bound": sd["bound_max"],
                 "dtime_to_best": sd["dtime_to_best_median"],
             }
@@ -285,13 +315,25 @@ def main(argv=None):
     ap.add_argument("--info-only", action="store_true", help="model sizes only, no solve")
     ap.add_argument("--out")
     ap.add_argument("--md")
+    ap.add_argument("--replay-dir", type=Path, help="save seed-0 assignments and their original model")
     ap.add_argument(
         "--seeds", type=int, default=1, help="solves per step with random_seed 0..N-1 (min/median reported)"
     )
     ap.add_argument("--only", help="comma-separated step numbers to run (e.g. 3,6,7)")
     a = ap.parse_args(argv)
+    if not (a.seeds >= 1 and a.workers >= 1 and a.dtime > 0 and a.wall > 0):
+        ap.error("--seeds, --workers, --dtime and --wall must be positive")
     spec = json.loads(Path(a.spec).read_text())
-    rows = run(spec, a.dtime, a.workers, a.wall, a.info_only, a.seeds, a.only.split(",") if a.only else None)
+    rows = run(
+        spec,
+        a.dtime,
+        a.workers,
+        a.wall,
+        a.info_only,
+        a.seeds,
+        a.only.split(",") if a.only else None,
+        replay_dir=a.replay_dir,
+    )
     md = markdown(rows)
     print(md)
     if a.out:

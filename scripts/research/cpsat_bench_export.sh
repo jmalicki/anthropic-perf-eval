@@ -12,7 +12,7 @@
 #   <name>/greedy.log           its log
 #   <name>/<variant>.pb         the whole-program model handed to CP-SAT (last model of the run)
 #   <name>/<variant>.log        the CP-SAT build log
-# Variants (VARIANTS="open restricted" by default; also open-rows, open-dom, open-all; INSTANCES and
+# Variants (VARIANTS="open restricted" by default; also open-rows, open-dom, open-all, open-lanes-rows; INSTANCES and
 # SMALL_ONLY=1 restrict the run):
 #   open        valid model of the problem for these emitted ops: no greedy ALAP cap, no declared
 #               symmetry rows (they are not justified by a proven symmetry, BUGS.md), objective
@@ -22,6 +22,7 @@
 set -euo pipefail
 OUT=${1:?usage: cpsat_bench_export.sh OUT_DIR}
 mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
 cd "$(dirname "$0")/../.."
 
 COMMON=(--values-only --execution-contract graded --merge-hash-stages --index-form mirrored
@@ -45,13 +46,14 @@ export_instance() {
       restricted) extra=() ;;
       # open + makespan rows (with the select multiply_add charge of df3d7652)
       open-rows) extra=("${OPEN[@]}" --cpsat-makespan-rows bucketed) ;;
-      # open + proved dominance/symmetry: sorted+pinned lanes (verification/lane_model.py) and
-      # checked group symmetry (verification/group_symmetry.py) instead of none
+      # Historical design arm: sorted/pinned lanes plus checked group symmetry.
+      # The checked detector in exports before #342 missed some external readers.
       open-dom) extra=(--cpsat-greedy-alap-slack none --cpsat-symmetry-rows checked --cpsat-lane-model sorted-pinned) ;;
-      # Six-level steps (scripts/research/levels_table.py): open without the resource-aware
-      # ASAP/ALAP pass, then the proved prunings one at a time.
+      # Matched steps in levels_table.py: vary ASAP/ALAP, sorted/pinned lanes, and
+      # bucketed rows while keeping checked symmetry off.
       open-notight) extra=("${OPEN[@]}" --asap-alap-tightening none) ;;
       open-lanes) extra=("${OPEN[@]}" --cpsat-lane-model sorted-pinned) ;;
+      open-lanes-rows) extra=("${OPEN[@]}" --cpsat-lane-model sorted-pinned --cpsat-makespan-rows bucketed) ;;
       open-sym) extra=(--cpsat-greedy-alap-slack none --cpsat-symmetry-rows checked) ;;
       open-all) extra=(--cpsat-greedy-alap-slack none --cpsat-symmetry-rows checked --cpsat-lane-model sorted-pinned
                        --cpsat-makespan-rows bucketed) ;;
@@ -68,8 +70,7 @@ for inst in ${INSTANCES:-r2b16:2:16 r3b64:3:64 r4b64:4:64 r6b64:6:64 r4b256:4:25
   IFS=: read -r name rounds batch <<< "$inst"
   export_instance "$name" "$rounds" "$batch"
 done
-[ -n "${SMALL_ONLY:-}" ] && exit 0
-
+if [ -z "${SMALL_ONLY:-}" ]; then
 # 16-round contrast: the 895 plan's window W = 50 at cycles [430, 480) (encodings free) and the
 # whole-program model, both from the 895 greedy warm start (as in docs/CPSAT_MODEL_SIZES.md).
 P=docs/studies/stage1-graded-address-895-plan.json
@@ -98,6 +99,8 @@ try:
 except Exception as e:
     print('build ended:', e)
 " ) > "$OUT/r16-891.log" 2>&1 || true
+fi
+
 fi
 
 git rev-parse HEAD > "$OUT/GIT_SHA"

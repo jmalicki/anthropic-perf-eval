@@ -4656,7 +4656,45 @@ pub fn schedule_ssa_cpsat(
         );
     }
     let (num_variables, num_constraints) = (model.proto().variables.len(), model.proto().constraints.len());
-    let response = model.solve_with_parameters(&params);
+    let response = if let Some(path) = std::env::var_os("CPSAT_REPLAY_DIR") {
+        let path = std::path::Path::new(&path);
+        let exported = std::fs::read(path.join("model.pb")).map_err(|e| format!("CP-SAT replay model: {e}"))?;
+        if exported != prost::Message::encode_to_vec(model.proto()) {
+            return Err("CP-SAT replay model differs from the generated model".to_string());
+        }
+        let solution = std::fs::read(path.join("solution.json"))
+            .map_err(|e| format!("CP-SAT replay solution: {e}"))?;
+        let values: Vec<i64> =
+            serde_json::from_slice(&solution).map_err(|e| format!("CP-SAT replay solution: {e}"))?;
+        if values.len() != num_variables {
+            return Err(format!(
+                "CP-SAT replay expected {num_variables} values, got {}",
+                values.len()
+            ));
+        }
+        model.proto_mut().solution_hint = Some(cp_sat::proto::PartialVariableAssignment {
+            vars: (0..num_variables as i32).collect(),
+            values,
+        });
+        let mut replay_params = params.clone();
+        replay_params.fix_variables_to_their_hinted_value = Some(true);
+        replay_params.log_search_progress = Some(false);
+        let mut response = model.solve_with_parameters(&replay_params);
+        if !matches!(
+            response.status(),
+            cp_sat::proto::CpSolverStatus::Optimal | cp_sat::proto::CpSolverStatus::Feasible
+        ) {
+            return Err(format!("CP-SAT replay failed: {:?}", response.status()));
+        }
+        // A checked assignment is a witness for the original model. Any proof or objective
+        // bound from solving the all-fixed model applies only to that one assignment.
+        response.status = cp_sat::proto::CpSolverStatus::Feasible as i32;
+        response.best_objective_bound = 0.0;
+        eprintln!("  CP-SAT replay validated {num_variables} fixed values");
+        response
+    } else {
+        model.solve_with_parameters(&params)
+    };
     if window.is_some() {
         eprintln!(
             "[window probe]   solve: {:.1}s wall, {:.1} deterministic time",
