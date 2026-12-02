@@ -62,12 +62,19 @@ def test_only_compiler_built_natives_are_marked_compiler():
     # The project rule: a rung closes only when the compiler matches. Research synthesizers
     # and hand emitters must never be labelled "compiler".
     for name, rung in RUNGS.items():
-        if name.startswith(("warm-packet/", "spec-packet/", "bank-handoff/")):
+        if name.startswith(("warm-packet/", "spec-packet/", "bank-handoff/", "880-group-packet/")):
             assert rung.native_kind == "research-synth", name
         if name.startswith("packet-machine/"):
             assert rung.native_kind == "hand-emitter", name
         if rung.native_kind == "compiler":
-            assert name.startswith(("cold/", "public-bank/")), name
+            assert name.startswith(("cold/", "public-bank/", "prefix/")) or "/generic-vs-" in name, name
+        if rung.family == "external":
+            assert rung.native_kind == "none", name
+        # nwa/*/today-*: compiler ops sliced from the 895 tape and re-timed by a Python CP-SAT solve
+        if name.startswith("nwa/") and "/today-vs-" in name:
+            assert rung.native_kind == "research-synth", name
+        if name.startswith("nwa-loaded/") or (name.startswith("nwa/") and "/rewrite-vs-" in name):
+            assert rung.native_kind == "hand-emitter", name
 
 
 def test_register_refuses_duplicates():
@@ -97,7 +104,7 @@ def test_verdict_compares_executed_cycles(native, reference, expected):
 @pytest.mark.parametrize(
     "native_kind, reference_kind, first_word",
     [
-        ("research-synth", "public-tape", "HAND-WRITTEN"),
+        ("research-synth", "public-tape", "RESEARCH-SYNTH"),
         ("hand-emitter", "public-tape", "HAND-WRITTEN"),
         ("compiler", "serial-control", "CONTROL-ONLY"),
         ("research-synth", "serial-control", "CONTROL-ONLY"),
@@ -109,11 +116,46 @@ def test_non_compiler_or_control_verdicts_never_read_as_a_pass(native_kind, refe
     assert text.split()[0] not in ("MATCH", "BEAT")
 
 
+def test_slice_reference_never_reads_as_a_pass():
+    text = verdict(Outcome(native=_program(4), reference=_program(5)), _rung("compiler", "public-slice"))
+    assert text.split()[0] == "SLICE-ONLY" and "BEAT by 1" in text
+
+
+def test_slice_cache_key_covers_every_input(monkeypatch):
+    tape = {"instrs": [{"alu": [["+", 1, 2, 3]]}]}
+    key = ladder.slice_cache_key(tape, 2)
+    assert key != ladder.slice_cache_key(tape, 4)
+    assert key != ladder.slice_cache_key({"instrs": []}, 2)
+    monkeypatch.setattr(ladder, "SLICE_CHECK_SEEDS", (1, 2))
+    assert key != ladder.slice_cache_key(tape, 2)
+    monkeypatch.undo()
+    monkeypatch.setattr(ladder, "SLICE_SOURCES", ladder.SLICE_SOURCES[:2])
+    assert key != ladder.slice_cache_key(tape, 2)
+
+
+def test_unpinned_895_tape_is_refused(tmp_path, monkeypatch):
+    path = tmp_path / "895.kernel.json"
+    path.write_text(json.dumps({"instrs": []}))
+    monkeypatch.setattr(ladder, "NATIVE_895", path)
+    with pytest.raises(ladder.MissingInput, match="not the pinned 895"):
+        ladder.native_895_tape()
+
+
 def test_unproved_solve_gives_no_verdict():
     outcome = Outcome(native=_program(4, status="FEASIBLE"), reference=_program(5, status="OPTIMAL"))
     assert verdict(outcome, _rung()) == "NOT PROVED (native CP-SAT FEASIBLE)"
     outcome = Outcome(native=_program(4, status="OPTIMAL"), reference=_program(5, status="OPTIMAL"))
     assert verdict(outcome, _rung()) == "BEAT by 1"
+
+
+def test_saved_result_without_solver_status_is_not_proved():
+    # results.json entries from before solver_status existed must not count as proved
+    native = ladder.asdict(_program(4))
+    reference = ladder.asdict(_program(5))
+    del native["solver_status"]
+    assert verdict({"native": native, "reference": reference}, _rung()) == (
+        "NOT PROVED (native solver status not recorded)"
+    )
 
 
 def test_uncompacted_reference_span_is_never_compared():
@@ -219,11 +261,11 @@ def test_markdown_and_doc_from_saved_results(tmp_path):
     }
     table = ladder.markdown_table(results)
     assert (
-        "| `bank-handoff/full` | full | research-synth | 5 | — | NO-REFERENCE | "
+        "| `bank-handoff/full` | W1 | full | research-synth | 5 | — | NO-REFERENCE | 0 | "
         "≥5 (native lowering family; CP-SAT OPTIMAL)"
     ) in table
     # the saved "BEAT by 1" is re-rendered from the registry: a research synthesizer never reads as a pass
-    assert "| HAND-WRITTEN BEAT by 1 (native is research-synth, not the compiler) |" in table
+    assert "| RESEARCH-SYNTH BEAT by 1 (native is research-synth, not the compiler) |" in table
     assert "`abc` (4 cases)" in table and "`def` (4 cases)" in table
     assert "PLACEHOLDER" in table and "not run at this revision (needs a scheduler_rs build)" in table
     doc = tmp_path / "ladder.md"
@@ -239,3 +281,139 @@ def test_markdown_and_doc_from_saved_results(tmp_path):
 def test_committed_doc_matches_registry():
     problems = ladder.check_doc((ROOT / "docs" / "research" / "reduced-ladder.md").read_text())
     assert problems == [], problems
+
+
+def _ok(native, reference, revision="r1"):
+    return _entry(Outcome(native=_program(native), reference=_program(reference)), revision)
+
+
+def test_gate_fails_on_anything_but_match_or_beat(capsys):
+    a, b = "slice/h10-b32-r16/generic-vs-880", "slice/h10-b64-r16/generic-vs-880"  # compiler-built natives
+    c = "public-bank/h6-b8/scratch"
+    results = {
+        "rungs": {
+            a: _ok(4, 5),
+            b: _ok(7, 5),
+            "warm-packet/full": _ok(4, 5),
+            c: _ok(4, 5),
+        }
+    }
+    assert ladder.gate([a], results, revision="r1") == 1  # SLICE-ONLY: a slice reference never passes by default
+    assert ladder.gate([b], results, revision="r1") == 1
+    assert ladder.gate(["warm-packet/full"], results, revision="r1") == 1  # RESEARCH-SYNTH BEAT
+    assert ladder.gate([c], results, revision="r1") == 1  # CONTROL-ONLY BEAT
+    assert ladder.gate(["spec-packet/full"], results, revision="r1") == 1  # not run
+    assert ladder.gate(["startup/first-bundles"], results, revision="r1") == 1  # placeholder
+    out = capsys.readouterr().out
+    assert f"FAIL  {b}" in out and "FAIL  warm-packet/full" in out
+
+
+def test_gate_passes_only_fresh_compiler_results(monkeypatch, capsys):
+    rung = Rung(
+        name="t/compiler",
+        family="t",
+        interface="t",
+        machine="full 12/6/2/2/1",
+        contract="t",
+        native_how="t",
+        reference_how="t",
+        reference_kind="public-tape",
+        native_kind="compiler",
+        run=lambda ctx: Outcome(),
+    )
+    monkeypatch.setitem(RUNGS, rung.name, rung)
+    fresh = {"rungs": {rung.name: _ok(4, 5, "r1")}}
+    assert ladder.gate([rung.name], fresh, revision="r1") == 0
+    assert ladder.gate([rung.name], fresh, revision="r2") == 1  # measured at another revision
+    assert ladder.gate([rung.name], fresh, revision="r1+dirty") == 1  # uncommitted changes
+    bare = {"rungs": {rung.name: {"verdict": "BEAT by 1"}}}  # no outcome: never trusted
+    assert ladder.gate([rung.name], bare, revision="r1") == 1
+    assert "STALE (measured at r1, HEAD is r2)" in capsys.readouterr().out
+
+
+def test_deficiencies_order_losses_by_size_then_missing_native():
+    results = {
+        "rungs": {
+            "slice/h10-b32-r16/895-vs-880": _ok(9, 5),
+            "slice/h10-b64-r16/895-vs-880": _ok(45, 5),
+            "880-group-packet/full": _entry(Outcome(reference=_program(6)), "r1"),
+            "warm-packet/full": _ok(4, 5),
+        }
+    }
+    rows = {row[2]: row for row in ladder.deficiencies(results)}
+    names = sorted(rows, key=lambda n: rows[n][:2])
+    assert names.index("slice/h10-b64-r16/895-vs-880") < names.index("slice/h10-b32-r16/895-vs-880")
+    assert names.index("slice/h10-b32-r16/895-vs-880") < names.index("880-group-packet/full")
+    assert rows["warm-packet/full"][0] == 3  # hand-written: open until the compiler emits it
+    assert rows["spec-packet/full"][4] == "unknown (not run at this revision)"  # not run: listed, not silent
+    assert rows["cold/h4-b32-r5/native-base"][4] == "unknown (not run at this revision)"
+
+
+def test_every_rung_has_an_owner():
+    assert all(rung.owner != "unassigned" for rung in RUNGS.values()), [
+        n for n, r in RUNGS.items() if r.owner == "unassigned"
+    ]
+
+
+def test_whole_kernel_rungs_declare_a_memory_contract():
+    """Every whole-kernel rung names the memory contract it is checked under (a valid, canonical
+    MemoryContract name); fragment rungs keep their FragmentMemory interface in `contract`; every
+    family is classified, so a new family cannot skip the field silently."""
+    from solver.memory_contract import MemoryContract
+
+    families = ladder.WHOLE_KERNEL_FAMILIES | ladder.FRAGMENT_FAMILIES | ladder.EXTERNAL_FAMILIES
+    for rung in ladder.RUNGS.values():
+        assert rung.family in families, rung.name
+        if rung.family in ladder.WHOLE_KERNEL_FAMILIES:
+            assert MemoryContract.parse(rung.memory_contract).name == rung.memory_contract
+        elif rung.family in ladder.FRAGMENT_FAMILIES:
+            assert rung.memory_contract is None, rung.name
+
+    def make(**kw):
+        base = dict(
+            name="t/contract",
+            family="cold-kernel",
+            interface="t",
+            machine="full 12/6/2/2/1",
+            contract="t",
+            memory_contract="frame-preserving",
+            native_how="t",
+            reference_how="t",
+            reference_kind="none",
+            native_kind="none",
+        )
+        return ladder.Rung(**(base | kw))
+
+    for bad, match in (
+        (dict(memory_contract="frame-preserving,tree=may-overwrite,header=may-overwrite"), "is spelled"),
+        (dict(memory_contract=None), "names its memory contract"),
+        (dict(family="warm-fragment"), "FragmentMemory"),
+        (dict(family="new-family"), "none of"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            ladder.register(make(**bad))
+
+
+def test_native_cpsat_flags_and_overrides_agree_with_the_generator():
+    import argparse
+
+    scheduler_rs = pytest.importorskip("scheduler_rs")
+    if not hasattr(scheduler_rs, "optional_constraint_group_names"):
+        pytest.skip("needs the built scheduler_rs extension (the parser asks it for constraint group names)")
+    from kernel_build_args import add_kernel_build_args
+
+    solver = ladder.NativeCpsat(dtime=5.0)
+    parser = argparse.ArgumentParser()
+    add_kernel_build_args(parser)
+    parsed = vars(parser.parse_known_args(solver.generator_flags())[0])
+    for key, value in solver.build_overrides().items():
+        if key != "use_greedy":
+            assert parsed[key] == value, key
+    assert "capacity_valu" in solver.disable and "capacity_load" in solver.disable
+
+
+def test_native_cpsat_status_needs_the_bound_to_meet_the_makespan():
+    ctx = Context(out=ROOT, native_cpsat=ladder.NativeCpsat(dtime=1.0))
+    assert ladder.native_cpsat_result(ctx, 40, 40)[0] == "OPTIMAL"
+    assert ladder.native_cpsat_result(ctx, 41, 38)[0].startswith("FEASIBLE")
+    assert ladder.native_cpsat_result(Context(out=ROOT), 41, 38) == ("", [], "")

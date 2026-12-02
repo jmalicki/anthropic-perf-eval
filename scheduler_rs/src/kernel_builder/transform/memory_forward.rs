@@ -43,15 +43,8 @@ pub(crate) fn apply_memory_forward(
     program: SsaProgram,
     layout: MemoryLayout,
 ) -> Result<(SsaProgram, RuleReport), String> {
-    let mut report = RuleReport {
-        rule: "memory-forward",
-        ..Default::default()
-    };
-    if program
-        .ops
-        .iter()
-        .any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump))
-    {
+    let mut report = RuleReport { rule: "memory-forward", ..Default::default() };
+    if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump)) {
         report.refused = Some("control flow requires a dominance proof".into());
         return Ok((program, report));
     }
@@ -83,10 +76,7 @@ pub(crate) fn apply_memory_forward(
         };
         let Some(dest) = op.dest else { continue };
         if op.engine == Engine::Load
-            && matches!(
-                (op.opcode, value.is_vector()),
-                (Opcode::Load, false) | (Opcode::Vload, true)
-            )
+            && matches!((op.opcode, value.is_vector()), (Opcode::Load, false) | (Opcode::Vload, true))
             && dest.is_vector() == value.is_vector()
             && op.srcs.as_slice() == [Operand::VReg(addr)]
             && op.mem_loc == Some(loc)
@@ -119,9 +109,7 @@ pub(crate) fn apply_memory_forward(
         Finished::Done(p, edits) => {
             report.surgery = edits;
             report.sites.insert("reload", sites.len());
-            report
-                .site_classes
-                .insert(("reload", per_site), sites.len());
+            report.site_classes.insert(("reload", per_site), sites.len());
             report.add_facts(&[layout.fact()]);
             match before.and_then(|before| Ok((before, dce_counts(&p)?))) {
                 Ok((before, after)) => report.close(&before, &after),
@@ -135,11 +123,11 @@ pub(crate) fn apply_memory_forward(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::MemRegion;
     use crate::kernel_builder::config::TransformKind;
     use crate::kernel_builder::pipeline::passes::transform::apply_transform;
     use crate::kernel_builder::transform::{interp, tests::clone_program};
     use crate::kernel_builder::SsaEmitContext;
+    use crate::types::MemRegion;
 
     fn fixture(vector: bool, between: impl FnOnce(&mut SsaEmitContext, VReg, VReg)) -> SsaProgram {
         let mut e = SsaEmitContext::new();
@@ -154,11 +142,7 @@ mod tests {
         let buf_loc = MemLocation::block(MemRegion::Indices, 0, width);
         let out_loc = MemLocation::block(MemRegion::Values, 0, width);
         e.set_next_mem_loc(out_loc);
-        let value = if vector {
-            e.emit_vload(output)
-        } else {
-            e.emit_load(output)
-        };
+        let value = if vector { e.emit_vload(output) } else { e.emit_load(output) };
         e.set_next_mem_loc(buf_loc);
         if vector {
             e.emit_vstore(addr, value)
@@ -167,11 +151,7 @@ mod tests {
         }
         between(&mut e, addr, output);
         e.set_next_mem_loc(buf_loc);
-        let read = if vector {
-            e.emit_vload(addr)
-        } else {
-            e.emit_load(addr)
-        };
+        let read = if vector { e.emit_vload(addr) } else { e.emit_load(addr) };
         e.set_next_mem_loc(out_loc);
         if vector {
             e.emit_vstore(output, read)
@@ -229,20 +209,8 @@ mod tests {
         let mut ctx = PipelineContext::new(fixture(true, |_, _, _| {}), config);
         ctx.run_greedy_pipeline(true).unwrap();
         assert_eq!(ctx.transform_sites, vec![("memory-forward".into(), 1)]);
-        assert_eq!(
-            ctx.ops
-                .iter()
-                .filter(|op| op.opcode == Opcode::Vstore)
-                .count(),
-            2
-        );
-        assert_eq!(
-            ctx.ops
-                .iter()
-                .filter(|op| op.opcode == Opcode::Vload)
-                .count(),
-            1
-        );
+        assert_eq!(ctx.ops.iter().filter(|op| op.opcode == Opcode::Vstore).count(), 2);
+        assert_eq!(ctx.ops.iter().filter(|op| op.opcode == Opcode::Vload).count(), 1);
         assert!(ctx.lowered_ops.is_some());
     }
 
@@ -282,13 +250,7 @@ mod tests {
         wrong_address.ops[reload].srcs[0] = p.ops.last().unwrap().srcs[0].clone();
         assert_eq!(rewrite(wrong_address, 8).1, 0);
         let mut branched = p;
-        branched.ops.push(SsaOp::new(
-            branched.ops.len(),
-            Engine::Flow,
-            Opcode::Jump,
-            None,
-            vec![Operand::Imm(0)],
-        ));
+        branched.ops.push(SsaOp::new(branched.ops.len(), Engine::Flow, Opcode::Jump, None, vec![Operand::Imm(0)]));
         assert_eq!(rewrite(branched, 8).1, 0);
     }
 
@@ -301,13 +263,9 @@ mod tests {
         wrong.ops[reload].mem_loc = Some(MemLocation::block(MemRegion::Tree, 0, 8));
         assert_eq!(rewrite(wrong, 8).1, 0);
         let mut grouped = p;
-        let lanes = (grouped.vreg_count..grouped.vreg_count + VLEN as u32)
-            .map(VReg::scalar)
-            .collect();
+        let lanes = (grouped.vreg_count..grouped.vreg_count + VLEN as u32).map(VReg::scalar).collect();
         grouped.vreg_count += VLEN as u32;
-        grouped
-            .vector_group_lanes
-            .insert(grouped.ops[reload].dest.unwrap(), lanes);
+        grouped.vector_group_lanes.insert(grouped.ops[reload].dest.unwrap(), lanes);
         assert_eq!(rewrite(grouped, 8).1, 0);
     }
 }

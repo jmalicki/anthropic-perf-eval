@@ -65,9 +65,14 @@ def discover(scheduler):
             packet_lanes = layout.get(str(rid), ())
             dependents = users[load["id"]]
             reg = regs[rid]
-            if (reg["size_words"] != 8 or len(packet_lanes) != 8 or len(dependents) != 1
-                    or dependents[0]["engine"] != "alu" or dependents[0]["opcode"] != "^"
-                    or packet_lanes[-1] not in {_reg(x) for x in dependents[0]["srcs"]}):
+            if (
+                reg["size_words"] != 8
+                or len(packet_lanes) != 8
+                or len(dependents) != 1
+                or dependents[0]["engine"] != "alu"
+                or dependents[0]["opcode"] != "^"
+                or packet_lanes[-1] not in {_reg(x) for x in dependents[0]["srcs"]}
+            ):
                 break
             storage.append(reg)
         if len(storage) != len(loads):
@@ -83,8 +88,13 @@ def discover(scheduler):
 def select(sites, deterministic_time=1.0):
     """Optimize shared-bias amortization. The all-window assignment is feasible."""
     eligible = [[site.round, site.group] for site in sites]
-    result = {"sites": [], "eligible_sites": eligible, "pending_sites": eligible,
-              "projected_saved_word_cycles": None, "baseline_fallback": True}
+    result = {
+        "sites": [],
+        "eligible_sites": eligible,
+        "pending_sites": eligible,
+        "projected_saved_word_cycles": None,
+        "baseline_fallback": True,
+    }
     if not sites:
         return dict(result, status="NO_CANDIDATES", baseline_fallback=False, projected_saved_word_cycles=0)
     from ortools.sat.python import cp_model
@@ -118,8 +128,11 @@ def select(sites, deterministic_time=1.0):
     status = solver.Solve(model)
     result["status"] = solver.StatusName(status)
     if status in (cp_model.FEASIBLE, cp_model.OPTIMAL):
-        result.update(sites=[site for site, use in zip(eligible, selected) if solver.Value(use)],
-                      projected_saved_word_cycles=solver.Value(gain), baseline_fallback=False)
+        result.update(
+            sites=[site for site, use in zip(eligible, selected) if solver.Value(use)],
+            projected_saved_word_cycles=solver.Value(gain),
+            baseline_fallback=False,
+        )
     if status == cp_model.OPTIMAL:
         result["pending_sites"] = []
     return result

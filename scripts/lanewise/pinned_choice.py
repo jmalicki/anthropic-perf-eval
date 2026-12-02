@@ -6,13 +6,13 @@ must be disjoint, and unrelated memory accesses must be disjoint during the owne
 epoch. The addresses are computed outside the cut. Stage 2 selects a form and
 schedules its operations inside the cut.
 """
+
 from __future__ import annotations
 
 from solver.count_bounds.instance import VEC
 
 
-def pack_select_choice(site, *, state, pred, true_words, false_words, base,
-                       bank_lanes, sink_lanes, window, readers=()):
+def pack_select_choice(site, *, state, pred, true_words, false_words, base, bank_lanes, sink_lanes, window, readers=()):
     """One pack-XOR select whose leased window may also serve other sites."""
     if len(true_words) != VEC or len(false_words) != VEC or len(bank_lanes) != VEC:
         raise ValueError("pack select requires eight lane words per arm and eight bank addresses")
@@ -37,10 +37,16 @@ def pack_select_choice(site, *, state, pred, true_words, false_words, base,
     xor = dict(id="X", engine="valu", words=VEC, shiftable=True, preds=["R", state])
 
     return dict(
-        id=str(site), cohort_key="pack_select", baseline="a", readers=list(readers),
+        id=str(site),
+        cohort_key="pack_select",
+        baseline="a",
+        readers=list(readers),
         alts={
             "a": dict(ops=[*xors, select], out="sel"),
-            "mF": dict(ops=[ptr, *defaults, *overrides, reload, xor], out="X",
-                       lease={"window": window, "from": [x["id"] for x in defaults], "to": "R"}),
+            "mF": dict(
+                ops=[ptr, *defaults, *overrides, reload, xor],
+                out="X",
+                lease={"window": window, "from": [x["id"] for x in defaults], "to": "R"},
+            ),
         },
     )

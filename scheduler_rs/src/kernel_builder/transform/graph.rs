@@ -100,7 +100,16 @@ impl<'a> SsaGraph<'a> {
                 }
             }
         }
-        SsaGraph { ops, def, lanes, element_of, users_cache: OnceCell::new(), kept_live_cache: OnceCell::new(), live_cache: OnceCell::new(), redefined }
+        SsaGraph {
+            ops,
+            def,
+            lanes,
+            element_of,
+            users_cache: OnceCell::new(),
+            kept_live_cache: OnceCell::new(),
+            live_cache: OnceCell::new(),
+            redefined,
+        }
     }
 
     /// VRegs with more than one definer (not single assignment), in increasing order.

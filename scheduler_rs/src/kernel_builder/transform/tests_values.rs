@@ -24,7 +24,11 @@ impl Append<'_> {
     fn fresh(&mut self, vector: bool) -> VReg {
         let id = self.0.vreg_count;
         self.0.vreg_count += 1;
-        if vector { VReg::vector(id) } else { VReg::scalar(id) }
+        if vector {
+            VReg::vector(id)
+        } else {
+            VReg::scalar(id)
+        }
     }
     fn push(&mut self, engine: Engine, opcode: Opcode, dest: Option<VReg>, srcs: Vec<Operand>) -> Option<VReg> {
         let mut op = SsaOp::new(self.0.ops.len(), engine, opcode, dest, srcs);
@@ -335,7 +339,11 @@ fn test_shared_constant_sites_cite_cse_not_r12() {
     let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
     let (sites, _) = PruneIndexRule::for_problem(256).find_sites(&g, p.zero_vreg);
     let proofs = |kind: PruneKind| -> Vec<String> {
-        sites.iter().filter(|s| s.kind == kind).flat_map(|s| s.facts.iter().filter(|f| f.name == "proofs").map(|f| f.value.clone())).collect()
+        sites
+            .iter()
+            .filter(|s| s.kind == kind)
+            .flat_map(|s| s.facts.iter().filter(|f| f.name == "proofs").map(|f| f.value.clone()))
+            .collect()
     };
     let shared = proofs(PruneKind::SharedConstant);
     let zero = proofs(PruneKind::ZeroUpdate);

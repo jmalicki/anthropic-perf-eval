@@ -45,31 +45,20 @@ impl SymmetryOrdering {
             if hint.ordering_group.is_empty() {
                 continue;
             }
-            groups
-                .entry(hint.ordering_group.clone())
-                .or_default()
-                .push(idx);
+            groups.entry(hint.ordering_group.clone()).or_default().push(idx);
         }
         for indices in groups.values_mut() {
             if let Some(hints) = greedy_hints {
                 indices.sort_by_key(|&idx| {
                     let greedy = hints.get(idx).copied().unwrap_or(0);
                     let alap_val = *alap.get(&ops[idx].id).unwrap_or(&0);
-                    let asap_val = if precedence_integrated {
-                        *asap.get(&ops[idx].id).unwrap_or(&0)
-                    } else {
-                        0
-                    };
+                    let asap_val = if precedence_integrated { *asap.get(&ops[idx].id).unwrap_or(&0) } else { 0 };
                     (greedy, alap_val, asap_val, idx)
                 });
             } else {
                 indices.sort_by_key(|&idx| {
                     let alap_val = *alap.get(&ops[idx].id).unwrap_or(&0);
-                    let asap_val = if precedence_integrated {
-                        *asap.get(&ops[idx].id).unwrap_or(&0)
-                    } else {
-                        0
-                    };
+                    let asap_val = if precedence_integrated { *asap.get(&ops[idx].id).unwrap_or(&0) } else { 0 };
                     (alap_val, asap_val, idx)
                 });
             }
@@ -115,7 +104,13 @@ impl SymmetryOrdering {
                         "Symmetry ordering inconsistency: ordering group {:?} requires cycle[{}] <= cycle[{}], \
                          but ASAP[{}]={} > ALAP[{}]={}. The constraint cycle[i] <= cycle[j] is unsatisfiable. \
                          Greedy hints: i={}, j={}. Fix: greedy or ASAP/ALAP bounds are inconsistent.",
-                        group_key, i, j, i, asap_i, j, alap_j,
+                        group_key,
+                        i,
+                        j,
+                        i,
+                        asap_i,
+                        j,
+                        alap_j,
                         greedy_hints.and_then(|h| h.get(i).copied()).unwrap_or(-1),
                         greedy_hints.and_then(|h| h.get(j).copied()).unwrap_or(-1),
                     );

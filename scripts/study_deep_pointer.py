@@ -1,4 +1,5 @@
 """Calibrate, propose and measure full-size carried pointer coverage."""
+
 import argparse
 import hashlib
 import json
@@ -34,23 +35,38 @@ def build(out, mode, start=None, count=0, save=None):
     try:
         kwargs = args_to_build_kwargs(
             emission_plan=expand_plan(seed, rounds, batch // 8, height),
-            output_json=str(ssa), **options,
+            output_json=str(ssa),
+            **options,
         )
         instructions, stats = scheduler_rs.build_tick_tock_kernel_ssa(
-            **(kwargs | {"verbose": False}), _deep_pointer_research_header=layout,
+            **(kwargs | {"verbose": False}),
+            _deep_pointer_research_header=layout,
         )
     except scheduler_rs.ScratchBudgetExceeded as error:
         row["refused"] = str(error)
         return row
     if stats["budget_exceeded"]:
         return row | {"refused": "scratch budget exceeded"}
-    accounted = scored_cycle_counts(instructions, stats, forest_height=height, batch_size=batch, rounds=rounds, values_only=options.get("values_only", True))
+    accounted = scored_cycle_counts(
+        instructions,
+        stats,
+        forest_height=height,
+        batch_size=batch,
+        rounds=rounds,
+        values_only=options.get("values_only", True),
+    )
     cycles = accounted["cycles"]
     if mode != "window-7" and not validate_kernel(instructions, height, batch, rounds, 123):
         raise ValueError(f"local validation failed for {row}")
     if mode == "window-7":
         from upstream.tests.frozen_problem import (
-            DebugInfo, Input, Machine, N_CORES, Tree, build_mem_image, reference_kernel2,
+            DebugInfo,
+            Input,
+            Machine,
+            N_CORES,
+            Tree,
+            build_mem_image,
+            reference_kernel2,
         )
         import random
 
@@ -63,14 +79,17 @@ def build(out, mode, start=None, count=0, save=None):
         machine.run()
         result = list(reference_kernel2(memory))[-1]
         values = memory[6]
-        if machine.mem[values:values + batch] != result[values:values + batch]:
+        if machine.mem[values : values + batch] != result[values : values + batch]:
             raise ValueError(f"upstream validation failed for {row}")
         check_executed_cycles(machine.cycle, instructions, "the upstream simulator")
     digest = hashlib.sha256(json.dumps(instructions, sort_keys=True).encode()).hexdigest()
     row |= {
         "available": stats["deep_pointer_available"],
         "selected": stats["deep_pointer_selected"],
-        "cycles": cycles, "scheduled_cycles": accounted["scheduled_cycles"], "cycle_format": accounted["cycle_format"], "peak": stats["peak_live"],
+        "cycles": cycles,
+        "scheduled_cycles": accounted["scheduled_cycles"],
+        "cycle_format": accounted["cycle_format"],
+        "peak": stats["peak_live"],
         "slots": {e: sum(len(bundle.get(e, ())) for bundle in instructions) for e in ENGINES},
         "vloads": sum(op[0] == "vload" for bundle in instructions for op in bundle.get("load", ())),
         "digest": digest,
@@ -81,11 +100,14 @@ def build(out, mode, start=None, count=0, save=None):
         if layout:
             write(kernel, json.loads(kernel.read_text()) | {"required_tree_base": layout})
         ssa.replace(out / f"{save}.ssa.json")
-        overrides = {name: options.get(name) for name in (
-            "pure_cse_classes", "pure_cse_signature", "deep_pointer_mode", "deep_pointer_prefix"
-        )}
-        write(out / f"{save}.plan.json", seed | overrides | {"build_options": options}
-              | ({"required_tree_base": layout} if layout else {}))
+        overrides = {
+            name: options.get(name)
+            for name in ("pure_cse_classes", "pure_cse_signature", "deep_pointer_mode", "deep_pointer_prefix")
+        }
+        write(
+            out / f"{save}.plan.json",
+            seed | overrides | {"build_options": options} | ({"required_tree_base": layout} if layout else {}),
+        )
     return row
 
 
@@ -117,17 +139,21 @@ def propose(out):
             measurements = sorted((r for r in matched if r["start"] == start), key=lambda r: r["count"])
             cap = measurements[-1]["count"]
             for quota in sorted({cap, *(q for q in (2, 4, 8, 16, 24, 28) if q < cap)}):
-                lo = max((r for r in measurements if r["count"] <= quota),
-                         key=lambda r: r["count"])
-                hi = min((r for r in measurements if r["count"] >= quota),
-                         key=lambda r: r["count"])
+                lo = max((r for r in measurements if r["count"] <= quota), key=lambda r: r["count"])
+                hi = min((r for r in measurements if r["count"] >= quota), key=lambda r: r["count"])
                 slots = {
-                    e: lo["slots"][e] + round((hi["slots"][e] - lo["slots"][e])
-                                              * (quota - lo["count"]) / max(1, hi["count"] - lo["count"]))
+                    e: lo["slots"][e]
+                    + round(
+                        (hi["slots"][e] - lo["slots"][e]) * (quota - lo["count"]) / max(1, hi["count"] - lo["count"])
+                    )
                     for e in ENGINES
                 }
-                demands = ((slots["alu"] + 8 * slots["valu"], 60), (slots["load"], 2),
-                           (slots["store"], 2), (slots["flow"], 1))
+                demands = (
+                    (slots["alu"] + 8 * slots["valu"], 60),
+                    (slots["load"], 2),
+                    (slots["store"], 2),
+                    (slots["flow"], 1),
+                )
                 estimate = max((need + capacity - 1) // capacity for need, capacity in demands)
                 points.append((start, quota, estimate))
         for goal in ("partial", "all"):
@@ -139,8 +165,7 @@ def propose(out):
             if goal == "partial":
                 full_counts = {start: max(c for r, c, _ in points if r == start) for start, _, _ in points}
                 model.Add(sum(flag for flag, (r, c, _) in zip(choices, points) if c < full_counts[r]) == 1)
-            model.Minimize(sum(flag * (100 * estimate - count)
-                               for flag, (_, count, estimate) in zip(choices, points)))
+            model.Minimize(sum(flag * (100 * estimate - count) for flag, (_, count, estimate) in zip(choices, points)))
             solver = cp_model.CpSolver()
             solver.parameters.num_workers = 1
             for _ in range(4):

@@ -6,7 +6,10 @@ from itertools import islice
 from pathlib import Path
 
 from scripts.emission_memory_choices import (
-    CSE_CLASSES, CSE_SIGNATURE, PACKET_ADDRESS_FLOW_BIAS, PACKET_ADDRESS_REUSE,
+    CSE_CLASSES,
+    CSE_SIGNATURE,
+    PACKET_ADDRESS_FLOW_BIAS,
+    PACKET_ADDRESS_REUSE,
 )
 from scripts.study_bank_pointer import measure
 from solver.emission_plan import plan_document
@@ -65,12 +68,15 @@ def candidates(parents, pool):
             # Rank quotas first and measure both bias forms at the same quotas.
             bias_modes = (False, True) if target == 8 and pointer else (False,)
             for bias in bias_modes:
-                if (prefix == parent.get(PACKET_ADDRESS_REUSE)
-                        and bias == parent.get(PACKET_ADDRESS_FLOW_BIAS, False)):
+                if prefix == parent.get(PACKET_ADDRESS_REUSE) and bias == parent.get(PACKET_ADDRESS_FLOW_BIAS, False):
                     continue
                 # Emission changes the graph before the CSE discovery point.
-                trial = parent | {PACKET_ADDRESS_REUSE: prefix, PACKET_ADDRESS_FLOW_BIAS: bias,
-                                  CSE_CLASSES: None, CSE_SIGNATURE: None}
+                trial = parent | {
+                    PACKET_ADDRESS_REUSE: prefix,
+                    PACKET_ADDRESS_FLOW_BIAS: bias,
+                    CSE_CLASSES: None,
+                    CSE_SIGNATURE: None,
+                }
                 if trial.get("address_forms"):
                     trial["address_forms"] = None  # Form keys belong to the parent graph.
                 if trial not in seen:
@@ -83,9 +89,9 @@ def search(rows, options, alternatives, budget):
     if len(rows) != 16 or any(len(row) != 32 for row in rows):
         raise ValueError("address carry search requires the 16-round, 256-lane benchmark")
     with tempfile.TemporaryDirectory() as work:
+
         def evaluate(trial):
-            return measure(Path(work), plan_document(rows, 10, build_options=trial),
-                           report_pointer_start_prefix=True)
+            return measure(Path(work), plan_document(rows, 10, build_options=trial), report_pointer_start_prefix=True)
 
         control = evaluate(options)
         if "cycles" not in control:
@@ -103,8 +109,7 @@ def search(rows, options, alternatives, budget):
             for trial, floor in islice(candidates(parents, pool), budget):
                 row = evaluate(trial)
                 applied = row.get("applied", {}).get("packet-address-reuse")
-                if ("cycles" in row and trial.get("transform")
-                        and applied != sum(trial[PACKET_ADDRESS_REUSE])):
+                if "cycles" in row and trial.get("transform") and applied != sum(trial[PACKET_ADDRESS_REUSE]):
                     raise RuntimeError("emitted packet address substitutions disagree with requested coverage")
                 proposals.append({"build_options": trial, "predicted_narrow_floor": floor, **row})
                 if row.get("cycles", float("inf")) < best["cycles"]:

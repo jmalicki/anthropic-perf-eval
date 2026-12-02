@@ -386,13 +386,30 @@ fn min_valu_from_select_cse(z: i64, group_sizes: &[usize]) -> i64 {
     (sizes.len() + z) as i64
 }
 
+/// Fewest VALU ops `z` FMA-path selects can issue: one-op selects (precomputed delta, outside CSE
+/// groups) first at 1 each, then CSE consumers (largest groups first: one SUB per group used, 1 per
+/// FMA), then the rest at 2 (sub + fma). Each next select costs at least as much as the previous
+/// one under this order, so the total is the minimum over every set of z selects.
+pub(crate) fn min_valu_from_selects(z: i64, single_op: i64, group_sizes: &[usize]) -> i64 {
+    let z = z.max(0);
+    let ones = z.min(single_op.max(0));
+    let rest = z - ones;
+    let in_groups: i64 = group_sizes.iter().sum::<usize>() as i64;
+    let g = rest.min(in_groups);
+    let cse = if g > 0 { min_valu_from_select_cse(g, group_sizes) } else { 0 };
+    ones + cse + 2 * (rest - g)
+}
+
 /// Compute capacity-based lower bound on makespan by minimizing over choice variables (x, y, z).
 /// No CP-SAT needed: pure triple loop over small integer ranges.
 ///
 /// - x = number of shiftable VALU that stay on VALU (0..=shiftable_count)
 /// - y = number of ConstChoice that choose add_imm/Flow (0..=const_choice_count)
 /// - z = number of SelectChoice that choose FMA/VALU (0..=select_choice_count).
-///   Without CSE: each FMA adds 2 VALU ops (sub + fma). With CSE: (1 SUB per active group) + z FMAs.
+///   VALU ops of z FMA selects, at least (`min_valu_from_selects`): the `select_single_op_count`
+///   selects outside CSE groups whose multiply-add path is one VALU op (precomputed delta,
+///   SsaOp::select_fma_valu_ops) cost 1 each and are taken first; then CSE consumers (1 SUB per
+///   active group + 1 per FMA, largest groups first); then the remaining selects, 2 each (sub + fma).
 ///
 /// For each (x,y,z), computes max(ceil(VALU/6), ceil(ALU/12), ceil(Load/2), Flow, ceil(Store/2))
 /// then returns the minimum over all (x,y,z), capped below by critical_path_len.
@@ -412,6 +429,7 @@ pub fn compute_capacity_lower_bound_global(
     caps: super::makespan_rows::RowCaps,
     critical_path_len: i64,
     cse_groups: Option<&[CseGroup]>,
+    select_single_op_count: i64,
 ) -> CapacityLowerBoundResult {
     let super::makespan_rows::RowCaps {
         valu: valu_cap,
@@ -433,11 +451,9 @@ pub fn compute_capacity_lower_bound_global(
     let cse_group_sizes: Option<Vec<usize>> = cse_groups.map(|g| g.iter().map(|grp| grp.consumer_indices.len()).collect());
     // VALU ops from SelectChoice for each z, computed once: the CSE count sorts the group
     // sizes, and doing that inside the triple loop took minutes at 16 rounds.
+    let group_sizes: &[usize] = cse_group_sizes.as_deref().unwrap_or(&[]);
     let valu_select_by_z: Vec<i64> = (0..=select_choice_count.max(0))
-        .map(|z| match &cse_group_sizes {
-            Some(sizes) if !sizes.is_empty() => min_valu_from_select_cse(z, sizes),
-            _ => 2 * z,
-        })
+        .map(|z| min_valu_from_selects(z, select_single_op_count, group_sizes))
         .collect();
     let mut global_min = i64::MAX;
     for x in 0..=shiftable_count {

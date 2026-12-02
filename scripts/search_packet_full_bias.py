@@ -1,4 +1,5 @@
 """Select two-bit packet-address bias forms under a shared setup charge."""
+
 from __future__ import annotations
 
 import argparse
@@ -30,7 +31,7 @@ def gather_addresses(schedule):
             continue
         parents = {op["dep_ids"][0] for op in loads}
         if len(parents) == 1:
-            parent, = parents
+            (parent,) = parents
             if ops[parent]["opcode"] == "multiply_add":
                 result[key] = parent
     return ops, direct, result
@@ -56,8 +57,11 @@ def proposals(schedule):
         if len(carried) != 1 or len(bias) != 1 or users[bias[0]] != 1:
             continue
         carried_region = ops[carried[0]].get("region") or {}
-        if (carried_region.get("group") != group or carried_region.get("round") != rnd - 2
-                or carried_region.get("depth") != region.get("depth", 0) - 2):
+        if (
+            carried_region.get("group") != group
+            or carried_region.get("round") != rnd - 2
+            or carried_region.get("depth") != region.get("depth", 0) - 2
+        ):
             continue
         cover = (last, prefix, bias[0])
         if any(i not in direct or direct[i]["engine"] != ops[i]["engine"] for i in cover):
@@ -67,18 +71,23 @@ def proposals(schedule):
         normal, full, setup = f"{rnd}:{group}/native", f"{rnd}:{group}/full", f"{rnd}/bias"
         ports.append(output)
         baseline.append(normal)
-        providers.extend((
-            Provider(normal, (), (output,), Work(valu=2, flow=1)),
-            Provider(full, (), (output,), Work(valu=1, flow=3), (setup,)),
-        ))
+        providers.extend(
+            (
+                Provider(normal, (), (output,), Work(valu=2, flow=1)),
+                Provider(full, (), (output,), Work(valu=1, flow=3), (setup,)),
+            )
+        )
         # Two extra offset operands use independent const materialization,
         # scalar rebasing and broadcasts. Existing base and product are shared.
         setups[setup] = Setup(setup, Work(alu=2, valu=2, load=2))
         proofs[site] = cover
         names[full] = site
     background = Work(**{e: counts[e] for e in ENGINES})
-    return Problem((), tuple(ports), tuple(providers), tuple(baseline),
-                   tuple(setups.values()), background), names, proofs
+    return (
+        Problem((), tuple(ports), tuple(providers), tuple(baseline), tuple(setups.values()), background),
+        names,
+        proofs,
+    )
 
 
 def pinned_flow(schedule, motifs, tie_limit, *, pin_valu=False):
@@ -132,7 +141,7 @@ def pinned_flow(schedule, motifs, tie_limit, *, pin_valu=False):
                     continue
                 earlier = [t for t in free if early <= t < final]
                 for j, first in enumerate(earlier):
-                    for second in earlier[j+1:]:
+                    for second in earlier[j + 1 :]:
                         ready = model.new_bool_var("")
                         options.append(ready)
                         if pin_valu:
@@ -197,7 +206,8 @@ def search(plan, folder, tie_limit):
         if stats["budget_exceeded"]:
             raise ValueError("scratch budget exceeded")
         model = {k: shape[k] for k in ("forest_height", "rounds")} | {
-            "instrs": instrs, "batch_size": 8 * shape["groups"],
+            "instrs": instrs,
+            "batch_size": 8 * shape["groups"],
             "values_only": trial.get("values_only", True),
         }
         score = simulate(model)
@@ -214,8 +224,7 @@ def search(plan, folder, tie_limit):
         with multiprocessing.get_context("spawn").Pool(1) as pool:
             result = pool.apply(solve, (problem,), {"tie_limit": tie_limit})
             window = pool.apply(pinned_flow, (source, motifs, tie_limit)) if motifs else {}
-            anchored_window = pool.apply(pinned_flow, (source, motifs, tie_limit),
-                                         {"pin_valu": True}) if motifs else {}
+            anchored_window = pool.apply(pinned_flow, (source, motifs, tie_limit), {"pin_valu": True}) if motifs else {}
         coarse = [tuple(sorted(names[name] for name in cover if name in names)) for cover in result["covers"]]
         for sites in dict.fromkeys([*window.get("sets", []), *coarse]):
             if not sites:
@@ -233,13 +242,20 @@ def search(plan, folder, tie_limit):
     score, _, instrs = build(folder / "winner.ssa.json", winner)
     if score != best:
         raise RuntimeError("winning kernel did not reproduce")
-    save_kernel_to_json(instrs, folder / "winner.kernel.json",
-                        shape["forest_height"], 8 * shape["groups"], shape["rounds"], 123)
+    save_kernel_to_json(
+        instrs, folder / "winner.kernel.json", shape["forest_height"], 8 * shape["groups"], shape["rounds"], 123
+    )
     selected = winner.get(PACKET_ADDRESS_FULL_BIAS)
-    (folder / "winner-plan.json").write_text(json.dumps(
-        plan | {PACKET_ADDRESS_FULL_BIAS: selected, "build_options": winner}, indent=2) + "\n")
-    return result | {"recognized_sites": len(motifs), "pinned_flow": window,
-                     "pinned_flow_and_valu": anchored_window, "measured": measured, "winner": score}
+    (folder / "winner-plan.json").write_text(
+        json.dumps(plan | {PACKET_ADDRESS_FULL_BIAS: selected, "build_options": winner}, indent=2) + "\n"
+    )
+    return result | {
+        "recognized_sites": len(motifs),
+        "pinned_flow": window,
+        "pinned_flow_and_valu": anchored_window,
+        "measured": measured,
+        "winner": score,
+    }
 
 
 def main():

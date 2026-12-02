@@ -180,7 +180,9 @@ impl PruneIndexRule {
                     return reject("broadcast of a non-constant scalar (not this rule)".into());
                 };
                 let first = graph.ops[..i].iter().position(|o| {
-                    o.engine == Engine::Valu && o.opcode == Opcode::Vbroadcast && o.srcs.first().and_then(|x| x.as_vreg()) == Some(s)
+                    o.engine == Engine::Valu
+                        && o.opcode == Opcode::Vbroadcast
+                        && o.srcs.first().and_then(|x| x.as_vreg()) == Some(s)
                 });
                 let Some(first) = first else { return reject("first broadcast of its scalar".into()) };
                 let replacement = graph.ops[first].dest.expect("broadcast has a dest");
@@ -198,7 +200,11 @@ impl PruneIndexRule {
                             value: format!("vbroadcast of the same scalar (constant {}) as op {}", value, first),
                             source: FactSource::Structure,
                         },
-                        Fact { name: "proofs", value: PruneKind::SharedConstant.alternative().proofs.join(", "), source: FactSource::Structure },
+                        Fact {
+                            name: "proofs",
+                            value: PruneKind::SharedConstant.alternative().proofs.join(", "),
+                            source: FactSource::Structure,
+                        },
                     ],
                 })
             }
@@ -223,12 +229,25 @@ impl PruneIndexRule {
                     },
                     source: FactSource::Structure,
                 }];
-                facts.push(Fact { name: "proofs", value: PruneKind::ZeroUpdate.alternative().proofs.join(", "), source: FactSource::Structure });
+                facts.push(Fact {
+                    name: "proofs",
+                    value: PruneKind::ZeroUpdate.alternative().proofs.join(", "),
+                    source: FactSource::Structure,
+                });
                 if values.relies_on_assumption(graph, zero) {
                     facts.push(self.layout.fact());
                     facts.push(Assumption::InitialIndicesZero.fact());
                 }
-                Ok(PruneIndexSite { kind: PruneKind::ZeroUpdate, op: i, output, replacement: srcs[2], zero: Some(zero), round, group, facts })
+                Ok(PruneIndexSite {
+                    kind: PruneKind::ZeroUpdate,
+                    op: i,
+                    output,
+                    replacement: srcs[2],
+                    zero: Some(zero),
+                    round,
+                    group,
+                    facts,
+                })
             }
             _ => reject("not a vbroadcast or a vector multiply_add".into()),
         }
@@ -278,7 +297,9 @@ impl Rule for PruneIndexRule {
             .ops
             .iter()
             .enumerate()
-            .filter(|(_, op)| op.engine == Engine::Valu && matches!(op.opcode, Opcode::MultiplyAdd | Opcode::Vbroadcast))
+            .filter(|(_, op)| {
+                op.engine == Engine::Valu && matches!(op.opcode, Opcode::MultiplyAdd | Opcode::Vbroadcast)
+            })
             .filter(|(_, op)| match self.source {
                 ProposalSource::Ops => true,
                 ProposalSource::Tags => op.region.map_or(false, |t| t.kind == RegionKind::IndexStep),

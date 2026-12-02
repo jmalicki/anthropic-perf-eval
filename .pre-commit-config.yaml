@@ -9,20 +9,20 @@
 # `./scripts/test.sh clippy`.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6  # keep equal to the ruff pin in pyproject.toml's dev group
+    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10  # frozen: v0.17.6 (keep equal to the ruff pin in the dev group)
     hooks:
       - id: ruff-check
   - repo: local
     hooks:
       - id: ty
         name: ty check
-        entry: uv run --group dev ty check
+        entry: uv run --locked --group dev ty check
         language: system
         types: [python]
         pass_filenames: false
       - id: format-ratchet
         name: formatting ratchet (ruff format, cargo fmt; .format-pending)
-        entry: uv run --group dev python scripts/check_format.py
+        entry: uv run --locked --group dev python scripts/check_format.py
         language: system
         types_or: [python, rust]
         pass_filenames: false

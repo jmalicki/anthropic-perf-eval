@@ -315,7 +315,8 @@ pub(crate) fn verify_schedule(
         }
     }
     // HashMap order is irrelevant here: any stray entry is an error.
-    if let Some(stray) = shifted_lane_cycles.keys().find(|id| !shifted_ops.contains(id) || !scheduled_ids.contains(id)) {
+    if let Some(stray) = shifted_lane_cycles.keys().find(|id| !shifted_ops.contains(id) || !scheduled_ids.contains(id))
+    {
         return Err(format!("lane cycles recorded for op {} which is not a scheduled shifted op", stray));
     }
     let capacity = [LOAD_SLOTS, STORE_SLOTS, ALU_SLOTS, VALU_SLOTS, FLOW_SLOTS];
@@ -337,10 +338,16 @@ pub(crate) fn verify_schedule(
         if let Some(producers) = derive_producers(op, const_choice) {
             for producer in producers {
                 let Some(&p_idx) = id_to_idx.get(&producer) else {
-                    return Err(format!("ALU-derived constant {} reads op {}, which is not in the program", op.id, producer));
+                    return Err(format!(
+                        "ALU-derived constant {} reads op {}, which is not in the program",
+                        op.id, producer
+                    ));
                 };
                 if ops[p_idx].cycle < 0 {
-                    return Err(format!("ALU-derived constant {} reads op {}, which is not scheduled", op.id, producer));
+                    return Err(format!(
+                        "ALU-derived constant {} reads op {}, which is not scheduled",
+                        op.id, producer
+                    ));
                 }
                 if first_cycle[idx] < result_cycle[p_idx] {
                     return Err(format!(
@@ -463,7 +470,9 @@ impl Graph {
                 Engine::Valu => Slot::Valu,
                 Engine::Flow => Slot::Flow,
                 Engine::Barrier => Slot::Free,
-                other => return Err(format!("op {} has engine {:?}, which justification does not model", op.id, other)),
+                other => {
+                    return Err(format!("op {} has engine {:?}, which justification does not model", op.id, other))
+                }
             };
             let can_shift = enable_valu_shift && engine == Engine::Valu && can_ssa_valu_shift_to_alu(op);
             let shift = if shifted_ops.contains(&op.id) && !config.allow_shift_changes {
@@ -761,8 +770,11 @@ fn coissue_packet_parent_reads(graph: &Graph, times: &mut Times) -> bool {
         let issue = times.start[load];
         for &(reader, lag) in &graph.pred[load] {
             let old = times.start[reader];
-            if lag != 0 || graph.slot[load] != Slot::Load || graph.slot[reader] != Slot::Alu
-                || issue <= old || alu_used[issue as usize] == ALU_SLOTS
+            if lag != 0
+                || graph.slot[load] != Slot::Load
+                || graph.slot[reader] != Slot::Alu
+                || issue <= old
+                || alu_used[issue as usize] == ALU_SLOTS
                 || graph.succ[reader].iter().any(|&(consumer, delay)| issue + delay > times.start[consumer])
             {
                 continue;
@@ -815,13 +827,8 @@ pub(super) fn scratch_check(
     alu_derive: &HashMap<usize, AluDeriveInfo>,
     config: &JustifyConfig,
 ) -> Result<usize, String> {
-    let (_, peak, _) = interval_liveness_curve(
-        &work.ops,
-        vector_group_lanes,
-        &work.shifted_lane_cycles,
-        select_fma_ops,
-        alu_derive,
-    )?;
+    let (_, peak, _) =
+        interval_liveness_curve(&work.ops, vector_group_lanes, &work.shifted_lane_cycles, select_fma_ops, alu_derive)?;
     if peak > config.scratch_budget {
         return Err(format!("peak live {} words > budget {}", peak, config.scratch_budget));
     }
@@ -892,11 +899,8 @@ pub(crate) fn justify_schedule(
     // Selects on the multiply-add path, including those the greedy put there itself
     // (`--greedy-select-overflow valu`): the liveness checks must hold their reads as
     // address assignment does.
-    let select_fma_ops: HashSet<usize> = select_choice
-        .iter()
-        .filter(|(_, e)| matches!(e, SelectChoiceEncoding::Fma))
-        .map(|(id, _)| *id)
-        .collect();
+    let select_fma_ops: HashSet<usize> =
+        select_choice.iter().filter(|(_, e)| matches!(e, SelectChoiceEncoding::Fma)).map(|(id, _)| *id).collect();
     // ALU-derived constants: their producers stay live to the derive's cycle.
     let alu_derive = alu_derive_ops(const_choice);
     let (_, input_peak, _) =
@@ -1016,9 +1020,7 @@ pub(crate) fn justify_schedule(
                 }
                 Err(Rejection::Scratch(e)) => outcome.note = Some(format!("last scratch rejection: {}", e)),
                 Err(Rejection::Domain(e)) => outcome.note = Some(format!("last domain rejection: {}", e)),
-                Err(Rejection::Verification(e)) => {
-                    outcome.note = Some(format!("candidate failed verification: {}", e))
-                }
+                Err(Rejection::Verification(e)) => outcome.note = Some(format!("candidate failed verification: {}", e)),
             }
         }
         false

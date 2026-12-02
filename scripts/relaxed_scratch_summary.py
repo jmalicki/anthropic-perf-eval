@@ -71,10 +71,17 @@ def summarize(d):
 
 
 COLUMNS = [
-    ("cycles", "cycles"), ("simulator_cycles", "sim"), ("peak_live_words", "peak"), ("max_addr", "max_addr"),
-    ("scratch_size", "scratch"), ("cpsat_scratch_budget", "cpsat_budget"), ("lb_cycles", "lb_cycles"),
-    ("capacity_floor", "floor"), ("groups_in_flight_at_peak", "groups@peak"),
-    ("groups_in_flight_max", "groups_max"), ("scheduler", "sched"),
+    ("cycles", "cycles"),
+    ("simulator_cycles", "sim"),
+    ("peak_live_words", "peak"),
+    ("max_addr", "max_addr"),
+    ("scratch_size", "scratch"),
+    ("cpsat_scratch_budget", "cpsat_budget"),
+    ("lb_cycles", "lb_cycles"),
+    ("capacity_floor", "floor"),
+    ("groups_in_flight_at_peak", "groups@peak"),
+    ("groups_in_flight_max", "groups_max"),
+    ("scheduler", "sched"),
 ]
 
 
@@ -92,15 +99,18 @@ def main(argv=None):
         print()
         return 0
     header = ["file"] + [title for _, title in COLUMNS]
-    table = [header] + [[path] + ["-" if row[key] is None else str(row[key]) for key, _ in COLUMNS]
-                        for path, row in rows]
+    table = [header] + [
+        [path] + ["-" if row[key] is None else str(row[key]) for key, _ in COLUMNS] for path, row in rows
+    ]
     widths = [max(len(r[i]) for r in table) for i in range(len(header))]
     for r in table:
         print("  ".join(cell.ljust(w) for cell, w in zip(r, widths)))
     for path, row in rows:
         if row["relaxed"] and row["lb_cycles"] is not None:
-            print(f"{path}: relaxed run; lb_cycles {row['lb_cycles']} is CP-SAT's floor, "
-                  f"cycles {row['cycles']} is a schedule")
+            print(
+                f"{path}: relaxed run; lb_cycles {row['lb_cycles']} is CP-SAT's floor, "
+                f"cycles {row['cycles']} is a schedule"
+            )
     return 0
 
 

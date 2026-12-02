@@ -31,9 +31,7 @@ def bundle_repr(bundle):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Diff two kernel JSON files (e.g. passing vs failing config)."
-    )
+    parser = argparse.ArgumentParser(description="Diff two kernel JSON files (e.g. passing vs failing config).")
     parser.add_argument("a", help="First kernel JSON path (e.g. passing)")
     parser.add_argument("b", help="Second kernel JSON path (e.g. failing)")
     parser.add_argument(

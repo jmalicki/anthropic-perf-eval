@@ -120,7 +120,7 @@ error-on-warning = false
 
 [tool.ty.src]
 # Gradual: directories join this list once they pass.
-include = ["solver", "verification", "kernel_build_args.py", "generate_ssa_kernel.py"]
+include = ["solver", "verification", "kernel_build_args.py", "generate_ssa_kernel.py", "scripts/reduced_ladder.py"]
 
 [tool.ty.analysis]
 # scheduler_rs is a PyO3 extension without stubs. ortools' typing covers only the snake_case

@@ -40,9 +40,7 @@ def sections(model: cp_model_pb2.CpModelProto) -> dict[str, list[tuple[str, byte
     hint = model.solution_hint
     return {
         "variables": [(v.name or f"#{i}", v.SerializeToString()) for i, v in enumerate(model.variables)],
-        "constraints": [
-            (f"{c.name or '(unnamed)'} [{_kind(c)}]", c.SerializeToString()) for c in model.constraints
-        ],
+        "constraints": [(f"{c.name or '(unnamed)'} [{_kind(c)}]", c.SerializeToString()) for c in model.constraints],
         "hints": [(f"var {var}", str(val).encode()) for var, val in zip(hint.vars, hint.values)],
         "search_strategy": [(f"strategy {i}", s.SerializeToString()) for i, s in enumerate(model.search_strategy)],
         "objective": [("objective", model.objective.SerializeToString())],
@@ -66,7 +64,7 @@ def compare(a: cp_model_pb2.CpModelProto, b: cp_model_pb2.CpModelProto) -> list[
         )
         out.append(f"{name}: {len(ea)} vs {len(eb)} entries; {verdict}; first difference at index {first}")
         for label, entries in (("a", ea), ("b", eb)):
-            window = entries[first:first + 3]
+            window = entries[first : first + 3]
             out.append(f"    {label}: " + ", ".join(lbl for lbl, _ in window) if window else f"    {label}: (end)")
         if not same_multiset:
             only_a = list((Counter(ea) - Counter(eb)).elements())[:3]
