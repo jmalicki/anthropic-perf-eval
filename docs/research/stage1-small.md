@@ -1,5 +1,7 @@
 # Stage 1 at reduced shapes
 
+## Four rounds, batch 64
+
 The first completed calibration used the packet-free 902 plan at forest height 10, four
 rounds and batch 64. Its greedy control ran in 104 cycles. The check with the reduced
 891 recipe's feature choices ran in 101 cycles. The calibration predicted a row
@@ -31,15 +33,46 @@ intervals and 3,403 intervals. The completed control uses the same execution con
 as the pick and calibration. An earlier control inherited the per-yield-wrapped
 default from its saved plan and produced a different observed-cycle count.
 
-The 16-round, batch-32 comparison is in progress.
+## Sixteen rounds, batch 32
 
-To repeat the four-round study with a matching scheduler build and a build slot:
+This calibration also used the packet-free 902 plan at height 10. Every individual
+row for the reduced 891 recipe matched the calibration prediction. Both its row
+bound and joint bound were 162. The Stage 1 solve picked hash-tail-fold and
+header-read (FOLD + HR) at predicted objective 162, proved optimal for the
+restricted calibration model in 0.00002801 deterministic units. The built greedy
+graphs had joint bounds of 163 for the control and 162 for the pick.
+
+Both native arms used the same execution and memory contracts and solver settings
+as the four-round arms. Each run had a configured deterministic budget of 300.
+
+| r16-b32 arm | Greedy cycles | CP-SAT cycles | CP-SAT lower bound | Status | Deterministic time consumed |
+| --- | ---: | ---: | ---: | --- | ---: |
+| Reduced 902 control | 245 | 236 | 231 | FEASIBLE | 300.201 |
+| Stage 1 pick (FOLD + HR) | 247 | 246 | 228 | FEASIBLE | 301.068 |
+
+Both schedules passed dataflow replay and sampled validation. The control produced
+a schedule ten cycles shorter at the configured budget despite its one-cycle
+higher joint bound. Together with the four-round result, this shows that the
+calibrated Stage 1 ranking can differ from the ranking of schedules found by
+Stage 2 at the same work budget.
+
+The control model had 9,843 variables, 40,244 constraints excluding intervals and
+7,533 intervals. The picked model had 9,827 variables, 40,208 constraints excluding
+intervals and 7,522 intervals. Both arms were measured at `90273f50`.
+
+## Reproduce
+
+Use a matching scheduler build and a build slot. Set `shape=r16-b32` for the
+16-round experiment.
 
 ```sh
-uv run python -m scripts.research.stage1_small calibrate --shape r4-b64 --out OUT
-uv run python -m scripts.research.stage1_small solve --shape r4-b64 --out OUT
-uv run python -m scripts.research.stage1_small cpsat --shape r4-b64 --out OUT
-uv run python -m scripts.research.stage1_small cpsat --arm base --shape r4-b64 --out OUT
+shape=r4-b64
+uv run python -m scripts.research.stage1_small calibrate --shape "$shape" --out OUT
+uv run python -m scripts.research.stage1_small solve --shape "$shape" --out OUT
+env -u CPSAT_DISABLE_OPTIONAL_CONSTRAINTS uv run python -m scripts.research.stage1_small cpsat \
+  --shape "$shape" --out OUT
+env -u CPSAT_DISABLE_OPTIONAL_CONSTRAINTS uv run python -m scripts.research.stage1_small cpsat \
+  --arm base --shape "$shape" --out OUT
 ```
 
 The calibration predates the addition of the solver-cost record. The native pick
