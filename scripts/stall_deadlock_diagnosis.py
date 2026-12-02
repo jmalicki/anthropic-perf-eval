@@ -24,6 +24,7 @@ Usage (from the project root):
     SCHEDULER_DEADLOCK_DUMP=state.json uv run generate_ssa_kernel.py ... --greedy-budget-force stall
     uv run python -m scripts.stall_deadlock_diagnosis state.json scheduler_output_error.json
 """
+
 import argparse
 import collections
 import json
@@ -53,8 +54,10 @@ def analyse(state: dict, sched: dict) -> dict:
             if v is not None:
                 readers[v].append(o["id"])
     # Older dumps list ids only (no reason).
-    deferred = {(d["id"] if isinstance(d, dict) else d): (d.get("reason", "unknown") if isinstance(d, dict) else "unknown")
-                for d in state["budget_deferred"]}
+    deferred = {
+        (d["id"] if isinstance(d, dict) else d): (d.get("reason", "unknown") if isinstance(d, dict) else "unknown")
+        for d in state["budget_deferred"]
+    }
     inflated = set(state.get("inflation_deferred", []))
     heap = {h["id"]: h for h in state["heap"]}
     live = {v["vreg"]: v for v in state["live"]}
@@ -89,19 +92,35 @@ def analyse(state: dict, sched: dict) -> dict:
                 freed += live[v]["words"]
         return freed
 
-    deferred_rows = [{"id": i, "opcode": ops[i]["opcode"], "engine": ops[i]["engine"],
-                      "group": (ops[i].get("source_info") or {}).get("group"),
-                      "round": (ops[i].get("source_info") or {}).get("round"),
-                      "reason": deferred[i], "adds": words_added(i), "frees": words_freed(i)}
-                     for i in sorted(deferred)]
+    deferred_rows = [
+        {
+            "id": i,
+            "opcode": ops[i]["opcode"],
+            "engine": ops[i]["engine"],
+            "group": (ops[i].get("source_info") or {}).get("group"),
+            "round": (ops[i].get("source_info") or {}).get("round"),
+            "reason": deferred[i],
+            "adds": words_added(i),
+            "frees": words_freed(i),
+        }
+        for i in sorted(deferred)
+    ]
     live_rows = []
     for v, info in live.items():
         rem = [r for r in readers.get(v, []) if not done(r)]
         p = producer.get(v)
         si = (ops[p].get("source_info") or {}) if p in ops else {}
-        live_rows.append({"vreg": v, "words": info["words"], "producer": p,
-                          "group": si.get("group"), "round": si.get("round"), "phase": si.get("phase"),
-                          "readers": [(r, status(r)) for r in sorted(rem)]})
+        live_rows.append(
+            {
+                "vreg": v,
+                "words": info["words"],
+                "producer": p,
+                "group": si.get("group"),
+                "round": si.get("round"),
+                "phase": si.get("phase"),
+                "readers": [(r, status(r)) for r in sorted(rem)],
+            }
+        )
     kinds = collections.Counter()
     for row in live_rows:
         if not row["readers"]:
@@ -111,17 +130,35 @@ def analyse(state: dict, sched: dict) -> dict:
                 kinds["no reader left (released next cycle)"] += row["words"]
             continue
         st = row["readers"][0][1]
-        key = ("deferred" if st.startswith("deferred") else "inflation" if st.startswith("inflation")
-               else "in heap" if st.startswith("in heap")
-               else "not admitted" if st.startswith("not admitted")
-               # "inflation (deferred this cycle)" contains "deferred": test inflation first.
-               else "blocked behind an inflation-deferred op" if "inflation" in st
-               else "blocked behind a deferred op" if "deferred" in st
-               else "blocked behind an op in the heap" if "in heap" in st
-               else "blocked (other)")
+        key = (
+            "deferred"
+            if st.startswith("deferred")
+            else "inflation"
+            if st.startswith("inflation")
+            else "in heap"
+            if st.startswith("in heap")
+            else "not admitted"
+            if st.startswith("not admitted")
+            # "inflation (deferred this cycle)" contains "deferred": test inflation first.
+            else "blocked behind an inflation-deferred op"
+            if "inflation" in st
+            else "blocked behind a deferred op"
+            if "deferred" in st
+            else "blocked behind an op in the heap"
+            if "in heap" in st
+            else "blocked (other)"
+        )
         kinds[key] += row["words"]
-    return {"cycle": cyc, "live_words": state["live_words"], "budget": state["budget"], "slots": state["slots"],
-            "inflation_deferred": len(inflated), "deferred": deferred_rows, "live": live_rows, "words_by_first_reader_state": dict(kinds)}
+    return {
+        "cycle": cyc,
+        "live_words": state["live_words"],
+        "budget": state["budget"],
+        "slots": state["slots"],
+        "inflation_deferred": len(inflated),
+        "deferred": deferred_rows,
+        "live": live_rows,
+        "words_by_first_reader_state": dict(kinds),
+    }
 
 
 def main(argv=None) -> int:
@@ -135,19 +172,25 @@ def main(argv=None) -> int:
     with open(args.schedule) as f:
         sched = json.load(f)
     r = analyse(state, sched)
-    print(f"first stall force at cycle {r['cycle']}: {r['live_words']} live words, budget {r['budget']}, "
-          f"slots used {r['slots']}; {r['inflation_deferred']} ops deferred by ASAP inflation this cycle")
+    print(
+        f"first stall force at cycle {r['cycle']}: {r['live_words']} live words, budget {r['budget']}, "
+        f"slots used {r['slots']}; {r['inflation_deferred']} ops deferred by ASAP inflation this cycle"
+    )
     print(f"deferred ready ops ({len(r['deferred'])}):")
     for d in r["deferred"]:
-        print(f"  op {d['id']} {d['opcode']} ({d['engine']}, group {d['group']}, round {d['round']}, {d['reason']}): "
-              f"adds {d['adds']}, frees {d['frees']}")
+        print(
+            f"  op {d['id']} {d['opcode']} ({d['engine']}, group {d['group']}, round {d['round']}, {d['reason']}): "
+            f"adds {d['adds']}, frees {d['frees']}"
+        )
     print("live words by the state of each value's first remaining reader:")
     for k, w in sorted(r["words_by_first_reader_state"].items(), key=lambda x: -x[1]):
         print(f"  {w:5d}  {k}")
     if args.live:
         for row in sorted(r["live"], key=lambda x: (str(x["group"]), str(x["round"]))):
-            print(f"  v{row['vreg']} {row['words']}w g{row['group']} r{row['round']} {row['phase']}: "
-                  + "; ".join(f"op {i}: {st}" for i, st in row["readers"][:2]))
+            print(
+                f"  v{row['vreg']} {row['words']}w g{row['group']} r{row['round']} {row['phase']}: "
+                + "; ".join(f"op {i}: {st}" for i, st in row["readers"][:2])
+            )
     return 0
 
 

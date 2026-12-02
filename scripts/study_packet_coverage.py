@@ -14,15 +14,18 @@ def trials(root_groups):
     if root_groups == 31:
         yield Trial(0, unsigned_cse=True)
         for start, quota in ((8, 16), (8, 32), (9, 16)):
-            yield Trial(0, pointer_mode="window-flow", pointer_limit=quota,
-                        pointer_start=start, unsigned_cse=True)
+            yield Trial(0, pointer_mode="window-flow", pointer_limit=quota, pointer_start=start, unsigned_cse=True)
         return
     for width in (4, 8, 16, 32):
         yield Trial(width)
         for bank in sorted({1, width // 2, width}):
             yield Trial(width, bank_limit=bank)
-        for mode, start, quota in (("scalar", 8, 32), ("window", 8, 32),
-                                   ("window-flow", 8, 32), ("window-flow", 9, 16)):
+        for mode, start, quota in (
+            ("scalar", 8, 32),
+            ("window", 8, 32),
+            ("window-flow", 8, 32),
+            ("window-flow", 9, 16),
+        ):
             yield Trial(width, pointer_mode=mode, pointer_limit=quota, pointer_start=start)
 
 
@@ -45,8 +48,9 @@ def calibrate(out):
                 plan = seed | {"build_options": chosen}
                 row = asdict(trial) | measure(Path(temp), plan)
                 rows.append(row)
-                print(root_groups, shallow_groups, affine_limit, trial,
-                      row.get("cycles", row.get("refused")), flush=True)
+                print(
+                    root_groups, shallow_groups, affine_limit, trial, row.get("cycles", row.get("refused")), flush=True
+                )
             profiles.append({"options": profile, "trials": rows})
     out.write_text(json.dumps(profiles, indent=2) + "\n")
 

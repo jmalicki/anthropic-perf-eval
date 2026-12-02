@@ -144,14 +144,17 @@ def max_live(values: Sequence[Value], size: int) -> int:
     return max(per_cycle_load([Value(v.start, v.end, 1) for v in values if v.size == size]), default=0)
 
 
-def is_valid_layout(values: Sequence[Value], budget: int, addrs: Sequence[int],
-                    alignment: Alignment = UNALIGNED) -> bool:
+def is_valid_layout(
+    values: Sequence[Value], budget: int, addrs: Sequence[int], alignment: Alignment = UNALIGNED
+) -> bool:
     """In range, aligned, and overlapping values get disjoint blocks."""
     for v, a in zip(values, addrs, strict=True):
         if not (0 <= a <= budget - v.size and alignment.allows(v.size, a)):
             return False
-    return not any(v.overlaps(w) and a < b + w.size and b < a + v.size
-                   for (v, a), (w, b) in itertools.combinations(zip(values, addrs), 2))
+    return not any(
+        v.overlaps(w) and a < b + w.size and b < a + v.size
+        for (v, a), (w, b) in itertools.combinations(zip(values, addrs), 2)
+    )
 
 
 def instance_from_rows(rows: Iterable[Sequence[int]]) -> list[Value]:
@@ -383,8 +386,14 @@ def check_real_embedding() -> CheckResult:
     live_real = And(2 * s1 <= c, c <= 2 * e1 + 1)
     live_abstract = And(s1 <= c / 2, c / 2 <= e1)
     solver = Solver()
-    solver.add(s1 >= 0, s2 >= 0, c >= 0, s1 <= e1, s2 <= e2,
-               Or(conflict != And(s1 <= e2, s2 <= e1), live_real != live_abstract))
+    solver.add(
+        s1 >= 0,
+        s2 >= 0,
+        c >= 0,
+        s1 <= e1,
+        s2 <= e2,
+        Or(conflict != And(s1 <= e2, s2 <= e1), live_real != live_abstract),
+    )
     return _solve("A3-real-embedding", solver)
 
 
@@ -459,10 +468,13 @@ def check_phase_peak_exhaustive(steps: int = 4, max_values: int = 4, sizes=(1, 8
                 tested += 1
                 a, c = allocator_peak(combo), phase_cumulative_peak(combo)
                 if a != c or cycle_count_peak(combo) < a:
-                    return (f"A8-phase-peak-exhaustive-T{steps}-n{max_values}", "sat", time.time() - start,
-                            {"instance": instance_to_rows(combo), "allocator": a, "phase": c})
-        return (f"A8-phase-peak-exhaustive-T{steps}-n{max_values}", "unsat", time.time() - start,
-                {"instances": tested})
+                    return (
+                        f"A8-phase-peak-exhaustive-T{steps}-n{max_values}",
+                        "sat",
+                        time.time() - start,
+                        {"instance": instance_to_rows(combo), "allocator": a, "phase": c},
+                    )
+        return (f"A8-phase-peak-exhaustive-T{steps}-n{max_values}", "unsat", time.time() - start, {"instances": tested})
 
     return check
 
@@ -475,16 +487,20 @@ Allocator = Callable[[Sequence[Value], int, Alignment], "list[int] | None"]
 Chooser = Callable[[Value, list[int], list[tuple[Value, int]]], int]
 
 
-def _place_in_order(values: Sequence[Value], budget: int, alignment: Alignment, order: Iterable[int],
-                    choose: Chooser) -> list[int] | None:
+def _place_in_order(
+    values: Sequence[Value], budget: int, alignment: Alignment, order: Iterable[int], choose: Chooser
+) -> list[int] | None:
     """Place values in `order`, never moving one; `choose` picks among the addresses free over
     the value's interval given the placed (value, address) pairs. None when one does not fit."""
     placed: list[tuple[Value, int]] = []
     addrs = [-1] * len(values)
     for i in order:
         v = values[i]
-        free = [a for a in alignment.starts(v.size, budget)
-                if not any(v.overlaps(w) and a < b + w.size and b < a + v.size for w, b in placed)]
+        free = [
+            a
+            for a in alignment.starts(v.size, budget)
+            if not any(v.overlaps(w) and a < b + w.size and b < a + v.size for w, b in placed)
+        ]
         if not free:
             return None
         addrs[i] = choose(v, free, placed)
@@ -501,8 +517,9 @@ def start_order_lowest(values: Sequence[Value], budget: int, alignment: Alignmen
     return _place_in_order(values, budget, alignment, start_order(values), _lowest)
 
 
-def start_order_most_recently_freed(values: Sequence[Value], budget: int,
-                                    alignment: Alignment = UNALIGNED) -> list[int] | None:
+def start_order_most_recently_freed(
+    values: Sequence[Value], budget: int, alignment: Alignment = UNALIGNED
+) -> list[int] | None:
     """Start order; the free address whose block was vacated last (largest end among placed
     values touching it, -1 if none), ties to the lowest address."""
 
@@ -523,8 +540,13 @@ def longest_lifetime_first(values: Sequence[Value], budget: int, alignment: Alig
         idx = [i for i, v in enumerate(values) if (v.size > 1) == wide]
         return sorted(idx, key=lambda i: (values[i].start - values[i].end, values[i].start, i))
 
-    return _place_in_order(values, budget, alignment, by_lifetime(True) + by_lifetime(False),
-                           lambda v, free, placed: free[0] if v.size > 1 else free[-1])
+    return _place_in_order(
+        values,
+        budget,
+        alignment,
+        by_lifetime(True) + by_lifetime(False),
+        lambda v, free, placed: free[0] if v.size > 1 else free[-1],
+    )
 
 
 def vectors_then_scalars(values: Sequence[Value], budget: int, alignment: Alignment = UNALIGNED) -> list[int] | None:
@@ -548,22 +570,36 @@ GREEDY_ALLOCATORS: dict[str, Allocator] = {
 
 # (allocator, alignment) pairs with a stored C2 witness; vectors_then_scalars always uses slots.
 GREEDY_CANDIDATES: list[tuple[str, Alignment]] = [
-    *[(name, align) for name in ("start_order_lowest", "start_order_most_recently_freed", "longest_lifetime_first")
-      for align in (UNALIGNED, Alignment(8))],
+    *[
+        (name, align)
+        for name in ("start_order_lowest", "start_order_most_recently_freed", "longest_lifetime_first")
+        for align in (UNALIGNED, Alignment(8))
+    ],
     ("vectors_then_scalars", Alignment(8)),
 ]
 
 
-def search_greedy_witness(name: str, alignment: Alignment, k: int, budgets: Iterable[int], steps: int,
-                          max_values: int, trials_per_budget: int, seed: int) -> tuple[int, list[Value]] | None:
+def search_greedy_witness(
+    name: str,
+    alignment: Alignment,
+    k: int,
+    budgets: Iterable[int],
+    steps: int,
+    max_values: int,
+    trials_per_budget: int,
+    seed: int,
+) -> tuple[int, list[Value]] | None:
     """Seeded random search for an instance that passes the per-cycle check and has a layout
     (same alignment) on which greedy `name` fails. Budgets are tried in increasing order; the
     result is 1-minimal (dropping any value makes the greedy succeed or the layout vanish)."""
     greedy = GREEDY_ALLOCATORS[name]
 
     def is_witness(values: list[Value], budget: int) -> bool:
-        return (fits_per_cycle(values, budget) and greedy(values, budget, alignment) is None
-                and search_layout(values, budget, alignment) is not None)
+        return (
+            fits_per_cycle(values, budget)
+            and greedy(values, budget, alignment) is None
+            and search_layout(values, budget, alignment) is not None
+        )
 
     rng = random.Random(seed)
     types = value_types((1, k), steps)
@@ -579,12 +615,21 @@ def greedy_search(min_budget: int) -> list[dict]:
     """The seeded search behind the "greedy_failures" entries (k = 8, 8 steps)."""
     entries = []
     for name, alignment in GREEDY_CANDIDATES:
-        found = search_greedy_witness(name, alignment, k=8, budgets=range(min_budget, 33), steps=8,
-                                      max_values=16, trials_per_budget=20_000, seed=1)
+        found = search_greedy_witness(
+            name,
+            alignment,
+            k=8,
+            budgets=range(min_budget, 33),
+            steps=8,
+            max_values=16,
+            trials_per_budget=20_000,
+            seed=1,
+        )
         if found is not None:
             budget, values = found
-            entries.append({"allocator": name, "align": alignment.align, "budget": budget,
-                            "values": instance_to_rows(values)})
+            entries.append(
+                {"allocator": name, "align": alignment.align, "budget": budget, "values": instance_to_rows(values)}
+            )
     return entries
 
 
@@ -622,15 +667,16 @@ def maximal_instances(sizes: Sequence[int], budget: int, steps: int) -> Iterator
                 load[t] += n * v.size
             chosen.extend([v] * n)
             yield from rec(i + 1)
-            del chosen[len(chosen) - n:]
+            del chosen[len(chosen) - n :]
             for t in range(v.start, v.end + 1):
                 load[t] -= n * v.size
 
     yield from rec(0)
 
 
-def exhaustive_c1(sizes: Sequence[int], budget: int, steps: int, alignment: Alignment = UNALIGNED,
-                  slack: int = 0) -> tuple[str, list[Value] | None, int]:
+def exhaustive_c1(
+    sizes: Sequence[int], budget: int, steps: int, alignment: Alignment = UNALIGNED, slack: int = 0
+) -> tuple[str, list[Value] | None, int]:
     """Decide C1 in the bound by checking every maximal instance.
 
     With `slack` > 0 layouts get budget + slack words (load still <= budget): "sat" then
@@ -645,8 +691,9 @@ def exhaustive_c1(sizes: Sequence[int], budget: int, steps: int, alignment: Alig
     return "unsat", None, checked
 
 
-def saturate(values: Sequence[Value], addrs: Sequence[int], budget: int, alignment: Alignment,
-             types: Sequence[Value]) -> list[Value]:
+def saturate(
+    values: Sequence[Value], addrs: Sequence[int], budget: int, alignment: Alignment, types: Sequence[Value]
+) -> list[Value]:
     """Add values of `types` to a layout without moving any, until none fits anywhere.
 
     The result still has a layout, so every sub-multiset of it has one (a CEGIS lemma).
@@ -656,16 +703,23 @@ def saturate(values: Sequence[Value], addrs: Sequence[int], budget: int, alignme
     while grew:
         grew = False
         for t in types:
-            a = next((a for a in alignment.starts(t.size, budget)
-                      if not any(t.overlaps(w) and a < b + w.size and b < a + t.size for w, b in placed)), None)
+            a = next(
+                (
+                    a
+                    for a in alignment.starts(t.size, budget)
+                    if not any(t.overlaps(w) and a < b + w.size and b < a + t.size for w, b in placed)
+                ),
+                None,
+            )
             if a is not None:
                 placed.append((t, a))
                 grew = True
     return [v for v, _ in placed]
 
 
-def cegis_c1(sizes: Sequence[int], budget: int, steps: int, alignment: Alignment = UNALIGNED,
-             max_iterations: int = 100_000) -> tuple[str, list[Value] | None, int]:
+def cegis_c1(
+    sizes: Sequence[int], budget: int, steps: int, alignment: Alignment = UNALIGNED, max_iterations: int = 100_000
+) -> tuple[str, list[Value] | None, int]:
     """Decide C1 in the bound by counterexample-guided synthesis.
 
     Synthesis (Z3): a count per value type, load <= budget at every step, and for each
@@ -706,7 +760,7 @@ def _minimise(values: list[Value], keep: Callable[[list[Value]], bool]) -> list[
     while dropped:
         dropped = False
         for i in range(len(values)):
-            trial = values[:i] + values[i + 1:]
+            trial = values[:i] + values[i + 1 :]
             if trial and keep(trial):
                 values, dropped = trial, True
                 break
@@ -765,8 +819,9 @@ def _tag(big: int, budget: int, alignment: Alignment, small: int = 1) -> str:
     return f"{sizes}-B{budget}-{'aligned' if alignment.align > 1 else 'unaligned'}"
 
 
-def check_c1_refuted(big: int, budget: int, alignment: Alignment = UNALIGNED, *, small: int = 1,
-                     real: bool = False) -> Callable[[], CheckResult]:
+def check_c1_refuted(
+    big: int, budget: int, alignment: Alignment = UNALIGNED, *, small: int = 1, real: bool = False
+) -> Callable[[], CheckResult]:
     """A1: the pinning witness passes the per-cycle check and Z3 proves it has no layout (UNSAT).
 
     With `real`, the witness is embedded as real intervals: the per-cycle check is the closed
@@ -801,8 +856,9 @@ def check_stored_c1_counterexamples() -> CheckResult:
     t0 = time.perf_counter()
     for entry in load_counterexamples()["c1_counterexamples"]:
         real = entry.get("semantics", "abstract") == "real"
-        _, result, _, _ = _check_no_layout(entry["name"], instance_from_rows(entry["values"]), entry["budget"],
-                                           alignment_of(entry), real)
+        _, result, _, _ = _check_no_layout(
+            entry["name"], instance_from_rows(entry["values"]), entry["budget"], alignment_of(entry), real
+        )
         if result != "unsat":
             return ("A1-stored", f"{entry['name']}:{result}", time.perf_counter() - t0, {})
     return ("A1-stored", "unsat", time.perf_counter() - t0, {})
@@ -824,8 +880,15 @@ def check_greedy_witnesses() -> CheckResult:
     return ("A7", "sat", time.perf_counter() - t0, {})
 
 
-def check_c1_bounded(sizes: Sequence[int], budget: int, steps: int, alignment: Alignment = UNALIGNED, *,
-                     slack: int = 0, method: str = "exhaustive") -> Callable[[], CheckResult]:
+def check_c1_bounded(
+    sizes: Sequence[int],
+    budget: int,
+    steps: int,
+    alignment: Alignment = UNALIGNED,
+    *,
+    slack: int = 0,
+    method: str = "exhaustive",
+) -> Callable[[], CheckResult]:
     """A6: decide C1 over every instance in the bound ("unsat" = holds, "sat" = counterexample)."""
     search = {"exhaustive": exhaustive_c1, "cegis": cegis_c1}[method]
 
@@ -854,15 +917,25 @@ def check_c3_exhaustive(k: int, budget: int, steps: int, max_values: int) -> Cal
     return run
 
 
-def _bounded(name_prefix: str, sizes: tuple[int, ...], budget: int, steps: int,
-             alignment: Alignment = UNALIGNED, *, slack: int = 0, method: str = "exhaustive") -> tuple:
+def _bounded(
+    name_prefix: str,
+    sizes: tuple[int, ...],
+    budget: int,
+    steps: int,
+    alignment: Alignment = UNALIGNED,
+    *,
+    slack: int = 0,
+    method: str = "exhaustive",
+) -> tuple:
     """A (name, description, check) row for an A6 bounded check; the name encodes the bound."""
     size_tag = "-".join(map(str, sizes))
     align_tag = "aligned" if alignment.align > 1 else "unaligned"
     slack_tag = f"-slack{slack}" if slack else ""
     name = f"{name_prefix}-sizes{size_tag}-B{budget}-T{steps}-{align_tag}{slack_tag}"
-    desc = (f"every instance with sizes {set(sizes)}, load <= {budget}, <= {steps} steps, {align_tag}: "
-            f"layout in {budget + slack} words?")
+    desc = (
+        f"every instance with sizes {set(sizes)}, load <= {budget}, <= {steps} steps, {align_tag}: "
+        f"layout in {budget + slack} words?"
+    )
     return (name, desc, check_c1_bounded(sizes, budget, steps, alignment, slack=slack, method=method))
 
 
@@ -870,46 +943,68 @@ ALIGNED8 = Alignment(8)
 
 # Fast checks: verification/verify.py and ./scripts/test.sh proofs run these (seconds in total).
 ALLOCATION_CHECKS = [
-    ("A1-c1-refuted-k8-B16-unaligned", "C1 false: load <= 16 every cycle, no layout (vectors anywhere)",
-     check_c1_refuted(8, 16)),
-    ("A1-c1-refuted-k8-B16-aligned", "C1 false with 8-aligned vectors",
-     check_c1_refuted(8, 16, ALIGNED8)),
-    ("A1-c1-refuted-k8-B20-unaligned", "C1 false for B > 2k (filler scalars)",
-     check_c1_refuted(8, 20)),
-    ("A1-c1-refuted-k8-B24-aligned", "C1 false for B > 2k, aligned (filler vector)",
-     check_c1_refuted(8, 24, ALIGNED8)),
-    ("A1-c1-refuted-k8-B16-unaligned-real", "C1 false under the real same-cycle-reuse semantics",
-     check_c1_refuted(8, 16, real=True)),
-    *[(f"A1-c1-refuted-k{k}-B{2 * k}-unaligned", f"C1 false for sizes {{1, {k}}}", check_c1_refuted(k, 2 * k))
-      for k in (2, 3, 4)],
-    ("A1-c1-refuted-s2k5-B10-unaligned", "C1 false for sizes {2, 5} (sizes not dividing each other)",
-     check_c1_refuted(5, 10, small=2)),
-    ("A1-stored", "Stored C1 counterexamples have no layout (allocation_counterexamples.json)",
-     check_stored_c1_counterexamples),
+    (
+        "A1-c1-refuted-k8-B16-unaligned",
+        "C1 false: load <= 16 every cycle, no layout (vectors anywhere)",
+        check_c1_refuted(8, 16),
+    ),
+    ("A1-c1-refuted-k8-B16-aligned", "C1 false with 8-aligned vectors", check_c1_refuted(8, 16, ALIGNED8)),
+    ("A1-c1-refuted-k8-B20-unaligned", "C1 false for B > 2k (filler scalars)", check_c1_refuted(8, 20)),
+    ("A1-c1-refuted-k8-B24-aligned", "C1 false for B > 2k, aligned (filler vector)", check_c1_refuted(8, 24, ALIGNED8)),
+    (
+        "A1-c1-refuted-k8-B16-unaligned-real",
+        "C1 false under the real same-cycle-reuse semantics",
+        check_c1_refuted(8, 16, real=True),
+    ),
+    *[
+        (f"A1-c1-refuted-k{k}-B{2 * k}-unaligned", f"C1 false for sizes {{1, {k}}}", check_c1_refuted(k, 2 * k))
+        for k in (2, 3, 4)
+    ],
+    (
+        "A1-c1-refuted-s2k5-B10-unaligned",
+        "C1 false for sizes {2, 5} (sizes not dividing each other)",
+        check_c1_refuted(5, 10, small=2),
+    ),
+    (
+        "A1-stored",
+        "Stored C1 counterexamples have no layout (allocation_counterexamples.json)",
+        check_stored_c1_counterexamples,
+    ),
     ("A2-c1-tight-k8-B17-unaligned", "The unaligned witness fits in 2k+1 words", check_c1_tight(8)),
     ("A2-c1-tight-k8-B17-aligned", "The aligned witness fits in 2k+1 words", check_c1_tight(8, ALIGNED8)),
-    ("A3-real-conflict-is-overlap", "Real expiry rule = overlap on the doubled time line",
-     check_real_conflict_is_overlap),
+    (
+        "A3-real-conflict-is-overlap",
+        "Real expiry rule = overlap on the doubled time line",
+        check_real_conflict_is_overlap,
+    ),
     ("A3-real-load-bound", "Closed per-cycle count bounds the doubled-time load", check_real_load_bound),
-    ("A3-real-embedding", "[s,e] -> [2s,2e+1] embeds abstract instances in the real semantics",
-     check_real_embedding),
-    ("A4-start-order-lemma", "Start order: an earlier value blocks the new one iff live at its start",
-     check_start_order_lemma),
-    ("A5-c3-exhaustive-k2-B6-T3-n5", "C3: two-pass succeeds, k=2, B=6, <= 3 steps, <= 5 values",
-     check_c3_exhaustive(2, 6, 3, 5)),
+    ("A3-real-embedding", "[s,e] -> [2s,2e+1] embeds abstract instances in the real semantics", check_real_embedding),
+    (
+        "A4-start-order-lemma",
+        "Start order: an earlier value blocks the new one iff live at its start",
+        check_start_order_lemma,
+    ),
+    (
+        "A5-c3-exhaustive-k2-B6-T3-n5",
+        "C3: two-pass succeeds, k=2, B=6, <= 3 steps, <= 5 values",
+        check_c3_exhaustive(2, 6, 3, 5),
+    ),
     _bounded("A6-c1-bounded", (1, 2), 4, 4),
     _bounded("A6-c1-bounded", (1, 2), 4, 2, Alignment(2)),
     _bounded("A6-c1-bounded", (1, 2), 4, 3, Alignment(2)),
     _bounded("A6-c1-cegis", (1, 2), 4, 2, Alignment(2), method="cegis"),
     _bounded("A6-c1-cegis", (1, 2), 4, 3, Alignment(2), method="cegis"),
-    ("A7-greedy-witnesses", "Stored greedy witnesses: a layout exists and the greedy fails",
-     check_greedy_witnesses),
-    ("A8-phase-interval-is-allocator-span",
-     "CP-SAT phase interval [S, L) counts exactly the allocator's write/read phases (S < L)",
-     check_phase_interval_is_allocator_span),
-    ("A8-phase-peak-exhaustive-T4-n4",
-     "Phase cumulative peak = allocator peak <= cycle-count peak, all instances T<=4, n<=4",
-     check_phase_peak_exhaustive(4, 4)),
+    ("A7-greedy-witnesses", "Stored greedy witnesses: a layout exists and the greedy fails", check_greedy_witnesses),
+    (
+        "A8-phase-interval-is-allocator-span",
+        "CP-SAT phase interval [S, L) counts exactly the allocator's write/read phases (S < L)",
+        check_phase_interval_is_allocator_span,
+    ),
+    (
+        "A8-phase-peak-exhaustive-T4-n4",
+        "Phase cumulative peak = allocator peak <= cycle-count peak, all instances T<=4, n<=4",
+        check_phase_peak_exhaustive(4, 4),
+    ),
 ]
 
 # Slow checks (--slow): minutes in total; each bound is recorded in docs/ALLOCATION_CONJECTURES.md.
@@ -926,11 +1021,16 @@ SLOW_ALLOCATION_CHECKS = [
     _bounded("A6-c1-bounded", (2, 3), 7, 5),
     _bounded("A6-c1-bounded", (1, 2), 4, 5, slack=1),
     _bounded("A6-c1-bounded", (1, 3), 6, 5, slack=1),
-    ("A5-c3-exhaustive-k3-B8-T3-n6", "C3: two-pass succeeds, k=3, B=8, <= 3 steps, <= 6 values",
-     check_c3_exhaustive(3, 8, 3, 6)),
-    ("A8-phase-peak-exhaustive-T5-n5",
-     "Phase cumulative peak = allocator peak <= cycle-count peak, all instances T<=5, n<=5",
-     check_phase_peak_exhaustive(5, 5)),
+    (
+        "A5-c3-exhaustive-k3-B8-T3-n6",
+        "C3: two-pass succeeds, k=3, B=8, <= 3 steps, <= 6 values",
+        check_c3_exhaustive(3, 8, 3, 6),
+    ),
+    (
+        "A8-phase-peak-exhaustive-T5-n5",
+        "Phase cumulative peak = allocator peak <= cycle-count peak, all instances T<=5, n<=5",
+        check_phase_peak_exhaustive(5, 5),
+    ),
 ]
 
 EXPECT_SAT = {
@@ -960,8 +1060,9 @@ def run_checks(checks: Sequence[tuple], *, verbose: bool = True) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Scratch allocation conjectures (docs/ALLOCATION_CONJECTURES.md)")
     parser.add_argument("--slow", action="store_true", help="Also run the slow bounded checks (minutes)")
-    parser.add_argument("--search-greedy", action="store_true",
-                        help="Re-run the seeded C2 witness search and print the entries")
+    parser.add_argument(
+        "--search-greedy", action="store_true", help="Re-run the seeded C2 witness search and print the entries"
+    )
     parser.add_argument("-q", "--quiet", action="store_true", help="Do not print witnesses and counts")
     args = parser.parse_args()
     if args.search_greedy:

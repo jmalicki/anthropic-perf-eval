@@ -22,6 +22,7 @@ Refusals (a site stays as fixed single-op sites, never with a missing alternativ
 the address op, a needed offset/two definition missing or outside the cut, a shifted cone op, or an
 alternative op that the cut cannot express. multiply_add is never shiftable (no ALU form).
 """
+
 from __future__ import annotations
 
 import collections
@@ -85,8 +86,17 @@ class _G:
 
 
 def _bin(op, a, b):
-    return {"+": (a + b) % M, "-": (a - b) % M, "*": (a * b) % M, "^": a ^ b, "&": a & b, "|": a | b,
-            "<<": (a << b) % M if b < 32 else 0, ">>": a >> b if b < 32 else 0, "==": int(a == b)}.get(op)
+    return {
+        "+": (a + b) % M,
+        "-": (a - b) % M,
+        "*": (a * b) % M,
+        "^": a ^ b,
+        "&": a & b,
+        "|": a | b,
+        "<<": (a << b) % M if b < 32 else 0,
+        ">>": a >> b if b < 32 else 0,
+        "==": int(a == b),
+    }.get(op)
 
 
 def _is_bit(g, v):
@@ -179,8 +189,10 @@ def match_sites(d):
         dest = _out(a)
         lanes = g.lanes.get(dest, [])
         if len(lanes) != 8 or any(
-            len(g.readers[ln]) != 1 or g.readers[ln][0]["engine"] != "load"
-            or g.readers[ln][0]["opcode"] != "vload" or len(g.readers[ln][0]["srcs"]) != 1
+            len(g.readers[ln]) != 1
+            or g.readers[ln][0]["engine"] != "load"
+            or g.readers[ln][0]["opcode"] != "vload"
+            or len(g.readers[ln][0]["srcs"]) != 1
             for ln in lanes
         ):
             continue
@@ -188,8 +200,15 @@ def match_sites(d):
         stride = g.const(s)
         base = g.def_of.get(b)
         path = g.def_of.get(p)
-        if (stride is None or base is None or base["engine"] != "valu" or base["opcode"] != "vbroadcast"
-                or base["id"] >= a["id"] or path is None or p in (s, b)):
+        if (
+            stride is None
+            or base is None
+            or base["engine"] != "valu"
+            or base["opcode"] != "vbroadcast"
+            or base["id"] >= a["id"]
+            or path is None
+            or p in (s, b)
+        ):
             continue
         if [r["id"] for r in g.readers[p]] != [a["id"]] or any(g.readers[ln] for ln in g.lanes.get(p, [])):
             continue
@@ -197,9 +216,17 @@ def match_sites(d):
         if len(leaves) != 3 or None in leaves:
             continue
         try:
-            order = next((perm for perm in itertools.permutations(sorted(leaves))
-                          if all(_eval(g, p, dict(zip(perm, bits))) == 4 * bits[0] + 2 * bits[1] + bits[2]
-                                 for bits in itertools.product((0, 1), repeat=3))), None)
+            order = next(
+                (
+                    perm
+                    for perm in itertools.permutations(sorted(leaves))
+                    if all(
+                        _eval(g, p, dict(zip(perm, bits))) == 4 * bits[0] + 2 * bits[1] + bits[2]
+                        for bits in itertools.product((0, 1), repeat=3)
+                    )
+                ),
+                None,
+            )
         except (KeyError, IndexError):
             continue
         if order is None:
@@ -210,14 +237,28 @@ def match_sites(d):
             offs[k] = _offset_def(g, base_scalar, stride * 2 * k, a["id"])
         two = next((o for v, o in g.def_of.items() if o["opcode"] == "vbroadcast" and g.const(v) == 2), None)
         cone = _cone(g, a)
-        reads3 = sorted({_vid(x) for i in cone for x in g.ops[i]["srcs"]
-                         if _vid(x) is not None and g.const(_vid(x)) == 3 and g.def_of[_vid(x)]["opcode"] == "vbroadcast"})
-        sites.append(dict(address=a["id"], dest=dest, stride=stride if stride < M // 2 else stride - M,
-                          stride_op=g.def_of[s]["id"], bits=[g.def_of[v]["id"] for v in order], cone=cone,
-                          offsets={k: (o["id"] if o else None) for k, o in offs.items()},
-                          two=two["id"] if two else None,
-                          bcast3=[g.def_of[v]["id"] for v in reads3],
-                          region=a.get("region")))
+        reads3 = sorted(
+            {
+                _vid(x)
+                for i in cone
+                for x in g.ops[i]["srcs"]
+                if _vid(x) is not None and g.const(_vid(x)) == 3 and g.def_of[_vid(x)]["opcode"] == "vbroadcast"
+            }
+        )
+        sites.append(
+            dict(
+                address=a["id"],
+                dest=dest,
+                stride=stride if stride < M // 2 else stride - M,
+                stride_op=g.def_of[s]["id"],
+                bits=[g.def_of[v]["id"] for v in order],
+                cone=cone,
+                offsets={k: (o["id"] if o else None) for k, o in offs.items()},
+                two=two["id"] if two else None,
+                bcast3=[g.def_of[v]["id"] for v in reads3],
+                region=a.get("region"),
+            )
+        )
     return sites
 
 
@@ -225,13 +266,23 @@ def _templates(refs):
     """Alternatives b and c with preds as cut references (``site:<id>`` or input names)."""
     b0, b1, b2 = refs["bits"]
     off = refs["off"]
-    b = {"ops": [{"id": "low", "engine": "flow", "preds": [b1, off[1], off[0]], "words": 8},
-                 {"id": "high", "engine": "flow", "preds": [b1, off[3], off[2]], "words": 8},
-                 {"id": "pre", "engine": "flow", "preds": [b0, "high", "low"], "words": 8},
-                 {"id": "addr", "engine": "valu", "preds": [b2, refs["stride"], "pre"], "words": 8}], "out": "addr"}
-    c = {"ops": [{"id": "pre", "engine": "flow", "preds": [b0, off[2], off[0]], "words": 8},
-                 {"id": "t", "engine": "valu", "preds": [b1, refs["two"], b2], "words": 8},
-                 {"id": "addr", "engine": "valu", "preds": ["t", refs["stride"], "pre"], "words": 8}], "out": "addr"}
+    b = {
+        "ops": [
+            {"id": "low", "engine": "flow", "preds": [b1, off[1], off[0]], "words": 8},
+            {"id": "high", "engine": "flow", "preds": [b1, off[3], off[2]], "words": 8},
+            {"id": "pre", "engine": "flow", "preds": [b0, "high", "low"], "words": 8},
+            {"id": "addr", "engine": "valu", "preds": [b2, refs["stride"], "pre"], "words": 8},
+        ],
+        "out": "addr",
+    }
+    c = {
+        "ops": [
+            {"id": "pre", "engine": "flow", "preds": [b0, off[2], off[0]], "words": 8},
+            {"id": "t", "engine": "valu", "preds": [b1, refs["two"], b2], "words": 8},
+            {"id": "addr", "engine": "valu", "preds": ["t", refs["stride"], "pre"], "words": 8},
+        ],
+        "out": "addr",
+    }
     return b, c
 
 
@@ -252,7 +303,7 @@ def fold(inst, sched, d):
             for op in alt["ops"]:
                 for pred in op["preds"]:
                     if pred.startswith(SITE_PRED):
-                        model_readers[pred[len(SITE_PRED):]].add(site["id"])
+                        model_readers[pred[len(SITE_PRED) :]].add(site["id"])
     report = dict(folded=[], refused=[], setup=None)
 
     def ref(op_id):
@@ -282,9 +333,12 @@ def fold(inst, sched, d):
     bc3_ids = {i for s in matched for i in s["bcast3"]}
 
     def refs_for(site):
-        return dict(bits=[ref(i) for i in site["bits"]], stride=ref(site["stride_op"]),
-                    two=ref(site["two"]),
-                    off={k: ref(v) for k, v in site["offsets"].items()})
+        return dict(
+            bits=[ref(i) for i in site["bits"]],
+            stride=ref(site["stride_op"]),
+            two=ref(site["two"]),
+            off={k: ref(v) for k, v in site["offsets"].items()},
+        )
 
     def basic_refusal(site, refs):
         need = [site["address"]] + site["cone"]
@@ -338,11 +392,11 @@ def fold(inst, sched, d):
         a_ops = []
         for i in s["cone"] + [s["address"]]:
             site = by_id[str(i)]
-            (enc, alt), = site["alts"].items()
-            (op,), = [alt["ops"]]
+            ((enc, alt),) = site["alts"].items()
+            ((op,),) = [alt["ops"]]
             preds = []
             for p in op["preds"]:
-                q = p[len(SITE_PRED):] if p.startswith(SITE_PRED) else None
+                q = p[len(SITE_PRED) :] if p.startswith(SITE_PRED) else None
                 if q in local:
                     preds.append(local[q])
                 elif q is not None and int(q) in setups:
@@ -352,10 +406,14 @@ def fold(inst, sched, d):
             a_ops.append({**op, "id": local[str(i)], "preds": preds})
         b, c = _templates(refs)
         addr_site = by_id[aid]
-        new = {"id": aid, "cohort_key": "three_bit_address", "baseline": "a",
-               "alts": {"a": {"ops": a_ops, "out": "addr"}, "b": b, "c": c},
-               "readers": addr_site.get("readers", []),
-               "ext": {"address_forms": {"dest_vreg": s["dest"], "cone": s["cone"], "region": s["region"]}}}
+        new = {
+            "id": aid,
+            "cohort_key": "three_bit_address",
+            "baseline": "a",
+            "alts": {"a": {"ops": a_ops, "out": "addr"}, "b": b, "c": c},
+            "readers": addr_site.get("readers", []),
+            "ext": {"address_forms": {"dest_vreg": s["dest"], "cone": s["cone"], "region": s["region"]}},
+        }
         # source placement: the emitted cover is alternative a
         for i in s["cone"] + [s["address"]]:
             enc = sched["encoding"].pop(str(i))
@@ -369,11 +427,15 @@ def fold(inst, sched, d):
     for b3, setup_name in setups.items():
         sid = str(b3)
         site = by_id.pop(sid)
-        (enc, alt), = site["alts"].items()
-        (op,), = [alt["ops"]]
+        ((enc, alt),) = site["alts"].items()
+        ((op,),) = [alt["ops"]]
         rel = max((inst["inputs"][p]["ready"] for p in op["preds"]), default=0)
-        inst["setup"][setup_name] = {"engine": op["engine"], "words": op.get("words", 8), "release": rel,
-                                     "external_readers": False}
+        inst["setup"][setup_name] = {
+            "engine": op["engine"],
+            "words": op.get("words", 8),
+            "release": rel,
+            "external_readers": False,
+        }
         sched["ops"][f"setup_{setup_name}"] = sched["ops"].pop(f"{sid}.{enc}.op")
         sched["encoding"].pop(sid)
     report["setup"] = {str(i): n for i, n in setups.items()}
@@ -459,7 +521,7 @@ def implements(scheduler, encoding, baseline):
             bit, yes, no = map(_vid, o["srcs"])
             return (yes, no) if bit == cond else None
 
-        base_scalar, = map(_vid, bops[s["offsets"][0]]["srcs"])
+        (base_scalar,) = map(_vid, bops[s["offsets"][0]]["srcs"])
 
         def is_offset(v, index):
             word = 2 * index * s["stride"] % M
@@ -468,15 +530,17 @@ def implements(scheduler, encoding, baseline):
             vector = def_of.get(v)
             if vector is None or vector["opcode"] != "vbroadcast":
                 return False
-            scalar, = map(_vid, vector["srcs"])
+            (scalar,) = map(_vid, vector["srcs"])
             calc = def_of.get(scalar)
             if calc is None or calc["engine"] != "alu" or calc["opcode"] not in ("+", "-"):
                 return False
             lhs, rhs = map(_vid, calc["srcs"])
             constant = graph.const(rhs)
-            return lhs == base_scalar and constant is not None and (
-                constant if calc["opcode"] == "+" else -constant
-            ) % M == word
+            return (
+                lhs == base_scalar
+                and constant is not None
+                and (constant if calc["opcode"] == "+" else -constant) % M == word
+            )
 
         def check_offsets(arms, yes, no):
             return arms is not None and is_offset(arms[0], yes) and is_offset(arms[1], no)
@@ -487,14 +551,24 @@ def implements(scheduler, encoding, baseline):
                 ok = srcs == bsrcs
             elif enc == "b":
                 arms = select_arms(srcs[2], bits[0])
-                ok = (srcs[0] == bits[2] and srcs[1] == bsrcs[1] and arms is not None
-                      and check_offsets(select_arms(arms[0], bits[1]), 3, 2)
-                      and check_offsets(select_arms(arms[1], bits[1]), 1, 0))
+                ok = (
+                    srcs[0] == bits[2]
+                    and srcs[1] == bsrcs[1]
+                    and arms is not None
+                    and check_offsets(select_arms(arms[0], bits[1]), 3, 2)
+                    and check_offsets(select_arms(arms[1], bits[1]), 1, 0)
+                )
             elif enc == "c":
                 t = def_of.get(srcs[0])
-                ok = (srcs[1] == bsrcs[1] and t is not None and t["opcode"] == "multiply_add"
-                      and _vid(t["srcs"][0]) == bits[1] and graph.const(_vid(t["srcs"][1])) == 2
-                      and _vid(t["srcs"][2]) == bits[2] and check_offsets(select_arms(srcs[2], bits[0]), 2, 0))
+                ok = (
+                    srcs[1] == bsrcs[1]
+                    and t is not None
+                    and t["opcode"] == "multiply_add"
+                    and _vid(t["srcs"][0]) == bits[1]
+                    and graph.const(_vid(t["srcs"][1])) == 2
+                    and _vid(t["srcs"][2]) == bits[2]
+                    and check_offsets(select_arms(srcs[2], bits[0]), 2, 0)
+                )
         if recorded.get(str(s["dest"]), "a") != enc:
             ok = False
         (checked if ok else bad).append(f"site {sid}={enc}" + ("" if ok else ": kernel does not implement it"))

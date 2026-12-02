@@ -111,8 +111,13 @@ def instance_json(kinds, deps):
     all_kinds = {**KINDS, **EXTRA_KINDS}
     return {
         "ssa_ops": [
-            {"id": i, "engine": all_kinds[k][0], "opcode": all_kinds[k][1], "dep_ids": sorted(deps[i]),
-             **({"delta": True} if k == "delta_select" else {})}
+            {
+                "id": i,
+                "engine": all_kinds[k][0],
+                "opcode": all_kinds[k][1],
+                "dep_ids": sorted(deps[i]),
+                **({"delta": True} if k == "delta_select" else {}),
+            }
             for i, k in enumerate(kinds)
         ],
         "ops": [],
@@ -244,10 +249,18 @@ def check_random(count, seed=0):
         tight += opt == b
         floor = max(r["floor"] for r in rows["rows"].values())
         beats_floor += b > floor
-        pair_binds += rows["t"] > 0 and rows["q"] > 0 and b > max(
-            max(r["head_row"]["bound"], r["tail_row"]["bound"]) for r in rows["rows"].values())
-    stats = {"instances": count, "violations": len(violations), "bound_equals_optimum": tight,
-             "bound_above_capacity_floor": beats_floor, "only_a_head_tail_pair_attains_bound": pair_binds}
+        pair_binds += (
+            rows["t"] > 0
+            and rows["q"] > 0
+            and b > max(max(r["head_row"]["bound"], r["tail_row"]["bound"]) for r in rows["rows"].values())
+        )
+    stats = {
+        "instances": count,
+        "violations": len(violations),
+        "bound_equals_optimum": tight,
+        "bound_above_capacity_floor": beats_floor,
+        "only_a_head_tail_pair_attains_bound": pair_binds,
+    }
     return violations, stats
 
 
@@ -301,7 +314,9 @@ def check_sb3_attained():
         rows = bound_for(case["instance"], case["cap"], case["vlen"])
         floor = max(r["floor"] for r in rows["rows"].values())
         res = schedule_exists(case["instance"], case["cap"], case["vlen"], rows["bound"])
-        stats[case["name"]] = f"bound {rows['bound']} ({rows['engine']}, t={rows['t']}, q={rows['q']}), floor {floor}: {res}"
+        stats[case["name"]] = (
+            f"bound {rows['bound']} ({rows['engine']}, t={rows['t']}, q={rows['q']}), floor {floor}: {res}"
+        )
         ok &= rows["bound"] == case["bound"] and rows["bound"] > floor and res == sat
         ok &= schedule_exists(case["instance"], case["cap"], case["vlen"], rows["bound"] - 1) == unsat
     return _result("SB3-bound-attained", "sat", ok, t0, stats)
@@ -310,8 +325,10 @@ def check_sb3_attained():
 def bound_with_unit_latencies(inst, cap, vlen):
     """The bound with latency 1 on every edge, including the edge out of an eliminable
     vbroadcast (unsound when the eliminated broadcast's consumers read the scalar directly)."""
-    ops = [sb.BoundOp(o.id, tuple((p, 1) for p, _ in o.deps), o.work)
-           for o in sb.ops_from_schedule_json(inst, "any", vlen=vlen)]
+    ops = [
+        sb.BoundOp(o.id, tuple((p, 1) for p, _ in o.deps), o.work)
+        for o in sb.ops_from_schedule_json(inst, "any", vlen=vlen)
+    ]
     return sb.makespan_rows(ops, sb.row_caps(cap, vlen))["bound"]
 
 
@@ -328,15 +345,26 @@ def check_sb4_vbroadcast_latency():
 
 
 STATIC_BOUND_CHECKS = [
-    ("SB1-static-bound-sound", "Static head/tail makespan rows: no schedule beats them (150 random DAGs)",
-     check_sb1_sound),
-    ("SB2-own-cycle-tail-unsound", "Tail row with own-cycle tail and no -1 is unsound (SAT = counterexample)",
-     check_sb2_own_cycle_tail_unsound),
-    ("SB3-bound-attained", "Stored tight instances: bound attained and above the capacity floor (SAT)",
-     check_sb3_attained),
-    ("SB4-eliminated-vbroadcast-latency",
-     "Latency 1 out of an eliminable vbroadcast is unsound (SAT = counterexample)",
-     check_sb4_vbroadcast_latency),
+    (
+        "SB1-static-bound-sound",
+        "Static head/tail makespan rows: no schedule beats them (150 random DAGs)",
+        check_sb1_sound,
+    ),
+    (
+        "SB2-own-cycle-tail-unsound",
+        "Tail row with own-cycle tail and no -1 is unsound (SAT = counterexample)",
+        check_sb2_own_cycle_tail_unsound,
+    ),
+    (
+        "SB3-bound-attained",
+        "Stored tight instances: bound attained and above the capacity floor (SAT)",
+        check_sb3_attained,
+    ),
+    (
+        "SB4-eliminated-vbroadcast-latency",
+        "Latency 1 out of an eliminable vbroadcast is unsound (SAT = counterexample)",
+        check_sb4_vbroadcast_latency,
+    ),
 ]
 EXPECT_SAT = ("SB2-own-cycle-tail-unsound", "SB3-bound-attained", "SB4-eliminated-vbroadcast-latency")
 

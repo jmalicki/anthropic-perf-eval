@@ -173,9 +173,15 @@ class Schedule:
         if vregs:
             for v in vregs:
                 name = value_name(v["id"], v["width"])
-                self.values[name] = Value(name, v["id"], v["width"].lower(), v.get("size_words") or
-                                          (VLEN if v["width"].lower() == "vector" else 1),
-                                          v.get("address"), v.get("interval_start"), v.get("interval_end"))
+                self.values[name] = Value(
+                    name,
+                    v["id"],
+                    v["width"].lower(),
+                    v.get("size_words") or (VLEN if v["width"].lower() == "vector" else 1),
+                    v.get("address"),
+                    v.get("interval_start"),
+                    v.get("interval_end"),
+                )
         else:  # --liveness-detail none/summary: addresses only
             for key, addr in (self.sched.get("vreg_to_addr") or {}).items():
                 m = _VREG_KEY.search(key)
@@ -192,9 +198,16 @@ class Schedule:
             if dest not in self.values:
                 m = _VALUE_NAME.match(dest)
                 width = "vector" if dest.endswith("_v") else "scalar"
-                self.values[dest] = Value(dest, int(m.group(1)) if m else -1, width,
-                                          VLEN if width == "vector" else 1, None, None, None,
-                                          note="not in the JSON's vregs (eliminated or never assigned)")
+                self.values[dest] = Value(
+                    dest,
+                    int(m.group(1)) if m else -1,
+                    width,
+                    VLEN if width == "vector" else 1,
+                    None,
+                    None,
+                    None,
+                    note="not in the JSON's vregs (eliminated or never assigned)",
+                )
             self.values[dest].definer = op["id"]
 
         # Vector groups: 8 scalar lanes alias the 8 words of a vector. A decomposed vector is
@@ -205,11 +218,15 @@ class Schedule:
             gname = value_name(int(gid), "vector")
             group = self.values.get(gname)
             if group is None:
-                group = self.values[gname] = Value(gname, int(gid), "vector", VLEN, None, None, None,
-                                                   note="vector group without an entry in vregs")
+                group = self.values[gname] = Value(
+                    gname, int(gid), "vector", VLEN, None, None, None, note="vector group without an entry in vregs"
+                )
             assembled = group.definer is None
-            group.note = ("vector group assembled from 8 scalar lanes" if assembled
-                          else "vector group decomposed into 8 scalar lanes")
+            group.note = (
+                "vector group assembled from 8 scalar lanes"
+                if assembled
+                else "vector group decomposed into 8 scalar lanes"
+            )
             for k, lid in enumerate(lane_ids):
                 lname = value_name(lid, "scalar")
                 lane = self.values.get(lname)
@@ -233,7 +250,7 @@ class Schedule:
         if not m:
             return None
         vid, suffix = int(m.group(1)), m.group(2)
-        for name in ([f"v{vid}_{suffix}"] if suffix else [f"v{vid}_v", f"v{vid}_s"]):
+        for name in [f"v{vid}_{suffix}"] if suffix else [f"v{vid}_v", f"v{vid}_s"]:
             if name in self.values:
                 return self.values[name]
         return None
@@ -342,15 +359,17 @@ class Schedule:
         index = cycle + KERNEL_LEADING_BUNDLES
         if not 0 <= index < len(self.instrs):
             return []
-        return [(engine, slot) for engine, slots in self.instrs[index].items()
-                if engine != "debug" for slot in slots]
+        return [(engine, slot) for engine, slots in self.instrs[index].items() if engine != "debug" for slot in slots]
 
     # ---- formatting -------------------------------------------------------------------
 
     def where(self, op: dict) -> str:
         info = op.get("source_info") or {}
-        parts = [f"{key}={info[key]}" for key in ("round", "phase", "group", "tree_depth", "iter")
-                 if info.get(key) is not None]
+        parts = [
+            f"{key}={info[key]}"
+            for key in ("round", "phase", "group", "tree_depth", "iter")
+            if info.get(key) is not None
+        ]
         return ", ".join(parts) if parts else "no source info"
 
     def op_brief(self, ssa_id: int | None) -> str:
@@ -380,8 +399,10 @@ class Schedule:
     def lowered_line(self, i: int, low: dict) -> str:
         ssa_id, role = self.owner[i]
         owner = f"SSA op {ssa_id}" if ssa_id is not None else "no SSA op"
-        text = (f"cycle {low['cycle']} (bundle {low['cycle'] + KERNEL_LEADING_BUNDLES})  "
-                f"{low['engine']} {slot_ints(low['slot'])}  <- {owner}")
+        text = (
+            f"cycle {low['cycle']} (bundle {low['cycle'] + KERNEL_LEADING_BUNDLES})  "
+            f"{low['engine']} {slot_ints(low['slot'])}  <- {owner}"
+        )
         return text + (f"; {role}" if role else "")
 
 
@@ -408,8 +429,10 @@ def cmd_addr(s: Schedule, addr: int, cycle: int | None) -> list[str]:
         return lines
     lines.append("")
     if holder is None:
-        lines.append(f"No value is live at address {addr} for reads in cycle {cycle} "
-                     f"(a value is readable in cycles def+1 .. last_use).")
+        lines.append(
+            f"No value is live at address {addr} for reads in cycle {cycle} "
+            f"(a value is readable in cycles def+1 .. last_use)."
+        )
     last = s.last_write_before(addr, cycle)
     if last is None:
         lines.append(f"Last write to address {addr} before cycle {cycle}: none")
@@ -429,8 +452,7 @@ def _value_detail(s: Schedule, v: Value, indent: str) -> list[str]:
         for lname in v.lanes:
             lane = s.values[lname]
             if lane.definer is not None and lane.definer != v.definer:
-                lines.append(f"{indent}    lane {lane.lane_of[1]} {lname} ({lane.words()}): "
-                             f"{s.op_brief(lane.definer)}")
+                lines.append(f"{indent}    lane {lane.lane_of[1]} {lname} ({lane.words()}): {s.op_brief(lane.definer)}")
     return lines
 
 
@@ -458,8 +480,10 @@ def cmd_op(s: Schedule, ssa_id: int) -> list[str]:
             lines.append(f"  [{k}] immediate {src.get('Imm') if isinstance(src, dict) else src}")
     extra = [d for d in op.get("dep_ids") or [] if d not in definers]
     if extra:
-        lines.append("Other dependencies (ordering only, or through a vector group): "
-                     + ", ".join(s.op_brief(d) for d in sorted(extra)))
+        lines.append(
+            "Other dependencies (ordering only, or through a vector group): "
+            + ", ".join(s.op_brief(d) for d in sorted(extra))
+        )
 
     lowered = list(s.lowered_of.get(ssa_id, []))
     for low, _ in list(lowered):
@@ -473,8 +497,10 @@ def cmd_op(s: Schedule, ssa_id: int) -> list[str]:
     has_subtract = any(role.startswith("select subtract") for _, role in lowered)
     lines.append(f"Lowered ops ({len(lowered)}):")
     for low, role in lowered:
-        text = (f"  cycle {low['cycle']} (bundle {low['cycle'] + KERNEL_LEADING_BUNDLES})  "
-                f"{low['engine']} {slot_ints(low['slot'])}")
+        text = (
+            f"  cycle {low['cycle']} (bundle {low['cycle'] + KERNEL_LEADING_BUNDLES})  "
+            f"{low['engine']} {slot_ints(low['slot'])}"
+        )
         lines.append(text + (f"  [{role}]" if role else ""))
         if role.startswith("select as multiply_add") and not has_subtract:
             # No subtract was emitted: (true - false) already exists as a value.
@@ -510,8 +536,7 @@ def cmd_slot(s: Schedule, cycle: int, dest: int) -> list[str]:
             hits.append((i, low))
     header = f"schedule cycle {cycle} (kernel bundle {cycle + KERNEL_LEADING_BUNDLES})"
     if not hits:
-        return [f"No slot in {header} writes address {dest} "
-                f"(for a store, DEST is its pointer operand)."]
+        return [f"No slot in {header} writes address {dest} (for a store, DEST is its pointer operand)."]
     lines = []
     for i, low in hits:
         ssa_id, role = s.owner[i]
@@ -529,11 +554,15 @@ def cmd_slot(s: Schedule, cycle: int, dest: int) -> list[str]:
                 lines.append(f"  result: {s.value_line(s.values[result], dest)}")
         if s.instrs is not None:
             mine = (low["engine"], slot_ints(low["slot"]))
-            found = any(engine == mine[0] and slot_ints(list(slot)) == mine[1]
-                        for engine, slot in s.kernel_slots(cycle))
-            lines.append("  kernel: bundle contains this slot" if found else
-                         "  kernel: WARNING: this slot is not in the kernel bundle "
-                         "(kernel and scheduler JSON are from different builds?)")
+            found = any(
+                engine == mine[0] and slot_ints(list(slot)) == mine[1] for engine, slot in s.kernel_slots(cycle)
+            )
+            lines.append(
+                "  kernel: bundle contains this slot"
+                if found
+                else "  kernel: WARNING: this slot is not in the kernel bundle "
+                "(kernel and scheduler JSON are from different builds?)"
+            )
     return lines
 
 
@@ -543,8 +572,7 @@ def cmd_value(s: Schedule, text: str) -> list[str]:
         return [f"No value named {text} (use v123_v, v45_s or a bare id)."]
     lines = _value_detail(s, v, "")
     names = [v.name] + v.lanes + ([v.lane_of[0]] if v.lane_of else [])
-    readers = sorted({r for name in names for r in s.readers.get(name, [])},
-                     key=lambda r: (s.ssa[r]["cycle"], r))
+    readers = sorted({r for name in names for r in s.readers.get(name, [])}, key=lambda r: (s.ssa[r]["cycle"], r))
     lines.append(f"Readers ({len(readers)}):")
     lines += [f"  {s.op_brief(r)}" for r in readers]
     return lines
@@ -556,8 +584,9 @@ def load(path: str):
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("scheduler_json", help="Scheduler output JSON (generate_ssa_kernel.py --output-json)")
     ap.add_argument("--kernel", help="Kernel JSON from the same build (--save-kernel); used to cross-check slots")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -583,9 +612,12 @@ def main(argv: list[str] | None = None) -> int:
     kernel = load(args.kernel) if args.kernel else None
     contract = (sched.get("run_options") or {}).get("execution_contract", "per-yield-wrapped")
     if contract == "per-yield-postpass":
-        print("The legacy per-yield-postpass contract may add a standalone leading pause bundle; "
-              "this tool does not map its schedule cycles to kernel bundles. Rebuild with "
-              "--execution-contract per-yield.", file=sys.stderr)
+        print(
+            "The legacy per-yield-postpass contract may add a standalone leading pause bundle; "
+            "this tool does not map its schedule cycles to kernel bundles. Rebuild with "
+            "--execution-contract per-yield.",
+            file=sys.stderr,
+        )
         return 1
     # Only the default shape has a leading pause bundle. Under per-yield the pause is an op of the
     # schedule (no extra bundle), and graded has none: kernel bundle index = schedule cycle.

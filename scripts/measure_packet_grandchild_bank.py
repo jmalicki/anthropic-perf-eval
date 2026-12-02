@@ -1,4 +1,5 @@
 """Calibrate, propose, and measure packet coverage and grandchild bank lowering."""
+
 import argparse
 import hashlib
 import json
@@ -28,15 +29,16 @@ def measure(out, width, coverage, save=None):
     opts["transform"] = list(opts["transform"])
     if width:
         # Wider tables have a different graph, so the two-level signed CSE mask does not apply.
-        opts.update(packet_levels=3, packet_third_level_groups=width,
-                    pure_cse_classes=None, pure_cse_signature=None)
+        opts.update(packet_levels=3, packet_third_level_groups=width, pure_cse_classes=None, pure_cse_signature=None)
     if coverage:
         opts["transform"].append(RULE)
         opts[LIMIT] = coverage
     row = {"width": width, "coverage": coverage}
     try:
         ops, stats = build_kernel_with_args(
-            emission_plan=access, verbose=False, **opts,
+            emission_plan=access,
+            verbose=False,
+            **opts,
             output_json=str(out / f"{save}.ssa.json") if save else None,
         )
     except scheduler_rs.ScratchBudgetExceeded as err:
@@ -47,17 +49,34 @@ def measure(out, width, coverage, save=None):
         raise ValueError(f"simulator validation failed for {row}")
     digest = hashlib.sha256(json.dumps(ops, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     accounted = scored_cycle_counts(ops, stats, values_only=True)
-    row.update(cycles=accounted["cycles"], scheduled_cycles=accounted["scheduled_cycles"], cycle_format=accounted["cycle_format"], peak=stats["peak_live"],
-               slots={e: sum(len(bundle.get(e, ())) for bundle in ops) for e in ENGINES},
-               applied=dict(stats["transform_sites"]), digest=digest)
+    row.update(
+        cycles=accounted["cycles"],
+        scheduled_cycles=accounted["scheduled_cycles"],
+        cycle_format=accounted["cycle_format"],
+        peak=stats["peak_live"],
+        slots={e: sum(len(bundle.get(e, ())) for bundle in ops) for e in ENGINES},
+        applied=dict(stats["transform_sites"]),
+        digest=digest,
+    )
     if save:
         save_kernel_to_json(ops, out / f"{save}.kernel.json", 10, 256, 16, 123)
         plan = plan_document(access, 10, build_options=opts)
         # plan_document records compiler options under build_options. The CLI
         # additionally consumes these explicit transform options during replay.
-        for key in ("transform", "affine_packet_limit", "pack_xor_prefix", "pure_cse_classes",
-                    "pure_cse_signature", "packet_groups", "packet_levels", "packet_layout",
-                    "packet_third_level_groups", "raw_root_groups", "shallow_packet_groups", LIMIT):
+        for key in (
+            "transform",
+            "affine_packet_limit",
+            "pack_xor_prefix",
+            "pure_cse_classes",
+            "pure_cse_signature",
+            "packet_groups",
+            "packet_levels",
+            "packet_layout",
+            "packet_third_level_groups",
+            "raw_root_groups",
+            "shallow_packet_groups",
+            LIMIT,
+        ):
             if key in opts:
                 plan[key] = opts[key]
         write(out / f"{save}.plan.json", plan)
@@ -94,9 +113,10 @@ def propose(out):
         cap = full["applied"].get(RULE, 0)
         for count in range(1, width + 1):
             if cap > 1:
-                counts = {e: round(first["slots"][e] + (count - 1) *
-                                   (full["slots"][e] - first["slots"][e]) / (cap - 1))
-                          for e in ENGINES}
+                counts = {
+                    e: round(first["slots"][e] + (count - 1) * (full["slots"][e] - first["slots"][e]) / (cap - 1))
+                    for e in ENGINES
+                }
             else:
                 # Fallback when larger calibration builds overrun scratch. A
                 # matched site removes four lane packs and adds 4x8 stores
@@ -138,9 +158,7 @@ def propose(out):
             choose(width, active=True)
     for _ in range(12):
         choose()
-    write(out / "proposals.json", [
-        {"width": w, "coverage": c, "estimate": cost} for w, c, cost in proposals
-    ])
+    write(out / "proposals.json", [{"width": w, "coverage": c, "estimate": cost} for w, c, cost in proposals])
 
 
 def trial(out):

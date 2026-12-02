@@ -2,6 +2,7 @@
 
 Each phase runs as a separate process so the two OR-Tools runtimes never mix.
 """
+
 import argparse
 import hashlib
 import json
@@ -28,8 +29,12 @@ def build(out, shape, point, save=False):
     access = expand_plan(seed, 16, 32, 10)
     opts = seed["build_options"].copy()
     if shape.startswith("three-level-"):
-        opts.update(packet_levels=3, packet_third_level_groups=int(shape.rsplit("-", 1)[1]),
-                    pure_cse_classes=None, pure_cse_signature=None)
+        opts.update(
+            packet_levels=3,
+            packet_third_level_groups=int(shape.rsplit("-", 1)[1]),
+            pure_cse_classes=None,
+            pure_cse_signature=None,
+        )
     address, *packs = point
     opts["transform"] = list(opts["transform"])
     if address:
@@ -39,8 +44,9 @@ def build(out, shape, point, save=False):
         opts["transform"].append(RULES[1])
         opts["pack_xor_prefix"] = [dict(zip(CONSUMERS, packs)).get(r, 0) for r in range(16)]
     try:
-        instrs, stats = build_kernel_with_args(emission_plan=access, verbose=False,
-                                               output_json=str(out / "latest.ssa.json"), **opts)
+        instrs, stats = build_kernel_with_args(
+            emission_plan=access, verbose=False, output_json=str(out / "latest.ssa.json"), **opts
+        )
     except scheduler_rs.ScratchBudgetExceeded as err:
         return {"shape": shape, "point": point, "refused": str(err)}
     if stats["budget_exceeded"]:
@@ -50,16 +56,34 @@ def build(out, shape, point, save=False):
     accounted = scored_cycle_counts(instrs, stats, values_only=True)
     counts = {e: sum(len(b.get(e, ())) for b in instrs) for e in ("alu", "valu", "load", "store", "flow")}
     digest = hashlib.sha256(json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    row = {"shape": shape, "point": point, "cycles": accounted["cycles"],
-           "scheduled_cycles": accounted["scheduled_cycles"], "cycle_format": accounted["cycle_format"], "peak": stats["peak_live"], "slots": counts,
-           "applied": dict(stats["transform_sites"]), "digest": digest}
+    row = {
+        "shape": shape,
+        "point": point,
+        "cycles": accounted["cycles"],
+        "scheduled_cycles": accounted["scheduled_cycles"],
+        "cycle_format": accounted["cycle_format"],
+        "peak": stats["peak_live"],
+        "slots": counts,
+        "applied": dict(stats["transform_sites"]),
+        "digest": digest,
+    }
     if save:
         save_kernel_to_json(instrs, out / "winner.kernel.json", 10, 256, 16, 123)
         (out / "latest.ssa.json").replace(out / "winner.ssa.json")
         plan = plan_document(access, 10, build_options=opts)
-        for name in ("transform", "affine_packet_limit", "pack_xor_prefix", "pure_cse_classes",
-                     "pure_cse_signature", "packet_groups", "packet_levels", "packet_layout",
-                     "packet_third_level_groups", "raw_root_groups", "shallow_packet_groups"):
+        for name in (
+            "transform",
+            "affine_packet_limit",
+            "pack_xor_prefix",
+            "pure_cse_classes",
+            "pure_cse_signature",
+            "packet_groups",
+            "packet_levels",
+            "packet_layout",
+            "packet_third_level_groups",
+            "raw_root_groups",
+            "shallow_packet_groups",
+        ):
             if name in opts:
                 plan[name] = opts[name]
         write(out / "winner-plan.json", plan)
@@ -69,8 +93,7 @@ def build(out, shape, point, save=False):
 def calibrate(out):
     rows = []
     for shape in SHAPES:
-        for point in ((0, 0, 0, 0), (1, 0, 0, 0), (32, 0, 0, 0),
-                      (0, 32, 0, 0), (0, 0, 32, 0), (0, 0, 0, 32)):
+        for point in ((0, 0, 0, 0), (1, 0, 0, 0), (32, 0, 0, 0), (0, 32, 0, 0), (0, 0, 32, 0), (0, 0, 0, 32)):
             row = build(out, shape, point)
             rows.append(row)
             print(shape, point, row.get("cycles", row.get("refused")), flush=True)
@@ -90,15 +113,16 @@ def propose(out):
         if any("cycles" not in r for r in (base, first, full, *pack)):
             continue
         slots = base["slots"]
-        start = 8*slots["valu"] + slots["alu"]
-        setup = 8*first["slots"]["valu"] + first["slots"]["alu"] - start + 16
+        start = 8 * slots["valu"] + slots["alu"]
+        setup = 8 * first["slots"]["valu"] + first["slots"]["alu"] - start + 16
         load_setup = first["slots"]["load"] - slots["load"]
         caps = [full["applied"].get(RULES[0], 0), *(r["applied"].get(RULES[1], 0) for r in pack)]
         cases.append((shape, start, setup, load_setup, slots, caps))
     proposals = []
+
     def choose(forced=None, limit=None):
         m = cp_model.CpModel()
-        shape_id = m.NewIntVar(0, len(cases)-1, "shape")
+        shape_id = m.NewIntVar(0, len(cases) - 1, "shape")
         axes = [m.NewIntVar(0, 32, name) for name in ("address", "pack4", "pack6", "pack15")]
         addr, *pack = axes
         active = m.NewBoolVar("shared offsets")
@@ -112,10 +136,13 @@ def propose(out):
             for x, cap in zip(axes, caps):
                 domain = sorted({0, cap, *(n for n in (4, 8, 16, 24, 28) if n <= cap)})
                 m.AddAllowedAssignments([x], [(n,) for n in domain]).OnlyEnforceIf(present)
-            for capacity, demand in ((60, start - 16*addr + setup*active - 8*sum(pack)),
-                                     (1, slots["flow"] + 3*addr),
-                                     (2, slots["load"] + load_setup*active), (2, slots["store"])):
-                m.Add(capacity*bound >= demand).OnlyEnforceIf(present)
+            for capacity, demand in (
+                (60, start - 16 * addr + setup * active - 8 * sum(pack)),
+                (1, slots["flow"] + 3 * addr),
+                (2, slots["load"] + load_setup * active),
+                (2, slots["store"]),
+            ):
+                m.Add(capacity * bound >= demand).OnlyEnforceIf(present)
         if forced is not None:
             m.Add(shape_id == forced)
         if limit is not None:
@@ -125,7 +152,7 @@ def propose(out):
         if proposals:
             m.AddForbiddenAssignments([shape_id, *axes], [(i, *v) for i, v, _ in proposals])
         # Prefer more matched sites among equivalent integral estimates.
-        m.Minimize(1000000*bound - 1000*sum(axes) + 40*shape_id + pack[-1])
+        m.Minimize(1000000 * bound - 1000 * sum(axes) + 40 * shape_id + pack[-1])
         solver = cp_model.CpSolver()
         solver.parameters.num_workers = 1
         status = solver.Solve(m)
@@ -134,13 +161,16 @@ def propose(out):
         if status != cp_model.OPTIMAL:
             raise RuntimeError(solver.StatusName(status))
         proposals.append((solver.Value(shape_id), [solver.Value(x) for x in axes], solver.Value(bound)))
+
     for i in range(len(cases)):
         choose(i)
         choose(i, 16)
     for _ in range(10):
         choose()
-    write(out / "proposals.json", [{"shape": cases[i][0], "point": point, "estimate": cost}
-                                   for i, point, cost in proposals])
+    write(
+        out / "proposals.json",
+        [{"shape": cases[i][0], "point": point, "estimate": cost} for i, point, cost in proposals],
+    )
 
 
 def measure(out):

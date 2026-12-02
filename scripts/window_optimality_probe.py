@@ -77,25 +77,27 @@ def summarize(report: dict) -> dict:
             p = phase_of(e["start"], e["w"], base)
             by_phase[p] = by_phase.get(p, 0) + 1
         times = [e["wall_secs"] for e in es]
-        sweep_rows.append({
-            "w": w,
-            "encodings": enc,
-            "windows": len(es),
-            "solved": len(solved),
-            "optimal": len(optimal),
-            "improved": len(improved),
-            "max_saved": max((e["saved"] for e in es), default=0),
-            "total_saved": sum(e["saved"] for e in es),
-            "open_gap_windows": len(open_bounds),
-            "max_saved_bound": max((e["saved_bound"] or 0 for e in solved), default=0),
-            "improved_by_phase": by_phase,
-            "encoding_change_windows": sum(
-                1 for e in improved if e["shift_changes"] or e["select_changes"] or e["const_changes"]
-            ),
-            "median_secs": statistics.median(times) if times else 0.0,
-            "max_secs": max(times, default=0.0),
-            "median_inside": statistics.median([e["inside"] for e in es]) if es else 0,
-        })
+        sweep_rows.append(
+            {
+                "w": w,
+                "encodings": enc,
+                "windows": len(es),
+                "solved": len(solved),
+                "optimal": len(optimal),
+                "improved": len(improved),
+                "max_saved": max((e["saved"] for e in es), default=0),
+                "total_saved": sum(e["saved"] for e in es),
+                "open_gap_windows": len(open_bounds),
+                "max_saved_bound": max((e["saved_bound"] or 0 for e in solved), default=0),
+                "improved_by_phase": by_phase,
+                "encoding_change_windows": sum(
+                    1 for e in improved if e["shift_changes"] or e["select_changes"] or e["const_changes"]
+                ),
+                "median_secs": statistics.median(times) if times else 0.0,
+                "max_secs": max(times, default=0.0),
+                "median_inside": statistics.median([e["inside"] for e in es]) if es else 0,
+            }
+        )
     rolling_rows = []
     finals = {w: final for w, final in report.get("rolling_final", [])}
     checks = {w: status for w, status in report.get("rolling_checks", [])}
@@ -106,27 +108,31 @@ def summarize(report: dict) -> dict:
         # An interrupted pass has no final entry: report where it got to.
         final = finals.get(w, min((e["makespan"] for e in solved), default=base))
         last = es[-1] if es else None
-        rolling_rows.append({
-            "w": w,
-            "windows": len(es),
-            "improved": sum(1 for e in es if e["saved"] > 0),
-            "optimal": sum(1 for e in es if e["status"] == "optimal"),
-            "final": final,
-            "saved": base - final,
-            "complete": w in finals,
-            "reached_cycle": (last["start"] + w) if last else 0,
-            "full_model_check": checks.get(w),
-            "median_secs": statistics.median([e["wall_secs"] for e in es]) if es else 0.0,
-        })
+        rolling_rows.append(
+            {
+                "w": w,
+                "windows": len(es),
+                "improved": sum(1 for e in es if e["saved"] > 0),
+                "optimal": sum(1 for e in es if e["status"] == "optimal"),
+                "final": final,
+                "saved": base - final,
+                "complete": w in finals,
+                "reached_cycle": (last["start"] + w) if last else 0,
+                "full_model_check": checks.get(w),
+                "median_secs": statistics.median([e["wall_secs"] for e in es]) if es else 0.0,
+            }
+        )
     return {"base_makespan": base, "sweep": sweep_rows, "rolling": rolling_rows}
 
 
 def markdown(summary: dict) -> str:
     """Markdown tables for a summary."""
     out = [f"Reference makespan: {summary['base_makespan']} cycles.", ""]
-    out.append("| W | encodings | windows | optimal | improved | max saved | max saved bound "
-               "| windows with open gap | improved by phase | improved with encoding changes "
-               "| median ops inside | median s | max s |")
+    out.append(
+        "| W | encodings | windows | optimal | improved | max saved | max saved bound "
+        "| windows with open gap | improved by phase | improved with encoding changes "
+        "| median ops inside | median s | max s |"
+    )
     out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in summary["sweep"]:
         phases = ", ".join(f"{k} {v}" for k, v in sorted(r["improved_by_phase"].items())) or "-"
@@ -137,9 +143,12 @@ def markdown(summary: dict) -> str:
             f"| {r['max_secs']:.1f} |"
         )
     if summary["rolling"]:
-        out += ["", "| W | rolling windows | improved | optimal | final makespan | saved | complete "
-                "| full-model check | median s |",
-                "|---|---|---|---|---|---|---|---|---|"]
+        out += [
+            "",
+            "| W | rolling windows | improved | optimal | final makespan | saved | complete "
+            "| full-model check | median s |",
+            "|---|---|---|---|---|---|---|---|---|",
+        ]
         for r in summary["rolling"]:
             done = "yes" if r["complete"] else f"no (reached cycle {r['reached_cycle']})"
             out.append(
@@ -195,8 +204,7 @@ def generator_command(args: argparse.Namespace, extra: list[str]) -> list[str]:
         cmd += SHAPED_GREEDY
     # The whole-program solve does not run, but the per-section repair would: give it the
     # same deterministic budget so the warm start is reproducible.
-    cmd += ["--cpsat-deterministic-time", str(args.deterministic_time),
-            "--cpsat-time-limit", str(args.time_limit)]
+    cmd += ["--cpsat-deterministic-time", str(args.deterministic_time), "--cpsat-time-limit", str(args.time_limit)]
     if args.output_json:
         cmd += ["--output-json", args.output_json]
     if not args.no_validate:
@@ -211,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     extra: list[str] = []
     if "--" in argv:
         i = argv.index("--")
-        argv, extra = argv[:i], argv[i + 1:]
+        argv, extra = argv[:i], argv[i + 1 :]
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--summarize", nargs="+", metavar="REPORT", help="Summarise existing report(s) and exit")
     p.add_argument("--json", action="store_true", help="With --summarize: print the summary as JSON")
@@ -221,23 +229,38 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--encodings", nargs="+", choices=["free", "fixed"], default=["free", "fixed"])
     p.add_argument("--no-sweep", action="store_true", help="Skip the independent sweep")
     p.add_argument("--no-rolling", action="store_true", help="Skip the rolling pass")
-    p.add_argument("--no-prune", action="store_true",
-                   help="Solve every window on the full model instead of the reduced one (slow; for checks)")
+    p.add_argument(
+        "--no-prune",
+        action="store_true",
+        help="Solve every window on the full model instead of the reduced one (slow; for checks)",
+    )
     p.add_argument("--cycle-range", type=int, nargs=2, metavar=("LO", "HI"), help="Only windows starting in [LO, HI)")
     p.add_argument("--deterministic-time", type=float, default=30.0, help="CP-SAT deterministic time per window")
     p.add_argument("--time-limit", type=float, default=900.0, help="Wall-clock backstop per window (s)")
     p.add_argument("--workers", type=int, default=None, help="CP-SAT workers per window (default: tuning's)")
-    p.add_argument("--tightening", choices=["none", "simple", "symmetry-aware", "energetic"], default=None,
-                   help="ASAP/ALAP tightening in the window models (default: the generator's, energetic)")
-    p.add_argument("--ignore-subsolvers", nargs="*", default=None, metavar="NAME",
-                   help="CP-SAT subsolvers to leave out of window solves (default: max_lp max_lp_sym "
-                        "reduced_costs pseudo_costs; pass with no names to keep all)")
+    p.add_argument(
+        "--tightening",
+        choices=["none", "simple", "symmetry-aware", "energetic"],
+        default=None,
+        help="ASAP/ALAP tightening in the window models (default: the generator's, energetic)",
+    )
+    p.add_argument(
+        "--ignore-subsolvers",
+        nargs="*",
+        default=None,
+        metavar="NAME",
+        help="CP-SAT subsolvers to leave out of window solves (default: max_lp max_lp_sym "
+        "reduced_costs pseudo_costs; pass with no names to keep all)",
+    )
     p.add_argument("--report", default="window_probe.json", help="Report JSON path")
     p.add_argument("--output-json", default="scheduler_output_window_probe.json", help="Scheduler output JSON")
     p.add_argument("--save-kernel", default="kernel_window_probe.json", help="Kernel JSON (with validation)")
     p.add_argument("--no-validate", action="store_true", help="Do not validate the final kernel")
-    p.add_argument("--no-shaped-greedy", action="store_true",
-                   help="Use the default greedy shape instead of --greedy-barriers none --greedy-priority wavefront")
+    p.add_argument(
+        "--no-shaped-greedy",
+        action="store_true",
+        help="Use the default greedy shape instead of --greedy-barriers none --greedy-priority wavefront",
+    )
     args = p.parse_args(argv)
 
     if args.summarize:

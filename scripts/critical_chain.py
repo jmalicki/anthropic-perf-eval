@@ -13,6 +13,7 @@ removed from either chain lowers the bound. For a scheduler output JSON this pri
 Usage (from the project root):
     uv run python -m scripts.critical_chain sched.json [--json out.json]
 """
+
 import argparse
 import collections
 import json
@@ -52,8 +53,16 @@ def chains(sched: dict) -> dict:
     def row(i, lat):
         o = ssa.get(i, {})
         si = o.get("source_info") or {}
-        return {"id": i, "opcode": o.get("opcode"), "engine": o.get("engine"), "latency_in": lat,
-                "head": h[i], "tail": tl[i], "region": region(o) if o else "?", "group": si.get("group")}
+        return {
+            "id": i,
+            "opcode": o.get("opcode"),
+            "engine": o.get("engine"),
+            "latency_in": lat,
+            "head": h[i],
+            "tail": tl[i],
+            "region": region(o) if o else "?",
+            "group": si.get("group"),
+        }
 
     # Backward from `first`: the predecessor that realises the head.
     back = []
@@ -82,8 +91,16 @@ def chains(sched: dict) -> dict:
     contrib = collections.Counter()
     for r in head_chain:
         contrib[r["region"].split("/")[0]] += r["latency_in"] or 0
-    return {"t": t, "q": q, "w": rows["work"], "bound": rows["bound"], "engine": rows["engine"],
-            "head_chain": head_chain, "tail_chain": fwd, "head_by_round": dict(contrib)}
+    return {
+        "t": t,
+        "q": q,
+        "w": rows["work"],
+        "bound": rows["bound"],
+        "engine": rows["engine"],
+        "head_chain": head_chain,
+        "tail_chain": fwd,
+        "head_by_round": dict(contrib),
+    }
 
 
 def main(argv=None) -> int:
@@ -96,13 +113,17 @@ def main(argv=None) -> int:
     print(f"static bound {r['bound']} ({r['engine']} row): t {r['t']}, q {r['q']}, W {r['w']}")
     print(f"head chain ({len(r['head_chain'])} ops; latency-weighted length {r['t']}):")
     for x in r["head_chain"]:
-        print(f"  head {x['head']:4d}  +{x['latency_in'] if x['latency_in'] is not None else '-'}  "
-              f"{x['opcode']:16s} {x['engine']:5s} {x['region']:28s} g{x['group']}")
+        print(
+            f"  head {x['head']:4d}  +{x['latency_in'] if x['latency_in'] is not None else '-'}  "
+            f"{x['opcode']:16s} {x['engine']:5s} {x['region']:28s} g{x['group']}"
+        )
     print("head cycles by region: " + ", ".join(f"{k} {v}" for k, v in r["head_by_round"].items()))
     print(f"tail chain ({len(r['tail_chain'])} ops; length {r['q']}):")
     for x in r["tail_chain"]:
-        print(f"  tail {x['tail']:4d}  {x['opcode']:16s} {x['engine']:5s} {x['region']:28s} g{x['group']} "
-              f"-> +{x.get('latency_out', '-')}")
+        print(
+            f"  tail {x['tail']:4d}  {x['opcode']:16s} {x['engine']:5s} {x['region']:28s} g{x['group']} "
+            f"-> +{x.get('latency_out', '-')}"
+        )
     if args.json:
         with open(args.json, "w") as f:
             json.dump(r, f, indent=1)

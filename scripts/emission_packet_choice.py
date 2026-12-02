@@ -3,6 +3,7 @@
 The 3-word packet probe supplies a prior for issued slots. Successful schedules
 update it. Scratch and elapsed cycles are measured for each proposed count.
 """
+
 import multiprocessing
 import os
 from fractions import Fraction
@@ -23,8 +24,15 @@ def seed_packet_options(plan):
     if not isinstance(plan, dict):
         return {}
     recorded = plan.get("build_options", {})
-    keys = ("packet_groups", "packet_levels", "packet_layout", "packet_third_level_groups",
-            "packet_records", "shallow_packet_groups", "raw_root_groups")
+    keys = (
+        "packet_groups",
+        "packet_levels",
+        "packet_layout",
+        "packet_third_level_groups",
+        "packet_records",
+        "shallow_packet_groups",
+        "raw_root_groups",
+    )
     return {k: plan[k] if k in plan else recorded[k] for k in keys if k in plan or k in recorded}
 
 
@@ -35,8 +43,7 @@ def _base_demand(observations):
     # The zero-prefix control exceeded scratch. Estimate its nominal demand
     # from a measured positive prefix for ranking; its measured score stays absent.
     positive = next(r for r in observations if r.get("demand"))
-    return {k: max(0, positive["demand"][k] - SETUP[k] - positive["packet_groups"] * PER_GROUP[k])
-            for k in CAPACITY}
+    return {k: max(0, positive["demand"][k] - SETUP[k] - positive["packet_groups"] * PER_GROUP[k]) for k in CAPACITY}
 
 
 def propose(groups, observations):
@@ -51,8 +58,9 @@ def propose(groups, observations):
         model.Add(count != row["packet_groups"])
 
     baseline = _base_demand(observations)
-    measured = sorted((r for r in observations if r.get("demand") and r["packet_groups"] > 0),
-                      key=lambda r: r["packet_groups"])
+    measured = sorted(
+        (r for r in observations if r.get("demand") and r["packet_groups"] > 0), key=lambda r: r["packet_groups"]
+    )
     cycles = model.NewIntVar(0, sum(baseline.values()) * (groups + 1), "issue_cycles")
     for engine, capacity in CAPACITY.items():
         slope = Fraction(PER_GROUP[engine])
@@ -62,12 +70,15 @@ def propose(groups, observations):
             # The widest successful pair separates the one-time setup from
             # the per-group cost. With one sample only the intercept is fitted.
             if low is not high:
-                slope = Fraction(high["demand"][engine] - low["demand"][engine],
-                                 high["packet_groups"] - low["packet_groups"])
+                slope = Fraction(
+                    high["demand"][engine] - low["demand"][engine], high["packet_groups"] - low["packet_groups"]
+                )
             setup = low["demand"][engine] - baseline[engine] - slope * low["packet_groups"]
         scale = slope.denominator
-        model.Add(scale * capacity * cycles >= scale * baseline[engine]
-                  + int(scale * setup) * active + slope.numerator * count)
+        model.Add(
+            scale * capacity * cycles
+            >= scale * baseline[engine] + int(scale * setup) * active + slope.numerator * count
+        )
     model.Minimize((groups + 1) * cycles + count)
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
@@ -86,8 +97,9 @@ def measure(rows, options, count):
 
     trial = {"values_only": True} | options | {"packet_groups": count}
     try:
-        instrs, stats = build_kernel_with_args(emission_plan=rows, verbose=False, output_json=os.devnull,
-                                               use_git_sha=False, **trial)
+        instrs, stats = build_kernel_with_args(
+            emission_plan=rows, verbose=False, output_json=os.devnull, use_git_sha=False, **trial
+        )
     except scheduler_rs.ScratchBudgetExceeded as exc:
         return {"scratch_exceeded": True, "detail": str(exc)}
     if stats["budget_exceeded"]:
@@ -96,18 +108,41 @@ def measure(rows, options, count):
         raise ValueError(f"packet_groups={count} failed simulator validation (values_only={trial['values_only']})")
     accounted = scored_cycle_counts(instrs, stats, values_only=trial["values_only"])
     slots = {e: sum(len(bundle.get(e, ())) for bundle in instrs) for e in ("load", "flow", "store", "alu", "valu")}
-    return {"cycles": accounted["cycles"], "simulator_cycles": accounted["cycles"],
-            "score_kind": accounted.get("score_kind"), "samples": accounted.get("samples"),
-            "static_nonempty_bundles": accounted.get("static_nonempty_bundles"), "scheduled_cycles": accounted["scheduled_cycles"], "cycle_format": accounted["cycle_format"],
-            "peak_live": stats.get("peak_live"), "transform_sites": stats.get("transform_sites", []),
-            **{key: stats[key] for key in ("early_branch_bit_sites", "route_lane_sites", "route_lane_requested",
-                                          "route_lane_selected", "route_lane_selected_source",
-                                          "route_lane_requested_sites", "route_lane_selected_sites",
-                                          "route_lane_selected_sources", "route_lane_refused_reason",
-                                          "pure_cse_candidates", "pure_cse_selected", "pure_cse_signature")
-               if key in stats},
-            "demand": {"load": slots["load"], "store": slots["store"], "flow": slots["flow"],
-                       "compute": slots["alu"] + VLEN * slots["valu"]}}
+    return {
+        "cycles": accounted["cycles"],
+        "simulator_cycles": accounted["cycles"],
+        "score_kind": accounted.get("score_kind"),
+        "samples": accounted.get("samples"),
+        "static_nonempty_bundles": accounted.get("static_nonempty_bundles"),
+        "scheduled_cycles": accounted["scheduled_cycles"],
+        "cycle_format": accounted["cycle_format"],
+        "peak_live": stats.get("peak_live"),
+        "transform_sites": stats.get("transform_sites", []),
+        **{
+            key: stats[key]
+            for key in (
+                "early_branch_bit_sites",
+                "route_lane_sites",
+                "route_lane_requested",
+                "route_lane_selected",
+                "route_lane_selected_source",
+                "route_lane_requested_sites",
+                "route_lane_selected_sites",
+                "route_lane_selected_sources",
+                "route_lane_refused_reason",
+                "pure_cse_candidates",
+                "pure_cse_selected",
+                "pure_cse_signature",
+            )
+            if key in stats
+        },
+        "demand": {
+            "load": slots["load"],
+            "store": slots["store"],
+            "flow": slots["flow"],
+            "compute": slots["alu"] + VLEN * slots["valu"],
+        },
+    }
 
 
 def search(rows, options, budget):
@@ -139,9 +174,11 @@ def search(rows, options, budget):
                 winner = row
     return options | {"packet_groups": winner["packet_groups"]}, {
         "values_only": options["values_only"],
-        "seed_cycles": seed["simulator_cycles"], "control_cycles": baseline.get("simulator_cycles"),
+        "seed_cycles": seed["simulator_cycles"],
+        "control_cycles": baseline.get("simulator_cycles"),
         "best_cycles": winner["simulator_cycles"],
-        "packet_groups": winner["packet_groups"], "proposals": history,
+        "packet_groups": winner["packet_groups"],
+        "proposals": history,
     }
 
 
@@ -245,8 +282,12 @@ def joint_search(rows, options, table, fixed_search, budget):
             step = max(1, len(rows[0]) // (4 << (iteration % 4)))
             trials = neighboring_counts(anchor_rows, table, step)
             keys = [tuple(map(tuple, candidate)) for candidate, _ in trials]
-            excluded = [(i, count) for i, key in enumerate(keys) for count in range(1, len(packet_demand))
-                        if (key, count) in tested]
+            excluded = [
+                (i, count)
+                for i, key in enumerate(keys)
+                for count in range(1, len(packet_demand))
+                if (key, count) in tested
+            ]
             if not trials:
                 continue
             anchored = [{k: v + corrections[k] for k, v in demand.items()} for demand in packet_demand]
@@ -257,14 +298,26 @@ def joint_search(rows, options, table, fixed_search, budget):
             candidate = trials[index][0]
             tested.add((keys[index], count))
             result = measure(candidate, options, count)
-            trace.append({"packet_groups": count, "model_issue_cycles": estimate,
-                          "plan": plan_document(candidate, table.context.forest_height), **result})
+            trace.append(
+                {
+                    "packet_groups": count,
+                    "model_issue_cycles": estimate,
+                    "plan": plan_document(candidate, table.context.forest_height),
+                    **result,
+                }
+            )
             score = result.get("simulator_cycles")
-            print(f"joint packet/tree proposal {iteration+1}, groups {count}: {score or 'over scratch budget'}", flush=True)
+            print(
+                f"joint packet/tree proposal {iteration + 1}, groups {count}: {score or 'over scratch budget'}",
+                flush=True,
+            )
             if score is not None and score < anchor_score:
                 anchor_rows, anchor_score = candidate, score
                 corrections = {k: result["demand"][k] - packet_demand[count][k] for k in CAPACITY}
             if score is not None and score < best:
                 best_rows, best_count, best = candidate, count, score
-    return best_rows, options | {"packet_groups": best_count}, {"best_cycles": best, "packet_groups": best_count,
-                                                                "proposals": trace}
+    return (
+        best_rows,
+        options | {"packet_groups": best_count},
+        {"best_cycles": best, "packet_groups": best_count, "proposals": trace},
+    )

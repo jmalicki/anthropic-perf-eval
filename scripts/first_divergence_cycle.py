@@ -148,7 +148,7 @@ def first_divergence_cycle(kernel_path, seed=None, output_dir=None):
                 current_round += 1
 
     out = output_region(machine)
-    match = (first_div is None and out == ref_outputs[-1])
+    match = first_div is None and out == ref_outputs[-1]
 
     report = [
         f"Kernel: {kernel_path}",
@@ -180,9 +180,7 @@ def main():
         help="Write report to this dir (e.g. artifacts/root_cause/1D_first_divergence/)",
     )
     args = parser.parse_args()
-    first_div, _, match = first_divergence_cycle(
-        args.kernel, seed=args.seed, output_dir=args.output_dir
-    )
+    first_div, _, match = first_divergence_cycle(args.kernel, seed=args.seed, output_dir=args.output_dir)
     return 0 if first_div is None and match else 1
 
 

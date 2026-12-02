@@ -63,8 +63,14 @@ from solver.emission_plan import describe_plan, expand_plan, load_plan  # noqa: 
 
 CAPPABLE = ("load", "flow", "valu")
 MODES = ("nogood", "caps", "caps-underfilled", "rows", "topk-floor", "topk-greedy-model")
-DEFAULT_SEEDS = ("gather", "bits+depth4", "bits-flow+depth4", "mobius+depth4",
-                 "docs/emission_plans/floor_optimal.json", "docs/emission_plans/flow90.json")
+DEFAULT_SEEDS = (
+    "gather",
+    "bits+depth4",
+    "bits-flow+depth4",
+    "mobius+depth4",
+    "docs/emission_plans/floor_optimal.json",
+    "docs/emission_plans/flow90.json",
+)
 
 
 def plan_key(rows: Sequence[Sequence[str]]) -> str:
@@ -164,14 +170,18 @@ def observe(rows: Sequence[Sequence[str]], sched: Mapping, ctx: es.Context) -> d
     ssa = {o["id"]: o for o in sched["ssa_ops"] if o["engine"] != "barrier"}
     opts = sched.get("run_options") or {}
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
-    shiftable = {i for i, o in ssa.items()
-                 if shift_on and o["engine"] == "valu" and o["opcode"] in sb.SHIFTABLE_OPCODES}
+    shiftable = {
+        i for i, o in ssa.items() if shift_on and o["engine"] == "valu" and o["opcode"] in sb.SHIFTABLE_OPCODES
+    }
     consumers = collections.defaultdict(list)
     for o in ssa.values():
         for p in o["dep_ids"]:
             consumers[p].append(o["id"])
-    eliminable = (sb._eliminable_vbroadcasts(ssa, consumers, shiftable)
-                  if shift_on and opts.get("enable_vbroadcast_elimination", True) else set())
+    eliminable = (
+        sb._eliminable_vbroadcasts(ssa, consumers, shiftable)
+        if shift_on and opts.get("enable_vbroadcast_elimination", True)
+        else set()
+    )
     per_group = collections.defaultdict(collections.Counter)  # (r, e, phase, cat) -> group -> n
     out: dict[str, dict] = {}
 
@@ -205,6 +215,7 @@ class RowTable:
     """Per op class: work, head and tail, each the minimum over every observed plan. The
     window rows use them as lower bounds in every plan: that is the observed (not proved)
     part of the rows; `check` reports plans that contradict it."""
+
     context: es.Context
     classes: dict[str, dict] = field(default_factory=dict)
     observed_plans: int = 0
@@ -286,8 +297,9 @@ class RowTable:
                 else:
                     const[cat] += cls["count"] * list(base_rows[r]).count(e)
             if sum(const.values()) > 0:
-                specs.append({"t": t, "q": q, "const": dict(const),
-                              "per_group": {k: dict(v) for k, v in per_group.items()}})
+                specs.append(
+                    {"t": t, "q": q, "const": dict(const), "per_group": {k: dict(v) for k, v in per_group.items()}}
+                )
         return specs
 
     def bound(self, rows: Sequence[Sequence[str]], specs: Sequence[Mapping] | None = None) -> dict:
@@ -321,13 +333,21 @@ class RowTable:
         return out
 
     def to_json(self) -> dict:
-        return {"context": asdict(self.context), "classes": self.classes,
-                "observed_plans": self.observed_plans, "max_axis": self.max_axis}
+        return {
+            "context": asdict(self.context),
+            "classes": self.classes,
+            "observed_plans": self.observed_plans,
+            "max_axis": self.max_axis,
+        }
 
     @classmethod
     def from_json(cls, d: Mapping) -> "RowTable":
-        return cls(es.Context.from_record(d["context"]), {k: dict(v) for k, v in d["classes"].items()},
-                   d.get("observed_plans", 0), d.get("max_axis", 256))
+        return cls(
+            es.Context.from_record(d["context"]),
+            {k: dict(v) for k, v in d["classes"].items()},
+            d.get("observed_plans", 0),
+            d.get("max_axis", 256),
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -379,11 +399,18 @@ def plan_use(counts: Mapping[str, int], t: int) -> dict[str, float]:
     c = counts
     loads = c["load"] + c["const"] + c["const_alu"] - res["const_on_flow"] - res["const_alu_on_alu"]
     flow = c["flow"] + res["select1_flow"] + res["select2_flow"] + res["const_on_flow"]
-    vector = (c["vec_fixed"] + c["vec_shiftable"] + (c["select1"] - res["select1_flow"])
-              + 2 * (c["select2"] - res["select2_flow"]))
+    vector = (
+        c["vec_fixed"]
+        + c["vec_shiftable"]
+        + (c["select1"] - res["select1_flow"])
+        + 2 * (c["select2"] - res["select2_flow"])
+    )
     on_valu = min(vector, es.CAP["valu"] * t)
-    return {"load": loads / (es.CAP["load"] * t), "flow": flow / (es.CAP["flow"] * t),
-            "valu": on_valu / (es.CAP["valu"] * t)}
+    return {
+        "load": loads / (es.CAP["load"] * t),
+        "flow": flow / (es.CAP["flow"] * t),
+        "valu": on_valu / (es.CAP["valu"] * t),
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -409,8 +436,9 @@ def schedule_summary(sched: Mapping) -> dict:
         "valu_shifted": rep["emission"]["vector_ops_shifted_to_alu"],
         # Lowered vector ops that come from SelectChoices run as multiply_adds (none with the
         # loop's greedy flags, which run every select as a flow vselect).
-        "select_ops_on_valu": sum(1 for o in sched.get("ops") or []
-                                  if o.get("from_select_choice") is not None and o.get("engine") == "valu"),
+        "select_ops_on_valu": sum(
+            1 for o in sched.get("ops") or [] if o.get("from_select_choice") is not None and o.get("engine") == "valu"
+        ),
     }
 
 
@@ -426,16 +454,26 @@ def migrate_state(state: Mapping) -> tuple[dict, list]:
 def best_build(builds) -> dict | None:
     """The valid build with the shortest schedule ("scheduled_cycles"), ties by simulator cycles."""
     ok = [b for b in builds if b["valid"]]
-    return min(ok, key=lambda b: (b["scheduled_cycles"], math.inf if b["cycles"] is None else b["cycles"])) if ok else None
+    return (
+        min(ok, key=lambda b: (b["scheduled_cycles"], math.inf if b["cycles"] is None else b["cycles"])) if ok else None
+    )
 
 
 class Stage2:
     """Builds plans (each at most once), proves and validates them, and keeps what the loop
     needs in a state file so that later runs reuse the builds."""
 
-    def __init__(self, table: es.CostTable, workdir: str, state_path: str | None = None, log=print,
-                 keep_files: bool = False, greedy_extra: Mapping | None = None, fingerprint: Mapping | None = None,
-                 check_scheduler: bool = True):
+    def __init__(
+        self,
+        table: es.CostTable,
+        workdir: str,
+        state_path: str | None = None,
+        log=print,
+        keep_files: bool = False,
+        greedy_extra: Mapping | None = None,
+        fingerprint: Mapping | None = None,
+        check_scheduler: bool = True,
+    ):
         self.table = table
         self.ctx = table.context
         self.workdir = workdir
@@ -460,13 +498,17 @@ class Stage2:
             if es.Context.from_record(state["context"]) != self.ctx:
                 raise ValueError(f"{state_path} is for another context")
             if greedy_extra is not None and state.get("greedy_extra", {}) != self.greedy_extra:
-                raise ValueError(f"{state_path} was built with greedy options {state.get('greedy_extra', {})}, "
-                                 f"not {self.greedy_extra}")
+                raise ValueError(
+                    f"{state_path} was built with greedy options {state.get('greedy_extra', {})}, "
+                    f"not {self.greedy_extra}"
+                )
             self.greedy_extra = state.get("greedy_extra", {})
             recorded = state.get("scheduler")
             if check_scheduler and state["builds"] and not same_scheduler(recorded, self.scheduler):
-                raise ValueError(f"{state_path} holds builds from scheduler {recorded or 'unrecorded'}, not the "
-                                 f"installed {self.scheduler}: they are not comparable; use a new --state")
+                raise ValueError(
+                    f"{state_path} holds builds from scheduler {recorded or 'unrecorded'}, not the "
+                    f"installed {self.scheduler}: they are not comparable; use a new --state"
+                )
             if not check_scheduler and recorded is not None:
                 self.scheduler = recorded
             self.builds, self.trace = migrate_state(state)
@@ -474,10 +516,17 @@ class Stage2:
 
     def save(self):
         if self.state_path:
-            es.write_json_atomic(self.state_path, {"context": asdict(self.ctx), "greedy_extra": self.greedy_extra,
-                                                   "scheduler": self.scheduler,
-                                                   "builds": self.builds, "row_table": self.rowtable.to_json(),
-                                                   "trace": self.trace})
+            es.write_json_atomic(
+                self.state_path,
+                {
+                    "context": asdict(self.ctx),
+                    "greedy_extra": self.greedy_extra,
+                    "scheduler": self.scheduler,
+                    "builds": self.builds,
+                    "row_table": self.rowtable.to_json(),
+                    "trace": self.trace,
+                },
+            )
 
     def best(self) -> dict | None:
         """The valid build with the shortest schedule (ties: fewest simulator cycles). The loop
@@ -490,13 +539,27 @@ class Stage2:
         (`scheduler_rs.ScratchBudgetExceeded`, whose peak_live is passed in)."""
         counts = self.table.predict(rows)
         rec = {
-            "name": name, "plan": describe_plan(rows), "rows": [list(r) for r in rows],
-            "group_counts": counts_key(rows, self.ctx), "counts": counts,
-            "predicted_floor": es.choice_floor(counts)["cycles"], "emitted_floor": None,
-            "counts_match": None, "cycles": None, "simulator_cycles": None, "scheduled_cycles": None,
-            "cycle_format": CYCLE_FORMAT, "proved": False, "passed": False,
-            "valid": False, "peak_live": peak_live, "budget_exceeded": True,
-            "error": error[:2000], "summary": None, "row_violations_on_merge": [], "kernel": None,
+            "name": name,
+            "plan": describe_plan(rows),
+            "rows": [list(r) for r in rows],
+            "group_counts": counts_key(rows, self.ctx),
+            "counts": counts,
+            "predicted_floor": es.choice_floor(counts)["cycles"],
+            "emitted_floor": None,
+            "counts_match": None,
+            "cycles": None,
+            "simulator_cycles": None,
+            "scheduled_cycles": None,
+            "cycle_format": CYCLE_FORMAT,
+            "proved": False,
+            "passed": False,
+            "valid": False,
+            "peak_live": peak_live,
+            "budget_exceeded": True,
+            "error": error[:2000],
+            "summary": None,
+            "row_violations_on_merge": [],
+            "kernel": None,
         }
         self.builds[key] = rec
         self.built_now += 1
@@ -512,8 +575,15 @@ class Stage2:
             return self.builds[key], False
         stem = os.path.splitext(os.path.basename(self.state_path or "loop"))[0]
         try:
-            row = es.measure(rows, self.table, self.workdir, name=f"{stem}_b{len(self.builds)}", shaped=True,
-                             upstream=False, greedy_extra=self.greedy_extra)
+            row = es.measure(
+                rows,
+                self.table,
+                self.workdir,
+                name=f"{stem}_b{len(self.builds)}",
+                shaped=True,
+                upstream=False,
+                greedy_extra=self.greedy_extra,
+            )
         except Exception as e:  # noqa: BLE001 - only a scratch-budget failure is a plan outcome
             budget = scratch_budget_error(e)
             if budget is None:
@@ -529,20 +599,31 @@ class Stage2:
         del sched
         counts = self.table.predict(rows)
         rec = {
-            "name": name, "plan": describe_plan(rows), "rows": [list(r) for r in rows],
-            "group_counts": counts_key(rows, self.ctx), "counts": counts,
-            "predicted_floor": row["predicted_floor"], "emitted_floor": row["emitted_floor"],
-            "counts_match": row["counts_match"], "cycles": row["cycles"], "simulator_cycles": row["cycles"],
-            "scheduled_cycles": row["scheduled_cycles"], "cycle_format": CYCLE_FORMAT,
-            "proved": row["proved"], "passed": row["passed"],
+            "name": name,
+            "plan": describe_plan(rows),
+            "rows": [list(r) for r in rows],
+            "group_counts": counts_key(rows, self.ctx),
+            "counts": counts,
+            "predicted_floor": row["predicted_floor"],
+            "emitted_floor": row["emitted_floor"],
+            "counts_match": row["counts_match"],
+            "cycles": row["cycles"],
+            "simulator_cycles": row["cycles"],
+            "scheduled_cycles": row["scheduled_cycles"],
+            "cycle_format": CYCLE_FORMAT,
+            "proved": row["proved"],
+            "passed": row["passed"],
             "valid": bool(row["counts_match"] and row["proved"] and row["passed"]),
-            "peak_live": row["peak_live"], "max_addr": row.get("max_addr"),
+            "peak_live": row["peak_live"],
+            "max_addr": row.get("max_addr"),
             "budget_exceeded": row["budget_exceeded"],
             "summary": summary,
-            "row_violations_on_merge": violations, "kernel": row["kernel"],
+            "row_violations_on_merge": violations,
+            "kernel": row["kernel"],
             # The plan's window bound with the row table before it was merged (what a solve
             # would have used) and after; before > after means the table overestimated it.
-            "rows_bound_before_merge": bound_before, "rows_bound_after_merge": bound_after,
+            "rows_bound_before_merge": bound_before,
+            "rows_bound_after_merge": bound_after,
         }
         self.builds[key] = rec
         self.built_now += 1
@@ -552,9 +633,11 @@ class Stage2:
             if best is not rec and os.path.exists(row["kernel"]):
                 os.unlink(row["kernel"])
         self.save()
-        self.log(f"    built {name}: {rec['plan']} -> floor {rec['predicted_floor']}, "
-                 f"{rec['cycles']} cycles, peak live {rec['peak_live']}, "
-                 f"proved={rec['proved']} passed={rec['passed']}")
+        self.log(
+            f"    built {name}: {rec['plan']} -> floor {rec['predicted_floor']}, "
+            f"{rec['cycles']} cycles, peak live {rec['peak_live']}, "
+            f"proved={rec['proved']} passed={rec['passed']}"
+        )
         return rec, True
 
 
@@ -567,24 +650,45 @@ def solve(stage2: "Stage2", **kwargs) -> dict:
 # ----------------------------------------------------------------------------
 # The loops
 # ----------------------------------------------------------------------------
-def _record(stage2: Stage2, mode: str, it: int, res: dict, rec: dict | None, built: bool, feedback: str,
-            extra: Mapping | None = None) -> dict:
-    entry = {"mode": mode, "iter": it, "status": res.get("status"), "feedback": feedback, "built": built,
-             # Every CP-SAT solve of this stage-1 call (main, windows floor, tie-break): status,
-             # wall and deterministic time, and whether it ended on the wall clock.
-             "solves": res.get("solves", []), "tie_break": res.get("tie_break")}
+def _record(
+    stage2: Stage2,
+    mode: str,
+    it: int,
+    res: dict,
+    rec: dict | None,
+    built: bool,
+    feedback: str,
+    extra: Mapping | None = None,
+) -> dict:
+    entry = {
+        "mode": mode,
+        "iter": it,
+        "status": res.get("status"),
+        "feedback": feedback,
+        "built": built,
+        # Every CP-SAT solve of this stage-1 call (main, windows floor, tie-break): status,
+        # wall and deterministic time, and whether it ended on the wall clock.
+        "solves": res.get("solves", []),
+        "tie_break": res.get("tie_break"),
+    }
     if rec is not None:
-        entry.update(plan=rec["plan"], floor=rec["predicted_floor"], cycles=rec["cycles"],
-                     simulator_cycles=rec["cycles"], scheduled_cycles=rec["scheduled_cycles"],
-                     cycle_format=CYCLE_FORMAT, proved=rec["proved"], passed=rec["passed"])
+        entry.update(
+            plan=rec["plan"],
+            floor=rec["predicted_floor"],
+            cycles=rec["cycles"],
+            simulator_cycles=rec["cycles"],
+            scheduled_cycles=rec["scheduled_cycles"],
+            cycle_format=CYCLE_FORMAT,
+            proved=rec["proved"],
+            passed=rec["passed"],
+        )
     if "objective" in res:
         entry["objective"] = res["objective"]
         entry["capped_cycles"] = res["capped_cycles"]
     entry.update(extra or {})
     stage2.trace.append(entry)
     stage2.save()
-    stage2.log(f"  [{mode} {it}] " + ", ".join(f"{k}={v}" for k, v in entry.items()
-                                              if k not in ("mode", "iter")))
+    stage2.log(f"  [{mode} {it}] " + ", ".join(f"{k}={v}" for k, v in entry.items() if k not in ("mode", "iter")))
     return entry
 
 
@@ -592,12 +696,14 @@ def _built_nogoods(stage2: Stage2) -> list[dict]:
     """One no-good per built model point. A build whose rows are not the arrangement the model
     emits for its point (a hand-made seed) does not cut it: the model's own arrangement of
     those counts has not been built."""
-    return [es.plan_model_key(b["rows"], stage2.ctx) for b in stage2.builds.values()
-            if is_canonical(b["rows"], stage2.ctx)]
+    return [
+        es.plan_model_key(b["rows"], stage2.ctx) for b in stage2.builds.values() if is_canonical(b["rows"], stage2.ctx)
+    ]
 
 
-def loop_nogood(stage2: Stage2, budget: int, patience: int, time_limit: float,
-                max_util: Mapping[str, float] | None = None) -> dict:
+def loop_nogood(
+    stage2: Stage2, budget: int, patience: int, time_limit: float, max_util: Mapping[str, float] | None = None
+) -> dict:
     """(a): next plan by floor, every built plan cut off, floor < incumbent. With `max_util`
     (e.g. the caps loop's result) the objective is the capped floor and the incumbent bound is
     dropped (a capped floor is not a lower bound): a no-good neighbourhood search."""
@@ -606,8 +712,13 @@ def loop_nogood(stage2: Stage2, budget: int, patience: int, time_limit: float,
     stale = 0
     for it in range(budget):
         incumbent = best["scheduled_cycles"] if best and not max_util else None
-        res = solve(stage2, nogoods=_built_nogoods(stage2), incumbent=incumbent, time_limit=time_limit,
-                    max_util=dict(max_util or {}))
+        res = solve(
+            stage2,
+            nogoods=_built_nogoods(stage2),
+            incumbent=incumbent,
+            time_limit=time_limit,
+            max_util=dict(max_util or {}),
+        )
         if res["status"] == "infeasible":
             _record(stage2, mode, it, res, None, False, "exhausted: no unbuilt plan with floor < incumbent")
             break
@@ -615,18 +726,37 @@ def loop_nogood(stage2: Stage2, budget: int, patience: int, time_limit: float,
         improved = rec["valid"] and (best is None or rec["scheduled_cycles"] < best["scheduled_cycles"])
         best = rec if improved else best
         stale = 0 if improved else stale + 1
-        _record(stage2, mode, it, res, rec, built,
-                "no-good on this plan" + (f"; caps {dict(max_util)}" if max_util else
-                                          "; no valid incumbent yet, no cut" if best is None else
-                                          f"; incumbent floor < {best['scheduled_cycles']} scheduled")
-                + (" (new best)" if improved else ""))
+        _record(
+            stage2,
+            mode,
+            it,
+            res,
+            rec,
+            built,
+            "no-good on this plan"
+            + (
+                f"; caps {dict(max_util)}"
+                if max_util
+                else "; no valid incumbent yet, no cut"
+                if best is None
+                else f"; incumbent floor < {best['scheduled_cycles']} scheduled"
+            )
+            + (" (new best)" if improved else ""),
+        )
         if stale >= patience:
             break
     return best
 
 
-def loop_topk(stage2: Stage2, k: int, time_limit: float, objective: str, per_level: int = 1,
-              retries: int = 20, max_solves: Optional[int] = None) -> dict:
+def loop_topk(
+    stage2: Stage2,
+    k: int,
+    time_limit: float,
+    objective: str,
+    per_level: int = 1,
+    retries: int = 20,
+    max_solves: Optional[int] = None,
+) -> dict:
     """Plain selection by a stage-1 score: build plans in order of increasing score and judge
     each with the greedy. `objective` "floor" (the capacity floor, a bound) or
     "greedy-model" (GREEDY_MODEL, a fitted heuristic).
@@ -671,15 +801,30 @@ def loop_topk(stage2: Stage2, k: int, time_limit: float, objective: str, per_lev
 
     while builds < k:
         if solves >= budget:
-            msg = (f"incomplete: solve budget of {budget} reached after {builds} of {k} builds; levels "
-                   f"{skipped} were skipped and {len(rejected)} rejected plans were never built")
-            _record(stage2, mode, it, {"status": "budget", "solves": []}, None, False, msg,
-                    extra={"exhausted": False, "skipped_levels": list(skipped),
-                           "rejected_unbuilt": len(rejected), "solve_budget": budget})
+            msg = (
+                f"incomplete: solve budget of {budget} reached after {builds} of {k} builds; levels "
+                f"{skipped} were skipped and {len(rejected)} rejected plans were never built"
+            )
+            _record(
+                stage2,
+                mode,
+                it,
+                {"status": "budget", "solves": []},
+                None,
+                False,
+                msg,
+                extra={
+                    "exhausted": False,
+                    "skipped_levels": list(skipped),
+                    "rejected_unbuilt": len(rejected),
+                    "solve_budget": budget,
+                },
+            )
             break
         if level is None:
-            res = counted_solve(stage2, nogoods=_built_nogoods(stage2), time_limit=time_limit, greedy_model=gm,
-                                tie_break=False)
+            res = counted_solve(
+                stage2, nogoods=_built_nogoods(stage2), time_limit=time_limit, greedy_model=gm, tie_break=False
+            )
             if res["status"] == "infeasible":
                 _record(stage2, mode, it, res, None, False, "exhausted: no unbuilt plan")
                 break
@@ -691,8 +836,15 @@ def loop_topk(stage2: Stage2, k: int, time_limit: float, objective: str, per_lev
                     # Never build a plan the last solve found below the level.
                     res = {"status": "budget"}
                     break
-                res = counted_solve(stage2, nogoods=_built_nogoods(stage2) + rejected, time_limit=time_limit,
-                            greedy_model=gm, tie_break=False, incumbent=level + 1, min_objective=level)
+                res = counted_solve(
+                    stage2,
+                    nogoods=_built_nogoods(stage2) + rejected,
+                    time_limit=time_limit,
+                    greedy_model=gm,
+                    tie_break=False,
+                    incumbent=level + 1,
+                    min_objective=level,
+                )
                 if res["status"] == "infeasible" or es.plan_score(stage2.table, res["rows"], objective) == level:
                     break
                 rejected.append(es.plan_model_key(res["rows"], stage2.ctx))
@@ -702,9 +854,20 @@ def loop_topk(stage2: Stage2, k: int, time_limit: float, objective: str, per_lev
             if res["status"] == "budget":
                 continue  # the loop head records the incomplete run
             if res["status"] != "optimal" and res["status"] != "feasible":
-                _record(stage2, mode, it, res, None, False,
-                        f"level {level}: " + ("no unbuilt plan" if res["status"] == "infeasible"
-                                              else f"no plan of exactly this score in {retries} tries"))
+                _record(
+                    stage2,
+                    mode,
+                    it,
+                    res,
+                    None,
+                    False,
+                    f"level {level}: "
+                    + (
+                        "no unbuilt plan"
+                        if res["status"] == "infeasible"
+                        else f"no plan of exactly this score in {retries} tries"
+                    ),
+                )
                 at_level, it = 0, it + 1
                 if res["status"] == "infeasible":
                     # No remaining (unbuilt, not rejected) plan scores <= level: the objective
@@ -713,24 +876,36 @@ def loop_topk(stage2: Stage2, k: int, time_limit: float, objective: str, per_lev
                     # this stepped level + 1 with one solve each, up to 10^6).
                     if solves >= budget:
                         continue
-                    nxt = counted_solve(stage2, nogoods=_built_nogoods(stage2) + rejected, time_limit=time_limit,
-                                        greedy_model=gm, tie_break=False)
+                    nxt = counted_solve(
+                        stage2,
+                        nogoods=_built_nogoods(stage2) + rejected,
+                        time_limit=time_limit,
+                        greedy_model=gm,
+                        tie_break=False,
+                    )
                     if nxt["status"] == "infeasible":
-                        end = {"exhausted": not skipped, "skipped_levels": list(skipped),
-                               "rejected_unbuilt": len(rejected)}
+                        end = {
+                            "exhausted": not skipped,
+                            "skipped_levels": list(skipped),
+                            "rejected_unbuilt": len(rejected),
+                        }
                         if skipped:
-                            msg = (f"incomplete: no plan left outside the built and rejected ones, but levels "
-                                   f"{skipped} were skipped after {retries} tries, so plans of those scores "
-                                   f"may remain unbuilt; {len(rejected)} rejected plans were never built")
+                            msg = (
+                                f"incomplete: no plan left outside the built and rejected ones, but levels "
+                                f"{skipped} were skipped after {retries} tries, so plans of those scores "
+                                f"may remain unbuilt; {len(rejected)} rejected plans were never built"
+                            )
                         else:
-                            msg = (f"exhausted: no unbuilt plan left; {len(rejected)} plans rejected at a "
-                                   "level above their own (their level already had per_level builds) were not built")
+                            msg = (
+                                f"exhausted: no unbuilt plan left; {len(rejected)} plans rejected at a "
+                                "level above their own (their level already had per_level builds) were not built"
+                            )
                         _record(stage2, mode, it, nxt, None, False, msg, extra=end)
                         break
                     level = max(level + 1, es.plan_score(stage2.table, nxt["rows"], objective))
                 else:
                     level += 1
-                if level > 10 ** 6:
+                if level > 10**6:
                     break
                 continue
         if at_level == 0:
@@ -740,10 +915,17 @@ def loop_topk(stage2: Stage2, k: int, time_limit: float, objective: str, per_lev
         builds += 1
         improved = rec["valid"] and (best is None or rec["scheduled_cycles"] < best["scheduled_cycles"])
         best = rec if improved else best
-        _record(stage2, mode, it, res, rec, built,
-                f"score {level} ({objective}), level {levels_seen} of this run, plan {at_level} at that level"
-                + (" (new best)" if improved else ""),
-                extra={"score": level, "level": levels_seen, "at_level": at_level})
+        _record(
+            stage2,
+            mode,
+            it,
+            res,
+            rec,
+            built,
+            f"score {level} ({objective}), level {levels_seen} of this run, plan {at_level} at that level"
+            + (" (new best)" if improved else ""),
+            extra={"score": level, "level": levels_seen, "at_level": at_level},
+        )
         it += 1
         if at_level >= per_level:
             level, at_level = level + 1, 0
@@ -757,18 +939,34 @@ def topk_summary(stage2: Stage2, objective: str, limit: int = 200) -> dict:
     if best is None:
         return {}
     score = es.plan_score(stage2.table, best["rows"], objective)
-    counted = es.count_plans_at_most_isolated(stage2.table, score=score, objective=objective, limit=limit,
-                                              deterministic_time=stage2.deterministic_time or 5.0)
+    counted = es.count_plans_at_most_isolated(
+        stage2.table, score=score, objective=objective, limit=limit, deterministic_time=stage2.deterministic_time or 5.0
+    )
     built = [b for b in stage2.builds.values() if b["valid"]]
     scores = sorted(es.plan_score(stage2.table, b["rows"], objective) for b in built)
-    return {"objective": objective, "best_plan": best["plan"], "best_cycles": best["cycles"],
-            "best_score": score, "plans_at_or_below_score": counted["count"],
-            "count_complete": counted["complete"], "lowest_score_built": scores[0] if scores else None}
+    return {
+        "objective": objective,
+        "best_plan": best["plan"],
+        "best_cycles": best["cycles"],
+        "best_score": score,
+        "plans_at_or_below_score": counted["count"],
+        "count_complete": counted["complete"],
+        "lowest_score_built": scores[0] if scores else None,
+    }
 
 
-def loop_caps(stage2: Stage2, budget: int, patience: int, time_limit: float, step: float = 0.04,
-              min_step: float = 0.01, saturated: float = 97.0, near_full: float = 0.9,
-              rule: str = "saturated", mode: str = "caps") -> dict:
+def loop_caps(
+    stage2: Stage2,
+    budget: int,
+    patience: int,
+    time_limit: float,
+    step: float = 0.04,
+    min_step: float = 0.01,
+    saturated: float = 97.0,
+    near_full: float = 0.9,
+    rule: str = "saturated",
+    mode: str = "caps",
+) -> dict:
     """(b): learn per-engine caps. From the best plan so far, cap one engine the plan uses at
     >= `near_full` of capacity (its use under the plan's best resolution at its capped floor),
     at that use minus `step`. Which engine (steady state = the 10 utilisation buckets without
@@ -806,8 +1004,9 @@ def loop_caps(stage2: Stage2, budget: int, patience: int, time_limit: float, ste
         else:
             stale += 1
         if best_rec is None:  # nothing valid yet (e.g. the plan overflowed the scratch budget)
-            _record(stage2, mode, it, res, rec, built, f"caps {caps or 'none'}: no valid build; stop",
-                    {"caps": dict(caps)})
+            _record(
+                stage2, mode, it, res, rec, built, f"caps {caps or 'none'}: no valid build; stop", {"caps": dict(caps)}
+            )
             break
         use = plan_use(best_rec["counts"], capped_floor(best_rec["counts"], best_caps))
         steady = best_rec["summary"]["steady_pct"]
@@ -815,19 +1014,24 @@ def loop_caps(stage2: Stage2, budget: int, patience: int, time_limit: float, ste
         if not candidates and step / 2 >= min_step:
             step, tried = step / 2, set()
             candidates = pick(use, steady, set())
-        feedback = (f"caps {caps or 'none'} -> {rec['cycles']}" + (" (new best)" if improved else "")
-                    + "; best plan use " + ", ".join(f"{e} {use[e]:.3f}" for e in CAPPABLE)
-                    + "; steady " + ", ".join(f"{e} {steady[e]:.0f}%" for e in CAPPABLE))
+        feedback = (
+            f"caps {caps or 'none'} -> {rec['cycles']}"
+            + (" (new best)" if improved else "")
+            + "; best plan use "
+            + ", ".join(f"{e} {use[e]:.3f}" for e in CAPPABLE)
+            + "; steady "
+            + ", ".join(f"{e} {steady[e]:.0f}%" for e in CAPPABLE)
+        )
         if not candidates:
-            _record(stage2, mode, it, res, rec, built, feedback + "; no engine left to cap",
-                    {"caps": dict(caps)})
+            _record(stage2, mode, it, res, rec, built, feedback + "; no engine left to cap", {"caps": dict(caps)})
             break
         engine = candidates[0]
         tried.add(engine)
         new_cap = round(min(best_caps.get(engine, 1.0), use[engine]) - step, 4)
         next_caps = {**best_caps, engine: new_cap}
-        _record(stage2, mode, it, res, rec, built, feedback + f"; next: cap {engine} at {new_cap}",
-                {"caps": dict(caps)})
+        _record(
+            stage2, mode, it, res, rec, built, feedback + f"; next: cap {engine} at {new_cap}", {"caps": dict(caps)}
+        )
         caps = next_caps
         if stale >= patience:
             break
@@ -837,8 +1041,14 @@ def loop_caps(stage2: Stage2, budget: int, patience: int, time_limit: float, ste
 def rows_overestimate(stage2: Stage2) -> int:
     """Largest amount by which a row table overestimated a later plan's own window bound
     (`rows_bound_before_merge - rows_bound_after_merge` over the builds)."""
-    return max((b.get("rows_bound_before_merge", 0) - b.get("rows_bound_after_merge", 0)
-                for b in stage2.builds.values() if b.get("rows_bound_after_merge") is not None), default=0)
+    return max(
+        (
+            b.get("rows_bound_before_merge", 0) - b.get("rows_bound_after_merge", 0)
+            for b in stage2.builds.values()
+            if b.get("rows_bound_after_merge") is not None
+        ),
+        default=0,
+    )
 
 
 def loop_rows(stage2: Stage2, budget: int, patience: int, time_limit: float, cut: str = "sound") -> dict:
@@ -862,13 +1072,21 @@ def loop_rows(stage2: Stage2, budget: int, patience: int, time_limit: float, cut
         specs = table_then.window_specs(base)
         incumbent = best["scheduled_cycles"] if best else None
         margin = rows_overestimate(stage2) if cut == "heuristic" else None
-        res = solve(stage2, windows=specs, nogoods=_built_nogoods(stage2), time_limit=time_limit,
-                    floor_incumbent=incumbent,
-                    incumbent=None if incumbent is None or cut == "sound" else incumbent + margin)
+        res = solve(
+            stage2,
+            windows=specs,
+            nogoods=_built_nogoods(stage2),
+            time_limit=time_limit,
+            floor_incumbent=incumbent,
+            incumbent=None if incumbent is None or cut == "sound" else incumbent + margin,
+        )
         if res["status"] == "infeasible":
-            why = ("exhausted: no unbuilt model point with floor < incumbent" if cut == "sound" else
-                   f"heuristic cut closed: no unbuilt model point with M < incumbent + {margin} under the observed "
-                   f"row table (not exhaustion: the table is observed, not proved)")
+            why = (
+                "exhausted: no unbuilt model point with floor < incumbent"
+                if cut == "sound"
+                else f"heuristic cut closed: no unbuilt model point with M < incumbent + {margin} under the observed "
+                f"row table (not exhaustion: the table is observed, not proved)"
+            )
             _record(stage2, "rows", it, res, None, False, why, {"windows": len(specs), "cut": cut})
             break
         predicted = table_then.bound(res["rows"])
@@ -878,15 +1096,30 @@ def loop_rows(stage2: Stage2, budget: int, patience: int, time_limit: float, cut
         improved = rec["valid"] and (best is None or rec["scheduled_cycles"] < best["scheduled_cycles"])
         best = rec if improved else best
         stale = 0 if improved else stale + 1
-        _record(stage2, "rows", it, res, rec, built,
-                "no-good on this plan; row table refined from it; "
-                + ("no valid incumbent yet, no cut" if best is None else
-                   f"floor < {best['scheduled_cycles']} scheduled" if cut == "sound"
-                   else f"M < {best['scheduled_cycles']} scheduled + overestimate")
-                + (" (new best)" if improved else ""),
-                {"windows": len(specs), "rows_bound": predicted["bound"], "rows_window": [predicted["t"], predicted["q"]],
-                 "violations": len(violations),
-                 "static_bound_any": (rec["summary"] or {}).get("static_bound_any")})
+        _record(
+            stage2,
+            "rows",
+            it,
+            res,
+            rec,
+            built,
+            "no-good on this plan; row table refined from it; "
+            + (
+                "no valid incumbent yet, no cut"
+                if best is None
+                else f"floor < {best['scheduled_cycles']} scheduled"
+                if cut == "sound"
+                else f"M < {best['scheduled_cycles']} scheduled + overestimate"
+            )
+            + (" (new best)" if improved else ""),
+            {
+                "windows": len(specs),
+                "rows_bound": predicted["bound"],
+                "rows_window": [predicted["t"], predicted["q"]],
+                "violations": len(violations),
+                "static_bound_any": (rec["summary"] or {}).get("static_bound_any"),
+            },
+        )
         if stale >= patience:
             break
     return best
@@ -934,43 +1167,78 @@ def surrogates(stage2: Stage2, caps: Mapping[str, float] | None) -> list[dict]:
             continue
         rows = b["rows"]
         rb = stage2.rowtable.bound(rows)
-        out.append({
-            "plan": b["plan"], "name": b["name"], "cycles": b["cycles"], "scheduled_cycles": b["scheduled_cycles"],
-            "floor": b["predicted_floor"],
-            "floor_plus_rows": max(b["predicted_floor"], rb["bound"]),
-            "capped_floor": capped_floor(b["counts"], caps) if caps else None,
-            "capped_floor_flow90": capped_floor(b["counts"], {"flow": 0.9}),
-            "static_bound_any": b["summary"]["static_bound_any"],
-            # Calibrated heuristic of the load-tail greedy's cycles (es.GREEDY_MODEL), not a bound.
-            "greedy_model": es.greedy_model_cycles(b["counts"]),
-            "rows_le_cycles": max(b["predicted_floor"], rb["bound"]) <= b["scheduled_cycles"],
-            "peak_live": b.get("peak_live"), "max_addr": b.get("max_addr"),
-            # Post-build diagnostic, not a stage-1 surrogate: vector work the greedy left on the
-            # VALU (native vector ops not shifted, plus selects lowered to multiply_adds on the
-            # VALU), in VALU cycles. Builds recorded before the select count was kept have none
-            # (their greedy flags put every select on flow). Stage 1 assumes the best split.
-            "valu_after_greedy_shift": math.ceil((b["counts"]["vec_fixed"] + b["counts"]["vec_shiftable"]
-                                                  - b["summary"]["valu_shifted"]
-                                                  + b["summary"].get("select_ops_on_valu", 0)) / es.CAP["valu"]),
-        })
+        out.append(
+            {
+                "plan": b["plan"],
+                "name": b["name"],
+                "cycles": b["cycles"],
+                "scheduled_cycles": b["scheduled_cycles"],
+                "floor": b["predicted_floor"],
+                "floor_plus_rows": max(b["predicted_floor"], rb["bound"]),
+                "capped_floor": capped_floor(b["counts"], caps) if caps else None,
+                "capped_floor_flow90": capped_floor(b["counts"], {"flow": 0.9}),
+                "static_bound_any": b["summary"]["static_bound_any"],
+                # Calibrated heuristic of the load-tail greedy's cycles (es.GREEDY_MODEL), not a bound.
+                "greedy_model": es.greedy_model_cycles(b["counts"]),
+                "rows_le_cycles": max(b["predicted_floor"], rb["bound"]) <= b["scheduled_cycles"],
+                "peak_live": b.get("peak_live"),
+                "max_addr": b.get("max_addr"),
+                # Post-build diagnostic, not a stage-1 surrogate: vector work the greedy left on the
+                # VALU (native vector ops not shifted, plus selects lowered to multiply_adds on the
+                # VALU), in VALU cycles. Builds recorded before the select count was kept have none
+                # (their greedy flags put every select on flow). Stage 1 assumes the best split.
+                "valu_after_greedy_shift": math.ceil(
+                    (
+                        b["counts"]["vec_fixed"]
+                        + b["counts"]["vec_shiftable"]
+                        - b["summary"]["valu_shifted"]
+                        + b["summary"].get("select_ops_on_valu", 0)
+                    )
+                    / es.CAP["valu"]
+                ),
+            }
+        )
     return out
 
 
 def failed_builds(stage2: Stage2) -> list[dict]:
     """Plans the scheduler could not build within the scratch budget (or that failed a check)."""
-    return [{"name": b["name"], "plan": b["plan"], "floor": b["predicted_floor"], "peak_live": b.get("peak_live"),
-             "budget_exceeded": b.get("budget_exceeded"), "error": (b.get("error") or "")[:300]}
-            for b in stage2.builds.values() if not b["valid"]]
+    return [
+        {
+            "name": b["name"],
+            "plan": b["plan"],
+            "floor": b["predicted_floor"],
+            "peak_live": b.get("peak_live"),
+            "budget_exceeded": b.get("budget_exceeded"),
+            "error": (b.get("error") or "")[:300],
+        }
+        for b in stage2.builds.values()
+        if not b["valid"]
+    ]
 
 
 def correlation_table(points: Sequence[Mapping], subset: str = "all") -> list[dict]:
     rows = []
-    for name in ("floor", "floor_plus_rows", "capped_floor", "capped_floor_flow90", "static_bound_any",
-                 "greedy_model", "valu_after_greedy_shift"):
+    for name in (
+        "floor",
+        "floor_plus_rows",
+        "capped_floor",
+        "capped_floor_flow90",
+        "static_bound_any",
+        "greedy_model",
+        "valu_after_greedy_shift",
+    ):
         pts = [(p[name], p["scheduled_cycles"]) for p in points if p.get(name) is not None]
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-        rows.append({"surrogate": name, "subset": subset, "n": len(pts), "pearson": pearson(xs, ys),
-                     "spearman": spearman(xs, ys)})
+        rows.append(
+            {
+                "surrogate": name,
+                "subset": subset,
+                "n": len(pts),
+                "pearson": pearson(xs, ys),
+                "spearman": spearman(xs, ys),
+            }
+        )
     return rows
 
 
@@ -982,12 +1250,16 @@ def format_correlations(rows) -> str:
 
 
 def format_trace(trace) -> str:
-    lines = ["| Mode | Iter | Plan | Floor | Objective | Cycles | Built | Feedback |",
-             "|---|---|---|---|---|---|---|---|"]
+    lines = [
+        "| Mode | Iter | Plan | Floor | Objective | Cycles | Built | Feedback |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
     for e in trace:
         cyc = e.get("cycles") if e.get("cycles") is not None else "-"
-        lines.append(f"| {e['mode']} | {e['iter']} | {e.get('plan', '-')} | {e.get('floor', '-')} | "
-                     f"{e.get('objective', '-')} | {cyc} | {'yes' if e['built'] else 'no'} | {e['feedback']} |")
+        lines.append(
+            f"| {e['mode']} | {e['iter']} | {e.get('plan', '-')} | {e.get('floor', '-')} | "
+            f"{e.get('objective', '-')} | {cyc} | {'yes' if e['built'] else 'no'} | {e['feedback']} |"
+        )
     return "\n".join(lines)
 
 
@@ -1025,8 +1297,20 @@ def parse_greedy_options(specs: Sequence[str]) -> dict:
 
 
 # Options the loop's context or pipeline fixes: a --greedy-option may not change them.
-LOOP_FIXED_OPTIONS = frozenset({"use_greedy", "rounds", "batch_size", "forest_height", "n_nodes", "emission_plan",
-                                "output_json", "cached_select", "tree_reduce_max_depth", "depth4_select_rounds"})
+LOOP_FIXED_OPTIONS = frozenset(
+    {
+        "use_greedy",
+        "rounds",
+        "batch_size",
+        "forest_height",
+        "n_nodes",
+        "emission_plan",
+        "output_json",
+        "cached_select",
+        "tree_reduce_max_depth",
+        "depth4_select_rounds",
+    }
+)
 
 
 def build_option_names() -> frozenset:
@@ -1051,12 +1335,21 @@ def build_option_names() -> frozenset:
 # options (they change the op counts the loop's cost table predicts), output and diagnostic
 # options, and the relaxed-scratch analysis switches. --const-choice / --select-choice /
 # --valu-shift take effect under the greedy since #86.
-GREEDY_BUILD_OPTIONS = frozenset({
-    "scheduling_pressure_policy", "scratch_model", "enable_valu_shift", "hint_passes",
-    "const_choice", "select_choice", "valu_shift",
-    "enable_const_choice_hint_pass", "enable_select_choice_hint_pass", "enable_valu_shift_hint_pass",
-    "enable_schedule_with_fixed_choices",
-})
+GREEDY_BUILD_OPTIONS = frozenset(
+    {
+        "scheduling_pressure_policy",
+        "scratch_model",
+        "enable_valu_shift",
+        "hint_passes",
+        "const_choice",
+        "select_choice",
+        "valu_shift",
+        "enable_const_choice_hint_pass",
+        "enable_select_choice_hint_pass",
+        "enable_valu_shift_hint_pass",
+        "enable_schedule_with_fixed_choices",
+    }
+)
 
 
 def affects_greedy_build(name: str) -> bool:
@@ -1073,62 +1366,108 @@ def validate_greedy_options(options: Mapping, ctx: es.Context) -> None:
     clashing = sorted(k for k in options if k in fixed)
     no_effect = sorted(k for k in options if k in known and k not in fixed and not affects_greedy_build(k))
     if unknown:
-        raise ValueError(f"--greedy-option: unknown build option(s) {unknown}; the build reads "
-                         f"{len(known)} names, e.g. greedy_budget_force, pressure_inflation_threshold")
+        raise ValueError(
+            f"--greedy-option: unknown build option(s) {unknown}; the build reads "
+            f"{len(known)} names, e.g. greedy_budget_force, pressure_inflation_threshold"
+        )
     if clashing:
         raise ValueError(f"--greedy-option: {clashing} are fixed by the loop's context or pipeline")
     if no_effect:
-        raise ValueError(f"--greedy-option: {no_effect} do not affect a greedy build (CP-SAT-only, emission or "
-                         f"output options); allowed: greedy_*, pressure_*, {', '.join(sorted(GREEDY_BUILD_OPTIONS))}")
+        raise ValueError(
+            f"--greedy-option: {no_effect} do not affect a greedy build (CP-SAT-only, emission or "
+            f"output options); allowed: greedy_*, pressure_*, {', '.join(sorted(GREEDY_BUILD_OPTIONS))}"
+        )
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="emission_structure loop", description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        prog="emission_structure loop", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("command", choices=["run", "report"])
     ap.add_argument("--rounds", type=int, default=16)
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--forest-height", type=int, default=10)
     es.add_output_arguments(ap, default=None)
     ap.add_argument("--select-bit-source", choices=["index", "path"], default="index")
-    ap.add_argument("--load-tail", action="store_true",
-                    help="add the load-tail greedy flags to the shaped ones: " +
-                    " ".join(f"{k}={v}" for k, v in es.LOAD_TAIL_GREEDY.items()) +
-                    " (stored in the state; a state refuses a different setting)")
-    ap.add_argument("--per-level", type=int, default=1,
-                    help="topk modes: plans built per score level before moving to the next level")
-    ap.add_argument("--count-limit", type=int, default=200,
-                    help="topk modes: count plans at or below the best plan's score up to this many")
-    ap.add_argument("--greedy-option", action="append", default=[], metavar="KEY=VALUE",
-                    help="greedy build option on top of the shaped (and load-tail) flags, e.g. "
-                         "greedy_budget_force=stall or pressure_inflation_threshold=0.98 (stored in the "
-                         "state like --load-tail)")
-    ap.add_argument("--near", type=int, default=30,
-                    help="report: the near-optimal subset is the valid builds within this many cycles of the best")
+    ap.add_argument(
+        "--load-tail",
+        action="store_true",
+        help="add the load-tail greedy flags to the shaped ones: "
+        + " ".join(f"{k}={v}" for k, v in es.LOAD_TAIL_GREEDY.items())
+        + " (stored in the state; a state refuses a different setting)",
+    )
+    ap.add_argument(
+        "--per-level",
+        type=int,
+        default=1,
+        help="topk modes: plans built per score level before moving to the next level",
+    )
+    ap.add_argument(
+        "--count-limit",
+        type=int,
+        default=200,
+        help="topk modes: count plans at or below the best plan's score up to this many",
+    )
+    ap.add_argument(
+        "--greedy-option",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="greedy build option on top of the shaped (and load-tail) flags, e.g. "
+        "greedy_budget_force=stall or pressure_inflation_threshold=0.98 (stored in the "
+        "state like --load-tail)",
+    )
+    ap.add_argument(
+        "--near",
+        type=int,
+        default=30,
+        help="report: the near-optimal subset is the valid builds within this many cycles of the best",
+    )
     ap.add_argument("--table", help="cost table JSON (default: the calibrated cache of the context)")
     ap.add_argument("--state", required=True, help="state JSON: builds, row table, trace (reused across runs)")
     ap.add_argument("--workdir", help="scheduler JSONs and kernels (default: next to --state)")
     ap.add_argument("--modes", default="nogood,caps,rows", help=f"comma-separated, from {MODES}")
-    ap.add_argument("--seed-plan", action="append", default=None,
-                    help=f"plans built before the loops (default: {', '.join(DEFAULT_SEEDS)})")
+    ap.add_argument(
+        "--seed-plan",
+        action="append",
+        default=None,
+        help=f"plans built before the loops (default: {', '.join(DEFAULT_SEEDS)})",
+    )
     ap.add_argument("--budget", type=int, default=8, help="iterations per mode")
-    ap.add_argument("--patience", type=int, default=4, help="stop a mode after this many iterations without improvement")
+    ap.add_argument(
+        "--patience", type=int, default=4, help="stop a mode after this many iterations without improvement"
+    )
     ap.add_argument("--nogood-caps", help="nogood: enumerate under these caps (e.g. flow=0.92), no incumbent bound")
     ap.add_argument("--max-builds", type=int, default=60, help="refuse to build more than this many plans in one run")
-    ap.add_argument("--time-limit", type=float, default=60.0,
-                    help="stage-1 CP-SAT wall-clock backstop per solve (seconds)")
-    ap.add_argument("--deterministic-time", type=float, default=20.0,
-                    help="stage-1 CP-SAT deterministic-time budget per solve (default 20; 0 = wall clock only, "
-                         "which makes the plan depend on machine load)")
-    ap.add_argument("--rows-cut", choices=["sound", "heuristic"], default="sound",
-                    help="rows: prune with the floor (sound, default) or with M plus the largest observed "
-                         "overestimate (heuristic; its closing is never reported as exhaustion)")
+    ap.add_argument(
+        "--time-limit", type=float, default=60.0, help="stage-1 CP-SAT wall-clock backstop per solve (seconds)"
+    )
+    ap.add_argument(
+        "--deterministic-time",
+        type=float,
+        default=20.0,
+        help="stage-1 CP-SAT deterministic-time budget per solve (default 20; 0 = wall clock only, "
+        "which makes the plan depend on machine load)",
+    )
+    ap.add_argument(
+        "--rows-cut",
+        choices=["sound", "heuristic"],
+        default="sound",
+        help="rows: prune with the floor (sound, default) or with M plus the largest observed "
+        "overestimate (heuristic; its closing is never reported as exhaustion)",
+    )
     ap.add_argument("--max-axis", type=int, default=None, help="window row grid: at most this many t and q values")
-    ap.add_argument("--caps", help="report: caps for the capped-floor surrogate, e.g. flow=0.9 (default: the caps loop's best)")
+    ap.add_argument(
+        "--caps", help="report: caps for the capped-floor surrogate, e.g. flow=0.9 (default: the caps loop's best)"
+    )
     ap.add_argument("--keep-files", action="store_true", help="keep every scheduler JSON and kernel")
     ap.add_argument("--json", help="also write the trace and correlations here")
-    ap.add_argument("--extra-state", action="append", default=[],
-                    help="report: also count the builds (and row observations) of these state files")
+    ap.add_argument(
+        "--extra-state",
+        action="append",
+        default=[],
+        help="report: also count the builds (and row observations) of these state files",
+    )
     args = ap.parse_args(argv)
     if args.max_axis is not None and args.max_axis < 2:
         ap.error(f"--max-axis {args.max_axis}: needs at least 2 (the first and last head and tail values)")
@@ -1137,8 +1476,13 @@ def main(argv=None) -> int:
         if os.path.exists(args.state):
             with open(args.state) as state_file:
                 args.values_only = es.Context.from_record(json.load(state_file)["context"]).values_only
-    ctx = es.Context(rounds=args.rounds, batch_size=args.batch_size, forest_height=args.forest_height,
-                     select_bit_source=args.select_bit_source, values_only=args.values_only)
+    ctx = es.Context(
+        rounds=args.rounds,
+        batch_size=args.batch_size,
+        forest_height=args.forest_height,
+        select_bit_source=args.select_bit_source,
+        values_only=args.values_only,
+    )
     workdir = args.workdir or os.path.join(os.path.dirname(os.path.abspath(args.state)), "builds")
     os.makedirs(workdir, exist_ok=True)
     table = es.load_or_calibrate(ctx, args.table, workdir)
@@ -1148,8 +1492,14 @@ def main(argv=None) -> int:
         validate_greedy_options(extra_options, ctx)
         greedy_extra = dict(greedy_extra or {})
         greedy_extra.update(extra_options)
-    stage2 = Stage2(table, workdir, args.state, keep_files=args.keep_files, greedy_extra=greedy_extra,
-                    check_scheduler=args.command == "run")
+    stage2 = Stage2(
+        table,
+        workdir,
+        args.state,
+        keep_files=args.keep_files,
+        greedy_extra=greedy_extra,
+        check_scheduler=args.command == "run",
+    )
     stage2.deterministic_time = args.deterministic_time or None
     if args.max_axis:
         stage2.rowtable.max_axis = args.max_axis
@@ -1171,20 +1521,32 @@ def main(argv=None) -> int:
             n_iter = min(args.budget, budget_left())
             print(f"== mode {m}: up to {n_iter} iterations ==", flush=True)
             if m == "nogood":
-                loop_nogood(stage2, n_iter, args.patience, args.time_limit,
-                            es.parse_max_util(args.nogood_caps) if args.nogood_caps else None)
+                loop_nogood(
+                    stage2,
+                    n_iter,
+                    args.patience,
+                    args.time_limit,
+                    es.parse_max_util(args.nogood_caps) if args.nogood_caps else None,
+                )
             elif m in ("caps", "caps-underfilled"):
                 rule = "saturated" if m == "caps" else "underfilled"
                 caps_found = loop_caps(stage2, n_iter, args.patience, args.time_limit, rule=rule, mode=m)["caps"]
             elif m.startswith("topk-"):
-                obj = m[len("topk-"):]
+                obj = m[len("topk-") :]
                 loop_topk(stage2, n_iter, args.time_limit, obj, per_level=args.per_level)
                 summary = topk_summary(stage2, obj, limit=args.count_limit)
-                stage2.trace.append({"mode": m, "iter": "summary", "built": False, "summary": summary,
-                                     "feedback": "best known plan: score {best_score}, {plans_at_or_below_score}{plus} "
-                                                 "plans at or below it".format(
-                                                     plus="" if summary.get("count_complete") else "+", **summary)
-                                     if summary else "no valid build"})
+                stage2.trace.append(
+                    {
+                        "mode": m,
+                        "iter": "summary",
+                        "built": False,
+                        "summary": summary,
+                        "feedback": "best known plan: score {best_score}, {plans_at_or_below_score}{plus} "
+                        "plans at or below it".format(plus="" if summary.get("count_complete") else "+", **summary)
+                        if summary
+                        else "no valid build",
+                    }
+                )
                 stage2.save()
                 print(f"  {m} summary: {summary}")
             else:
@@ -1193,16 +1555,26 @@ def main(argv=None) -> int:
     if args.caps:
         caps_found = es.parse_max_util(args.caps)
     elif caps_found is None:
-        caps_found = next((e["caps"] for e in reversed(stage2.trace)
-                           if e["mode"].startswith("caps") and "(new best)" in e["feedback"]), None)
+        caps_found = next(
+            (
+                e["caps"]
+                for e in reversed(stage2.trace)
+                if e["mode"].startswith("caps") and "(new best)" in e["feedback"]
+            ),
+            None,
+        )
     for path in args.extra_state:
         other = Stage2(table, workdir, path, log=None, check_scheduler=False)
         if other.greedy_extra != stage2.greedy_extra:
-            ap.error(f"--extra-state {path} was built with greedy options {other.greedy_extra}, the primary "
-                     f"state with {stage2.greedy_extra}: their measurements are not comparable and are not merged")
+            ap.error(
+                f"--extra-state {path} was built with greedy options {other.greedy_extra}, the primary "
+                f"state with {stage2.greedy_extra}: their measurements are not comparable and are not merged"
+            )
         if not same_scheduler(other.scheduler, stage2.scheduler):
-            print(f"note: --extra-state {path} holds builds from scheduler {other.scheduler or 'unrecorded'}, not "
-                  f"{stage2.scheduler or 'unrecorded'}; its builds are merged but were made by another binary")
+            print(
+                f"note: --extra-state {path} holds builds from scheduler {other.scheduler or 'unrecorded'}, not "
+                f"{stage2.scheduler or 'unrecorded'}; its builds are merged but were made by another binary"
+            )
         stage2.builds = {**other.builds, **stage2.builds}
         stage2.rowtable = stage2.rowtable.union(other.rowtable)
         stage2.trace = stage2.trace + other.trace
@@ -1211,8 +1583,11 @@ def main(argv=None) -> int:
     loop_names = [p for p in points if not p["name"].startswith("seed")]
     best = stage2.best()
     near = [p for p in points if best and p["scheduled_cycles"] <= best["scheduled_cycles"] + args.near]
-    corr = (correlation_table(points, "all builds") + correlation_table(loop_names, "loop plans")
-            + correlation_table(near, f"within {args.near} of best"))
+    corr = (
+        correlation_table(points, "all builds")
+        + correlation_table(loop_names, "loop plans")
+        + correlation_table(near, f"within {args.near} of best")
+    )
     failed = failed_builds(stage2)
     print(format_trace(stage2.trace))
     print()
@@ -1223,9 +1598,11 @@ def main(argv=None) -> int:
     viol_plans = [b for b in loop_builds if b["row_violations_on_merge"]]
     over = [b for b in loop_builds if b.get("rows_bound_before_merge", 0) > b.get("rows_bound_after_merge", 0)]
     print(f"row bound (final table) above the scheduled cycles on {len(bad)} of {len(points)} plans")
-    print(f"loop plans contradicting the row table learned before them: {len(viol_plans)} of {len(loop_builds)} "
-          f"({sum(len(b['row_violations_on_merge']) for b in viol_plans)} class fields); "
-          f"of those, the plan's own window bound was overestimated on {len(over)}")
+    print(
+        f"loop plans contradicting the row table learned before them: {len(viol_plans)} of {len(loop_builds)} "
+        f"({sum(len(b['row_violations_on_merge']) for b in viol_plans)} class fields); "
+        f"of those, the plan's own window bound was overestimated on {len(over)}"
+    )
     print(f"greedy options on top of the shaped flags: {stage2.greedy_extra or 'none'}")
     hist = collections.Counter(p["cycles"] for p in points)
     print("cycles over valid plans (cycles: plans): " + ", ".join(f"{c}: {n}" for c, n in sorted(hist.items())))
@@ -1236,13 +1613,26 @@ def main(argv=None) -> int:
     for b in failed:
         print(f"  {b['name']}: {b['plan']} (floor {b['floor']}, peak {b['peak_live']}): {b['error'][:160]}")
     if best:
-        print(f"best: {best['plan']} -> {best['cycles']} cycles "
-              f"(floor {best['predicted_floor']}, kernel {best['kernel']})")
+        print(
+            f"best: {best['plan']} -> {best['cycles']} cycles "
+            f"(floor {best['predicted_floor']}, kernel {best['kernel']})"
+        )
     if args.json:
         with open(args.json, "w") as f:
-            json.dump({"context": asdict(stage2.ctx), "greedy_extra": stage2.greedy_extra, "trace": stage2.trace,
-                       "correlations": corr, "points": points, "failed": failed, "best": best,
-                       "caps": caps_found}, f, indent=1)
+            json.dump(
+                {
+                    "context": asdict(stage2.ctx),
+                    "greedy_extra": stage2.greedy_extra,
+                    "trace": stage2.trace,
+                    "correlations": corr,
+                    "points": points,
+                    "failed": failed,
+                    "best": best,
+                    "caps": caps_found,
+                },
+                f,
+                indent=1,
+            )
     return 0
 
 

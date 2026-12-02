@@ -47,6 +47,7 @@ from scripts.bisect_common import run_one, parse_solver_status
 def _constraint_group_names():
     try:
         import scheduler_rs
+
         return list(scheduler_rs.optional_constraint_group_names())
     except Exception:
         return [
@@ -61,9 +62,9 @@ def _constraint_group_names():
 def _choice_axis_default():
     """Default grid for --sweep-choice (backward compat: 8 combos like bisect_cpsat_validation)."""
     return (
-        ["optimize", "load"],   # const_choice
+        ["optimize", "load"],  # const_choice
         ["optimize", "vselect"],  # select_choice
-        ["alu", "valu"],         # valu_shift
+        ["alu", "valu"],  # valu_shift
     )
 
 
@@ -86,13 +87,19 @@ def main():
     )
     # Base config (single value when not sweeping size)
     parser.add_argument("--rounds", type=int, nargs="+", default=[2], help="Rounds (default: 2)")
-    parser.add_argument("--batch-size", type=int, nargs="+", default=[16], help="Batch size, multiple of 8 (default: 16)")
+    parser.add_argument(
+        "--batch-size", type=int, nargs="+", default=[16], help="Batch size, multiple of 8 (default: 16)"
+    )
     parser.add_argument("--forest-height", type=int, nargs="+", default=[10], help="Forest height (default: 10)")
     parser.add_argument("--cpsat-time-limit", type=float, default=60.0, help="CP-SAT time limit per run (default: 60)")
     parser.add_argument("--seed", type=int, default=123, help="Random seed (default: 123)")
     parser.add_argument("--full-output", action="store_true", help="Build and validate final indices as well as values")
     parser.add_argument("--use-greedy", action="store_true", help="Run greedy only (one run, no CP-SAT)")
-    parser.add_argument("--skip-greedy-baseline", action="store_true", help="With --sweep-choice: run CP-SAT grid even if greedy baseline fails")
+    parser.add_argument(
+        "--skip-greedy-baseline",
+        action="store_true",
+        help="With --sweep-choice: run CP-SAT grid even if greedy baseline fails",
+    )
 
     # Sweep axes
     parser.add_argument("--sweep-choice", action="store_true", help="Sweep const/select/valu choice options")
@@ -219,7 +226,9 @@ def main():
                 label = s if len(s) < 40 else f"set{i}"
                 constraint_axis.append((label, groups if groups else None))
             # If any entry is "none", use None for disable_constraints
-            constraint_axis = [(lbl, None if grps is not None and len(grps) == 0 else grps) for lbl, grps in constraint_axis]
+            constraint_axis = [
+                (lbl, None if grps is not None and len(grps) == 0 else grps) for lbl, grps in constraint_axis
+            ]
             # Fix: "none" string could have been passed as one set
             for i, (lbl, grps) in enumerate(constraint_axis):
                 if grps is not None and len(grps) == 1 and grps[0].lower() == "none":
@@ -269,9 +278,19 @@ def main():
 
         # Grid: rounds 2,3,4 × batch 8,16,32,40,48,56,64 (from BUGS.md: 4r/8 fails, 3r/40-64 fail)
         configs = [
-            (2, 8), (2, 16), (2, 32),
-            (3, 8), (3, 16), (3, 32), (3, 40), (3, 48), (3, 56), (3, 64),
-            (4, 8), (4, 16), (4, 32),
+            (2, 8),
+            (2, 16),
+            (2, 32),
+            (3, 8),
+            (3, 16),
+            (3, 32),
+            (3, 40),
+            (3, 48),
+            (3, 56),
+            (3, 64),
+            (4, 8),
+            (4, 16),
+            (4, 32),
         ]
         use_greedy = args.use_greedy
         failed = []
@@ -295,7 +314,9 @@ def main():
             r, b = min(failed, key=lambda t: (t[0], t[1]))
             print(f"Smallest failing: rounds={r}, batch_size={b}")
             output_flag = " --full-output" if args.full_output else ""
-            print(f"  uv run generate_ssa_kernel.py --rounds {r} --batch-size {b}{output_flag} --tree-reduce-max-depth 3 --no-cse-groups --validate --save-kernel kernel_{r}r_{b}b_d3.json")
+            print(
+                f"  uv run generate_ssa_kernel.py --rounds {r} --batch-size {b}{output_flag} --tree-reduce-max-depth 3 --no-cse-groups --validate --save-kernel kernel_{r}r_{b}b_d3.json"
+            )
         else:
             print("No failures in grid. Try larger batch (e.g. 4r/256) or different choice options.")
         return 0 if not failed else 1
@@ -365,7 +386,17 @@ def main():
         (conlbl, condisable) = constraint_axis[0]
         (slbl, skw) = size_axis[0]
         label = " ".join(filter(None, [clbl, conlbl, slbl])).strip() or "greedy"
-        kwargs = {**ckw, **skw, "disable_constraints": condisable, "use_greedy": True, "cpsat_time_limit": args.cpsat_time_limit, "seed": args.seed, "validate": True, "quiet": True, **extra_kw}
+        kwargs = {
+            **ckw,
+            **skw,
+            "disable_constraints": condisable,
+            "use_greedy": True,
+            "cpsat_time_limit": args.cpsat_time_limit,
+            "seed": args.seed,
+            "validate": True,
+            "quiet": True,
+            **extra_kw,
+        }
         print(f"Greedy (baseline): {label}...", flush=True)
         ok, _ = run_one(project_root, script, **kwargs)
         print(f"  {'PASS' if ok else 'FAIL'}")
@@ -392,16 +423,19 @@ def main():
         )
         print(f"  Greedy (baseline): {'PASS' if ok else 'FAIL'}")
         if not ok and not args.skip_greedy_baseline:
-            print("  Greedy failed; fix baseline before bisecting (or use --skip-greedy-baseline to run CP-SAT grid anyway).", file=sys.stderr)
+            print(
+                "  Greedy failed; fix baseline before bisecting (or use --skip-greedy-baseline to run CP-SAT grid anyway).",
+                file=sys.stderr,
+            )
             return 1
         print()
 
     # When sweeping constraint groups, capture solver status to diagnose infeasibility
     sweep_constraints = len(constraint_axis) > 1
     results = []
-    for (clbl, ckw) in choice_axis:
-        for (conlbl, condisable) in constraint_axis:
-            for (slbl, skw) in size_axis:
+    for clbl, ckw in choice_axis:
+        for conlbl, condisable in constraint_axis:
+            for slbl, skw in size_axis:
                 label_parts = [p for p in (clbl, conlbl, slbl) if p]
                 label = " | ".join(label_parts) if label_parts else "run"
                 kwargs = {
@@ -448,12 +482,11 @@ def main():
         none_label = constraint_axis[0][0]  # "none"
         baseline_ok = any(r[1] == "PASS" and (r[0] == none_label or r[0].endswith(" | " + none_label)) for r in results)
         if not baseline_ok:
-            feasible_when_disabled = [
-                r[0] for r in results
-                if r[1] == "PASS" and "disable_" in r[0]
-            ]
+            feasible_when_disabled = [r[0] for r in results if r[1] == "PASS" and "disable_" in r[0]]
             if feasible_when_disabled:
-                print("Infeasibility vs constraint groups: baseline (no groups disabled) infeasible; became feasible when disabling:")
+                print(
+                    "Infeasibility vs constraint groups: baseline (no groups disabled) infeasible; became feasible when disabling:"
+                )
                 for lbl in feasible_when_disabled:
                     print(f"  {lbl}")
     return 0 if not failed_list else 1
