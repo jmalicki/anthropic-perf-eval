@@ -15,12 +15,38 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 # The 3-round / batch-64 benchmark instance of docs/research/cpsat-bound-diagnosis.md.
-R3B64 = ["--rounds", "3", "--batch-size", "64", "--values-only", "--execution-contract", "graded",
-         "--merge-hash-stages", "--index-form", "mirrored", "--cached-select", "bits", "--select-bit-source", "path",
-         "--greedy-barriers", "none", "--greedy-priority", "wavefront", "--greedy-split-shift",
-         "--pressure-inflation-threshold", "0.95", "--greedy-justify", "10",
-         "--cpsat-greedy-bounds", "policy-only", "--cpsat-split-shift-hint", "--cpsat-objective", "makespan",
-         "--no-dataflow-check", "-q"]
+R3B64 = [
+    "--rounds",
+    "3",
+    "--batch-size",
+    "64",
+    "--values-only",
+    "--execution-contract",
+    "graded",
+    "--merge-hash-stages",
+    "--index-form",
+    "mirrored",
+    "--cached-select",
+    "bits",
+    "--select-bit-source",
+    "path",
+    "--greedy-barriers",
+    "none",
+    "--greedy-priority",
+    "wavefront",
+    "--greedy-split-shift",
+    "--pressure-inflation-threshold",
+    "0.95",
+    "--greedy-justify",
+    "10",
+    "--cpsat-greedy-bounds",
+    "policy-only",
+    "--cpsat-split-shift-hint",
+    "--cpsat-objective",
+    "makespan",
+    "--no-dataflow-check",
+    "-q",
+]
 
 
 def _run(args, timeout=600):
@@ -38,8 +64,12 @@ def test_certified_lower_bound_accepts_only_checked_certificates(tmp_path):
     path = tmp_path / "c.json"
     path.write_text(json.dumps(good))
     assert certified_lower_bound(str(path))["value"] == 53
-    for bad in ({**good, "certificate": {"valid": False}}, {**good, "certificate_at": 51},
-                {k: v for k, v in good.items() if k != "ssa_sha256"}, {**good, "lp_bound": None}):
+    for bad in (
+        {**good, "certificate": {"valid": False}},
+        {**good, "certificate_at": 51},
+        {k: v for k, v in good.items() if k != "ssa_sha256"},
+        {**good, "lp_bound": None},
+    ):
         path.write_text(json.dumps(bad))
         with pytest.raises(argparse.ArgumentTypeError):
             certified_lower_bound(str(path))
@@ -59,9 +89,22 @@ def test_bound_stage_at_three_rounds(tmp_path):
     """r3b64: the LP bound is 53, certified at 52; the CP-SAT model starts from it (its own
     capacity floor is 46) and records the certificate."""
     sched = tmp_path / "sched.json"
-    out = _run(["generate_ssa_kernel.py", *R3B64, "--cpsat-bound-stage", "--cpsat-deterministic-time", "2",
-                "--cpsat-workers", "1", "--output-json", str(sched), "--save-kernel", str(tmp_path / "k.json")],
-               timeout=900)
+    out = _run(
+        [
+            "generate_ssa_kernel.py",
+            *R3B64,
+            "--cpsat-bound-stage",
+            "--cpsat-deterministic-time",
+            "2",
+            "--cpsat-workers",
+            "1",
+            "--output-json",
+            str(sched),
+            "--save-kernel",
+            str(tmp_path / "k.json"),
+        ],
+        timeout=900,
+    )
     assert "certified makespan lower bound 53" in out, out[-3000:]
     cert = json.loads((tmp_path / "sched.bound.json").read_text())
     assert cert["lp_bound"] == 53 and cert["certificate_at"] == 52 and cert["certificate"]["valid"]

@@ -48,7 +48,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.static_bounds import (  # noqa: E402
-    NO_SLOT_ENGINES, SHIFTABLE_OPCODES, _eliminable_vbroadcasts, static_makespan_bound,
+    NO_SLOT_ENGINES,
+    SHIFTABLE_OPCODES,
+    _eliminable_vbroadcasts,
+    static_makespan_bound,
 )
 
 CAP = {"valu": 6, "alu": 12, "load": 2, "store": 2, "flow": 1}
@@ -59,8 +62,7 @@ def ops_with_alternatives(d):
     ssa = {o["id"]: o for o in d.get("ssa_ops") or [] if o["engine"] != "barrier"}
     opts = d.get("run_options") or {}
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
-    shiftable = {i for i, o in ssa.items()
-                 if shift_on and o["engine"] == "valu" and o["opcode"] in SHIFTABLE_OPCODES}
+    shiftable = {i for i, o in ssa.items() if shift_on and o["engine"] == "valu" and o["opcode"] in SHIFTABLE_OPCODES}
     consumers = collections.defaultdict(list)
     for o in ssa.values():
         for p in o["dep_ids"]:
@@ -299,9 +301,14 @@ def lp_feasible(ops, head, tail, horizon, time_limit=3600.0, buckets=None, scrat
                 c.SetCoefficient(L, w)
     t0 = time.perf_counter()
     status = lp.Solve()
-    info = {"variables": lp.NumVariables(), "rows": lp.NumConstraints(), "live_vars": n_live,
-            "buckets": nb, "seconds": round(time.perf_counter() - t0, 2),
-            "status": {pywraplp.Solver.OPTIMAL: "OPTIMAL", pywraplp.Solver.INFEASIBLE: "INFEASIBLE"}.get(status, status)}
+    info = {
+        "variables": lp.NumVariables(),
+        "rows": lp.NumConstraints(),
+        "live_vars": n_live,
+        "buckets": nb,
+        "seconds": round(time.perf_counter() - t0, 2),
+        "status": {pywraplp.Solver.OPTIMAL: "OPTIMAL", pywraplp.Solver.INFEASIBLE: "INFEASIBLE"}.get(status, status),
+    }
     if status == pywraplp.Solver.OPTIMAL:
         return True, info
     if status == pywraplp.Solver.INFEASIBLE:
@@ -382,8 +389,14 @@ def farkas_certificate(lp, scale=10**6):
     for sign in (1, -1):
         margin = check(sign)
         if margin is not None and margin > 0:
-            return {"valid": True, "margin": margin, "scale": scale, "elastic_objective": round(obj.Value(), 6),
-                    "rows": len(rows), "variables": nvar}
+            return {
+                "valid": True,
+                "margin": margin,
+                "scale": scale,
+                "elastic_objective": round(obj.Value(), 6),
+                "rows": len(rows),
+                "variables": nvar,
+            }
     return {"valid": False, "elastic_objective": round(obj.Value(), 6)}
 
 
@@ -461,8 +474,9 @@ def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb
     if st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         # The relaxation's schedule: op -> [[cycle, encoding index, lanes], ...] (alternatives
         # as listed by ops_with_alternatives; lanes 8 = the whole op).
-        out["schedule"] = {i: [[t, ai, s.Value(v) * k] for t, ai, v, k in lst if s.Value(v)]
-                           for i, lst in issue.items()}
+        out["schedule"] = {
+            i: [[t, ai, s.Value(v) * k] for t, ai, v, k in lst if s.Value(v)] for i, lst in issue.items()
+        }
     if minimize and st in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         out.update(objective=s.ObjectiveValue(), bound=s.BestObjectiveBound())
     elif minimize:
@@ -531,19 +545,36 @@ def lp_bound(d, start=None, stop=None, verbose=True, fine=None, mid=1, budget=No
         if verbose:
             print(f"  H={h}: {'feasible' if ok else 'infeasible'} {info}", flush=True)
         if ok:
-            out = {"lp_bound": h, "critical_path": crit, "static_bound": static, "ops": len(ops),
-                   "fine": fine, "mid": mid, "scratch_budget": budget, "trail": trail}
+            out = {
+                "lp_bound": h,
+                "critical_path": crit,
+                "static_bound": static,
+                "ops": len(ops),
+                "fine": fine,
+                "mid": mid,
+                "scratch_budget": budget,
+                "trail": trail,
+            }
             if certify and h - 1 >= crit:
-                ok1, info1 = lp_feasible(ops, head, tail, h - 1, buckets=make_buckets(h - 1, fine, mid),
-                                         scratch=scratch, certify=True)
+                ok1, info1 = lp_feasible(
+                    ops, head, tail, h - 1, buckets=make_buckets(h - 1, fine, mid), scratch=scratch, certify=True
+                )
                 out["certificate_at"] = h - 1
                 out["certificate"] = info1.get("certificate") if not ok1 else {"valid": False, "reason": "feasible"}
                 if verbose:
                     print(f"  certificate that H={h - 1} is infeasible: {out['certificate']}", flush=True)
             return out
         h += 1
-    return {"lp_bound": None, "critical_path": crit, "static_bound": static, "ops": len(ops),
-            "fine": fine, "mid": mid, "scratch_budget": budget, "trail": trail}
+    return {
+        "lp_bound": None,
+        "critical_path": crit,
+        "static_bound": static,
+        "ops": len(ops),
+        "fine": fine,
+        "mid": mid,
+        "scratch_budget": budget,
+        "trail": trail,
+    }
 
 
 def main(argv=None):
@@ -556,13 +587,22 @@ def main(argv=None):
     ap.add_argument("--mid", type=int, default=1, help="middle bucket length (with --fine)")
     ap.add_argument("--scratch-budget", type=int, help="add the scratch rows with this many words (model: 1535)")
     ap.add_argument("--no-check", action="store_true", help="skip the schedule-point check")
-    ap.add_argument("--certify", action="store_true",
-                    help="check exactly (integer Farkas multipliers) that H = bound - 1 is infeasible")
-    ap.add_argument("--integer", action="store_true",
-                    help="after the LP, minimise the makespan of the integer relaxation (CP-SAT; a solver slot)")
+    ap.add_argument(
+        "--certify",
+        action="store_true",
+        help="check exactly (integer Farkas multipliers) that H = bound - 1 is infeasible",
+    )
+    ap.add_argument(
+        "--integer",
+        action="store_true",
+        help="after the LP, minimise the makespan of the integer relaxation (CP-SAT; a solver slot)",
+    )
     ap.add_argument("--dtime", type=float, default=20.0)
-    ap.add_argument("--feasibility", action="store_true",
-                    help="with --integer: feasibility within --horizon instead of minimising (INFEASIBLE = bound > horizon)")
+    ap.add_argument(
+        "--feasibility",
+        action="store_true",
+        help="with --integer: feasibility within --horizon instead of minimising (INFEASIBLE = bound > horizon)",
+    )
     ap.add_argument("--horizon", type=int, help="horizon of the integer relaxation (default: the schedule's cycles)")
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
