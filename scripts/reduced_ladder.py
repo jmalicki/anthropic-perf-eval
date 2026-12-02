@@ -232,15 +232,67 @@ class NativeCpsat:
         )
 
 
-def native_cpsat_result(ctx: "Context", schedule_cycles, lb_cycles) -> tuple[str, list["Bound"]]:
-    """(solver_status, bounds) of a native side: "" and no bound for the greedy; for CP-SAT, OPTIMAL
-    only when the proved lower bound equals the schedule's makespan."""
+def cpsat_log_summary(text: str) -> dict:
+    """Model size and solve cost of the LAST CP-SAT solve in a generator log (the full-kernel
+    solve; per-section repair solves come before it). Sizes are of the model as built (before
+    presolve). OR-Tools logs wall time per incumbent, not deterministic time, so dtime is the
+    solve's total and wall_to_best the wall time of the first incumbent at the final objective."""
+    import re as _re
+
+    ends = [m.start() for m in _re.finditer(r"CpSolverResponse summary:", text)]
+    starts = [m.start() for m in _re.finditer(r"Initial optimization model", text)]
+    if not ends or not starts:
+        return {}
+    end = ends[-1]
+    start = max((p for p in starts if p < end), default=starts[-1])
+    model, response = text[start:end], text[end : end + 3000]
+    built = model.split("Presolved optimization model", 1)[0]  # the model as built, before presolve
+
+    def first(pattern, source):
+        found = _re.search(pattern, source, _re.M)
+        return found.group(1).replace("'", "") if found else None
+
+    def to_float(value):
+        return float(value) if value is not None else None
+
+    counts = {k: int(v.replace("'", "")) for k, v in _re.findall(r"^#(k\w+): ([\d']+)", built, _re.M)}
+    objective = to_float(first(r"^objective: ([-\d.e+]+)", response))
+    incumbents = _re.findall(r"^#(?:\d+|Done)\s+([\d.]+)s best:([-\d.e+]+)", model, _re.M)
+    at_best = [float(t) for t, best in incumbents if objective is not None and float(best) == objective]
+    return {
+        "variables": int(first(r"^#Variables: ([\d']+)", built) or 0) or None,
+        "constraints": sum(v for k, v in counts.items() if k != "kInterval") or None,
+        "intervals": counts.get("kInterval"),
+        "status": first(r"^status: (\w+)", response),
+        "objective": objective,
+        "best_bound": to_float(first(r"^best_bound: ([-\d.e+]+)", response)),
+        "dtime": to_float(first(r"^deterministic_time: ([\d.e+-]+)", response)),
+        "wall": to_float(first(r"^walltime: ([\d.e+-]+)", response)),
+        "wall_to_best": at_best[0] if at_best else None,
+    }
+
+
+def native_cpsat_result(
+    ctx: "Context", schedule_cycles, lb_cycles, log: Path | None = None
+) -> tuple[str, list["Bound"], str]:
+    """(solver_status, bounds, cost note) of a native side: "" and nothing for the greedy; for
+    CP-SAT, OPTIMAL only when the proved lower bound equals the schedule's makespan, and the model
+    size and solve cost from the solver log."""
     if ctx.native_cpsat is None:
-        return "", []
+        return "", [], ""
     if schedule_cycles is None or lb_cycles is None:
-        return "UNKNOWN (no CP-SAT bound recorded)", []
+        return "UNKNOWN (no CP-SAT bound recorded)", [], ""
     status = "OPTIMAL" if lb_cycles == schedule_cycles else f"FEASIBLE (makespan {schedule_cycles}, bound {lb_cycles})"
-    return status, [Bound(lb_cycles, "native op graph (this emission; CP-SAT model)", f"CP-SAT {status}")]
+    cost = ""
+    if log is not None and log.exists():
+        c = cpsat_log_summary(log.read_text())
+        if c:
+            cost = (
+                f"CP-SAT {c['status']}: {c['variables']} variables, {c['constraints']} constraints, "
+                f"{c['intervals']} intervals; {c['dtime']} dtime total, {c['wall']}s wall, best incumbent at "
+                f"{c['wall_to_best']}s wall; {ctx.native_cpsat.workers} workers"
+            )
+    return status, [Bound(lb_cycles, "native op graph (this emission; CP-SAT model)", f"CP-SAT {status}")], cost
 
 
 @dataclass
@@ -927,7 +979,12 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
         if row["status"] != "ok":
             raise Refused(f"native builder refused: {row.get('last_error')}")
         tape = json.loads((out / row["kernel"]).read_text())
-        status, bounds = native_cpsat_result(ctx, row.get("schedule_cycles"), row.get("lb_cycles"))
+        status, bounds, cost = native_cpsat_result(
+            ctx,
+            row.get("schedule_cycles"),
+            row.get("lb_cycles"),
+            out / Path(row["kernel"]).name.replace(".kernel.json", ".log"),
+        )
         return Outcome(
             native=Program.from_bundles(
                 tape["instrs"],
@@ -935,7 +992,8 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
                 "PROVED (dataflow replay) + PASSED (values only); both layouts, seeds 123/9241, frame outside index",
                 cycles=row["cycles"],
                 solver_status=status,
-                note=f"{solver.describe() if solver else 'greedy'}; allocated scratch {row['allocated_scratch_words']}",
+                note=f"{solver.describe() if solver else 'greedy'}; allocated scratch {row['allocated_scratch_words']}"
+                + (f"; {cost}" if cost else ""),
             ),
             bounds=bounds,
         )
@@ -1007,11 +1065,11 @@ for _h, _b in ((4, 8), (6, 16)):
             )
 
 
-def call_isolated(target: str, *args):
+def call_isolated(target: str, *args, log: Path | None = None):
     """Call ``module:function(*args)`` in a fresh interpreter and return its JSON result.
 
     For a rung whose two sides need libraries that must not share a process (the native
-    extension and Python OR-Tools)."""
+    extension and Python OR-Tools). ``log``: keep the child's stdout and stderr there."""
     module, function = target.split(":")
     code = (
         "import json, sys, importlib; f = getattr(importlib.import_module(sys.argv[1]), sys.argv[2]); "
@@ -1020,6 +1078,8 @@ def call_isolated(target: str, *args):
     proc = subprocess.run(
         [sys.executable, "-c", code, module, function, json.dumps(args)], cwd=ROOT, capture_output=True, text=True
     )
+    if log is not None:
+        log.write_text(proc.stdout + proc.stderr)
     if proc.returncode:
         raise RuntimeError(f"{target} failed: {proc.stderr.strip().splitlines()[-1:]}")
     return json.loads(proc.stdout.strip().splitlines()[-1])
@@ -1040,9 +1100,12 @@ def _public_bank(height: int, batch: int, banked: bool):
             batch,
             solver.build_overrides() if solver else None,
             schedule_json,
+            log=Path(schedule_json).with_suffix(".log") if solver else None,
         )
         native_sim = simulate_samples(native, seeds=seeds)
-        status, bounds = native_cpsat_result(ctx, native.get("schedule_cycles"), native.get("lb_cycles"))
+        status, bounds, cost = native_cpsat_result(
+            ctx, native.get("schedule_cycles"), native.get("lb_cycles"), Path(schedule_json).with_suffix(".log")
+        )
         matched, _, _ = build(height, batch, banked=banked)
         matched_sim = simulate_samples(matched, seeds=seeds)
         return Outcome(
@@ -1052,7 +1115,8 @@ def _public_bank(height: int, batch: int, banked: bool):
                 checked,
                 cycles=native_sim["cycles"],
                 solver_status=status,
-                note=f"native {solver.describe() if solver else 'greedy'}, per-yield-wrapped contract",
+                note=f"native {solver.describe() if solver else 'greedy'}, per-yield-wrapped contract"
+                + (f"; {cost}" if cost else ""),
             ),
             reference=Program.from_bundles(
                 matched["instrs"],
@@ -1216,7 +1280,9 @@ def _batch_slice(public: int, batch: int, native_kind: str):
                 str(ctx.out / "reduced-full"),
                 solver.generator_flags() if solver else None,
             )
-            status, solved = native_cpsat_result(ctx, row.get("schedule_cycles"), row.get("lb_cycles"))
+            status, solved, cost = native_cpsat_result(
+                ctx, row.get("schedule_cycles"), row.get("lb_cycles"), Path(row["log"]) if row.get("log") else None
+            )
             native = Program.from_bundles(
                 row["instrs"],
                 ctx,
@@ -1224,7 +1290,8 @@ def _batch_slice(public: int, batch: int, native_kind: str):
                 cycles=row["cycles"],
                 solver_status=status,
                 note="generic native flags (reduced_full_kernels packet mode), "
-                + (solver.describe() if solver else "greedy"),
+                + (solver.describe() if solver else "greedy")
+                + (f"; {cost}" if cost else ""),
             )
             bounds.append(Bound(capacity_floor(row["slots"]), "native op multiset", "capacity floor"))
             bounds += solved
@@ -1250,6 +1317,7 @@ def native_cold_row(
         "instrs": instrs,
         "schedule_cycles": row.get("schedule_cycles"),
         "lb_cycles": row.get("lb_cycles"),
+        "log": str(Path(out) / row["kernel"].replace(".kernel.json", ".log")),
     }
 
 

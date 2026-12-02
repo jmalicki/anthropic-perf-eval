@@ -416,4 +416,4 @@ def test_native_cpsat_status_needs_the_bound_to_meet_the_makespan():
     ctx = Context(out=ROOT, native_cpsat=ladder.NativeCpsat(dtime=1.0))
     assert ladder.native_cpsat_result(ctx, 40, 40)[0] == "OPTIMAL"
     assert ladder.native_cpsat_result(ctx, 41, 38)[0].startswith("FEASIBLE")
-    assert ladder.native_cpsat_result(Context(out=ROOT), 41, 38) == ("", [])
+    assert ladder.native_cpsat_result(Context(out=ROOT), 41, 38) == ("", [], "")

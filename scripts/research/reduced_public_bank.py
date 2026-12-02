@@ -189,7 +189,7 @@ def native_control(height, batch, overrides=None, output_json=None):
 
     options = {"use_greedy": True, **(overrides or {})}
     instrs, _ = build_kernel_with_args(forest_height=height, batch_size=batch, rounds=height + 1,
-                                      execution_contract="per-yield-wrapped", verbose=False,
+                                      execution_contract="per-yield-wrapped", verbose=bool(overrides),
                                       output_json=output_json, **options)
     kernel = dict(forest_height=height, batch_size=batch, rounds=height + 1, values_only=False, instrs=instrs)
     if output_json:

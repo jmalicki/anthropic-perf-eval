@@ -61,7 +61,9 @@ def run(out, height, batch, rounds, mode, *, seeds=SEEDS, scheduler_args=None):
         if not visits:
             return {'status': 'refused', 'last_error': 'no complete D3/D4 visit'}
         args += ['--shallow-packet-groups', *([str(batch // VLEN)] * len(visits))]
-    args += ['--validate', '--output-json', str(ssa), '--save-kernel', str(kernel), '-q']
+    args += ['--validate', '--output-json', str(ssa), '--save-kernel', str(kernel)]
+    if not scheduler_args:
+        args.append('-q')  # CP-SAT runs keep the solver log ({stem}.log) for model size and dtime
     process = subprocess.run(args, capture_output=True, text=True)
     (out / f'{stem}.log').write_text(process.stdout + process.stderr)
     if process.returncode:
