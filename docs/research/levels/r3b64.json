@@ -126,7 +126,7 @@
  },
  {
   "level": 5,
-  "step": "7w. model fix: delta select's true-arm edge only on the vselect form (pending W3's PR)",
+  "step": "7w. model fix: delta select's true-arm edge only on the vselect form (#345)",
   "pending": "not applicable on r3b64: 0 of its 8 selects have a precomputed delta (all are two-op selects at depth 2), so the fix leaves this model unchanged"
  },
  {
