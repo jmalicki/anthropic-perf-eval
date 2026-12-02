@@ -8001,3 +8001,86 @@ mod memory_edge_tests {
         assert!(c(ix.last_store) >= c(ix.first_store) + 1, "WAW: {:?}", result.cycle_assignments);
     }
 }
+
+/// A SelectChoice with a precomputed delta: its multiply-add form `cond * delta + base` does
+/// not read the true arm `high = base + delta`, so it may run in the cycle the true arm is
+/// computed (an encoding's dependencies are per alternative, not per op).
+#[cfg(test)]
+mod delta_select_true_arm_tests {
+    use super::*;
+    use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
+    use crate::types::{Opcode, SelectChoiceEncoding, SsaOp};
+    use std::collections::HashSet;
+
+    /// const -> {base, delta, cond} broadcasts -> high = base + delta -> select -> sink.
+    fn program() -> (Vec<SsaOp>, usize) {
+        let mut emit = SsaEmitContext::new();
+        let s = emit.emit_const(5);
+        let base = emit.emit_vbroadcast_force(s);
+        let delta = emit.emit_vbroadcast_force(s);
+        let cond = emit.emit_vbroadcast_force(s);
+        let high = emit.emit_valu(Opcode::Add, base, delta);
+        let sel = emit.emit_select_choice_shared_delta(cond, high, delta, base);
+        let _sink = emit.emit_valu(Opcode::Xor, sel, cond);
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+        let select = emit.ops.iter().position(|op| op.opcode == Opcode::SelectChoice).unwrap();
+        (emit.ops, select)
+    }
+
+    #[test]
+    fn test_true_arm_is_a_vselect_only_edge_and_the_delta_an_fma_only_edge() {
+        let (ops, select) = program();
+        let op = &ops[select];
+        let high = ops.iter().find(|o| o.opcode == Opcode::Add).unwrap().id;
+        assert_eq!(op.vselect_only_deps.iter().copied().collect::<Vec<_>>(), vec![high]);
+        assert_eq!(op.fma_only_deps.len(), 1, "the delta's broadcast");
+        assert!(!op.hard_deps().any(|d| d == high));
+        assert!(op.true_arm_read_only_by_vselect().is_some());
+        // ASAP is the cheaper form's: the true arm's cycle, not one after it.
+        let asap = compute_ssa_asap(&ops, &HashSet::new());
+        assert_eq!(asap[&op.id], asap[&high]);
+    }
+
+    #[cfg(feature = "cpsat")]
+    fn solve(mode: SelectChoiceMode) -> SsaCpsatResult {
+        let (ops, _) = program();
+        schedule_ssa_cpsat(
+            &ops,
+            SsaCpsatConfig {
+                time_limit_secs: 30.0,
+                verbose: false,
+                enable_valu_shift: false,
+                scratch_budget: 1536,
+                select_choice_mode: mode,
+                ..Default::default()
+            },
+            SsaCpsatHints::default(),
+            None,
+        )
+        .unwrap()
+        .unwrap()
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_fma_form_of_a_delta_select_does_not_wait_for_its_true_arm() {
+        let (ops, select) = program();
+        let vselect = solve(SelectChoiceMode::ForceVselect);
+        assert_eq!(vselect.makespan, 5, "const, broadcasts, high, vselect, sink");
+        let free = solve(SelectChoiceMode::Optimize);
+        assert_eq!(free.makespan, 4, "the multiply-add form runs beside high");
+        assert_eq!(free.status, CpsatStatus::Optimal);
+        assert!(matches!(free.select_choice_encoding.get(&ops[select].id), Some(SelectChoiceEncoding::Fma)));
+        let high = ops.iter().position(|o| o.opcode == Opcode::Add).unwrap();
+        assert!(free.cycle_assignments[select] <= free.cycle_assignments[high]);
+        // The chosen form's edges hold (delta before the select; the true arm free).
+        crate::cpsat_scheduler::validation::verify_all_raw_precedence(
+            &ops,
+            &free.cycle_assignments,
+            &free.shifted_ops,
+            &free.shifted_alu_cycles,
+            &free.select_choice_encoding,
+        );
+    }
+}

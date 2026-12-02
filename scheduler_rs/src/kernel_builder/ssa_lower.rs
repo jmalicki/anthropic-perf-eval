@@ -1234,6 +1234,10 @@ mod tests {
         assert_eq!(result.len(), 1, "FMA with delta should produce 1 op");
         let op = &result[0];
         assert_eq!(op.slot[0], SlotVal::Str("multiply_add".to_string()));
+        // cond * delta + false: the true arm is never read (the CP-SAT model and address
+        // assignment rely on it: `SsaOp::true_arm_read_only_by_vselect`).
+        assert!(op.reads.iter().all(|a| !(200..208).contains(a)), "reads the true arm: {:?}", op.reads);
+        assert_eq!(op.slot[1..], [SlotVal::Int(400), SlotVal::Int(100), SlotVal::Int(500), SlotVal::Int(300)]);
 
         // Verify all addresses are valid (< scratch budget)
         for addr in &op.reads {

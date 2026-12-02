@@ -381,6 +381,40 @@ pub(crate) fn delta_only_readers(
     out
 }
 
+/// (value, reader) pairs that a delta SelectChoice reads on one form only, with the form:
+/// `true` = read only on the multiply-add form (the delta, [`delta_only_readers`]), `false` =
+/// read only on the vselect form (the true arm: `cond * delta + false` never reads it, and
+/// address assignment counts it only on that form). Vector-group aliases are resolved as in
+/// [`scratch_readers_by_vreg`].
+#[cfg(feature = "cpsat")]
+pub(crate) fn one_form_readers(
+    ops: &[SsaOp],
+    vreg_def_op: &HashMap<VReg, usize>,
+    vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
+) -> HashMap<(VReg, usize), bool> {
+    use crate::kernel_builder::round_budget::ScratchAliases;
+    let aliases = vector_group_lanes.map_or_else(ScratchAliases::default, |groups| {
+        ScratchAliases::new(groups, |v| vreg_def_op.contains_key(v))
+    });
+    let mut out: HashMap<(VReg, usize), bool> =
+        delta_only_readers(ops, vreg_def_op, vector_group_lanes).into_iter().map(|k| (k, true)).collect();
+    for (idx, op) in ops.iter().enumerate() {
+        let Some(true_val) = op.true_arm_read_only_by_vselect() else { continue };
+        let other: HashSet<VReg> = [op.srcs[0].as_vreg(), op.srcs[2].as_vreg(), op.delta_vreg]
+            .into_iter()
+            .flatten()
+            .chain(op.keep_live.iter().flatten().copied())
+            .flat_map(|v| aliases.resolve_owned(v))
+            .collect();
+        for vreg in aliases.resolve_owned(true_val) {
+            if vreg_def_op.contains_key(&vreg) && !other.contains(&vreg) {
+                out.insert((vreg, idx), false);
+            }
+        }
+    }
+    out
+}
+
 /// Vbroadcasts that can be eliminated when all their readers are shifted to scalar ALU.
 ///
 /// A vbroadcast qualifies when it has exactly one producer, that producer is not a VALU op
@@ -1051,6 +1085,21 @@ pub fn schedule_ssa_cpsat(
     let select_choice_vars: HashMap<usize, BoolVar> =
         times.iter().enumerate().filter_map(|(idx, t)| t.fma_chosen().map(|b| (idx, b))).collect();
 
+    // A data edge into op `idx` holds on every encoding, except a vselect-only edge (the
+    // true arm of a delta SelectChoice, `SsaOp::vselect_only_deps`): that one holds only on
+    // the vselect form. None = no row (FMA forced), Some(None) = unconditional, Some(Some(l))
+    // = enforced by literal l. An encoding's dependencies are per alternative, not per op.
+    let edge_holds = |idx: usize, dep_id: usize| -> Option<Option<BoolVar>> {
+        if !ops[idx].vselect_only_deps.contains(&dep_id) {
+            return Some(None);
+        }
+        match times[idx].fma_path() {
+            Some(FmaPath::Always) => None,
+            Some(FmaPath::Chosen(fma)) => Some(Some(fma.not())),
+            Some(FmaPath::Never) | None => Some(None),
+        }
+    };
+
     // 5. Add precedence constraints from RAW dependencies.
     // These ensure every consumer (including multiply_add) is scheduled at least one cycle after
     // its producers (e.g. offset producer). Results are visible next cycle; without this, an FMA
@@ -1069,9 +1118,31 @@ pub fn schedule_ssa_cpsat(
                     continue;
                 }
                 // cycle[idx] >= cycle[dep_idx] + 1
+                let Some(when) = edge_holds(idx, dep_id) else { continue };
                 let c = model.add_ge(times[idx].issue(), times[dep_idx].visible());
+                if let Some(lit) = when {
+                    model.only_enforce_if(c, [lit]);
+                }
                 model.set_constraint_name(c, &format!("prec_raw_{}_{}", idx, dep_idx));
             }
+        }
+    }
+
+    // 5-delta. The multiply-add form of a delta SelectChoice reads its delta: it follows the
+    // delta's producers (`SsaOp::fma_only_deps`), which the vselect form does not read.
+    for (idx, op) in ops.iter().enumerate() {
+        for &dep_id in &op.fma_only_deps {
+            let Some(&dep_idx) = op_id_to_idx.get(&dep_id) else { continue };
+            let when = match times[idx].fma_path() {
+                Some(FmaPath::Chosen(fma)) => Some(fma),
+                Some(FmaPath::Always) => None,
+                Some(FmaPath::Never) | None => continue,
+            };
+            let c = model.add_ge(times[idx].issue(), times[dep_idx].visible());
+            if let Some(lit) = when {
+                model.only_enforce_if(c, [lit]);
+            }
+            model.set_constraint_name(c, &format!("prec_delta_{}_{}", idx, dep_idx));
         }
     }
 
@@ -1333,7 +1404,11 @@ pub fn schedule_ssa_cpsat(
                 if shiftable_set.contains(&dep_idx) {
                     // cycle[idx] >= completion_cycle[dep_idx] + 1
                     // This ensures consumer waits for all 8 ALU ops to complete
+                    let Some(when) = edge_holds(idx, dep_id) else { continue };
                     let c = model.add_ge(times[idx].issue(), times[dep_idx].visible());
+                    if let Some(lit) = when {
+                        model.only_enforce_if(c, [lit]);
+                    }
                     model.set_constraint_name(c, &format!("consumer_after_completion_{}_{}", idx, dep_idx));
                 }
             }
@@ -1821,6 +1896,8 @@ pub fn schedule_ssa_cpsat(
             if !select_choice_with_fma_delay.contains(&dep_idx) {
                 continue;
             }
+            // The true arm of a delta select holds on its vselect form only (`edge_holds`).
+            let Some(when) = edge_holds(idx, dep_id) else { continue };
             // A shifted consumer executes as 8 scalar ops at its lane cycles, not at its issue
             // cycle, so each lane needs the same FMA delay. Section 5b only gives the lanes
             // dep_cycle + 1 (the vselect delay).
@@ -1828,13 +1905,22 @@ pub fn schedule_ssa_cpsat(
             match select_choice_mode {
                 SelectChoiceMode::ForceVselect => {
                     let c = model.add_ge(times[idx].issue(), times[dep_idx].visible());
+                    if let Some(lit) = when {
+                        model.only_enforce_if(c, [lit]);
+                    }
                     model.set_constraint_name(c, &format!("select_prec_{}_dep_{}_vselect", idx, dep_idx));
                 }
                 SelectChoiceMode::ForceFma => {
                     let c = model.add_ge(times[idx].issue(), times[dep_idx].visible());
+                    if let Some(lit) = when {
+                        model.only_enforce_if(c, [lit]);
+                    }
                     model.set_constraint_name(c, &format!("select_prec_{}_dep_{}_fma", idx, dep_idx));
                     for (lane_i, alu_cycle) in consumer_lanes.iter().enumerate() {
                         let c = model.add_ge(*alu_cycle, times[dep_idx].visible());
+                        if let Some(lit) = when {
+                            model.only_enforce_if(c, [lit]);
+                        }
                         model.set_constraint_name(c, &format!("select_prec_{}_{}_dep_{}_fma", idx, lane_i, dep_idx));
                     }
                 }
@@ -1851,12 +1937,18 @@ pub fn schedule_ssa_cpsat(
                         times[idx].issue(),
                         times[dep_idx].visible_with_latency(LinearExpr::from(extra)),
                     );
+                    if let Some(lit) = when {
+                        model.only_enforce_if(c, [lit]);
+                    }
                     model.set_constraint_name(c, &format!("select_prec_{}_dep_{}_opt", idx, dep_idx));
                     for (lane_i, alu_cycle) in consumer_lanes.iter().enumerate() {
                         let c = model.add_ge(
                             *alu_cycle,
                             times[dep_idx].visible_with_latency(LinearExpr::from(extra)),
                         );
+                        if let Some(lit) = when {
+                            model.only_enforce_if(c, [lit]);
+                        }
                         model.set_constraint_name(c, &format!("select_prec_{}_{}_dep_{}_opt", idx, lane_i, dep_idx));
                     }
                     select_fma_extra_vars.insert((dep_idx, idx), extra);
@@ -2198,7 +2290,7 @@ pub fn schedule_ssa_cpsat(
     // Per CSE group: (end, size) of the shared SUB's scratch interval, for hinting.
     let mut cse_sub_scratch_vars: Vec<(IntVar, IntVar)> = Vec::new();
     // Readers per live VReg (def idx, reader idxs), kept for the post-solve scratch check.
-    let mut scratch_values: Vec<(VReg, usize, Vec<usize>, Vec<usize>)> = Vec::new();
+    let mut scratch_values: Vec<(VReg, usize, Vec<usize>, Vec<(usize, bool)>)> = Vec::new();
 
     if scratch_budget > 0 {
         // Build VReg -> defining op index mapping
@@ -2306,7 +2398,9 @@ pub fn schedule_ssa_cpsat(
             scratch_readers_by_vreg(ops, &vreg_def_op, hints.vector_group_lanes);
         // Selects that read a value only as their delta keep it live only on the multiply-add
         // path (`delta_only_readers`).
-        let delta_only = delta_only_readers(ops, &vreg_def_op, hints.vector_group_lanes);
+        // Selects that read a value on one form only (the delta on the multiply-add form, the
+        // true arm on the vselect form) keep it live only when that form is taken.
+        let one_form = one_form_readers(ops, &vreg_def_op, hints.vector_group_lanes);
         let hinted_fma = |idx: usize| {
             ops[idx].opcode == Opcode::SelectChoice
                 && match select_choice_mode {
@@ -2337,7 +2431,7 @@ pub fn schedule_ssa_cpsat(
             .filter_map(|(vreg, readers)| {
                 readers
                     .iter()
-                    .filter(|&&r| !delta_only.contains(&(*vreg, r)) || hinted_fma(r))
+                    .filter(|&&r| one_form.get(&(*vreg, r)).map_or(true, |&on_fma| hinted_fma(r) == on_fma))
                     .filter_map(|&r| hinted_read_end(r))
                     .max()
                     .map(|e| (*vreg, e))
@@ -2505,8 +2599,9 @@ pub fn schedule_ssa_cpsat(
                 // Live-out VRegs (defined here, last-used in a later section) must extend to segment end
                 // so the scratch constraint matches the full-kernel peak.
                 let readers: &[usize] = scratch_readers.get(vreg).map_or(&[], |r| r.as_slice());
-                let delta_only_here: Vec<usize> =
-                    readers.iter().copied().filter(|&r| delta_only.contains(&(*vreg, r))).collect();
+                // Readers that read this value on one form only, with that form (true = FMA).
+                let delta_only_here: Vec<(usize, bool)> =
+                    readers.iter().filter_map(|&r| one_form.get(&(*vreg, r)).map(|&f| (r, f))).collect();
                 if initial_live.is_none() {
                     scratch_values.push((*vreg, def_idx, readers.to_vec(), delta_only_here.clone()));
                 }
@@ -2532,42 +2627,57 @@ pub fn schedule_ssa_cpsat(
                     let mut read_ends: Vec<LinearExpr> = Vec::with_capacity(readers.len() + 1);
                     let mut unconditional = false;
                     for &r in readers {
-                        if !delta_only_here.contains(&r) {
+                        let Some(&(_, on_fma)) = delta_only_here.iter().find(|(x, _)| *x == r) else {
                             read_ends.push(times[r].last_read_end());
                             unconditional = true;
                             continue;
-                        }
+                        };
+                        // Read on one form only: the delta on the multiply-add form (`on_fma`),
+                        // the true arm on the vselect form.
+                        let (prefix, on_name, off_name) = if on_fma {
+                            ("delta_read_end", "scratch_delta_end_fma", "scratch_delta_end_vselect")
+                        } else {
+                            ("true_read_end", "scratch_true_end_vselect", "scratch_true_end_fma")
+                        };
                         match times[r].fma_path() {
                             Some(FmaPath::Always) => {
-                                read_ends.push(times[r].last_read_end_on_path(true));
-                                unconditional = true;
+                                if on_fma {
+                                    read_ends.push(times[r].last_read_end_on_path(true));
+                                    unconditional = true;
+                                }
                             }
                             Some(FmaPath::Chosen(fma)) => {
+                                let (lit_on, lit_off) = if on_fma { (fma, !fma) } else { (!fma, fma) };
                                 let t = model.new_int_var_with_name(
                                     [(0, horizon + 2)],
-                                    format!("delta_read_end_{}_{}", vreg.id, r),
+                                    format!("{}_{}_{}", prefix, vreg.id, r),
                                 );
-                                let c_on = model.add_eq(LinearExpr::from(t), times[r].last_read_end_on_path(true));
-                                model.only_enforce_if(c_on, [fma]);
-                                model.set_constraint_name(c_on, &format!("scratch_delta_end_fma_{}_{}", vreg.id, r));
+                                let c_on = model.add_eq(LinearExpr::from(t), times[r].last_read_end_on_path(on_fma));
+                                model.only_enforce_if(c_on, [lit_on]);
+                                model.set_constraint_name(c_on, &format!("{}_{}_{}", on_name, vreg.id, r));
                                 let c_off = model.add_eq(LinearExpr::from(t), LinearExpr::default());
-                                model.only_enforce_if(c_off, [!fma]);
-                                model.set_constraint_name(c_off, &format!("scratch_delta_end_vselect_{}_{}", vreg.id, r));
+                                model.only_enforce_if(c_off, [lit_off]);
+                                model.set_constraint_name(c_off, &format!("{}_{}_{}", off_name, vreg.id, r));
                                 if let Some(c) = greedy_hints.and_then(|h| h.get(r).copied()).filter(|c| *c >= 0) {
-                                    model.add_hint(t, if hinted_fma(r) { c as i64 + 2 } else { 0 });
+                                    let read = hinted_fma(r) == on_fma;
+                                    model.add_hint(t, if read { c as i64 + 1 + i64::from(on_fma) } else { 0 });
                                 }
                                 read_ends.push(LinearExpr::from(t));
                             }
-                            Some(FmaPath::Never) | None => {}
+                            Some(FmaPath::Never) | None => {
+                                if !on_fma {
+                                    read_ends.push(times[r].last_read_end_on_path(false));
+                                    unconditional = true;
+                                }
+                            }
                         }
                     }
                     if !unconditional {
                         // Every read may vanish. The allocator then holds the value as a dead
                         // value over [last write, last write + 1] (8 words in the write slot of
                         // its last write); `+ 2` keeps that slot on the phase timeline, where an
-                        // end of `+ 1` would give an empty interval. Unreachable today: every
-                        // delta select's `true_val = base + delta` reads the delta
-                        // unconditionally.
+                        // end of `+ 1` would give an empty interval. Reached by a true arm read
+                        // only by delta selects that may all take the multiply-add form.
                         read_ends.push(times[def_idx].exec_end() + 2);
                     }
                     let c = model.add_max_eq(end_var, read_ends);

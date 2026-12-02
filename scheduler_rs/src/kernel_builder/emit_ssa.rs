@@ -1288,8 +1288,38 @@ pub fn compute_ssa_dependencies(
         vreg_def
     };
 
+    // Producers of one read value: a group alias's lane producers, else its definer.
+    let producers = |vreg: &VReg| -> std::collections::BTreeSet<usize> {
+        if Some(*vreg) == zero_vreg {
+            return Default::default();
+        }
+        match vector_group_lanes.and_then(|m| m.get(vreg)) {
+            Some(lanes) => lanes.iter().filter_map(|l| effective_vreg_def.get(l).copied()).collect(),
+            None => effective_vreg_def.get(vreg).copied().into_iter().collect(),
+        }
+    };
+
     for op in ops.iter_mut() {
         op.dep_ids.clear();
+        op.vselect_only_deps.clear();
+        op.fma_only_deps.clear();
+
+        // A SelectChoice with a precomputed delta reads (cond, true, false) as a vselect and
+        // (cond, delta, false) as a multiply-add: the true arm's producers are vselect-only
+        // edges, the delta's producers multiply-add-only edges (minus anything the op reads on
+        // both forms).
+        if op.opcode == Opcode::SelectChoice && op.srcs.len() == 3 {
+            if let (Some(delta), Operand::VReg(true_val)) = (op.delta_vreg, &op.srcs[1]) {
+                let both: std::collections::BTreeSet<usize> = [&op.srcs[0], &op.srcs[2]]
+                    .into_iter()
+                    .filter_map(|s| s.as_vreg())
+                    .chain(op.keep_live.iter().flatten().copied())
+                    .flat_map(|v| producers(&v))
+                    .collect();
+                op.vselect_only_deps = producers(true_val).difference(&both).copied().collect();
+                op.fma_only_deps = producers(&delta).difference(&both).copied().collect();
+            }
+        }
 
         // RAW: depend on producers of values we read
         for src in &op.srcs {

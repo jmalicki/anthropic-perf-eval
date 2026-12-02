@@ -270,9 +270,14 @@ impl LivenessUse for OpLiveness<'_> {
         // covered by true_val's interval (e.g. interval [8,8] vs read at cycle 20).
         if op.opcode == Opcode::SelectChoice && ctx.select_fma_ops.contains(&op.id) && op.srcs.len() >= 3 {
             let read_at = op.cycle + 1;
+            // With a precomputed delta the multiply_add reads (cond, delta, false), never the
+            // true arm (`SsaOp::true_arm_read_only_by_vselect`).
+            let unread = op.true_arm_read_only_by_vselect();
             for src in &op.srcs {
                 if let Operand::VReg(v) = src {
-                    out.push((*v, read_at));
+                    if Some(*v) != unread {
+                        out.push((*v, read_at));
+                    }
                 }
             }
             if let Some(delta_vreg) = op.delta_vreg {

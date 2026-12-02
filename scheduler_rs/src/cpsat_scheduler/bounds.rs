@@ -51,7 +51,8 @@ pub(crate) fn diagnose_precedence_bounds(
 
     // Check each RAW edge
     for (succ_idx, succ_op) in ops.iter().enumerate() {
-        for &dep_id in &succ_op.dep_ids {
+        // One-form edges are checked by the model, not as domain edges.
+        for dep_id in succ_op.hard_deps() {
             let pred_idx = match id_to_idx.get(&dep_id) {
                 Some(&idx) => idx,
                 None => continue,
@@ -637,14 +638,18 @@ pub fn compute_ssa_asap(ops: &[SsaOp], shiftable_set: &HashSet<usize>) -> HashMa
         .map(|(idx, op)| (op.id, idx))
         .collect();
 
+    // Edges that hold on one encoding only (a delta SelectChoice's true arm on the vselect
+    // form, its delta on the multiply-add form) count like any edge for the order, but bound
+    // the op through the cheaper form: ASAP = max(hard edges, min(vselect edges, FMA edges)).
+    let fma_only = |op: &SsaOp| op.fma_only_deps.iter().filter(|d| id_to_idx.contains_key(d)).count();
     for op in ops {
-        in_degree.insert(op.id, op.dep_ids.len() + op.mem_deps.len());
+        in_degree.insert(op.id, op.dep_ids.len() + op.mem_deps.len() + fma_only(op));
     }
 
     // Start with ops that have no dependencies
     let mut queue: VecDeque<usize> = VecDeque::new();
     for op in ops {
-        if op.dep_ids.is_empty() && op.mem_deps.is_empty() {
+        if in_degree[&op.id] == 0 {
             queue.push_back(op.id);
             asap.insert(op.id, 0);
         }
@@ -653,10 +658,13 @@ pub fn compute_ssa_asap(ops: &[SsaOp], shiftable_set: &HashSet<usize>) -> HashMa
     // Build successor map for efficient lookup
     let mut successors: HashMap<usize, Vec<usize>> = HashMap::new();
     for op in ops {
-        for &dep_id in &op.dep_ids {
+        for &dep_id in op.dep_ids.iter().chain(op.fma_only_deps.iter().filter(|d| id_to_idx.contains_key(d))) {
             successors.entry(dep_id).or_default().push(op.id);
         }
     }
+    // Per-form accumulators of ops with one-form edges.
+    let mut on_vselect: HashMap<usize, i32> = HashMap::new();
+    let mut on_fma: HashMap<usize, i32> = HashMap::new();
     // Memory edges: successor id and edge latency, by source id
     let mem_successors = memory_successors_by_id(ops);
 
@@ -672,14 +680,27 @@ pub fn compute_ssa_asap(ops: &[SsaOp], shiftable_set: &HashSet<usize>) -> HashMa
         let mem_succs = mem_successors.get(&op_id).into_iter().flatten().copied();
         for (succ_id, offset) in data_succs.chain(mem_succs) {
             let new_asap = my_asap + offset;
-            let current = asap.entry(succ_id).or_insert(0);
-            if new_asap > *current {
-                *current = new_asap;
+            let succ = &ops[id_to_idx[&succ_id]];
+            let target = if succ.vselect_only_deps.contains(&op_id) {
+                on_vselect.entry(succ_id).or_insert(0)
+            } else if succ.fma_only_deps.contains(&op_id) {
+                on_fma.entry(succ_id).or_insert(0)
+            } else {
+                asap.entry(succ_id).or_insert(0)
+            };
+            if new_asap > *target {
+                *target = new_asap;
             }
 
             if let Some(deg) = in_degree.get_mut(&succ_id) {
                 *deg -= 1;
                 if *deg == 0 {
+                    if succ.has_alternative_deps() {
+                        let either = on_vselect.get(&succ_id).copied().unwrap_or(0)
+                            .min(on_fma.get(&succ_id).copied().unwrap_or(0));
+                        let current = asap.entry(succ_id).or_insert(0);
+                        *current = (*current).max(either);
+                    }
                     queue.push_back(succ_id);
                 }
             }
@@ -764,6 +785,17 @@ pub fn compute_ssa_alap(ops: &[SsaOp], horizon: i32, shiftable_set: &HashSet<usi
 
         if let Some(op) = op_by_id.get(&op_id) {
             for &dep_id in &op.dep_ids {
+                // A vselect-only edge does not bound its producer: the multiply-add form never
+                // reads it (the order still counts it).
+                if op.vselect_only_deps.contains(&dep_id) {
+                    if let Some(deg) = out_degree.get_mut(&dep_id) {
+                        *deg -= 1;
+                        if *deg == 0 {
+                            queue.push_back(dep_id);
+                        }
+                    }
+                    continue;
+                }
                 // dep_id is the predecessor — offset is determined by the predecessor
                 let pred_idx = id_to_idx[&dep_id];
                 let pred_is_shiftable = shiftable_set.contains(&pred_idx);
@@ -1217,14 +1249,20 @@ pub(crate) fn fix_precedence_bounds_fixpoint(
         .map(|(idx, op)| (op.id, idx))
         .collect();
 
-    // Build successor map: pred_id → [succ_id]
+    // Build successor map: pred_id → [succ_id], hard edges only (one-form edges below).
     let mut successors: HashMap<usize, Vec<usize>> = HashMap::new();
     for op in ops {
-        for &dep_id in &op.dep_ids {
+        for dep_id in op.hard_deps() {
             successors.entry(dep_id).or_default().push(op.id);
         }
     }
     let mem_successors = memory_successors_by_id(ops);
+    // Result cycle of a producer by its current ASAP.
+    let ready = |asap: &HashMap<usize, i32>, dep_id: usize| -> Option<i32> {
+        let idx = *id_to_idx.get(&dep_id)?;
+        let offset = ops[idx].precedence_offset_for_asap(shiftable_set.contains(&idx));
+        Some(*asap.get(&dep_id).unwrap_or(&0) + offset)
+    };
 
     let max_iters = ops.len();
     for _ in 0..max_iters {
@@ -1256,10 +1294,23 @@ pub(crate) fn fix_precedence_bounds_fixpoint(
                 }
             }
         }
+        // One-form edges: the op waits for the cheaper of its two forms.
+        for op in ops.iter().filter(|op| op.has_alternative_deps()) {
+            let form = |deps: &std::collections::BTreeSet<usize>| {
+                deps.iter().filter_map(|&d| ready(&current_asap, d)).max().unwrap_or(0)
+            };
+            let required = form(&op.vselect_only_deps).min(form(&op.fma_only_deps));
+            let current = current_asap.entry(op.id).or_insert(0);
+            if required > *current {
+                *current = required;
+                changed = true;
+            }
+        }
 
         // Backward pass: propagate ALAP decreases (reverse iteration)
         for op in ops.iter().rev() {
-            for &dep_id in &op.dep_ids {
+            // A one-form edge does not bound its producer (the other form does not read it).
+            for dep_id in op.hard_deps() {
                 let pred_idx = id_to_idx[&dep_id];
                 let pred_is_shiftable = shiftable_set.contains(&pred_idx);
                 // Use min_delay for domain bounding (same as compute_ssa_alap)
