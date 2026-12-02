@@ -106,9 +106,49 @@ rows add fixed windows; the time-indexed LP adds every window and couples them t
    Complement, do not replace, the interval model in the fine stage: CP-SAT's scheduling LNS needs intervals.
 4. Hybrid per-cycle rows inside the full model for LOAD/FLOW/STORE only (prototype pending).
 
+## Fixed-row models and the certified floor (2026-12-02)
+
+Exports with the #317 row fix (`cpsat-bench/rowfix/`, all 16 hints complete and feasible). 4 workers,
+interleaved, makespan domain raised to the certified LP bound (`--lb`):
+
+| Instance | variant | budget | consumed | status | incumbent | bound |
+|---|---|---:|---:|---|---:|---:|
+| r2b16 | open, open-all | 5 | 0.0 | OPTIMAL | 28 | 28 |
+| r3b64 | open | 30 | 30.1 | FEASIBLE | 54 | 53 |
+| r3b64 | open-dom / open-rows / open-all | 30 | 30.2-31.0 | FEASIBLE | 55 | 53 |
+
+The certified floor holds the bound at 53 but nothing raises it: r3b64 is class B (budget 30 met, no proof).
+
+## Group aggregation (symmetry-free relaxation)
+
+[`scripts/research/aggregated_ti.py`](../../scripts/research/aggregated_ti.py): the time-indexed relaxation with
+one counter per class of corresponding ops (the batch's groups aligned; other ops singletons), lanes of the class
+issued by t. Rows `d * Y[K,t] <= e * Y[P,t-l]` (d = fewest P-predecessors of a K member, e = most K-successors of a
+P member) are valid for any partition (pair counting, docstring). With isomorphic groups and d = e = 1 the
+integer program is exact for the per-op relaxation (first-in first-out relabelling; sorting preserves matched
+lower bounds) and has no group symmetry.
+
+| Instance | classes (of ops) | LP | IP at LP bound, 1 worker, dtime 8-10 |
+|---|---|---:|---|
+| r3b64 | 116 (431) | 53 | min latency: **feasible at 53** (2.6 dtime); FMA latency 2: UNKNOWN |
+| r4b64 | 179 (627) | 71 | min latency: UNKNOWN |
+
+So with minimum latencies the relaxation itself reaches 53 at r3b64: proving 54 needs what the relaxation drops
+(the multiply-add path's latency 2, scratch, CSE-shared subtracts), not a stronger LP of the same rows. The FMA
+latency makes 53 hard for the relaxation too, which points at the select latency as the binding difference.
+
 ## Dominance
 
-Pending. Each candidate will state the class it covers and be proved parametrically.
+Candidate (class-wide, argument above; Z3 statement pending): **first-in first-out among isomorphic groups.** Class:
+G groups whose dependency graphs are isomorphic with equal encodings and latencies, interacting only through
+shared ops and engine capacity, unit tasks, latency independent of the encoding chosen. Claim: some optimal
+schedule issues the k-th op of every group in group order (relabel per op by issue order; edges hold because
+sorting preserves `a_j >= b_j + l`; resource use unchanged; live words per cycle never increase, since
+`#groups with all readers done >= min_r N[r,t]` turns into equality). This licenses ordering rows on EVERY
+corresponding op pair (not just one anchor per group, as `--cpsat-symmetry-rows checked` does). It does not yet
+cover the full model: encoding-dependent latency (select on the multiply-add path: 2, vselect: 1) and split
+lanes of shifted ops break the sorting step, and the groups here differ in their address ops (r3b64: 45 vs 46
+ops). Those are the cases to prove or to restrict the rows to.
 
 ## Reproduce
 
