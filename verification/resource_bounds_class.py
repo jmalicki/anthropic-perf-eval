@@ -92,11 +92,13 @@ ledger):
   unconditional in o's shift literal and give ``L_k(o) >= L_k(p) + 1`` when p is shifted and
   ``>= c(p) + 1`` otherwise (``OpTimes::lane_ready``, op_times.rs:467; same lane index,
   ``element_dep_map``). The exported-model checks in ``tests/test_cpsat_lane_model.py`` verify
-  these issue and lane inequalities for every edge of the exercised models against the
-  scheduler's dependency list. More rows only remove solutions.
+  these issue and lane inequalities for every hard dependency of the exercised models
+  against the scheduler's SSA records. The check uses the uncompacted rows. Redundant
+  precedence compaction preserves the inequalities by implication.
 * A2. Every slot the model creates is in its engine's cumulative (section 8, model.rs:1872).
-  Not true of a window probe's pruned ops (``CpsatWindow::pruned_ops``): the claim covers the
-  whole-program and section models, not window probes.
+  Window probes omit some intervals (``CpsatWindow::pruned_ops``). The model still runs
+  energetic tightening when its mode is enabled for a probe. This proof covers the
+  whole-program and section models.
 * A3. Every issue, lane and completion variable has a domain inside ``[0, horizon - 1]``
   (op_times.rs:251-264), with the same ``horizon`` passed to the rule (model.rs:738).
 * A4. The rule gets the model's shiftable set (model.rs:553 and model.rs:744 use the same
@@ -326,24 +328,28 @@ def check_edge_head_shiftable_vbroadcast(ctx=None):
 def check_node_head(ctx=None):
     """RBC6: the rule's definitions for o, given (b)-(d) on every predecessor, give IH(o).
 
-    Predecessors are represented by the one that attains ``from_producers`` (``q``) and an
-    arbitrary other one (``p``); a node without predecessors has ``from_producers = 0``.
+    The maximum predecessor issue bound and the maximum lane-ready bound can come
+    from different predecessors. The lane-ready predecessor is ``q``. A node without
+    predecessors has ``from_producers = 0``.
     """
     start = time.time()
     s = Solver(ctx=ctx)
     o, q = _Op("o", ctx), _Op("q", ctx)
     has_preds = Bool("has_preds", ctx)
-    window, asap = Int("window", ctx), Int("asap", ctx)
+    window, asap, pred_issue = (Int(name, ctx) for name in ("window", "asap", "pred_issue"))
     s.add(o.invariants())
-    # IH-derived facts on predecessors (RBC5 (b)-(d)).
-    s.add(Implies(has_preds, And(q.ready <= q.ilb + 1, o.c >= q.ilb + 1, Implies(o.shiftable, o.lane >= q.ready))))
+    # RBC5(b) holds at the predecessor attaining the issue max, and RBC5(c)-(d) at q.
+    s.add(Implies(has_preds, And(
+        o.c >= pred_issue, pred_issue >= q.ilb + 1, q.ready <= q.ilb + 1,
+        Implies(o.shiftable, o.lane >= q.ready),
+    )))
     # Window bound and input asap hold on S (composition step 1); lanes have domain >= 0.
     s.add(o.c >= window, o.c >= asap, o.c >= 0)
     # The rule (resource_bounds.rs:253-269): issue_lb is the max of these terms (>= each);
     # from_producers is q's lane_ready, or 0 without predecessors.
     s.add(o.ilb >= asap, o.ilb >= 0, o.ilb >= window)
-    s.add(Implies(has_preds, o.ilb >= q.ilb + 1))
-    s.add(Or(o.ilb == asap, o.ilb == 0, o.ilb == window, And(has_preds, o.ilb == q.ilb + 1)))
+    s.add(Implies(has_preds, o.ilb >= pred_issue))
+    s.add(Or(o.ilb == asap, o.ilb == 0, o.ilb == window, And(has_preds, o.ilb == pred_issue)))
     s.add(o.fp == If(has_preds, q.ready, 0))
     s.add(o.llb == If(o.shiftable, If(o.ilb < o.fp, o.ilb, o.fp), o.ilb))
     s.add(o.ready == If(o.vb_opt, o.fp, o.llb + 1))
