@@ -120,7 +120,7 @@ def hint_makespan(m):
     return coeff * hint[var] + off
 
 
-def solve(m, dtime, workers, wall, seed=0):
+def solve(m, dtime, workers, wall, seed=0, params=None):
     from google.protobuf import text_format
     from ortools.sat.python import cp_model
 
@@ -134,6 +134,13 @@ def solve(m, dtime, workers, wall, seed=0):
     p.num_workers = workers
     p.interleave_search = workers > 1
     p.random_seed = seed
+    for k, v in (params or {}).items():
+        setattr(p, k, v)
+    # Bound events from the log (first one = the bound after presolve and the root LP).
+    p.log_search_progress = True
+    p.log_to_stdout = False
+    log = []
+    s.log_callback = log.append
     traj = []
     t0 = time.time()
 
@@ -153,9 +160,16 @@ def solve(m, dtime, workers, wall, seed=0):
     best = r.objective_value if name in ("OPTIMAL", "FEASIBLE") else None
     dtime_best = next((t["dtime"] for t in traj if best is not None and t["objective"] <= best), None)
     used = round(r.deterministic_time, 3)
+    bound_events = []
+    for line in log:
+        mm = re.match(r"^#(Bound|Done|Model)\s+([\d.]+)s\s+best:(\S+)\s+next:\[(\S*?),", line)
+        if mm and mm.group(1) == "Bound":
+            bound_events.append((float(mm.group(2)), mm.group(4)))
     return {
         "status": name,
         "best": best,
+        "first_bound": bound_events[0][1] if bound_events else None,
+        "bound_events": bound_events[:20],
         "bound": r.best_objective_bound,
         "dtime_budget": dtime,
         "dtime_used": used,
