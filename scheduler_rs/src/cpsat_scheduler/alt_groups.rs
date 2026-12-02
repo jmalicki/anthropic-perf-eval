@@ -998,6 +998,25 @@ mod cpsat_tests {
     }
 
     #[test]
+    fn alternative_groups_require_constant_makespan_rows() {
+        use crate::cpsat_scheduler::{CpsatTuning, MakespanRows};
+
+        let (ops, groups) = selects(1);
+        for makespan_rows in [MakespanRows::Static, MakespanRows::FactoredStatic, MakespanRows::Bucketed] {
+            let result = schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig {
+                    tuning: CpsatTuning { makespan_rows, ..Default::default() },
+                    ..Default::default()
+                },
+                SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() },
+                None,
+            );
+            assert_eq!(result.unwrap_err(), "alternative groups: use --cpsat-makespan-rows floor");
+        }
+    }
+
+    #[test]
     fn projected_floor_charges_slots_common_to_all_forms() {
         use crate::cpsat_scheduler::makespan_rows::{projected_bound, projected_paths, OpClasses, RowCaps, RowEngine};
         use std::collections::HashSet;
