@@ -115,6 +115,7 @@ pub fn apply_transform_with(
             false,
             None,
             &[],
+            false,
         )?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
@@ -328,6 +329,7 @@ impl Pass for TransformPass {
                     ctx.config.compiler.packet_grandchild_shared_sink,
                     ctx.config.compiler.packet_grandchild_reload_banks,
                     &ctx.config.compiler.packet_child_shared_bank_sites,
+                    ctx.config.compiler.packet_child_dedicated_bank,
                 )?
             } else if t == TransformKind::PackXor {
                 let b = batch_size.ok_or("pack-xor needs the batch size")?;

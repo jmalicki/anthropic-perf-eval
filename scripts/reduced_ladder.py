@@ -191,9 +191,9 @@ class NativeCpsat:
     dtime: float  # deterministic-time budget per solve: the same command gives the same kernel
     workers: int = 4
     symmetry_rows: str = "checked"  # checked | none (declared rows are not justified by a proof)
-    # Known model bugs (cpsat-bounds, 2026-12-02): these redundant capacity rows can cut feasible
-    # schedules, so a miss with them in would be a false (B). Leave them out until the fixes land.
-    disable: str = "capacity_valu,capacity_load"
+    # Constraint groups to leave out (comma-separated; empty: the full model). capacity_valu and
+    # capacity_load were left out until their fixes landed (#317, #297); both are in the model now.
+    disable: str = ""
     time_limit: float = 3600.0  # wall-clock backstop only; a run that ends on it is reported
 
     def generator_flags(self) -> list[str]:
@@ -229,7 +229,8 @@ class NativeCpsat:
     def describe(self) -> str:
         return (
             f"CP-SAT open model (no ALAP cap, makespan objective, symmetry rows {self.symmetry_rows}), "
-            f"deterministic time {self.dtime}, {self.workers} workers, without {self.disable}"
+            f"deterministic time {self.dtime}, {self.workers} workers"
+            + (f", without {self.disable}" if self.disable else ", all constraint groups")
         )
 
 
@@ -1461,12 +1462,12 @@ def cached_prefix_slice(public: int, groups: int, rounds: int, out: Path) -> dic
     return row
 
 
-def prefix_native_row(groups: int, rounds: int, variant: str, out: str, dtime: float, workers: int) -> dict:
+def prefix_native_row(groups: int, rounds: int, variant: str, out: str, solver_options: dict) -> dict:
     """One scripts/research/prefix_native.py build (CP-SAT), for call_isolated."""
     from scripts.research.prefix_native import build
 
     Path(out).mkdir(parents=True, exist_ok=True)
-    row = build(groups, rounds, variant, dtime, Path(out), workers)
+    row = build(groups, rounds, variant, Path(out), NativeCpsat(**solver_options))
     kernel = Path(out) / f"h10-b{8 * groups}-r{rounds}-{variant}.kernel.json"
     row["instrs"] = json.loads(kernel.read_text())["instrs"]
     return row
@@ -1544,8 +1545,7 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
                 rounds,
                 variant,
                 str(ctx.out / "prefix-native"),
-                solver.dtime,
-                solver.workers,
+                asdict(solver),
                 log=log,
             )
             if not native_row.get("proved"):
@@ -2151,6 +2151,12 @@ FAMILY_NOTES = {
         "throughput-bound. A batch-slice verdict therefore compares per-group dependence depth plus setup, not "
         "the work-lane gap that separates 895 from 880 at full size."
     ),
+    "round-prefix": (
+        "Reproduce the full-model CP-SAT comparison with "
+        "`uv run python -m scripts.reduced_ladder --family round-prefix --native-cpsat 10`. "
+        "The native and reference solves each have a budget of 10 deterministic time units and use four workers. "
+        "The native builds use the makespan objective, checked symmetry rows and every capacity constraint group."
+    ),
     "public-fragment": (
         "Retained slices of public tapes replayed in their original bundles. Their spans are not compacted "
         "programs and are never compared."
@@ -2307,7 +2313,7 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--native-cpsat-disable",
         default=NativeCpsat.disable,
-        help="CP-SAT constraint groups to leave out (default: the two with known bugs)",
+        help="CP-SAT constraint groups to leave out (default: none)",
     )
     parser.add_argument("--list", action="store_true", help="list rungs and exit")
     parser.add_argument("--markdown", action="store_true", help="print the table from saved results; run nothing")

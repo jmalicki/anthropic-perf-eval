@@ -9,13 +9,12 @@ recorded in `run_options.cpsat_tuning` with the certificate's sha256 and the op-
 
 **Why.** CP-SAT's own bound on these models is the capacity floor (its LP has one energy row per
 cumulative); the time-indexed relaxation sees ramp-up and drain. Measured on the reduced benchmark set
-(docs/research/cpsat-bound-diagnosis.md): r3b64 47 -> 53, r4b64 66 -> 71, and at 16 rounds W2's all64
-graph 887 (bucketed GLOP value, not certified). With the floor at 53, r3b64 also found a better schedule (54
-against 55 at the same budget, a single run each):
-search no longer spends effort below the floor. CP-SAT does not find this bound itself even when the
-time-indexed rows are in the model (the pure time-indexed integer program at r3b64, H = 52, is
-LP-infeasible and CP-SAT still returns UNKNOWN after 120 deterministic time), so the bound is computed
-outside and injected.
+(docs/research/cpsat-bound-diagnosis.md) yielded r3b64 47 → 53 and r4b64 66 → 71.
+The 16-round all64 graph yielded a bucketed GLOP value of 887 without a certificate.
+In the [matched r3b64 runs](levels/r3b64_table.md), the bucketed model reached a 54-cycle
+incumbent with a solver bound of 49. Giving that model the certified 53-cycle floor retained
+the 54-cycle incumbent within the 30-unit deterministic budget. It took 27.013 deterministic
+units to reach 54 with the floor, versus 11.234 without the floor, for seed 0.
 
 ## What is proved and what is measured
 
@@ -35,14 +34,13 @@ outside and injected.
   on the benchmark schedules. The projection has no machine proof for the model as a whole.
 - **Checked at run time:** the certificate is for the op graph this build scheduled (digest of ops,
   dependencies with latencies and alternatives, including the slot offset); otherwise the generator stops.
-- **Measured:** GLOP's LP bound values and times. All bounds are for the emitted ops (an emission), never
+- **Measured:** GLOP's LP bound values. All bounds are for the emitted ops (an emission), never
   for the problem.
 
 ## Cost
 
-Exact per-cycle LP up to 3,000 ops (r3b64 9 s, r4b64 40 s, r6b64 about 10 minutes for the LP plus the
-certificate); above that the first and last 24 cycles are exact and the middle is one bucket (16 rounds:
-7 to 10 minutes per horizon, about 20 minutes with the certificate). Single-threaded and deterministic.
+The LP uses exact per-cycle rows for instances up to 3,000 ops. For larger instances it uses
+exact rows for the first and last 24 cycles, with one bucket for the middle cycles.
 
 ## Test
 

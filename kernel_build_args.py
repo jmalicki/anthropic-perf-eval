@@ -311,6 +311,8 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_shared_sink": False,
     "packet_grandchild_reload_banks": None,
     "packet_child_shared_bank_sites": None,
+    "packet_child_dedicated_bank": False,
+    "relax_dead_sink_waw": False,
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
@@ -559,6 +561,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of eligible groups to begin a pointer chain per round")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
+    group.add_argument("--packet-child-dedicated-bank", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Give selected packet children a reload bank separate from the grandchild banks.")
+    group.add_argument("--relax-dead-sink-waw", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Relax sink-only output dependencies before a proven unobserved restore.")
     group.add_argument("--packet-child-shared-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
                        help="Child selectors that borrow their grandchild bank, as [round, group] pairs.")
     group.add_argument("--packet-grandchild-shared-sink", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
@@ -728,6 +734,15 @@ def emission_options(get) -> dict:
         if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
         options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
+    for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw"):
+        value = get(name, None)
+        if value is None and isinstance(plan, dict):
+            value = plan.get(name, plan.get("build_options", {}).get(name))
+        if value is not None and type(value) is not bool:
+            raise ValueError(f"{name} must be a boolean")
+        options[name] = bool(value)
+    if options["packet_child_dedicated_bank"] and not child_sites:
+        raise ValueError("packet_child_dedicated_bank requires selected child sites")
     share_sink = get("packet_grandchild_shared_sink", None)
     if share_sink is None and isinstance(plan, dict):
         share_sink = plan.get("packet_grandchild_shared_sink", plan.get("build_options", {}).get("packet_grandchild_shared_sink"))
@@ -1117,10 +1132,14 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "wavefront key; 'feeds-load-first' flow ops that a non-final load depends on (the "
                             "selects before the mid-kernel gathers) before the others "
                             "(docs/GREEDY_SHAPE_ABLATION.md section 12); 'chain-first' flow ops by group (chain) rank, then key")
-    group.add_argument("--greedy-select-overflow", choices=["never", "valu"], default="never",
-                       help="Where a SelectChoice with a one-op multiply_add form runs: 'never' (default) always "
-                            "a flow vselect; 'valu' the multiply_add on the vector ALU when the flow slot is taken "
-                            "in that cycle and a vector slot is free (docs/GREEDY_SHAPE_ABLATION.md section 12)")
+    group.add_argument("--greedy-select-overflow", choices=["never", "valu", "valu2"], default="never",
+                       help="Where a SelectChoice runs when the flow slot is taken: 'never' (default) always "
+                            "a flow vselect; 'valu' the one-op multiply_add form (selects with a precomputed "
+                            "delta) on the vector ALU when a vector slot is free (docs/GREEDY_SHAPE_ABLATION.md "
+                            "section 12); 'valu2' also the two-op form of selects without a delta (subtract, "
+                            "then multiply_add one cycle later, result one cycle later) when a vector slot is "
+                            "free now and next cycle. An ablation switch and a CP-SAT warm-start generator, "
+                            "not a tuned option")
     group.add_argument("--greedy-budget-force", choices=["same-cycle", "stall"], default="same-cycle",
                        help="Scratch model words: when an op the greedy's budget check deferred is forced past "
                             "the budget. 'same-cycle' (default) forces one deferred op per cycle whenever it has "
@@ -1177,7 +1196,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     _constraint_names = ", ".join(scheduler_rs.optional_constraint_group_names())
     group.add_argument("--disable-cpsat-constraints", type=str, default=None,
                        metavar="GROUP1,GROUP2,...",
-                       help=f"Disable CP-SAT constraint groups. Valid: {_constraint_names}")
+                       help="Disable CP-SAT constraint groups. Use an empty value to enable every group. "
+                            f"Valid: {_constraint_names}")
     group.add_argument("--no-cse-groups", action="store_true",
                        help="Disable CSE groups (debugging depth-3)")
     group.add_argument("--enable-trace-ids", action="store_true",
@@ -1225,16 +1245,16 @@ def check_greedy_shape_combinations(get) -> None:
     `config::check_greedy_shape_combinations`, which guards direct binding calls).
 
     Raises:
-        ValueError: --greedy-select-overflow-limit without --greedy-select-overflow valu;
+        ValueError: --greedy-select-overflow-limit without --greedy-select-overflow valu or valu2;
             --greedy-load-priority or --greedy-flow-priority other than key without
             --greedy-priority wavefront;
-            --greedy-select-overflow valu when a fixed select encoding (--select-choice fma or
+            --greedy-select-overflow valu or valu2 when a fixed select encoding (--select-choice fma or
             vselect), the select-choice hint pass (--select-choice-hint-pass, --hint-passes) or
             --schedule-with-fixed-choices owns the select encoding.
     """
     overflow = get("greedy_select_overflow", "never")
-    if get("greedy_select_overflow_limit") is not None and overflow != "valu":
-        raise ValueError("--greedy-select-overflow-limit needs --greedy-select-overflow valu; otherwise it is ignored")
+    if get("greedy_select_overflow_limit") is not None and overflow not in ("valu", "valu2"):
+        raise ValueError("--greedy-select-overflow-limit needs --greedy-select-overflow valu or valu2; otherwise it is ignored")
     load_priority = get("greedy_load_priority", "key")
     if load_priority != "key" and get("greedy_priority", "fifo") != "wavefront":
         raise ValueError(f"--greedy-load-priority {load_priority} orders the wavefront priority only; "
@@ -1247,7 +1267,7 @@ def check_greedy_shape_combinations(get) -> None:
     if alu_priority != "key" and get("greedy_priority", "fifo") != "wavefront":
         raise ValueError(f"--greedy-alu-priority {alu_priority} orders the wavefront priority only; "
                          "it needs --greedy-priority wavefront")
-    if overflow == "valu":
+    if overflow in ("valu", "valu2"):
         select_choice = get("select_choice", "optimize")
         if select_choice != "optimize":
             owner = f"--select-choice {select_choice}"
@@ -1258,7 +1278,7 @@ def check_greedy_shape_combinations(get) -> None:
         else:
             owner = None
         if owner:
-            raise ValueError(f"--greedy-select-overflow valu is ignored when {owner} owns the select encoding")
+            raise ValueError(f"--greedy-select-overflow {overflow} is ignored when {owner} owns the select encoding")
 
 
 def check_encoding_option_combinations(get) -> None:
@@ -1349,14 +1369,16 @@ def args_to_build_kwargs(
     per_section_optimize = None if per_section is None or per_section <= 0 else per_section
     tree_reduce_max_depth = max(2, min(4, get("tree_reduce_max_depth", 3)))
 
-    disable_raw = get("disable_cpsat_constraints") or os.environ.get("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS")
+    disable_raw = get("disable_cpsat_constraints")
+    if disable_raw is None:
+        disable_raw = os.environ.get("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS")
     optional_constraint_groups_to_disable = None
-    if disable_raw:
-        optional_constraint_groups_to_disable = []
-        for s in disable_raw.split(","):
-            t = s.strip()
-            if t:
-                optional_constraint_groups_to_disable.append(scheduler_rs.OptionalConstraintGroup.from_str(t))
+    if disable_raw is not None:
+        optional_constraint_groups_to_disable = [
+            scheduler_rs.OptionalConstraintGroup.from_str(group.strip())
+            for group in disable_raw.split(",")
+            if group.strip()
+        ]
 
     # CP-SAT tuning: send only what was set; record the effective values (defaults filled in by Rust).
     cpsat_tuning = {

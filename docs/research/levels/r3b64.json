@@ -1,0 +1,176 @@
+[
+ {
+  "level": 5,
+  "step": "0. open, pre-fix rows (export 7259e57b; old capacity_valu / capacity_load)",
+  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/r3b64/open.pb",
+  "restrictions": [
+   {
+    "name": "capacity_valu / capacity_load overcount",
+    "class": "bug",
+    "why": "cut valid schedules (#297, #317)"
+   },
+   {
+    "name": "energetic ASAP/ALAP",
+    "class": "D",
+    "why": "RB* (Z3)"
+   }
+  ]
+ },
+ {
+  "level": 5,
+  "step": "1. open, rows fixed (#297, #317), no ASAP/ALAP tightening",
+  "pb": "$LEVELS_EXPORT_DIR/r3b64/open-notight.pb",
+  "restrictions": []
+ },
+ {
+  "level": 3,
+  "step": "2. + resource-aware ASAP/ALAP (energetic)",
+  "pb": "$LEVELS_EXPORT_DIR/r3b64/open.pb",
+  "restrictions": [
+   {
+    "name": "energetic ASAP/ALAP",
+    "class": "D",
+    "why": "RB* (Z3, verification/resource_bounds.py)"
+   }
+  ]
+ },
+ {
+  "level": 5,
+  "step": "3. + sorted/pinned lanes",
+  "pb": "$LEVELS_EXPORT_DIR/r3b64/open-lanes.pb",
+  "restrictions": [
+   {
+    "name": "energetic ASAP/ALAP",
+    "class": "D",
+    "why": "RB*"
+   },
+   {
+    "name": "sorted-pinned lanes",
+    "class": "D",
+    "why": "verification/lane_model.py"
+   }
+  ]
+ },
+ {
+  "level": 5,
+  "step": "4. Historical diagnostic: checked group symmetry before #342",
+  "pb": "~/.cache/anthropic-perf-eval/frontier/cpsat-bench/levels/r3b64/open-dom.pb",
+  "restrictions": [
+   {
+    "name": "energetic ASAP/ALAP",
+    "class": "D",
+    "why": "RB*"
+   },
+   {
+    "name": "sorted-pinned lanes",
+    "class": "D",
+    "why": "lane_model.py"
+   },
+   {
+    "name": "checked symmetry anchors",
+    "class": "bug",
+    "why": "The pre-#342 detector misses some external keep_live and delta readers."
+   }
+  ]
+ },
+ {
+  "level": 3,
+  "step": "6. Step 3 + bucketed makespan rows (checked symmetry off)",
+  "pb": "$LEVELS_EXPORT_DIR/r3b64/open-lanes-rows.pb",
+  "restrictions": [
+   {
+    "name": "energetic ASAP/ALAP",
+    "class": "D",
+    "why": "RB*"
+   },
+   {
+    "name": "sorted-pinned lanes",
+    "class": "D",
+    "why": "lane_model.py"
+   },
+   {
+    "name": "makespan rows",
+    "class": "D",
+    "why": "valid rows, verification/makespan_rows.py"
+   }
+  ]
+ },
+ {
+  "level": 3,
+  "step": "7. Step 6 + certified LP floor (#319)",
+  "pb": "$LEVELS_EXPORT_DIR/r3b64/open-lanes-rows.pb",
+  "lb": 53,
+  "lb_source": "Corrected #335 FMA-latency LP, exact Farkas check at 52",
+  "restrictions": [
+   {
+    "name": "step 6 restrictions",
+    "class": "D",
+    "why": "as above"
+   },
+   {
+    "name": "makespan >= 53",
+    "class": "D",
+    "why": "LP certificate; relaxation validity argued, not machine-proved"
+   }
+  ],
+  "certificate": "$LEVELS_EXPORT_DIR/floor.json",
+  "pb_sha256": "1e56921cdb9746c53244541d94ca9efa9d21c66191b3ac1f09f6f826febea0da",
+  "graph_sha256": "d989c5592cfabfb32d5ac0a4e58fea4140ee3e4189eab0b3009b51433194765c"
+ },
+ {
+  "level": 5,
+  "step": "7w. model fix: delta select's true-arm edge only on the vselect form (#345)",
+  "not_applicable": "0 of 8 selects on the benchmark emission have a precomputed delta"
+ },
+ {
+  "level": 4,
+  "step": "8a. Stage 1 control: packet-free 902 base reduced to r3b64, open model + certified LP floor 50",
+  "restrictions": [
+   {
+    "name": "capacity_valu / capacity_load off",
+    "class": "-",
+    "why": "The Stage 1 experiment disabled the optional capacity rows, retaining the scheduling cumulatives."
+   },
+   {
+    "name": "no checked symmetry, free lanes, no makespan rows",
+    "class": "-",
+    "why": "Common settings of both Stage 1 model exports."
+   }
+  ],
+  "pb": "$LEVELS_STAGE1_DIR/base.cpsat.pb",
+  "lb": 50,
+  "lb_source": "Corrected #335 FMA-latency LP, exact Farkas check at 49",
+  "note": "Separate fixed emission from the benchmark arm (steps 0–7).",
+  "certificate": "$LEVELS_STAGE1_DIR/base.floor.json",
+  "pb_sha256": "733ac06151565401bd8c5a445598f25f66fa3952076169902349791f7d7a80ab",
+  "graph_sha256": "f49e330a1c19c9e2093afda3ea64e4232c44e5212e711cfd3b043fe26ed5d7ce"
+ },
+ {
+  "level": 4,
+  "step": "8b. Stage 1 pick (FOLD+HR) on the packet-free 902 base, open model + certified LP floor 48",
+  "restrictions": [
+   {
+    "name": "capacity_valu / capacity_load off",
+    "class": "-",
+    "why": "The Stage 1 experiment disabled the optional capacity rows, retaining the scheduling cumulatives."
+   },
+   {
+    "name": "no checked symmetry, free lanes, no makespan rows",
+    "class": "-",
+    "why": "Common settings of both Stage 1 model exports."
+   },
+   {
+    "name": "FOLD+HR fixed by Stage 1",
+    "class": "H",
+    "why": "The plan selection fixes two transforms before scheduling."
+   }
+  ],
+  "pb": "$LEVELS_STAGE1_DIR/pick.cpsat.pb",
+  "lb": 48,
+  "lb_source": "Corrected #335 FMA-latency LP, exact Farkas check at 47",
+  "note": "Separate fixed emission from the benchmark arm (steps 0–7).",
+  "certificate": "$LEVELS_STAGE1_DIR/pick.floor.json",
+  "pb_sha256": "ea79e3d2dadf924baa8017940aeaba5dc0e5b5730a8148b96bf806c88148ca00",
+  "graph_sha256": "cff3a8500b1cd729c04ceb1f77b6989e85441734fb5590025b1224ac7c6cb29b"
+ }
+]

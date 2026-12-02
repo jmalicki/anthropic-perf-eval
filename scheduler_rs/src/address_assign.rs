@@ -270,9 +270,14 @@ impl LivenessUse for OpLiveness<'_> {
         // covered by true_val's interval (e.g. interval [8,8] vs read at cycle 20).
         if op.opcode == Opcode::SelectChoice && ctx.select_fma_ops.contains(&op.id) && op.srcs.len() >= 3 {
             let read_at = op.cycle + 1;
+            // With a precomputed delta the multiply_add reads (cond, delta, false), never the
+            // true arm (`SsaOp::true_arm_read_only_by_vselect`).
+            let unread = op.true_arm_read_only_by_vselect();
             for src in &op.srcs {
                 if let Operand::VReg(v) = src {
-                    out.push((*v, read_at));
+                    if Some(*v) != unread {
+                        out.push((*v, read_at));
+                    }
                 }
             }
             if let Some(delta_vreg) = op.delta_vreg {
@@ -469,7 +474,17 @@ pub fn compute_live_intervals(
     // Only extend when the VReg is never read: if it is read at the same cycle as def ([C, C]),
     // we must not extend, so that two such VRegs (e.g. two vstore value sources at cycle C)
     // remain distinct for allocation and get different addresses.
-    let used_vregs: HashSet<VReg> = ops.iter().flat_map(|op| op.srcs.iter().filter_map(|s| s.as_vreg())).collect();
+    // An operand the op does not read on its chosen form is no use: a delta select on the
+    // multiply-add form does not read its true arm (`SsaOp::true_arm_read_only_by_vselect`).
+    let used_vregs: HashSet<VReg> = ops
+        .iter()
+        .flat_map(|op| {
+            let unread = (op.opcode == Opcode::SelectChoice && config.select_fma_ops.contains(&op.id))
+                .then(|| op.true_arm_read_only_by_vselect())
+                .flatten();
+            op.srcs.iter().filter_map(|s| s.as_vreg()).filter(move |v| Some(*v) != unread)
+        })
+        .collect();
     for (vreg, interval) in intervals.iter_mut() {
         if interval.start == interval.end && !used_vregs.contains(vreg) {
             // Dead VReg: written but never read. Extend by 1 to prevent
