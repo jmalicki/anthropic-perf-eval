@@ -322,8 +322,7 @@ def terminal_caps(model, resources, names, horizon, rows, work, capacity):
     return len(last_groups), len(parent_groups), last, penultimate
 
 
-def certificate(path, *, startup, rlimit, expected_sha=None):
-    data = path.read_bytes()
+def certificate(data, *, startup, rlimit, expected_sha=None):
     digest = sha256(data).hexdigest()
     require(expected_sha is None or digest == expected_sha, "export SHA-256 mismatch")
     model = pb.CpModelProto.FromString(data)
@@ -357,10 +356,10 @@ def certificate(path, *, startup, rlimit, expected_sha=None):
     }
 
 
-def decision_replay(model_path, horizon, dtime, floor):
+def decision_replay(data, horizon, dtime, floor):
     from ortools.sat.python import cp_model
 
-    proto = pb.CpModelProto.FromString(model_path.read_bytes())
+    proto = pb.CpModelProto.FromString(data)
     makespan = next(i for i, v in enumerate(proto.variables) if v.name == "makespan")
     # The reference makespan-884 hint exceeds the measured decision horizon.
     proto.ClearField("solution_hint")
@@ -411,14 +410,13 @@ def main():
     parser.add_argument("--dtime", type=float, default=2.0)
     args = parser.parse_args()
     try:
-        result = certificate(args.model, startup=args.startup, rlimit=args.rlimit, expected_sha=args.sha256)
+        data = args.model.read_bytes()
+        result = certificate(data, startup=args.startup, rlimit=args.rlimit, expected_sha=args.sha256)
         if args.compare_horizon is not None:
             require(args.dtime > 0, "expected a positive deterministic budget")
             result["decision_horizon"] = args.compare_horizon
-            result["control"] = decision_replay(args.model, args.compare_horizon, args.dtime, None)
-            result["with_floor"] = decision_replay(
-                args.model, args.compare_horizon, args.dtime, result["makespan_floor"]
-            )
+            result["control"] = decision_replay(data, args.compare_horizon, args.dtime, None)
+            result["with_floor"] = decision_replay(data, args.compare_horizon, args.dtime, result["makespan_floor"])
     except ValueError as error:
         parser.exit(1, f"certificate failed: {error}\n")
     print(json.dumps(result, indent=2))
