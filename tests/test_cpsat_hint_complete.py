@@ -87,11 +87,11 @@ def _export_model(tmp_path, extra):
         # Guard for the redundant capacity rows (BUGS.md, capacity_valu and delta selects): the
         # default emission's depth-1 selects carry a precomputed delta, and select overflow puts
         # them on the multiply-add path when FLOW is taken, with every redundant group enabled.
-        # With split shifts and ALU-derived constants the hint exercises every alternative the
-        # rows count.
+        # Split shifts too (ALU-derived constants cannot be hinted to CP-SAT: --greedy-const-policy
+        # is greedy-only).
         pytest.param(
             ["--rounds", "3", "--greedy-barriers", "none", "--greedy-priority", "wavefront",
-             "--greedy-select-overflow", "valu", "--greedy-split-shift", "--greedy-const-policy", "alu-first",
+             "--greedy-select-overflow", "valu", "--greedy-split-shift",
              "--cpsat-split-shift-hint", "--cpsat-greedy-bounds", "policy-only"],
             marks=pytest.mark.deep,
         ),
