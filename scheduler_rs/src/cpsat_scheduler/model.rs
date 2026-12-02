@@ -4708,7 +4708,7 @@ pub fn schedule_ssa_cpsat(
             &caps,
             makespan,
             horizon,
-            tuning.makespan_rows == MakespanRows::Bucketed,
+            tuning.makespan_rows,
             &hint,
         );
         for &(var, value) in &added.hints {
@@ -4731,6 +4731,12 @@ pub fn schedule_ssa_cpsat(
                 added.literal_rows,
                 added.buckets,
                 added.new_vars
+            );
+        }
+        if verbose && tuning.makespan_rows == MakespanRows::FactoredStatic {
+            eprintln!(
+                "  Factored static work: {} shared counts, {} nonzeros saved",
+                added.new_vars, added.factored_nonzeros_saved,
             );
         }
         // Every row holds in every schedule (verification/makespan_rows.py), so a greedy
