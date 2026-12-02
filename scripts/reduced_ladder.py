@@ -162,6 +162,10 @@ class Rung:
     fix: str = ""  # the optimisation known to close the defect, if any
     fix_state: str = "not started"  # not started | hand-written match | compiler emits it | landed
     reported: str = ""  # external rungs: the owner's reported verdict and where (not run here)
+    # Whole-kernel rungs: the memory contract (solver/memory_contract, problem tree-hash) both
+    # sides are checked under, as MemoryContract.name. None for fragment rungs, whose memory
+    # permissions are the FragmentMemory interface in `contract` (docs/EXECUTION_CONTRACT.md).
+    memory_contract: str | None = None
 
     @property
     def caps(self) -> dict[str, int]:
@@ -183,6 +187,15 @@ class Context:
         return MACHINE_CAPS[self.machine.split()[0]]
 
 
+# Every rung family is whole-kernel (rungs must name a memory contract), fragment (its memory
+# permissions are the FragmentMemory interface in `contract`) or external (owner's PR; may name
+# one); a new family is added to one of these.
+WHOLE_KERNEL_FAMILIES = frozenset({"cold-kernel", "batch-slice"})
+# nwa-child-select: nwa/* replay tape slices with memory immutable, nwa-loaded/* compare values in
+# scratch with a Python oracle; neither has a memory output, so both are fragments.
+FRAGMENT_FAMILIES = frozenset({"warm-fragment", "public-fragment", "fragment", "nwa-child-select"})
+EXTERNAL_FAMILIES = frozenset({"external"})
+
 RUNGS: dict[str, Rung] = {}
 
 
@@ -195,6 +208,21 @@ def register(rung: Rung) -> Rung:
         )
     if rung.machine.split()[0] not in MACHINE_CAPS:
         raise ValueError(f"{rung.name}: unknown machine {rung.machine!r}")
+    if rung.family not in WHOLE_KERNEL_FAMILIES | FRAGMENT_FAMILIES | EXTERNAL_FAMILIES:
+        raise ValueError(
+            f"{rung.name}: family {rung.family!r} is in none of WHOLE_KERNEL_FAMILIES, FRAGMENT_FAMILIES, "
+            "EXTERNAL_FAMILIES"
+        )
+    if rung.family in WHOLE_KERNEL_FAMILIES and rung.memory_contract is None:
+        raise ValueError(f"{rung.name}: a whole-kernel rung names its memory contract")
+    if rung.family in FRAGMENT_FAMILIES and rung.memory_contract is not None:
+        raise ValueError(f"{rung.name}: a fragment rung's memory permissions are its FragmentMemory `contract`")
+    if rung.memory_contract is not None:
+        from solver.memory_contract import MemoryContract
+
+        canonical = MemoryContract.parse(rung.memory_contract).name
+        if canonical != rung.memory_contract:
+            raise ValueError(f"{rung.name}: memory contract {rung.memory_contract!r} is spelled {canonical!r}")
     RUNGS[rung.name] = rung
     return rung
 
@@ -849,6 +877,7 @@ for _h, _b, _r in COLD_SHAPES:
                 interface=f"cold root-start kernel h{_h}/b{_b}/r{_r}: raw tree, zero indices, values -> final values",
                 machine="full 12/6/2/2/1",
                 contract="graded values-only (both header layouts, frame outside index)",
+                memory_contract="frame-preserving,extra_room=preserved",
                 native_how=f"generate_ssa_kernel.py --use-greedy, reduced_full_kernels mode {_mode}",
                 reference_how="none: public builders assert h10/b256/r16 (880, 865) or are fixed tapes (861, 864)",
                 reference_kind="none",
@@ -891,6 +920,7 @@ for _h, _b in ((4, 8), (6, 16)):
                     interface=f"cold kernel h{_h}/b{_b}/r{_h + 1}, full memory image (values and indices)",
                     machine="full 12/6/2/2/1" if _profile == "standard" else "half 6/3/1/1/1",
                     contract="whole final memory equals reference_kernel2",
+                    memory_contract="frame-preserving,indices=must-equal,extra_room=preserved",
                     native_how="scripts/research/reduced_packet_machine.py (hand emitter)",
                     reference_how="none",
                     reference_kind="none",
@@ -963,6 +993,7 @@ for _h, _b in ((6, 8), (7, 16)):
                     "full output (values + indices), frame preserved; final memory only: both sides run with "
                     "pauses disabled (simulate_samples, enable_pause=False), so per-yield states are not observed"
                 ),
+                memory_contract="frame-preserving,indices=must-equal,extra_room=preserved",
                 native_how="kernel_build_args.build_kernel_with_args greedy (per-yield-wrapped)",
                 reference_how=(
                     "reduced_public_bank.build: 861 child-slice semantics re-implemented, deliberately "
@@ -1140,6 +1171,8 @@ for _native in ("895", "generic"):
                             "addresses (items >= {b} ignored)"
                         )
                     ).format(b=_batch),
+                    # the public tapes overwrite header and tree and hard-code the 7-word image
+                    memory_contract="graded,layouts=frozen7",
                     native_how=(
                         "the graded 895 tape (artifacts/native/895.kernel.json), sliced and rescheduled exactly "
                         "as the reference"
@@ -1566,7 +1599,9 @@ def rung_catalogue() -> str:
         for rung in (r for r in RUNGS.values() if r.family == family):
             lines.append(
                 f"- **`{rung.name}`** ({rung.cost}). Interface: {rung.interface}. Contract: "
-                f"{rung.contract}. Native ({rung.native_kind}): {rung.native_how}. "
+                f"{rung.contract}."
+                + (f" Memory contract: `{rung.memory_contract}`." if rung.memory_contract else "")
+                + f" Native ({rung.native_kind}): {rung.native_how}. "
                 f"Reference ({rung.reference_kind}): {rung.reference_how}."
                 + (f" Needs: {rung.needs}." if rung.needs else "")
                 + (f" Doc: `{rung.doc}`." if rung.doc else "")
