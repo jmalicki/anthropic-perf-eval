@@ -5116,8 +5116,12 @@ fn test_two_op_select_overflow_counts_terminal_write() {
     let cond = emit.emit_vbroadcast(cond_scalar);
     let true_value = emit.emit_vbroadcast(true_scalar);
     let false_value = emit.emit_vbroadcast(false_scalar);
-    emit.emit_select_choice(cond, true_value, false_value);
-    emit.emit_select_choice(cond, true_value, false_value);
+    for _ in 0..2 {
+        let selected = emit.emit_select_choice(cond, true_value, false_value);
+        // Dependency discovery keeps the select. The greedy skips its only consumer,
+        // so the select's result still has no scheduled reader.
+        emit.emit_valu(Opcode::Add, selected, cond);
+    }
     compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
 
     let shape = GreedyShape { select_overflow: SelectOverflow::Valu2 { limit: None }, ..Default::default() };
