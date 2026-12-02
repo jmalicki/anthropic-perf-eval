@@ -1,10 +1,6 @@
-"""Pin the 891-cycle incumbent (graded contract) of docs/studies/stage1-graded-891-plan.json.
+"""Pin the graded 891-, 890- and 889-cycle packet plans.
 
-The 902 plan with cached_pair_high broadcast, child-first packets carrying W8's
-least-contended-8 R15 and r4-8 overlap sites, vector-constants (nine constants), and hash-tail-fold, header-read and
-pointer-increments appended last, at the plan's own greedy settings. Greedy builds are
-deterministic: a different cycle count or instruction hash means the compiler changed.
-The saved kernel is also replayed on the unmodified upstream harness. 16 rounds: CI only.
+Each full-size build must reproduce its saved tape and pass the unmodified upstream harness.
 """
 
 import hashlib
@@ -19,22 +15,25 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-PLAN = ROOT / "docs/studies/stage1-graded-891-plan.json"
+PLANS = ROOT / "docs/studies"
 
 
 @pytest.mark.ci_only
-def test_891_plan_replays_to_891_proved_passed_and_strict():
+@pytest.mark.parametrize("cycles", [891, 890, 889])
+def test_graded_plan_replays_proved_passed_and_strict(cycles):
     from scripts.research.greedy_neighbourhood import build_one
 
-    plan = json.loads(PLAN.read_text())
+    plan = json.loads((PLANS / f"stage1-graded-{cycles}-plan.json").read_text())
     want = plan["incumbent"]
     with tempfile.TemporaryDirectory() as out:
         row = build_one(plan, dict(plan["build_options"]), 16, Path(out), "pin", want["address_encoding"])
+        assert not row.get("invalid"), row.get("invalid")
         assert row.get("proved"), row.get("error")
         assert row.get("passed"), row.get("error")
-        assert row["cycles"] == want["cycles"] == 891
+        assert row["cycles"] == want["cycles"] == cycles
         listing = json.dumps(row["instrs"], separators=(",", ":"), ensure_ascii=True).encode()
         assert hashlib.sha256(listing).hexdigest() == want["instr_sha256"]
+        assert hashlib.sha256(Path(row["kernel"]).read_bytes()).hexdigest() == want["kernel_sha256"]
         strict = subprocess.run(
             ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", row["kernel"]],
             cwd=ROOT,
@@ -42,8 +41,8 @@ def test_891_plan_replays_to_891_proved_passed_and_strict():
             text=True,
         )
         assert strict.returncode == 0, strict.stdout[-2000:] + strict.stderr[-2000:]
-        cycles = {line.split()[-1] for line in strict.stdout.splitlines() if line.startswith("CYCLES:")}
-        assert cycles == {"891"}, cycles
+        measured = {line.split()[-1] for line in strict.stdout.splitlines() if line.startswith("CYCLES:")}
+        assert measured == {str(cycles)}, measured
         # check_upstream.sh also runs memory_contract_report (informational there); the pin
         # holds the recorded claim to it.
         frame = [line for line in strict.stdout.splitlines() if line.startswith("memory contract frame-preserving")]

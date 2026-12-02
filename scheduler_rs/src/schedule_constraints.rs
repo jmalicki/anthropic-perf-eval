@@ -7,6 +7,10 @@
 //! absent), that op still has a cycle assignment and appears in `ssa_cycle_assignments` and
 //! in the constraint list (Domain/Precedence). It is not emitted in lowering. Bulk-move
 //! and constraint checking use the same index space, so no special handling is needed.
+//!
+//! **Resolved alternative groups:** the solver's rows initially index its expanded op list.
+//! Builder exports and bulk-move instead use the resolved list. Translate through stable SSA
+//! op IDs and discard rows whose participants were absent in the chosen schedule.
 
 use std::collections::{HashMap, HashSet};
 
@@ -57,7 +61,7 @@ pub fn build_ssa_schedule_constraints(
 
     // 5. Precedence: normal deps (skip shiftable and SelectChoice FMA-delay; those added below)
     for (idx, op) in ops.iter().enumerate() {
-        for &dep_id in &op.dep_ids {
+        for dep_id in op.deps_of_chosen_form(select_fma_ops.contains(&op.id)) {
             let Some(&dep_idx) = op_id_to_idx.get(&dep_id) else {
                 continue;
             };
@@ -78,7 +82,7 @@ pub fn build_ssa_schedule_constraints(
 
     // 5c. Precedence: consumers of shifted VALU (use completion_cycle)
     for (idx, op) in ops.iter().enumerate() {
-        for &dep_id in &op.dep_ids {
+        for dep_id in op.deps_of_chosen_form(select_fma_ops.contains(&op.id)) {
             let Some(&dep_idx) = op_id_to_idx.get(&dep_id) else {
                 continue;
             };
@@ -96,7 +100,7 @@ pub fn build_ssa_schedule_constraints(
 
     // 5d. Precedence: consumers of SelectChoice FMA (no delta): result at cycle+2
     for (idx, op) in ops.iter().enumerate() {
-        for &dep_id in &op.dep_ids {
+        for dep_id in op.deps_of_chosen_form(select_fma_ops.contains(&op.id)) {
             let Some(&dep_idx) = op_id_to_idx.get(&dep_id) else {
                 continue;
             };
@@ -172,6 +176,43 @@ pub fn build_ssa_schedule_constraints(
     }
 
     out
+}
+
+/// Project expanded-model rows into the chosen schedule. Both endpoints must be present
+/// to keep a precedence or ordering row. Bounds and offsets of surviving rows are unchanged.
+pub(crate) fn remap_resolved_constraints(
+    constraints: &[ScheduleConstraint],
+    expanded: &[SsaOp],
+    resolved: &[SsaOp],
+) -> Result<Vec<ScheduleConstraint>, String> {
+    let by_id: HashMap<_, _> = resolved.iter().enumerate().map(|(index, op)| (op.id, index)).collect();
+    let expanded_to_resolved: Vec<_> = expanded.iter().map(|op| by_id.get(&op.id).copied()).collect();
+    let index = |old| {
+        expanded_to_resolved
+            .get(old)
+            .copied()
+            .ok_or_else(|| format!("schedule constraint references unknown expanded op index {old}"))
+    };
+
+    let mut remapped = Vec::with_capacity(constraints.len());
+    for row in constraints {
+        let row = match *row {
+            ScheduleConstraint::Precedence { consumer_idx, dep_idx, result_offset, dep_is_shifted } => {
+                let (Some(consumer_idx), Some(dep_idx)) = (index(consumer_idx)?, index(dep_idx)?) else { continue };
+                ScheduleConstraint::Precedence { consumer_idx, dep_idx, result_offset, dep_is_shifted }
+            }
+            ScheduleConstraint::Ordering { before_idx, after_idx } => {
+                let (Some(before_idx), Some(after_idx)) = (index(before_idx)?, index(after_idx)?) else { continue };
+                ScheduleConstraint::Ordering { before_idx, after_idx }
+            }
+            ScheduleConstraint::Domain { idx, lb, ub } => {
+                let Some(idx) = index(idx)? else { continue };
+                ScheduleConstraint::Domain { idx, lb, ub }
+            }
+        };
+        remapped.push(row);
+    }
+    Ok(remapped)
 }
 
 /// Effective cycle for a dep: completion_cycle (max of 8) if shifted, else cycle_assignments[dep_idx].

@@ -589,7 +589,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -600,7 +600,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -719,11 +719,13 @@ impl ProblemSpec {
         if prefix == 0 {
             return None;
         }
-        // The carried address is rebased on the index pointer (`packet_address_reuse_terms`):
-        // never into or out of a tree-resident table, which lives at forest_p + offset.
+        // The rebase formula (`packet_address_reuse_terms`) assumes a linear record layout
+        // addressed from the index pointer. A bilinear table or a tree-resident table does
+        // not satisfy that assumption.
         if self.carry_visit(round)
             .is_some_and(|(table, count, _)| table.depth != depth || prefix > count
-                || table.tree_lease.is_some_and(|lease| !lease.tree_first) || table.is_tree_resident())
+                || table.tree_lease.is_some_and(|lease| !lease.tree_first) || table.is_tree_resident()
+                || table.bilinear.is_some())
         {
             return None;
         }
@@ -737,7 +739,8 @@ impl ProblemSpec {
             }));
             (self.round_depth(prior) == old.depth && prior + levels == round
                 && old.stride() % 2 == 1 && prefix <= eligible && read_old
-                && old.tree_lease.is_none_or(|lease| lease.tree_first) && !old.is_tree_resident())
+                && old.tree_lease.is_none_or(|lease| lease.tree_first) && !old.is_tree_resident()
+                && old.bilinear.is_none())
                 .then_some((prior, old))
         })
     }
@@ -979,7 +982,7 @@ impl ProblemSpec {
                     )
                 })
             {
-                return Err("packet_address_reuse_prefix needs untraced mirrored traversal and groups with an odd-stride source at the next packet or deep pointer start".into());
+                return Err("packet_address_reuse_prefix needs untraced mirrored traversal and groups with a linear odd-stride source at the next linear packet or deep pointer start".into());
             }
         }
 
@@ -1328,6 +1331,66 @@ impl ProblemSpec {
         Ok(())
     }
 
+    /// A bilinear record table (`PacketRecord::bilinear`, chain part C): placed around its
+    /// grandparent table, so it needs that table (same region, linear, no lease), every user of
+    /// it to read that table too, records that fit the region without overlapping each other
+    /// or the grandparent's, and stored blocks that touch no other table's words.
+    fn check_bilinear_record(&self, record: &PacketRecord, table: PacketTable, capacity: usize) -> Result<(), String> {
+        let placement = record.bilinear.unwrap();
+        let fail = |why: &str| Err(format!("bilinear packet record at depth {}: {why}", record.depth));
+        let Some(source) = self.packet_records.iter().find(|r| r.depth + 2 == record.depth) else {
+            return fail("needs a packet record two levels up");
+        };
+        let source_table = source.table(self.batch_size);
+        if self.family_active() {
+            return fail("not beside the packet family");
+        }
+        if record.shared.is_some() || record.lookbehind || record.tree_lease.is_some() || record.tree_resident.is_some()
+            || record.lookup != RecordLookup::Mirrored || record.anchor_users.is_some()
+            || source.shared.is_some() || source.lookbehind || source.tree_lease.is_some()
+            || source.tree_resident.is_some() || source.bilinear.is_some() || source.lease_values != record.lease_values
+            || source.anchor.is_some_and(|anchor| anchor.target_depth == record.depth)
+        {
+            return fail("needs plain mirrored records here and two levels up, in the same region, with no anchor into it");
+        }
+        if placement.source_offset != source_table.offset || placement.source_stride != source_table.stride() {
+            return fail("source_offset and source_stride must name the record table two levels up");
+        }
+        if (0..self.n_groups()).any(|g| record.uses_group(g) && !source.uses_group(g)) {
+            return fail("every user must also read the table two levels up (its address is the base)");
+        }
+        let starts = table.bilinear_starts().unwrap();
+        if starts.iter().any(|&s| s < 0) || table.read_end() > capacity {
+            return fail("records leave the region");
+        }
+        let mut ours = std::collections::BTreeSet::new();
+        for &start in &starts {
+            for field in 0..table.stride() {
+                if !ours.insert(start as usize + field) {
+                    return fail("two records overlap");
+                }
+            }
+        }
+        // Words of every other record table sharing this backing storage. An input lease
+        // includes index storage, even when it also extends into the values array.
+        let mut others = std::collections::BTreeSet::new();
+        for other in self.packet_records.iter().filter(|r| r.depth != record.depth) {
+            let t = other.table(self.batch_size);
+            if !t.shares_storage_with(table) {
+                continue;
+            }
+            match t.bilinear_starts() {
+                Some(s) => others.extend(s.iter().flat_map(|&a| (0..t.stride()).map(move |f| a as usize + f))),
+                None => others.extend(t.offset..t.offset + t.input_words()),
+            }
+        }
+        let touched: std::collections::BTreeSet<usize> = ours.iter().map(|w| w / VLEN).collect();
+        if others.iter().any(|w| touched.contains(&(w / VLEN))) {
+            return fail("a stored block would overwrite another record table");
+        }
+        Ok(())
+    }
+
     fn check_packet_records(&self) -> Result<(), String> {
         if self.packet_records.is_empty() {
             return Ok(());
@@ -1388,6 +1451,9 @@ impl ProblemSpec {
             if record.tree_resident.is_some() {
                 self.check_tree_resident_record(i, record, table)?;
             }
+            if record.bilinear.is_some() {
+                self.check_bilinear_record(record, table, capacity)?;
+            }
             if record.continue_pointer_flow && !record.continue_pointer {
                 return Err(format!("continue_pointer_flow needs continue_pointer at depth {}", record.depth));
             }
@@ -1424,7 +1490,7 @@ impl ProblemSpec {
                         record.depth));
                 }
             }
-            if record.tree_resident.is_none()
+            if record.tree_resident.is_none() && record.bilinear.is_none()
                 && ((table.offset < table.read_prefix() && !record.tree_lease.is_some_and(|lease| lease.tree_first))
                     || table.read_end() > capacity)
             {
@@ -1441,7 +1507,16 @@ impl ProblemSpec {
                 {
                     let values_start = self.batch_size;
                     let values_end = values_start.saturating_add(width);
-                    if table.offset.saturating_sub(table.read_prefix()) < values_end && values_start < table.read_end() {
+                    let overlaps = |lo, hi| lo < values_end && values_start < hi;
+                    let collision = if let Some(starts) = table.bilinear_starts() {
+                        // Each record reads a full vector. The encoded band starts and ends
+                        // on block boundaries, so its overlap with the aligned record
+                        // stores is also covered by these reads.
+                        starts.iter().any(|&start| overlaps(start as usize, start as usize + VLEN))
+                    } else {
+                        overlaps(table.offset.saturating_sub(table.read_prefix()), table.read_end())
+                    };
+                    if collision {
                         return Err("encoded gather values overlap the packet record input lease".into());
                     }
                 }
@@ -1495,11 +1570,10 @@ impl ProblemSpec {
                     .tree_word_span()
                     .zip(other_table.tree_word_span())
                     .is_some_and(|((a, b), (c, d))| a < d && c < b);
-                // A tree-resident table lives in tree memory, apart from the index-side tables.
-                let same_space = (table.region == crate::types::MemRegion::Tree)
-                    == (other_table.region == crate::types::MemRegion::Tree);
+                let linear = record.bilinear.is_none() && other.bilinear.is_none();
                 if other.depth.abs_diff(record.depth) < depth_span
-                    || (same_space && table.offset < other_table.offset + other_table.input_words()
+                    || (table.shares_storage_with(other_table) && linear
+                        && table.offset < other_table.offset + other_table.input_words()
                         && other_table.offset < table.offset + table.input_words())
                     || tree_overlap
                 {
@@ -1881,6 +1955,10 @@ pub struct CompilerConfig {
     pub route_lane_sites: Option<Vec<usize>>,
     /// Maximum number of eligible grandchild bank sites in discovery order.
     pub packet_grandchild_bank_limit: Option<usize>,
+    /// Reuse the same leased discard window across disjoint packet reload banks.
+    pub packet_grandchild_shared_sink: bool,
+    /// Child selectors borrowing the bank and first route of a matched grandchild.
+    pub packet_child_shared_bank_sites: Vec<(usize, usize)>,
     /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
     pub packet_grandchild_bank_sites: Option<Vec<(usize, usize)>>,
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
@@ -2142,6 +2220,8 @@ impl Default for CompilerConfig {
             transform_access_plan: None,
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
+            packet_grandchild_shared_sink: false,
+            packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,
             route_lane_sites: None,
             pack_xor_prefix: None,
@@ -2407,6 +2487,18 @@ impl KernelConfig {
                     self.spec.rounds, self.spec.n_groups()));
             }
         }
+        if !self.compiler.packet_child_shared_bank_sites.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            if !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
+                || self.compiler.packet_child_shared_bank_sites.iter().any(|&(r, g)| {
+                    r >= self.spec.rounds || g >= self.spec.n_groups() || !seen.insert((r, g))
+                }) {
+                return Err("packet_child_shared_bank_sites requires packet-grandchild-bank and distinct in-range round/group pairs".into());
+            }
+        }
+        if self.compiler.packet_grandchild_shared_sink && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
+            return Err("packet_grandchild_shared_sink requires packet-grandchild-bank".into());
+        }
         if self.compiler.packet_grandchild_bank_limit.is_some()
             && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
         {
@@ -2591,10 +2683,10 @@ pub fn merged_hash_stage_constants(first: usize) -> Option<(i64, i64, i64, i64)>
 
 /// Reject greedy shape options that would be silently ignored (review of #76).
 ///
-/// * `greedy_select_overflow_limit` only means something with `greedy_select_overflow = "valu"`.
+/// * `greedy_select_overflow_limit` only applies with `greedy_select_overflow = "valu"` or `"valu2"`.
 /// * `greedy_flow_priority = "feeds-load-first"` is a wavefront ordering; the FIFO priority
 ///   never reads it.
-/// * `greedy_select_overflow = "valu"` decides each select's form in the greedy; a fixed
+/// * `greedy_select_overflow = "valu"` or `"valu2"` decides each select's form in the greedy; a fixed
 ///   select encoding (`select_choice` other than `optimize`), the select-choice hint pass or
 ///   `schedule_with_fixed_choices` owns that decision, and the greedy then never overflows.
 ///
@@ -2612,9 +2704,10 @@ pub fn check_greedy_shape_combinations(
     enable_select_choice_hint_pass: bool,
     enable_schedule_with_fixed_choices: bool,
 ) -> Result<(), String> {
-    if greedy_select_overflow_limit.is_some() && greedy_select_overflow != "valu" {
+    let overflow_enabled = matches!(greedy_select_overflow, "valu" | "valu2");
+    if greedy_select_overflow_limit.is_some() && !overflow_enabled {
         return Err("greedy_select_overflow_limit (--greedy-select-overflow-limit) needs \
-                    greedy_select_overflow = 'valu' (--greedy-select-overflow valu); otherwise it is ignored"
+                    greedy_select_overflow = 'valu' or 'valu2'; otherwise it is ignored"
             .to_string());
     }
     if greedy_load_priority != "key" && greedy_priority != GreedyPriorityKind::Wavefront {
@@ -2638,7 +2731,7 @@ pub fn check_greedy_shape_combinations(
             greedy_alu_priority
         ));
     }
-    if greedy_select_overflow == "valu" {
+    if overflow_enabled {
         let owner = if select_choice != "optimize" {
             Some(format!("select_choice = '{}' (--select-choice {})", select_choice, select_choice))
         } else if enable_select_choice_hint_pass {
@@ -2650,9 +2743,8 @@ pub fn check_greedy_shape_combinations(
         };
         if let Some(owner) = owner {
             return Err(format!(
-                "greedy_select_overflow = 'valu' (--greedy-select-overflow valu) is ignored when {} owns \
-                 the select encoding",
-                owner
+                "greedy_select_overflow = '{greedy_select_overflow}' (--greedy-select-overflow {greedy_select_overflow}) \
+                 is ignored when {owner} owns the select encoding"
             ));
         }
     }
