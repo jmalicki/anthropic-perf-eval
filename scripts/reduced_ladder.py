@@ -14,12 +14,14 @@ counts. Its verdict compares only executed, compacted programs on that same
 interface:
 
     MATCH, BEAT by N, LOSE by N   compiler-built native vs reference cycles
-    HAND-WRITTEN <cmp>            the native side is not the compiler's output
-                                  (research synthesizer or hand emitter)
+    RESEARCH-SYNTH <cmp>          the native side is a research synthesizer, not the
+                                  compiler (hand-modelled forms + a Python CP-SAT solve)
+    HAND-WRITTEN <cmp>            the native side is a hand emitter, not the compiler
     CONTROL-ONLY <cmp>            the reference is a deliberately serial control,
                                   not a public kernel
     NOT PROVED (...)              a side's timing comes from a CP-SAT solve that
                                   did not return OPTIMAL (load-dependent)
+                                  or has no recorded solver status
     REFUSED                       the native builder refused the shape (note shown)
     NO-REFERENCE                  no reference program on this interface (yet)
     NO-NATIVE                     no native program on this interface (yet)
@@ -66,6 +68,8 @@ MACHINE_CAPS = {"full": FULL_CAPS, "half": HALF_CAPS}
 # rung; a research synthesizer (hand-modelled forms + a Python CP-SAT solve) or a hand emitter
 # shows that a program exists, not that the compiler emits it.
 NATIVE_KINDS = ("compiler", "research-synth", "hand-emitter", "none")
+# First word of a comparison whose native is not the compiler's output (never a gate pass).
+NATIVE_LABELS = {"research-synth": "RESEARCH-SYNTH", "hand-emitter": "HAND-WRITTEN", "none": "NO-COMPILER"}
 # public-slice: a sampled slice of a public tape, rescheduled by a research tool (not the public program)
 REFERENCE_KINDS = ("public-tape", "public-slice", "public-motif", "semantic-spec", "serial-control", "none")
 DEFAULT_OUT = ROOT / "artifacts" / "reduced-ladder"
@@ -243,28 +247,31 @@ def verdict(outcome: Outcome | dict | None, rung: Rung) -> str:
     """The rung's verdict from both programs and both kinds.
 
     Only a compiler-built native against a non-control reference, both with proved timing, gets a
-    bare MATCH / BEAT / LOSE. Otherwise the first word says why it is not that (HAND-WRITTEN,
-    CONTROL-ONLY, NOT PROVED), so a gate that reads only the first word cannot take it as a pass."""
+    bare MATCH / BEAT / LOSE. Otherwise the first word says why it is not that (RESEARCH-SYNTH,
+    HAND-WRITTEN, SLICE-ONLY, CONTROL-ONLY, NOT PROVED), so a gate that reads only the first word
+    cannot take it as a pass. A saved program without a recorded solver status (results from before
+    the field existed) is NOT PROVED: its timing may come from an unproved solve."""
     if isinstance(outcome, Outcome):
         outcome = asdict(outcome)
     native = outcome.get("native") if outcome else None
     reference = outcome.get("reference") if outcome else None
-    if not _executed(native):
+    if native is None or not _executed(native):
         return "NO-NATIVE"
-    if not _executed(reference):
+    if reference is None or not _executed(reference):
         return "NO-REFERENCE"
-    unproved = [
-        f"{side} CP-SAT {program['solver_status']}"
-        for side, program in (("native", native), ("reference", reference))
-        if program.get("solver_status", "") not in ("", "OPTIMAL")
-    ]
+    unproved = []
+    for side, program in (("native", native), ("reference", reference)):
+        if "solver_status" not in program:
+            unproved.append(f"{side} solver status not recorded")
+        elif program["solver_status"] not in ("", "OPTIMAL"):
+            unproved.append(f"{side} CP-SAT {program['solver_status']}")
     if unproved:
         return f"NOT PROVED ({'; '.join(unproved)})"
     delta = native["cycles"] - reference["cycles"]
     text = "MATCH" if delta == 0 else (f"BEAT by {-delta}" if delta < 0 else f"LOSE by {delta}")
     qualifiers = []
     if rung.native_kind != "compiler":
-        text = f"HAND-WRITTEN {text}"
+        text = f"{NATIVE_LABELS[rung.native_kind]} {text}"
         qualifiers.append(f"native is {rung.native_kind}, not the compiler")
     if rung.reference_kind == "public-slice":
         text = f"SLICE-ONLY {text}"
@@ -593,7 +600,7 @@ def _nwa(site: str, native_side: str, donor: int, profile: str):
             elif which == "rewrite":
                 frag = cs.rewrite_fragment()
             else:
-                frag = cs.tape_fragment(public_tape(which), rnd, group)
+                frag = cs.tape_fragment(public_tape(int(which)), rnd, group)
             solved, code = cs.measure(frag, caps, late=8)
             checked = (
                 cs.check_rewrite(frag, solved["times"], cases)
@@ -1518,7 +1525,7 @@ def deficiencies(results: dict) -> list[tuple]:
             rows.append((1, 0, name, rung, status))
         elif status == "NOT RUN":
             rows.append((2, 0, name, rung, "unknown (not run at this revision)"))
-        elif status.startswith("HAND-WRITTEN ") and status.split()[1] in PASSING:
+        elif status.split()[0] in NATIVE_LABELS.values() and status.split()[1] in PASSING:
             rows.append((3, 0, name, rung, status))
         elif status.split()[0] not in PASSING and status != "NO-REFERENCE":
             rows.append((2, 0, name, rung, status))
@@ -1627,12 +1634,14 @@ Issue counts are ALU/VALU/LOAD/STORE/FLOW slots issued. Each row was measured at
 
 **Verdicts.** A rung is closed only when the compiler matches the reference, so only a bare `MATCH` or
 `BEAT by N` (compiler-built native, public or semantic reference, proved timing on both sides) is a pass.
-`HAND-WRITTEN ...`: the native side is a research synthesizer (`research-synth`: hand-modelled forms and a Python
-CP-SAT solve) or a hand emitter (`hand-emitter`), not the compiler; it shows that such a program exists.
+`RESEARCH-SYNTH ...`: the native side is a research synthesizer (`research-synth`: hand-modelled forms and a Python
+CP-SAT solve), not the compiler; `HAND-WRITTEN ...`: a hand emitter (`hand-emitter`). Either shows that such a program
+exists, not that the compiler emits it.
 `CONTROL-ONLY ...`: the reference is a deliberately serial re-implementation (`serial-control`), so the result is
 not a native-vs-public measurement. `SLICE-ONLY ...`: the reference is a sampled slice of a public tape, run in the
 shorter of its original order and a research reschedule (`public-slice`), not the public program itself. `NOT PROVED (...)`: a side's timing comes from a CP-SAT solve that did not
-return OPTIMAL within its limit (load-dependent), so no comparison is made. `REFUSED`: the native builder refused
+return OPTIMAL within its limit (load-dependent), or a saved result has no recorded solver status, so no
+comparison is made. `REFUSED`: the native builder refused
 the shape. Native kinds: `compiler`, `research-synth`, `hand-emitter`, `none`. Reference kinds: `public-tape` (ops
 taken from a public kernel), `public-slice`, `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
 (reference semantics only), `serial-control`, `none`.
