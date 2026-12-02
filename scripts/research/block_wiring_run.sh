@@ -13,7 +13,11 @@ O=${OUT:-$HERE/runs/block_wiring}; mkdir -p "$O"
 dir() { [ "$1" = 8 ] && echo $BM/levels/r3b64 || echo $BM/gsweep-main/r3b$((8*$1)); }
 for g in ${GS:-5 6 7 8}; do
   d=$(dir $g)
-  L=$(python3 -c "import json;print(json.load(open('$CS/runs/symh_main/G$g.ti_lp.json'))['lp_bound'])")
+  # Floors as in the symh table: G=8 uses rowfix's certified 53; G<=7 use the cached float LP
+  # bounds, which are NOT certified (no --certify): an OPTIMAL whose makespan equals such a
+  # floor is not a proof (report it as such; recertify with time_indexed_bound.py --certify).
+  if [ "$g" = 8 ]; then L=53; else
+  L=$(python3 -c "import json;print(json.load(open('$CS/runs/symh_main/G$g.ti_lp.json'))['lp_bound'])"); fi
   for arm in chain nochain; do
     extra=(); [ $arm = nochain ] && extra=(--no-chain)
     (cd "$HERE" && uv run --quiet python -m scripts.research.block_wiring_proto $d/open-dom.pb $d/greedy.json $O/G$g.$arm.raw.pb "${extra[@]}")
