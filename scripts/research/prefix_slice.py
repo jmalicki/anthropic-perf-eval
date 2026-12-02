@@ -222,8 +222,22 @@ def check(tape: dict, bundles: list[dict], groups: int, rounds: int, seeds) -> i
     return cycles
 
 
-def measure(tape: dict, groups: int, rounds: int, *, check_seeds=tuple(range(20_000, 20_064))) -> dict:
-    """Rounds 0..rounds-1 of groups 0..G-1 with the state stored to values[0:8G] ("slice+stores")."""
+def measure(
+    tape: dict,
+    groups: int,
+    rounds: int,
+    *,
+    check_seeds=tuple(range(20_000, 20_064)),
+    cpsat_dtime: float | None = None,
+    cpsat_workers: int = 4,
+) -> dict:
+    """Rounds 0..rounds-1 of groups 0..G-1 with the state stored to values[0:8G] ("slice+stores").
+
+    With ``cpsat_dtime``, the lifted graph is also scheduled by CP-SAT (makespan objective, VALU
+    ops may run as 8 scalar ALU ops as in the compiler's model, deterministic-time budget, the
+    greedy reschedule as hint), so the reference is the reference's best schedule of its own ops
+    rather than a greedy one. The lifted graph keeps the tape's scratch allocation (exact RAW/WAR/
+    WAW per word): its optimum is optimal for that allocation, not for the ops with renaming."""
     from scripts.kernel_lift import asap, lift
     from scripts.reschedule_kernel import emit, greedy
     from verification.memory_alias import MemLayout
@@ -238,6 +252,21 @@ def measure(tape: dict, groups: int, rounds: int, *, check_seeds=tuple(range(20_
     graph = lift(original, MemLayout.from_metadata(tape))
     rescheduled = emit(graph, greedy(graph, "height"))
     rescheduled_cycles = check(tape, rescheduled, groups, rounds, check_seeds)
+    optimal = None
+    if cpsat_dtime is not None:
+        from scripts.reschedule_kernel import cpsat
+
+        hint = greedy(graph, "height")
+        sched, shifted, info = cpsat(graph, hint, cpsat_dtime, 600.0, workers=cpsat_workers, valu_shift=True, log=False)
+        optimal = {k: info[k] for k in ("status", "objective", "bound", "deterministic_time", "wall_seconds")}
+        optimal["budget"] = cpsat_dtime
+        optimal["workers"] = cpsat_workers
+        if sched is not None:
+            bundles = emit(graph, sched, shifted)
+            optimal["cycles"] = check(tape, bundles, groups, rounds, check_seeds)
+            optimal["shifted"] = len(shifted)
+            optimal["issues"] = counts(bundles)
+            optimal["bundles"] = bundles
     return {
         "groups": groups,
         "rounds": rounds,
@@ -253,9 +282,18 @@ def measure(tape: dict, groups: int, rounds: int, *, check_seeds=tuple(range(20_
         "original": {"cycles": original_cycles, "issues": counts(original)},
         "rescheduled": {"cycles": rescheduled_cycles, "issues": counts(rescheduled)},
         "graph_critical_path": max(asap(graph)) + 1,
+        "cpsat": optimal,
         "original_bundles": original,
         "rescheduled_bundles": rescheduled,
     }
+
+
+def measure_path(path: str, groups: int, rounds: int, cpsat_dtime: float | None = None, cpsat_workers: int = 4):
+    """measure() of the tape at `path` (for a fresh interpreter: Python OR-Tools must not share a
+    process with the native extension)."""
+    return measure(
+        json.loads(Path(path).read_text()), groups, rounds, cpsat_dtime=cpsat_dtime, cpsat_workers=cpsat_workers
+    )
 
 
 def main(argv=None) -> int:
@@ -263,12 +301,16 @@ def main(argv=None) -> int:
     parser.add_argument("tape", type=Path)
     parser.add_argument("--groups", type=int, default=1)
     parser.add_argument("--rounds", type=int, nargs="+", default=[3])
+    parser.add_argument("--cpsat-dtime", type=float, help="also schedule the slice with CP-SAT (budget)")
+    parser.add_argument("--cpsat-workers", type=int, default=4)
     args = parser.parse_args(argv)
     tape = json.loads(args.tape.read_text())
     for rounds in args.rounds:
-        row = measure(tape, args.groups, rounds)
+        row = measure(tape, args.groups, rounds, cpsat_dtime=args.cpsat_dtime, cpsat_workers=args.cpsat_workers)
         row.pop("original_bundles")
         row.pop("rescheduled_bundles")
+        if row.get("cpsat"):
+            row["cpsat"].pop("bundles", None)
         print(json.dumps(row), flush=True)
     return 0
 
