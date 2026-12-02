@@ -297,6 +297,33 @@ def test_schedule_point_check_uses_selected_encoding():
     assert schedule_point_violations(sched, ops[:2]) == [{"kind": "horizon", "op": 1, "slot_cycle": 2, "horizon": 2}]
 
 
+def test_delta_broadcast_with_an_fma_only_reader_keeps_its_valu_slot():
+    from scripts.research.time_indexed_bound import ops_with_alternatives
+    from scripts.static_bounds import ops_from_schedule_json
+
+    sched = {
+        "ssa_ops": [
+            {"id": 0, "opcode": "const", "engine": "load", "dep_ids": []},
+            {"id": 1, "opcode": "vbroadcast", "engine": "valu", "dep_ids": [0]},
+            {"id": 2, "opcode": "+", "engine": "valu", "dep_ids": [1]},
+            {
+                "id": 3,
+                "opcode": "select_choice",
+                "engine": "flow",
+                "dep_ids": [2],
+                "vselect_only_deps": [2],
+                "fma_only_deps": [1],
+                "select_result_latency": 1,
+            },
+        ]
+    }
+    for use_fma in (False, True):
+        ops = ops_with_alternatives(sched, fma_latency=use_fma)
+        assert ops[1][2] == [{"valu": 1}]
+        assert ops[3][2][1]["_after"] == ((1, 1),)
+    assert ops_from_schedule_json(sched)[1].work["valu"] == 1
+
+
 def test_select_latency_cross_check_marks_sinks_unverified(tmp_path):
     _run(
         [

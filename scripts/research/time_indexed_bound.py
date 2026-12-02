@@ -72,6 +72,7 @@ from scripts.static_bounds import (  # noqa: E402
     NO_SLOT_ENGINES,
     SHIFTABLE_OPCODES,
     _eliminable_vbroadcasts,
+    _raw_consumers,
     static_makespan_bound,
 )
 
@@ -106,12 +107,8 @@ def ops_with_alternatives(d, fma_latency=False, legacy_fma_field=False):
     opts = d.get("run_options") or {}
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
     shiftable = {i for i, o in ssa.items() if shift_on and o["engine"] == "valu" and o["opcode"] in SHIFTABLE_OPCODES}
-    consumers = collections.defaultdict(list)
-    for o in ssa.values():
-        for p in o["dep_ids"]:
-            consumers[p].append(o["id"])
     elim_on = shift_on and opts.get("enable_vbroadcast_elimination", True)
-    eliminable = _eliminable_vbroadcasts(ssa, consumers, shiftable) if elim_on else set()
+    eliminable = _eliminable_vbroadcasts(ssa, _raw_consumers(ssa), shiftable) if elim_on else set()
     # VReg id -> SSA op that writes it (dest "v<id>_v" / "v<id>_s").
     producer_of = {}
     for i, o in ssa.items():
