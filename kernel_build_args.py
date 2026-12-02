@@ -326,14 +326,16 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "vector-constants", "hash-tail-fold"]
 
 
-_SITE_KEY = re.compile(r"r(\d+)\.g(\d+)")
+_SITE_KEY = re.compile(r"r([0-9]+)\.g([0-9]+)")
 
 
 def address_form_key(key):
-    """Canonical address-form key: "r<R>.g<G>" (site, stable under emission changes) stays a
-    string; a legacy destination VReg id (int, "123" or "v123") becomes an int."""
-    if isinstance(key, str) and _SITE_KEY.fullmatch(key):
-        return key
+    """Return a canonical site key or integer legacy destination VReg id."""
+    site = _SITE_KEY.fullmatch(key) if isinstance(key, str) else None
+    if site:
+        round_, group = map(int, site.groups())
+        if max(round_, group) <= 0xFFFFFFFF:
+            return address_form_site_key(round_, group)
     text = key[1:] if isinstance(key, str) and key.startswith("v") else key
     if type(text) is int or (isinstance(text, str) and text.isascii() and text.isdecimal()):
         dest = int(text)
@@ -522,7 +524,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--address-forms", dest="address_forms", type=_address_forms_arg, default=argparse.SUPPRESS,
                        help="Address form per three-bit packet address site: JSON object (or a path to one) "
-                            "mapping the address op's destination VReg id to a, b or c (count-bounds producer; "
+                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b or c "
+                            "(count-bounds producer; "
                             "transform/address_forms.rs). Absent = the emitted program, byte-identical")
     group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
                        help="Maximum eligible --transform two-bit-path sites per producing round.")
@@ -1416,10 +1419,6 @@ def args_to_build_kwargs(
     return {
         **emission,
         "packet_records": json.dumps(emission["packet_records"]) if emission["packet_records"] else None,
-        # The binding takes string keys: "r<R>.g<G>" or "<id>".
-        "address_forms": (
-            {str(k): v for k, v in emission["address_forms"].items()} if emission["address_forms"] else None
-        ),
         "forest_height": forest_height,
         "n_nodes": n_nodes,
         "batch_size": batch_size,

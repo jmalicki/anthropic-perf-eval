@@ -49,14 +49,17 @@ impl std::str::FromStr for AddressFormKey {
     type Err = String;
     fn from_str(text: &str) -> Result<Self, String> {
         let bad = || format!("address_forms key {text:?}: expected r<round>.g<group>, v<id> or <id>");
+        let parse_id = |digits: &str| {
+            if !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(bad());
+            }
+            digits.parse::<u32>().map_err(|_| bad())
+        };
         if let Some(rest) = text.strip_prefix('r') {
             let (r, g) = rest.split_once(".g").ok_or_else(bad)?;
-            return Ok(AddressFormKey::Site {
-                round: r.parse().map_err(|_| bad())?,
-                group: g.parse().map_err(|_| bad())?,
-            });
+            return Ok(AddressFormKey::Site { round: parse_id(r)?, group: parse_id(g)? });
         }
-        text.strip_prefix('v').unwrap_or(text).parse().map(AddressFormKey::Vreg).map_err(|_| bad())
+        parse_id(text.strip_prefix('v').unwrap_or(text)).map(AddressFormKey::Vreg)
     }
 }
 
@@ -321,8 +324,8 @@ pub(crate) fn apply_address_forms(
                 format!("address_forms: {k} is not the destination of a matched three-bit address site")
             }
         })?;
-        if by_site.insert(i, c).is_some_and(|old| old != c) {
-            return Err(format!("address_forms: site {} is named twice with different forms", found[i]));
+        if by_site.insert(i, c).is_some() {
+            return Err(format!("address_forms: site {} is named twice", found[i]));
         }
     }
     if choices.values().all(|&form| form == 'a') {
@@ -436,7 +439,7 @@ mod key_tests {
             assert_eq!(text.parse::<AddressFormKey>().unwrap(), key);
         }
         assert_eq!(AddressFormKey::Site { round: 7, group: 12 }.to_string(), "r7.g12");
-        for bad in ["r7", "r7.g", "g12", "x1", "-1", "r-1.g0"] {
+        for bad in ["r7", "r7.g", "g12", "x1", "-1", "r-1.g0", "r+7.g0", "r٧.g0", "v4294967296"] {
             assert!(bad.parse::<AddressFormKey>().is_err(), "{bad}");
         }
     }

@@ -1,8 +1,8 @@
 """Count-bounds choice producer for the three-bit packet address forms (a / b / c).
 
 Interface: docs/research/count_bounds_interface.md (feat/compiler-count-bounds). Materialised by the
-recorded build option ``address_forms`` (scheduler_rs transform/address_forms.rs), keyed by the
-address op's destination VReg id. Template identities: verification/address_form_templates.py.
+recorded build option ``address_forms`` (scheduler_rs transform/address_forms.rs), keyed by site
+or legacy destination VReg id. Template identities: verification/address_form_templates.py.
 
 match_sites(d)            structural matcher over a scheduler output JSON (no rounds/groups assumed):
                           a vector multiply_add ``addr = P * s + base`` whose 8 lanes each feed one
@@ -16,7 +16,7 @@ fold(inst, sched, d)      turn the single-op sites of each matched cone in a cut
                           can become optional setup when all readers are folded and its predecessors
                           need no scratch. Otherwise it stays fixed in the window.
                           The source placement is carried over and re-validated.
-materialise(choices, d)   {site id: enc} -> build options {"address_forms": {dest vreg: enc}}.
+materialise(choices, d)   {site id: enc} -> build options {"address_forms": {key: enc}}.
 
 Refusals (a site stays as fixed single-op sites, never with a missing alternative): any cone op,
 the address op, a needed offset/two definition missing or outside the cut, a shifted cone op, or an
@@ -460,23 +460,40 @@ def site_key(site):
     return f"r{region['round']}.g{region['group']}"
 
 
-def to_site_keys(forms, d):
-    """Re-key an address-form map on graph ``d``: legacy destination-VReg keys become the
-    sites' "r<R>.g<G>" keys (site keys are kept). Raises on a key that names no site of ``d``."""
-    sites = match_sites(d)
-    by_dest = {s["dest"]: site_key(s) for s in sites}
-    known = {site_key(s) for s in sites}
+def address_forms_by_dest(forms, sites):
+    """Resolve semantic and legacy keys to destination VReg ids on the pre-address graph."""
+    from kernel_build_args import address_form_key
+
+    dests = {s["dest"] for s in sites}
+    by_key = collections.defaultdict(list)
+    for site in sites:
+        by_key[site_key(site)].append(site["dest"])
     out = {}
-    for k, form in (forms or {}).items():
-        digits = str(k).removeprefix("v")
-        if isinstance(k, str) and k in known:
-            key = k
+    for raw_key, form in (forms or {}).items():
+        key = address_form_key(raw_key)
+        if isinstance(key, str):
+            hits = by_key.get(key, [])
         else:
-            key = by_dest.get(int(digits)) if digits.isdecimal() else None
-        if key is None:
-            raise ValueError(f"address_forms key {k!r} names no matched site of this graph")
-        if out.get(key, form) != form:
-            raise ValueError(f"address_forms: site {key} named twice with different forms")
+            hits = [key] if key in dests else []
+        if len(hits) != 1:
+            raise ValueError(f"address_forms key {raw_key!r} does not name exactly one matched site")
+        (dest,) = hits
+        if dest in out:
+            raise ValueError(f"address_forms: site {key} named twice")
+        out[dest] = form
+    return out
+
+
+def to_site_keys(forms, d):
+    """Migrate an address-form map on the graph that the legacy IDs were captured on."""
+    sites = match_sites(d)
+    keys = {s["dest"]: site_key(s) for s in sites}
+    counts = collections.Counter(keys.values())
+    out = {}
+    for dest, form in address_forms_by_dest(forms, sites).items():
+        key = keys[dest]
+        if key is None or counts[key] != 1:
+            raise ValueError(f"address_forms: destination v{dest} has no unique semantic site key")
         out[key] = form
     return out
 
@@ -489,8 +506,7 @@ def materialise(choices, d):
     back to its destination VReg id, valid only for this emission."""
     sites = match_sites(d)
     by_addr = {str(s["address"]): s for s in sites}
-    keys = [site_key(s) for s in sites]
-    unique = {k for k in keys if k is not None and keys.count(k) == 1}
+    counts = collections.Counter(site_key(s) for s in sites)
     out = {}
     for sid, enc in choices.items():
         if enc not in ("a", "b", "c"):
@@ -499,7 +515,7 @@ def materialise(choices, d):
             raise ValueError(f"site {sid} is not a matched three-bit address site of this emission")
         site = by_addr[str(sid)]
         key = site_key(site)
-        out[key if key in unique else site["dest"]] = enc
+        out[key if key is not None and counts[key] == 1 else site["dest"]] = enc
     return {"address_forms": out}
 
 
@@ -516,18 +532,11 @@ def rematch_packet_addresses(graph, seed_forms, original):
             raise ValueError(f"ambiguous packet address identity {key}")
         sites[key] = site
     if seed_forms is not None:
-        # Site keys ("r<R>.g<G>") already name (round, group); legacy keys are destination VReg
-        # ids of this graph.
-        by_dest = {site["dest"]: key for key, site in sites.items()}
-        original = {}
-        for k, form in seed_forms.items():
-            if isinstance(k, str) and k.startswith("r") and ".g" in k:
-                r, g = k[1:].split(".g")
-                original[(int(r), int(g))] = form
-            elif str(k).removeprefix("v").isdecimal() and int(str(k).removeprefix("v")) in by_dest:
-                original[by_dest[int(str(k).removeprefix("v"))]] = form
-        if len(original) != len(seed_forms):
-            raise ValueError("seed address map does not fit its pre-address graph")
+        try:
+            by_dest = address_forms_by_dest(seed_forms, sites.values())
+        except ValueError as exc:
+            raise ValueError("seed address map does not fit its pre-address graph") from exc
+        original = {key: by_dest[site["dest"]] for key, site in sites.items() if site["dest"] in by_dest}
     if not original.keys() <= sites.keys():
         raise ValueError("seed packet addresses unavailable")
     encoding = {str(sites[key]["address"]): form for key, form in original.items()}
@@ -546,11 +555,12 @@ def implements(scheduler, encoding, baseline):
     and run_options.address_forms must name the same form (absent = a)."""
     d = scheduler if isinstance(scheduler, dict) else json.load(open(scheduler))
     base = baseline if isinstance(baseline, dict) else json.load(open(baseline))
-    by_addr = {str(s["address"]): s for s in match_sites(base)}
+    sites = match_sites(base)
+    by_addr = {str(s["address"]): s for s in sites}
     bops = {o["id"]: o for o in base["ssa_ops"]}
     graph = _G(d)
     def_of = graph.def_of
-    recorded = {str(k): v for k, v in ((d.get("run_options") or {}).get("address_forms") or {}).items()}
+    recorded = address_forms_by_dest((d.get("run_options") or {}).get("address_forms"), sites)
     checked, bad = [], []
     for sid, enc in encoding.items():
         s = by_addr.get(str(sid))
@@ -617,7 +627,7 @@ def implements(scheduler, encoding, baseline):
                     and _vid(t["srcs"][2]) == bits[2]
                     and check_offsets(select_arms(srcs[2], bits[0]), 2, 0)
                 )
-        if recorded.get(site_key(s) or "", recorded.get(str(s["dest"]), "a")) != enc:
+        if recorded.get(s["dest"], "a") != enc:
             ok = False
         (checked if ok else bad).append(f"site {sid}={enc}" + ("" if ok else ": kernel does not implement it"))
     if bad:

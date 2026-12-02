@@ -20,7 +20,6 @@ ids); afterwards the site-keyed files are valid across such changes.
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import tempfile
 from pathlib import Path
@@ -34,18 +33,15 @@ def _id_keyed(forms) -> bool:
 
 def _graph(plan: dict) -> dict:
     from kernel_build_args import build_kernel_with_args
-    from solver.emission_plan import expand_plan
 
-    opts = copy.deepcopy(plan.get("build_options", {}))
-    opts["address_forms"] = None
-    rounds = plan.get("rounds") or opts.get("rounds", 16)
-    groups = plan.get("groups") or opts.get("batch_size", 256) // 8
-    height = plan.get("forest_height") or opts.get("forest_height", 10)
+    opts = dict(plan.get("build_options") or {})
+    opts["address_forms"] = {}
+    opts.setdefault("rounds", plan.get("rounds", 16))
+    opts.setdefault("batch_size", 8 * plan.get("groups", 32))
+    opts.setdefault("forest_height", plan.get("forest_height", 10))
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "graph.ssa.json"
-        build_kernel_with_args(
-            emission_plan=expand_plan(plan, rounds, groups, height), verbose=False, output_json=str(out), **opts
-        )
+        build_kernel_with_args(emission_plan=plan, verbose=False, output_json=str(out), **opts)
         return json.loads(out.read_text())
 
 
