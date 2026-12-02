@@ -431,6 +431,11 @@ def solve(
             andv[name] = v
         for g, val in (fix or {}).items():
             m.Add(x[g] == int(val))
+        # A global without a calibrated coefficient (its probe did not build at this shape) would
+        # enter at zero cost: fix it off and report it.
+        missing = [g for g in GLOBALS if g not in table["coef"]]
+        for g in missing:
+            m.Add(x[g] == 0)
         T = m.NewIntVar(0, 100_000, "T")
 
         def row_expr(key):
@@ -481,6 +486,10 @@ def solve(
         jb, jx = joint_bound(pred)
         restricted = [RESTRICTIONS[n] for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
         restricted.append(RESTRICTIONS["record-exclusions"])
+        restricted += [
+            f"H: {g} fixed off: its probe did not build at this shape (unavailable here, or a build defect)"
+            for g in missing
+        ]
         restricted += [RESTRICTIONS[n] for n in ("chain-all-or-nothing", "offer-additivity") if offers]
         results.append(
             {

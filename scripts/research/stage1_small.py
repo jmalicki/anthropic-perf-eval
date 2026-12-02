@@ -100,16 +100,41 @@ def reduce_groups(plan: dict, groups: int) -> dict:
 
 # The 902 base plan keeps its packet node tables in the index region (scheduler_rs config.rs:
 # "packet_groups requires at least 232 index words", "shallow packets require ... 256 index
-# words"), so it exists only at batch >= 256. Smaller batches need a packet-free base plan.
-BASE_PLAN_MIN_BATCH = 256
+# words"). That is a benchmark-shape assumption baked into the plan: packets exist only at
+# batch >= 256. Below it the base is the 902 plan with every packet feature removed
+# (packet_free); Stage 1 then chooses among the features that exist at the shape.
+PACKET_MIN_BATCH = 256
+PACKET_TRANSFORMS = ("affine-packet-address", "pack-xor", "packet-grandchild-bank")
 
 
-def check_shape(shape: str) -> None:
-    if SHAPES[shape]["batch"] < BASE_PLAN_MIN_BATCH:
-        raise SystemExit(
-            f"{shape}: the 902 base plan needs batch >= {BASE_PLAN_MIN_BATCH} (packet tables live in the "
-            "index region); this shape needs a packet-free base plan"
-        )
+def packets_exist(shape: str) -> bool:
+    return SHAPES[shape]["batch"] >= PACKET_MIN_BATCH
+
+
+def packet_free(plan: dict) -> dict:
+    """The plan without packets: no deep or shallow packets, no packet transforms or packet
+    address reuse. Access rows, deep pointers and the other transforms are unchanged."""
+    plan = json.loads(json.dumps(plan))
+    rounds = plan["rounds"]
+    changes = {
+        "packet_groups": 0,
+        "packet_third_level_groups": 0,
+        "shallow_packet_groups": [0] * len(plan.get("shallow_packet_groups") or []),
+        "transform": [t for t in plan.get("transform", []) if t not in PACKET_TRANSFORMS],
+        "pack_xor_prefix": None,
+        "affine_packet_limit": None,
+        "packet_grandchild_bank_limit": None,
+        "packet_address_reuse_prefix": None,
+        "packet_address_flow_bias": False,
+    }
+    for key, value in changes.items():
+        if key in plan:
+            plan[key] = value
+        if key in plan["build_options"]:
+            plan["build_options"][key] = value
+    assert all(len(v) == rounds for k, v in plan.items() if k.endswith("_prefix") and isinstance(v, list))
+    plan["stage1_base"] = f"packet-free 902 (batch < {PACKET_MIN_BATCH}: packet tables need 232/256 index words)"
+    return plan
 
 
 def shape_plan(shape: str) -> dict:
@@ -121,12 +146,14 @@ def shape_plan(shape: str) -> dict:
         plan = reduce_plan(plan, s["rounds"])
     plan = reduce_groups(plan, s["batch"] // 8)
     plan["build_options"].update(rounds=s["rounds"], batch_size=s["batch"], forest_height=s["height"])
-    return plan
+    return plan if packets_exist(shape) else packet_free(plan)
 
 
 def shape_sites(shape: str) -> list[tuple[int, int]]:
     """Overlap sites that exist at the shape: R4 needs >= 5 rounds, R15 needs 16."""
     s = SHAPES[shape]
+    if not packets_exist(shape):
+        return []  # every overlap site is fed by a shallow packet visit
     need = {4: 5, 15: 16}  # rounds needed for the shallow packet visit that feeds the site
     return [(r, g) for r in (4, 15) if s["rounds"] >= need[r] for g in range(s["batch"] // 8)]
 
@@ -412,8 +439,6 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.cmd != "price" and not args.shape:
         ap.error("--shape is required")
-    if args.shape:
-        check_shape(args.shape)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.cmd == "plan":
         (args.out / "base_plan.json").write_text(json.dumps(shape_plan(args.shape), indent=1))

@@ -21,12 +21,15 @@ def test_reduce_groups_clamps_counts_prefixes_and_sites():
     assert plan["packet_groups"] == 32  # the input is not modified
 
 
-def test_sites_and_probes_follow_the_shape():
-    assert ss.shape_sites("r4-b64") == []
-    assert ss.shape_sites("r16-b32") == [(r, g) for r in (4, 15) for g in range(4)]
-    assert "site:4" not in ss.probe_set("r4-b64") and "check:all-sites" not in ss.probe_set("r4-b64")
-    probes = ss.probe_set("r16-b32")
-    assert probes["site:15"] == (["CF"], [(15, 0)]) and len(probes["check:all-sites"][1]) == 8
+def test_sites_and_probes_follow_the_shape(monkeypatch):
+    # Sites need a shallow packet visit (>= 5 rounds for R4, 16 for R15) and packets (batch 256).
+    for shape in ss.SHAPES:
+        assert ss.shape_sites(shape) == []
+        assert not any(k.startswith("site:") or k == "check:all-sites" for k in ss.probe_set(shape))
+    monkeypatch.setitem(ss.SHAPES, "r16-b256", {"rounds": 16, "batch": 256, "height": 10})
+    assert ss.shape_sites("r16-b256") == [(r, g) for r in (4, 15) for g in range(32)]
+    probes = ss.probe_set("r16-b256")
+    assert probes["site:15"] == (["CF"], [(15, 0)]) and len(probes["check:all-sites"][1]) == 64
 
 
 def test_shape_plans_have_the_shape():
@@ -37,12 +40,16 @@ def test_shape_plans_have_the_shape():
         assert plan["build_options"]["batch_size"] == s["batch"]
 
 
-def test_small_batch_shapes_are_refused_for_the_902_base():
-    import pytest
-
+def test_small_batch_shapes_use_the_packet_free_base():
     for shape, s in ss.SHAPES.items():
-        if s["batch"] < ss.BASE_PLAN_MIN_BATCH:
-            with pytest.raises(SystemExit, match="packet-free base plan"):
-                ss.check_shape(shape)
-        else:
-            ss.check_shape(shape)
+        plan = ss.shape_plan(shape)
+        if s["batch"] >= ss.PACKET_MIN_BATCH:
+            assert "stage1_base" not in plan  # the reduced 902 plan (round reduction may drop packets)
+            continue
+        assert ss.shape_sites(shape) == []
+        for p in (plan, plan["build_options"]):
+            assert p["packet_groups"] == 0 and not any(p["shallow_packet_groups"])
+            assert not set(p["transform"]) & set(ss.PACKET_TRANSFORMS)
+            assert p["pack_xor_prefix"] is None and p["packet_address_reuse_prefix"] is None
+        assert "coalesce-loads" in plan["transform"]
+        assert "packet-free" in plan["stage1_base"]
