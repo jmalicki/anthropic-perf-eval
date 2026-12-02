@@ -31,9 +31,17 @@ HASH_STAGE2_CONST = 0x165667B1
 
 def _build(tmp_path_factory, name, rounds=ROUNDS, batch=BATCH, **emission):
     path = tmp_path_factory.mktemp(name) / "sched.json"
-    kwargs = dict(forest_height=HEIGHT, n_nodes=2 ** (HEIGHT + 1) - 1, batch_size=batch, rounds=rounds,
-                  enable_valu_shift=True, verbose=False, use_cpsat=False, output_json=str(path),
-                  **EMISSION_DEFAULTS)
+    kwargs = dict(
+        forest_height=HEIGHT,
+        n_nodes=2 ** (HEIGHT + 1) - 1,
+        batch_size=batch,
+        rounds=rounds,
+        enable_valu_shift=True,
+        verbose=False,
+        use_cpsat=False,
+        output_json=str(path),
+        **EMISSION_DEFAULTS,
+    )
     kwargs.update(values_only=False)
     kwargs.update(emission)
     instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)
@@ -62,8 +70,12 @@ VARIANTS = {
     "bits-path": {"cached_select": "bits", "select_bit_source": "path"},
     "values-only": {"values_only": True},
     "merge+mirrored+bits": {"merge_hash_stages": True, "index_form": "mirrored", "cached_select": "bits"},
-    "merge+mirrored+bits+depth4": {"merge_hash_stages": True, "index_form": "mirrored", "cached_select": "bits",
-                                   "tree_reduce_max_depth": 4},
+    "merge+mirrored+bits+depth4": {
+        "merge_hash_stages": True,
+        "index_form": "mirrored",
+        "cached_select": "bits",
+        "tree_reduce_max_depth": 4,
+    },
 }
 
 
@@ -78,8 +90,9 @@ def test_default_equals_each_emission_option(tmp_path_factory, default, name):
 
 def test_two_round_combination_is_proved(tmp_path_factory):
     _, a = _build(tmp_path_factory, "r2a", rounds=2, batch=32)
-    _, b = _build(tmp_path_factory, "r2b", rounds=2, batch=32, merge_hash_stages=True, index_form="mirrored",
-                  cached_select="bits")
+    _, b = _build(
+        tmp_path_factory, "r2b", rounds=2, batch=32, merge_hash_stages=True, index_form="mirrored", cached_select="bits"
+    )
     result = se.check_equivalence(a, b, shape=(2, 32, HEIGHT))
     assert result.verdict == "proved", se.format_result(result)
 
@@ -143,8 +156,9 @@ def test_wrong_hash_constant_is_rejected(default):
         op["srcs"][0]["Imm"] += 1
         slot[-1] = int(slot[-1]) + 1
 
-    mutant = _mutate(default, lambda op, low: op["opcode"] == "const_choice"
-                     and op["srcs"][0]["Imm"] == HASH_STAGE2_CONST, change)
+    mutant = _mutate(
+        default, lambda op, low: op["opcode"] == "const_choice" and op["srcs"][0]["Imm"] == HASH_STAGE2_CONST, change
+    )
     _assert_rejected_on_machine(default, mutant)
 
 
@@ -173,8 +187,11 @@ def test_off_by_one_load_address_is_rejected(default):
         slot[3] = _vreg_addr(sched, one_vid)
 
     # The address of the root node, forest_values_p + 0 (the zero VReg), becomes + 1.
-    mutant = _mutate(default, lambda op, low: op["opcode"] == "+" and low["engine"] == "alu"
-                     and op["srcs"][1].get("VReg", {}).get("id") == 0, change)
+    mutant = _mutate(
+        default,
+        lambda op, low: op["opcode"] == "+" and low["engine"] == "alu" and op["srcs"][1].get("VReg", {}).get("id") == 0,
+        change,
+    )
     _assert_rejected_on_machine(default, mutant)
 
 
@@ -237,8 +254,7 @@ def test_constant_select_arms_require_a_bit_to_be_affine():
 def test_temporal_address_sets_keep_wrapped_offsets_and_cap_products():
     terms, layout = _terms()
     addresses = [*range(layout.forest_p, layout.forest_p + layout.n_nodes), *layout.value_words()]
-    bits = [terms.binop("&", terms.mem(terms.const(address)), terms.const(1))
-            for address in addresses[:13]]
+    bits = [terms.binop("&", terms.mem(terms.const(address)), terms.const(1)) for address in addresses[:13]]
     possible = se._TemporalValueSets(terms)
     assert possible.get(terms.linear(1, [(bits[0], -3)])) == {1, 0xFFFF_FFFE}
     many = terms.linear(0, [(bit, 1 << i) for i, bit in enumerate(bits)])
@@ -251,8 +267,7 @@ def test_affine_lut_requires_both_bits_and_equal_inner_differences():
     first, second = (T.binop("&", term, T.const(1)) for term in (a, b))
 
     def lut(c, d, tt):
-        return T.select(c, T.select(d, T.const(tt), T.const(4)),
-                        T.select(d, T.const(6), T.const(8)))
+        return T.select(c, T.select(d, T.const(tt), T.const(4)), T.select(d, T.const(6), T.const(8)))
 
     good = lut(first, second, 2)
     assert T.defs[good][0] == "sel"
@@ -283,19 +298,27 @@ def test_precondition_folding_matches_layout():
 
 
 def _op(i, opcode, dest, srcs):
-    return {"id": i, "opcode": opcode, "dest": dest, "cycle": 0, "source_info": {},
-            "srcs": [{"Imm": s} if isinstance(s, int) else {"VReg": {"id": s[0], "width": "scalar"}} for s in srcs]}
+    return {
+        "id": i,
+        "opcode": opcode,
+        "dest": dest,
+        "cycle": 0,
+        "source_info": {},
+        "srcs": [{"Imm": s} if isinstance(s, int) else {"VReg": {"id": s[0], "width": "scalar"}} for s in srcs],
+    }
 
 
 def _program(store_value_from_load: bool):
     """Store to values[0]; the program also loads values[0]. The load precedes the store only
     if the stored value depends on it."""
     layout = se.Layout.from_params(2, 8, 2)
-    ops = [_op(0, "const_choice", "v1_s", [layout.values_p]),
-           _op(1, "load", "v2_s", [(1,)]),
-           _op(2, "const_choice", "v3_s", [7]),
-           _op(3, "+", "v4_s", [(2,), (3,)]),
-           _op(4, "store", None, [(1,), (4,) if store_value_from_load else (3,)])]
+    ops = [
+        _op(0, "const_choice", "v1_s", [layout.values_p]),
+        _op(1, "load", "v2_s", [(1,)]),
+        _op(2, "const_choice", "v3_s", [7]),
+        _op(3, "+", "v4_s", [(2,), (3,)]),
+        _op(4, "store", None, [(1,), (4,) if store_value_from_load else (3,)]),
+    ]
     return {"ssa_ops": ops, "vector_group_lanes": {}}
 
 
@@ -307,8 +330,16 @@ def test_memory_order_is_checked():
     assert any("not ordered before the store" in u for u in bad.unproved)
 
 
-def _bank_program(*, transformed=False, restore=True, polarity=True, collide=False,
-                  frame_write=False, clobber=False, early_reload=False):
+def _bank_program(
+    *,
+    transformed=False,
+    restore=True,
+    polarity=True,
+    collide=False,
+    frame_write=False,
+    clobber=False,
+    early_reload=False,
+):
     ops = []
 
     def emit(opcode, *srcs, width="s"):
@@ -353,8 +384,9 @@ def _bank_program(*, transformed=False, restore=True, polarity=True, collide=Fal
 
 def _bank_check(**options):
     values_only = options.pop("values_only", False)
-    return se.check_temporal_equivalence(_bank_program(), _bank_program(transformed=True, **options),
-                                         values_only=values_only, shape=(2, 16, 2))
+    return se.check_temporal_equivalence(
+        _bank_program(), _bank_program(transformed=True, **options), values_only=values_only, shape=(2, 16, 2)
+    )
 
 
 def test_temporal_bank_select_proves_both_layouts():
@@ -363,10 +395,17 @@ def test_temporal_bank_select_proves_both_layouts():
     assert all(result.ok for result in results), [se.format_result(r) for r in results]
 
 
-@pytest.mark.parametrize("mutation", [
-    {"polarity": False}, {"collide": True}, {"clobber": True}, {"early_reload": True},
-    {"restore": False}, {"frame_write": True, "values_only": True},
-])
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        {"polarity": False},
+        {"collide": True},
+        {"clobber": True},
+        {"early_reload": True},
+        {"restore": False},
+        {"frame_write": True, "values_only": True},
+    ],
+)
 def test_temporal_bank_mutations_are_counterexamples(mutation):
     results = _bank_check(**mutation)
     assert [result.verdict for result in results] == ["counterexample", "counterexample"]
@@ -410,16 +449,24 @@ def test_temporal_conditional_final_store_updates_one_word():
         _op(4, "&", "v4_s", [(3,), 1]),
         _op(5, "+", "v5_s", [(2,), 1]),
     ]
-    a = {"vector_group_lanes": {}, "ssa_ops": ops + [
-        _op(6, "select", "v6_s", [(4,), 23, 0]),
-        _op(7, "select", "v7_s", [(4,), 0, 23]),
-        _op(8, "store", None, [(2,), (6,)]),
-        _op(9, "store", None, [(5,), (7,)]),
-    ]}
-    b = {"vector_group_lanes": {}, "ssa_ops": ops + [
-        _op(6, "select", "v6_s", [(4,), (2,), (5,)]),
-        _op(7, "store", None, [(6,), 23]),
-    ]}
+    a = {
+        "vector_group_lanes": {},
+        "ssa_ops": ops
+        + [
+            _op(6, "select", "v6_s", [(4,), 23, 0]),
+            _op(7, "select", "v7_s", [(4,), 0, 23]),
+            _op(8, "store", None, [(2,), (6,)]),
+            _op(9, "store", None, [(5,), (7,)]),
+        ],
+    }
+    b = {
+        "vector_group_lanes": {},
+        "ssa_ops": ops
+        + [
+            _op(6, "select", "v6_s", [(4,), (2,), (5,)]),
+            _op(7, "store", None, [(6,), 23]),
+        ],
+    }
     results = se.check_temporal_equivalence(a, b, shape=(2, 8, 2))
     assert all(result.ok for result in results), [se.format_result(r) for r in results]
 
@@ -466,8 +513,16 @@ class _Prog:
 
     def _add(self, opcode, srcs, dest=True):
         vid = 100 + len(self.ops)
-        self.ops.append({"id": len(self.ops), "opcode": opcode, "dest": f"v{vid}_s" if dest else None,
-                         "cycle": 0, "source_info": {}, "srcs": srcs})
+        self.ops.append(
+            {
+                "id": len(self.ops),
+                "opcode": opcode,
+                "dest": f"v{vid}_s" if dest else None,
+                "cycle": 0,
+                "source_info": {},
+                "srcs": srcs,
+            }
+        )
         return vid
 
     def const(self, c):
@@ -480,8 +535,14 @@ class _Prog:
         return self.op("+", self.x, self.const(7))
 
     def store(self, value, addr=None):
-        self._add("store", [{"VReg": {"id": self.vp if addr is None else addr, "width": "scalar"}},
-                            {"VReg": {"id": value, "width": "scalar"}}], dest=False)
+        self._add(
+            "store",
+            [
+                {"VReg": {"id": self.vp if addr is None else addr, "width": "scalar"}},
+                {"VReg": {"id": value, "width": "scalar"}},
+            ],
+            dest=False,
+        )
         return {"ssa_ops": self.ops, "vector_group_lanes": {}}
 
 
@@ -624,8 +685,16 @@ def test_shape_must_match_recorded_run_options():
 
 def _redefine(prog, vid, opcode, srcs, cycle=0):
     """Append an op that defines v`vid` again."""
-    prog.ops.append({"id": len(prog.ops), "opcode": opcode, "dest": f"v{vid}_s", "cycle": cycle,
-                     "source_info": {}, "srcs": [{"VReg": {"id": s, "width": "scalar"}} for s in srcs]})
+    prog.ops.append(
+        {
+            "id": len(prog.ops),
+            "opcode": opcode,
+            "dest": f"v{vid}_s",
+            "cycle": cycle,
+            "source_info": {},
+            "srcs": [{"VReg": {"id": s, "width": "scalar"}} for s in srcs],
+        }
+    )
 
 
 def test_two_live_definitions_of_one_vreg_are_an_error():
@@ -662,8 +731,9 @@ def test_a_read_of_a_dead_only_definition_is_an_error():
 def test_constant_alternatives_with_one_immediate_are_allowed():
     p = _Prog()
     c7 = p.const(7)
-    p.ops.append({"id": len(p.ops), "opcode": "const", "dest": f"v{c7}_s", "cycle": 0, "source_info": {},
-                  "srcs": [{"Imm": 7}]})
+    p.ops.append(
+        {"id": len(p.ops), "opcode": "const", "dest": f"v{c7}_s", "cycle": 0, "source_info": {}, "srcs": [{"Imm": 7}]}
+    )
     b = p.store(p.op("+", p.x, c7))
     assert _check(b).verdict == "proved"
 
@@ -676,9 +746,11 @@ def _with_store_outside_memory(p):
 
 def test_a_store_outside_memory_is_a_trap():
     b = _with_store_outside_memory(_Prog())
-    for result in (se.check_equivalence(_a(), b, values_only=True, shape=TINY),  # B only, values only
-                   se.check_equivalence(_a(), b, shape=TINY),                    # B only, all words
-                   se.check_equivalence(b, b, shape=TINY)):                      # both
+    for result in (
+        se.check_equivalence(_a(), b, values_only=True, shape=TINY),  # B only, values only
+        se.check_equivalence(_a(), b, shape=TINY),  # B only, all words
+        se.check_equivalence(b, b, shape=TINY),
+    ):  # both
         assert result.verdict == "unproved", se.format_result(result)
         assert any("outside memory" in u for u in result.unproved)
 
@@ -731,9 +803,9 @@ def test_main_exit_codes(tmp_path):
     p = _Prog()
     r = p.plus7()
     _redefine(p, r, "+", [p.x, p.const(8)])
-    assert _main(tmp_path, _a(), p.store(r)) == 3                      # EquivalenceError
+    assert _main(tmp_path, _a(), p.store(r)) == 3  # EquivalenceError
     p = _Prog()
-    assert _main(tmp_path, _a(), p.store(p.op("frob", p.x))) == 3      # any other exception
+    assert _main(tmp_path, _a(), p.store(p.op("frob", p.x))) == 3  # any other exception
     empty = {"ssa_ops": [], "vector_group_lanes": {}}
     assert _main(tmp_path, empty, empty) == 3
 
@@ -743,12 +815,14 @@ def test_main_exit_codes(tmp_path):
 # =============================================================================
 
 
-@pytest.mark.parametrize("opcode,k_a,k_b", [("<", 1 << 29, 1 << 28), (">>", 3, 4), ("<<", 3, 4),
-                                            ("//", 3, 5), ("%", 3, 5), ("cdiv", 3, 5)])
+@pytest.mark.parametrize(
+    "opcode,k_a,k_b", [("<", 1 << 29, 1 << 28), (">>", 3, 4), ("<<", 3, 4), ("//", 3, 5), ("%", 3, 5), ("cdiv", 3, 5)]
+)
 def test_inequivalent_pairs_for_each_opcode(opcode, k_a, k_b):
     def prog(k):
         p = _Prog()
         return p.store(p.op(opcode, p.x, p.const(k)))
+
     assert se.check_equivalence(prog(k_a), prog(k_a), shape=TINY).verdict == "proved"
     result = se.check_equivalence(prog(k_a), prog(k_b), shape=TINY)
     assert result.verdict == "counterexample", se.format_result(result)
@@ -765,7 +839,9 @@ def _groups(sched, read):
     return sorted((k for k in sched["vector_group_lanes"] if (k in defined) == read), key=int)
 
 
-@pytest.mark.parametrize("read", [True, False], ids=["read-group (gather address lanes)", "write-group (gathered lanes)"])
+@pytest.mark.parametrize(
+    "read", [True, False], ids=["read-group (gather address lanes)", "write-group (gathered lanes)"]
+)
 def test_swapped_lanes_of_a_vector_group_are_rejected(default, read):
     mutant = copy.deepcopy(default[1])
     key = _groups(mutant, read)[0]
@@ -843,6 +919,7 @@ def test_load_bound_includes_reachable_header_words():
         if masked:
             v = p.op("&", v, p.const(0x3FFFFFFF))
         return p.store_at(v, layout.values_p)
+
     result = se.check_equivalence(prog(False), prog(True), shape=shape)
     assert result.verdict != "proved", se.format_result(result)
 
@@ -858,6 +935,7 @@ def test_value_dead_load_of_a_stored_word_is_audited():
             v = p.op("load", p.op("+", p.vp, p.op("&", p.x, p.const(1))))
             p.op("//", p.x, p.op("+", v, p.const(1)))
         return {"ssa_ops": p.ops, "vector_group_lanes": {}}
+
     result = se.check_equivalence(prog(False), prog(True), shape=TINY)
     assert result.verdict == "unproved"
     assert any("may read a word the program stores" in u for u in result.unproved), result.unproved
@@ -905,6 +983,7 @@ def test_swapped_masked_and_unmasked_words_terminate():
         for k, name in enumerate(order):
             p.store_at(vals[name], TINY_LAYOUT.values_p + 1 + k)
         return {"ssa_ops": p.ops, "vector_group_lanes": {}}
+
     result = se.check_equivalence(prog(["m", "x", "m1", "x1"]), prog(["x", "m", "x1", "m1"]), shape=TINY)
     assert result.verdict == "proved", se.format_result(result)
 
@@ -922,6 +1001,7 @@ def test_memory_order_failure_is_not_a_counterexample():
         p.store(p.const(7), addr=addr)
         out = p.op("load", addr) if copy else p.const(7)
         return p.store_at(out, TINY_LAYOUT.values_p + 2)
+
     result = se.check_equivalence(prog(True), prog(False), shape=TINY)
     assert result.verdict == "unproved" and result.difference is None
     assert "not ordered before the store" in result.unproved[0]
@@ -939,21 +1019,23 @@ def test_contiguous_adjusted_copy_requires_every_word_and_the_same_mask():
     t, layout = _terms()
     memory = se._TemporalMemory(t)
     src, dest, mask = layout.forest_p, layout.values_p, 37
+
     def adjusted(address, key):
         return t.binop("^", t.mem(address), t.const(key))
+
     index = t.binop("&", t.mem(t.const(src)), t.const(3))
     lookup = t.add(t.const(dest), index)
     expected = adjusted(t.add(t.const(src), index), mask)
     for i in range(4):
-        memory.store(t.const(dest+i), adjusted(t.const(src+i), mask))
+        memory.store(t.const(dest + i), adjusted(t.const(src + i), mask))
     assert memory.load(lookup) == expected
     # A covering overwrite, one different source offset or one absent entry
     # must not be silently treated as an immutable translation.
-    memory.store(t.const(dest+1), adjusted(t.const(src+1), mask+1))
+    memory.store(t.const(dest + 1), adjusted(t.const(src + 1), mask + 1))
     assert memory.load(lookup) != expected
-    memory.store(t.const(dest+1), adjusted(t.const(src+2), mask))
+    memory.store(t.const(dest + 1), adjusted(t.const(src + 2), mask))
     assert memory.load(lookup) != expected
-    del memory.words[dest+1]
+    del memory.words[dest + 1]
     assert memory.load(lookup) != expected
 
 
@@ -963,14 +1045,14 @@ def test_temporal_affine_table_requires_every_possible_word():
     src = t.mem(t.const(layout.forest_p))
     bit = t.binop("&", src, t.const(1))
     a = t.linear(layout.values_p, [(bit, 2)])
-    b = t.linear(layout.values_p+1, [(bit, 2)])
+    b = t.linear(layout.values_p + 1, [(bit, 2)])
     for off, value in ((0, 51), (1, 51), (2, 90), (3, 90)):
-        memory.store(t.const(layout.values_p+off), t.const(value))
+        memory.store(t.const(layout.values_p + off), t.const(value))
     assert memory.load(a) == memory.load(b)
     changed = t.const(19)
-    memory.store(t.const(layout.values_p+3), changed)
+    memory.store(t.const(layout.values_p + 3), changed)
     assert memory.load(a) != memory.load(b)
-    del memory.words[layout.values_p+2]
+    del memory.words[layout.values_p + 2]
     assert memory.covered_affine_words(t.defs[a]) is None
 
     # A negative coefficient can wrap. An address outside the overlay must

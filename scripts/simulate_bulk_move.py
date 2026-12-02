@@ -36,7 +36,10 @@ def main() -> int:
     try:
         import scheduler_rs
     except ImportError:
-        print("scheduler_rs not found. Build with: BUILD_FROM_PROJECT_ROOT=1 uv run maturin develop --manifest-path scheduler_rs/Cargo.toml", file=sys.stderr)
+        print(
+            "scheduler_rs not found. Build with: BUILD_FROM_PROJECT_ROOT=1 uv run maturin develop --manifest-path scheduler_rs/Cargo.toml",
+            file=sys.stderr,
+        )
         return 1
 
     try:
@@ -61,9 +64,7 @@ def main() -> int:
         print("  Makespan could have been reduced; schedule had unnecessary empty cycles.")
         return 1
     if kind == "Blocked":
-        print(
-            f"Blocked at empty C={result.get('empty_c')}: {result.get('violation_message')}"
-        )
+        print(f"Blocked at empty C={result.get('empty_c')}: {result.get('violation_message')}")
         print(f"  Steps before block: {result.get('steps')}")
         return 1
     print(f"Unknown result: {result}", file=sys.stderr)

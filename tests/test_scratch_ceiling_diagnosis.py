@@ -1,4 +1,5 @@
 """scripts/scratch_ceiling_diagnosis.py on hand-made schedules."""
+
 import os
 import sys
 
@@ -64,8 +65,11 @@ def test_attribution_splits_a_slot_between_loads_of_the_same_cycle():
     ]
     row = {"t": 1, "q": 0, "w": 2, "bound": 2, "window_ids": {3, 4}, "heads": {0: 0, 1: 0, 2: 0, 3: 1, 4: 1}}
     for order in (ssa_ops, list(reversed(ssa_ops))):
-        sched = {"total_cycles": 3, "ops": [{"id": o["id"], "engine": o["engine"], "cycle": o["cycle"]} for o in order],
-                 "ssa_ops": order}
+        sched = {
+            "total_cycles": 3,
+            "ops": [{"id": o["id"], "engine": o["engine"], "cycle": o["cycle"]} for o in order],
+            "ssa_ops": order,
+        }
         r = gap_report(sched, dict(row))
         # Cycle 1 has 2 idle load slots: half to the select (flow full at cycle 0), half to
         # the add (scalar ALU had room at cycle 0).
@@ -98,8 +102,10 @@ def test_blame_attributes_a_vector_select_to_the_vector_alu():
     ssa = [op(i, "valu", "multiply_add", 0) for i in range(6)]
     ssa += [op(6, "flow", "select_choice", 1), op(7, "load", "load", 2, deps=[6])]
     lowered = [dict(o) for o in ssa[:6]]
-    lowered += [{"id": 6, "engine": "valu", "opcode": "multiply_add", "cycle": 1, "from_select_choice": 6},
-                {"id": 7, "engine": "load", "opcode": "load", "cycle": 2}]
+    lowered += [
+        {"id": 6, "engine": "valu", "opcode": "multiply_add", "cycle": 1, "from_select_choice": 6},
+        {"id": 7, "engine": "load", "opcode": "load", "cycle": 2},
+    ]
     sched = {"total_cycles": 3, "ssa_ops": ssa, "ops": lowered}
     use, _, _ = _uses(sched)
     assert blame(7, executed_ops(sched), use) == ("valu", True, 6)

@@ -159,8 +159,14 @@ def analyze(d, buckets=10):
         "run": {
             "cycles": cycles,
             "empty_cycles": empty,
-            "simulator_cycles": cycles + opts.get("pause_bundles", PAUSE_BUNDLES if opts.get("execution_contract", "per-yield-wrapped") == "per-yield-wrapped" else 0) - empty,
-            "simulator_cycles_exact": "pause_bundles" in opts or opts.get("execution_contract", "per-yield-wrapped") != "per-yield-postpass",
+            "simulator_cycles": cycles
+            + opts.get(
+                "pause_bundles",
+                PAUSE_BUNDLES if opts.get("execution_contract", "per-yield-wrapped") == "per-yield-wrapped" else 0,
+            )
+            - empty,
+            "simulator_cycles_exact": "pause_bundles" in opts
+            or opts.get("execution_contract", "per-yield-wrapped") != "per-yield-postpass",
             "scheduler": "cpsat" if use_cpsat else "greedy",
             "rounds": n_rounds,
             "batch_size": opts.get("batch_size"),
@@ -254,8 +260,7 @@ def round_overlap(rounds):
     timed = [r for r in rounds if r["round"] is not None]
     if len(timed) < 2:
         return None
-    return {"sum_of_spans": sum(r["span"] for r in timed),
-            "total_overlap": sum(r["overlap_prev"] or 0 for r in timed)}
+    return {"sum_of_spans": sum(r["span"] for r in timed), "total_overlap": sum(r["overlap_prev"] or 0 for r in timed)}
 
 
 def per_round(d):
@@ -268,9 +273,20 @@ def per_round(d):
         if s is None:
             continue
         r = (s.get("source_info") or {}).get("round")
-        row = rows.setdefault(r, {"round": r, "first_cycle": o["cycle"], "last_cycle": o["cycle"],
-                                  "vector_ops": 0, "scalar_ops": 0, "load_ops": 0, "flow_ops": 0,
-                                  "store_ops": 0, "lowered_ops": 0})
+        row = rows.setdefault(
+            r,
+            {
+                "round": r,
+                "first_cycle": o["cycle"],
+                "last_cycle": o["cycle"],
+                "vector_ops": 0,
+                "scalar_ops": 0,
+                "load_ops": 0,
+                "flow_ops": 0,
+                "store_ops": 0,
+                "lowered_ops": 0,
+            },
+        )
         row["first_cycle"] = min(row["first_cycle"], o["cycle"])
         row["last_cycle"] = max(row["last_cycle"], o["cycle"])
         row["lowered_ops"] += 1
@@ -308,11 +324,14 @@ def utilisation_over_time(d, buckets=10):
     # A cycle c lands in bucket c*buckets//cycles; count the cycles that land in each.
     width = collections.Counter(c * buckets // cycles for c in range(cycles))
     return {
-        "bucket_first_cycle": [min((c for c in range(edges[i], cycles) if c * buckets // cycles == i), default=edges[i])
-                               for i in range(buckets)],
+        "bucket_first_cycle": [
+            min((c for c in range(edges[i], cycles) if c * buckets // cycles == i), default=edges[i])
+            for i in range(buckets)
+        ],
         "bucket_cycles": [width[i] for i in range(buckets)],
-        "pct": {e: [100.0 * used[e][i] / (CAP[e] * width[i]) if width[i] else 0.0 for i in range(buckets)]
-                for e in ENGINES},
+        "pct": {
+            e: [100.0 * used[e][i] / (CAP[e] * width[i]) if width[i] else 0.0 for i in range(buckets)] for e in ENGINES
+        },
     }
 
 
@@ -325,8 +344,10 @@ def _binding(floor):
 
 def floor_sentence(rep):
     f = rep["floor"]
-    return (f"floor for this emission ({f['vector_op_equivalents']:,.0f} vector-op equivalents): "
-            f"{f['cycles']:,}. {SCOPE_NOTE}")
+    return (
+        f"floor for this emission ({f['vector_op_equivalents']:,.0f} vector-op equivalents): "
+        f"{f['cycles']:,}. {SCOPE_NOTE}"
+    )
 
 
 def summary_lines(rep):
@@ -346,8 +367,10 @@ def static_clause(rep):
     if sbd is None:
         return ""
     r = sbd["run"]
-    return (f"; static head/tail bound {r['bound']} ({r['engine']}, t={r['t']}, q={r['q']}) "
-            f"explains {sbd['explained_cycles']} of them")
+    return (
+        f"; static head/tail bound {r['bound']} ({r['engine']}, t={r['t']}, q={r['q']}) "
+        f"explains {sbd['explained_cycles']} of them"
+    )
 
 
 def format_report(rep, verbose_rounds=True, scheduled=True):
@@ -358,63 +381,94 @@ def format_report(rep, verbose_rounds=True, scheduled=True):
     run, f, g, em = rep["run"], rep["floor"], rep["gap"], rep["emission"]
     out = []
     length = f"{run['cycles']} cycles, " if scheduled else ""
-    out.append(f"Schedule: {length}scheduler={run['scheduler']}, rounds={run['rounds']}, "
-               f"batch={run['batch_size']}, lowered ops={run['total_ops']}, sha={run['git_sha']}")
+    out.append(
+        f"Schedule: {length}scheduler={run['scheduler']}, rounds={run['rounds']}, "
+        f"batch={run['batch_size']}, lowered ops={run['total_ops']}, sha={run['git_sha']}"
+    )
     out.append("")
     out.append("Engine   ops    cap  slots   util   floor=ceil(ops/cap)")
     for e in ENGINES:
         x = rep["engines"][e]
-        out.append(f"{e:<6} {x['ops']:>6} {x['capacity']:>5} {x['slots']:>6} {x['utilisation_pct']:>5.1f}% {x['floor']:>6}")
+        out.append(
+            f"{e:<6} {x['ops']:>6} {x['capacity']:>5} {x['slots']:>6} {x['utilisation_pct']:>5.1f}% {x['floor']:>6}"
+        )
     if scheduled:
         out.append(f"  (slots and util over {run['cycles']} scheduled cycles)")
     out.append("")
     ns = "" if em["non_shiftable_vector_ops"] is None else f", {em['non_shiftable_vector_ops']} of them not shiftable"
-    out.append(f"Emitted: {em['vector_ops']} vector ops ({em['vector_ops_on_valu']} on valu + "
-               f"{em['vector_ops_shifted_to_alu']} run as 8 scalar ops{ns}), {em['native_scalar_ops']} native scalar ops")
-    out.append(f"  vector-op equivalents: {em['vector_ops']} + {em['native_scalar_ops']}/8 = "
-               f"{f['vector_op_equivalents']:.2f}; at {VEQ_PER_CYCLE} per cycle = {f['continuous_alu_floor']:.2f} cycles")
+    out.append(
+        f"Emitted: {em['vector_ops']} vector ops ({em['vector_ops_on_valu']} on valu + "
+        f"{em['vector_ops_shifted_to_alu']} run as 8 scalar ops{ns}), {em['native_scalar_ops']} native scalar ops"
+    )
+    out.append(
+        f"  vector-op equivalents: {em['vector_ops']} + {em['native_scalar_ops']}/8 = "
+        f"{f['vector_op_equivalents']:.2f}; at {VEQ_PER_CYCLE} per cycle = {f['continuous_alu_floor']:.2f} cycles"
+    )
     t = f["terms"]
     out.append(f"Capacity {floor_sentence(rep)}")
-    out.append(f"  binds: {_binding(f)}. Terms: alu+valu {t['alu+valu']} (with {f['shift_at_floor']} vector ops shifted: "
-               f"valu {f['valu_cycles_at_floor']}, alu {f['alu_cycles_at_floor']}), load {t['load']}, flow {t['flow']}, store {t['store']}")
+    out.append(
+        f"  binds: {_binding(f)}. Terms: alu+valu {t['alu+valu']} (with {f['shift_at_floor']} vector ops shifted: "
+        f"valu {f['valu_cycles_at_floor']}, alu {f['alu_cycles_at_floor']}), load {t['load']}, flow {t['flow']}, store {t['store']}"
+    )
     out.append("  encodings (const, select) as chosen in this run; precedence and scratch ignored")
     if scheduled:
-        out.append(f"Gap: achieved {run['cycles']} - floor {f['cycles']} = {g['cycles']} cycles "
-                   f"({g['pct_of_floor']:.1f}% above the floor)")
+        out.append(
+            f"Gap: achieved {run['cycles']} - floor {f['cycles']} = {g['cycles']} cycles "
+            f"({g['pct_of_floor']:.1f}% above the floor)"
+        )
     sbd = rep.get("static_bound")
     if sbd is not None:
         r, a = sbd["run"], sbd["any"]
-        out.append(f"Static head/tail bound for this emission: {r['bound']} (t + q + ceil(W/cap), row {r['engine']}, "
-                   f"t={r['t']} = head >= t, q={r['q']} = tail >= q, W={r['work']})")
-        explained = (f"explains {sbd['explained_cycles']} of the {g['cycles']}-cycle gap ({sbd['explained_pct']:.1f}%); "
-                     f"achieved - bound = {sbd['gap_cycles']}. " if scheduled else "")
-        out.append(f"  {explained}Best head row {r['head_row'][0]} ({r['head_row'][1]}), "
-                   f"best tail row {r['tail_row'][0]} ({r['tail_row'][1]}), critical path {r['critical_path']}")
-        out.append(f"  any encoding (min work over const/select choices, what a CP-SAT row may use): {a['bound']} "
-                   f"({a['engine']}, t={a['t']}, q={a['q']}). {static_bounds.SCOPE_NOTE}")
+        out.append(
+            f"Static head/tail bound for this emission: {r['bound']} (t + q + ceil(W/cap), row {r['engine']}, "
+            f"t={r['t']} = head >= t, q={r['q']} = tail >= q, W={r['work']})"
+        )
+        explained = (
+            f"explains {sbd['explained_cycles']} of the {g['cycles']}-cycle gap ({sbd['explained_pct']:.1f}%); "
+            f"achieved - bound = {sbd['gap_cycles']}. "
+            if scheduled
+            else ""
+        )
+        out.append(
+            f"  {explained}Best head row {r['head_row'][0]} ({r['head_row'][1]}), "
+            f"best tail row {r['tail_row'][0]} ({r['tail_row'][1]}), critical path {r['critical_path']}"
+        )
+        out.append(
+            f"  any encoding (min work over const/select choices, what a CP-SAT row may use): {a['bound']} "
+            f"({a['engine']}, t={a['t']}, q={a['q']}). {static_bounds.SCOPE_NOTE}"
+        )
     if run["solver_bound_for_emission"] is not None:
         lb = run["solver_bound_for_emission"]
         status = "optimal for this emission" if lb == run["cycles"] else "not proven optimal for this emission"
-        out.append(f"CP-SAT bound for this emission (lb_cycles): {lb} ({status}; not a bound on the problem)"
-                   if scheduled else f"CP-SAT bound for this emission (lb_cycles): {lb} (not a bound on the problem)")
+        out.append(
+            f"CP-SAT bound for this emission (lb_cycles): {lb} ({status}; not a bound on the problem)"
+            if scheduled
+            else f"CP-SAT bound for this emission (lb_cycles): {lb} (not a bound on the problem)"
+        )
     sc = rep.get("scratch")
     if sc is not None:
-        out.append(f"Scratch: {sc['words_used']} words used above the reserved addresses (highest address {sc['max_addr']}); "
-                   f"liveness needs {sc['peak_words']} (peak of 8*vectors + scalars), "
-                   f"fragmentation {sc['fragmentation_words']}; "
-                   f"8*{sc['peak_vectors']} + {sc['peak_scalars']} = {sc['split_words']} (allocator's upper bound)")
+        out.append(
+            f"Scratch: {sc['words_used']} words used above the reserved addresses (highest address {sc['max_addr']}); "
+            f"liveness needs {sc['peak_words']} (peak of 8*vectors + scalars), "
+            f"fragmentation {sc['fragmentation_words']}; "
+            f"8*{sc['peak_vectors']} + {sc['peak_scalars']} = {sc['split_words']} (allocator's upper bound)"
+        )
     if rep["rounds"] and verbose_rounds and scheduled:
         out.append("")
         out.append("Round  first   last  span  overlap  vector  scalar   load   flow")
         for r in rep["rounds"]:
             name = "setup" if r["round"] is None else str(r["round"])
             ov = "-" if r["overlap_prev"] is None else str(r["overlap_prev"])
-            out.append(f"{name:>5} {r['first_cycle']:>6} {r['last_cycle']:>6} {r['span']:>5} {ov:>8} "
-                       f"{r['vector_ops']:>7} {r['scalar_ops']:>7} {r['load_ops']:>6} {r['flow_ops']:>6}")
+            out.append(
+                f"{name:>5} {r['first_cycle']:>6} {r['last_cycle']:>6} {r['span']:>5} {ov:>8} "
+                f"{r['vector_ops']:>7} {r['scalar_ops']:>7} {r['load_ops']:>6} {r['flow_ops']:>6}"
+            )
         if rep["round_overlap"] is not None:
             total_span, total_ov = rep["round_overlap"]["sum_of_spans"], rep["round_overlap"]["total_overlap"]
-            out.append(f"  sum of round spans {total_span}, total overlap with the previous round {total_ov} cycles "
-                       f"(0 = rounds run strictly one after another)")
+            out.append(
+                f"  sum of round spans {total_span}, total overlap with the previous round {total_ov} cycles "
+                f"(0 = rounds run strictly one after another)"
+            )
     u = rep["utilisation"]
     out.append("")
     out.append(f"Utilisation over time (% of slots, {len(u['bucket_cycles'])} buckets)")
@@ -466,8 +520,10 @@ def format_compare(a, b, name_a, name_b):
     return "\n".join(out)
 
 
-TABLE_HEADER = ("| Run | Rounds | Cycles | Simulator | Floor | Gap | Peak words | valu % | alu % | load % | flow % "
-                "| Round overlap |")
+TABLE_HEADER = (
+    "| Run | Rounds | Cycles | Simulator | Floor | Gap | Peak words | valu % | alu % | load % | flow % "
+    "| Round overlap |"
+)
 
 
 def markdown_cell(text):
@@ -480,8 +536,15 @@ def table_row(rep, label):
     run, e = rep["run"], rep["engines"]
     overlap = "-" if rep["round_overlap"] is None else str(rep["round_overlap"]["total_overlap"])
     peak = "-" if run["peak_live_words"] is None else str(run["peak_live_words"])
-    cells = [markdown_cell(label), str(run["rounds"]), str(run["cycles"]), str(run["simulator_cycles"]), str(rep["floor"]["cycles"]),
-             f"{rep['gap']['cycles']} ({rep['gap']['pct_of_floor']:.1f}%)", peak]
+    cells = [
+        markdown_cell(label),
+        str(run["rounds"]),
+        str(run["cycles"]),
+        str(run["simulator_cycles"]),
+        str(rep["floor"]["cycles"]),
+        f"{rep['gap']['cycles']} ({rep['gap']['pct_of_floor']:.1f}%)",
+        peak,
+    ]
     cells += [f"{e[name]['utilisation_pct']:.1f}" for name in ("valu", "alu", "load", "flow")]
     return "| " + " | ".join(cells + [overlap]) + " |"
 
@@ -492,9 +555,11 @@ def format_table(labelled_reports):
     lines = [TABLE_HEADER, "|" + "---|" * columns]
     lines += [table_row(rep, label) for label, rep in labelled_reports]
     lines.append("")
-    lines.append(f"Floor and gap are per emission. {SCOPE_NOTE} Simulator = cycles + {PAUSE_BUNDLES} pause bundles "
-                 "(the build records its standalone pause bundles in run_options.pause_bundles: 2 wrapped, 0 graded and per-yield, where the pause is an op of the schedule, 0 or 1 under the legacy per-yield-postpass) - cycles with no op. Round overlap = cycles each round shares with the previous one, summed "
-                 "(0 = rounds run strictly one after another).")
+    lines.append(
+        f"Floor and gap are per emission. {SCOPE_NOTE} Simulator = cycles + {PAUSE_BUNDLES} pause bundles "
+        "(the build records its standalone pause bundles in run_options.pause_bundles: 2 wrapped, 0 graded and per-yield, where the pause is an op of the schedule, 0 or 1 under the legacy per-yield-postpass) - cycles with no op. Round overlap = cycles each round shares with the previous one, summed "
+        "(0 = rounds run strictly one after another)."
+    )
     return "\n".join(lines)
 
 
@@ -510,10 +575,16 @@ def parse_table_arg(arg):
 def main(argv=None):
     p = argparse.ArgumentParser(description="Schedule quality report from a scheduler output JSON")
     p.add_argument("json_file", nargs="?", default="scheduler_output.json")
-    p.add_argument("--table", nargs="+", metavar="[LABEL=]JSON",
-                   help="Print one Markdown table row per scheduler JSON instead of the report")
+    p.add_argument(
+        "--table",
+        nargs="+",
+        metavar="[LABEL=]JSON",
+        help="Print one Markdown table row per scheduler JSON instead of the report",
+    )
     p.add_argument("--json", action="store_true", help="Emit the report as JSON")
-    p.add_argument("--compare", metavar="OTHER_JSON", help="Diff against a second run (cycles, floors, per-round spans)")
+    p.add_argument(
+        "--compare", metavar="OTHER_JSON", help="Diff against a second run (cycles, floors, per-round spans)"
+    )
     p.add_argument("--buckets", type=int, default=10, help="Time buckets for utilisation (default 10)")
     args = p.parse_args(argv)
 

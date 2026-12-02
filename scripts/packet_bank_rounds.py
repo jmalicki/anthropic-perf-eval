@@ -1,4 +1,5 @@
 """Extract exact packet issue cycles by group from the pinned reference and local captures."""
+
 import argparse
 import ast
 from collections import defaultdict
@@ -12,13 +13,19 @@ from scripts.attribute_kernel_gap import local_rows, lowered_source, machine_slo
 def reference_trace(source, kernel):
     reference_rows(source, machine_slots(kernel))
     module = ast.parse(source.read_bytes())
-    plan = next(ast.literal_eval(node.value) for node in module.body
-                if isinstance(node, ast.Assign) and node.targets[0].id == "_ISSUE_PLAN")
+    plan = next(
+        ast.literal_eval(node.value)
+        for node in module.body
+        if isinstance(node, ast.Assign) and node.targets[0].id == "_ISSUE_PLAN"
+    )
 
     def rows(family):
         axes, issues = plan[family]
-        return [(*coordinates, cycle) for coordinates, cycle in zip(product(*axes), issues, strict=True)
-                if cycle is not None]
+        return [
+            (*coordinates, cycle)
+            for coordinates, cycle in zip(product(*axes), issues, strict=True)
+            if cycle is not None
+        ]
 
     groups = {group: defaultdict(list) for group in range(32)}
     families = (
@@ -47,18 +54,19 @@ def reference_trace(source, kernel):
 
     for group, trace in groups.items():
         indexes = {
-            family: {(op.get("round"), op["lane"], op.get("word")): op["cycle"]
-                     for op in trace[family]}
+            family: {(op.get("round"), op["lane"], op.get("word")): op["cycle"] for op in trace[family]}
             for family in ("packet_3", "packet_6", "packet_7", "packet_8")
         }
-        reload, = (op["cycle"] for op in trace["leaf_node"])
+        (reload,) = (op["cycle"] for op in trace["leaf_node"])
         first = min(indexes["packet_3"][5, lane, 4] for lane in range(8))
         if group >= 4 and first <= groups[group - 4]["leaf_node"][0]["cycle"]:
             raise ValueError(f"reference overwrites a previous leaf bank before reload at group {group}")
         for lane in range(8):
             steps = [
-                indexes["packet_3"][5, lane, 4], indexes["packet_6"][None, lane, 6],
-                indexes["packet_7"][None, lane, None], indexes["packet_8"][None, lane, None],
+                indexes["packet_3"][5, lane, 4],
+                indexes["packet_6"][None, lane, 6],
+                indexes["packet_7"][None, lane, None],
+                indexes["packet_8"][None, lane, None],
                 reload,
             ]
             if not all(a < b for a, b in zip(steps, steps[1:])):
@@ -85,8 +93,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference-source", type=Path, required=True)
     parser.add_argument("--reference-kernel", type=Path, required=True)
-    parser.add_argument("--ours", nargs=3, metavar=("LABEL", "SCHEDULER", "KERNEL"),
-                        action="append", required=True)
+    parser.add_argument("--ours", nargs=3, metavar=("LABEL", "SCHEDULER", "KERNEL"), action="append", required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     load = lambda path: json.loads(Path(path).read_text())

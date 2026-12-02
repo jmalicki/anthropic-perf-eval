@@ -1,4 +1,5 @@
 """Project witnessed VLIW issue units into count bounds, then restore exact atom timing."""
+
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -55,8 +56,10 @@ def project(region):
     if last is None:
         raise ValueError("source does not witness the full projection horizon")
     for sid, site in region["sites"].items():
-        if sid != last and len(site["forms"]) == 1 and all(
-            len(u["ticks"]) == 1 for u in next(iter(site["forms"].values()))
+        if (
+            sid != last
+            and len(site["forms"]) == 1
+            and all(len(u["ticks"]) == 1 for u in next(iter(site["forms"].values())))
         ):
             pinned.update(witnessed_region.usage(site, plan[sid]))
             continue
@@ -81,9 +84,15 @@ def project(region):
     bg = defaultdict(dict)
     for (t, e), n in pinned.items():
         bg[e][str(t - start)] = n
-    instance = {"name": "physical issue region", "scope": "PINNED physical scratch and memory interface",
-                "horizon": end - start + 1, "resources": region["capacities"], "scratch_words": 0,
-                "sites": sites, "background": {"usage": dict(bg)}}
+    instance = {
+        "name": "physical issue region",
+        "scope": "PINNED physical scratch and memory interface",
+        "horizon": end - start + 1,
+        "resources": region["capacities"],
+        "scratch_words": 0,
+        "sites": sites,
+        "background": {"usage": dict(bg)},
+    }
     source = {"encoding": enc, "ops": ops, "addrs": addrs}
     if not validate(instance, source)["ok"]:
         raise ValueError("physical source is missing from the count projection")
@@ -139,8 +148,12 @@ def solve(region, *, use_bounds=True, limit=10):
     solver.parameters.num_search_workers = 1
     solver.parameters.max_deterministic_time = limit
     status = solver.solve(m)
-    result = {"status": solver.status_name(status), "checked": checked, "fold": report, "sizes": {
-        "variables": len(m.Proto().variables), "constraints": len(m.Proto().constraints)}}
+    result = {
+        "status": solver.status_name(status),
+        "checked": checked,
+        "fold": report,
+        "sizes": {"variables": len(m.Proto().variables), "constraints": len(m.Proto().constraints)},
+    }
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return result, None
     selected = stage2.extract(built, solver)

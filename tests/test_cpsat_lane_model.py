@@ -41,9 +41,18 @@ def _export(tmp_path, tag, extra):
     model_path = tmp_path / f"model_{tag}.pb"
     env = dict(os.environ, CPSAT_EXPORT_MODEL=str(model_path))
     env.pop("CPSAT_MAX_DETERMINISTIC_TIME", None)
-    cmd = [sys.executable, os.path.join(ROOT, "generate_ssa_kernel.py"), "-q", "--no-validate",
-           "--output-json", str(tmp_path / f"sched_{tag}.json"), "--save-kernel", str(tmp_path / f"kernel_{tag}.json"),
-           *BASE, *extra]
+    cmd = [
+        sys.executable,
+        os.path.join(ROOT, "generate_ssa_kernel.py"),
+        "-q",
+        "--no-validate",
+        "--output-json",
+        str(tmp_path / f"sched_{tag}.json"),
+        "--save-kernel",
+        str(tmp_path / f"kernel_{tag}.json"),
+        *BASE,
+        *extra,
+    ]
     result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=500)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
     return diff_cpsat_models.load(str(model_path))
@@ -114,8 +123,11 @@ class LaneRows:
         terms = collections.Counter()
         for v, k in zip(c.linear.vars, c.linear.coeffs):
             terms[v] += k
-        return (tuple(sorted((v, k) for v, k in terms.items() if k)), tuple(c.linear.domain),
-                tuple(sorted(c.enforcement_literal)))
+        return (
+            tuple(sorted((v, k) for v, k in terms.items() if k)),
+            tuple(c.linear.domain),
+            tuple(sorted(c.enforcement_literal)),
+        )
 
     def _classify(self, ci, c):
         kind = c.WhichOneof("constraint")
@@ -124,9 +136,14 @@ class LaneRows:
             starts = list(c.interval.start.vars)
             if not mentioned:
                 return
-            ok = (len(starts) == 1 and starts[0] in self.lane and list(c.interval.start.coeffs) == [1]
-                  and not c.interval.size.vars and c.interval.size.offset == 1
-                  and len(c.enforcement_literal) == 1)
+            ok = (
+                len(starts) == 1
+                and starts[0] in self.lane
+                and list(c.interval.start.coeffs) == [1]
+                and not c.interval.size.vars
+                and c.interval.size.offset == 1
+                and len(c.enforcement_literal) == 1
+            )
             if ok:
                 op, lane = self.lane[starts[0]]
                 self.lane_intervals[ci] = (op, lane, c.enforcement_literal[0])
@@ -177,8 +194,14 @@ class LaneRows:
                 reader, producer = (op_a, op_b) if k_a == 1 else (op_b, op_a)
                 self.lanewise[(reader, producer, domain, enforcement)].add(lane_a)
                 self.by_kind["lane-wise"] += 1
-            elif (op_a == op_b and {k_a, k_b} == {1, -1} and abs(lane_a - lane_b) == 1 and not enforcement
-                  and domain[1] == 0 and (lane_a < lane_b) == (k_a == 1)):
+            elif (
+                op_a == op_b
+                and {k_a, k_b} == {1, -1}
+                and abs(lane_a - lane_b) == 1
+                and not enforcement
+                and domain[1] == 0
+                and (lane_a < lane_b) == (k_a == 1)
+            ):
                 self.order[op_a].add(min(lane_a, lane_b))
                 self.by_kind["lane order"] += 1
             else:
@@ -217,7 +240,7 @@ class LaneRows:
     def pinning_gaps(self):
         """Uniform lane rows whose twin on the op's cycle is missing (see LANE-pin-dag)."""
         gaps = []
-        for (op, k, others, domain, enforcement) in self.uniform:
+        for op, k, others, domain, enforcement in self.uniform:
             c_op, shift = self.var(f"c{op}"), self.var(f"shift_{op}")
             neg_shift = -shift - 1
             if shift in enforcement:
@@ -239,11 +262,14 @@ class LaneRows:
                 # lane >= c_dep + lo when dep is not shifted: c_op >= completion_dep + 1 >= c_dep + 1
                 m = CYCLE_VAR.match(self.names[others[0][0]] or "")
                 completion = self.var(f"completion_c{m.group(1)}") if m else None
-                if completion is not None and self.has_row([(c_op, 1), (completion, -1)], domain[0]) and \
-                        self.has_row([(completion, 1), (others[0][0], -1)], 0):
+                if (
+                    completion is not None
+                    and self.has_row([(c_op, 1), (completion, -1)], domain[0])
+                    and self.has_row([(completion, 1), (others[0][0], -1)], 0)
+                ):
                     continue
             gaps.append((op, [(self.names[v], w) for v, w in others], domain, enforcement))
-        for (reader, producer, domain, _) in self.lanewise:
+        for reader, producer, domain, _ in self.lanewise:
             if not self.has_row([(self.var(f"c{reader}"), 1), (self.var(f"completion_c{producer}"), -1)], domain[0]):
                 gaps.append(("lane-wise without consumer_after_completion", reader, producer))
         return gaps

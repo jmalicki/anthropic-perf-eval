@@ -60,8 +60,7 @@ pub fn sub(a: &Counts, b: &Counts) -> Counts {
 
 /// Nonzero entries by category name, e.g. `vec_fixed -1, load -1`.
 pub fn format_counts(c: &Counts) -> String {
-    let parts: Vec<String> =
-        (0..10).filter(|&k| c[k] != 0).map(|k| format!("{} {:+}", CATEGORIES[k], c[k])).collect();
+    let parts: Vec<String> = (0..10).filter(|&k| c[k] != 0).map(|k| format!("{} {:+}", CATEGORIES[k], c[k])).collect();
     if parts.is_empty() {
         "0".into()
     } else {

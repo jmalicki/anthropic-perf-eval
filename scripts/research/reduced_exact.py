@@ -8,7 +8,6 @@ import math
 import random
 from pathlib import Path
 
-from ortools.sat.python import cp_model
 from upstream.tests import frozen_problem as problem
 from scripts.inspect_schedule import slot_effects
 from scripts.public_kernel_archive import canonical, verify_program
@@ -122,6 +121,8 @@ def compact_issue_times(times):
 def solve(ops, edges, caps, seconds, *, issue_window=None, bounds=None, fixed_times=None):
     n = len(ops)
     if not n: raise ValueError('empty region')
+    from ortools.sat.python import cp_model  # lazy: OR-Tools must not load at import (tests/test_no_toplevel_ortools.py)
+
     model = cp_model.CpModel()
     edges = tuple(edges)
     if issue_window is None:

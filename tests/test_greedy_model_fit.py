@@ -43,8 +43,11 @@ def test_out_of_sample_plans_are_predicted_too_low():
 
 
 def test_es_formula_is_the_fitted_formula():
-    th = gf.GRID[[gf.as_model(t) for t in gf.GRID].index(
-        {k: es.GREEDY_MODEL[k] for k in ("a_load", "flow0", "b_flow_x100", "a_floor")})]
+    th = gf.GRID[
+        [gf.as_model(t) for t in gf.GRID].index(
+            {k: es.GREEDY_MODEL[k] for k in ("a_load", "flow0", "b_flow_x100", "a_floor")}
+        )
+    ]
     for b in gf.load()["builds"]:
         assert es.greedy_model_cycles(b["counts"]) == gf.predict(b["features"], th)
 
@@ -68,8 +71,10 @@ def test_judges_are_kept_apart(tmp_path):
     out = tmp_path / "data.json"
     out.write_text(open(gf.DATA).read())
     measured = tmp_path / "m.json"
-    measured.write_text('[{"name": "x", "bit_source": "index", "counts": %s, "cycles": 1000}]'
-                        % __import__("json").dumps(stall["builds"][0]["counts"]))
+    measured.write_text(
+        '[{"name": "x", "bit_source": "index", "counts": %s, "cycles": 1000}]'
+        % __import__("json").dumps(stall["builds"][0]["counts"])
+    )
     gf.collect([], [str(measured)], str(out), judge="stall-0.98")
     assert len(gf.load(str(out))["builds"]) == len(default["builds"])
     assert [b["name"] for b in gf.load(str(out), "stall-0.98")["builds"]] == ["x"]

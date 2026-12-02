@@ -26,9 +26,7 @@ class Fragment:
     statements: tuple[Statement, ...]
 
 
-def evaluate(
-    fragment: Fragment, entry: dict[Word, int], memory: list[int]
-) -> tuple[dict[Word, int], list[int]]:
+def evaluate(fragment: Fragment, entry: dict[Word, int], memory: list[int]) -> tuple[dict[Word, int], list[int]]:
     """Evaluate the declared transfer with sequential memory semantics."""
     values = {name: entry[name] for name in fragment.inputs}
     result = memory.copy()
@@ -83,14 +81,12 @@ def compile_literal(
     if set(ports) != set(fragment.inputs + fragment.outputs):
         raise ValueError("a physical address is required for every port")
     if len(set(ports.values())) != len(ports) or any(
-        type(address) is not int or not 0 <= address < scratch_size
-        for address in ports.values()
+        type(address) is not int or not 0 <= address < scratch_size for address in ports.values()
     ):
         raise ValueError("port addresses must be distinct and in scratch")
     limits = {engine: limit for engine, limit in SLOT_LIMITS.items() if engine != "debug"}
     if capacities.keys() != limits.keys() or any(
-        type(capacity) is not int or not 1 <= capacity <= limits[engine]
-        for engine, capacity in capacities.items()
+        type(capacity) is not int or not 1 <= capacity <= limits[engine] for engine, capacity in capacities.items()
     ):
         raise ValueError("invalid engine capacities")
 
@@ -125,7 +121,8 @@ def compile_literal(
             candidates = sorted(pinned) if pinned else range(scratch_size - width + 1)
             start = next(
                 (
-                    base for base in candidates
+                    base
+                    for base in candidates
                     if 0 <= base <= scratch_size - width
                     and occupied.isdisjoint(range(base, base + width))
                     and future_ports.isdisjoint(base + off for off in live_offsets)
@@ -165,9 +162,7 @@ def compile_literal(
                 engine, slot = "flow", ("add_imm", start, address, op.immediate)
             case "store", 0, (address, source):
                 engine, slot = "store", ("store", address, source)
-            case "store", 0, (address, first, *tail) if tuple(tail) == tuple(
-                range(first + 1, first + VLEN)
-            ):
+            case "store", 0, (address, first, *tail) if tuple(tail) == tuple(range(first + 1, first + VLEN)):
                 engine, slot = "store", ("vstore", address, first)
             case _:
                 raise ValueError(f"unsupported operation or store layout: {op}")

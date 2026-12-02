@@ -50,7 +50,9 @@ def check_absorption(width, free_bias):
             out += f
         solver.add(out == reconvergence(x) % modulus)
     result = solver.check()
-    print(f"fanout width={width} all residues reached by input {last_input}, free_xor=True free_add={free_bias} {result}")
+    print(
+        f"fanout width={width} all residues reached by input {last_input}, free_xor=True free_add={free_bias} {result}"
+    )
     assert result == z3.unsat
 
 

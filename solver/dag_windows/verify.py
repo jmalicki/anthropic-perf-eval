@@ -84,18 +84,27 @@ def assess(graph, cert):
         if status == "INFEASIBLE":
             raise ValueError("inconsistent witness and lower bound")
         status = "FEASIBLE"
-    return {"status": status, "scope": graph.scope, "resource": resource,
-            "horizon": horizon, "windows_disjoint": disjoint, "work": work, "capacity": cap,
-            "window_upper": bounds, "count_floor": count_floor, "lower_bound": global_floor,
-            "excess_work_at_horizon": (work - sum(bounds.values()) - cap * (horizon - length)
-                                       if disjoint else None),
-            "floor_for_disjoint_horizons": floor if disjoint else None,
-            "witness_makespan": upper}
+    return {
+        "status": status,
+        "scope": graph.scope,
+        "resource": resource,
+        "horizon": horizon,
+        "windows_disjoint": disjoint,
+        "work": work,
+        "capacity": cap,
+        "window_upper": bounds,
+        "count_floor": count_floor,
+        "lower_bound": global_floor,
+        "excess_work_at_horizon": (work - sum(bounds.values()) - cap * (horizon - length) if disjoint else None),
+        "floor_for_disjoint_horizons": floor if disjoint else None,
+        "witness_makespan": upper,
+    }
 
 
 def verify(graph, cert, *, horizon=None):
-    keys(cert, ("schema", "graph_sha256", "resource", "horizon", "head", "tail",
-                "scale", "prices", "witness", "result"))
+    keys(
+        cert, ("schema", "graph_sha256", "resource", "horizon", "head", "tail", "scale", "prices", "witness", "result")
+    )
     result = assess(graph, cert)
     if result != cert["result"]:
         raise ValueError("reported result differs from integer verification")

@@ -16,8 +16,12 @@ from scripts import measure_baseline as mb  # noqa: E402
 
 
 def _have_commit() -> bool:
-    return subprocess.run(["git", "-C", mb.REPO, "cat-file", "-e", f"{mb.BASELINE_COMMIT}^{{commit}}"],
-                          capture_output=True).returncode == 0
+    return (
+        subprocess.run(
+            ["git", "-C", mb.REPO, "cat-file", "-e", f"{mb.BASELINE_COMMIT}^{{commit}}"], capture_output=True
+        ).returncode
+        == 0
+    )
 
 
 needs_history = pytest.mark.skipif(not _have_commit(), reason="baseline commit not in this clone (shallow checkout)")

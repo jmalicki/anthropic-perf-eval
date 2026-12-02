@@ -10,6 +10,7 @@ arithmetic) sees an identical value. Base is symbolic, so the identity holds for
 header layout (7- or 8-word): the header only changes the loaded base scalar.
 UNSAT of the negation = proved.
 """
+
 import z3
 
 W = 32

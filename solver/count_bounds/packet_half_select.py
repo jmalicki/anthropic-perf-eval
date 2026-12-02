@@ -115,9 +115,7 @@ def region(cal, site):
         raise Unresolved("requires eight packet gathers and an actual native whole-vector select")
     parent, incoming = [], []
     for lane, key in enumerate(gathers):
-        side = [
-            (field, *reader) for field in range(8) for reader in cal.uses[key, field] if reader[0] not in arms
-        ]
+        side = [(field, *reader) for field in range(8) for reader in cal.uses[key, field] if reader[0] not in arms]
         if len(side) != 1 or side[0][3] != 1:
             raise Unresolved("additional side fields or vector readers need preservation")
         field, consumer, pos, _ = side[0]
@@ -195,10 +193,7 @@ def parent_domains(cal, r, allow_insert=False):
                 for i in range(len(slots))
                 if (cycle, engine, i) not in ignored
             ]
-            if any(
-                (q[0] < original and dest in cal.writes[q]) or (q[0] > t and dest in cal.reads[q])
-                for q in foreign
-            ):
+            if any((q[0] < original and dest in cal.writes[q]) or (q[0] > t and dest in cal.reads[q]) for q in foreign):
                 continue
             times.append(2 * t)
             if allow_insert and not any(q[0] == t and dest in cal.reads[q] for q in foreign):

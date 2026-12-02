@@ -99,9 +99,7 @@ class PathEnvelope:
 
 def _ports(values):
     result = set(values)
-    if len(result) != len(values) or any(
-        not isinstance(p, Port) or not p.key or not p.kind for p in result
-    ):
+    if len(result) != len(values) or any(not isinstance(p, Port) or not p.key or not p.kind for p in result):
         raise ValueError("invalid or duplicate typed port")
     return result
 
@@ -168,14 +166,10 @@ def _validate(problem):
 
 def _path_rows(model, problem, paths, selected, setup_on):
     """Translate caller-certified correlated work into conditional issue rows."""
-    if (paths.complete and (paths.unresolved or not paths.scenarios)
-            or not paths.complete and not paths.unresolved):
+    if paths.complete and (paths.unresolved or not paths.scenarios) or not paths.complete and not paths.unresolved:
         raise ValueError("path envelope must state whether coverage is complete and why it is unresolved")
     _by_id(paths.scenarios)
-    setup_users = {
-        setup.id: {p.id for p in problem.providers if setup.id in p.setup}
-        for setup in problem.setups
-    }
+    setup_users = {setup.id: {p.id for p in problem.providers if setup.id in p.setup} for setup in problem.setups}
     rows = []
     for scenario in paths.scenarios:
         work = dict(scenario.providers)
@@ -191,8 +185,7 @@ def _path_rows(model, problem, paths, selected, setup_on):
         for name, setup in _by_id(scenario.setups).items():
             _check_work(setup.work)
             if name not in setup_users or (
-                setup.users is not None
-                and (not setup.users or set(setup.users) - setup_users[name])
+                setup.users is not None and (not setup.users or set(setup.users) - setup_users[name])
             ):
                 raise ValueError("invalid path setup or user")
             if setup.users is None:
@@ -214,14 +207,25 @@ def _path_rows(model, problem, paths, selected, setup_on):
 
 def _selection_weights(row, selected):
     weights = dict(row.weights)
-    if (len(weights) != len(row.weights) or weights.keys() - selected.keys()
-            or any(type(n) is not int or n < 0 for n in weights.values())):
+    if (
+        len(weights) != len(row.weights)
+        or weights.keys() - selected.keys()
+        or any(type(n) is not int or n < 0 for n in weights.values())
+    ):
         raise ValueError(f"invalid weights for {row.id!r}")
     return weights
 
 
-def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None, selection_bounds=(),
-          selection_costs=(), cost_first=False):
+def solve(
+    problem,
+    *,
+    tie_limit=8,
+    deterministic_time=1.0,
+    paths=None,
+    selection_bounds=(),
+    selection_costs=(),
+    cost_first=False,
+):
     """Minimize a pooled issue-count lower bound, preserving equivalence ties.
 
     A finite tie limit or solve timeout can leave a frontier unresolved. The
@@ -280,10 +284,13 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None, selection
 
     for limit in _by_id(selection_bounds).values():
         weights = _selection_weights(limit, selected)
-        if (type(limit.minimum) is not int or limit.minimum < 0
-                or limit.maximum is not None
-                and (type(limit.maximum) is not int or limit.maximum < limit.minimum)
-                or any(type(n) is not int or n < 0 for n in limit.excluded)):
+        if (
+            type(limit.minimum) is not int
+            or limit.minimum < 0
+            or limit.maximum is not None
+            and (type(limit.maximum) is not int or limit.maximum < limit.minimum)
+            or any(type(n) is not int or n < 0 for n in limit.excluded)
+        ):
             raise ValueError(f"invalid selection bound {limit.id!r}")
         demand = sum(n * selected[name] for name, n in weights.items())
         if limit.minimum:
@@ -293,19 +300,26 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None, selection
         for amount in limit.excluded:
             model.Add(demand != amount)
 
-    capacity = (8 * SLOT_LIMITS["valu"] + SLOT_LIMITS["alu"],
-                SLOT_LIMITS["load"], SLOT_LIMITS["store"], SLOT_LIMITS["flow"])
+    capacity = (
+        8 * SLOT_LIMITS["valu"] + SLOT_LIMITS["alu"],
+        SLOT_LIMITS["load"],
+        SLOT_LIMITS["store"],
+        SLOT_LIMITS["flow"],
+    )
     if paths is None:
         work = [(selected[p.id], p.work.resources()) for p in problem.providers]
         work.extend((setup_on[s.id], s.work.resources()) for s in problem.setups)
         rows = [(problem.background.resources(), work, None)]
     else:
         rows = _path_rows(model, problem, paths, selected, setup_on)
-    limit = max((
-        (base + sum(row[i] for _, row in work) + slots - 1) // slots
-        for background, work, _ in rows
-        for i, (base, slots) in enumerate(zip(background, capacity))
-    ), default=0)
+    limit = max(
+        (
+            (base + sum(row[i] for _, row in work) + slots - 1) // slots
+            for background, work, _ in rows
+            for i, (base, slots) in enumerate(zip(background, capacity))
+        ),
+        default=0,
+    )
     bound = model.NewIntVar(0, limit, "cycles")
     for background, work, present in rows:
         for i, (base, slots) in enumerate(zip(background, capacity)):
@@ -317,27 +331,33 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None, selection
         costs = []
         for row in _by_id(selection_costs).values():
             weights = _selection_weights(row, selected)
-            if (type(row.background) is not int or row.background < 0
-                    or type(row.divisor) is not int or row.divisor < 1):
+            if type(row.background) is not int or row.background < 0 or type(row.divisor) is not int or row.divisor < 1:
                 raise ValueError(f"invalid selection cost {row.id!r}")
             costs.append((row, weights))
-        top = max((row.background + sum(weights.values()) + row.divisor - 1) // row.divisor
-                  for row, weights in costs)
+        top = max((row.background + sum(weights.values()) + row.divisor - 1) // row.divisor for row, weights in costs)
         score = model.NewIntVar(0, top, "selection_rank")
         for row, weights in costs:
-            model.Add(row.background + sum(n * selected[name] for name, n in weights.items())
-                      <= row.divisor * score)
+            model.Add(row.background + sum(n * selected[name] for name, n in weights.items()) <= row.divisor * score)
         objective = score * (limit + 1) + bound if cost_first else bound * (top + 1) + score
     model.Minimize(objective)
 
     result = {
-        "status": "UNKNOWN", "objective": None, "objective_lower": None,
-        "covers": [], "ties_complete": False, "tie_status": "UNRESOLVED", "baseline": problem.baseline,
+        "status": "UNKNOWN",
+        "objective": None,
+        "objective_lower": None,
+        "covers": [],
+        "ties_complete": False,
+        "tie_status": "UNRESOLVED",
+        "baseline": problem.baseline,
         "higher_count_covers_unresolved": True,
     }
     if paths is not None:
-        result.update(path_coverage_complete=paths.complete, unresolved_paths=paths.unresolved,
-                      modeled_paths=tuple(s.id for s in paths.scenarios), cover_paths=[])
+        result.update(
+            path_coverage_complete=paths.complete,
+            unresolved_paths=paths.unresolved,
+            modeled_paths=tuple(s.id for s in paths.scenarios),
+            cover_paths=[],
+        )
         if not rows:
             return result
 
@@ -355,8 +375,9 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None, selection
         if coverage_status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             raise ValueError("complete path envelope leaves a provider cover without a scenario")
         if coverage_status != cp_model.INFEASIBLE:
-            result.update(path_coverage_complete=False,
-                          unresolved_paths=("compile-time path-guard coverage is unresolved",))
+            result.update(
+                path_coverage_complete=False, unresolved_paths=("compile-time path-guard coverage is unresolved",)
+            )
     status = solver.Solve(model)
     result["status"] = solver.StatusName(status)
     model_proto = model.Proto()
@@ -374,21 +395,32 @@ def solve(problem, *, tie_limit=8, deterministic_time=1.0, paths=None, selection
         active_ids = set(cover)
         for limit in selection_bounds:
             demand = sum(n for name, n in limit.weights if name in active_ids)
-            if (demand < limit.minimum or limit.maximum is not None and demand > limit.maximum
-                    or demand in limit.excluded):
+            if (
+                demand < limit.minimum
+                or limit.maximum is not None
+                and demand > limit.maximum
+                or demand in limit.excluded
+            ):
                 raise AssertionError(f"returned cover violates {limit.id!r}")
         result["covers"].append(cover)
         if paths is not None:
-            result["cover_paths"].append(tuple(
-                scenario.id for scenario, (_, _, present) in zip(paths.scenarios, rows)
-                if present is None or solver.Value(present)
-            ))
+            result["cover_paths"].append(
+                tuple(
+                    scenario.id
+                    for scenario, (_, _, present) in zip(paths.scenarios, rows)
+                    if present is None or solver.Value(present)
+                )
+            )
         model.AddBoolOr([active.Not() if i in cover else active for i, active in selected.items()])
 
     best = solver.Value(objective)
     if selection_costs:
-        result.update(selection_score=solver.Value(score), rank_objective=best,
-                      rank_objective_lower=solver.BestObjectiveBound(), cost_first=cost_first)
+        result.update(
+            selection_score=solver.Value(score),
+            rank_objective=best,
+            rank_objective_lower=solver.BestObjectiveBound(),
+            cost_first=cost_first,
+        )
     count_lower = solver.BestObjectiveBound()
     if selection_costs:
         count_lower = None if cost_first else math.floor(count_lower / (top + 1))

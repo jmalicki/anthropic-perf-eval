@@ -40,17 +40,17 @@
 //!
 //! See `docs/SCHEDULING_PRESSURE_CASCADING_DEFERRAL.md` for full design rationale.
 
-mod greedy;
-mod pressure_throttled;
-mod pressure_gated;
 mod adaptive;
 mod cascade;
+mod greedy;
+mod pressure_gated;
+mod pressure_throttled;
 
-pub use greedy::GreedyPolicy;
-pub use pressure_throttled::PressureThrottledPolicy;
-pub use pressure_gated::PressureGatedPolicy;
 pub use adaptive::AdaptivePolicy;
 pub use cascade::CascadePolicy;
+pub use greedy::GreedyPolicy;
+pub use pressure_gated::PressureGatedPolicy;
+pub use pressure_throttled::PressureThrottledPolicy;
 
 use crate::types::Engine;
 
@@ -130,11 +130,7 @@ pub trait PressurePolicy: std::fmt::Debug {
     /// Called once per cycle after the ready queue is drained.
     /// `candidates` contains rich scheduling info (LUC, ASAP/ALAP, engine, etc.).
     /// The implementation should sort in-place; ops are tried in order.
-    fn sort_ready(
-        &self,
-        candidates: &mut [SchedulingCandidate],
-        ctx: &SchedulingContext,
-    );
+    fn sort_ready(&self, candidates: &mut [SchedulingCandidate], ctx: &SchedulingContext);
 
     /// Whether to defer this op due to pressure.
     ///
@@ -177,11 +173,7 @@ pub trait PressurePolicy: std::fmt::Debug {
     /// See: Touati & Eisenbeis (2004), "Register Saturation in ILP" —
     /// when DAG parallelism exceeds register capacity, some ops must be
     /// delayed; inflation implements this proactively rather than reactively.
-    fn compute_asap_inflation(
-        &self,
-        _candidate: &SchedulingCandidate,
-        _ctx: &SchedulingContext,
-    ) -> Option<i32> {
+    fn compute_asap_inflation(&self, _candidate: &SchedulingCandidate, _ctx: &SchedulingContext) -> Option<i32> {
         None // Default: no inflation (backward-compatible)
     }
 }

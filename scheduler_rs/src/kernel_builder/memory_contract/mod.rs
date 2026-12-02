@@ -59,6 +59,12 @@ struct Record {
     problem: String,
     name: String,
     regions: BTreeMap<String, RegionRule>,
+    #[serde(default)]
+    preconditions: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    layouts: Vec<String>,
+    #[serde(default)]
+    absent_regions: BTreeMap<String, Vec<String>>,
 }
 
 /// A memory contract: a problem and a rule per region name.
@@ -69,6 +75,15 @@ pub struct MemoryContract {
     /// The contract's name as Python prints it (for error messages).
     pub name: String,
     pub regions: BTreeMap<String, RegionRule>,
+    /// Declared preconditions on the input (named predicates of the problem instance), with the
+    /// values the build resolved. A kernel may specialise on a declared precondition only; the
+    /// Python validator refuses entries that violate one.
+    pub preconditions: BTreeMap<String, serde_json::Value>,
+    /// The layouts the contract holds on.
+    pub layouts: Vec<String>,
+    /// Regions with no words on some of those layouts (region -> layouts), as the problem
+    /// instance declares them: never writable, and any access to them is rejected.
+    pub absent: BTreeMap<String, Vec<String>>,
 }
 
 impl MemoryContract {
@@ -77,13 +92,32 @@ impl MemoryContract {
             problem: problem.into(),
             name: name.into(),
             regions: regions.iter().map(|(n, r)| (n.to_string(), *r)).collect(),
+            preconditions: BTreeMap::new(),
+            layouts: Vec::new(),
+            absent: BTreeMap::new(),
         }
     }
 
     /// Parse the JSON record Python writes (`MemoryContract.to_json()`).
     pub fn from_json(text: &str) -> Result<Self, String> {
         let r: Record = serde_json::from_str(text).map_err(|e| format!("invalid memory_contract: {e}"))?;
-        Ok(Self { problem: r.problem, name: r.name, regions: r.regions })
+        if let Some((name, _)) = r.preconditions.iter().find(|(_, v)| v.is_null()) {
+            return Err(format!("memory_contract: precondition '{name}' is declared without a value \
+                                (resolve the contract against the build before passing it)"));
+        }
+        Ok(Self {
+            problem: r.problem,
+            name: r.name,
+            regions: r.regions,
+            preconditions: r.preconditions,
+            layouts: r.layouts,
+            absent: r.absent_regions,
+        })
+    }
+
+    /// The declared value of precondition `name`, if any.
+    pub fn precondition(&self, name: &str) -> Option<&serde_json::Value> {
+        self.preconditions.get(name)
     }
 
     pub fn rule(&self, region: &str) -> Option<RegionRule> {
@@ -93,12 +127,13 @@ impl MemoryContract {
     /// May the kernel leave `region` changed at exit? False for a region the contract does not
     /// name (never a silent permission).
     pub fn may_write(&self, region: &str) -> bool {
-        self.rule(region).is_some_and(|r| r.final_rule != FinalRule::Preserved)
+        !self.absent.contains_key(region) && self.rule(region).is_some_and(|r| r.final_rule != FinalRule::Preserved)
     }
 
     /// May the kernel store into `region` at all (a lasting change, or a restored borrow)?
     pub fn may_borrow(&self, region: &str) -> bool {
-        self.rule(region).is_some_and(|r| r.final_rule != FinalRule::Preserved || r.restore_allowed)
+        !self.absent.contains_key(region)
+            && self.rule(region).is_some_and(|r| r.final_rule != FinalRule::Preserved || r.restore_allowed)
     }
 }
 
@@ -174,6 +209,19 @@ pub fn check_store_legality(ops: &[SsaOp], contract: &MemoryContract, map: &dyn 
     if contract.problem != map.problem() {
         return Err(format!("memory contract is for problem '{}', the program's regions are '{}'",
                            contract.problem, map.problem()));
+    }
+    // Any access (load or store) to a region with no words on a target layout leaves the image.
+    for op in ops.iter().filter(|o| o.is_memory_op()) {
+        let Some(loc) = op.mem_loc else { continue };
+        if let Some((region, layouts)) = map.regions_of(&loc).into_iter()
+            .find_map(|r| contract.absent.get(r).map(|l| (r, l)))
+        {
+            return Err(format!(
+                "memory op id={} ({}, {:?}) accesses the {region} region, which has no words on layout {} of {} \
+                 (memory contract '{}'); restrict the contract's layouts to use it (source: {:?})",
+                op.id, op.opcode.as_str(), loc, layouts.join(", "), contract.problem, contract.name, op.source
+            ));
+        }
     }
     let mut def: Option<HashMap<VReg, usize>> = None;
     for op in ops.iter() {
@@ -324,14 +372,30 @@ mod tests {
     }
 
     #[test]
+    fn absent_regions_are_never_accessed() {
+        let mut c = toy(FREE);
+        c.absent.insert("src".into(), vec!["small".into()]);
+        assert!(!c.may_write("src") && !c.may_borrow("src"));
+        let store = vec![op(0, Opcode::Vstore, None, vec![addr(), Operand::VReg(VReg::vector(2))], src())];
+        let load = vec![op(0, Opcode::Vload, Some(VReg::vector(2)), vec![addr()], src())];
+        for ops in [store, load] {
+            let err = check_store_legality(&ops, &c, &Toy).unwrap_err();
+            assert!(err.contains("src region, which has no words on layout small"), "{err}");
+        }
+    }
+
+    #[test]
     fn parses_the_python_record() {
         let text = r#"{"problem": "toy", "preset": "strict", "name": "strict,src=may-overwrite",
             "regions": {"src": {"final": "may-overwrite", "restore_allowed": true},
                         "dst": {"final": "must-equal", "restore_allowed": true}},
             "layouts": ["flat"], "observation": "final"}"#;
         let c = MemoryContract::from_json(text).unwrap();
-        assert_eq!(c, MemoryContract::new("toy", "strict,src=may-overwrite", &[("src", FREE),
-                   ("dst", RegionRule::new(FinalRule::MustEqual, true))]));
+        let mut expected = MemoryContract::new("toy", "strict,src=may-overwrite", &[("src", FREE),
+                                               ("dst", RegionRule::new(FinalRule::MustEqual, true))]);
+        expected.layouts = vec!["flat".into()];
+        assert_eq!(c, expected);
+        assert!(c.absent.is_empty());
         assert!(MemoryContract::from_json(r#"{"problem": "toy", "name": "x", "regions": {"src": {"final": "kept"}}}"#).is_err());
     }
 }

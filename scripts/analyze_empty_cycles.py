@@ -130,7 +130,7 @@ def main() -> None:
         print()
         print("=== Constraint check for one concrete op (data only) ===")
         print(f"  Op: id={op_id} index={idx} cycle={op['cycle']} engine={op['engine']} opcode={op['opcode']}")
-        print(f"  Empty C={C}; op is at C+1={C+1}. Checking which constraints could preclude cycle C.")
+        print(f"  Empty C={C}; op is at C+1={C + 1}. Checking which constraints could preclude cycle C.")
         # 1. Precedence
         dep_ids = op.get("dep_ids", [])
         if dep_ids:
@@ -140,22 +140,32 @@ def main() -> None:
                 if d:
                     dep_cycles.append((did, d["cycle"], d["cycle"] + 1, d["opcode"]))
             latest = max(rc for (_, _, rc, _) in dep_cycles)
-            print(f"  1. Precedence: deps {dep_cycles} -> latest_dep_result={latest}. Op can run at cycle >= {latest}. C={C} >= {latest}? {C >= latest}. So precedence DOES NOT preclude C.")
+            print(
+                f"  1. Precedence: deps {dep_cycles} -> latest_dep_result={latest}. Op can run at cycle >= {latest}. C={C} >= {latest}? {C >= latest}. So precedence DOES NOT preclude C."
+            )
         else:
             print("  1. Precedence: no deps. DOES NOT preclude C.")
         # 2. Neighbors (symmetry ordering is cycle[i] <= cycle[j] for consecutive in group)
         if idx > 0:
             prev_op = ops[idx - 1]
-            print(f"  2. Symmetry (if same ordering_group): prev index {idx-1} id={prev_op['id']} cycle={prev_op['cycle']}. Constraint cycle[{idx-1}] <= cycle[{idx}] -> {prev_op['cycle']} <= cycle. So cycle >= {prev_op['cycle']}. C={C} >= {prev_op['cycle']}? {C >= prev_op['cycle']}. DOES NOT preclude C.")
+            print(
+                f"  2. Symmetry (if same ordering_group): prev index {idx - 1} id={prev_op['id']} cycle={prev_op['cycle']}. Constraint cycle[{idx - 1}] <= cycle[{idx}] -> {prev_op['cycle']} <= cycle. So cycle >= {prev_op['cycle']}. C={C} >= {prev_op['cycle']}? {C >= prev_op['cycle']}. DOES NOT preclude C."
+            )
         if idx + 1 < len(ops):
             next_op = ops[idx + 1]
-            print(f"     Next index {idx+1} id={next_op['id']} cycle={next_op['cycle']}. Constraint cycle[{idx}] <= cycle[{idx+1}] -> cycle <= {next_op['cycle']}. C={C} <= {next_op['cycle']}? {C <= next_op['cycle']}. DOES NOT preclude C.")
+            print(
+                f"     Next index {idx + 1} id={next_op['id']} cycle={next_op['cycle']}. Constraint cycle[{idx}] <= cycle[{idx + 1}] -> cycle <= {next_op['cycle']}. C={C} <= {next_op['cycle']}? {C <= next_op['cycle']}. DOES NOT preclude C."
+            )
         # 3. Domain (ASAP/ALAP not in JSON; op was placed at C+1 so C+1 in domain)
         latest_res = could_run_ops[0].get("latest_dep_result", -1)
-        print(f"  3. Domain [ASAP,ALAP]: not in JSON. Op was at {op['cycle']} so ALAP >= {op['cycle']}. So C={C} is in domain if ASAP <= {C}. From precedence ASAP <= latest_dep_result = {latest_res}. So domain DOES NOT preclude C (unless ASAP bug).")
+        print(
+            f"  3. Domain [ASAP,ALAP]: not in JSON. Op was at {op['cycle']} so ALAP >= {op['cycle']}. So C={C} is in domain if ASAP <= {C}. From precedence ASAP <= latest_dep_result = {latest_res}. So domain DOES NOT preclude C (unless ASAP bug)."
+        )
         # 4. Cumulative
         print("  4. Cumulative: C is empty (0 ops at C). Capacity at C is full. DOES NOT preclude C.")
-        print("  Conclusion: No constraint visible in the data precludes this op from cycle C. Solver/tie-breaker left it at C+1.")
+        print(
+            "  Conclusion: No constraint visible in the data precludes this op from cycle C. Solver/tie-breaker left it at C+1."
+        )
 
     if args.json_out:
         out = {

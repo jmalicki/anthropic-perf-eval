@@ -71,15 +71,10 @@ def test_warm_outputs_ignore_nonsemantic_memory(name):
         for word in fragment.inputs:
             scratch[ports[word]] = entry[word]
         frame, _ = memory_contract(name, ports, scratch, memory)
-        expected_addresses = {
-            entry[f"p{lane}"] + offset
-            for lane in range(4)
-            for offset in (2, entry[f"b{lane}"])
-        }
+        expected_addresses = {entry[f"p{lane}"] + offset for lane in range(4) for offset in (2, entry[f"b{lane}"])}
         assert frame.read_addresses == expected_addresses
         perturbed = [
-            word if address in expected_addresses else word ^ 0xFFFFFFFF
-            for address, word in enumerate(memory)
+            word if address in expected_addresses else word ^ 0xFFFFFFFF for address, word in enumerate(memory)
         ]
         expected, _ = evaluate(fragment, entry, memory)
         changed, _ = evaluate(fragment, entry, perturbed)
@@ -92,8 +87,10 @@ def test_warm_outputs_ignore_nonsemantic_memory(name):
             assert set(actual_loads) == expected_addresses
 
 
-@pytest.mark.parametrize("capacities", [{**FULL, "load": 1.5}, {**FULL, "flow": True},
-                                        {key: value for key, value in FULL.items() if key != "load"}])
+@pytest.mark.parametrize(
+    "capacities",
+    [{**FULL, "load": 1.5}, {**FULL, "flow": True}, {key: value for key, value in FULL.items() if key != "load"}],
+)
 def test_capacity_profiles_require_complete_integer_limits(capacities):
     fragment, ports, scratch_size = FIXTURES["warm-word"]()
     with pytest.raises(ValueError, match="invalid engine capacities"):

@@ -69,6 +69,7 @@ def _assign_ops_to_bundles_one_to_one(ops, bundles):
     Returns a dict op_id -> actual_cycle (or None if not assigned, or 'duplicate' if no free slot).
     """
     from collections import defaultdict
+
     # Group ops by (cycle, engine)
     by_ce = defaultdict(list)
     for op in ops:
@@ -113,9 +114,7 @@ def run_consistency_check(kernel_path, scheduler_path, output_dir=None):
     max_cycle = max((op.get("cycle", -1) for op in ops), default=-1)
     expected_bundles = max_cycle + 1 if max_cycle >= 0 else 0
     if ops and total_cycles != expected_bundles:
-        mismatches = [
-            f"Kernel bundle count {total_cycles} != max(op.cycle)+1 = {expected_bundles}"
-        ]
+        mismatches = [f"Kernel bundle count {total_cycles} != max(op.cycle)+1 = {expected_bundles}"]
         if output_dir:
             os.makedirs(output_dir, exist_ok=True)
             with open(os.path.join(output_dir, "report.txt"), "w") as f:
@@ -134,9 +133,7 @@ def run_consistency_check(kernel_path, scheduler_path, output_dir=None):
             mismatches.append(f"op id={op_id} expected_cycle={expected_cycle}: NOT FOUND in kernel")
             continue
         if actual != expected_cycle:
-            mismatches.append(
-                f"op id={op_id} expected_cycle={expected_cycle} actual_cycle={actual}"
-            )
+            mismatches.append(f"op id={op_id} expected_cycle={expected_cycle} actual_cycle={actual}")
 
     if output_dir:
         os.makedirs(output_dir, exist_ok=True)
@@ -156,9 +153,7 @@ def run_consistency_check(kernel_path, scheduler_path, output_dir=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Verify kernel bundle consistency with scheduler JSON (same run)."
-    )
+    parser = argparse.ArgumentParser(description="Verify kernel bundle consistency with scheduler JSON (same run).")
     parser.add_argument("--kernel", "-k", required=True, help="Path to kernel JSON (--save-kernel)")
     parser.add_argument("--scheduler", "-s", required=True, help="Path to scheduler JSON (--output-json)")
     parser.add_argument(
@@ -169,9 +164,7 @@ def main():
     )
     args = parser.parse_args()
 
-    passed, mismatches = run_consistency_check(
-        args.kernel, args.scheduler, output_dir=args.output_dir
-    )
+    passed, mismatches = run_consistency_check(args.kernel, args.scheduler, output_dir=args.output_dir)
     if mismatches:
         for m in mismatches:
             print(m)

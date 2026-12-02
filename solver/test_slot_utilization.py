@@ -448,8 +448,13 @@ class TestMemorySvgGeneration(unittest.TestCase):
         data = {
             "metadata": {"total_bundles": 3, "scratch_size": 100},
             "summary": {
-                "scratch": {"peak_words": 50, "peak_pct": 50.0, "mean_pct": 30.0,
-                            "total_allocs": 50, "total_retires": 30},
+                "scratch": {
+                    "peak_words": 50,
+                    "peak_pct": 50.0,
+                    "mean_pct": 30.0,
+                    "total_allocs": 50,
+                    "total_retires": 30,
+                },
                 "memory": {"total_loads": 10, "total_stores": 5},
             },
             "scratch_active": [20, 50, 30],
@@ -480,8 +485,7 @@ class TestMemorySvgGeneration(unittest.TestCase):
         data = {
             "metadata": {"total_bundles": 0, "scratch_size": 100},
             "summary": {
-                "scratch": {"peak_words": 0, "peak_pct": 0.0, "mean_pct": 0.0,
-                            "total_allocs": 0, "total_retires": 0},
+                "scratch": {"peak_words": 0, "peak_pct": 0.0, "mean_pct": 0.0, "total_allocs": 0, "total_retires": 0},
                 "memory": {"total_loads": 0, "total_stores": 0},
             },
             "scratch_active": [],

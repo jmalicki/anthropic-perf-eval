@@ -17,6 +17,8 @@ pub(super) struct PacketTable {
     pub anchor: Option<PacketAnchor>,
     pub shared: Option<SharedRecord>,
     pub tree_lease: Option<TreePacketLease>,
+    /// Pad each record to this many words (`PacketRecord::stride`); `None` = natural width.
+    pub pad_stride: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
@@ -149,6 +151,26 @@ pub struct PacketRecord {
     pub tree_lease: Option<TreePacketLease>,
     #[serde(default)]
     pub anchor_banks: Vec<AnchorBank>,
+    /// Record stride in words, at least the record's own width (fields + anchor); the extra
+    /// words are padding. A 4-word D3 record table lets bilinear D5 placements exist
+    /// (docs/research/chain-layout-plan.md, stage 1).
+    pub stride: Option<usize>,
+    /// Store the whole table in tree memory at this heap offset (`offset` must then be 0),
+    /// overwriting tree words that only setup reads, and never restore them. Needs a memory
+    /// contract that may write the tree (graded); the 864 layout keeps its depth-7 records
+    /// there (docs/research/chain-layout-plan.md, part A).
+    pub tree_resident: Option<usize>,
+    /// Users of this table continue two levels down with a pointer computed from the record's
+    /// address instead of the index: `forest_p + node` from `p - 2 b_d - b_{d+1} + K`. Needs a
+    /// 4-word stride (heap-ordered records make the offset independent of the node) and a raw
+    /// gather two rounds after the visit (docs/research/chain-layout-plan.md, part B).
+    #[serde(default)]
+    pub continue_pointer: bool,
+    /// With `continue_pointer`: form the offset K - 2b - b' with three flow VSELECTs over
+    /// constants and one add (the 864 form, FLOW instead of vector ALU) rather than
+    /// FMA + two subtractions/adds on the vector ALU.
+    #[serde(default)]
+    pub continue_pointer_flow: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -162,10 +184,16 @@ pub enum RecordLookup {
 impl PacketRecord {
     pub(super) fn table(&self, batch_size: usize) -> PacketTable {
         PacketTable {
-            depth: self.depth, levels: if self.shared.is_some() { 3 } else { 2 }, offset: self.offset, aligned: false,
+            depth: self.depth, levels: if self.shared.is_some() { 3 } else { 2 },
+            offset: self.tree_resident.unwrap_or(self.offset), aligned: false,
             fields: self.fields, anchor: self.anchor, shared: self.shared, lookbehind: self.lookbehind,
-            region: if self.lease_values { MemRegion::InputStorage { batch_size } } else { MemRegion::Indices },
+            region: match (self.tree_resident, self.lease_values) {
+                (Some(_), _) => MemRegion::Tree,
+                (None, true) => MemRegion::InputStorage { batch_size },
+                (None, false) => MemRegion::Indices,
+            },
             tree_lease: self.tree_lease,
+            pad_stride: self.stride,
         }
     }
 
@@ -184,8 +212,21 @@ impl PacketTable {
         1 << self.depth
     }
 
-    fn record_words(self) -> usize {
+    pub(super) fn record_words(self) -> usize {
         if self.shared.is_some() { 15 } else { (1 << self.levels) - 1 }
+    }
+
+    /// Heap words from this one on belong to levels the table does not hold.
+    pub(super) fn level_limit(self) -> usize {
+        (1 << (self.depth + self.levels)) - 1
+    }
+
+    /// A padding word of a tree-resident table that lies on a level the table does not hold
+    /// (a deeper node another round still reads): setup writes the tree's own word back.
+    pub(super) fn writes_through(self, word: usize) -> bool {
+        let natural = self.record_words() + self.anchor.map_or(0, PacketAnchor::width);
+        self.region == MemRegion::Tree && self.tree_lease.is_none() && self.shared.is_none()
+            && word % self.stride() >= natural && self.offset + word >= self.level_limit()
     }
 
     pub fn stride(self) -> usize {
@@ -193,6 +234,8 @@ impl PacketTable {
             layout.row_words
         } else if self.aligned {
             VLEN
+        } else if let Some(stride) = self.pad_stride {
+            stride
         } else {
             self.record_words() + self.anchor.map_or(0, PacketAnchor::width)
         }
@@ -227,6 +270,22 @@ impl PacketTable {
 
     pub(super) fn tree_words(self) -> usize {
         self.stored_words() - self.input_words()
+    }
+
+    /// Wholly in tree memory, no lease (`PacketRecord::tree_resident`).
+    pub(super) fn is_tree_resident(self) -> bool {
+        self.region == MemRegion::Tree && self.tree_lease.is_none()
+    }
+
+    /// Heap words (half-open) this table holds in tree memory: a tree lease's band, or every
+    /// word a tree-resident table stores or reads. `None` for a table wholly on the index side.
+    /// Two tables whose spans meet overlap, whatever kind each is (`check_packet_records`).
+    pub(super) fn tree_word_span(self) -> Option<(usize, usize)> {
+        if let Some(lease) = self.tree_lease {
+            return Some((lease.offset, lease.offset + self.tree_words()));
+        }
+        (self.region == MemRegion::Tree)
+            .then(|| (self.offset, (self.offset + self.stored_words()).max(self.read_end())))
     }
 
     pub(super) fn storage_at(self, word: usize) -> (MemRegion, usize) {
@@ -363,7 +422,7 @@ impl SsaTickTockKernelBuilder {
         Ok(())
     }
 
-    fn packet_storage_base(&self, region: MemRegion) -> VReg {
+    pub(super) fn packet_storage_base(&self, region: MemRegion) -> VReg {
         if region == MemRegion::Tree {
             self.ctx.forest_p.unwrap()
         } else {
@@ -409,7 +468,12 @@ impl SsaTickTockKernelBuilder {
                 let parent = word / table.stride();
                 let field = word % table.stride();
                 let pointer = table.anchor.and_then(|anchor| anchor.target_child(field));
-                if let Some((target, child)) = target.zip(pointer) {
+                if table.writes_through(word) {
+                    let heap = (table.offset + word) as i64;
+                    let address = self.emit.emit_add_imm(forest, heap);
+                    self.emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Tree, heap, heap + 1));
+                    self.emit.emit_load_into(address, lane);
+                } else if let Some((target, child)) = target.zip(pointer) {
                     let (region, offset) = target.storage_at(target.stride() * (4 * parent + child));
                     let offset = offset as i64 - target.read_prefix() as i64;
                     let constant = self.emit.emit_const_choice(offset);
@@ -437,7 +501,8 @@ impl SsaTickTockKernelBuilder {
                 self.emit.emit_alu(Opcode::Add, base, off)
             };
             let location = MemLocation::block(region, offset as i64, VLEN as u32);
-            if region == MemRegion::Tree {
+            // A tree lease saves the words it borrows; a tree-resident table never restores.
+            if region == MemRegion::Tree && table.tree_lease.is_some() {
                 self.emit.set_next_mem_loc(location);
                 let original = self.emit.emit_vload(address);
                 saved.push((offset, address, original));
@@ -509,5 +574,35 @@ impl SsaTickTockKernelBuilder {
             offset: MemOffset::Pair { first: first + lane as i64, second: first + Self::anchor_bank_false_offset(lane) },
             width,
         }
+    }
+}
+
+#[cfg(test)]
+mod tree_span_tests {
+    use super::*;
+
+    fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
+        PacketTable {
+            depth: 5, levels: 2, offset, aligned: false, fields: [0, 1, 2], region,
+            lookbehind: false, anchor: None, shared: None, tree_lease, pad_stride: None,
+        }
+    }
+
+    /// A tree-resident table and another table's tree lease are compared (the check used to
+    /// compare leases with leases only).
+    #[test]
+    fn test_tree_resident_span_meets_a_tree_lease() {
+        let resident = table(0, MemRegion::Tree, None);
+        let (lo, hi) = resident.tree_word_span().unwrap();
+        assert_eq!(lo, 0);
+        assert!(hi >= resident.stored_words());
+        let inside = TreePacketLease { offset: hi - 1, first_parent: 4, tree_first: true };
+        let leased = table(0, MemRegion::InputStorage { batch_size: 256 }, Some(inside));
+        let (a, b) = leased.tree_word_span().unwrap();
+        assert!(a < hi && lo < b, "spans [{lo}, {hi}) and [{a}, {b}) must meet");
+        let past = TreePacketLease { offset: hi, ..inside };
+        let (a, _) = table(0, MemRegion::InputStorage { batch_size: 256 }, Some(past)).tree_word_span().unwrap();
+        assert!(a >= hi);
+        assert_eq!(table(0, MemRegion::InputStorage { batch_size: 256 }, None).tree_word_span(), None);
     }
 }

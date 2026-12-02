@@ -54,22 +54,45 @@ impl CascadePolicy {
     fn engine_saturation_score(candidate: &SchedulingCandidate, ctx: &SchedulingContext) -> u8 {
         match candidate.engine {
             crate::types::Engine::Valu => {
-                if ctx.slots.valu_used >= 5 { 3 }  // 5/6 = critical
-                else if ctx.slots.valu_used >= 4 { 2 }
-                else { 0 }
+                if ctx.slots.valu_used >= 5 {
+                    3
+                }
+                // 5/6 = critical
+                else if ctx.slots.valu_used >= 4 {
+                    2
+                } else {
+                    0
+                }
             }
             crate::types::Engine::Load => {
-                if ctx.slots.load_used >= 1 { 3 } else { 0 }  // 1/2 = half full
+                if ctx.slots.load_used >= 1 {
+                    3
+                } else {
+                    0
+                } // 1/2 = half full
             }
             crate::types::Engine::Store => {
-                if ctx.slots.store_used >= 1 { 3 } else { 0 }
+                if ctx.slots.store_used >= 1 {
+                    3
+                } else {
+                    0
+                }
             }
             crate::types::Engine::Flow => {
-                if ctx.slots.flow_used >= 1 { 3 } else { 0 }  // 1/1 = full (shouldn't happen if fits)
+                if ctx.slots.flow_used >= 1 {
+                    3
+                } else {
+                    0
+                } // 1/1 = full (shouldn't happen if fits)
             }
             crate::types::Engine::Alu => {
-                if ctx.slots.alu_used >= 10 { 2 }  // 10/12
-                else { 0 }
+                if ctx.slots.alu_used >= 10 {
+                    2
+                }
+                // 10/12
+                else {
+                    0
+                }
             }
             _ => 0,
         }
@@ -77,11 +100,7 @@ impl CascadePolicy {
 }
 
 impl PressurePolicy for CascadePolicy {
-    fn sort_ready(
-        &self,
-        candidates: &mut [SchedulingCandidate],
-        ctx: &SchedulingContext,
-    ) {
+    fn sort_ready(&self, candidates: &mut [SchedulingCandidate], ctx: &SchedulingContext) {
         let pressure_above_soft = {
             let soft_threshold = (ctx.scratch_budget as f64 * self.soft_threshold_fraction) as usize;
             ctx.live_words > soft_threshold
@@ -92,23 +111,31 @@ impl PressurePolicy for CascadePolicy {
             let sat_a = Self::engine_saturation_score(a, ctx);
             let sat_b = Self::engine_saturation_score(b, ctx);
             let cmp = sat_b.cmp(&sat_a);
-            if cmp != std::cmp::Ordering::Equal { return cmp; }
+            if cmp != std::cmp::Ordering::Equal {
+                return cmp;
+            }
 
             // Level 2: Slack (lower = first, critical path wins)
             // Ops without bounds get max slack (deferred)
             let slack_a = a.slack().unwrap_or(i32::MAX);
             let slack_b = b.slack().unwrap_or(i32::MAX);
             let cmp = slack_a.cmp(&slack_b);
-            if cmp != std::cmp::Ordering::Equal { return cmp; }
+            if cmp != std::cmp::Ordering::Equal {
+                return cmp;
+            }
 
             // Level 3: LUC (higher = first, frees more scratch)
             let cmp = b.luc.cmp(&a.luc);
-            if cmp != std::cmp::Ordering::Equal { return cmp; }
+            if cmp != std::cmp::Ordering::Equal {
+                return cmp;
+            }
 
             // Level 4: Net pressure (only when above soft threshold)
             if pressure_above_soft {
                 let cmp = a.net_pressure().cmp(&b.net_pressure());
-                if cmp != std::cmp::Ordering::Equal { return cmp; }
+                if cmp != std::cmp::Ordering::Equal {
+                    return cmp;
+                }
             }
 
             // Level 5: ASAP tiebreak (lower = first), then op_index
@@ -130,13 +157,11 @@ impl PressurePolicy for CascadePolicy {
 
     fn allow_shift(&self, live_words: usize, alu_used: usize, scratch_budget: usize) -> bool {
         // Same graduated zones as AdaptivePolicy
-        let critical_threshold =
-            (scratch_budget as f64 * self.critical_threshold_fraction) as usize;
+        let critical_threshold = (scratch_budget as f64 * self.critical_threshold_fraction) as usize;
         if live_words > critical_threshold {
             false
         } else {
-            let soft_threshold =
-                (scratch_budget as f64 * self.soft_threshold_fraction) as usize;
+            let soft_threshold = (scratch_budget as f64 * self.soft_threshold_fraction) as usize;
             if live_words > soft_threshold {
                 alu_used <= self.alu_shift_suppress_threshold
             } else {
@@ -145,11 +170,7 @@ impl PressurePolicy for CascadePolicy {
         }
     }
 
-    fn compute_asap_inflation(
-        &self,
-        candidate: &SchedulingCandidate,
-        ctx: &SchedulingContext,
-    ) -> Option<i32> {
+    fn compute_asap_inflation(&self, candidate: &SchedulingCandidate, ctx: &SchedulingContext) -> Option<i32> {
         let threshold = (ctx.scratch_budget as f64 * self.inflation_threshold_fraction) as usize;
         if ctx.live_words <= threshold {
             return None; // Pressure is fine, no inflation needed
@@ -166,14 +187,12 @@ impl PressurePolicy for CascadePolicy {
         if budget_range <= 0.0 {
             return None;
         }
-        let pressure_ratio =
-            ((ctx.live_words as f64 - threshold as f64) / budget_range).clamp(0.0, 1.0);
+        let pressure_ratio = ((ctx.live_words as f64 - threshold as f64) / budget_range).clamp(0.0, 1.0);
 
         // Inflation scales with both pressure and available slack
         // slack_fraction saturates toward 1.0 as slack grows (diminishing returns)
         let slack_fraction = (slack as f64 / (slack as f64 + 5.0)).min(1.0);
-        let inflation =
-            (pressure_ratio * slack_fraction * self.max_inflation_cycles as f64).ceil() as i32;
+        let inflation = (pressure_ratio * slack_fraction * self.max_inflation_cycles as f64).ceil() as i32;
 
         if inflation > 0 {
             Some(inflation.min(self.max_inflation_cycles))

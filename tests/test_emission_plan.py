@@ -31,8 +31,9 @@ def build(tmp_path, name, rounds, batch_size, prove=True, **options):
     """Greedy build through kernel_build_args (as the CLI does). Returns (instrs, sched)."""
     options.setdefault("values_only", False)
     path = tmp_path / f"sched_{name}.json"
-    kwargs = args_to_build_kwargs(None, output_json=str(path), use_git_sha=False, use_greedy=True,
-                                  rounds=rounds, batch_size=batch_size, **options)
+    kwargs = args_to_build_kwargs(
+        None, output_json=str(path), use_git_sha=False, use_greedy=True, rounds=rounds, batch_size=batch_size, **options
+    )
     kwargs["verbose"] = False
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)
     assert not stats["budget_exceeded"]
@@ -55,18 +56,24 @@ def uniform_plan(rounds, rule):
     return [rule(r, r % 11) for r in range(rounds)]
 
 
-@pytest.mark.parametrize("flags,rule", [
-    (dict(cached_select="bits"), lambda r, d: "bits" if d <= 3 else "gather"),
-    (dict(cached_select="bits-flow"), lambda r, d: "bits-flow" if d <= 3 else "gather"),
-    (dict(cached_select="mobius", tree_reduce_max_depth=4, depth4_select_rounds="after-wrap"),
-     lambda r, d: "mobius" if d <= 3 or (d == 4 and r >= 11) else "gather"),
-])
+@pytest.mark.parametrize(
+    "flags,rule",
+    [
+        (dict(cached_select="bits"), lambda r, d: "bits" if d <= 3 else "gather"),
+        (dict(cached_select="bits-flow"), lambda r, d: "bits-flow" if d <= 3 else "gather"),
+        (
+            dict(cached_select="mobius", tree_reduce_max_depth=4, depth4_select_rounds="after-wrap"),
+            lambda r, d: "mobius" if d <= 3 or (d == 4 and r >= 11) else "gather",
+        ),
+    ],
+)
 def test_plan_reproduces_flag_emission(tmp_path, flags, rule):
     """16 rounds, 32 groups: same SSA program as the flags the plan spells out."""
     _, by_flags = build(tmp_path, "flags", 16, 256, prove=False, **SAFE, **flags)
     plan_flags = {k: v for k, v in flags.items() if k == "tree_reduce_max_depth"}
-    _, by_plan = build(tmp_path, "plan", 16, 256, prove=False, **SAFE, **plan_flags,
-                       emission_plan={"access": uniform_plan(16, rule)})
+    _, by_plan = build(
+        tmp_path, "plan", 16, 256, prove=False, **SAFE, **plan_flags, emission_plan={"access": uniform_plan(16, rule)}
+    )
     assert program(by_plan) == program(by_flags)
 
 
@@ -74,17 +81,22 @@ def test_mixed_plan_is_proved_and_passes(tmp_path):
     """Every cached depth mixes encodings; one round has all four; levels 1 to 4 also gather."""
     groups = 4
     access = [
-        "bits",                                                   # 0
-        {"gather": 1, "bits": 1, "bits-flow": 1, "mobius": 1},    # 1
-        ["mobius", "bits-flow", "gather", "bits"],                # 2
-        {"bits-flow": 2, "gather": 2},                            # 3
-        {"gather": 3, "bits": 1},                                 # 4: level 4 cached in one group
-        "gather", "gather", "gather", "gather", "gather", "gather",  # 5 to 10
-        "mobius",                                                 # 11
-        {"bits": 2, "gather": 2},                                 # 12
-        "bits-flow",                                              # 13
-        {"mobius": 1, "bits": 3},                                 # 14
-        {"bits-flow": 1, "mobius": 1, "gather": 2},               # 15
+        "bits",  # 0
+        {"gather": 1, "bits": 1, "bits-flow": 1, "mobius": 1},  # 1
+        ["mobius", "bits-flow", "gather", "bits"],  # 2
+        {"bits-flow": 2, "gather": 2},  # 3
+        {"gather": 3, "bits": 1},  # 4: level 4 cached in one group
+        "gather",
+        "gather",
+        "gather",
+        "gather",
+        "gather",
+        "gather",  # 5 to 10
+        "mobius",  # 11
+        {"bits": 2, "gather": 2},  # 12
+        "bits-flow",  # 13
+        {"mobius": 1, "bits": 3},  # 14
+        {"bits-flow": 1, "mobius": 1, "gather": 2},  # 15
     ]
     _, sched = build(tmp_path, "mixed", 16, groups * 8, **SAFE, emission_plan={"access": access})
     by_round = {}
@@ -98,8 +110,11 @@ def test_mixed_plan_is_proved_and_passes(tmp_path):
 
 
 def test_mixed_plan_zero_based_index(tmp_path):
-    access = ["bits", {"gather": 1, "mobius": 1}, "bits-flow", {"bits": 1, "gather": 1},
-              {"gather": 1, "bits-flow": 1}] + ["gather"] * 6 + ["bits", "gather", "mobius", "bits", "gather"]
+    access = (
+        ["bits", {"gather": 1, "mobius": 1}, "bits-flow", {"bits": 1, "gather": 1}, {"gather": 1, "bits-flow": 1}]
+        + ["gather"] * 6
+        + ["bits", "gather", "mobius", "bits", "gather"]
+    )
     build(tmp_path, "zero", 16, 16, merge_hash_stages=True, emission_plan={"access": access})
 
 
@@ -109,8 +124,18 @@ def test_plan_at_another_forest_height(tmp_path):
     used forest_height as its modulus, and the build panicked)."""
     access = ["bits", {"gather": 1, "bits-flow": 1}, "mobius", {"bits": 1, "gather": 1}]
     path = tmp_path / "sched_h3.json"
-    kwargs = args_to_build_kwargs(None, output_json=str(path), use_git_sha=False, use_greedy=True, rounds=4,
-                                  batch_size=16, forest_height=3, values_only=False, **SAFE, emission_plan={"access": access})
+    kwargs = args_to_build_kwargs(
+        None,
+        output_json=str(path),
+        use_git_sha=False,
+        use_greedy=True,
+        rounds=4,
+        batch_size=16,
+        forest_height=3,
+        values_only=False,
+        **SAFE,
+        emission_plan={"access": access},
+    )
     kwargs["verbose"] = False
     instrs, stats = scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)
     assert not stats["budget_exceeded"]
@@ -123,19 +148,22 @@ def test_plan_at_another_forest_height(tmp_path):
 
 def test_huge_group_count_is_rejected_without_expanding():
     with pytest.raises(ValueError, match="sum to 1000000000"):
-        expand_plan({"access": [{"bits": 10 ** 9}]}, 1, 2, 10)
+        expand_plan({"access": [{"bits": 10**9}]}, 1, 2, 10)
     with pytest.raises(ValueError, match="non-negative integer"):
         expand_plan({"access": [{"bits": True, "gather": 1}]}, 1, 2, 10)
 
 
-@pytest.mark.parametrize("access,message", [
-    (["gather"] + ["bits"] * 15, "depth 0"),
-    (["bits"] * 16, "depth 5"),
-    (["bits"] * 15, "15 rounds"),
-    (["bits", ["bits"]] + ["gather"] * 14, "1 entries"),
-    (["bits", {"bits": 1}] + ["gather"] * 14, "sum to 1"),
-    (["bits", "fetch"] + ["gather"] * 14, "unknown encoding"),
-])
+@pytest.mark.parametrize(
+    "access,message",
+    [
+        (["gather"] + ["bits"] * 15, "depth 0"),
+        (["bits"] * 16, "depth 5"),
+        (["bits"] * 15, "15 rounds"),
+        (["bits", ["bits"]] + ["gather"] * 14, "1 entries"),
+        (["bits", {"bits": 1}] + ["gather"] * 14, "sum to 1"),
+        (["bits", "fetch"] + ["gather"] * 14, "unknown encoding"),
+    ],
+)
 def test_invalid_plans_are_rejected(access, message):
     with pytest.raises(ValueError, match=message):
         expand_plan({"access": access}, 16, 2, 10)
@@ -148,8 +176,14 @@ def test_binding_rejects_invalid_plan_and_flag_conflicts():
     with pytest.raises(ValueError, match="do not combine"):
         scheduler_rs.build_tick_tock_kernel_ssa(**base, cached_select="bits", emission_plan=[["bits", "bits"]] * 3)
     with pytest.raises(ValueError, match="do not combine"):
-        args_to_build_kwargs(None, use_git_sha=False, rounds=3, batch_size=16, cached_select="bits",
-                             emission_plan={"access": ["bits"] * 3})
+        args_to_build_kwargs(
+            None,
+            use_git_sha=False,
+            rounds=3,
+            batch_size=16,
+            cached_select="bits",
+            emission_plan={"access": ["bits"] * 3},
+        )
 
 
 def test_plan_file_round_trip(tmp_path):
@@ -183,10 +217,17 @@ def test_packet_count_plan_and_cli_precedence(tmp_path):
             emission_options({"emission_plan": plan}.get)
 
 
-@pytest.mark.parametrize("change", [
-    dict(rounds=6), dict(forest_height=5), dict(n_nodes=126), dict(batch_size=96),
-    dict(batch_size=111), dict(packet_groups=33),
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(rounds=6),
+        dict(forest_height=5),
+        dict(n_nodes=126),
+        dict(batch_size=96),
+        dict(batch_size=111),
+        dict(packet_groups=33),
+    ],
+)
 def test_packet_count_binding_rejects_unsupported_layout(change):
     options = dict(forest_height=10, n_nodes=2047, batch_size=256, rounds=16, packet_groups=1)
     options.update(change)
@@ -197,10 +238,21 @@ def test_packet_count_binding_rejects_unsupported_layout(change):
 def test_route_lane_selector_plan_and_explicit_overrides():
     from kernel_build_args import emission_options
 
-    plan = {"format": "emission-plan/1", "rounds": 2, "groups": 2,
-            "forest_height": 3, "access": ["bits", "bits"], "route_lane_site": 2}
-    options = {"emission_plan": plan, "rounds": 2, "batch_size": 16,
-               "forest_height": 3, "transform": ["route-lanes-bank-one"]}
+    plan = {
+        "format": "emission-plan/1",
+        "rounds": 2,
+        "groups": 2,
+        "forest_height": 3,
+        "access": ["bits", "bits"],
+        "route_lane_site": 2,
+    }
+    options = {
+        "emission_plan": plan,
+        "rounds": 2,
+        "batch_size": 16,
+        "forest_height": 3,
+        "transform": ["route-lanes-bank-one"],
+    }
     assert emission_options(options.get)["route_lane_site"] == 2
     assert emission_options({**options, "route_lane_site": 0}.get)["route_lane_site"] == 0
     assert emission_options({**options, "route_lane_site": None}.get)["route_lane_site"] is None
@@ -215,11 +267,19 @@ def test_route_lane_subset_is_serializable_and_validates_ordinals(tmp_path):
     from kernel_build_args import emission_options
 
     path = tmp_path / "scratch_routes.json"
-    path.write_text(json.dumps({
-        "format": "emission-plan/1", "rounds": 2, "groups": 2,
-        "forest_height": 3, "access": ["bits", "bits"],
-        "transform": ["route-lanes-scratch-one"], "route_lane_sites": [2, 0],
-    }))
+    path.write_text(
+        json.dumps(
+            {
+                "format": "emission-plan/1",
+                "rounds": 2,
+                "groups": 2,
+                "forest_height": 3,
+                "access": ["bits", "bits"],
+                "transform": ["route-lanes-scratch-one"],
+                "route_lane_sites": [2, 0],
+            }
+        )
+    )
     options = {"emission_plan": str(path), "rounds": 2, "batch_size": 16, "forest_height": 3}
     assert emission_options(options.get)["route_lane_sites"] == [2, 0]
     assert emission_options({**options, "route_lane_sites": []}.get)["route_lane_sites"] == []

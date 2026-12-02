@@ -97,14 +97,10 @@ impl ForcedEncodings {
             "greedy_forced.const_choice must be Load or AddImm, not AluDerive"
         );
         let all = |opcode: Opcode| ctx.ops.iter().filter(move |op| op.opcode == opcode).map(|op| op.id);
-        let const_choice = forced
-            .const_choice
-            .as_ref()
-            .map(|enc| all(Opcode::ConstChoice).map(|id| (id, enc.clone())).collect());
-        let select_choice = forced
-            .select_choice
-            .as_ref()
-            .map(|enc| all(Opcode::SelectChoice).map(|id| (id, enc.clone())).collect());
+        let const_choice =
+            forced.const_choice.as_ref().map(|enc| all(Opcode::ConstChoice).map(|id| (id, enc.clone())).collect());
+        let select_choice =
+            forced.select_choice.as_ref().map(|enc| all(Opcode::SelectChoice).map(|id| (id, enc.clone())).collect());
         let shifted_ops = match forced.valu_shift {
             None => None,
             Some(false) => Some(HashSet::new()),
@@ -144,22 +140,12 @@ impl Pass for GreedySchedulePass {
             || ctx.config.bounds.greedy_use_full_bounds;
 
         let bounds_usage = match ctx.bounds.as_ref() {
-            Some(b) if use_full_bounds => GreedyBoundsUsage::Full {
-                asap: &b.asap,
-                alap: &b.alap,
-            },
-            Some(b) => GreedyBoundsUsage::PolicyOnly {
-                asap: &b.asap,
-                alap: &b.alap,
-            },
+            Some(b) if use_full_bounds => GreedyBoundsUsage::Full { asap: &b.asap, alap: &b.alap },
+            Some(b) => GreedyBoundsUsage::PolicyOnly { asap: &b.asap, alap: &b.alap },
             None => GreedyBoundsUsage::None,
         };
 
-        let vgl = if ctx.vector_group_lanes.is_empty() {
-            None
-        } else {
-            Some(&ctx.vector_group_lanes)
-        };
+        let vgl = if ctx.vector_group_lanes.is_empty() { None } else { Some(&ctx.vector_group_lanes) };
         let mut add_imm_ops = HashSet::new();
         let mut select_fma_ops = HashSet::new();
         let enable_capacity_deferral = ctx.config.bounds.enable_capacity_deferral;
@@ -227,18 +213,12 @@ impl Pass for GreedySchedulePass {
             ctx.greedy_decisions.shifted_ops = shifted;
         }
         if let Some(fixed) = &forced.const_choice {
-            add_imm_ops = fixed
-                .iter()
-                .filter(|(_, enc)| matches!(enc, ConstChoiceEncoding::AddImm))
-                .map(|(id, _)| *id)
-                .collect();
+            add_imm_ops =
+                fixed.iter().filter(|(_, enc)| matches!(enc, ConstChoiceEncoding::AddImm)).map(|(id, _)| *id).collect();
         }
         if let Some(fixed) = &forced.select_choice {
-            select_fma_ops = fixed
-                .iter()
-                .filter(|(_, enc)| matches!(enc, SelectChoiceEncoding::Fma))
-                .map(|(id, _)| *id)
-                .collect();
+            select_fma_ops =
+                fixed.iter().filter(|(_, enc)| matches!(enc, SelectChoiceEncoding::Fma)).map(|(id, _)| *id).collect();
         }
         for op in &ctx.ops {
             if op.opcode == Opcode::ConstChoice {
@@ -279,11 +259,7 @@ impl Pass for GreedySchedulePass {
             } else {
                 String::new()
             },
-            if budget_exceeded {
-                " [BUDGET EXCEEDED]"
-            } else {
-                ""
-            }
+            if budget_exceeded { " [BUDGET EXCEEDED]" } else { "" }
         ))
     }
 }

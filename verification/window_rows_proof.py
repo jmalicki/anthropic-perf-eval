@@ -117,8 +117,13 @@ def check(count=150, seed=0):
         bumped = window_rows_bound(inst, cap, bump=1)
         if bumped > b and sbp.schedule_exists(inst, cap, VLEN, bumped - 1) == sat:
             teeth += 1
-    return violations, {"instances": count, "with_delta_select": deltas, "violations": len(violations),
-                        "window_row_above_per_engine_rows": above_rows, "bumped_row_violated": teeth}
+    return violations, {
+        "instances": count,
+        "with_delta_select": deltas,
+        "violations": len(violations),
+        "window_row_above_per_engine_rows": above_rows,
+        "bumped_row_violated": teeth,
+    }
 
 
 def check_coupled(count=40, seed=0, max_draws=200_000):
@@ -136,19 +141,25 @@ def check_coupled(count=40, seed=0, max_draws=200_000):
         deltas += any(o.get("delta") for o in inst["ssa_ops"])
         if sbp.schedule_exists(inst, cap, VLEN, b - 1) != unsat:
             violations.append({"instance": inst, "cap": cap, "bound": b})
-    return violations, {"coupled_instances": found, "draws": draws, "with_delta_select": deltas,
-                        "violations": len(violations)}
+    return violations, {
+        "coupled_instances": found,
+        "draws": draws,
+        "with_delta_select": deltas,
+        "violations": len(violations),
+    }
 
 
 # ----------------------------------------------------------------------------
 # WR3: the coupling inequality for all counts and spans
 # ----------------------------------------------------------------------------
 LEMMA_MACHINES = [dict(es.CAP, vlen=es.VLEN)] + [
-    {"valu": v, "alu": a, "load": 1, "store": 1, "flow": 1, "vlen": VLEN} for v in (1, 2) for a in (1, 2, 3)]
+    {"valu": v, "alu": a, "load": 1, "store": 1, "flow": 1, "vlen": VLEN} for v in (1, 2) for a in (1, 2, 3)
+]
 
 
 def _z3_window_fits(c, span, cap, vlen):
     """Transcription of emission_structure._window_fits over Z3 integers."""
+
     def zmin(a, b):
         return If(a <= b, a, b)
 
@@ -156,9 +167,14 @@ def _z3_window_fits(c, span, cap, vlen):
     vector = c["vec_fixed"] + c["vec_shiftable"] + c["select"] - on_flow
     alu_room = cap["alu"] * span - c["alu"]
     over = If(vector - cap["valu"] * span > 0, vector - cap["valu"] * span, 0)
-    return And(span >= 0, c["load"] <= cap["load"] * span, c["store"] <= cap["store"] * span,
-               c["flow"] <= cap["flow"] * span, alu_room >= 0,
-               over <= zmin(c["vec_shiftable"], alu_room / vlen))
+    return And(
+        span >= 0,
+        c["load"] <= cap["load"] * span,
+        c["store"] <= cap["store"] * span,
+        c["flow"] <= cap["flow"] * span,
+        alu_room >= 0,
+        over <= zmin(c["vec_shiftable"], alu_room / vlen),
+    )
 
 
 def lemma_holds(machine):
@@ -168,11 +184,17 @@ def lemma_holds(machine):
     c = {k: Int(k) for k in es.WINDOW_CATEGORIES}
     span, sf, sh = Int("span"), Int("select_on_flow"), Int("shifted")
     nonneg = And(*[v >= 0 for v in c.values()], span >= 0)
-    split = And(0 <= sf, sf <= c["select"], 0 <= sh, sh <= c["vec_shiftable"],
-                c["load"] <= cap["load"] * span, c["store"] <= cap["store"] * span,
-                c["flow"] + sf <= cap["flow"] * span,
-                c["vec_fixed"] + c["vec_shiftable"] + c["select"] - sf - sh <= cap["valu"] * span,
-                c["alu"] + vlen * sh <= cap["alu"] * span)
+    split = And(
+        0 <= sf,
+        sf <= c["select"],
+        0 <= sh,
+        sh <= c["vec_shiftable"],
+        c["load"] <= cap["load"] * span,
+        c["store"] <= cap["store"] * span,
+        c["flow"] + sf <= cap["flow"] * span,
+        c["vec_fixed"] + c["vec_shiftable"] + c["select"] - sf - sh <= cap["valu"] * span,
+        c["alu"] + vlen * sh <= cap["alu"] * span,
+    )
     fits = _z3_window_fits(c, span, cap, vlen)
     fits_next = _z3_window_fits(c, span + 1, cap, vlen)
     s = Solver()
@@ -231,17 +253,26 @@ def check_wr2_teeth(count=150, seed=0):
 
 
 WINDOW_ROW_CHECKS = [
-    ("WR1-window-rows-sound",
-     "Window rows of the structure loop: no schedule beats them (randomized: 150 random DAGs, delta selects included)",
-     check_wr1_sound),
-    ("WR1c-window-rows-coupled",
-     "Window rows where the engine coupling binds: no schedule beats them (randomized: 40 such DAGs)",
-     check_wr1c_coupled),
-    ("WR3-window-coupling-lemma",
-     "Engine coupling of the window floor: any per-engine split within S cycles passes _window_fits (all counts)",
-     check_wr3_lemma),
-    ("WR2-window-rows-have-teeth", "Window rows bumped by 1 are violated; some beat every per-engine row (SAT)",
-     check_wr2_teeth),
+    (
+        "WR1-window-rows-sound",
+        "Window rows of the structure loop: no schedule beats them (randomized: 150 random DAGs, delta selects included)",
+        check_wr1_sound,
+    ),
+    (
+        "WR1c-window-rows-coupled",
+        "Window rows where the engine coupling binds: no schedule beats them (randomized: 40 such DAGs)",
+        check_wr1c_coupled,
+    ),
+    (
+        "WR3-window-coupling-lemma",
+        "Engine coupling of the window floor: any per-engine split within S cycles passes _window_fits (all counts)",
+        check_wr3_lemma,
+    ),
+    (
+        "WR2-window-rows-have-teeth",
+        "Window rows bumped by 1 are violated; some beat every per-engine row (SAT)",
+        check_wr2_teeth,
+    ),
 ]
 EXPECT_SAT = ("WR2-window-rows-have-teeth",)
 

@@ -186,33 +186,47 @@ def memory_use(sym: SymbolicKernel, examples: int = 1) -> dict:
         values = [sym.events[e].value for e in evs]
         rd = sorted(readers.get(s_op, ()))
         reader_kinds = tuple(sorted({ops[r].slot[0] for r in rd})) or ("never read back",)
-        key = (op.slot[0], _addr_class(sym, op.mem_addr, op.mem_width), _value_class(sym, kinds, values),
-               reader_kinds)
+        key = (op.slot[0], _addr_class(sym, op.mem_addr, op.mem_width), _value_class(sym, kinds, values), reader_kinds)
         g = groups.setdefault(key, {"stores": 0, "store_cycles": [], "loads": set(), "examples": []})
         g["stores"] += 1
         g["store_cycles"].append(op.cycle)
         g["loads"].update(rd)
         if len(g["examples"]) < examples:
-            ex = {"cycle": op.cycle, "slot": op.slot, "address": sym.terms.show(op.mem_addr, 6),
-                  "address_shape": _shape(sym, op.mem_addr),
-                  "value": sym.terms.show(values[0], 4)}
+            ex = {
+                "cycle": op.cycle,
+                "slot": op.slot,
+                "address": sym.terms.show(op.mem_addr, 6),
+                "address_shape": _shape(sym, op.mem_addr),
+                "value": sym.terms.show(values[0], 4),
+            }
             if rd:
                 r = ops[rd[0]]
-                ex["reader"] = {"cycle": r.cycle, "slot": r.slot, "address": sym.terms.show(r.mem_addr, 6),
-                                "stores_feeding_it": len(feeders[r.index]),
-                                "lanes_from_stores": len(lanes_fed[r.index])}
+                ex["reader"] = {
+                    "cycle": r.cycle,
+                    "slot": r.slot,
+                    "address": sym.terms.show(r.mem_addr, 6),
+                    "stores_feeding_it": len(feeders[r.index]),
+                    "lanes_from_stores": len(lanes_fed[r.index]),
+                }
             g["examples"].append(ex)
     out = []
     for (opcode, addr, value, rkinds), g in sorted(groups.items(), key=lambda kv: -kv[1]["stores"]):
         loads = sorted(g["loads"])
         multi = sum(1 for l in loads if len(feeders[l]) > 1)
-        out.append({
-            "store": opcode, "address": addr, "value": value, "readers": list(rkinds),
-            "stores": g["stores"], "store_cycles": [min(g["store_cycles"]), max(g["store_cycles"])],
-            "loads": len(loads), "load_cycles": [ops[loads[0]].cycle, ops[loads[-1]].cycle] if loads else None,
-            "loads_fed_by_several_stores": multi,
-            "examples": g["examples"],
-        })
+        out.append(
+            {
+                "store": opcode,
+                "address": addr,
+                "value": value,
+                "readers": list(rkinds),
+                "stores": g["stores"],
+                "store_cycles": [min(g["store_cycles"]), max(g["store_cycles"])],
+                "loads": len(loads),
+                "load_cycles": [ops[loads[0]].cycle, ops[loads[-1]].cycle] if loads else None,
+                "loads_fed_by_several_stores": multi,
+                "examples": g["examples"],
+            }
+        )
     return {"patterns": out}
 
 
@@ -240,8 +254,7 @@ def scratch_report(sym: SymbolicKernel) -> dict:
     start = [o.cycle for o in sym.ops]
     vals = scratch_values(sym.ops)
     touched = {a for o in sym.ops for a in o.reads + o.writes}
-    live = _occupancy([(0 if w is None else start[w] + 1, max(start[r] for r in rd))
-                       for w, _, rd in vals if rd], T)
+    live = _occupancy([(0 if w is None else start[w] + 1, max(start[r] for r in rd)) for w, _, rd in vals if rd], T)
     kinds = _leaf_kinds(sym)
     last_read: dict[int, int] = {}
     for _, e, l_op, _, _ in sym.flows:
@@ -255,31 +268,40 @@ def scratch_report(sym: SymbolicKernel) -> dict:
     combined = [a + b for a, b in zip(live, park_w)]
     peak = max(live)
     return {
-        "words_touched": len(touched), "highest_word": max(touched) if touched else None,
-        "peak_live_words": peak, "peak_cycle": live.index(peak),
-        "peak_parked_working_words": max(park_w), "peak_parked_tree_or_constant_words": max(park_o),
+        "words_touched": len(touched),
+        "highest_word": max(touched) if touched else None,
+        "peak_live_words": peak,
+        "peak_cycle": live.index(peak),
+        "peak_parked_working_words": max(park_w),
+        "peak_parked_tree_or_constant_words": max(park_o),
         "peak_live_plus_parked_working": max(combined),
     }
 
 
 def format_memory_use(name: str, mu: dict, sr: dict) -> str:
-    lines = [f"== {name}: scratch words touched {sr['words_touched']} (highest {sr['highest_word']}), "
-             f"peak live {sr['peak_live_words']} at cycle {sr['peak_cycle']}; words parked in memory "
-             f"(peak): {sr['peak_parked_working_words']} working values, "
-             f"{sr['peak_parked_tree_or_constant_words']} tree values/constants; "
-             f"scratch live + parked working values: {sr['peak_live_plus_parked_working']} (limit 1536)"]
+    lines = [
+        f"== {name}: scratch words touched {sr['words_touched']} (highest {sr['highest_word']}), "
+        f"peak live {sr['peak_live_words']} at cycle {sr['peak_cycle']}; words parked in memory "
+        f"(peak): {sr['peak_parked_working_words']} working values, "
+        f"{sr['peak_parked_tree_or_constant_words']} tree values/constants; "
+        f"scratch live + parked working values: {sr['peak_live_plus_parked_working']} (limit 1536)"
+    ]
     for p in mu["patterns"]:
-        lines.append(f"  {p['stores']:5d} x {p['store']:6s} addr {p['address']}; value {p['value']}; "
-                     f"read by {'/'.join(p['readers'])}: {p['loads']} loads "
-                     f"({p['loads_fed_by_several_stores']} fed by several stores); "
-                     f"store cycles {p['store_cycles'][0]}..{p['store_cycles'][1]}"
-                     + (f", load cycles {p['load_cycles'][0]}..{p['load_cycles'][1]}" if p["load_cycles"] else ""))
+        lines.append(
+            f"  {p['stores']:5d} x {p['store']:6s} addr {p['address']}; value {p['value']}; "
+            f"read by {'/'.join(p['readers'])}: {p['loads']} loads "
+            f"({p['loads_fed_by_several_stores']} fed by several stores); "
+            f"store cycles {p['store_cycles'][0]}..{p['store_cycles'][1]}"
+            + (f", load cycles {p['load_cycles'][0]}..{p['load_cycles'][1]}" if p["load_cycles"] else "")
+        )
         for ex in p["examples"]:
             lines.append(f"        e.g. cycle {ex['cycle']} {ex['slot']}: mem[{ex['address']}] = {ex['value']}")
             if "reader" in ex:
                 r = ex["reader"]
-                lines.append(f"             read at cycle {r['cycle']} by {r['slot']} from {r['address']} "
-                             f"({r['lanes_from_stores']} lanes from {r['stores_feeding_it']} stores)")
+                lines.append(
+                    f"             read at cycle {r['cycle']} by {r['slot']} from {r['address']} "
+                    f"({r['lanes_from_stores']} lanes from {r['stores_feeding_it']} stores)"
+                )
     return "\n".join(lines)
 
 

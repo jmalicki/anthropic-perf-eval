@@ -18,8 +18,8 @@ use crate::cpsat_scheduler::AsapAlapTightening;
 
 #[cfg(feature = "cpsat")]
 use crate::cpsat_scheduler::{
-    CseGroup, CseGroupResult, ConstChoiceMode, CpsatTuning, OptionalConstraintGroup,
-    SelectChoiceMode, SsaCpsatConfig, ValuShiftMode,
+    ConstChoiceMode, CpsatTuning, CseGroup, CseGroupResult, OptionalConstraintGroup, SelectChoiceMode, SsaCpsatConfig,
+    ValuShiftMode,
 };
 
 // ============================================================================
@@ -254,7 +254,6 @@ impl CpSatPipelineConfig {
             ..Default::default()
         }
     }
-
 }
 
 /// Unified pipeline configuration.
@@ -362,11 +361,8 @@ mod tests {
         for mode in [ValuShiftMode::Optimize, ValuShiftMode::ForceAlu, ValuShiftMode::ForceValu] {
             let want = if mode == ValuShiftMode::Optimize { expected.clone() } else { Default::default() };
 
-            let greedy_only = PipelineConfig {
-                forced_shifts: Some(forced.clone()),
-                valu_shift_mode: mode,
-                ..Default::default()
-            };
+            let greedy_only =
+                PipelineConfig { forced_shifts: Some(forced.clone()), valu_shift_mode: mode, ..Default::default() };
             assert_eq!(greedy_only.forced_shift_ids(), want, "greedy-only, {:?}", mode);
 
             #[cfg(feature = "cpsat")]

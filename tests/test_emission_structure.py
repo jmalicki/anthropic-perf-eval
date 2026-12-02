@@ -38,18 +38,27 @@ def brute_force_floor(c):
                         shiftable = c["vec_shiftable"] + c["select2"] - s2
                         if loads > 2 * t or c["store"] > 2 * t or flow > t:
                             continue
-                        if any(vector - sh <= 6 * t and c["alu"] + aa + 8 * sh <= 12 * t
-                               for sh in range(shiftable + 1)):
+                        if any(
+                            vector - sh <= 6 * t and c["alu"] + aa + 8 * sh <= 12 * t for sh in range(shiftable + 1)
+                        ):
                             return t
 
 
 def test_choice_floor_matches_brute_force():
     rng = random.Random(5)
     for _ in range(300):
-        c = {"vec_fixed": rng.randint(0, 30), "vec_shiftable": rng.randint(0, 30), "alu": rng.randint(0, 40),
-             "load": rng.randint(0, 12), "store": rng.randint(0, 6), "flow": rng.randint(0, 4),
-             "select1": rng.randint(0, 5), "select2": rng.randint(0, 5), "const": rng.randint(0, 3),
-             "const_alu": rng.randint(0, 3)}
+        c = {
+            "vec_fixed": rng.randint(0, 30),
+            "vec_shiftable": rng.randint(0, 30),
+            "alu": rng.randint(0, 40),
+            "load": rng.randint(0, 12),
+            "store": rng.randint(0, 6),
+            "flow": rng.randint(0, 4),
+            "select1": rng.randint(0, 5),
+            "select2": rng.randint(0, 5),
+            "const": rng.randint(0, 3),
+            "const_alu": rng.randint(0, 3),
+        }
         assert es.choice_floor(c)["cycles"] == brute_force_floor(c), c
 
 
@@ -97,10 +106,13 @@ def test_table_by_instantiation_equals_calibrated(table):
     assert {f["name"]: f["source"] for f in site["facts"]}["depth"] == "structure"
 
 
-@pytest.mark.parametrize("context", [
-    es.Context(rounds=16, batch_size=32, index_form="zero-based"),  # bits not matched on the zero-based chain
-    es.Context(rounds=16, batch_size=32, values_only=True),         # tail:* liveness is per group
-])
+@pytest.mark.parametrize(
+    "context",
+    [
+        es.Context(rounds=16, batch_size=32, index_form="zero-based"),  # bits not matched on the zero-based chain
+        es.Context(rounds=16, batch_size=32, values_only=True),  # tail:* liveness is per group
+    ],
+)
 def test_table_by_instantiation_refuses_unsupported_contexts(context):
     with pytest.raises(RuntimeError, match="problems"):
         es.derive_table(context)
@@ -149,11 +161,15 @@ def flat_table(ctx, **base):
 def test_caps_are_exact_and_bound_t_by_the_cap():
     ctx = es.Context(rounds=16, batch_size=8)
     # 1 flow op under a 0.001 flow cap needs 1,000 cycles (beyond the uncapped bound on T).
-    assert es.solve_plan_isolated(flat_table(ctx, flow=1), max_util={"flow": 0.001},
-                                  time_limit=10)["capped_cycles"] == 1000
+    assert (
+        es.solve_plan_isolated(flat_table(ctx, flow=1), max_util={"flow": 0.001}, time_limit=10)["capped_cycles"]
+        == 1000
+    )
     # 901 flow ops under 0.9006 need 1,001 cycles; rounding the cap to 0.901 would allow 1,000.
-    assert es.solve_plan_isolated(flat_table(ctx, flow=901), max_util={"flow": 0.9006},
-                                  time_limit=10)["capped_cycles"] == 1001
+    assert (
+        es.solve_plan_isolated(flat_table(ctx, flow=901), max_util={"flow": 0.9006}, time_limit=10)["capped_cycles"]
+        == 1001
+    )
     # A cap with more precision than CP-SAT's coefficients allow is rejected, naming the cap.
     with pytest.raises(ValueError, match="0.3333333333333333 has more than 6 decimal places"):
         es.solve_plan_isolated(flat_table(ctx, flow=901), max_util={"flow": 0.3333333333333333}, time_limit=10)
@@ -174,19 +190,25 @@ def test_greedy_model_objective_matches_its_formula():
     assert res["objective"] == 303
     # The model is a heuristic, combined with nothing else that changes the objective.
     with pytest.raises(ValueError, match="not combined"):
-        es.solve_plan(flat_table(ctx, flow=1), greedy_model={}, windows=[{"t": 0, "q": 0, "const": {},
-                                                                          "per_group": {}}])
+        es.solve_plan(
+            flat_table(ctx, flow=1), greedy_model={}, windows=[{"t": 0, "q": 0, "const": {}, "per_group": {}}]
+        )
 
 
 def test_issue_demand_offsets_score_each_engine_and_keep_the_choice_floor():
     ctx = es.Context(rounds=3, batch_size=32)
-    table = flat_table(ctx, load=9, const=2, const_alu=4, flow=1, select1=2, select2=3,
-                       vec_fixed=2, vec_shiftable=3, alu=5)
+    table = flat_table(
+        ctx, load=9, const=2, const_alu=4, flow=1, select1=2, select2=3, vec_fixed=2, vec_shiftable=3, alu=5
+    )
     counts = table.coefficients["base"]
     assert es.issue_demand(counts) == {"load": 15, "flow": 6, "compute": 45}
     floor = es.choice_floor(counts)["cycles"]
-    for offsets, expected in (({"load": 10}, 13), ({"flow": 12}, 18), ({"compute": 700}, 13),
-                              ({"load": -15, "flow": -6, "compute": -45}, floor)):
+    for offsets, expected in (
+        ({"load": 10}, 13),
+        ({"flow": 12}, 18),
+        ({"compute": 700}, 13),
+        ({"load": -15, "flow": -6, "compute": -45}, floor),
+    ):
         plan = es.solve_plan_isolated(table, issue_offsets=offsets)
         assert plan["objective"] == expected
         assert plan["capped_cycles"] == floor
@@ -196,8 +218,9 @@ def test_issue_demand_offsets_score_each_engine_and_keep_the_choice_floor():
 
 def test_fixed_root_and_encoding_iterators():
     ctx = es.Context(rounds=16, batch_size=8)
-    result = es.solve_plan_isolated(flat_table(ctx, flow=1), encodings=iter(es.ENCODINGS),
-                                    fixed={0: "mobius"}, time_limit=10)
+    result = es.solve_plan_isolated(
+        flat_table(ctx, flow=1), encodings=iter(es.ENCODINGS), fixed={0: "mobius"}, time_limit=10
+    )
     assert result["rows"][0] == ["mobius"]
     with pytest.raises(ValueError, match="not available"):
         es.solve_plan(flat_table(ctx, flow=1), fixed={5: "bits"})
@@ -229,8 +252,7 @@ def test_plan_neighborhood_includes_new_encodings_and_limits_changed_rounds():
     spec = dict(center=center, radius=3, quantum=2, max_changed_rounds=1)
     res = es.solve_plan_isolated(table, neighborhood=spec)
     assert sorted(row.count("bits") for row in res["rows"][1:]) == [0, 2]
-    res = es.solve_plan_isolated(table, fixed={1: "bits", 2: "bits"},
-                                 neighborhood=spec | {"radius": 8})
+    res = es.solve_plan_isolated(table, fixed={1: "bits", 2: "bits"}, neighborhood=spec | {"radius": 8})
     assert res["status"] == "infeasible"
     res = es.solve_plan_isolated(table, neighborhood=spec | {"radius": 0}, nogoods=[center])
     assert res["status"] == "infeasible"
@@ -364,8 +386,17 @@ def test_derive_refuses_to_overwrite_its_reference(tmp_path, monkeypatch, defaul
         argv = ["derive", "--rounds", "2", "--batch-size", "16", "--json", ref]
     else:
         ref = str(tmp_path / "costs.json")
-        argv = ["derive", "--rounds", "2", "--batch-size", "16", "--table", ref,
-                "--json", str(tmp_path / "." / "costs.json")]
+        argv = [
+            "derive",
+            "--rounds",
+            "2",
+            "--batch-size",
+            "16",
+            "--table",
+            ref,
+            "--json",
+            str(tmp_path / "." / "costs.json"),
+        ]
     with pytest.raises(SystemExit) as e:
         es.main(argv)
     assert e.value.code == 2
@@ -442,10 +473,23 @@ def test_tie_break_hints_survive_an_unknown_floor_solve(tmp_path):
 def test_measure_report_has_one_cycle_column():
     """The ordinary `measure` table shows one cycle number per row, the simulator count ("cycles",
     cycle format 2); the schedule length only with --show-scheduled-cycles."""
-    row = {"name": "p", "predicted_floor": 880, "emitted_floor": 880, "counts_match": True,
-           "scheduled_floor": 878, "scheduled_floor_binds": ["valu"], "cycles": 902, "simulator_cycles": 902,
-           "scheduled_cycles": 900, "cycle_format": 2, "peak_live": 1485, "proved": True, "passed": True,
-           "upstream": True, "upstream_strict": True}
+    row = {
+        "name": "p",
+        "predicted_floor": 880,
+        "emitted_floor": 880,
+        "counts_match": True,
+        "scheduled_floor": 878,
+        "scheduled_floor_binds": ["valu"],
+        "cycles": 902,
+        "simulator_cycles": 902,
+        "scheduled_cycles": 900,
+        "cycle_format": 2,
+        "peak_live": 1485,
+        "proved": True,
+        "passed": True,
+        "upstream": True,
+        "upstream_strict": True,
+    }
     header, _, line = es.format_rows([row]).splitlines()
     assert [c.strip() for c in header.split("|")].count("Cycles") == 1
     assert "cheduled cycles" not in header

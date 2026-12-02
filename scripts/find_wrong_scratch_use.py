@@ -65,6 +65,7 @@ def get_expected_addrs_for_op(ssa_op, v2a, ssa_ops_by_id):
                     right_dest = o.get("dest")
                     break
             if left_dest and right_dest:
+
                 def dest_to_key(dest):
                     s = str(dest)
                     if s.startswith("v") and "_" in s:
@@ -73,6 +74,7 @@ def get_expected_addrs_for_op(ssa_op, v2a, ssa_ops_by_id):
                         width = "Scalar" if w == "s" else "Vector"
                         return f"VReg {{ id: {vid}, width: {width} }}"
                     return None
+
                 k1 = dest_to_key(left_dest)
                 k2 = dest_to_key(right_dest)
                 return [(2, v2a.get(k1) if k1 else None), (3, v2a.get(k2) if k2 else None)]
@@ -95,7 +97,9 @@ def main():
     ap = argparse.ArgumentParser(description="Find first wrong scratch use (read addr != vreg_to_addr[SSA src])")
     ap.add_argument("json_path", help="Scheduler output JSON (failing run)")
     ap.add_argument("--addrs", type=int, nargs="+", default=[1, 2], help="Addresses to check (default: 1 2)")
-    ap.add_argument("-v", "--verbose", action="store_true", help="Print every op that reads target addrs and its expected/actual")
+    ap.add_argument(
+        "-v", "--verbose", action="store_true", help="Print every op that reads target addrs and its expected/actual"
+    )
     args = ap.parse_args()
 
     with open(args.json_path, encoding="utf-8") as f:
@@ -146,7 +150,9 @@ def main():
             if actual is not None and actual in addrs:
                 if args.verbose:
                     match = "OK" if actual == expected_addr else "MISMATCH"
-                    print(f"  cycle={cycle} op_id={op_id} {opcode} slot[{slot_idx}] actual={actual} expected={expected_addr} {match}")
+                    print(
+                        f"  cycle={cycle} op_id={op_id} {opcode} slot[{slot_idx}] actual={actual} expected={expected_addr} {match}"
+                    )
             # Only report when expected is one of the target addrs (e.g. 1 or 2) and actual is wrong
             if expected_addr not in addrs:
                 continue

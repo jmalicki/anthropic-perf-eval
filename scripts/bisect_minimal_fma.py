@@ -162,7 +162,7 @@ def main():
     print(f"  Passed: {len(passed)}, Failed: {len(failed)}")
     if failed:
         print("  Failing configs (rounds, batch_size, forest_height):")
-        for (r, b, h) in sorted(failed):
+        for r, b, h in sorted(failed):
             print(f"    ({r}, {b}, {h})")
         r, b, h = min(failed, key=lambda t: (t[0], t[1], t[2]))
         print(f"  Smallest failing (lex): rounds={r}, batch_size={b}, forest_height={h}")

@@ -4,6 +4,7 @@ The solver adds the single-transfer issue-demand deltas, each including its own
 tail liveness. Two transfers can interact through shared setup or final index use.
 Their sum ranks proposals; the combined emitted schedule supplies the score.
 """
+
 import multiprocessing
 
 from scripts.emission_packet_choice import CAPACITY, measure, neighboring_counts
@@ -65,7 +66,9 @@ def search(rows, options, table, fixed, per_scale):
             demands = [dict.fromkeys(CAPACITY, 0)] + [r["demand"] for _, r in usable]
             for step in (groups // 4, groups // 8, groups // 16, 1):
                 candidates = neighboring_counts(current, table, step)
-                rounds = [next(r for r, (a, b) in enumerate(zip(current, cand)) if a is not b) for cand, _ in candidates]
+                rounds = [
+                    next(r for r, (a, b) in enumerate(zip(current, cand)) if a is not b) for cand, _ in candidates
+                ]
                 if len(set(rounds)) < 2:
                     continue
                 terms = [(r, delta) for r, (_, delta) in zip(rounds, candidates)]
@@ -81,8 +84,16 @@ def search(rows, options, table, fixed, per_scale):
                     for index in (i, j):
                         candidate[rounds[index]] = candidates[index][0][rounds[index]]
                     score = measure(candidate, options, count)
-                    trials.append({"pass": phase + 1, "step": step, "packet_groups": count, "model_issue_cycles": estimate,
-                                   "plan": plan_document(candidate, table.context.forest_height), **score})
+                    trials.append(
+                        {
+                            "pass": phase + 1,
+                            "step": step,
+                            "packet_groups": count,
+                            "model_issue_cycles": estimate,
+                            "plan": plan_document(candidate, table.context.forest_height),
+                            **score,
+                        }
+                    )
                     cycles = score.get("simulator_cycles")
                     if cycles is not None and cycles < positive_score:
                         positive_rows, positive_score, positive_count = candidate, cycles, count
@@ -93,7 +104,16 @@ def search(rows, options, table, fixed, per_scale):
                 break
             current = positive_rows
             observations = [{"packet_groups": n, **measure(current, options, n)} for n in range(1, groups + 1)]
-            recalibrations.append({"plan": plan_document(current, table.context.forest_height), "prefixes": observations})
-    return best_rows, options | {"packet_groups": best_count}, {
-        "best_cycles": best_score, "packet_groups": best_count, "proposals": trials, "recalibrations": recalibrations,
-    }
+            recalibrations.append(
+                {"plan": plan_document(current, table.context.forest_height), "prefixes": observations}
+            )
+    return (
+        best_rows,
+        options | {"packet_groups": best_count},
+        {
+            "best_cycles": best_score,
+            "packet_groups": best_count,
+            "proposals": trials,
+            "recalibrations": recalibrations,
+        },
+    )

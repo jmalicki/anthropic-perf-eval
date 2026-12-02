@@ -36,9 +36,10 @@ def _upper(instance, schedule):
         not isinstance(schedule.get(key), dict) for key in ("ops", "encoding", "addrs")
     ):
         raise ValueError("offline cutoff requires a feasible schedule")
-    if any(not isinstance(name, str) or not isinstance(op, dict) or type(op.get("cycle")) is not int
-           or op["cycle"] < 0
-           for name, op in schedule["ops"].items()) or any(type(a) is not int for a in schedule["addrs"].values()):
+    if any(
+        not isinstance(name, str) or not isinstance(op, dict) or type(op.get("cycle")) is not int or op["cycle"] < 0
+        for name, op in schedule["ops"].items()
+    ) or any(type(a) is not int for a in schedule["addrs"].values()):
         raise ValueError("offline cutoff requires integer issue cycles and scratch addresses")
     result = validate(instance, schedule)
     if not result["ok"]:
@@ -58,8 +59,15 @@ def _energy_windows(an, requested):
             kind, resource, head, tail = json.loads(name)
         except (TypeError, ValueError):
             continue
-        if kind == "energy" and isinstance(resource, str) and resource in an["free"] \
-                and type(head) is int and head in heads and type(tail) is int and tail in tails:
+        if (
+            kind == "energy"
+            and isinstance(resource, str)
+            and resource in an["free"]
+            and type(head) is int
+            and head in heads
+            and type(tail) is int
+            and tail in tails
+        ):
             yield resource, head, tail
 
 
@@ -172,8 +180,14 @@ def derive(instance, schedule, *, lower_horizon=None):
         proof = _lower(low_rows, low_groups)
         if proof is not None:
             lower = [lower_horizon, proof]
-    return {"schema": SCHEMA, "energy_rule": REFERENCE, "instance_sha256": _digest(instance), "upper": upper,
-            "excludes": [[sid, alt, proof] for (_, sid, alt), proof in excludes.items()], "lower_proof": lower}
+    return {
+        "schema": SCHEMA,
+        "energy_rule": REFERENCE,
+        "instance_sha256": _digest(instance),
+        "upper": upper,
+        "excludes": [[sid, alt, proof] for (_, sid, alt), proof in excludes.items()],
+        "lower_proof": lower,
+    }
 
 
 def assess(instance, schedule, certificate):
@@ -186,11 +200,17 @@ def assess(instance, schedule, certificate):
             raise ValueError("interval-energy rule reference mismatch")
     # Legacy sparse row proofs are rechecked in full against the current registered
     # row provider. Neither schema can import cached per-instance conclusions.
-    if (not isinstance(certificate, dict) or set(certificate) != keys
-            or certificate["schema"] not in (SCHEMA, LEGACY_SCHEMA)):
+    if (
+        not isinstance(certificate, dict)
+        or set(certificate) != keys
+        or certificate["schema"] not in (SCHEMA, LEGACY_SCHEMA)
+    ):
         raise ValueError("invalid offline count-bound schema")
-    if certificate["instance_sha256"] != _digest(instance) or type(certificate["upper"]) is not int \
-            or certificate["upper"] != upper:
+    if (
+        certificate["instance_sha256"] != _digest(instance)
+        or type(certificate["upper"]) is not int
+        or certificate["upper"] != upper
+    ):
         raise ValueError("offline proof is for another instance or cutoff")
     an = stage1.analyse(instance)
     excludes = certificate["excludes"]

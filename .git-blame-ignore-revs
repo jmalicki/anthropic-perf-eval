@@ -1,0 +1,16 @@
+# Commits that only reformat code; git blame skips them when configured:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub applies this file automatically.) Each entry is a formatter-only commit merged with a
+# merge commit, so its SHA is the one on main.
+
+# ruff format: solver/ and tests/ (subset A1)
+55af8698f9285a0bc0b8e95a19c2b8ff709b2950
+
+# ruff format: scripts/ (top level), verification/, root modules (subset A2)
+9ad5177cdfeb991f507ecc6d946b2fe12b92ed94
+
+# rustfmt: scheduler_rs outside cpsat_scheduler/ (subset B1)
+3d4770876169d0f1ad57512ebbb5a4e4c6a64335
+
+# rustfmt: 5 files in scheduler_rs/src/cpsat_scheduler/ (subset B2)
+62b0208868617e364641369d2bd2a5942c170a8e

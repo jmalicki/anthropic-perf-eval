@@ -7,6 +7,7 @@
 - Unknown keys and forms are refused.
 - The Z3 template identities hold (verification/address_form_templates.py).
 """
+
 import copy
 import hashlib
 import importlib.util
@@ -35,8 +36,9 @@ def _build(tmp_path, name, forms=None):
     if forms is not None:
         opts["address_forms"] = forms
     out = tmp_path / f"{name}.ssa.json"
-    instrs, stats = build_kernel_with_args(emission_plan=expand_plan(plan, 16, 32, 10), verbose=False,
-                                           output_json=str(out), **opts)
+    instrs, stats = build_kernel_with_args(
+        emission_plan=expand_plan(plan, 16, 32, 10), verbose=False, output_json=str(out), **opts
+    )
     digest = hashlib.sha256(json.dumps(instrs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return instrs, json.loads(out.read_text()), digest
 

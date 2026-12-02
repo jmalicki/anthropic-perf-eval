@@ -7,7 +7,9 @@ use super::graph::SsaGraph;
 use super::hash_merge::{apply_hash_merge, HashMergeReport, HashMergeRule, HashMergeSite, ProposalSource};
 use super::rule::Rule;
 use super::tree_access::TreeAccessRule;
-use crate::kernel_builder::config::{AccessEncoding, CachedSelect, IndexForm, KernelConfig, ProblemSpec, SelectBitSource};
+use crate::kernel_builder::config::{
+    AccessEncoding, CachedSelect, IndexForm, KernelConfig, ProblemSpec, SelectBitSource,
+};
 use crate::kernel_builder::emit_ssa::eliminate_ssa_dead_code;
 use crate::kernel_builder::SsaTickTockKernelBuilder;
 use crate::types::{RegionKind, SsaOp};
@@ -70,7 +72,15 @@ fn test_plans(spec: &ProblemSpec, n_random: usize) -> Vec<Vec<Vec<AccessEncoding
     for e in [Bits, BitsFlow, Mobius] {
         for subset in 1u32..16 {
             let on = move |d: usize| (1..=4).contains(&d) && subset & (1 << (d - 1)) != 0;
-            plans.push(uniform(&|_, d| if d == 0 { Bits } else if on(d) { e } else { Gather }));
+            plans.push(uniform(&|_, d| {
+                if d == 0 {
+                    Bits
+                } else if on(d) {
+                    e
+                } else {
+                    Gather
+                }
+            }));
         }
     }
     let mut state: u64 = 0x9E3779B97F4A7C15;
@@ -127,7 +137,12 @@ fn test_derived_table_shared_constants_give_the_table_products() {
     let table = derive_tree_access_costs(&context(32, SelectBitSource::Index)).unwrap();
     let alu = |name: &str| table.coefficients[name][2];
     assert_eq!(
-        [alu("and:table:2+table:3"), alu("and:table:2+table:4"), alu("and:table:3+table:4"), alu("and:table:2+table:3+table:4")],
+        [
+            alu("and:table:2+table:3"),
+            alu("and:table:2+table:4"),
+            alu("and:table:3+table:4"),
+            alu("and:table:2+table:3+table:4")
+        ],
         [-3, -3, -5, 3]
     );
     let shared = table
@@ -190,7 +205,11 @@ fn test_stripped_tags_propose_nothing() {
 }
 
 /// Retag the ops of every region matching `select` with `change`.
-fn retag(ops: &mut [SsaOp], select: impl Fn(&crate::types::RegionTag) -> bool, change: impl Fn(&mut crate::types::RegionTag)) {
+fn retag(
+    ops: &mut [SsaOp],
+    select: impl Fn(&crate::types::RegionTag) -> bool,
+    change: impl Fn(&mut crate::types::RegionTag),
+) {
     for op in ops {
         if let Some(tag) = op.region.as_mut() {
             if select(tag) {
@@ -229,7 +248,11 @@ fn test_hash_tagged_as_tree_access_is_rejected() {
         program.ops.iter().filter_map(|o| o.region).filter(|t| is_wrong(t)).map(|t| t.id).collect();
     retag(&mut program.ops, is_wrong, |t| t.kind = RegionKind::TreeAccess(AccessEncoding::Gather));
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-    let wrong: Vec<_> = rule().propose(&graph).into_iter().filter(|p| p.region_id.map_or(false, |id| wrong_ids.contains(&id))).collect();
+    let wrong: Vec<_> = rule()
+        .propose(&graph)
+        .into_iter()
+        .filter(|p| p.region_id.map_or(false, |id| wrong_ids.contains(&id)))
+        .collect();
     assert_eq!(wrong.len(), 2, "{:?}", wrong);
     for p in wrong {
         assert!(rule().match_site(&graph, &p).is_err(), "{:?}", p);
@@ -248,7 +271,10 @@ fn test_gather_tag_on_partial_region_is_rejected() {
     let full = canonical_program(&spec);
     let full_graph = SsaGraph::new(&full.ops, &full.vector_group_lanes);
     let full_site = rule()
-        .match_site(&full_graph, &rule().propose(&full_graph).into_iter().find(|p| p.round == Some(3) && p.group == Some(0)).unwrap())
+        .match_site(
+            &full_graph,
+            &rule().propose(&full_graph).into_iter().find(|p| p.round == Some(3) && p.group == Some(0)).unwrap(),
+        )
         .unwrap();
     let mut no_address = canonical_program(&spec);
     for op in &mut no_address.ops {
@@ -315,9 +341,22 @@ pub(super) fn canonical_ops(program: &crate::kernel_builder::SsaProgram) -> Vec<
             format!(
                 "{:?} {:?} {:?} <- {:?} keep={:?} delta={:?} sub={} sub_temp={:?} vt={:?} src={:?} sym={:?} mem={:?} \
                  alts={:?} k={:?} trace={:?} region={:?}",
-                op.engine, op.opcode, dest, srcs, keep, delta, op.needs_subtraction, sub_temp, op.var_type,
-                op.source_info, op.symmetry_hint, op.mem_loc, op.const_alternatives, op.produces_constant,
-                op.trace_id, op.region.map(|t| (t.kind, t.round, t.group, t.depth)),
+                op.engine,
+                op.opcode,
+                dest,
+                srcs,
+                keep,
+                delta,
+                op.needs_subtraction,
+                sub_temp,
+                op.var_type,
+                op.source_info,
+                op.symmetry_hint,
+                op.mem_loc,
+                op.const_alternatives,
+                op.produces_constant,
+                op.trace_id,
+                op.region.map(|t| (t.kind, t.round, t.group, t.depth)),
             )
         })
         .collect::<Vec<String>>()
@@ -329,7 +368,9 @@ pub(super) fn canonical_ops(program: &crate::kernel_builder::SsaProgram) -> Vec<
                 .vector_group_lanes
                 .iter()
                 .map(|(key, lanes)| match names.get(key) {
-                    Some(k) => format!("group v{} = {:?}", k, lanes.iter().map(|l| names.get(l).copied()).collect::<Vec<_>>()),
+                    Some(k) => {
+                        format!("group v{} = {:?}", k, lanes.iter().map(|l| names.get(l).copied()).collect::<Vec<_>>())
+                    }
                     None => "group not referenced by any op".to_string(),
                 })
                 .collect();
@@ -343,7 +384,10 @@ fn check_apply(spec: &ProblemSpec, plan: &[Vec<AccessEncoding>], label: &str) {
     let applied = canonical_ops(&super::apply::apply_tree_access_plan(spec, plan).unwrap());
     let emitted = canonical_ops(&emitted_program(spec, plan));
     if let Some(i) = (0..applied.len().min(emitted.len())).find(|&i| applied[i] != emitted[i]) {
-        panic!("{}: first difference at op {}:\n applied {}\n emitted {}\nplan {:?}", label, i, applied[i], emitted[i], plan);
+        panic!(
+            "{}: first difference at op {}:\n applied {}\n emitted {}\nplan {:?}",
+            label, i, applied[i], emitted[i], plan
+        );
     }
     assert_eq!(applied.len(), emitted.len(), "{}: op count", label);
 }
@@ -452,7 +496,10 @@ fn test_apply_rejects_a_choice_outside_the_cached_levels() {
 // ----------------------------------------------------------------------------
 
 pub(super) fn raw_program(spec: &ProblemSpec) -> crate::kernel_builder::SsaProgram {
-    let config = KernelConfig { spec: spec.clone(), ..KernelConfig::new(spec.forest_height, spec.n_nodes, spec.batch_size, spec.rounds) };
+    let config = KernelConfig {
+        spec: spec.clone(),
+        ..KernelConfig::new(spec.forest_height, spec.n_nodes, spec.batch_size, spec.rounds)
+    };
     SsaTickTockKernelBuilder::new(config).build()
 }
 
@@ -515,12 +562,19 @@ fn check_hash_merge_parity(spec: &ProblemSpec, label: &str) -> HashMergeReport {
     // constants, i.e. the first op of the selection setup (an ALU add, no region). Any other
     // label difference fails the gate.
     use crate::types::{EmissionPhase, Engine, Opcode};
-    let first_selection_setup =
-        rewritten.ops.iter().position(|o| o.source_info.as_ref().map_or(false, |s| s.phase == EmissionPhase::ValuSelectionInit));
+    let first_selection_setup = rewritten
+        .ops
+        .iter()
+        .position(|o| o.source_info.as_ref().map_or(false, |s| s.phase == EmissionPhase::ValuSelectionInit));
     for &i in &leaked {
         let op = &rewritten.ops[i];
         assert_eq!(Some(i), first_selection_setup, "{}: label leak on {:?}", label, op);
-        assert!(op.region.is_none() && op.engine == Engine::Alu && op.opcode == Opcode::Add, "{}: label leak on {:?}", label, op);
+        assert!(
+            op.region.is_none() && op.engine == Engine::Alu && op.opcode == Opcode::Add,
+            "{}: label leak on {:?}",
+            label,
+            op
+        );
     }
     eprintln!("{}: {} sites, op-for-op parity, {} op(s) with the leaked label", label, report.sites, leaked.len());
     report
@@ -542,7 +596,8 @@ pub(super) fn flow90_plan(spec: &ProblemSpec) -> Vec<Vec<AccessEncoding>> {
             // serde_json does not keep key order; the file's one mixed round is 17 groups
             // gathering, then 15 bits-flow.
             serde_json::Value::Object(m) => {
-                let counts = (r, m.len(), m.get("gather").and_then(|v| v.as_u64()), m.get("bits-flow").and_then(|v| v.as_u64()));
+                let counts =
+                    (r, m.len(), m.get("gather").and_then(|v| v.as_u64()), m.get("bits-flow").and_then(|v| v.as_u64()));
                 assert_eq!(counts, (4, 2, Some(17), Some(15)));
                 (0..spec.n_groups()).map(|g| if g < 17 { Gather } else { BitsFlow }).collect()
             }
@@ -584,7 +639,10 @@ fn test_hash_merge_parity_16_rounds_and_cost() {
     assert_eq!(dead, vec![(ConstChoice, c2), (Vbroadcast, c2), (ConstChoice, c3), (Vbroadcast, c3)]);
 
     let mirrored = ProblemSpec { index_form: IndexForm::Mirrored, ..ProblemSpec::default() };
-    check_hash_merge_parity(&ProblemSpec { cached_select: CachedSelect::Bits, ..mirrored.clone() }, "16r mirrored bits");
+    check_hash_merge_parity(
+        &ProblemSpec { cached_select: CachedSelect::Bits, ..mirrored.clone() },
+        "16r mirrored bits",
+    );
     let plan = flow90_plan(&mirrored);
     check_hash_merge_parity(&ProblemSpec { access_plan: Some(plan), ..mirrored }, "16r flow90 plan");
 }
@@ -652,7 +710,9 @@ fn test_hash_merge_matches_the_proved_instance_only_once() {
 ///
 /// # Returns
 /// The first site's rejection (`None` if it still matches) and how many sites remain.
-fn mutate_first_site(mutate: impl Fn(&mut crate::kernel_builder::SsaProgram, &HashMergeSite)) -> (Option<String>, usize) {
+fn mutate_first_site(
+    mutate: impl Fn(&mut crate::kernel_builder::SsaProgram, &HashMergeSite),
+) -> (Option<String>, usize) {
     let mut p = raw_program(&ProblemSpec { rounds: 2, ..Default::default() });
     let site = {
         let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
@@ -706,7 +766,11 @@ fn test_hash_merge_rejects_near_misses() {
         63,
     );
     // Wrong constant relationship: the multiplier varies.
-    expect(mutate_first_site(|p, s| p.ops[s.fma].srcs[1] = Operand::VReg(s.input)), "multiplier is not a broadcast constant", 63);
+    expect(
+        mutate_first_site(|p, s| p.ops[s.fma].srcs[1] = Operand::VReg(s.input)),
+        "multiplier is not a broadcast constant",
+        63,
+    );
     // Shift amount out of range: the shared shift constant becomes 40, immediate and
     // annotation (every site rejects).
     expect(
@@ -788,10 +852,11 @@ fn test_hash_merge_finds_sites_in_a_form_the_emitter_never_writes() {
         op.id = i;
         op.region = None;
     }
-    let vreg_def = ops.iter().filter_map(|o| o.dest.map(|d| (d, o.id))).fold(std::collections::HashMap::new(), |mut m, (d, i)| {
-        m.entry(d).or_insert(i);
-        m
-    });
+    let vreg_def =
+        ops.iter().filter_map(|o| o.dest.map(|d| (d, o.id))).fold(std::collections::HashMap::new(), |mut m, (d, i)| {
+            m.entry(d).or_insert(i);
+            m
+        });
     let q = crate::kernel_builder::SsaProgram { ops, vreg_def, vreg_count: next, ..clone_program(&p) };
     let (found, _) = {
         let g = SsaGraph::new(&q.ops, &q.vector_group_lanes);
@@ -849,7 +914,8 @@ fn test_hash_merge_pass_schedules_like_the_merged_emission() {
     use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
     let spec = ProblemSpec { rounds: 2, ..Default::default() };
     let schedule = |program, transforms: Vec<TransformKind>| {
-        let config = PipelineConfig { compiler: CompilerConfig { transforms, ..Default::default() }, ..Default::default() };
+        let config =
+            PipelineConfig { compiler: CompilerConfig { transforms, ..Default::default() }, ..Default::default() };
         let mut ctx = PipelineContext::new(program, config);
         ctx.run_greedy_pipeline(true).unwrap();
         let r = ctx.into_result().unwrap();
@@ -899,7 +965,11 @@ fn synthetic_hash_program(seed: u64, n: usize) -> (crate::kernel_builder::SsaPro
     let mut next_id = 0u32;
     let mut fresh = |vector: bool| {
         next_id += 1;
-        if vector { VReg::vector(next_id - 1) } else { VReg::scalar(next_id - 1) }
+        if vector {
+            VReg::vector(next_id - 1)
+        } else {
+            VReg::scalar(next_id - 1)
+        }
     };
     let mut ops: Vec<SsaOp> = Vec::new();
     let mut constants = Vec::new();
@@ -926,16 +996,21 @@ fn synthetic_hash_program(seed: u64, n: usize) -> (crate::kernel_builder::SsaPro
             ops.last_mut().unwrap().produces_constant = Some(a);
             d
         };
-        let (load_at, out1_at, out2_at) =
-            (address(&mut ops, 1000 + 8 * i as i64), address(&mut ops, 5000 + 8 * i as i64), address(&mut ops, 9000 + 8 * i as i64));
+        let (load_at, out1_at, out2_at) = (
+            address(&mut ops, 1000 + 8 * i as i64),
+            address(&mut ops, 5000 + 8 * i as i64),
+            address(&mut ops, 9000 + 8 * i as i64),
+        );
         let a = push(&mut ops, Engine::Load, Opcode::Vload, Some(fresh(true)), vec![Operand::VReg(load_at)]);
         let mut vec_const = |ops: &mut Vec<SsaOp>, value: i64| {
-            let s = push(ops, Engine::Load, Opcode::ConstChoice, Some(fresh(false)), vec![Operand::Imm(value)]).unwrap();
+            let s =
+                push(ops, Engine::Load, Opcode::ConstChoice, Some(fresh(false)), vec![Operand::Imm(value)]).unwrap();
             let v = push(ops, Engine::Valu, Opcode::Vbroadcast, Some(fresh(true)), vec![Operand::VReg(s)]).unwrap();
             ops.last_mut().unwrap().produces_constant = Some(value);
             v
         };
-        let (vm, vc, vd, vk) = (vec_const(&mut ops, m), vec_const(&mut ops, c), vec_const(&mut ops, d), vec_const(&mut ops, k));
+        let (vm, vc, vd, vk) =
+            (vec_const(&mut ops, m), vec_const(&mut ops, c), vec_const(&mut ops, d), vec_const(&mut ops, k));
         let a = a.unwrap();
         let v = |x: VReg| Operand::VReg(x);
         let fma_srcs = if i & 1 == 0 { vec![v(a), v(vm), v(vc)] } else { vec![v(vm), v(a), v(vc)] };
@@ -967,7 +1042,11 @@ fn synthetic_hash_program(seed: u64, n: usize) -> (crate::kernel_builder::SsaPro
 }
 
 /// Run `before` and `after` on the same random inputs and compare every store.
-fn assert_same_values(before: &crate::kernel_builder::SsaProgram, after: &crate::kernel_builder::SsaProgram, seed: u64) {
+fn assert_same_values(
+    before: &crate::kernel_builder::SsaProgram,
+    after: &crate::kernel_builder::SsaProgram,
+    seed: u64,
+) {
     use super::interp::run;
     // A random memory image (words biased to edge values); both programs run on a copy and
     // the final memories must agree.
@@ -1012,7 +1091,14 @@ fn test_hash_merge_preserves_values_with_zero_results() {
     ];
     let (mut program, _) = synthetic_hash_program(77, cases.len());
     // Overwrite each site's constants (both the immediate and the annotation).
-    let mut consts = program.ops.iter().enumerate().filter(|(_, o)| o.opcode == crate::types::Opcode::ConstChoice).map(|(i, _)| i).collect::<Vec<_>>().into_iter();
+    let mut consts = program
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.opcode == crate::types::Opcode::ConstChoice)
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>()
+        .into_iter();
     for case in cases {
         for value in case {
             let i = consts.next().unwrap();
@@ -1045,8 +1131,12 @@ fn rewrite_mutated(
 
 /// The rewrite of a mutated program rejected the first site with a reason containing `text`
 /// and rewrote the other 63.
-fn assert_first_site_rejected(result: Result<(crate::kernel_builder::SsaProgram, HashMergeReport), String>, text: &str) {
-    let (_, report) = result.unwrap_or_else(|e| panic!("{}: the rewrite failed instead of rejecting one site: {}", text, e));
+fn assert_first_site_rejected(
+    result: Result<(crate::kernel_builder::SsaProgram, HashMergeReport), String>,
+    text: &str,
+) {
+    let (_, report) =
+        result.unwrap_or_else(|e| panic!("{}: the rewrite failed instead of rejecting one site: {}", text, e));
     assert_eq!(report.sites, 63, "{}: {:?}", text, report.rejections);
     assert!(report.rejections.keys().any(|k| k.contains(text)), "{}: {:?}", text, report.rejections);
 }
@@ -1071,7 +1161,8 @@ fn test_hash_merge_refuses_redefined_vregs() {
     // A second definition of the first site's x (after the site): not single assignment.
     let redefine = |p: &mut crate::kernel_builder::SsaProgram, s: &HashMergeSite| {
         let x = p.ops[s.fma].dest.unwrap();
-        let mut op = SsaOp::new(0, Engine::Valu, Opcode::Xor, Some(x), vec![Operand::VReg(s.input), Operand::VReg(s.input)]);
+        let mut op =
+            SsaOp::new(0, Engine::Valu, Opcode::Xor, Some(x), vec![Operand::VReg(s.input), Operand::VReg(s.input)]);
         op.id = p.ops.len();
         let at = s.xor + 1;
         p.ops.insert(at, op);
@@ -1103,11 +1194,13 @@ fn test_hash_merge_treats_a_select_delta_as_a_read() {
     // A SelectChoice whose delta (read by its multiply_add lowering, not in srcs) is x.
     let result = rewrite_mutated(|p, s| {
         let x = p.ops[s.fma].dest.unwrap();
-        let mut op = SsaOp::new(0, Engine::Valu, Opcode::SelectChoice, Some(VReg::vector(p.vreg_count)), vec![
-            Operand::VReg(s.input),
-            Operand::VReg(s.input),
-            Operand::VReg(s.input),
-        ]);
+        let mut op = SsaOp::new(
+            0,
+            Engine::Valu,
+            Opcode::SelectChoice,
+            Some(VReg::vector(p.vreg_count)),
+            vec![Operand::VReg(s.input), Operand::VReg(s.input), Operand::VReg(s.input)],
+        );
         p.vreg_count += 1;
         op.delta_vreg = Some(x);
         p.ops.insert(s.xor + 1, op);
@@ -1176,7 +1269,8 @@ fn test_hash_merge_keeps_foreign_const_alternatives() {
     };
     let is_const = |i: usize| p.ops[i].opcode == Opcode::ConstChoice;
     let value_at = |i: usize| p.ops[i].produces_constant.unwrap();
-    let ig = (0..p.ops.len()).find(|&i| is_const(i) && !after_consts.contains(&value_at(i))).expect("a removed constant");
+    let ig =
+        (0..p.ops.len()).find(|&i| is_const(i) && !after_consts.contains(&value_at(i))).expect("a removed constant");
     let g = value_at(ig);
     let target = (ig + 1..p.ops.len())
         .find(|&i| is_const(i) && after_consts.contains(&value_at(i)) && !site_values.contains(&value_at(i)))
@@ -1230,7 +1324,9 @@ fn test_hash_merge_leaves_kept_live_operands_in_place() {
         let g = SsaGraph::new(&p.ops, &p.vector_group_lanes);
         let sites = merge_rule(ProposalSource::Ops).find_sites(&g).0;
         let removed: std::collections::BTreeSet<usize> = sites.iter().flat_map(|s| s.ops()).collect();
-        (0..4).filter(|&k| g.readers(g.def_index(sites[0].operands[k]).unwrap()).iter().any(|r| !removed.contains(r))).collect()
+        (0..4)
+            .filter(|&k| g.readers(g.def_index(sites[0].operands[k]).unwrap()).iter().any(|r| !removed.contains(r)))
+            .collect()
     };
     assert!(!shared.is_empty());
     let mut fewer_moved = false;
@@ -1418,7 +1514,13 @@ fn test_transforms_leave_no_keep_live_only_reference() {
         // The default emission, and bit-driven access at depths 3 and 4, where select-bits-path
         // has sites (none at 2 rounds; on the default emission none at all).
         let spec = if bits {
-            ProblemSpec { rounds, values_only: false, cached_select: CachedSelect::Bits, tree_reduce_max_depth: 4, ..Default::default() }
+            ProblemSpec {
+                rounds,
+                values_only: false,
+                cached_select: CachedSelect::Bits,
+                tree_reduce_max_depth: 4,
+                ..Default::default()
+            }
         } else {
             ProblemSpec { rounds, values_only: false, ..Default::default() }
         };
@@ -1430,13 +1532,26 @@ fn test_transforms_leave_no_keep_live_only_reference() {
             for &t in combo {
                 let (next, outcome) = apply_transform_with(p, t, Some(spec.batch_size), Some(spec.n_nodes)).unwrap();
                 assert!(outcome.refused.is_none(), "rounds {} {:?}: {}", rounds, t, outcome.summary);
-                assert!(outcome.sites > 0 || (t == SelectBitsPath && rounds == 2), "rounds {} bits {} {:?}: {}", rounds, bits, t, outcome.summary);
+                assert!(
+                    outcome.sites > 0 || (t == SelectBitsPath && rounds == 2),
+                    "rounds {} bits {} {:?}: {}",
+                    rounds,
+                    bits,
+                    t,
+                    outcome.summary
+                );
                 p = next;
             }
             let read: std::collections::HashSet<VReg> = p.ops.iter().flat_map(|o| o.reads()).collect();
             let kept: Vec<VReg> = p.ops.iter().flat_map(|o| o.keep_live.iter().flatten().copied()).collect();
             assert_eq!(kept.len(), 32, "rounds {} bits {} {:?}", rounds, bits, combo);
-            assert!(kept.iter().all(|v| read.contains(v)), "rounds {} bits {} {:?}: a keep_live-only value", rounds, bits, combo);
+            assert!(
+                kept.iter().all(|v| read.contains(v)),
+                "rounds {} bits {} {:?}: a keep_live-only value",
+                rounds,
+                bits,
+                combo
+            );
         }
     }
 }
@@ -1448,7 +1563,13 @@ fn test_hash_merge_drops_a_dead_keeper_of_a_removed_value() {
     // D's last live reader, so D goes, and the dead keeper with it.
     let mut p = one_site_program();
     let d = p.ops[8].dest.unwrap();
-    let mut op = SsaOp::new(p.ops.len(), Engine::Valu, Opcode::Vbroadcast, Some(VReg::vector(p.vreg_count)), vec![Operand::VReg(p.ops[4].dest.unwrap())]);
+    let mut op = SsaOp::new(
+        p.ops.len(),
+        Engine::Valu,
+        Opcode::Vbroadcast,
+        Some(VReg::vector(p.vreg_count)),
+        vec![Operand::VReg(p.ops[4].dest.unwrap())],
+    );
     p.vreg_count += 1;
     op.keep_live = Some(vec![d]);
     p.ops.push(op);
@@ -1468,10 +1589,22 @@ fn test_hash_merge_keeps_a_value_read_by_a_select_delta() {
     let (a, bd) = (p.ops[3].dest.unwrap(), p.ops[9].dest.unwrap());
     let sel = VReg::vector(p.vreg_count);
     p.vreg_count += 1;
-    let mut op = SsaOp::new(p.ops.len(), Engine::Flow, Opcode::SelectChoice, Some(sel), vec![Operand::VReg(a), Operand::VReg(a), Operand::VReg(a)]);
+    let mut op = SsaOp::new(
+        p.ops.len(),
+        Engine::Flow,
+        Opcode::SelectChoice,
+        Some(sel),
+        vec![Operand::VReg(a), Operand::VReg(a), Operand::VReg(a)],
+    );
     op.delta_vreg = Some(bd);
     p.ops.push(op);
-    p.ops.push(SsaOp::new(p.ops.len(), Engine::Store, Opcode::Vstore, None, vec![Operand::Imm(20000), Operand::VReg(sel)]));
+    p.ops.push(SsaOp::new(
+        p.ops.len(),
+        Engine::Store,
+        Opcode::Vstore,
+        None,
+        vec![Operand::Imm(20000), Operand::VReg(sel)],
+    ));
     let (after, report) = apply_hash_merge(p, &merge_rule(ProposalSource::Ops), |_| true).unwrap();
     assert_eq!(report.sites, 1, "{:?}", report.rejections);
     assert!(after.ops.iter().any(|o| o.dest == Some(bd)));
@@ -1581,12 +1714,19 @@ fn test_surgery_drops_a_dead_reader_of_an_alias_whose_lanes_are_gone() {
     p.vreg_count += 10;
     let first_lane = p.ops.len();
     for (k, &l) in lanes.iter().enumerate() {
-        let mut op = SsaOp::new(p.ops.len(), Engine::Load, Opcode::ConstChoice, Some(l), vec![Operand::Imm(100 + k as i64)]);
+        let mut op =
+            SsaOp::new(p.ops.len(), Engine::Load, Opcode::ConstChoice, Some(l), vec![Operand::Imm(100 + k as i64)]);
         op.produces_constant = Some(100 + k as i64);
         p.ops.push(op);
     }
     p.vector_group_lanes.insert(key, lanes);
-    p.ops.push(SsaOp::new(p.ops.len(), Engine::Valu, Opcode::Add, Some(dead), vec![Operand::VReg(key), Operand::VReg(key)]));
+    p.ops.push(SsaOp::new(
+        p.ops.len(),
+        Engine::Valu,
+        Opcode::Add,
+        Some(dead),
+        vec![Operand::VReg(key), Operand::VReg(key)],
+    ));
     let mut surgery = Surgery::new(p).unwrap();
     surgery.remove(first_lane);
     let (after, report) = surgery.finish().unwrap();
@@ -1650,7 +1790,8 @@ fn test_surgery_refuses_an_incomplete_kept_live_alias() {
     p.vreg_count += 9;
     let first_lane = p.ops.len();
     for (k, &l) in lanes.iter().enumerate() {
-        let mut op = SsaOp::new(p.ops.len(), Engine::Load, Opcode::ConstChoice, Some(l), vec![Operand::Imm(200 + k as i64)]);
+        let mut op =
+            SsaOp::new(p.ops.len(), Engine::Load, Opcode::ConstChoice, Some(l), vec![Operand::Imm(200 + k as i64)]);
         op.produces_constant = Some(200 + k as i64);
         p.ops.push(op);
     }
@@ -1722,10 +1863,20 @@ fn test_graph_liveness_equals_dead_code_elimination() {
     zero_prune_bits.tree_reduce_max_depth = 4;
     let mut programs = vec![
         ("default 4 rounds", SsaTickTockKernelBuilder::new(KernelConfig::new(10, 2047, 32, 4)).build()),
-        ("zero-based prune bits", SsaTickTockKernelBuilder::new(KernelConfig { spec: zero_prune_bits, ..KernelConfig::new(10, 2047, 32, 16) }).build()),
+        (
+            "zero-based prune bits",
+            SsaTickTockKernelBuilder::new(KernelConfig {
+                spec: zero_prune_bits,
+                ..KernelConfig::new(10, 2047, 32, 16)
+            })
+            .build(),
+        ),
         ("canonical mirrored", canonical_program(&context(32, SelectBitSource::Index))),
         ("instantiated", super::cost::instantiate_tree_access(&context(32, SelectBitSource::Index)).unwrap().0),
-        ("instantiated, path bits", super::cost::instantiate_tree_access(&context(32, SelectBitSource::Path)).unwrap().0),
+        (
+            "instantiated, path bits",
+            super::cost::instantiate_tree_access(&context(32, SelectBitSource::Path)).unwrap().0,
+        ),
     ];
     let mut values_only = context(32, SelectBitSource::Index);
     values_only.values_only = true;
@@ -1776,7 +1927,14 @@ fn test_derived_table_predicts_emitted_counts_at_other_shapes() {
             table.problems
         );
         for (i, plan) in test_plans(&spec, 6).iter().enumerate() {
-            assert_eq!(table.predict(plan), emitted_counts(&spec, plan), "rounds {} height {} plan {}", spec.rounds, spec.forest_height, i);
+            assert_eq!(
+                table.predict(plan),
+                emitted_counts(&spec, plan),
+                "rounds {} height {} plan {}",
+                spec.rounds,
+                spec.forest_height,
+                i
+            );
         }
         compared += 1;
     }

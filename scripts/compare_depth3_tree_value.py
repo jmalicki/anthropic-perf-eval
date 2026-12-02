@@ -80,6 +80,7 @@ def depth3_round_index(rounds: int, forest_height: int) -> int:
 
 def main():
     import argparse
+
     parser = argparse.ArgumentParser(
         description="Compare depth-3 round: reference node_val/val_after_xor/hashed vs kernel wrong values.",
     )
@@ -87,7 +88,9 @@ def main():
     parser.add_argument("--rounds", type=int, default=4)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--forest-height", type=int, default=5)
-    parser.add_argument("--group", type=int, default=None, help="If set, only print this group's lanes (batch group*8..group*8+7)")
+    parser.add_argument(
+        "--group", type=int, default=None, help="If set, only print this group's lanes (batch group*8..group*8+7)"
+    )
     parser.add_argument("--seed", type=int, default=123)
     args = parser.parse_args()
 
@@ -203,7 +206,9 @@ def main():
         hash_bi = trace_ref.get((depth3_r, batch_i, "hashed_val"))
 
         if node_val_bi is not None and got_val == node_val_bi:
-            print(f"    -> got matches REF node_val for same batch {batch_i} (depth-3 round) [tree selection correct for lane, wrong elsewhere?]")
+            print(
+                f"    -> got matches REF node_val for same batch {batch_i} (depth-3 round) [tree selection correct for lane, wrong elsewhere?]"
+            )
         elif xor_bi is not None and got_val == xor_bi:
             print(f"    -> got matches REF val_after_xor for same batch {batch_i} [bug likely in hash or after]")
         elif hash_bi is not None and got_val == hash_bi:
@@ -216,7 +221,9 @@ def main():
                     continue
                 no = trace_ref.get((depth3_r, other, "node_val"))
                 if no is not None and got_val == no:
-                    print(f"    -> got matches REF node_val for *other* batch {other} [TREE SELECTION MIX-UP: wrong lane selected]")
+                    print(
+                        f"    -> got matches REF node_val for *other* batch {other} [TREE SELECTION MIX-UP: wrong lane selected]"
+                    )
                     found = True
                     break
             if not found:
@@ -227,7 +234,9 @@ def main():
                         found = True
                         break
             if not found:
-                print("    -> got does not match any ref node_val/val_after_xor/hashed_val for depth-3 round (may be from another round or corrupted)")
+                print(
+                    "    -> got does not match any ref node_val/val_after_xor/hashed_val for depth-3 round (may be from another round or corrupted)"
+                )
 
     return 0
 

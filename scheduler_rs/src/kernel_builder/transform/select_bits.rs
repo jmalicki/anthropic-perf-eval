@@ -224,9 +224,10 @@ impl BitPaths {
                 };
                 match self.pos(graph, values, x) {
                     // Pos(L) & 1 is the last bit of L.
-                    Ok((l, assumed)) if !l.is_empty() => {
-                        Ok(Known { form: BitForm::Pos(vec![*l.last().unwrap()]), assumed: assumed || konst_assumed(one) })
-                    }
+                    Ok((l, assumed)) if !l.is_empty() => Ok(Known {
+                        form: BitForm::Pos(vec![*l.last().unwrap()]),
+                        assumed: assumed || konst_assumed(one),
+                    }),
                     // Anything & 1 is a bit (R6): its own result.
                     _ => Ok(Known { form: BitForm::Pos(vec![dest]), assumed: konst_assumed(one) }),
                 }
@@ -288,7 +289,9 @@ impl BitPaths {
                     }
                 }
                 // Zero-based: 2 Zero(L) + Zero([b]).
-                if let (Ok((l, a1)), Ok((bit, a2))) = (self.zero_form(graph, values, x), self.zero_form(graph, values, c)) {
+                if let (Ok((l, a1)), Ok((bit, a2))) =
+                    (self.zero_form(graph, values, x), self.zero_form(graph, values, c))
+                {
                     if let Some(l) = extend(l, bit) {
                         return Ok(Known { form: BitForm::Zero(l), assumed: a1 || a2 || ta });
                     }
@@ -330,7 +333,11 @@ impl SelectBitsRule {
     /// # Returns
     /// The rule, assuming `InitialIndicesZero`.
     pub fn for_problem(batch_size: usize) -> Self {
-        SelectBitsRule { layout: MemoryLayout::problem(batch_size), assumptions: vec![Assumption::InitialIndicesZero], zero: None }
+        SelectBitsRule {
+            layout: MemoryLayout::problem(batch_size),
+            assumptions: vec![Assumption::InitialIndicesZero],
+            zero: None,
+        }
     }
 
     /// The same rule for a program whose zero register is `zero` (so `match_site` sees the
@@ -378,7 +385,13 @@ impl SelectBitsRule {
     ///
     /// # Returns
     /// The site, or why op `i` is not one.
-    pub fn match_at(&self, graph: &SsaGraph, _values: &ValueFacts, paths: &BitPaths, i: usize) -> Result<SelectBitsSite, Rejection> {
+    pub fn match_at(
+        &self,
+        graph: &SsaGraph,
+        _values: &ValueFacts,
+        paths: &BitPaths,
+        i: usize,
+    ) -> Result<SelectBitsSite, Rejection> {
         let reject = |s: String| Err(Rejection(s));
         let op = &graph.ops[i];
         let Some(output) = op.dest else { return reject("op without a dest".into()) };
@@ -430,7 +443,11 @@ impl SelectBitsRule {
         }
         let label = |f: fn(&crate::types::RegionTag) -> Option<u32>| op.region.and_then(|t| f(&t));
         let mut facts = vec![
-            Fact { name: "equals_bit", value: format!("{:?} op {} equals the bit of op {}", op.opcode, i, bit_def), source: FactSource::Structure },
+            Fact {
+                name: "equals_bit",
+                value: format!("{:?} op {} equals the bit of op {}", op.opcode, i, bit_def),
+                source: FactSource::Structure,
+            },
             Fact { name: "boolean", value: format!("op {} is x & 1 (R6)", bit_def), source: FactSource::Structure },
         ];
         if assumed {
@@ -446,12 +463,15 @@ impl SelectBitsRule {
     /// (`index_derived`), so rejections are about index-derived ops, not hash stages.
     fn is_candidate(graph: &SsaGraph, i: usize) -> bool {
         let op = &graph.ops[i];
-        if op.engine != Engine::Valu || !matches!(op.opcode, Opcode::And | Opcode::Shr | Opcode::Sub | Opcode::MultiplyAdd) {
+        if op.engine != Engine::Valu
+            || !matches!(op.opcode, Opcode::And | Opcode::Shr | Opcode::Sub | Opcode::MultiplyAdd)
+        {
             return false;
         }
         op.srcs.iter().filter_map(|s| s.as_vreg()).any(|v| {
             graph.def_op(v).map_or(false, |d| {
-                d.engine == Engine::Valu && matches!(d.opcode, Opcode::MultiplyAdd | Opcode::Sub | Opcode::Shr | Opcode::And)
+                d.engine == Engine::Valu
+                    && matches!(d.opcode, Opcode::MultiplyAdd | Opcode::Sub | Opcode::Shr | Opcode::And)
             })
         })
     }

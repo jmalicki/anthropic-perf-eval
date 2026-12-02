@@ -114,9 +114,7 @@ impl TreeAccessRule {
         let mut cur = index;
         let mut prev = None;
         let ones = loop {
-            let op = graph
-                .def_op(cur)
-                .ok_or_else(|| Rejection(format!("index chain: {:?} has no definition", cur)))?;
+            let op = graph.def_op(cur).ok_or_else(|| Rejection(format!("index chain: {:?} has no definition", cur)))?;
             if op.opcode == Opcode::MultiplyAdd && op.srcs.len() == 3 {
                 let (n, two, b) = (op.srcs[0].as_vreg(), op.srcs[1].as_vreg(), op.srcs[2].as_vreg());
                 let (Some(n), Some(two), Some(b)) = (n, two, b) else {
@@ -246,7 +244,8 @@ impl Rule for TreeAccessRule {
             (false, Engine::Valu, Opcode::Add, [Some(n), Some(b)]) => (*b, *n),
             _ => return reject("address is not base - n (mirrored) / idx + base (zero-based)"),
         };
-        let pointer = graph.broadcast_source(base).ok_or_else(|| Rejection("address base is not a broadcast".into()))?;
+        let pointer =
+            graph.broadcast_source(base).ok_or_else(|| Rejection("address base is not a broadcast".into()))?;
 
         let mut facts = vec![
             Fact { name: "round", value: round.to_string(), source: FactSource::Tag },
@@ -282,7 +281,9 @@ impl Rule for TreeAccessRule {
             if !Self::is_forest_pointer(graph, pointer) {
                 return reject("address base is not the tree pointer");
             }
-            let d = proposal.depth.ok_or_else(|| Rejection("zero-based index: the depth comes only from the tag".into()))?;
+            let d = proposal
+                .depth
+                .ok_or_else(|| Rejection("zero-based index: the depth comes only from the tag".into()))?;
             facts.push(Fact { name: "depth", value: d.to_string(), source: FactSource::Tag });
             d as usize
         };
@@ -295,7 +296,11 @@ impl Rule for TreeAccessRule {
             Err(Rejection("zero-based index: branch bits are not matched structurally yet".into()))
         };
         if chain.is_ok() {
-            facts.push(Fact { name: "branch_bits", value: format!("{} from the index chain", depth), source: FactSource::Structure });
+            facts.push(Fact {
+                name: "branch_bits",
+                value: format!("{} from the index chain", depth),
+                source: FactSource::Structure,
+            });
         }
         ops.sort_unstable();
         Ok(TreeAccessSite { round, group, depth, index, output, ops, hash_const, chain, facts })

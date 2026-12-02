@@ -7,11 +7,23 @@ from scripts.window_optimality_probe import markdown, merge_reports, phase_of, s
 
 def entry(phase, w, start, saved, status="optimal", encodings="free", bound=None, secs=1.0, shift=0):
     return {
-        "phase": phase, "w": w, "start": start, "encodings": encodings, "status": status,
-        "reference_makespan": 100, "makespan": 100 - saved, "saved": saved, "lb": None,
-        "saved_bound": saved if bound is None else bound, "wall_secs": secs,
-        "before": 0, "inside": 10, "after": 0,
-        "shift_changes": shift, "select_changes": 0, "const_changes": 0,
+        "phase": phase,
+        "w": w,
+        "start": start,
+        "encodings": encodings,
+        "status": status,
+        "reference_makespan": 100,
+        "makespan": 100 - saved,
+        "saved": saved,
+        "lb": None,
+        "saved_bound": saved if bound is None else bound,
+        "wall_secs": secs,
+        "before": 0,
+        "inside": 10,
+        "after": 0,
+        "shift_changes": shift,
+        "select_changes": 0,
+        "const_changes": 0,
     }
 
 
@@ -47,9 +59,20 @@ def test_summarize_counts_improvements_bounds_and_encoding_changes():
     assert free["encoding_change_windows"] == 1
     fixed = next(r for r in s["sweep"] if r["encodings"] == "fixed")
     assert fixed["improved"] == 0
-    assert s["rolling"] == [{"w": 20, "windows": 2, "improved": 2, "optimal": 2, "final": 97,
-                             "saved": 3, "complete": True, "reached_cycle": 38,
-                             "full_model_check": None, "median_secs": 1.0}]
+    assert s["rolling"] == [
+        {
+            "w": 20,
+            "windows": 2,
+            "improved": 2,
+            "optimal": 2,
+            "final": 97,
+            "saved": 3,
+            "complete": True,
+            "reached_cycle": 38,
+            "full_model_check": None,
+            "median_secs": 1.0,
+        }
+    ]
     text = markdown(s)
     assert "| 20 | free | 3 | 2 | 2 | 2 | 3 | 1 |" in text
     assert "| 20 | 2 | 2 | 2 | 97 | 3 | yes | - |" in text
