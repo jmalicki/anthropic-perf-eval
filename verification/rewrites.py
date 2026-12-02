@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 import sys
 
-from z3 import And, Array, BitVec, BitVecSort, BitVecVal, Function, If, Int, LShR, Not, Or, Select, Solver, ULT, URem
+from z3 import And, Array, BitVec, BitVecSort, BitVecVal, BoolSort, BoolVal, Function, If, Implies, Int, K, LShR, Not, Or, Select, Solver, Store, ULE, ULT, URem
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -1286,6 +1286,118 @@ def check_bilinear_table_needs_spacing(ctx=None) -> tuple[str, str, float, dict]
     solver.add(Or(*_table_overlap(dict(TABLE_864_SHARED, v=(4, 8)), ctx)))
     return ("R34-bilinear-table-needs-spacing", str(solver.check()), 0.0, _stats(solver))
 
+
+# =============================================================================
+# R37: stored-pointer bound (scheduler_rs transform/address_bounds.rs, load_lane)
+# =============================================================================
+
+STORED_POINTER_STRIDES = (1, 2, 3, 4, 5, 7, 8)  # scheduler_rs address_bounds::PROVED_STRIDES
+STORED_POINTER_STORES = 3  # symbolic setup stores in the checked instance (the last writer of w is one of them; more stores do not change the argument)
+
+
+def _stored_pointer_instance(covering: bool, stride: int = 7, ctx=None):
+    """A load from word `w` after STORED_POINTER_STORES stores of 32-bit words.
+
+    Memory starts as an arbitrary array (the input image). Store i writes value v_i to word a_i
+    in program order. The load reads word w, where w = s + k for a vector load starting at
+    s = base + m*i (stride m, lane k). Preconditions, as the analysis checks them:
+    * congruence: the load's word is in the class base + k (mod m), without wraparound;
+    * possible writers: every store whose word is in that class and within the table writes a
+      value in [lo, hi] (the bounded pointer lane of a setup record);
+    * definitely written before (`covering`): some store wrote exactly word w.
+    Returns (solver assertions, loaded value, lo, hi)."""
+    word = BitVecSort(WIDTH)
+    mem0 = Array("mem0", word, word)
+    mem = mem0
+    base, i, k, lo, hi = (_bv(n) for n in ("base", "i", "k", "lo", "hi"))
+    m = _const(stride)
+    s = base + m * i
+    w = s + k
+    # No wraparound: table addresses are small (the analysis only applies this to words of the
+    # 2,566-word image, strides below 256 and at most 4,096 records), so `base + m*i + k` is the
+    # exact integer and the class is a true congruence for any stride. Checked per stride in STORED_POINTER_STRIDES.
+    # Lanes 0..7 at any stride, as the analysis applies the bound (k may exceed m: the class is
+    # still base + k mod m, since no word wraps).
+    pre = [ULE(k, _const(VLEN - 1)), ULE(i, _const(1 << 12)), ULE(base, _const(1 << 16))]
+    in_class = lambda a: URem(a - base - k, m) == _const(0)
+    covered = []
+    for j in range(STORED_POINTER_STORES):
+        a, v = _bv(f"a{j}"), _bv(f"v{j}")
+        pre.append(Or(Not(in_class(a)), And(ULE(lo, v), ULE(v, hi))))
+        covered.append(a == w)
+        mem = Store(mem, a, v)
+    if covering:
+        pre.append(Or(*covered))
+    loaded = Select(mem, w)
+    return pre, loaded, lo, hi
+
+
+def check_stored_pointer_lane_class(ctx=None) -> tuple[str, str, float, dict]:
+    """R37-lane-class (bounded instance, per stride): the end-to-end statement on 3 symbolic
+    stores, with the congruence arithmetic spelled out: lane k of a load from base + m*i (no
+    wraparound) reads a word of the class base + k (mod m), so bounded class writers and a
+    covering store bound it. The memory part holds for any number of stores by the inductive
+    checks below (R37-init/-preserve/-conclude); this check ties it to the address arithmetic
+    for each stride the analysis accepts (`PROVED_STRIDES` in address_bounds.rs, which the
+    analysis asserts)."""
+    violations = []
+    for stride in STORED_POINTER_STRIDES:  # the strides the analysis is applied to
+        pre, loaded, lo, hi = _stored_pointer_instance(covering=True, stride=stride, ctx=ctx)
+        violations.append(And(*pre, Not(And(ULE(lo, loaded), ULE(loaded, hi)))))
+    return _refute("R37-stored-pointer-lane-class", *violations, ctx=ctx)
+
+
+def _class_memory(ctx=None):
+    word = BitVecSort(WIDTH)
+    in_class = Function("in_class", word, BoolSort())  # the congruence class the analysis supplies
+    lo, hi = _bv("lo"), _bv("hi")
+    bounded = lambda v: And(ULE(lo, v), ULE(v, hi))
+    return word, in_class, bounded
+
+
+def _invariant_at(mem, written, w, in_class, bounded):
+    """I(mem, written) at word w: a written word of the class holds a bounded value."""
+    return Implies(And(in_class(w), Select(written, w)), bounded(Select(mem, w)))
+
+
+def check_stored_pointer_init(ctx=None) -> tuple[str, str, float, dict]:
+    """R37-init: before any store nothing is written, so the invariant holds at every word."""
+    word, in_class, bounded = _class_memory(ctx)
+    mem, w = Array("mem0", word, word), _bv("w")
+    written = K(word, BoolVal(False))
+    return _refute("R37-stored-pointer-init", Not(_invariant_at(mem, written, w, in_class, bounded)), ctx=ctx)
+
+
+def check_stored_pointer_preserve(ctx=None) -> tuple[str, str, float, dict]:
+    """R37-preserve: one store (a, v) whose value is bounded whenever a is in the class keeps
+    the invariant at every word (so, by induction, after any number of stores)."""
+    word, in_class, bounded = _class_memory(ctx)
+    mem, written = Array("mem", word, word), Array("written", word, BoolSort())
+    a, v, w = _bv("a"), _bv("v"), _bv("w")
+    before = _invariant_at(mem, written, w, in_class, bounded)
+    store_ok = Implies(in_class(a), bounded(v))
+    after = _invariant_at(Store(mem, a, v), Store(written, a, BoolVal(True)), w, in_class, bounded)
+    return _refute("R37-stored-pointer-preserve", And(before, store_ok, Not(after)), ctx=ctx)
+
+
+def check_stored_pointer_conclude(ctx=None) -> tuple[str, str, float, dict]:
+    """R37-conclude: the invariant plus a covering store (the word was written) for a load of a
+    class word gives a bounded loaded value."""
+    word, in_class, bounded = _class_memory(ctx)
+    mem, written, w = Array("mem", word, word), Array("written", word, BoolSort()), _bv("w")
+    inv = _invariant_at(mem, written, w, in_class, bounded)
+    return _refute("R37-stored-pointer-conclude",
+                   And(inv, in_class(w), Select(written, w), Not(bounded(Select(mem, w)))), ctx=ctx)
+
+
+def check_stored_pointer_bound_needs_covering_store(ctx=None) -> tuple[str, str, float, dict]:
+    """Negative: without a store that definitely wrote the word, the load can return input data
+    outside the hull (SAT). The analysis must refuse the bound then."""
+    pre, loaded, lo, hi = _stored_pointer_instance(covering=False, ctx=ctx)
+    solver = Solver(ctx=ctx)
+    solver.add(*pre, Not(And(ULE(lo, loaded), ULE(loaded, hi))))
+    return ("R37-stored-pointer-needs-covering-store", str(solver.check()), 0.0, _stats(solver))
+
 REWRITE_CHECKS = [
     ("R1-hash-fma-fusion", "Hash stages 0/2/4 equal one multiply_add", check_hash_fma_fusion),
     ("R2-stage5-xor-deferral", "Stage-5 constant deferred into the next round's node XOR", check_stage5_xor_deferral),
@@ -1348,6 +1460,11 @@ REWRITE_CHECKS = [
     ("R30-header-read", "Header vload lanes through the zero word equal the scalar header loads; p + 0 = p", check_header_read),
     ("R35-pointer-increment", "Rebased address (B + (K - p)) + p equals B + K", check_pointer_increment),
     ("R30-header-read-needs-zero-word", "Through a nonzero address word the lanes are other words (SAT)", check_header_read_needs_zero_word),
+    ("R37-stored-pointer-init", "Stored-pointer invariant holds before any store", check_stored_pointer_init),
+    ("R37-stored-pointer-preserve", "A store with a bounded value for class words preserves the invariant (any number of stores)", check_stored_pointer_preserve),
+    ("R37-stored-pointer-conclude", "Invariant plus a covering store bounds a load of a class word", check_stored_pointer_conclude),
+    ("R37-stored-pointer-lane-class", "Lane k of a strided load reads only class words (per proved stride, no wraparound)", check_stored_pointer_lane_class),
+    ("R37-stored-pointer-needs-covering-store", "Without a covering store the load may read input data (SAT)", check_stored_pointer_bound_needs_covering_store),
 ]
 
 # Checks that are expected to find a counterexample.
@@ -1372,6 +1489,7 @@ EXPECT_SAT = {
     "R34-bilinear-table-needs-spacing",
     "R29-precondition-satisfiable",
     "R33-precondition-satisfiable",
+    "R37-stored-pointer-needs-covering-store",
 }
 
 
