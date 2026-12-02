@@ -124,3 +124,43 @@ roughly 10x cost per added group is on the bound side (select/FLOW contention, c
 The wiring would also weaken precedence propagation (each body's start depends on G
 literals), and the search has never moved choice literals off a hint. Revisit only if a
 select/FLOW bound row closes G = 6 to 8 and symmetry becomes the remaining cost.
+
+## Proof review (dominance-doc, 2026-12-02)
+
+Obligation 3 holds as a class statement. The wired model has an automorphism group S_G that
+acts on bodies and their wiring literals together (`w'[σj][b] = w[j][b]`) and fixes the
+setups. It preserves:
+* body rows;
+* wiring precedences (they depend only on b);
+* setup scratch ends (the same multiset of reader cycles per block);
+* slots, makespan and the tie-breaker (a sum).
+
+The anchor chain is then the lex-leader argument, and it composes with lane sorting. It holds
+under two conditions:
+
+* (i) Nothing else may distinguish bodies. Per-op domains (ASAP/ALAP under the identity
+  wiring, the greedy cycle + 15 cap, resource bounds, window pins) must be symmetrised over
+  the orbit, as `checked` does, and the declared sym rows must stay off.
+* (ii) Every (j, b) gets wiring rows of the same shape.
+
+A proof in the style of `lane_model.py`, per row shape, would make this a class proof. A
+`group_symmetry.py` extension on random instances is CHECKED-INSTANCE only.
+
+Gaps in obligation 2:
+
+* (a) The per-kernel replay proves each built kernel. That is not a class proof, and is
+  labelled as such.
+* (b) Body memory not addressed through the wired setup must be uniform across groups
+  (gathers at `forest_p + idx` are fine) or carried with the body. Per-group temporary
+  regions, CHAIN records and banks, and input-overwrite regions must be wired too if their
+  addresses come from the setup layer.
+* (c) There is one orbit per plan class: groups with different tree-access encodings are
+  different bodies.
+* (d) Full-output index stores are wired like value stores.
+
+g0's copy: D (dominated), agreed. On the phase timeline, val_p's extended lifetime replaces
+the copy's word.
+
+Next step (coordinator): prototype on exported protos (r3b40, r3b64) with cpsat-search before
+any Rust. Code it only if it clearly beats the H chain, or if it lets the const-alt filter
+keep the 29-group orbit at 16 rounds.
