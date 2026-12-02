@@ -214,8 +214,7 @@ pub fn cut_program(
             live_in_set.insert(vreg);
         }
     }
-    let mut live_ins: BTreeMap<VReg, LiveIn> =
-        live_in_set.iter().map(|&v| (v, LiveIn::default())).collect();
+    let mut live_ins: BTreeMap<VReg, LiveIn> = live_in_set.iter().map(|&v| (v, LiveIn::default())).collect();
     for (name, decl) in &spec.live_ins {
         let vreg = parse_vreg_name(name)?;
         let Some(entry) = live_ins.get_mut(&vreg) else {
@@ -227,16 +226,17 @@ pub fn cut_program(
         *entry = LiveIn { ready: decl.ready, addr: decl.addr };
     }
     // Declared addresses: inside scratch, clear of word 0 and of each other.
-    let mut fixed: Vec<(i64, i64, VReg)> = live_ins
-        .iter()
-        .filter_map(|(v, l)| l.addr.map(|a| (a, a + v.size() as i64, *v)))
-        .collect();
+    let mut fixed: Vec<(i64, i64, VReg)> =
+        live_ins.iter().filter_map(|(v, l)| l.addr.map(|a| (a, a + v.size() as i64, *v))).collect();
     fixed.sort_unstable();
     for &(lo, hi, v) in &fixed {
         if lo < 1 || hi > scratch_size as i64 {
             return Err(format!(
                 "cut: live-in {} at [{}, {}) is outside the allocatable scratch [1, {})",
-                vreg_name(v), lo, hi, scratch_size
+                vreg_name(v),
+                lo,
+                hi,
+                scratch_size
             ));
         }
     }
@@ -257,8 +257,7 @@ pub fn cut_program(
             }
         }
     }
-    let mut live_outs: BTreeSet<VReg> =
-        written_in.iter().copied().filter(|v| read_outside.contains(v)).collect();
+    let mut live_outs: BTreeSet<VReg> = written_in.iter().copied().filter(|v| read_outside.contains(v)).collect();
     for name in &spec.live_outs {
         let vreg = parse_vreg_name(name)?;
         if !written_in.contains(&vreg) {
@@ -492,15 +491,18 @@ mod tests {
         let config = KernelConfig::new(5, 63, 8, 2);
         let mut builder = SsaTickTockKernelBuilder::new(config.clone());
         let program = builder.build_checked().expect("emission");
-        let mut ctx = PipelineContext::new(program, PipelineConfig {
-            compiler: super::super::config::CompilerConfig {
-                transform_batch_size: Some(8),
-                transform_n_nodes: Some(63),
-                ..config.compiler.clone()
+        let mut ctx = PipelineContext::new(
+            program,
+            PipelineConfig {
+                compiler: super::super::config::CompilerConfig {
+                    transform_batch_size: Some(8),
+                    transform_n_nodes: Some(63),
+                    ..config.compiler.clone()
+                },
+                verbose: false,
+                ..Default::default()
             },
-            verbose: false,
-            ..Default::default()
-        });
+        );
         ctx.run_unplaced_pipeline(config.compiler.enable_ssa_dce).expect("unplaced pipeline");
         let ids: Vec<usize> = ctx
             .ops
@@ -528,9 +530,23 @@ mod tests {
         builder.subprogram = Some(spec);
         builder
             .build_and_schedule_cpsat(
-                120.0, false, true, false, None, None,
-                ConstChoiceMode::Optimize, SelectChoiceMode::Optimize, ValuShiftMode::Optimize,
-                false, AsapAlapTightening::Energetic, false, false, false, None, true, false,
+                120.0,
+                false,
+                true,
+                false,
+                None,
+                None,
+                ConstChoiceMode::Optimize,
+                SelectChoiceMode::Optimize,
+                ValuShiftMode::Optimize,
+                false,
+                AsapAlapTightening::Energetic,
+                false,
+                false,
+                false,
+                None,
+                true,
+                false,
             )
             .unwrap_or_else(|e| panic!("sub-program schedule failed: {}", e))
     }
@@ -545,8 +561,9 @@ mod tests {
         use crate::cpsat_scheduler::compute_ssa_asap;
 
         let (config, ops, ids) = hash_cut();
-        let cut = cut_program(&ops, None, &HashMap::new(), &SubprogramSpec { ops: ids.clone(), ..Default::default() }, 1536)
-            .expect("cut");
+        let cut =
+            cut_program(&ops, None, &HashMap::new(), &SubprogramSpec { ops: ids.clone(), ..Default::default() }, 1536)
+                .expect("cut");
         // Critical path of the cut, minimum latencies (every op is ready at cycle 0 or later).
         let asap = compute_ssa_asap(&cut.ops, &HashSet::new());
         let critical_path = asap.values().copied().max().unwrap() + 1;
@@ -556,9 +573,7 @@ mod tests {
             .live_ins
             .keys()
             .find(|v| {
-                ops.iter().any(|op| {
-                    op.dest == Some(**v) && op.source_info.as_ref().is_some_and(|s| s.round == Some(1))
-                })
+                ops.iter().any(|op| op.dest == Some(**v) && op.source_info.as_ref().is_some_and(|s| s.round == Some(1)))
             })
             .expect("hash input live-in");
 
