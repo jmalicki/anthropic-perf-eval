@@ -311,10 +311,35 @@ pub struct BankSelectionReport {
     pub used_reload_windows: usize,
     pub child_sites: Vec<(usize, usize)>,
     pub palettes: usize,
-    pub child_route_budget: usize,
+    pub child_route_budget: Option<usize>,
     pub source_order_route_scratch_words: usize,
+    pub seed_reload_cap: usize,
+    pub seed_route_scratch_words: usize,
     pub projected_issue_pressure: i64,
+    pub projected_arithmetic_lanes: i64,
     pub deterministic_time: f64,
+    pub portfolio: Vec<BankPlan>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct BankPlan {
+    pub reload_cap: usize,
+    pub child_sites: Vec<(usize, usize)>,
+    pub projected_issue_pressure: i64,
+    pub projected_arithmetic_lanes: i64,
+    pub source_order_route_scratch_words: usize,
+}
+
+impl From<&BankSelectionReport> for BankPlan {
+    fn from(report: &BankSelectionReport) -> Self {
+        Self {
+            reload_cap: report.reload_cap,
+            child_sites: report.child_sites.clone(),
+            projected_issue_pressure: report.projected_issue_pressure,
+            projected_arithmetic_lanes: report.projected_arithmetic_lanes,
+            source_order_route_scratch_words: report.source_order_route_scratch_words,
+        }
+    }
 }
 
 fn site_key(graph: &SsaGraph, index: usize) -> Option<SiteKey> {
@@ -481,9 +506,10 @@ pub(crate) fn apply(
     reload_banks: Option<usize>,
     configured_child_sites: &[(usize, usize)],
     choose_with_cpsat: bool,
+    seed_bounded: bool,
 ) -> Result<(SsaProgram, TransformOutcome, Option<BankSelectionReport>), String> {
     #[cfg(not(feature = "cpsat"))]
-    if choose_with_cpsat {
+    if choose_with_cpsat || seed_bounded {
         return Err("CP-SAT packet bank selection needs the cpsat feature".into());
     }
     let requested: HashSet<_> = explicit.into_iter().flatten().copied().collect();
@@ -566,6 +592,7 @@ pub(crate) fn apply(
             max_reload_banks,
             allocation,
             configured_child_sites,
+            seed_bounded,
         )?;
         (chosen.allocation, Some(chosen.report))
     } else {
@@ -671,9 +698,19 @@ mod tests {
         };
         let original = raw_program(&spec);
         for (cap, expected_banks) in [(None, 4), (Some(1), 1)] {
-            let (edited, report, _) =
-                apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(4), None, true, cap, &[], false)
-                    .unwrap();
+            let (edited, report, _) = apply(
+                clone_program(&original),
+                spec.n_nodes,
+                spec.batch_size,
+                Some(4),
+                None,
+                true,
+                cap,
+                &[],
+                false,
+                false,
+            )
+            .unwrap();
             assert_eq!(report.sites, 4, "{}", report.summary);
             let mut banks = HashSet::new();
             let mut sinks = HashSet::new();
@@ -709,9 +746,19 @@ mod tests {
             ..Default::default()
         };
         let original = raw_program(&spec);
-        let (edited, report, _) =
-            apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(2), None, false, None, &[], false)
-                .unwrap();
+        let (edited, report, _) = apply(
+            clone_program(&original),
+            spec.n_nodes,
+            spec.batch_size,
+            Some(2),
+            None,
+            false,
+            None,
+            &[],
+            false,
+            false,
+        )
+        .unwrap();
         assert_eq!(report.sites, 2, "{}", report.summary);
         for seed in [1, 7, 12345] {
             let (mut expected, _, _) = memory(&spec, seed);
@@ -730,7 +777,8 @@ mod tests {
             .unwrap()
             .root;
         pinned.ops.last_mut().unwrap().keep_live = Some(vec![root.when_true]);
-        let (_, report, _) = apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false).unwrap();
+        let (_, report, _) =
+            apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false, false).unwrap();
         assert_eq!(report.sites, 1, "{}", report.summary);
     }
 }

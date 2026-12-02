@@ -32,6 +32,7 @@ fn scheduler_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // SSA kernel building functions
     m.add_function(wrap_pyfunction!(python::build_tick_tock_kernel_ssa, m)?)?;
     m.add("ScratchBudgetExceeded", m.py().get_type::<python::ScratchBudgetExceeded>())?;
+    m.add("ScratchAllocationFailed", m.py().get_type::<python::ScratchAllocationFailed>())?;
     m.add_function(wrap_pyfunction!(python::optional_constraint_group_names, m)?)?;
     m.add_function(wrap_pyfunction!(python::resolve_cpsat_tuning, m)?)?;
     m.add_function(wrap_pyfunction!(python::derive_tree_access_cost_table, m)?)?;

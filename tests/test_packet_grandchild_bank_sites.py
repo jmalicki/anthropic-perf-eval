@@ -142,7 +142,8 @@ def test_reload_bank_count_refuses_invalid_options(count, transform):
 
 
 @pytest.mark.deep
-def test_cpsat_bank_choice_replays_in_the_fixed_native_emitter(tmp_path):
+@pytest.mark.parametrize("seed_bounded", [False, True])
+def test_cpsat_bank_choice_replays_in_the_fixed_native_emitter(tmp_path, seed_bounded):
     options = dict(
         forest_height=7,
         batch_size=256,
@@ -156,6 +157,7 @@ def test_cpsat_bank_choice_replays_in_the_fixed_native_emitter(tmp_path):
         transform=["pack-xor", "packet-grandchild-bank"],
         packet_grandchild_shared_sink=True,
         packet_grandchild_cpsat_choice=True,
+        packet_grandchild_cpsat_seed_bounded=seed_bounded,
         packet_child_shared_bank_sites=[[6, 1], [6, 2]],
         use_git_sha=False,
         verbose=False,
@@ -163,11 +165,21 @@ def test_cpsat_bank_choice_replays_in_the_fixed_native_emitter(tmp_path):
     chosen = unplaced_graph(options, tmp_path / "chosen.ssa.json")
     choices = chosen["packet_bank_selection"]
     assert 1 <= choices["reload_cap"] <= 4
-    assert 0 < len(choices["child_sites"]) <= choices["child_route_budget"] == 2
+    assert choices["seed_reload_cap"] == 4
+    if seed_bounded:
+        assert 0 < len(choices["child_sites"]) <= choices["child_route_budget"] == 2
+    else:
+        assert choices["child_route_budget"] is None
+        assert max(len(candidate["child_sites"]) for candidate in choices["portfolio"]) > 2
+        assert (
+            max(candidate["source_order_route_scratch_words"] for candidate in choices["portfolio"])
+            > (choices["seed_route_scratch_words"])
+        )
     fixed = unplaced_graph(
         options
         | {
             "packet_grandchild_cpsat_choice": False,
+            "packet_grandchild_cpsat_seed_bounded": False,
             "packet_grandchild_reload_banks": choices["reload_cap"],
             "packet_child_shared_bank_sites": choices["child_sites"],
         },

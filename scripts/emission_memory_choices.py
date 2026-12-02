@@ -51,6 +51,7 @@ PLAN_KEYS = (
     "packet_grandchild_shared_sink",
     "packet_grandchild_reload_banks",
     "packet_grandchild_cpsat_choice",
+    "packet_grandchild_cpsat_seed_bounded",
     "packet_child_shared_bank_sites",
     "deep_pointer_mode",
     "deep_pointer_prefix",

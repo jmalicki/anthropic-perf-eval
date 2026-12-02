@@ -1,56 +1,54 @@
 # CP-SAT choice for native packet banks
 
-`--packet-grandchild-cpsat-choice` chooses one checked reload allocation and
-its shared children before native lowering. The existing reload cap limits the
-allocation catalogue. Explicit grandchild coverage still applies. Leave
-the measured `packet_child_shared_bank_sites` in the seed to supply the child
-resource budget.
+`--packet-grandchild-cpsat-choice` proposes checked reload allocations and
+shared children before native lowering. The explicit reload cap bounds the
+tested allocation catalogue, and every allocation covers the same grandchild
+sites as the ordinary allocation.
 
-The native allocator constructs a palette for each considered cap. Each palette
-must cover the same grandchild sites as the ordinary allocation. The compiler
-admits a child choice only if the matcher finds its packet arms, both assigned
-windows have an available base when the child issues, and both have a checked
-lease with an exact covering restore. A child literal requires its palette.
+The native allocator constructs a palette for each considered cap. A child
+is eligible when the matcher finds its packet arms, both assigned windows have
+an available base when the child issues, and both have a checked lease with an
+exact covering restore. A child literal requires its palette.
 
-The fixed native SSA for each palette supplies baseline issue counts, including
-shared reload and discard address setup. A child replaces the matched scalar
+The fixed native SSA supplies the baseline engine work for each palette,
+including shared reload and discard address setup. A child replaces the scalar
 XOR arms with one vector XOR, shares a routing selector, and adds sixteen stores
-and a reload. The CP-SAT rows price that change jointly against scalar ALU, combined
-arithmetic, LOAD, STORE and FLOW capacity. The objective minimizes projected
-issue pressure and then arithmetic work. The one-worker solve uses a deterministic
-budget of 1.0 and only applies an optimal result within that model.
+and a reload. CP-SAT prices these changes jointly against scalar ALU, combined
+arithmetic, LOAD, STORE and FLOW capacity. It minimizes projected issue pressure,
+then arithmetic work, then favors the seed's sites on ties.
 
-The number of supplied child sites bounds the added reloads and stores. The
-model also limits overlapping routing vectors in source order to the peak of
-the seed; each optional interval runs from its child selector to the parent
-bank route. Among otherwise equal resource choices, the solver retains seed
-sites where possible.
+## Unrestricted policy and measured selection
 
-This model compares allocations from the existing allocator and projects issue
-work at the transform boundary. Native dependency construction, memory ordering,
-scratch allocation and the instruction scheduler still determine the final
-schedule.
+The unrestricted solve can choose more children and more source-order routing
+overlap than the seed. It supplies its best projected choice and a profile
+optimized for each remaining child count. These profiles give the compiler
+different resource tradeoffs to evaluate. They are a shortlist of exact plans,
+and the projection alone cannot certify a schedule or a scratch allocation.
 
-The emitted graph or schedule records `packet_bank_selection`, including the
-applied cap and child coordinates. To replay a choice, disable the selector and
-supply its `reload_cap` and `child_sites` through the existing fixed options.
+The normal Python compiler entry point evaluates the seed and each distinct
+profile with the requested scheduler and allocator. A scratch-budget or contiguous-window allocation failure
+records a refusal for that exact reload cap and child set under those settings.
+The compiler considers the remaining profiles without changing their bounds.
+It returns the fastest allocated schedule among the trials and keeps the seed
+on ties. A different compiler error surfaces to the caller. A full CP-SAT
+build spends its configured solver budget separately on each trial.
 
-## Full-shape result
+The schedule's `run_options.packet_bank_selection` records the exact trials,
+allocation results, and winning settings. The enclosing run options contain
+the fixed winning cap and sites so a replay uses only that plan. The native
+binding's emit-only graph exposes the projected portfolio before trials.
 
-Using the 889 graded seed at stagger 10, the model considered four palettes
-covering the same 32 grandchild sites. The seed supplied a two-child memory
-budget and 16 words of source-order routing overlap. The solve reported
-`OPTIMAL` in 0.009480 deterministic time and chose one reload window and child
-sites `[6, 1]` and `[6, 2]`.
+## Optional seed envelope
 
-The emitted kernel ran in 889 cycles with 1,429 peak scratch words, matching the
-previously measured one-bank witness. It passed symbolic dataflow replay, both
-simulator layouts, and the strict upstream tests and frame check. Rebuilding
-with the reported cap and child sites on the fixed path reproduced its
-instruction tape byte-for-byte. The projected issue score was 901.
+Use `--packet-grandchild-cpsat-seed-bounded` with the selector to request the
+earlier policy. It limits the child count and overlapping routing vectors in
+source order to those of the seed. The intervals run from each child selector
+to the parent bank route. This option applies one projected choice and sends
+it through the usual compiler checks.
 
-The initial model used aggregate issue rows alone. Its optimum selected 32
-children on one bank and the compiler could not allocate scratch for the resulting
-schedule. The seed envelope constrains the model's additional work and source-order
-overlap. The selected graph still goes through the normal memory, scratch, and
-scheduling checks.
+In the original bounded study, the graded 889 seed at stagger 10 supplied a
+two-child envelope and 16 words of source-order overlap. Four palettes covered
+the same 32 grandchild sites. The selector chose one reload window and child
+sites `[6, 1]` and `[6, 2]`, yielding the 889-cycle, 1,429-word witness. That
+kernel passed symbolic replay, both simulator layouts, and strict upstream
+checks. Its fixed settings reproduced its instruction tape byte-for-byte.

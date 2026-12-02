@@ -1887,6 +1887,7 @@ pub struct CompilerConfig {
     pub packet_grandchild_reload_banks: Option<usize>,
     /// Select a checked reload palette and its child routes using CP-SAT.
     pub packet_grandchild_cpsat_choice: bool,
+    pub packet_grandchild_cpsat_seed_bounded: bool,
     /// Child selectors borrowing the bank and first route of a matched grandchild.
     pub packet_child_shared_bank_sites: Vec<(usize, usize)>,
     /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
@@ -2153,6 +2154,7 @@ impl Default for CompilerConfig {
             packet_grandchild_shared_sink: false,
             packet_grandchild_reload_banks: None,
             packet_grandchild_cpsat_choice: false,
+            packet_grandchild_cpsat_seed_bounded: false,
             packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,
             route_lane_sites: None,
@@ -2435,6 +2437,9 @@ impl KernelConfig {
             if count == 0 || !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
                 return Err("packet_grandchild_reload_banks requires a positive count and packet-grandchild-bank".into());
             }
+        }
+        if self.compiler.packet_grandchild_cpsat_seed_bounded && !self.compiler.packet_grandchild_cpsat_choice {
+            return Err("packet_grandchild_cpsat_seed_bounded requires packet_grandchild_cpsat_choice".into());
         }
         if self.compiler.packet_grandchild_cpsat_choice
             && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)

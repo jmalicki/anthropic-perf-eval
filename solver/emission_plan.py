@@ -41,9 +41,11 @@ in temporary memory when the packet-grandchild-bank transform is enabled.
 `packet_grandchild_bank_sites` selects distinct `[round, group]` sites instead.
 `packet_grandchild_reload_banks` caps the number of distinct reload windows the
 selected sites can share (four by default).
-`packet_grandchild_cpsat_choice` asks CP-SAT to choose a checked allocation up
-to that cap and which of its eligible child sites to route. The supplied child
-sites seed the routing resource budget when this mode is active.
+`packet_grandchild_cpsat_choice` asks CP-SAT to propose checked allocations up
+to that cap and subsets of eligible child sites. The compiler evaluates the
+proposals and the supplied seed under the same scheduling and scratch settings.
+`packet_grandchild_cpsat_seed_bounded` opts into using the seed's child count and
+source-order overlap as caps.
 `packet_child_shared_bank_sites` names earlier child selectors that can borrow
 their grandchild bank and reuse its first-predicate routing vector.
 Every explicit site must pass the structural and lease checks. An empty list

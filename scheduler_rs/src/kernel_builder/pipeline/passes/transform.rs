@@ -116,6 +116,7 @@ pub fn apply_transform_with(
             None,
             &[],
             false,
+            false,
         ).map(|(program, outcome, _)| (program, outcome))?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
@@ -330,6 +331,7 @@ impl Pass for TransformPass {
                     ctx.config.compiler.packet_grandchild_reload_banks,
                     &ctx.config.compiler.packet_child_shared_bank_sites,
                     ctx.config.compiler.packet_grandchild_cpsat_choice,
+                    ctx.config.compiler.packet_grandchild_cpsat_seed_bounded,
                 )?;
                 ctx.packet_bank_selection = choice;
                 (program, outcome)
