@@ -595,7 +595,11 @@ mod tests {
         let exp = Expansion::build(&ops, &[group], &is_store).unwrap();
         let cycles = vec![0, 0, 1, 2, 4, 2, 3];
         let out = resolve(&exp, &cycles, &AltResolution { chosen: vec![1], ..Default::default() }).unwrap();
-        assert_eq!(out.iter().map(|o| o.id).collect::<Vec<_>>(), vec![1, 2, 3, 101, 102, 5], "templates follow the group");
+        assert_eq!(
+            out.iter().map(|o| o.id).collect::<Vec<_>>(),
+            vec![1, 2, 3, 101, 102, 5],
+            "templates follow the group"
+        );
         let fma = out.iter().find(|o| o.id == 102).unwrap();
         assert_eq!(fma.dest, Some(VReg::vector(4)), "the template output takes the group output VReg");
         let store = out.iter().find(|o| o.id == 5).unwrap();
