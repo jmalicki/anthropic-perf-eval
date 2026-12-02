@@ -8108,6 +8108,19 @@ mod delta_select_true_arm_tests {
         assert_eq!(asap[&op.id], asap[&high]);
     }
 
+    #[test]
+    fn test_keeping_delta_live_does_not_replace_its_fma_precedence() {
+        let (mut ops, select) = program();
+        let delta = ops[select].delta_vreg.unwrap();
+        let delta_id = *ops[select].fma_only_deps.iter().next().unwrap();
+        ops[select].keep_live = Some(vec![delta]);
+        let vreg_def = ops.iter().filter_map(|op| op.dest.map(|dest| (dest, op.id))).collect();
+        compute_ssa_dependencies(&mut ops, &vreg_def, None, None);
+
+        assert!(ops[select].deps_of_chosen_form(true).any(|id| id == delta_id));
+        assert!(!ops[select].deps_of_chosen_form(false).any(|id| id == delta_id));
+    }
+
     #[cfg(feature = "cpsat")]
     #[test]
     fn test_delta_broadcast_survives_elimination_with_shifted_true_arm() {

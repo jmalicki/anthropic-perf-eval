@@ -1310,14 +1310,17 @@ pub fn compute_ssa_dependencies(
         // both forms).
         if op.opcode == Opcode::SelectChoice && op.srcs.len() == 3 {
             if let (Some(delta), Operand::VReg(true_val)) = (op.delta_vreg, &op.srcs[1]) {
+                let vselect = producers(true_val);
+                let fma = producers(&delta);
+                // keep_live extends scratch liveness but does not impose RAW precedence.
                 let both: std::collections::BTreeSet<usize> = [&op.srcs[0], &op.srcs[2]]
                     .into_iter()
                     .filter_map(|s| s.as_vreg())
-                    .chain(op.keep_live.iter().flatten().copied())
                     .flat_map(|v| producers(&v))
+                    .chain(vselect.intersection(&fma).copied())
                     .collect();
-                op.vselect_only_deps = producers(true_val).difference(&both).copied().collect();
-                op.fma_only_deps = producers(&delta).difference(&both).copied().collect();
+                op.vselect_only_deps = vselect.difference(&both).copied().collect();
+                op.fma_only_deps = fma.difference(&both).copied().collect();
             }
         }
 
