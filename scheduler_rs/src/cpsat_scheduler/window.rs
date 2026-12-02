@@ -739,6 +739,23 @@ pub fn restrict_to_window(
             }
         }
     }
+    // The shared SUB has its own cycle and can be near the window even when
+    // its consumers are far away. Keep its complete dependency star in the
+    // reduced model, including every scalar scratch-lane producer.
+    if !cse_groups.is_empty() {
+        use crate::kernel_builder::round_budget::ScratchAliases;
+        let aliases = vector_group_lanes.map_or_else(ScratchAliases::default, |groups| {
+            ScratchAliases::new(groups, |value| vreg_def_op.contains_key(value))
+        });
+        for group in cse_groups {
+            for idx in group.input_producers(&vreg_def_op, &aliases) {
+                keep[idx] = true;
+            }
+            for &idx in &group.consumer_indices {
+                keep[idx] = true;
+            }
+        }
+    }
     // A kept ConstChoice reads the constants its ALU-derived alternatives name, but those
     // reads are not in `srcs` or `dep_ids`, so the loop above does not see them. Keep the
     // producer of each operand (the first op producing the value, as the model looks it up)
