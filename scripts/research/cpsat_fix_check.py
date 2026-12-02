@@ -24,6 +24,9 @@ HINT one the model was built from and the TARGET:
 Usage:
   uv run python scripts/research/cpsat_fix_check.py MODEL.pb HINT.ssa.json TARGET.ssa.json \
       [--solve --target-model TARGET.pb --expected-makespan N --dtime 60 --widen --drop-prefix sym_ord,sym_lex]
+
+With --full-hint the two JSON arguments may both be omitted. The resulting check establishes
+feasibility of the full target vector in the source model, without identifying the native graph.
 """
 
 from __future__ import annotations
@@ -88,14 +91,55 @@ def transfer_selects(model, target_model, thint, assign):
             assign[sv] = selected if lit >= 0 else 1 - selected
 
 
-def validate_solve_inputs(model, ops, hint, hssa, tssa, target_model, assign):
+def full_hint_assignment(source, target):
+    """Fix every variable only after verifying ordered model structure."""
+    if len(source.variables) != len(target.variables) or any(
+        a.name != b.name for a, b in zip(source.variables, target.variables)
+    ):
+        raise ValueError("full hint: variable names or order differ")
+    if len(source.constraints) != len(target.constraints) or any(
+        a.SerializeToString(deterministic=True) != b.SerializeToString(deterministic=True)
+        for a, b in zip(source.constraints, target.constraints)
+    ):
+        raise ValueError("full hint: constraints or order differ")
+    for field in ("objective", "floating_point_objective"):
+        if getattr(source, field).SerializeToString(deterministic=True) != getattr(target, field).SerializeToString(
+            deterministic=True
+        ):
+            raise ValueError(f"full hint: {field} differs")
+    if list(source.assumptions) != list(target.assumptions):
+        raise ValueError("full hint: assumptions differ")
+    vs, values = target.solution_hint.vars, target.solution_hint.values
+    if len(vs) != len(values) or len(set(vs)) != len(vs) or any(v < 0 or v >= len(target.variables) for v in vs):
+        raise ValueError("full hint: invalid or duplicate hint indices")
+    assignment = dict(zip(vs, values))
+    for i, var in enumerate(target.variables):
+        if i not in assignment and len(var.domain) == 2 and var.domain[0] == var.domain[1]:
+            assignment[i] = var.domain[0]
+        if i not in assignment:
+            raise ValueError(f"full hint: missing non-singleton variable {i} ({var.name})")
+        if not domain_contains(target, i, assignment[i]) or not domain_contains(source, i, assignment[i]):
+            raise ValueError(f"full hint: value for variable {i} ({var.name}) outside a model domain")
+    return assignment
+
+
+def validate_full_response(assignment, solution):
+    if len(solution) != len(assignment) or any(solution[i] != value for i, value in assignment.items()):
+        raise ValueError("solver response does not match the fixed full target vector")
+
+
+def validate_solve_inputs(model, ops, hint, hssa, tssa, target_model, assign, *, full_vector=False):
     """Reject incomplete or ambiguous assignments before calling the solver."""
     if target_model is None:
         raise ValueError("--solve requires --target-model: JSON omits whole shifted ops")
-    if any(v.name.startswith("cse_sub_") for m in (model, target_model) for v in m.variables):
+    if not full_vector and any(v.name.startswith("cse_sub_") for m in (model, target_model) for v in m.variables):
         raise ValueError("CSE shared-SUB timing is unsupported: group identity and cycle are not fixed")
     if len(hssa) != len(tssa) or set(ops) != set(range(len(hssa))):
         raise ValueError("model and schedules have different op counts or indices")
+    if full_vector:
+        c_names = [v.name for v in model.variables if re.fullmatch(r"c\d+", v.name)]
+        if len(c_names) != len(ops) or len(set(c_names)) != len(c_names):
+            raise ValueError("full hint: cycle variable names are missing or duplicated")
     for label, ssa in (("hint", hssa), ("target", tssa)):
         ids = [op.get("id") for op in ssa]
         if None in ids or len(set(ids)) != len(ids):
@@ -127,6 +171,11 @@ def validate_solve_inputs(model, ops, hint, hssa, tssa, target_model, assign):
         c = ops[i].c
         if c is None or c not in hint or h.get("cycle") != hint[c]:
             raise ValueError(f"op {i} source model hint does not match hint JSON")
+        if full_vector and (c not in assign or t.get("cycle") != assign[c]):
+            raise ValueError(f"op {i} target model hint does not match target JSON")
+
+    if full_vector:
+        return
 
     def unique_names(m, relevant):
         names = [v.name for v in m.variables if v.name in relevant]
@@ -185,9 +234,10 @@ def validate_solve_inputs(model, ops, hint, hssa, tssa, target_model, assign):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("model")
-    ap.add_argument("hint_json")
-    ap.add_argument("target_json")
+    ap.add_argument("hint_json", nargs="?")
+    ap.add_argument("target_json", nargs="?")
     ap.add_argument("--solve", action="store_true")
+    ap.add_argument("--full-hint", action="store_true", help="verify identical model structure and fix every variable")
     ap.add_argument(
         "--target-model",
         help="take the target's primary values from this model's hint "
@@ -200,15 +250,66 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=1)
     a = ap.parse_args()
 
+    if (a.hint_json is None) != (a.target_json is None) or (not a.full_hint and a.hint_json is None):
+        ap.error("provide both scheduler JSONs, or omit both only with --full-hint")
+
     model = load_model(a.model)
     ops, names = index_ops(model)
     hint = dict(zip(model.solution_hint.vars, model.solution_hint.values))
-    with open(a.hint_json) as f:
-        hj = json.load(f)
-    with open(a.target_json) as f:
-        tj = json.load(f)
-    hssa, _ = target_values(hj)
-    tssa, tlanes = target_values(tj)
+    if a.hint_json is not None:
+        with open(a.hint_json) as f:
+            hj = json.load(f)
+        with open(a.target_json) as f:
+            tj = json.load(f)
+        hssa, _ = target_values(hj)
+        tssa, tlanes = target_values(tj)
+
+    if a.full_hint:
+        if not a.solve or not a.target_model or a.widen or a.drop_prefix:
+            print("--full-hint requires --solve and --target-model, without --widen or --drop-prefix", file=sys.stderr)
+            return 1
+        try:
+            tm = load_model(a.target_model)
+            assign = full_hint_assignment(model, tm)
+            if len(model.solution_hint.vars) != len(model.solution_hint.values) or len(
+                set(model.solution_hint.vars)
+            ) != len(model.solution_hint.vars):
+                raise ValueError("source hint has duplicate or mismatched entries")
+            if a.hint_json is not None:
+                validate_solve_inputs(model, ops, hint, hssa, tssa, tm, assign, full_vector=True)
+            else:
+                print(
+                    "full-hint scope: ordered model structure and complete target vector "
+                    "(hint plus singleton domains); native graph identity not checked"
+                )
+            makespans = [i for i, v in enumerate(model.variables) if v.name == "makespan"]
+            if len(makespans) != 1:
+                raise ValueError("full hint: expected one makespan variable")
+            ms = assign[makespans[0]]
+            if a.expected_makespan is not None and ms != a.expected_makespan:
+                raise ValueError(f"target makespan {ms} does not match expected {a.expected_makespan}")
+        except ValueError as exc:
+            print(f"cannot solve full target: {exc}", file=sys.stderr)
+            return 1
+        m = type(model)()
+        m.CopyFrom(model)
+        for v, value in assign.items():
+            set_domain(m, v, value, value)
+        del m.solution_hint.vars[:]
+        del m.solution_hint.values[:]
+        del m.search_strategy[:]
+        st, obj, bound, resp, _ = solve(m, dtime=a.dtime, workers=a.workers)
+        if st in ("OPTIMAL", "FEASIBLE"):
+            try:
+                validate_full_response(assign, resp.solution)
+            except ValueError as exc:
+                print(f"cannot certify full target: {exc}", file=sys.stderr)
+                return 1
+        print(
+            f"full-target solve: {st}, fixed {len(assign)} variables, makespan {ms}, "
+            f"objective {obj}, {resp.deterministic_time:.1f} dtime, {resp.wall_time:.1f}s"
+        )
+        return 0 if st in ("OPTIMAL", "FEASIBLE") else 1
 
     # 1. mapping
     agree = sum(1 for idx, ov in ops.items() if ov.c in hint and idx < len(hssa) and hssa[idx]["cycle"] == hint[ov.c])

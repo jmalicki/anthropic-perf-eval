@@ -4,8 +4,8 @@ The 16-round VC9 stagger-8 export starts at 929 cycles. Its greedy justification
 all 20 candidates for exceeding scratch capacity. The default ALAP cap then excluded the
 known 891-cycle schedule on the same graph. With the cap off and the LP-heavy workers removed,
 CP-SAT reached 928 in one wall-clock-limited run. The 928 schedule remains a model solution.
-The fixed-891 feasibility check in the uncapped export and the 16-round LNS comparison
-remain pending.
+Fixing the complete 891-cycle target in the uncapped stagger-8 model succeeds, including
+its scratch, encoding and shared-subtraction constraints (section 2.2).
 
 The separate VC12 891/932 comparison shows where the cycle gap comes from: idle scalar-ALU
 lanes during startup and a long tail as groups finish at different times. The sibling
@@ -111,19 +111,53 @@ all candidates exceed 1,536 scratch words. The separate greedy-only build report
 stagger 8 (section 2.1); the CP-SAT export uses 929. This motivates searching for schedules
 that compact while respecting scratch capacity.
 
-Superset test, arithmetic part (`scripts/research/cpsat_fix_check.py`, no solve; the idx -> op
-mapping is exact: 13,203 / 13,203 hinted cycles of the s9 model equal its greedy JSON):
+**Cap control.** The historical JSON-based checker reported 1,175 late primary values in
+`cap15`, none in `open`, and no violations among 70,965 unconditional linear rows.
+Regeneration reproduces those counts. That JSON reports split shifts only. Reading all
+issue, shift and lane values from the target proto instead gives **2,799** values outside
+the capped domains. Across all variables, including auxiliaries, the count is **3,108**.
+The largest primary exclusion is 429 cycles in both comparisons.
 
-| model (hint 929) | 891 values outside their domain | violated unconditional primary-only rows (of 70,965) |
-|---|---:|---:|
-| `cap15` | 1,175 (all late, up to 429 cycles) | 0 |
-| `open` (cap off) | 0 | 0 |
+**Fixed-target feasibility [P].** The two regenerated open models have identical ordered
+constraint protos (404,048), variable names by index (75,086), assumptions and objectives.
+At the export site we captured each model's ordered SSA ops and greedy hint cycles.
+All 13,203 ops matched by graph fields and auxiliary uses; all issue cycles matched their
+respective export. The 891 target hint supplies 75,079 values. The other seven variables
+have singleton domains. Every target value lies in the stagger-8 open model's domains.
+Fixing the full vector includes the 147 shared-subtraction cycles as well as all shift,
+select, constant and scratch decisions. With declared symmetry intact, CP-SAT returned
+`OPTIMAL` at 891 on the **fully fixed** model and reproduced every value. This supplies a
+feasible point at 891 for the original open stagger-8 model. Its unrestricted optimum
+and the search time needed to discover 891 from its own 929 hint remain open.
 
-The cap excludes the 891 assignment from the checked primary domains. Removing it clears all
-checked domain conflicts. Here `open` retains declared symmetry rows. The domain and row checks
-cover issue cycles, shift choices, and lane cycles. A fixed-target solve must still check that
-the model can complete the assignment, including its conditional rows and scratch cumulative.
-That check awaits slot S.
+**Native replay [M].** The regenerated stagger-9 greedy kernel matched the pinned file SHA-256
+`a8249743b5723ca182112a97808df5e11fa52556292a279ec346492b26403a7d`.
+Strict upstream correctness and speed checks returned 891 cycles, and the frozen-seven-word
+memory frame held. This replay covers the known target kernel. The 928 search incumbent
+has separate provenance and still needs lowering and replay.
+
+**Reproduction.** The source revision is `325799d6`. The tracked
+`docs/studies/stage1-graded-891-plan.json` at `f920d5e3` supplies `build_options`
+and the incumbent address encoding. Export those options to JSON, then run
+`scripts/research/export_891_arm.sh` with the matching source checkout, scheduler
+extension directory and a new output directory. Set `OPTS` to the options JSON
+and `PY` to the extension's matching Python. In a separate process using pip OR-Tools
+9.15.6755, run the following from the study checkout with the output directory as `BENCH`:
+
+```sh
+python scripts/research/cpsat_fix_check.py "$BENCH/r16-vc9-s8/open.pb" \
+  --target-model "$BENCH/r16-vc9-s9/open.pb" --solve --full-hint --expected-makespan 891
+```
+
+This two-proto command checks the model witness. The additional graph check accepts the
+source and target model-aligned scheduler JSONs as positional arguments. A standalone
+stagger-8 greedy JSON has the 932-cycle schedule and cannot supply that source sidecar.
+
+| Regenerated proto | SHA-256 |
+|---|---|
+| stagger 8, open | `0c9666861574547a74517e22ecedfdc2e2c62e0a743cfb04b0221f20f37dd60d` |
+| stagger 9, open | `563a7d7b21ce96778808ed9aa650bb8262233597ebec2b293c40070c99dad763` |
+| stagger 8, cap 15 | `1f7ed0213126739d5dc7120155be35b046dc571a7ee638b88939855b756cfd03` |
 
 ### 2.3 The tested VC12 tail window saved zero cycles [M, w9-cfg-verify]
 
@@ -200,6 +234,13 @@ Exports (model build only, hints complete and feasible): `cpsat-bench/r16-vc9-{s
   hint 929), preset `no-lp`, 4 workers: 929 -> **928** at deterministic time 1.8; bound 886.
   The run stopped on the 3,000 s wall-clock backstop at 19.1 of 30 deterministic time, so it is
   not reproducible; a model solution, not yet lowered to a kernel.
+- **Bounded LNS-only run on the regenerated VC9 stagger-8 open model.**
+  `cpsat_plain.py MODEL --preset lns-only --seed 0 --workers 4 --dtime 2 --wall 60 --log`
+  accepted the 929 hint at 23.59 seconds (1.832 deterministic time), with bound 886.
+  Six graph/random LNS calls closed their neighbourhoods with zero improvements. The
+  scheduling-specific neighbourhoods received zero calls. The run returned FEASIBLE at
+  929 after 60.3 seconds (1.94 deterministic time). The 3,000-second no-LP experiment
+  had a different budget, so these runs do not isolate a portfolio effect.
 - **No greedy warm start exists in the select-on-VALU basin.** The greedy (and its
   `--greedy-select-overflow valu`, which only handles one-op selects; W8) puts every two-op
   SelectChoice on flow. `scripts/research/list_schedule.py` (warm-start generator: greedy-order
@@ -331,9 +372,8 @@ variables.
 
 ### Order and acceptance
 
-1. On slot S, check fixed-891 feasibility in the open VC9 stagger-8 export. From its own
-   929-cycle hint, compare the LNS-only portfolio and `cpsat_lns.py` suffix/group
-   neighbourhoods against the recorded no-LP result. Record the model variant, incumbent
+1. From the verified open VC9 stagger-8 model’s own 929-cycle hint, compare the LNS-only portfolio and `cpsat_lns.py` suffix/group
+   neighbourhoods against no-LP under matched budgets. Record the model variant, incumbent
    trajectory, bound and stop condition.
 2. Stage C prototype at 4r/b64 and 6r/b64 (reduced rung): must match or beat the best known
    greedy/CP-SAT there before 16 rounds.

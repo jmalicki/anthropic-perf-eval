@@ -1,6 +1,7 @@
 """Guard the fixed-target check without importing or running OR-Tools."""
 
 import json
+import copy
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -152,3 +153,95 @@ def test_wrong_expected_makespan_never_reaches_solver(tmp_path, monkeypatch, cap
     )
     assert check.main() == 1
     assert "target makespan 2 does not match expected 891" in capsys.readouterr().err
+
+
+class FakeProto:
+    def __init__(self, value):
+        self.value = value
+
+    def SerializeToString(self, deterministic=False):
+        return self.value.encode()
+
+
+def full_model():
+    m = model()
+    m.variables.extend(
+        [
+            SimpleNamespace(name="cse_sub_active_0", domain=[0, 1]),
+            SimpleNamespace(name="cse_sub_cycle_0", domain=[0, 10]),
+            SimpleNamespace(name="", domain=[7, 7]),
+        ]
+    )
+    m.solution_hint.vars.extend([2, 3])
+    m.solution_hint.values.extend([1, 4])
+    m.constraints = [FakeProto("a"), FakeProto("b")]
+    m.objective = FakeProto("obj")
+    m.floating_point_objective = FakeProto("")
+    m.assumptions = []
+    return m
+
+
+def test_full_hint_fixes_cse_and_fills_singletons():
+    source, target = full_model(), full_model()
+    assign = check.full_hint_assignment(source, target)
+    assert assign == {0: 1, 1: 1, 2: 1, 3: 4, 4: 7}
+    ops, _ = check.index_ops(source)
+    check.validate_solve_inputs(source, ops, {0: 1}, schedule(), schedule(), target, assign, full_vector=True)
+
+
+def test_full_hint_rejects_reordered_rows_and_partial_hints():
+    source, target = full_model(), full_model()
+    target.constraints.reverse()
+    with pytest.raises(ValueError, match="constraints or order"):
+        check.full_hint_assignment(source, target)
+    target.constraints.reverse()
+    target.solution_hint.vars.pop()
+    target.solution_hint.values.pop()
+    with pytest.raises(ValueError, match="missing non-singleton"):
+        check.full_hint_assignment(source, target)
+
+
+def test_full_hint_requires_source_domain_containment():
+    source, target = full_model(), full_model()
+    source.variables[3].domain = [0, 3]
+    with pytest.raises(ValueError, match="outside a model domain"):
+        check.full_hint_assignment(source, target)
+
+
+@pytest.mark.parametrize("argv", [["source.pb", "one.json", "--full-hint"], ["source.pb"]])
+def test_json_pair_required_except_full_hint(argv, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["check", *argv])
+    with pytest.raises(SystemExit) as exc:
+        check.main()
+    assert exc.value.code == 2
+
+
+def test_full_response_requires_exact_vector():
+    check.validate_full_response({0: 1, 1: 2}, [1, 2])
+    for response in ([1], [1, 3], [1, 2, 0]):
+        with pytest.raises(ValueError, match="does not match"):
+            check.validate_full_response({0: 1, 1: 2}, response)
+
+
+def test_full_hint_without_json_accepts_only_exact_response(monkeypatch, capsys):
+    class CopyableModel:
+        def CopyFrom(self, other):
+            self.__dict__.update(copy.deepcopy(other.__dict__))
+
+    source, target = CopyableModel(), CopyableModel()
+    source.__dict__.update(full_model().__dict__)
+    target.__dict__.update(full_model().__dict__)
+    source.search_strategy = []
+    monkeypatch.setattr(check, "load_model", lambda path: source if path == "source.pb" else target)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["check", "source.pb", "--full-hint", "--solve", "--target-model", "target.pb", "--expected-makespan", "1"],
+    )
+    response = SimpleNamespace(solution=[1, 1, 1, 4, 7], deterministic_time=0.0, wall_time=0.0)
+    monkeypatch.setattr(check, "solve", lambda *args, **kwargs: ("FEASIBLE", 1, 1, response, None))
+    assert check.main() == 0
+    assert "native graph identity not checked" in capsys.readouterr().out
+    response.solution[3] = 5
+    assert check.main() == 1
+    assert "does not match" in capsys.readouterr().err
