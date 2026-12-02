@@ -671,9 +671,21 @@ mod cpsat_tests {
         for (op, &c) in solved.iter_mut().zip(&b.cycle_assignments) {
             op.cycle = c;
         }
-        let resolved = resolve(solved, &b.vector_const_resolution, zero).unwrap();
-        assert!(resolved.iter().all(|op| op.opcode != Opcode::ConstChoice));
-        assert!(resolved.iter().any(|op| op.opcode == Opcode::Eq));
+        let mut constraints = b.schedule_constraints;
+        apply_resolution(&mut solved, &mut HashMap::new(), &b.vector_const_resolution, zero, &mut [], &mut constraints)
+            .unwrap();
+        assert!(solved.iter().all(|op| op.opcode != Opcode::ConstChoice));
+        assert!(solved.iter().any(|op| op.opcode == Opcode::Eq));
+        assert_eq!(
+            constraints
+                .iter()
+                .filter(|c| matches!(c, crate::schedule_constraints::ScheduleConstraint::Domain { .. }))
+                .count(),
+            solved.len()
+        );
+        let cycles: Vec<_> = solved.iter().map(|op| op.cycle).collect();
+        crate::schedule_constraints::check_schedule_constraints(&solved, &cycles, &HashMap::new(), &constraints)
+            .unwrap();
     }
 
     #[test]
