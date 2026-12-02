@@ -310,6 +310,54 @@
       "free_shared_modes": false,
       "repair_hint": false,
       "lane_envelope": false
+    },
+    "lanes": {
+      "model_without_hints_sha256": "113506e511db9dcf31e2acb30387295a9c3c86fd2cc114890bb5113eed60ebef",
+      "parents": [
+        {
+          "score": 886,
+          "sha256": "4e0ca54821c2888fe5983bab38e5859323ed8a09fe2ca0a8d964414ad337df5f"
+        },
+        {
+          "score": 885,
+          "sha256": "1aa3ca0aa6e8d18cc51fd73eb2930e7a9ae9de5cf5e9f98f08849635614a2c89"
+        }
+      ],
+      "verified_parents": 2,
+      "target": 884,
+      "agreed_operation_cycles": 294,
+      "arms": {
+        "relink": {
+          "status": "UNKNOWN",
+          "stop": "deterministic budget",
+          "best": null,
+          "bound": 883.0,
+          "configured_deterministic_time": 0.8,
+          "consumed_deterministic_time": 0.8000473350863658,
+          "branches": 311,
+          "conflicts": 3,
+          "solutions": [],
+          "first_nonhint": null,
+          "origin": "",
+          "native_model_assignment_checked": false,
+          "scope": "neighborhood",
+          "restrictions": {
+            "cycle_domains": 12032,
+            "mode_domains": 3132,
+            "fixed_modes": 3132,
+            "lane_domains": 3296,
+            "hint_ops_from_shorter": 6435,
+            "hint_ops_from_longer": 5597,
+            "relink_cut": 451
+          },
+          "model_sha256": "6e0f82c19bb95ce5d41e2b7cb65e43c92947e55f751d3cf4b150d290073680bd"
+        }
+      },
+      "probing": 0,
+      "padding": 1,
+      "free_shared_modes": false,
+      "repair_hint": false,
+      "lane_envelope": true
     }
   },
   "aborted_lane_envelope_hint_repair": {

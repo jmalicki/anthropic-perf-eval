@@ -64,7 +64,10 @@ A diagnostic combined an envelope for scalar lanes active in both parents
 with hint repair. OR-Tools 9.15.6755 aborted in `MinimizeL1DistanceWithHint`
 on the `heuristics.fixed_search != nullptr` assertion. The process exited
 before reporting consumed deterministic time or a solver status. The driver
-rejects this combination. The lane-only retry is a separate arm.
+rejects this combination. The retry with ordinary hint handling narrowed
+3,296 active lane times and returned UNKNOWN at 0.800047 deterministic units
+with 311 branches, three conflicts and neighborhood bound 883. All nine
+completed solves left the supplied incumbent unchanged.
 
 ## Reproduce
 
@@ -128,3 +131,9 @@ uv run python scripts/build_slot.py run --slot S --who packet-crossover \
     --arm unrestricted --arm agreement --arm envelope --arm relink \
     --deterministic-time 0.65 --out artifacts/crossover/results
 ```
+
+To reproduce the deeper paired search, use `--arm envelope --arm relink
+--free-shared-modes --repair-hint --deterministic-time 1.6`. For the wider
+control supply `justify-0.pb` and `justify-1.pb` with `--arm unrestricted
+--arm envelope --deterministic-time 0.65`. The completed lane-only retry
+used `--arm relink --lane-envelope --deterministic-time 0.8`.
