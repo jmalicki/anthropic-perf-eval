@@ -724,11 +724,13 @@ impl ProblemSpec {
         if prefix == 0 {
             return None;
         }
-        // The carried address is rebased on the index pointer (`packet_address_reuse_terms`):
-        // never into or out of a tree-resident table, which lives at forest_p + offset.
+        // The rebase formula (`packet_address_reuse_terms`) assumes a linear record layout
+        // addressed from the index pointer. A bilinear table or a tree-resident table does
+        // not satisfy that assumption.
         if self.carry_visit(round)
             .is_some_and(|(table, count, _)| table.depth != depth || prefix > count
-                || table.tree_lease.is_some_and(|lease| !lease.tree_first) || table.is_tree_resident())
+                || table.tree_lease.is_some_and(|lease| !lease.tree_first) || table.is_tree_resident()
+                || table.bilinear.is_some())
         {
             return None;
         }
@@ -742,7 +744,8 @@ impl ProblemSpec {
             }));
             (self.round_depth(prior) == old.depth && prior + levels == round
                 && old.stride() % 2 == 1 && prefix <= eligible && read_old
-                && old.tree_lease.is_none_or(|lease| lease.tree_first) && !old.is_tree_resident())
+                && old.tree_lease.is_none_or(|lease| lease.tree_first) && !old.is_tree_resident()
+                && old.bilinear.is_none())
                 .then_some((prior, old))
         })
     }
@@ -984,7 +987,7 @@ impl ProblemSpec {
                     )
                 })
             {
-                return Err("packet_address_reuse_prefix needs untraced mirrored traversal and groups with an odd-stride source at the next packet or deep pointer start".into());
+                return Err("packet_address_reuse_prefix needs untraced mirrored traversal and groups with a linear odd-stride source at the next linear packet or deep pointer start".into());
             }
         }
 
@@ -1373,16 +1376,17 @@ impl ProblemSpec {
                 }
             }
         }
-        // Words of every other record table in this region.
+        // Words of every other record table sharing this backing storage. An input lease
+        // includes index storage, even when it also extends into the values array.
         let mut others = std::collections::BTreeSet::new();
         for other in self.packet_records.iter().filter(|r| r.depth != record.depth) {
             let t = other.table(self.batch_size);
-            if t.region != table.region {
+            if !t.shares_storage_with(table) {
                 continue;
             }
             match t.bilinear_starts() {
                 Some(s) => others.extend(s.iter().flat_map(|&a| (0..t.stride()).map(move |f| a as usize + f))),
-                None => others.extend(t.offset..t.offset + t.stored_words()),
+                None => others.extend(t.offset..t.offset + t.input_words()),
             }
         }
         let touched: std::collections::BTreeSet<usize> = ours.iter().map(|w| w / VLEN).collect();
@@ -1520,7 +1524,16 @@ impl ProblemSpec {
                 {
                     let values_start = self.batch_size;
                     let values_end = values_start.saturating_add(width);
-                    if table.offset.saturating_sub(table.read_prefix()) < values_end && values_start < table.read_end() {
+                    let overlaps = |lo, hi| lo < values_end && values_start < hi;
+                    let collision = if let Some(starts) = table.bilinear_starts() {
+                        // Each record reads a full vector. The encoded band starts and ends
+                        // on block boundaries, so its overlap with the aligned record
+                        // stores is also covered by these reads.
+                        starts.iter().any(|&start| overlaps(start as usize, start as usize + VLEN))
+                    } else {
+                        overlaps(table.offset.saturating_sub(table.read_prefix()), table.read_end())
+                    };
+                    if collision {
                         return Err("encoded gather values overlap the packet record input lease".into());
                     }
                 }
@@ -1574,12 +1587,10 @@ impl ProblemSpec {
                     .tree_word_span()
                     .zip(other_table.tree_word_span())
                     .is_some_and(|((a, b), (c, d))| a < d && c < b);
-                // A tree-resident table lives in tree memory, apart from the index-side tables.
-                let same_space = (table.region == crate::types::MemRegion::Tree)
-                    == (other_table.region == crate::types::MemRegion::Tree);
                 let linear = record.bilinear.is_none() && other.bilinear.is_none();
                 if other.depth.abs_diff(record.depth) < depth_span
-                    || (same_space && linear && table.offset < other_table.offset + other_table.input_words()
+                    || (table.shares_storage_with(other_table) && linear
+                        && table.offset < other_table.offset + other_table.input_words()
                         && other_table.offset < table.offset + table.input_words())
                     || tree_overlap
                 {

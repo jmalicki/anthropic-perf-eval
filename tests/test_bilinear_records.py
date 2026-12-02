@@ -59,3 +59,44 @@ def test_rejects_a_block_shared_with_the_grandparent_table():
     options = _options(packet_records=_records(strides=[-76, 32], offset=68))
     with pytest.raises(ValueError, match="bilinear packet record at depth 5"):
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+
+
+def test_rejects_overlap_with_a_record_leasing_input_storage():
+    # The leased D7 record uses the same index base as D3 and D5. Its first block at 96
+    # is after the D3 table, but its storage extends through blocks written by D5.
+    records = _records() + [{"depth": 7, "offset": 96, "fields": [2, 0, 1], "lease_values": True}]
+    options = _options(forest_height=8, rounds=9, packet_records=records)
+    with pytest.raises(ValueError, match="a stored block would overwrite another record table"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options), emit_only=True)
+
+
+def test_rejects_linear_carry_from_a_bilinear_record():
+    prefix = [32 if r == 7 else 0 for r in range(9)]
+    options = _options(
+        forest_height=8,
+        rounds=9,
+        deep_pointer_mode="window-flow",
+        deep_pointer_prefix=prefix,
+        packet_address_reuse_prefix=prefix,
+    )
+    with pytest.raises(ValueError, match="packet_address_reuse_prefix.*linear"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options), emit_only=True)
+
+
+def test_rejects_linear_carry_into_a_bilinear_record():
+    shallow, deep = _records()
+    shallow["stride"] = deep["bilinear"]["source_stride"] = 3
+    options = _options(packet_records=[shallow, deep], packet_address_reuse_prefix=[0, 0, 0, 0, 0, 32, 0])
+    with pytest.raises(ValueError, match="packet_address_reuse_prefix.*linear"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options), emit_only=True)
+
+
+def test_rejects_bilinear_blocks_overlapping_encoded_gather_values():
+    shallow, deep = _records(strides=[-96, 32], offset=128)
+    shallow["lease_values"] = deep["lease_values"] = True
+    # The nominal D5 offset is beyond the encoded values band [256, 384), but some
+    # bilinear records are near 320 and their setup overwrites the encoded nodes.
+    deep["offset"] = 400
+    options = _options(forest_height=8, rounds=9, packet_records=[shallow, deep], encoded_gather_depth=7)
+    with pytest.raises(ValueError, match="encoded gather values overlap the packet record input lease"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options), emit_only=True)
