@@ -8,6 +8,8 @@
   its schedules may be infeasible).
 - ``fix-enc``: fix SelectChoice and shift literals to a given solution (a RESTRICTION: diagnosis
   only; tells whether the encoding choice is what makes the proof hard).
+- ``merge-valu-alu``: one 60-slot cumulative for VALU (demand 8) and ALU (demand 1) instead of
+  two (a RELAXATION: diagnosis only).
 - ``lb=L``: makespan >= L (valid when L is a certified bound).
 - ``ub=U``: makespan <= U, hint dropped: a feasibility probe; INFEASIBLE proves makespan >= U+1 for this model.
 
@@ -58,6 +60,25 @@ def main() -> None:
         notes.append(f"{n} lane-order rows")
     if "no-scratch" in vs:
         notes.append(f"dropped {drop_named_constraints(m, ('cumul_scratch',))} scratch cumulative")
+    if "merge-valu-alu" in vs:
+        # RELAXATION: one cumulative of capacity 6*8 + 12 = 60 lane-slots, a vector op demanding 8 and a
+        # scalar lane 1, replaces the VALU and ALU cumulatives (every schedule of the model satisfies it).
+        cs = {c.name: c for c in m.constraints if c.WhichOneof("constraint") == "cumulative"}
+        cv, ca = cs["cumul_valu"].cumulative, cs["cumul_alu"].cumulative
+        assert cv.capacity.offset == 6 and not cv.capacity.vars and ca.capacity.offset == 12
+        ndrop = 0
+        new = m.constraints.add()
+        new.name = "merged_valu_alu"
+        nc = new.cumulative
+        nc.capacity.offset = 60
+        for src, mult in ((cv, 8), (ca, 1)):
+            for iv, dm in zip(src.intervals, src.demands):
+                assert not dm.vars
+                nc.intervals.append(iv)
+                d = nc.demands.add()
+                d.offset = dm.offset * mult
+        ndrop = drop_named_constraints(m, ("cumul_valu", "cumul_alu"))
+        notes.append(f"merged VALU+ALU cumulative ({len(nc.intervals)} intervals); dropped {ndrop}")
     if "fix-enc" in vs:
         with open(a.solution) as f:
             sol = json.load(f)

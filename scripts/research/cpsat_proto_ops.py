@@ -104,12 +104,17 @@ def make_makespan_only(model, names: dict[str, int]) -> None:
 
 
 def drop_named_constraints(model, prefixes: tuple[str, ...]) -> int:
-    """Remove constraints whose name starts with one of `prefixes`; return how many."""
-    keep = [c for c in model.constraints if not c.name.startswith(prefixes)]
-    n = len(model.constraints) - len(keep)
-    if n:
-        del model.constraints[:]
-        model.constraints.extend(keep)
+    """Neutralise constraints whose name starts with one of `prefixes` (each becomes an empty, always
+    true bool_and, keeping its index: intervals are referenced by constraint index, so deleting a
+    constraint before an interval would re-point every later reference); return how many."""
+    n = 0
+    for c in model.constraints:
+        if c.name.startswith(prefixes):
+            name = c.name
+            c.Clear()
+            c.name = f"dropped_{name}"
+            c.bool_and.SetInParent()
+            n += 1
     return n
 
 
