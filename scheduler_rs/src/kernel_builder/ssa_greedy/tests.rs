@@ -5107,6 +5107,39 @@ fn test_two_op_select_overflow() {
     }
 }
 
+#[test]
+fn test_two_op_select_overflow_counts_terminal_write() {
+    let mut emit = SsaEmitContext::new();
+    let cond_scalar = emit.emit_const(1);
+    let true_scalar = emit.emit_const(9);
+    let false_scalar = emit.emit_const(5);
+    let cond = emit.emit_vbroadcast(cond_scalar);
+    let true_value = emit.emit_vbroadcast(true_scalar);
+    let false_value = emit.emit_vbroadcast(false_scalar);
+    emit.emit_select_choice(cond, true_value, false_value);
+    emit.emit_select_choice(cond, true_value, false_value);
+    compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+
+    let shape = GreedyShape { select_overflow: SelectOverflow::Valu2 { limit: None }, ..Default::default() };
+    let mut fma = HashSet::new();
+    let mut shifted = HashSet::new();
+    let (outcome, agreement) = schedule_ssa_greedy_shaped(
+        &mut emit.ops,
+        GreedyRunConfig::default(),
+        GreedyRecords { select_choice_fma_ops: Some(&mut fma), ..GreedyRecords::shifts_only(&mut shifted) },
+        GreedyFixedChoices::default(),
+        &mut GreedyDiagnostics::new(false),
+        &shape,
+        &mut HashMap::new(),
+    ).unwrap();
+    assert_eq!(fma.len(), 1);
+    let moved = emit.ops.iter().find(|op| fma.contains(&op.id)).unwrap();
+    assert_eq!(outcome.cycles, moved.cycle as usize + 2);
+    assert_eq!(agreement.mismatched_cycles, 0, "{agreement:?}");
+    let (curve, _, _) = interval_liveness_curve(&emit.ops, None, &HashMap::new(), &fma, &HashMap::new()).unwrap();
+    assert_eq!(curve.last(), Some(&VLEN), "only the terminal destination lives after its write");
+}
+
 /// Force-schedule path (tight budget, adaptive policy): select overflow keeps the slot
 /// limits there too.
 #[test]
