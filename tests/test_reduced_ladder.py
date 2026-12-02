@@ -62,7 +62,7 @@ def test_only_compiler_built_natives_are_marked_compiler():
     # The project rule: a rung closes only when the compiler matches. Research synthesizers
     # and hand emitters must never be labelled "compiler".
     for name, rung in RUNGS.items():
-        if name.startswith(("warm-packet/", "spec-packet/", "bank-handoff/")):
+        if name.startswith(("warm-packet/", "spec-packet/", "bank-handoff/", "880-group-packet/")):
             assert rung.native_kind == "research-synth", name
         if name.startswith("packet-machine/"):
             assert rung.native_kind == "hand-emitter", name
