@@ -28,5 +28,9 @@ for shape in "${SHAPES[@]}"; do
             >"$out/$step.log" 2>&1 || { echo "FAILED: $shape $step (see $out/$step.log)"; exit 1; }
         grep -E '^\{' "$out/$step.log" | tail -n 5 || true
     done
+    echo "== $(date '+%F %T') $shape cpsat control (base plan, same settings)"
+    uv run python -m scripts.research.stage1_small cpsat --arm base --shape "$shape" --out "$out" \
+        >"$out/cpsat_base.log" 2>&1 || { echo "FAILED: $shape cpsat control (see $out/cpsat_base.log)"; exit 1; }
+    grep -E '^\{' "$out/cpsat_base.log" | tail -n 5 || true
 done
 echo "== $(date '+%F %T') done"

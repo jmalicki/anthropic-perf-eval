@@ -41,6 +41,8 @@ BASE_PLAN = ROOT / "docs/studies/stage1-portable-address-902-plan.json"
 SHAPES = {
     "r4-b64": {"rounds": 4, "batch": 64, "height": 10},
     "r16-b32": {"rounds": 16, "batch": 32, "height": 10},
+    # The cpsat-bench instance shape (cpsat-bounds' levels table).
+    "r3-b64": {"rounds": 3, "batch": 64, "height": 10},
     # Round prefixes at the benchmark batch, for the round-prefix rungs (w1b / w1-ladder).
     "r3-b256": {"rounds": 3, "batch": 256, "height": 10},
     "r4-b256": {"rounds": 4, "batch": 256, "height": 10},
@@ -94,6 +96,20 @@ def reduce_groups(plan: dict, groups: int) -> dict:
         if "greedy_groups_in_flight" in target:
             target["greedy_groups_in_flight"] = min(target["greedy_groups_in_flight"], groups)
     return out
+
+
+# The 902 base plan keeps its packet node tables in the index region (scheduler_rs config.rs:
+# "packet_groups requires at least 232 index words", "shallow packets require ... 256 index
+# words"), so it exists only at batch >= 256. Smaller batches need a packet-free base plan.
+BASE_PLAN_MIN_BATCH = 256
+
+
+def check_shape(shape: str) -> None:
+    if SHAPES[shape]["batch"] < BASE_PLAN_MIN_BATCH:
+        raise SystemExit(
+            f"{shape}: the 902 base plan needs batch >= {BASE_PLAN_MIN_BATCH} (packet tables live in the "
+            "index region); this shape needs a packet-free base plan"
+        )
 
 
 def shape_plan(shape: str) -> dict:
@@ -299,7 +315,7 @@ CPSAT_OPEN = {
     "cpsat_greedy_bounds": "policy-only",
 }
 # Stated per-shape budgets (deterministic time) before running; over budget = class B-cost.
-BUDGETS = {"r4-b64": 100.0, "r16-b32": 300.0, "r3-b256": 100.0, "r4-b256": 200.0}
+BUDGETS = {"r3-b64": 30.0, "r4-b64": 100.0, "r16-b32": 300.0, "r3-b256": 100.0, "r4-b256": 200.0}
 MIN_BUDGET = 10.0
 
 
@@ -340,17 +356,20 @@ def solve_exported(pb: Path, dtime: float, workers: int) -> dict:
     return rec
 
 
-def cpsat(shape: str, out: Path, dtime: float | None, workers: int = 4, encoding: str = "aa" + "b" * 30) -> dict:
-    """The pick built with the greedy and with CP-SAT (open model, makespan; the kernel is
+def cpsat(
+    shape: str, out: Path, dtime: float | None, workers: int = 4, encoding: str = "aa" + "b" * 30, arm: str = "pick"
+) -> dict:
+    """The pick (arm "pick") or the control (arm "base": the reduced base plan, no Stage 1
+    choice) built with the greedy and with CP-SAT (open model, makespan; the kernel is
     PROVED/PASSED), and the exported model solved again in Python for the cost record."""
     import os
 
     dtime = max(MIN_BUDGET, dtime if dtime is not None else BUDGETS[shape])
-    pick = json.loads((out / "pick_plan.json").read_text())
+    pick = json.loads((out / f"{arm}_plan.json").read_text())
     opts = dict(pick["build_options"])
-    res = {"budget": {"dtime": dtime, "workers": workers, "stated": BUDGETS[shape]}}
-    res["greedy"] = build_shape(pick, opts, shape, out, "pick.greedy", encoding)
-    pb = out / "pick.cpsat.pb"
+    res = {"arm": arm, "budget": {"dtime": dtime, "workers": workers, "stated": BUDGETS[shape]}}
+    res["greedy"] = build_shape(pick, opts, shape, out, f"{arm}.greedy", encoding)
+    pb = out / f"{arm}.cpsat.pb"
     os.environ["CPSAT_EXPORT_MODEL"] = str(pb)
     try:
         cp = dict(
@@ -360,7 +379,7 @@ def cpsat(shape: str, out: Path, dtime: float | None, workers: int = 4, encoding
             cpsat_time_limit=max(600.0, 30 * dtime),
             cpsat_workers=workers,
         )
-        res["cpsat_kernel"] = build_shape(pick, cp, shape, out, "pick.cpsat", encoding)
+        res["cpsat_kernel"] = build_shape(pick, cp, shape, out, f"{arm}.cpsat", encoding)
     finally:
         del os.environ["CPSAT_EXPORT_MODEL"]
     if pb.exists():
@@ -372,7 +391,7 @@ def cpsat(shape: str, out: Path, dtime: float | None, workers: int = 4, encoding
         text=True,
     )
     res["joint_bound_of_built_graph"] = joint.stdout.strip().splitlines()[-1] if joint.stdout.strip() else None
-    (out / "cpsat.json").write_text(json.dumps(res, indent=1))
+    (out / ("cpsat.json" if arm == "pick" else f"cpsat.{arm}.json")).write_text(json.dumps(res, indent=1))
     keep = ("cycles", "proved", "passed", "error")
     print(
         json.dumps({k: ({x: v.get(x) for x in keep} if k in ("greedy", "cpsat_kernel") else v) for k, v in res.items()})
@@ -389,9 +408,12 @@ def main(argv=None) -> int:
     ap.add_argument("--top", type=int, default=4)
     ap.add_argument("--dtime", type=float, default=None, help="CP-SAT deterministic time (default: BUDGETS; floor 10)")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--arm", choices=["pick", "base"], default="pick", help="cpsat: the Stage 1 pick or the control")
     args = ap.parse_args(argv)
     if args.cmd != "price" and not args.shape:
         ap.error("--shape is required")
+    if args.shape:
+        check_shape(args.shape)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.cmd == "plan":
         (args.out / "base_plan.json").write_text(json.dumps(shape_plan(args.shape), indent=1))
@@ -407,7 +429,7 @@ def main(argv=None) -> int:
     elif args.cmd == "solve":
         solve(args.shape, args.out, args.memory_contract, args.top)
     else:
-        cpsat(args.shape, args.out, args.dtime, args.workers)
+        cpsat(args.shape, args.out, args.dtime, args.workers, arm=args.arm)
     return 0
 
 

@@ -35,3 +35,14 @@ def test_shape_plans_have_the_shape():
         assert plan["rounds"] == s["rounds"] == len(plan["access"])
         assert plan["groups"] == s["batch"] // 8
         assert plan["build_options"]["batch_size"] == s["batch"]
+
+
+def test_small_batch_shapes_are_refused_for_the_902_base():
+    import pytest
+
+    for shape, s in ss.SHAPES.items():
+        if s["batch"] < ss.BASE_PLAN_MIN_BATCH:
+            with pytest.raises(SystemExit, match="packet-free base plan"):
+                ss.check_shape(shape)
+        else:
+            ss.check_shape(shape)
