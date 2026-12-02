@@ -1451,6 +1451,158 @@
       "deterministic_time": 0.12016949299943742,
       "incumbent": 131
     },
+    "large-hinted-extended": {
+      "model_sha256": "03ac0913a1383d83a86a7c5c5f5662654ccc41eb4bfd7be331313df2b78ea611",
+      "strategy": "hinted",
+      "initial_incumbent": 131,
+      "budget": 1.0,
+      "attempts": [
+        {
+          "scope": "full",
+          "status": "UNKNOWN",
+          "stop": "deterministic budget",
+          "budget": 1.0,
+          "deterministic_time": 1.0005990150365716,
+          "branches": 0,
+          "conflicts": 0,
+          "best": null,
+          "bound": 0.0,
+          "solutions": [],
+          "first_nonhint": null,
+          "before_deterministic_time": 0.0,
+          "cumulative_deterministic_time": 1.0005990150365716,
+          "incumbent": 131
+        }
+      ],
+      "seed": 1,
+      "workers": 1,
+      "span": 32,
+      "fold_calendar": false,
+      "slice_time": 0.1,
+      "full_fraction": 0.0,
+      "target": 128,
+      "seam_override": null,
+      "exported_floor": 1,
+      "deterministic_time": 1.0005990150365716,
+      "incumbent": 131
+    },
+    "large-hinted-final": {
+      "model_sha256": "03ac0913a1383d83a86a7c5c5f5662654ccc41eb4bfd7be331313df2b78ea611",
+      "strategy": "hinted",
+      "initial_incumbent": 131,
+      "budget": 12.0,
+      "attempts": [
+        {
+          "scope": "full",
+          "status": "OPTIMAL",
+          "stop": "proof",
+          "budget": 12.0,
+          "deterministic_time": 8.182370907320887,
+          "branches": 12111,
+          "conflicts": 0,
+          "best": 128,
+          "bound": 128.0,
+          "solutions": [
+            {
+              "makespan": 131,
+              "deterministic_time": 3.574044798109089,
+              "branches": 0
+            },
+            {
+              "makespan": 130,
+              "deterministic_time": 3.574044798109089,
+              "branches": 12111
+            },
+            {
+              "makespan": 129,
+              "deterministic_time": 5.030695472750529,
+              "branches": 11417
+            },
+            {
+              "makespan": 128,
+              "deterministic_time": 6.724609015270692,
+              "branches": 10982
+            }
+          ],
+          "first_nonhint": {
+            "makespan": 130,
+            "deterministic_time": 3.574044798109089,
+            "branches": 12111,
+            "changed_operation_cycles": 798
+          },
+          "before_deterministic_time": 0.0,
+          "cumulative_deterministic_time": 8.182370907320887,
+          "incumbent": 128
+        }
+      ],
+      "seed": 1,
+      "workers": 1,
+      "span": 32,
+      "fold_calendar": false,
+      "slice_time": 0.1,
+      "full_fraction": 0.0,
+      "target": 128,
+      "seam_override": null,
+      "exported_floor": 1,
+      "deterministic_time": 8.182370907320887,
+      "incumbent": 128
+    },
+    "large-hinted-proof": {
+      "model_sha256": "03ac0913a1383d83a86a7c5c5f5662654ccc41eb4bfd7be331313df2b78ea611",
+      "strategy": "hinted",
+      "initial_incumbent": 131,
+      "budget": 6.0,
+      "attempts": [
+        {
+          "scope": "full",
+          "status": "FEASIBLE",
+          "stop": "deterministic budget",
+          "budget": 6.0,
+          "deterministic_time": 6.724609015270692,
+          "branches": 12111,
+          "conflicts": 0,
+          "best": 129,
+          "bound": 128.0,
+          "solutions": [
+            {
+              "makespan": 131,
+              "deterministic_time": 3.574044798109089,
+              "branches": 0
+            },
+            {
+              "makespan": 130,
+              "deterministic_time": 3.574044798109089,
+              "branches": 12111
+            },
+            {
+              "makespan": 129,
+              "deterministic_time": 5.030695472750529,
+              "branches": 11417
+            }
+          ],
+          "first_nonhint": {
+            "makespan": 130,
+            "deterministic_time": 3.574044798109089,
+            "branches": 12111,
+            "changed_operation_cycles": 798
+          },
+          "before_deterministic_time": 0.0,
+          "cumulative_deterministic_time": 6.724609015270692,
+          "incumbent": 129
+        }
+      ],
+      "seed": 1,
+      "workers": 1,
+      "span": 32,
+      "fold_calendar": false,
+      "slice_time": 0.1,
+      "full_fraction": 0.0,
+      "target": 128,
+      "seam_override": null,
+      "exported_floor": 1,
+      "deterministic_time": 6.724609015270692,
+      "incumbent": 129
+    },
     "large-unfolded-0.002": {
       "model_sha256": "03ac0913a1383d83a86a7c5c5f5662654ccc41eb4bfd7be331313df2b78ea611",
       "strategy": "compress",
@@ -2177,6 +2329,97 @@
       "deterministic_time": 0.12018428299977321,
       "incumbent": 66
     },
+    "medium-hinted-extended": {
+      "model_sha256": "02e12ba8a59b7445bd65a0a47c9f87cd742a4531af5818e0fca6f3aadb8831c3",
+      "strategy": "hinted",
+      "initial_incumbent": 66,
+      "budget": 1.0,
+      "attempts": [
+        {
+          "scope": "full",
+          "status": "UNKNOWN",
+          "stop": "deterministic budget",
+          "budget": 1.0,
+          "deterministic_time": 1.00140248300091,
+          "branches": 0,
+          "conflicts": 0,
+          "best": null,
+          "bound": 0.0,
+          "solutions": [],
+          "first_nonhint": null,
+          "before_deterministic_time": 0.0,
+          "cumulative_deterministic_time": 1.00140248300091,
+          "incumbent": 66
+        }
+      ],
+      "seed": 1,
+      "workers": 1,
+      "span": 32,
+      "fold_calendar": false,
+      "slice_time": 0.1,
+      "full_fraction": 0.0,
+      "target": 64,
+      "seam_override": null,
+      "exported_floor": 1,
+      "deterministic_time": 1.00140248300091,
+      "incumbent": 66
+    },
+    "medium-hinted-proof": {
+      "model_sha256": "02e12ba8a59b7445bd65a0a47c9f87cd742a4531af5818e0fca6f3aadb8831c3",
+      "strategy": "hinted",
+      "initial_incumbent": 66,
+      "budget": 6.0,
+      "attempts": [
+        {
+          "scope": "full",
+          "status": "OPTIMAL",
+          "stop": "proof",
+          "budget": 6.0,
+          "deterministic_time": 4.448568563206061,
+          "branches": 23337,
+          "conflicts": 0,
+          "best": 64,
+          "bound": 64.0,
+          "solutions": [
+            {
+              "makespan": 66,
+              "deterministic_time": 2.611162399003802,
+              "branches": 0
+            },
+            {
+              "makespan": 65,
+              "deterministic_time": 2.611162399003802,
+              "branches": 23337
+            },
+            {
+              "makespan": 64,
+              "deterministic_time": 3.5303925852050027,
+              "branches": 23188
+            }
+          ],
+          "first_nonhint": {
+            "makespan": 65,
+            "deterministic_time": 2.611162399003802,
+            "branches": 23337,
+            "changed_operation_cycles": 240
+          },
+          "before_deterministic_time": 0.0,
+          "cumulative_deterministic_time": 4.448568563206061,
+          "incumbent": 64
+        }
+      ],
+      "seed": 1,
+      "workers": 1,
+      "span": 32,
+      "fold_calendar": false,
+      "slice_time": 0.1,
+      "full_fraction": 0.0,
+      "target": 64,
+      "seam_override": null,
+      "exported_floor": 1,
+      "deterministic_time": 4.448568563206061,
+      "incumbent": 64
+    },
     "medium-unfolded-0.002": {
       "model_sha256": "02e12ba8a59b7445bd65a0a47c9f87cd742a4531af5818e0fca6f3aadb8831c3",
       "strategy": "compress",
@@ -2699,6 +2942,57 @@
       "deterministic_time": 0.12070286399990357,
       "incumbent": 29
     },
+    "small-hinted-extended": {
+      "model_sha256": "69b0434815e426524a46acde9239eda1f129884fca70655a7a3af1ee82f4d1a4",
+      "strategy": "hinted",
+      "initial_incumbent": 29,
+      "budget": 1.0,
+      "attempts": [
+        {
+          "scope": "full",
+          "status": "OPTIMAL",
+          "stop": "proof",
+          "budget": 1.0,
+          "deterministic_time": 0.1780018619998559,
+          "branches": 4188,
+          "conflicts": 0,
+          "best": 28,
+          "bound": 28.0,
+          "solutions": [
+            {
+              "makespan": 29,
+              "deterministic_time": 0.13073866699989303,
+              "branches": 0
+            },
+            {
+              "makespan": 28,
+              "deterministic_time": 0.13073866699989303,
+              "branches": 4188
+            }
+          ],
+          "first_nonhint": {
+            "makespan": 28,
+            "deterministic_time": 0.13073866699989303,
+            "branches": 4188,
+            "changed_operation_cycles": 96
+          },
+          "before_deterministic_time": 0.0,
+          "cumulative_deterministic_time": 0.1780018619998559,
+          "incumbent": 28
+        }
+      ],
+      "seed": 1,
+      "workers": 1,
+      "span": 32,
+      "fold_calendar": false,
+      "slice_time": 0.1,
+      "full_fraction": 0.0,
+      "target": 28,
+      "seam_override": null,
+      "exported_floor": 1,
+      "deterministic_time": 0.1780018619998559,
+      "incumbent": 28
+    },
     "small-unfolded-0.002": {
       "model_sha256": "69b0434815e426524a46acde9239eda1f129884fca70655a7a3af1ee82f4d1a4",
       "strategy": "compress",
@@ -2859,20 +3153,89 @@
     "small-folded-0.002",
     "small-folded-0.02",
     "small-folded-0.12",
+    "small-hinted-extended",
     "small-unfolded-0.002",
     "small-unfolded-0.02",
     "small-unfolded-0.12",
     "medium-folded-0.002",
     "medium-folded-0.02",
     "medium-folded-0.12",
+    "medium-hinted-proof",
     "medium-unfolded-0.002",
     "medium-unfolded-0.02",
     "medium-unfolded-0.12",
     "large-folded-0.002",
     "large-folded-0.02",
     "large-folded-0.12",
+    "large-hinted-final",
+    "large-hinted-proof",
     "large-unfolded-0.002",
     "large-unfolded-0.02",
     "large-unfolded-0.12"
-  ]
+  ],
+  "followup_native_repair": {
+    "model_sha256": "84c16069832efd2e34dfc0c8e56b6665492ff102740574e724b9f8911061b3a9",
+    "strategy": "compress",
+    "initial_incumbent": 884,
+    "budget": 1.6,
+    "attempts": [
+      {
+        "seam": 852,
+        "span": 32,
+        "free_operations": 422,
+        "fixed_variables": 22517,
+        "cross_window_precedence_repairs": 0,
+        "scope": "neighborhood",
+        "target": 883,
+        "status": "UNKNOWN",
+        "stop": "deterministic budget",
+        "budget": 0.8,
+        "deterministic_time": 1.0192575270597395,
+        "branches": 3624,
+        "conflicts": 10,
+        "best": null,
+        "bound": 883.0,
+        "solutions": [],
+        "first_nonhint": null,
+        "before_deterministic_time": 0.0,
+        "cumulative_deterministic_time": 1.0192575270597395,
+        "incumbent": 884
+      },
+      {
+        "seam": 852,
+        "span": 64,
+        "free_operations": 762,
+        "fixed_variables": 21740,
+        "cross_window_precedence_repairs": 0,
+        "scope": "neighborhood",
+        "target": 883,
+        "status": "UNKNOWN",
+        "stop": "deterministic budget",
+        "budget": 0.5807424729402606,
+        "deterministic_time": 0.5811199699859918,
+        "branches": 640,
+        "conflicts": 0,
+        "best": null,
+        "bound": 882.0,
+        "solutions": [],
+        "first_nonhint": null,
+        "before_deterministic_time": 1.0192575270597395,
+        "cumulative_deterministic_time": 1.6003774970457312,
+        "incumbent": 884
+      }
+    ],
+    "seed": 1,
+    "workers": 1,
+    "span": 32,
+    "fold_calendar": false,
+    "slice_time": 0.8,
+    "full_fraction": 0.0,
+    "target": 883,
+    "seam_override": [
+      852
+    ],
+    "exported_floor": 880,
+    "deterministic_time": 1.6003774970457312,
+    "incumbent": 884
+  }
 }

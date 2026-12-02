@@ -39,6 +39,16 @@ certifies these three target scores.
 | 64 | 66 | 0.00002976 | 0.00003411 | UNKNOWN |
 | 128 | 131 | 0.00013772 | 0.00014695 | UNKNOWN |
 
+The extended full hinted runs measured finite times to the same three targets
+and their unrestricted proofs. These runs used larger budgets to observe
+those endpoints.
+
+| Known target | Full first nonhint score and time | Full time to known target | Full proof time |
+| ---: | --- | ---: | ---: |
+| 28 | 28 at 0.130739 | 0.130739 | 0.178002 |
+| 64 | 65 at 2.611162 | 3.530393 | 4.448569 |
+| 128 | 130 at 3.574045 | 6.724609 | 8.182371 |
+
 The native input SHA-256 was
 `84c16069832efd2e34dfc0c8e56b6665492ff102740574e724b9f8911061b3a9`.
 This is the exact 884 compiler export with 57 static rows and a complete
@@ -62,14 +72,16 @@ shrunk the interval lists and reached this checkpoint at nearly the same
 deterministic time. It took slightly more deterministic work on the three
 known-optimum cases. Folding is an opt-in ablation.
 
-The native repairs returned no 883 witness. All native runs retained the
-independently verified 884 incumbent. Branch counts measure earlier access to
-search in the temporary models. The reduced cases demonstrate faster access to
-known optima on the planted-gap fixtures. The certified full-size range remains 880–884.
+All native runs retained the independently verified 884 incumbent. The
+counter includes probing and search branches. The reduced cases provide the
+measured time to nonhint solutions and known optima on the planted-gap
+fixtures. A deeper pair of repairs around the branch-bearing cut at 852
+consumed 1.600377 deterministic units and returned UNKNOWN for 883. The
+certified full-size range remains 880–884.
 
 The decision record includes all attempts, solver statuses, branch counts,
-deterministic stopping points and improved witness events. All 18 reduced
-repair assignments were checked against their original model's domains,
+deterministic stopping points and improved witness events. All 22 retained
+reduced assignments were checked against their original model's domains,
 precedences and issue capacities. [Decision record](cpsat-incumbent-calendar-results.json)
 
 ## Reproduce
@@ -92,7 +104,10 @@ Use `--fold-calendar` for the paired repair ablation and
 0.6 and 2 deterministic units. The reduced checkpoints are 0.002, 0.02 and 0.12. The reduced fixtures plant a
 saturated feasible schedule and spread its hint with one or more idle cycles.
 Their optima equal the capacity floor because the planted schedule satisfies
-every precedence and fills each issue resource. Reduced arms use span 8,
+every precedence and fills each issue resource. The extended full hinted
+budgets were 1, 6 and 12 for the 28, 64 and 128 targets respectively. The
+deeper native diagnostic used `--seam 852 --span 32 --deterministic-time 1.6
+--slice-time 0.8 --full-fraction 0`. Reduced arms use span 8,
 one-third of the configured budget per repair and the known optimum as target.
 
 The report preserves each requested and consumed deterministic budget.
