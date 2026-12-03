@@ -66,3 +66,24 @@ def test_scalar_alu_engine_prices_are_charged_with_either_projection():
     for projected in (True, False):
         _, report = select(src, prices, 1, project_valu_shift=projected)
         assert report["saved_arithmetic_lanes"] == 1
+
+
+def test_helper_rejects_change_to_an_unused_load_address():
+    import pytest
+    from scripts.research.priced_port_materialization import verified_rewrite
+    from scripts.research.constant_splat_calendar import operations, source_slots
+
+    src = tape({"load": [["const", 5, 2]]}, {"load": [["load", 22, 5]]})
+    changed = [{"load": [["const", 5, 9999]]}, src["instrs"][1]]
+    with pytest.raises(ValueError, match="memory read"):
+        verified_rewrite(src, changed, operations(source_slots(src)))
+
+
+def test_shape_requires_complete_consistent_header():
+    import pytest
+    from scripts.research.priced_port_materialization import checked_layouts
+
+    with pytest.raises(ValueError, match="rounds"):
+        checked_layouts({"forest_height": 2, "batch_size": 8})
+    with pytest.raises(ValueError, match="n_nodes"):
+        checked_layouts(tape() | {"n_nodes": 14})
