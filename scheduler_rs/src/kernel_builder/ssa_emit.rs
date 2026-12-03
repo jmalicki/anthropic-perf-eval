@@ -793,6 +793,22 @@ impl SsaTickTockKernelBuilder {
         self.emit.emit_select_choice(cond, true_val, false_val)
     }
 
+    /// `cond ? t : f` over two constants as one SelectChoice: flow VSELECT, or one multiply_add
+    /// `cond * (t - f) + f`. The pair's vectors are emitted once and shared.
+    fn select_constants(&mut self, cond: crate::types::VReg, t: i64, f: i64) -> crate::types::VReg {
+        let (true_val, delta, base) = match self.ctx.constant_select_pairs.get(&(t, f)) {
+            Some(&pair) => pair,
+            None => {
+                let base = self.v_constant(f);
+                let delta = self.v_constant(t.wrapping_sub(f));
+                let true_val = self.emit.emit_valu(Opcode::Add, base, delta);
+                self.ctx.constant_select_pairs.insert((t, f), (true_val, delta, base));
+                (true_val, delta, base)
+            }
+        };
+        self.emit.emit_select_choice_shared_delta(cond, true_val, delta, base)
+    }
+
     /// 2-way selection with precomputed delta: cond ? (base + delta) : base (one SelectChoice).
     fn select_2way_with_delta(
         &mut self,
@@ -1813,13 +1829,19 @@ impl SsaTickTockKernelBuilder {
             self.config.spec.packet_strided_parity(round + 1, g).is_some()
         });
         let bank_anchors = self.config.spec.packet_anchor_bank(table.depth, g).is_some();
+        let single_bank = table.anchor.filter(|_| !bank_anchors).and_then(|anchor| {
+            let count = self.config.spec.packet_records.iter()
+                .find(|r| r.depth == table.depth)?.anchor_bank_count?;
+            Some((anchor.field, g % count))
+        });
+        let bank_words = single_bank.map(|(_, bank)| self.single_anchor_bank(bank));
         let mut packets = Vec::new();
         let descendants: Vec<_> = if strided {
             Vec::new()
         } else {
             (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect()
         };
-        let pointers: Vec<_> = table.anchor.filter(|_| !bank_anchors)
+        let pointers: Vec<_> = table.anchor.filter(|_| !bank_anchors && single_bank.is_none())
             .into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
@@ -1835,6 +1857,11 @@ impl SsaTickTockKernelBuilder {
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
             }
+            if let (Some((field, bank)), Some(addresses)) = (single_bank, bank_words.as_ref()) {
+                // Right after the load, before the next overlapping one (packet_select).
+                self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, (VLEN * bank + lane) as i64));
+                self.emit.emit_store(addresses[lane], words[table.read_prefix() + field]);
+            }
             if strided {
                 packets.push((packet, words));
             }
@@ -1846,9 +1873,35 @@ impl SsaTickTockKernelBuilder {
             self.ctx.packet_select_inputs[g] = packets;
         }
         self.ctx.packet_anchors[g] = pointers.into_iter().map(|(_, (vector, _))| vector).collect();
+        if let (Some((_, bank)), Some(addresses)) = (single_bank, bank_words) {
+            // Read the bank back at once, so a later group may reuse it (exact memory edges
+            // order the next group's stores after this load).
+            self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, (VLEN * bank) as i64, VLEN as u32));
+            self.ctx.packet_anchors[g] = vec![self.emit.emit_vload(addresses[0])];
+        }
         self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
         self.ctx.packet_mixed[g] = true;
         self.ctx.all_val[g] = Some(mixed);
+    }
+
+    /// The eight word addresses of single-anchor bank `bank` (value block `bank`), shared by
+    /// every group that uses it.
+    fn single_anchor_bank(&mut self, bank: usize) -> Vec<VReg> {
+        if let Some(words) = self.ctx.single_anchor_banks.get(&bank) {
+            return words.clone();
+        }
+        let values = self.ctx.val_p.unwrap();
+        let words: Vec<_> = (0..VLEN).map(|lane| {
+            let offset = (VLEN * bank + lane) as i64;
+            if offset == 0 {
+                values
+            } else {
+                let constant = self.emit.emit_const_choice(offset);
+                self.emit.emit_alu(Opcode::Add, values, constant)
+            }
+        }).collect();
+        self.ctx.single_anchor_banks.insert(bank, words.clone());
+        words
     }
 
     fn emit_packet_child_xor(&mut self, group: usize, bit: VReg, selected: usize) {
@@ -1968,7 +2021,13 @@ impl SsaTickTockKernelBuilder {
         let offset = self.emit.emit_const_choice((2 * lane + 2) as i64);
         let scalar = self.emit.emit_alu(Opcode::Sub, offset, self.ctx.forest_p.unwrap());
         let base = self.emit.emit_vbroadcast(scalar);
-        let minus_one = self.emit.emit_valu(Opcode::Sub, base, self.ctx.v_1.unwrap());
+        // With select_choice_forms: base + (-1), so the addend select can be a SelectChoice.
+        let minus_one = if self.config.spec.select_choice_forms {
+            let negative_one = self.v_constant(-1);
+            self.emit.emit_valu(Opcode::Add, base, negative_one)
+        } else {
+            self.emit.emit_valu(Opcode::Sub, base, self.ctx.v_1.unwrap())
+        };
         self.ctx.deep_terminal_scalar_bias = Some((base, minus_one));
         (base, minus_one)
     }
@@ -2075,8 +2134,14 @@ impl SsaTickTockKernelBuilder {
             };
             if mode == DeepPointerMode::WindowFlow {
                 if self.ctx.deep_pointer_bias_minus_one.is_none() {
-                    self.ctx.deep_pointer_bias_minus_one =
-                        Some(self.emit.emit_valu(Opcode::Sub, bias, self.ctx.v_1.unwrap()));
+                    // With select_choice_forms: bias + (-1), the addend SelectChoice's true value.
+                    let minus_one = if self.config.spec.select_choice_forms {
+                        let negative_one = self.v_constant(-1);
+                        self.emit.emit_valu(Opcode::Add, bias, negative_one)
+                    } else {
+                        self.emit.emit_valu(Opcode::Sub, bias, self.ctx.v_1.unwrap())
+                    };
+                    self.ctx.deep_pointer_bias_minus_one = Some(minus_one);
                 }
             } else {
                 next = self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), bias);
@@ -2103,7 +2168,13 @@ impl SsaTickTockKernelBuilder {
             } else {
                 (self.ctx.deep_pointer_bias.unwrap(), self.ctx.deep_pointer_bias_minus_one.unwrap())
             };
-            let addend = self.emit.emit_vselect(bit, minus_one, base);
+            let addend = if self.config.spec.select_choice_forms {
+                // Flow VSELECT or one multiply_add (bit * -1 + base), the scheduler's pick.
+                let negative_one = self.v_constant(-1);
+                self.emit.emit_select_choice_shared_delta(bit, minus_one, negative_one, base)
+            } else {
+                self.emit.emit_vselect(bit, minus_one, base)
+            };
             self.emit.emit_fma(pointer, self.ctx.v_2.unwrap(), addend)
         } else {
             let bit = self.emit.emit_valu(Opcode::And, value, one);
@@ -2256,7 +2327,16 @@ impl SsaTickTockKernelBuilder {
                                     self.emit.emit_fma(right, step, half)
                                 }
                                 [anchor] => {
-                                    let digit = self.emit.emit_fma(left, self.ctx.v_2.unwrap(), right);
+                                    let digit_flow = self.config.spec.packet_records.iter()
+                                        .any(|r| r.depth == tree_depth && r.digit_flow);
+                                    let digit = if digit_flow {
+                                        // 2b + b' for bits b, b' in {0, 1}.
+                                        // SelectChoices: flow VSELECT or the multiply_add form, the solver's pick.
+                                        let high = self.select_constants(right, 3, 2);
+                                        self.select_2way(left, high, right)
+                                    } else {
+                                        self.emit.emit_fma(left, self.ctx.v_2.unwrap(), right)
+                                    };
                                     let negative_stride = self.v_constant(-(table.stride() as i64));
                                     self.emit.emit_fma(digit, negative_stride, *anchor)
                                 }
@@ -2285,9 +2365,7 @@ impl SsaTickTockKernelBuilder {
                                 .expect("a bilinear record's users visit the record two levels up");
                             debug_assert_eq!(visited + 2, round);
                             let first = self.ctx.path_bits[g][tree_depth - 2];
-                            let right = self.v_constant(placement.strides[0]);
-                            let left = self.v_constant(placement.strides[1]);
-                            let step = self.emit.emit_vselect(first, left, right);
+                            let step = self.select_constants(first, placement.strides[1], placement.strides[0]);
                             let not_one = self.v_constant(!1i64);
                             let lazy = self.ctx.all_val[g].unwrap();
                             let signed = self.emit.emit_valu(Opcode::Or, lazy, not_one);
@@ -2360,10 +2438,10 @@ impl SsaTickTockKernelBuilder {
                         .any(|r| r.depth == tree_depth - 2 && r.continue_pointer_flow);
                     if flow {
                         // K - 2b - b' as a select tree over four constants (bits are 1 on the left).
-                        let [c0, c1, c2, c3] = [k, k - 1, k - 2, k - 3].map(|c| self.v_constant(c));
-                        let right_first = self.emit.emit_vselect(second, c1, c0);
-                        let left_first = self.emit.emit_vselect(second, c3, c2);
-                        let offset = self.emit.emit_vselect(first, left_first, right_first);
+                        // SelectChoices: flow VSELECT or the multiply_add form, the solver's pick.
+                        let right_first = self.select_constants(second, k - 1, k);
+                        let left_first = self.select_constants(second, k - 3, k - 2);
+                        let offset = self.select_2way(first, left_first, right_first);
                         self.emit.set_next_var_type(VarType::Address);
                         self.emit.emit_valu(Opcode::Add, record_address, offset)
                     } else {

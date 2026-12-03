@@ -115,6 +115,17 @@ impl Pass for AssignAddressesPass {
         }
         // vreg_def is required by address assignment and may be empty by design; always copy.
         assign_config.vreg_def = ctx.vreg_def.clone();
+        // A cut sub-program: its live-ins are in scratch from the start (at their declared
+        // address, if any), its live-outs stay there after the end.
+        if let Some(boundary) = &ctx.subprogram {
+            for (vreg, live_in) in &boundary.live_ins {
+                assign_config.live_in_vregs.insert(*vreg);
+                if let Some(addr) = live_in.addr {
+                    assign_config.fixed_vregs.insert(*vreg, addr);
+                }
+            }
+            assign_config.live_out_vregs = boundary.live_outs.iter().copied().collect();
+        }
 
         let address_result = assign_addresses(&ctx.ops, &assign_config)?;
 
