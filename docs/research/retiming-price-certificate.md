@@ -36,6 +36,8 @@ A sparse three-interval integer certificate rules out all 883-cycle retimings of
 
 The [certificate](../studies/retiming-price-883.json) was found with a continuous LP. Verification uses only integer capacities and integer arithmetic. It independently reproduced the same bound from the compact dependence export and from lifting the complete physical tape with the frozen and extended header memory edges. Both inputs had 18,320 issue groups. The optimization had 25 nonzero thresholds, 10 projected implications, and certified max-flow value 10. The prior matching CP-SAT run reached its six-unit deterministic-time limit without a conclusion. The proof does not cover wider retiming windows, different slot encodings, or different address assignments. [Guarded physical tape construction](https://github.com/jmalicki/anthropic-perf-eval/pull/398)
 
+For the optional same-tick VALU-to-ALU encoding, see [shift-aware certificates](shift-aware-retiming-proofs.md).
+
 ## Checking a certificate
 
 ```sh

@@ -1,6 +1,6 @@
 # Discovering sparse retiming price certificates
 
-The [bucket calendar](retiming-buckets.md) can supply a floating-point search for an exact [retiming price certificate](retiming-price-certificate.md). The discovery command accepts a physical native tape or the same graph exports as the independent checker. It preserves the input's issue engines and lifted precedence. For a tape, the lift includes the seven-word and eight-word header layouts.
+The [bucket calendar](retiming-buckets.md) can supply a floating-point search for an exact [retiming price certificate](retiming-price-certificate.md). The discovery command accepts a physical native tape or the same graph exports as the independent checker. It preserves the input's lifted precedence and uses fixed issue engines by default. For a tape, the lift includes the seven-word and eight-word header layouts.
 
 ```sh
 uv run python -m scripts.research.discover_retiming_prices guarded.kernel.json \
@@ -10,6 +10,8 @@ uv run python -m scripts.research.discover_retiming_prices guarded.kernel.json \
 ```
 
 Omitting `--advance` or `--delay` leaves that direction limited by the horizon and precedence. Use `--endpoints HEAD TAIL` to make those first and last ticks unit buckets. Optional `--interior-width` partitions the remaining interval. The report records the exact input digest, movement limits, inclusive bucket ends, the iteration count and configured deterministic work budget for one-thread GLOP, and any verified certificate. GLOP's Python interface reports iterations but does not expose consumed deterministic units.
+
+Use `--project-valu-shift` to allow [synchronous scalar encoding](shift-aware-retiming-proofs.md) when discovering prices. The input must carry original slot opcodes, and a verified certificate records the selected mode.
 
 ## From a bucket LP to integer prices
 

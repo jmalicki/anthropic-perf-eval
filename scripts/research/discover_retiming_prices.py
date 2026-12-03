@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 import math
@@ -115,7 +115,7 @@ def discover(graph: Graph, calendar: BucketCalendar, deterministic_time: float) 
         if not prices or prices in checked:
             continue
         checked.add(prices)
-        certificate = Certificate(scope.horizon, scope.earlier, scope.later, prices)
+        certificate = replace(scope, prices=prices)
         result = verify(graph, certificate)
         if result.status == "capacity_infeasible":
             return Discovery(status_name, iterations, total_slack, *stats, len(checked), scale, certificate, result)
@@ -152,6 +152,9 @@ def write_certificate(destination: Path, certificate: Certificate) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="compact graph, kernel_lift graph or native tape JSON")
+    parser.add_argument(
+        "--project-valu-shift", action="store_true", help="allow eligible VALUs to issue on eight simultaneous ALUs"
+    )
     parser.add_argument("--horizon", type=int, required=True)
     parser.add_argument("--advance", type=int, help="maximum ticks earlier than the original issue")
     parser.add_argument("--delay", type=int, help="maximum ticks later than the original issue")
@@ -167,9 +170,7 @@ def main() -> int:
             require_new_output(args.input, args.certificate)
         raw = args.input.read_bytes()
         data = json.loads(raw)
-        if "relaxed_scratch" in data:
-            raise ValueError("expected a machine-legal source tape")
-        graph = Graph.from_json(data)
+        graph = Graph.from_json(data, project_valu_shift=args.project_valu_shift)
         ends = interval_ends(args.horizon, *args.endpoints, args.interior_width)
         calendar = build_bucket_calendar(graph, args.horizon, ends, advance=args.advance, delay=args.delay)
         result = discover(graph, calendar, args.deterministic_time)
@@ -180,6 +181,7 @@ def main() -> int:
             "advance": args.advance,
             "delay": args.delay,
             "horizon": args.horizon,
+            "project_valu_shift": calendar.scope.project_valu_shift,
             "pooled_capacity_rows": len(calendar.capacities),
             "thresholds": len(calendar.thresholds),
             "deterministic_budget": args.deterministic_time,

@@ -168,3 +168,33 @@ def test_cli_exclusive_publication_protects_link_created_during_discovery(tmp_pa
     assert destination.samefile(source)
     assert source.read_bytes() == contents
     assert set(tmp_path.iterdir()) == {source, destination}
+
+
+def test_discovery_cli_emits_shift_aware_certificate_for_lane_overload(tmp_path, monkeypatch, capsys):
+    ops = [{"engine": "valu", "slot": ["vbroadcast", 8 * j, 100], "cycle": 0} for j in range(6)]
+    ops.extend({"engine": "valu", "slot": ["^", 48 + 8 * j, 64, 72], "cycle": 1} for j in range(2))
+    source, certificate = tmp_path / "slots.json", tmp_path / "prices.json"
+    source.write_text(json.dumps({"ops": ops, "edges": []}))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "prices",
+            str(source),
+            "--horizon",
+            "1",
+            "--advance",
+            "1",
+            "--certificate",
+            str(certificate),
+            "--project-valu-shift",
+        ],
+    )
+    assert discovery.main() == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["project_valu_shift"] is True
+    proof = Certificate.from_json(json.loads(certificate.read_text()))
+    assert proof.project_valu_shift is True
+    assert proof.prices == (Price("arithmetic lanes", 0, 1),)
+    graph = Graph.from_json(json.loads(source.read_text()), project_valu_shift=True)
+    assert verify(graph, proof).deficit == 4
