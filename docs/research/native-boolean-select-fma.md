@@ -18,6 +18,8 @@ The native offer model with default shared SUBs has 72,396 variables, 124 exactl
 
 A separate 882 decision used the same native model. It fixed the implementation choice for that affine site and supplied timing neighborhoods of ±2 ticks around verified physical lineage where available. The 23,277 hints included 7,280 lane timings and six synchronous shifts identified by matching original port lineage. The decision returned UNKNOWN at 4.001535 deterministic units with 11,972 branches, 46 conflicts and bound 880. This radius-limited solve left 882 unresolved. The published post-scheduling 882 uses further physical rewrites and remains a separate result.
 
+On the original 883 calendar, the target's Boolean predicate is ready at tick 37 and its next consumer issues at 44. All six VALU and twelve ALU slots are occupied at every tick 37–43. An FMA at this site therefore requires moving at least one arithmetic issue. A control fixing the native calendar from tick 96 onward and requiring the affine form ended UNKNOWN at 5.000042 deterministic units with bound 883. The general 12-unit run keeps both encodings available.
+
 A tighter control fixed the same named positions to their exact retimed ticks. It ended incomplete during presolve after 0.029313 deterministic units with UNKNOWN and no incumbent. The fixed positions provide no infeasibility proof.
 
 ## Matched address-CSE source
