@@ -12,11 +12,22 @@ from scripts.kernel_lift import simulator_cycles
 from scripts.output_paths import require_distinct_outputs
 from scripts.research import calendar_unit_fma, discover_affine_startup, physical_operand_sharing, reuse_store_pointers
 from scripts.research.affine_select_repack import read_json, repack
-from scripts.research.constant_issue_repair import instruction_digest, lift_source, verify_reference
+from scripts.research.constant_issue_repair import checked_layouts, instruction_digest, lift_source, verify_reference
 from scripts.research.constant_issue_search import discover, find_flow_calendar
 from scripts.research.constant_splat_calendar import compact_earlier_broadcasts
 from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
-from verification.packet_layout_frame import compare
+from verification.packet_layout_frame import compare, validate_straight_line_tape
+
+
+def calendar_counts(instructions):
+    cycles = simulator_cycles(instructions)
+    issued_rows = sum(any(slots for engine, slots in row.items() if engine != "debug") for row in instructions)
+    return {
+        "cycles": cycles,
+        "calendar_rows": len(instructions),
+        "counted_empty_rows": cycles - issued_rows,
+        "inactive_rows": len(instructions) - cycles,
+    }
 
 
 def cold_retime(source, *, flow_budget=12.0, startup_budget=5.0, sharing_budget=1.0, contraction_budget=95.0):
@@ -24,17 +35,34 @@ def cold_retime(source, *, flow_budget=12.0, startup_budget=5.0, sharing_budget=
     budgets = (flow_budget, startup_budget, sharing_budget, contraction_budget)
     if not all(math.isfinite(budget) and budget > 0 for budget in budgets):
         raise ValueError("all deterministic budgets must be finite and positive")
+    if not isinstance(source, dict) or not isinstance(source.get("instrs"), list):
+        raise ValueError("expected a native kernel JSON with instruction bundles")
+    if "relaxed_scratch" in source:
+        raise ValueError("expected a kernel with the machine's scratch limit")
+    frozen, _ = checked_layouts(source)
+    if (frozen.forest_height, frozen.batch_size, frozen.rounds) != (10, 256, 16):
+        raise ValueError("the native 883 route expects height 10, batch 256 and 16 rounds")
+    validate_straight_line_tape(source["instrs"])
+    native_counts = calendar_counts(source["instrs"])
+    if native_counts["cycles"] != 883 or native_counts["counted_empty_rows"] == 883:
+        raise ValueError("the source must contain physical instructions and execute in 883 cycles")
     stages = {}
 
     def record(name, tape, **details):
         stages[name] = {
-            "cycles": simulator_cycles(tape["instrs"]),
-            "instruction_sha256": instruction_digest(tape["instrs"]),
             **details,
+            **calendar_counts(tape["instrs"]),
+            "instruction_sha256": instruction_digest(tape["instrs"]),
         }
 
     def finish(status, result=None):
-        return result, {"status": status, "stages": stages}
+        work = (
+            stages.get("flow_calendar", {}).get("calendar_deterministic_time", 0.0)
+            + stages.get("affine_startup", {}).get("dtime", 0.0)
+            + stages.get("operand_sharing", {}).get("deterministic_time", 0.0)
+            + stages.get("contraction", {}).get("deterministic_time", 0.0)
+        )
+        return result, {"status": status, "deterministic_time": work, "stages": stages}
 
     record("native", source)
     pointer_tape, pointers = reuse_store_pointers.rewrite(source)
@@ -78,6 +106,8 @@ def cold_retime(source, *, flow_budget=12.0, startup_budget=5.0, sharing_budget=
         return finish("contraction_unresolved")
     verify_reference(result, affine)
     record("output", result, verified_headers=[7, 8])
+    if stages["output"]["cycles"] > 881:
+        return finish("target_unresolved")
     return finish("recovered", result)
 
 
@@ -94,7 +124,7 @@ def main():
     outputs = (args.out,) if args.report is None else (args.out, args.report)
     try:
         require_distinct_outputs(outputs, inputs=(args.source,))
-        if any(path.exists() for path in outputs):
+        if any(path.exists() or path.is_symlink() for path in outputs):
             raise ValueError("choose fresh output and report paths")
         result, report = cold_retime(
             read_json(args.source),

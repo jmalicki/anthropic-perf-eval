@@ -1,6 +1,6 @@
 # Cold recovery from native 883 to 881
 
-The [cold retiming command](../../../scripts/research/cold_native_retiming.py) takes one generated native reserve tape. It discovers the two calendar contractions and writes the verified physical kernel and an optional stage report. The report records the new tape's instruction digest at each rewrite and the deterministic work of each solve.
+The [cold retiming command](../../../scripts/research/cold_native_retiming.py) takes one generated native 883-cycle reserve tape at height 10, batch 256 and 16 rounds. It discovers the two calendar contractions and writes the verified physical kernel and an optional stage report. The report records each tape's instruction digest and the deterministic work of each solve. It also distinguishes physical calendar length, counted empty issue rows, and inactive rows that contribute no simulator cycles.
 
 1. Discover earlier equal store pointers and retire their redundant address additions. Lower unit FMAs and allocate physical scratch with a four-cycle reuse guard. [Store-pointer pass](../native-store-pointer-reuse.md)
 2. Search precedence-closed cuts and local retiming windows for an 882-tick seed with at most one extra FLOW issue. Synthesize its affine startup on both header layouts and select the temporary with the greatest forward reuse slack after its final read. [Calendar and affine startup](../882-affine-flow/discovered-startup.md)
@@ -46,4 +46,4 @@ uv run python scripts/build_slot.py run --slot any-build --who native-cold-grade
   ' _ "$run/recovered.json"
 ```
 
-The default deterministic budgets are 12 for FLOW calendar discovery, 5 for affine startup selection, 1 for operand sharing, and 95 for the final contraction and encoding. The affine startup CLI also exposes `--prefer-forward-slack` when running the 883→882 stages separately. It discovers the FLOW calendar when the optional seed argument is omitted.
+The default deterministic budgets are 12 for FLOW calendar discovery, 5 for affine startup selection, 1 for operand sharing, and 95 for the final contraction and encoding. The standalone affine startup CLI accepts an existing FLOW calendar seed and exposes `--prefer-forward-slack`.
