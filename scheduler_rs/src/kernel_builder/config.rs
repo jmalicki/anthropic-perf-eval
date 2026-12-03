@@ -425,6 +425,10 @@ pub struct ProblemSpec {
     pub shallow_scratch_groups: Vec<usize>,
     /// Number of the twelve leaf muxes per user lowered to shared-delta FMAs.
     pub shallow_scratch_fma_leaves: usize,
+    /// Research, off by default: emit affine-packet-address's two inner selects and the
+    /// window-flow pointer addend as shared-delta SelectChoices (flow or one multiply_add)
+    /// instead of VSELECTs. Changes emission; they return under the alternative-group design.
+    pub select_choice_forms: bool,
     /// Prefix of groups reusing an earlier packet load address at each round.
     pub packet_address_reuse_prefix: Option<Vec<usize>>,
     /// Choose the wider flow-select bias at a three-bit tree-pointer entry.
@@ -496,6 +500,7 @@ impl Default for ProblemSpec {
             packet_family_exclude: Vec::new(),
             shallow_scratch_groups: Vec::new(),
             shallow_scratch_fma_leaves: 0,
+            select_choice_forms: false,
             packet_address_reuse_prefix: None,
             packet_address_flow_bias: false,
             packet_address_full_bias_sites: Vec::new(),
@@ -1454,6 +1459,18 @@ impl ProblemSpec {
             if record.bilinear.is_some() {
                 self.check_bilinear_record(record, table, capacity)?;
             }
+            if let Some(count) = record.anchor_bank_count {
+                let single = record.anchor.is_some_and(|a| a.width() == 1);
+                let values_observer = self.packet_records.iter().any(|r| r.lease_values || !r.anchor_banks.is_empty())
+                    || self.encoded_gather_depth.is_some();
+                if !single || count == 0 || count > self.n_groups() || values_observer {
+                    return Err(format!("anchor_bank_count needs a single anchor, 1..=groups banks and no other \
+                        value-block tenant, at depth {}", record.depth));
+                }
+            }
+            if record.digit_flow && record.lookup != RecordLookup::Anchor {
+                return Err(format!("digit_flow needs an anchor lookup at depth {}", record.depth));
+            }
             if record.continue_pointer_flow && !record.continue_pointer {
                 return Err(format!("continue_pointer_flow needs continue_pointer at depth {}", record.depth));
             }
@@ -1932,6 +1949,9 @@ pub struct CompilerConfig {
     pub early_branch_bit_groups: Option<Vec<usize>>,
     /// Maximum number of eligible affine packet address sites to rewrite.
     pub affine_packet_limit: Option<usize>,
+    /// Research, off by default: affine-packet-address emits its two inner selects as
+    /// shared-delta SelectChoices (mirrors `ProblemSpec::select_choice_forms`).
+    pub select_choice_forms: bool,
     /// Maximum eligible two-bit path sites by producer round.
     pub two_bit_path_prefix: Option<Vec<usize>>,
     /// Address form per three-bit packet address site (transform/address_forms.rs): 'a' (emitted
@@ -2062,6 +2082,8 @@ pub enum TransformKind {
     RouteLanesBankSites,
     /// Reuse an earlier identical pure expression.
     PureCse,
+    /// Reuse equal expressions after deferred packet addresses become live.
+    LatePureCse,
     PackXor,
     PacketGrandchildBank,
     SharedRoute,
@@ -2082,7 +2104,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 31] = [
+    pub const ALL: [TransformKind; 32] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2106,6 +2128,7 @@ impl TransformKind {
         TransformKind::TwoBitPath,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
+        TransformKind::LatePureCse,
         TransformKind::PackXor,
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
@@ -2157,6 +2180,7 @@ impl TransformKind {
             TransformKind::TwoBitPath => "two-bit-path",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
+            TransformKind::LatePureCse => "late-pure-cse",
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
@@ -2225,6 +2249,7 @@ impl Default for CompilerConfig {
             transforms: Vec::new(),
             early_branch_bit_groups: None,
             affine_packet_limit: None,
+            select_choice_forms: false,
             two_bit_path_prefix: None,
             address_forms: std::collections::BTreeMap::new(),
             transform_batch_size: None,
@@ -2465,7 +2490,7 @@ impl KernelConfig {
         // PackXor is scratch-only when no child-arm bank is requested.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
-                TransformKind::PureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
+                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants));
@@ -2485,9 +2510,8 @@ impl KernelConfig {
         }
 
         if let Some(sites) = &self.compiler.route_lane_sites {
-            if self.compiler.route_lane_site.is_some()
-                || self.compiler.transforms.last() != Some(&TransformKind::RouteLanesScratchOne)
-            {
+            let terminal = self.compiler.transforms.iter().rfind(|&&kind| kind != TransformKind::LatePureCse);
+            if self.compiler.route_lane_site.is_some() || terminal != Some(&TransformKind::RouteLanesScratchOne) {
                 return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
             }
             let unique: std::collections::HashSet<_> = sites.iter().collect();
@@ -2577,6 +2601,10 @@ impl KernelConfig {
         }
         if self.compiler.shared_route.is_some() && !self.compiler.transforms.contains(&TransformKind::SharedRoute) {
             return Err("shared_route needs --transform shared-route".into());
+        }
+        let late_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::LatePureCse).count();
+        if late_cse_count > 1 {
+            return Err("--transform late-pure-cse may be given only once".into());
         }
         let pure_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::PureCse).count();
         if pure_cse_count > 1 {

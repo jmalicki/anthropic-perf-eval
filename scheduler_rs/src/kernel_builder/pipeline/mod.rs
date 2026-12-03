@@ -172,6 +172,11 @@ pub struct PipelineContext {
     /// `ComputeDependenciesPass` on the finished program: the contract and the problem's region
     /// map. Set by the kernel builder; None skips the check.
     pub memory_contract: Option<StoreContract>,
+    /// Set when `ops` is a cut of a program (`kernel_builder::subprogram`): its live-ins and
+    /// live-outs. The CP-SAT pass then solves in segment mode (the live-ins occupy scratch
+    /// until their last read, the live-outs to the end) and address assignment places them.
+    /// None for a whole kernel.
+    pub subprogram: Option<super::subprogram::SubprogramBoundary>,
 }
 
 /// What `ComputeDependenciesPass` checks stores against: a memory contract and the problem
@@ -230,6 +235,7 @@ impl PipelineContext {
             reports: Vec::new(),
             section_check_peak: None,
             memory_contract: None,
+            subprogram: None,
         }
     }
 
@@ -555,6 +561,7 @@ impl PipelineContext {
             route_lane_report: self.route_lane_report,
             packet_bank_selection: self.packet_bank_selection,
             pure_cse: self.pure_cse,
+            subprogram: self.subprogram,
         })
     }
 }

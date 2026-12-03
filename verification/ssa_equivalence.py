@@ -94,6 +94,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -106,7 +107,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from problem import HASH_STAGES  # noqa: E402
-from verification.kernel_dataflow import _FOLD, _WrittenMemory, VLEN, Terms, ssa_values  # noqa: E402
+from verification.kernel_dataflow import _FOLD, _WrittenMemory, VLEN, Terms, normalize_ssa_placement, ssa_values  # noqa: E402
 from verification.memory_alias import PRODUCT_CAP, SET_CAP, ValueSets  # noqa: E402
 
 MOD = 1 << 32
@@ -692,6 +693,10 @@ def well_formed(sched: dict, name: str) -> dict:
     * An op without a destination must be a ``store`` or ``vstore``: control flow (``halt``,
       ``jump``, ``cond_jump``) and any other dest-less opcode would be skipped silently.
     """
+    try:
+        sched = normalize_ssa_placement(sched)
+    except ValueError as exc:
+        raise EquivalenceError(f"{name}: {exc}") from exc
     live = _live_ops(sched["ssa_ops"])
     first: dict[int, dict] = {}
     for op in live:
@@ -899,6 +904,9 @@ class _TemporalMemory(_WrittenMemory):
                 delta, mask = copy
                 original = self.terms.linear(delta, [(address, 1)])
                 return self.terms.xor([self.terms.mem(original), self.terms.const(mask)])
+        original = self.strided_source(address)
+        if original is not None:
+            return original
         if term[0] == "lin":
             words = self.covered_affine_words(term)
             if words is not None:
@@ -910,6 +918,45 @@ class _TemporalMemory(_WrittenMemory):
                     result = self.terms.ite_eq(address, self.terms.const(word), self.words[word], result)
                 return result
         return super().load(address)
+
+    def strided_source(self, address):
+        """Recover an immutable input lookup only after checking the entire reachable field."""
+        starts = self.possible.get(address)
+        if starts is None or len(starts) < 2 or not starts.issubset(self.words):
+            return None
+        reads = []
+        common_mask = None
+        for word in sorted(starts):
+            mask, atoms = self.terms._xor_parts(self.words[word])
+            if len(atoms) != 1 or (common_mask is not None and common_mask != mask):
+                return None
+            item = self.terms.defs[next(iter(atoms))]
+            if item[0] != "mem":
+                return None
+            source = self.terms.const_value(item[1])
+            if source is None or not 0 <= source < self.end:
+                return None
+            common_mask = mask
+            reads.append((word, source))
+
+        # Solve slope * gap = difference mod 2^32. Choosing a gap with the
+        # smallest power-of-two factor also covers even-stride tables.
+        first, source0 = reads[0]
+        second, source1 = min(reads[1:], key=lambda pair: math.gcd(pair[0] - first, MOD))
+        gap = second - first
+        divisor = math.gcd(gap, MOD)
+        difference = source1 - source0
+        if difference % divisor:
+            return None
+        modulus = MOD // divisor
+        slope = (difference // divisor * pow(gap // divisor, -1, modulus)) % modulus
+        bias = (source0 - first * slope) % MOD
+        if any((bias + word * slope) % MOD != source for word, source in reads):
+            return None
+        original = self.terms.linear(bias, [(address, slope)])
+        # This synthetic initial-memory lookup is in bounds: every possible
+        # target word was checked above. The original program load remains audited.
+        return self.terms.xor([self.terms.mem(original, record=False), self.terms.const(common_mask)])
 
     def covered_affine_words(self, linear):
         _, constant, coefficients = linear

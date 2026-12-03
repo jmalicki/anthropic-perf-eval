@@ -175,7 +175,8 @@ pub(crate) fn scratch_edges(
                 ));
             }
             if let Some(&(load, clobber)) = packet_fields.get(&reg) {
-                if op.engine != Engine::Alu || index <= load {
+                // ALU ops and scalar stores (an anchor bank) read single fields.
+                if !matches!(op.engine, Engine::Alu | Engine::Store) || index <= load {
                     return Err(format!(
                         "op {} cannot read an overlapping packet field",
                         op.id

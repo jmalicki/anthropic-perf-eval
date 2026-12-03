@@ -557,6 +557,9 @@ pub struct SsaCpsatHints<'a> {
     pub const_add_imm_hints: Option<&'a HashSet<usize>>,
     /// Segment mode: (VReg, op index of last use); adds fixed [0, end] intervals to scratch (per-section feasibility).
     pub initial_live: Option<&'a [(VReg, usize)]>,
+    /// First readable cycle of each cut live-in, including fixed-address values.
+    /// Synthetic shared SUBs read their own subset of these values.
+    pub live_in_ready: Option<&'a HashMap<VReg, i32>>,
     /// Segment mode: VRegs defined in this segment but last-used in a later section. Their scratch interval must extend to segment end (max cycle).
     pub live_out_vregs: Option<&'a HashSet<VReg>>,
     /// Segment mode: VRegs defined in the previous section but last-used in a later section (live for the whole of this segment). Their scratch interval is [0, segment_end].
@@ -652,12 +655,16 @@ pub fn compute_ssa_asap(ops: &[SsaOp], shiftable_set: &HashSet<usize>) -> HashMa
         in_degree.insert(op.id, op.dep_ids.len() + op.mem_deps.len() + fma_only(op));
     }
 
-    // Start with ops that have no dependencies
+    // Start with ops that have no dependencies. An op's own earliest issue cycle (set only on
+    // readers of a live-in of a cut sub-program) is its starting value either way.
     let mut queue: VecDeque<usize> = VecDeque::new();
     for op in ops {
+        if let Some(release) = op.earliest_issue {
+            asap.insert(op.id, release.max(0));
+        }
         if in_degree[&op.id] == 0 {
             queue.push_back(op.id);
-            asap.insert(op.id, 0);
+            asap.entry(op.id).or_insert(0);
         }
     }
 

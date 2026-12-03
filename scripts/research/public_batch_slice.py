@@ -22,8 +22,12 @@ the kept slots read; the interface is f(tree, values[0:8G]) -> values[0:8G] with
 initial indices, i.e. the cold h10/r16 kernel at batch 8G, values only, on the public
 tape's own fixed addresses (its ABI, not the native one).
 
+With ``--cpsat-deterministic-time``, the same lifted graph is also scheduled by CP-SAT,
+using the shorter calendar as a hint. Engines, instructions and addresses stay fixed.
+The CP-SAT result is checked on the same seeds and its bound applies to that graph.
+
     uv run python -m scripts.research.public_batch_slice artifacts/public-kernels/880.kernel.json \
-        --groups 4 [--out slice.json]
+        --groups 4 --cpsat-deterministic-time 10 [--out directory]
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import math
 import random
 import sys
 from pathlib import Path
@@ -183,6 +188,8 @@ def check(tape: dict, bundles: list[dict], groups: int, seeds) -> int:
         if cycles is not None and machine.cycle != cycles:
             raise ValueError("straight-line program changed length between inputs")
         cycles = machine.cycle
+    if cycles is None:
+        raise ValueError("checking a slice requires at least one replay seed")
     return cycles
 
 
@@ -247,7 +254,16 @@ def counts(bundles) -> dict:
 MEMORY_ORDERS = ("alias", "program")
 
 
-def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128)), memory: str = "alias") -> dict:
+def measure(
+    tape: dict,
+    groups: int,
+    *,
+    check_seeds=tuple(range(10_000, 10_128)),
+    memory: str = "alias",
+    try_reallocation: bool = False,
+    cpsat_dtime: float | None = None,
+    cpsat_workers: int = 1,
+) -> dict:
     """memory="alias": scratch and memory edges from scripts.kernel_lift.lift on the thinned
     program (memory edges only where Z3 finds the addresses can be equal, Assumption A).
     memory="program": exact scratch edges, memory ops in program order wherever a store is
@@ -256,6 +272,10 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
     from scripts.reschedule_kernel import emit, greedy
     from verification.memory_alias import MemLayout
 
+    if cpsat_dtime is not None and (not math.isfinite(cpsat_dtime) or cpsat_dtime <= 0 or cpsat_workers < 1):
+        raise ValueError("fixed-instruction CP-SAT requires a positive deterministic budget and worker count")
+    if try_reallocation and memory != "alias":
+        raise ValueError("scratch reallocation requires alias-based memory dependencies")
     kept, traced = slice_tape(tape, groups)
     thinned = thinned_program(tape, kept)
     thinned_cycles = check(tape, thinned, groups, check_seeds)
@@ -268,6 +288,44 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
     start = greedy(graph, "height")
     rescheduled = emit(graph, start)
     rescheduled_cycles = check(tape, rescheduled, groups, check_seeds)
+    solved = None
+    if cpsat_dtime is not None:
+        from scripts.kernel_lift import check_schedule
+        from scripts.research.fixed_instruction_control import solve_fixed
+
+        original = [op.cycle for op in graph.ops]
+        for name, calendar in (("thinned", original), ("greedy", start)):
+            bad = check_schedule(graph, calendar)
+            if bad:
+                raise ValueError(f"{name} calendar violates the fixed graph: {bad[0]}")
+        hint, hint_kind = (original, "thinned") if max(original) <= max(start) else (start, "rescheduled")
+        solved = solve_fixed(graph, hint, thinned, cpsat_dtime, workers=cpsat_workers)
+        solved["hint"] = hint_kind
+        if solved["status"] not in ("OPTIMAL", "FEASIBLE", "UNKNOWN"):
+            raise ValueError(f"fixed-instruction CP-SAT rejected a graph with a checked hint: {solved['status']}")
+        if "bundles" in solved:
+            bundles = solved["bundles"]
+            solved["cycles"] = check(tape, bundles, groups, check_seeds)
+            solved["issues"] = counts(bundles)
+            if solved["bound"] > solved["cycles"] or (
+                solved["status"] == "OPTIMAL" and solved["bound"] != solved["cycles"]
+            ):
+                raise ValueError("fixed-instruction CP-SAT bound disagrees with the executed calendar")
+    reallocated = None
+    if try_reallocation:
+        from scripts.research.slice_realloc import AllocationError, reallocate
+
+        try:
+            fresh = reallocate(graph)
+            bundles = fresh["bundles"]
+            reallocated = {
+                "cycles": check(tape, bundles, groups, check_seeds),
+                "issues": counts(bundles),
+                "words_used": fresh["words_used"],
+                "kept_orderings": fresh["kept_orderings"],
+            }
+        except (AllocationError, ValueError, IndexError) as exc:
+            reallocated = {"error": f"{type(exc).__name__}: {exc}"}
     return {
         "groups": groups,
         "kept_slots": len(kept),
@@ -285,7 +343,29 @@ def measure(tape: dict, groups: int, *, check_seeds=tuple(range(10_000, 10_128))
         "value_critical_path": max(asap(value_dependency_graph(graph))) + 1,
         "rescheduled_bundles": rescheduled,
         "thinned_bundles": thinned,
+        **({"cpsat": solved} if cpsat_dtime is not None else {}),
+        **({"reallocated": reallocated} if try_reallocation else {}),
     }
+
+
+def measure_path(path: str, groups: int, check_seeds, memory: str, cpsat_dtime: float, cpsat_workers: int) -> dict:
+    """Isolate Python OR-Tools from the native extension in ladder rungs."""
+    return measure(
+        json.loads(Path(path).read_text()),
+        groups,
+        check_seeds=check_seeds,
+        memory=memory,
+        cpsat_dtime=cpsat_dtime,
+        cpsat_workers=cpsat_workers,
+    )
+
+
+def best_schedule(row: dict) -> str:
+    """The shortest replayed program, with the original order winning ties."""
+    kinds = ["thinned", "rescheduled"]
+    if (row.get("cpsat") or {}).get("bundles") is not None:
+        kinds.append("cpsat")
+    return min(kinds, key=lambda kind: row[kind]["cycles"])
 
 
 def main(argv=None) -> int:
@@ -294,16 +374,36 @@ def main(argv=None) -> int:
     parser.add_argument("--groups", type=int, nargs="+", default=[4])
     parser.add_argument("--memory", choices=MEMORY_ORDERS, default="alias")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--reallocate", action="store_true", help="also try a new scratch allocation and replay it")
+    parser.add_argument("--cpsat-deterministic-time", type=float, help="budget for fixed-instruction CP-SAT")
+    parser.add_argument("--cpsat-workers", type=int, default=1)
     args = parser.parse_args(argv)
+    if args.cpsat_deterministic_time is not None and (
+        not math.isfinite(args.cpsat_deterministic_time) or args.cpsat_deterministic_time <= 0 or args.cpsat_workers < 1
+    ):
+        parser.error("fixed-instruction CP-SAT requires a positive deterministic budget and worker count")
+    if args.reallocate and args.memory != "alias":
+        parser.error("--reallocate requires --memory alias")
     tape = json.loads(args.tape.read_text())
-    rows = []
     for g in args.groups:
         if not 1 <= g <= tape["batch_size"] // VLEN:
             parser.error("--groups must be between 1 and batch_size/8")
-        row = measure(tape, g, memory=args.memory)
-        bundles = row.pop("rescheduled_bundles")
-        row.pop("thinned_bundles")
-        rows.append(row)
+        row = measure(
+            tape,
+            g,
+            memory=args.memory,
+            try_reallocation=args.reallocate,
+            cpsat_dtime=args.cpsat_deterministic_time,
+            cpsat_workers=args.cpsat_workers,
+        )
+        row["selected"] = best_schedule(row)
+        programs = {
+            "rescheduled": row.pop("rescheduled_bundles"),
+            "thinned": row.pop("thinned_bundles"),
+        }
+        if row.get("cpsat") and "bundles" in row["cpsat"]:
+            programs["cpsat"] = row["cpsat"].pop("bundles")
+        bundles = programs[row["selected"]]
         print(json.dumps(row), flush=True)
         if args.out:
             args.out.mkdir(parents=True, exist_ok=True)
