@@ -7,7 +7,7 @@
 
 use crate::types::ConstEncodingFlags;
 
-use super::packet_setup::PacketTable;
+use super::packet_setup::{PacketTable, TerminalTwoHop};
 pub use super::packet_setup::{PacketRecord, RecordLookup};
 
 /// Hash stage definition: (op1, constant, op2, op3, shift)
@@ -594,7 +594,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, terminal_two_hop: false }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -605,7 +605,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, terminal_two_hop: false }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -678,7 +678,7 @@ impl ProblemSpec {
                 if relative % 2 == 1 || rnd + 1 < self.rounds {
                     return Some((table, self.n_groups(), 4));
                 }
-            } else if relative == 1 || (relative == 0 && rnd + 1 < self.rounds) {
+            } else if relative == 1 || (relative == 0 && (rnd + 1 < self.rounds || table.terminal_two_hop)) {
                 return Some((table, self.n_groups(), 2));
             }
         }
@@ -1428,6 +1428,52 @@ impl ProblemSpec {
         Ok(())
     }
 
+    fn check_terminal_two_hop(&self) -> Result<(), String> {
+        let fail = |why: &str| Err(format!("terminal two-hop packet needs {why}"));
+        if !matches!(self.rounds, 8 | 9) || self.forest_height < 8 || self.batch_size < 256
+            || self.select_bit_source != SelectBitSource::Path
+            || self.family_active() || self.encoded_gather_depth.is_some()
+            || self.packet_address_reuse_prefix.is_some() || self.deep_pointer_mode != DeepPointerMode::Off
+        {
+            return fail("8 or 9 rounds, height >= 8, a 256+ input lease and standalone path-bit reads");
+        }
+        let mut depths = self.packet_records.iter().map(|r| r.depth).collect::<Vec<_>>();
+        depths.sort_unstable();
+        if depths != [3, 5, 7] || self.packet_records.iter().any(|r| {
+            !r.terminal_two_hop || r.fields != TerminalTwoHop::FIELDS || r.offset != 0
+                || !r.lease_values || r.lookup != RecordLookup::Mirrored
+                || r.users.is_some() || r.anchor_users.is_some() || r.shared_users.is_some()
+                || r.lookbehind || r.anchor.is_some() || r.shared.is_some()
+                || r.tree_lease.is_some() || r.tree_resident.is_some() || r.stride.is_some()
+                || r.bilinear.is_some() || !r.anchor_banks.is_empty() || r.anchor_bank_count.is_some()
+                || r.continue_pointer || r.continue_pointer_flow || r.digit_flow
+        }) {
+            return fail("three child-first D3/D5/D7 records sharing the full input slab");
+        }
+        let capacity = self.batch_size.checked_mul(2).ok_or("terminal packet input lease overflows")?;
+        let mut fields = [false; TerminalTwoHop::CELLS];
+        for record in &self.packet_records {
+            let table = record.table(self.batch_size);
+            for start in table.terminal_starts() {
+                if start < 0 || start as usize + VLEN > capacity {
+                    return fail("every full VLOAD to fit in the input lease");
+                }
+                for field in record.fields {
+                    let Some(occupied) = fields.get_mut(start as usize + field) else {
+                        return fail("all payload fields to fit in 504 words");
+                    };
+                    if std::mem::replace(occupied, true) {
+                        return fail("distinct physical payload fields");
+                    }
+                }
+            }
+        }
+        if !fields.into_iter().all(|occupied| occupied) {
+            return fail("a dense payload without unused fields");
+        }
+        Ok(())
+    }
+
     fn check_packet_records(&self) -> Result<(), String> {
         if self.packet_records.is_empty() {
             return Ok(());
@@ -1446,13 +1492,16 @@ impl ProblemSpec {
         {
             return Err("packet records need a complete values-only mirrored tree and a vector-aligned batch".into());
         }
+        if self.packet_records.iter().any(|record| record.terminal_two_hop) {
+            self.check_terminal_two_hop()?;
+        }
         if self.family_active() {
             self.check_records_beside_family()?;
         }
         for (i, record) in self.packet_records.iter().enumerate() {
             let capacity = self.batch_size.checked_mul(if record.lease_values { 2 } else { 1 })
                 .ok_or("packet record storage capacity overflows")?;
-            if record.depth < 3 || record.depth >= self.forest_height || record.depth + 1 >= self.rounds
+            if record.depth < 3 || record.depth >= self.forest_height || (record.depth + 1 >= self.rounds && !record.terminal_two_hop)
                 || record.offset >= capacity
             {
                 return Err(format!("invalid packet record depth or offset: {record:?}"));
@@ -1622,7 +1671,8 @@ impl ProblemSpec {
                     .tree_word_span()
                     .zip(other_table.tree_word_span())
                     .is_some_and(|((a, b), (c, d))| a < d && c < b);
-                let linear = record.bilinear.is_none() && other.bilinear.is_none();
+                let linear = record.bilinear.is_none() && other.bilinear.is_none()
+                    && !record.terminal_two_hop && !other.terminal_two_hop;
                 if other.depth.abs_diff(record.depth) < depth_span
                     || (table.shares_storage_with(other_table) && linear
                         && table.offset < other_table.offset + other_table.input_words()

@@ -15,7 +15,7 @@ use super::config::{
     SelectBitSource, HASH_STAGES, MAX_TREE_REDUCE_DEPTH, MERGED_HASH_STAGE, STAGE5_XOR_CONST,
 };
 use super::context_ssa::{CachedLevelTable, CachedSelectPair};
-use super::packet_setup::PacketTable;
+use super::packet_setup::{PacketTable, TerminalTwoHop};
 use super::tick_tock_ssa::{
     SsaTickTockKernelBuilder, TICK_STORE_DEPTHS, TOCK_STORE_DEPTHS, UNROLL,
 };
@@ -78,10 +78,14 @@ impl SsaTickTockKernelBuilder {
         let record_tables: Vec<_> = self.config.spec.packet_records.iter()
             .map(|record| record.table(self.config.spec.batch_size)).collect();
         let mut tree_restores = std::collections::BTreeMap::<usize, Vec<_>>::new();
-        for table in record_tables {
-            let saved = self.emit_packet_setup(table);
-            if let Some(round) = table.restore_round() {
-                tree_restores.entry(round).or_default().extend(saved);
+        if record_tables.iter().any(|table| table.terminal_two_hop) {
+            self.emit_terminal_two_hop_setup(&record_tables);
+        } else {
+            for table in record_tables {
+                let saved = self.emit_packet_setup(table);
+                if let Some(round) = table.restore_round() {
+                    tree_restores.entry(round).or_default().extend(saved);
+                }
             }
         }
 
@@ -1660,10 +1664,14 @@ impl SsaTickTockKernelBuilder {
     /// Mirroring reverses the lane stride because n = last_index - idx.
     fn packet_address_terms(&mut self, table: PacketTable) -> (crate::types::VReg, crate::types::VReg) {
         let mirrored = self.mirrored_index();
-        let width = table.stride() as i64;
+        let (width, origin) = if table.terminal_two_hop && table.depth == 3 {
+            (TerminalTwoHop::PITCH as i64, TerminalTwoHop::CENTER as i64)
+        } else {
+            (table.stride() as i64, table.start_offset())
+        };
         let stride = self.v_constant(if mirrored { -width } else { width });
         let shift = width * ((1i64 << table.depth) - 1);
-        let bias = table.start_offset() + if mirrored { shift } else { -shift };
+        let bias = origin + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
         // The table's own memory: tree words for a tree-resident table (setup writes it at
         // forest_p + offset, `packet_storage_base`), the index side otherwise.
@@ -2448,6 +2456,22 @@ impl SsaTickTockKernelBuilder {
                                 }
                                 _ => unreachable!("validated source record must supply its configured pointers"),
                             }
+                        } else if table.terminal_two_hop && tree_depth > 3 {
+                            let (visited, grandparent) = self.ctx.packet_address[g]
+                                .expect("terminal packet visits its base record two levels up");
+                            debug_assert_eq!(visited + 2, round);
+                            let first = self.ctx.path_bits[g][tree_depth - 2];
+                            let [right, left] = TerminalTwoHop::steps(tree_depth);
+                            let step = self.select_constants(first, left, right);
+                            let factor = if tree_depth == 5 {
+                                let low = self.ctx.path_bits[g][tree_depth - 1];
+                                self.select_constants(low, 1, -1)
+                            } else {
+                                let not_one = self.v_constant(!1i64);
+                                let lazy = self.ctx.all_val[g].unwrap();
+                                self.emit.emit_valu(Opcode::Or, lazy, not_one)
+                            };
+                            self.emit.emit_fma(step, factor, grandparent)
                         } else if let Some(placement) = table.bilinear {
                             // Chain part C: p = FMA(select(b, s1, s0), lazy | !1, p_grandparent)
                             // (R31: lazy | !1 = b' - 2; R38: equals BilinearPlacement::start).
