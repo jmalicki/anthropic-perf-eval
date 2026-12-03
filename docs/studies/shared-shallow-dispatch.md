@@ -31,6 +31,12 @@ In the first column all 32 eliminated multiply-adds occur in round 14. Early rou
 
 The same checker traces all 256 demanded vector selects in the 883 tape. Each consumes four independent VLOAD outputs. For each of the 1,024 live decisions, the physical select reads words zero and one of a single eight-word load. To pack eight independent decisions into one move-free select, let its arm window starts be A and B. A single VLOAD for each pair requires a separation of at most seven. With separation d from one through seven, the windows overlap in 8−d scratch words and force distinct lane operands to coincide. At separation zero each lane's alternatives coincide. Complementary output masks alone therefore cannot merge these selects for general data. Changing the producer premise, or proving equality of the source nodes, gives a different layout problem.
 
+## CFG region interface
+
+The emitted region consumes heap indices, live hash words, a relocated return PC and a 24-word read-only scratch table. Each case writes the next two or three XOR results and reads a ready next-target operand. A successor-producing case also defines up to two scalar next-index bases. The caller must preserve the target vector until the final indirect jump. It may reuse this scratch for the subsequent hash. The highest occupied address in the emitted benchmark is 1,519 of 1,536 words.
+
+An SSA scheduler can expose those ports as one alternative to its packet selector. Integration needs a proof of the incoming index domains, a register allocation valid across every case and both calls, and a layout that puts every direct target at the emitted relocation. It also needs to account for shared target constants, scratch-table live ranges, case FETCH and the common return. The prototype verifies target collisions while building each domain, traps if execution fetches a hole, and replays full programs. Checking the full program on arbitrary inputs and integrating these obligations with the existing 883 allocator remain open.
+
 ## Reproduction
 
 Run the generator with the repository build-slot wrapper. It checks the complete final memory against the official local and frozen implementations at seeds 123 and 9241. The optional output directory receives per-phase issue and fetch counts. The cut checker accepts the placed SSA corresponding to the native 883 pin.

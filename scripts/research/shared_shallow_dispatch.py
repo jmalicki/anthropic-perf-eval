@@ -8,11 +8,11 @@ each group. The scalar XOR destination stays physically fixed throughout all
 import argparse
 from collections import Counter
 from pathlib import Path
-import random, json
+import json
+import random
 import problem
 from upstream.tests import frozen_problem as frozen
 
-V = 8
 N = 256
 G = 32
 IDX = 0
@@ -37,13 +37,13 @@ def chunks(xs, n):
 
 
 def build(kind):
-    ds = kind != "gather"
+    dispatch = kind != "gather"
     bias = kind.startswith("biased")
     arity = 3 if "triple" in kind else 2
     groups = [list(range(start, min(G, start + arity))) for start in range(0, G, arity)]
     bank = {g[-1]: 8 * k for k, g in enumerate(groups)}
     families = []
-    for cohort, gs in enumerate(groups):
+    for gs in groups:
         size = len(gs)
         scale = sum(16**i for i in range(size))
         lo = 7 * scale
@@ -63,7 +63,7 @@ def build(kind):
         code.append(bundle)
 
     def emit(e, ops):
-        for batch in chunks(list(ops), {"load": 2, "store": 2, "alu": 12, "valu": 6, "flow": 1}[e]):
+        for batch in chunks(list(ops), frozen.SLOT_LIMITS[e]):
             push({e: batch})
 
     def group(e, f, items=range(G)):
@@ -95,7 +95,7 @@ def build(kind):
     for g in range(G):
         emit("flow", [("add_imm", VA + g, HP + 2, 8 * g), ("add_imm", IA + g, HP + 1, 8 * g)])
     emit("load", [op for g in range(G) for op in [("vload", VAL + 8 * g, VA + g), ("vload", IDX + 8 * g, IA + g)]])
-    if ds:
+    if dispatch:
         for j in range(num):
             if j % 2 == 0:
                 fix.append((len(code), j))
@@ -110,7 +110,7 @@ def build(kind):
     # The frozen problem starts all lanes at the root and wraps after depth ten.
     for r in range(16):
         where = f"lookup{r}"
-        if ds and r in [3, 4, 14, 15]:
+        if dispatch and r in [3, 4, 14, 15]:
             for acc in range(1, arity):
                 group(
                     "valu",
@@ -180,7 +180,7 @@ def build(kind):
     emit("store", [o for g in range(G) for o in [("vstore", VA + g, VAL + 8 * g), ("vstore", IA + g, IDX + 8 * g)]])
     emit("flow", [("halt",)])
     family_start = len(code)
-    if ds:
+    if dispatch:
         from itertools import product
 
         # Each family has disjoint legal codes for the two depths. Positions between
@@ -224,11 +224,11 @@ def check(kind, output_dir=None):
 
         class Count(mod.Machine):
             def step(self, instr, core):
+                if not instr:
+                    raise AssertionError(("invalid case", core.pc - 1))
                 counts[phase[core.pc - 1], "fetch"] += 1
                 for engine, slots in instr.items():
                     counts[phase[core.pc - 1], engine] += len(slots)
-                if not instr:
-                    raise AssertionError(("invalid case", core.pc))
                 super().step(instr, core)
 
         for seed in (123, 9241):
