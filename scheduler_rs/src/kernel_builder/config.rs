@@ -1428,14 +1428,32 @@ impl ProblemSpec {
         Ok(())
     }
 
+    pub(super) fn full_two_hop(&self) -> bool {
+        self.rounds == 16 && self.packet_records.iter().any(|record| record.terminal_two_hop)
+    }
+
     fn check_terminal_two_hop(&self) -> Result<(), String> {
         let fail = |why: &str| Err(format!("terminal two-hop packet needs {why}"));
-        if !matches!(self.rounds, 8 | 9) || self.forest_height < 8 || self.batch_size < 256
-            || self.select_bit_source != SelectBitSource::Path
-            || self.family_active() || self.encoded_gather_depth.is_some()
-            || self.packet_address_reuse_prefix.is_some() || self.deep_pointer_mode != DeepPointerMode::Off
+        if self.select_bit_source != SelectBitSource::Path || self.family_active()
+            || self.encoded_gather_depth.is_some() || self.packet_address_reuse_prefix.is_some()
         {
-            return fail("8 or 9 rounds, height >= 8, a 256+ input lease and standalone path-bit reads");
+            return fail("standalone path-bit reads and exclusive input storage");
+        }
+        if self.full_two_hop() {
+            let carry = self.deep_pointer_prefix.as_deref().is_some_and(|counts| {
+                counts.len() == 16 && counts.iter().enumerate()
+                    .all(|(round, &count)| count == if round == 9 { self.n_groups() } else { 0 })
+            });
+            if self.forest_height != 10 || self.batch_size != 256
+                || self.deep_pointer_mode != DeepPointerMode::WindowFlow || !carry
+                || (9..=10).any(|round| (0..self.n_groups()).any(|g| !self.raw_gather_site(round, g)))
+            {
+                return fail("height 10, batch 256, and the native WindowFlow suffix at R9/R10");
+            }
+        } else if !matches!(self.rounds, 8 | 9) || self.forest_height < 8 || self.batch_size < 256
+            || self.deep_pointer_mode != DeepPointerMode::Off
+        {
+            return fail("8 or 9 rounds, height >= 8, and a 256+ input lease");
         }
         let mut depths = self.packet_records.iter().map(|r| r.depth).collect::<Vec<_>>();
         depths.sort_unstable();
