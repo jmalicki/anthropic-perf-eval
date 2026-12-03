@@ -487,3 +487,56 @@ def test_same_price_is_checked_against_each_actual_dependence_graph():
     )
     assert result["price_floor"]["status"] == "inconclusive"
     assert result["status"] == "OPTIMAL" and no_edge == [1, 0, 0, 1, 1]
+
+
+def test_joint_price_domains_can_prove_infeasibility(monkeypatch):
+    from ortools.sat.python import cp_model
+
+    from scripts.research.retiming_price_certificate import Certificate, Price
+
+    graph = _graph(
+        [("flow", ["add_imm", i + 2, 1, i]) for i in range(3)] + [("load", ["const", i + 5, i]) for i in range(2)],
+        {(1, 3): 1, (4, 2): 1},
+    )
+    first = Certificate(2, 4, 1, (Price("flow", 0, 1),))
+    last = Certificate(2, 4, 1, (Price("flow", 1, 2),))
+    monkeypatch.setattr(cp_model, "CpModel", lambda: pytest.fail("contradictory proved clock domains"))
+    schedule, _, result = reschedule_kernel.cpsat(
+        graph,
+        [1, 0, 2, 1, 0],
+        0.1,
+        10,
+        workers=1,
+        log=False,
+        target_horizon=2,
+        use_capacity_floor=False,
+        price_certificates=(first, last),
+        price_cutoff_budget=20,
+    )
+    assert schedule is None and result["status"] == "INFEASIBLE"
+    assert result["proof_source"] == "resource_price_domains" and result["bound"] == 3
+    assert [entry["status"] for entry in result["price_checks"]] == ["inconclusive", "inconclusive"]
+
+
+def test_price_domains_require_a_certificate_covering_entire_active_horizon():
+    from scripts.research.retiming_price_certificate import Certificate, Price
+
+    graph = _graph([("flow", ["add_imm", i + 2, 1, i]) for i in range(2)] + [("load", ["const", 4, 11])], {(1, 2): 1})
+    price = Certificate(2, 2, 1, (Price("flow", 0, 1),))
+    for horizon in (2, 3):
+        schedule, _, result = reschedule_kernel.cpsat(
+            graph,
+            [1, 0, 1],
+            0.1,
+            10,
+            workers=1,
+            log=False,
+            use_hint=False,
+            target_horizon=horizon,
+            price_certificates=(price,),
+            price_cutoff_budget=20,
+        )
+        assert schedule == [1, 0, 1] and result["status"] == "OPTIMAL"
+        assert ("price_tightened_ops" in result) == (horizon == 2)
+        if horizon == 2:
+            assert result["price_floor"]["proved_cutoffs"][0]["operations"] == (0,)
