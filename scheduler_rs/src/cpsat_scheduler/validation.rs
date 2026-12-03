@@ -679,6 +679,7 @@ pub(crate) fn verify_memory_precedence(ops: &[SsaOp], cycle_assignments: &[i32])
 pub(crate) fn verify_cse_sub_precedence(
     ops: &[SsaOp],
     producers: &[Vec<usize>],
+    live_in_ready: &[i32],
     results: &[CseGroupResult],
     cycle_assignments: &[i32],
     shifted_ops: &HashSet<usize>,
@@ -690,6 +691,13 @@ pub(crate) fn verify_cse_sub_precedence(
         if !res.sub_active {
             continue;
         }
+        assert!(
+            res.sub_cycle >= live_in_ready[g],
+            "BUG: CSE group {} shared SUB at cycle {} reads a live-in first ready at cycle {}",
+            g,
+            res.sub_cycle,
+            live_in_ready[g],
+        );
         for &idx in inputs {
             let visible = times.visible(idx);
             assert!(

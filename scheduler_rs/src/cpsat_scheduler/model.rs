@@ -1049,6 +1049,8 @@ pub fn schedule_ssa_cpsat(
         && !live_out_vregs.is_some_and(|vregs| !vregs.is_empty())
         && !live_through_vregs.is_some_and(|vregs| !vregs.is_empty())
         && !greedy_hints.is_some_and(|cycles| cycles.iter().any(|&cycle| cycle < 0))
+        // Release cycles of a cut sub-program's live-in readers distinguish groups too.
+        && !ops.iter().any(|op| op.earliest_issue.is_some())
     {
         let orbits = super::group_symmetry::group_orbits(bounds_ops, hints.vector_group_lanes, cse_groups.unwrap_or(&[]));
         super::group_symmetry::symmetric_domains(bounds_ops, &orbits, &mut [&mut final_asap, &mut final_alap]);
@@ -1193,6 +1195,21 @@ pub fn schedule_ssa_cpsat(
             v.enforce(model, c, idxs);
         }
     };
+    // Releases are semantic even when the fixed reference widens the ASAP domain.
+    for (idx, op) in ops.iter().enumerate() {
+        let Some(release) = op.earliest_issue else { continue };
+        let c = model.add_ge(times[idx].issue(), i64::from(release));
+        alt_enforce(&mut model, c, &[idx]);
+        model.set_constraint_name(c, &format!("live_in_release_{}", idx));
+        if let Some(shift) = times[idx].shift() {
+            for (lane, &issue) in times[idx].lanes().iter().enumerate() {
+                let c = model.add_ge(issue, i64::from(release));
+                model.only_enforce_if(c, [shift]);
+                alt_enforce(&mut model, c, &[idx]);
+                model.set_constraint_name(c, &format!("live_in_release_{}_lane_{}", idx, lane));
+            }
+        }
+    }
     // Decision literals by op index (shift, SelectChoice FMA path chosen).
     let shift_vars: HashMap<usize, BoolVar> =
         times.iter().enumerate().filter_map(|(idx, t)| t.shift().map(|b| (idx, b))).collect();
@@ -1916,14 +1933,23 @@ pub fn schedule_ssa_cpsat(
     // scratch alias map so every scalar lane of an assembled vector contributes
     // the readiness of its defining op, just as a single vector definer does.
     use crate::kernel_builder::round_budget::ScratchAliases;
-    let cse_producers: Vec<Vec<usize>> = cse_groups.map_or_else(Vec::new, |groups| {
+    let (cse_producers, cse_live_in_ready): (Vec<Vec<usize>>, Vec<i32>) =
+        cse_groups.map_or_else(Default::default, |groups| {
         let definitions: HashMap<_, _> =
             ops.iter().enumerate().filter_map(|(idx, op)| Some((op.dest?, idx))).collect();
         let aliases = hints.vector_group_lanes.map_or_else(
             ScratchAliases::default,
             |lanes| ScratchAliases::new(lanes, |value| definitions.contains_key(value)),
         );
-        groups.iter().map(|group| group.input_producers(&definitions, &aliases)).collect()
+        groups.iter().map(|group| {
+            let ready = hints.live_in_ready.map_or(0, |live_ins| {
+                [&group.true_val, &group.false_val].into_iter()
+                    .flat_map(|value| std::iter::once(value).chain(aliases.resolve(value)))
+                    .filter_map(|value| live_ins.get(value).copied())
+                    .max().unwrap_or(0)
+            });
+            (group.input_producers(&definitions, &aliases), ready)
+        }).unzip()
     });
 
     // 6c-bis. CSE shared SUB: constraints per group (Phase A: SUB on VALU only); its
@@ -1938,6 +1964,14 @@ pub fn schedule_ssa_cpsat(
                 let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[producer].visible());
                 model.set_constraint_name(c, &format!("cse_sub_after_producer_{}_g{}", producer, g));
                 model.only_enforce_if(c, [sub_active_var]);
+            }
+
+            // Only the two subtract operands are read here. The condition may
+            // become ready later, at each consumer's multiply_add.
+            if cse_live_in_ready[g] > 0 {
+                let c = model.add_ge(sub_cycle_var, i64::from(cse_live_in_ready[g]));
+                model.only_enforce_if(c, [sub_active_var]);
+                model.set_constraint_name(c, &format!("cse_sub_live_in_release_g{}", g));
             }
 
             // Activity: sub_active <=> (sum choice[c] >= 1)
@@ -4640,7 +4674,7 @@ pub fn schedule_ssa_cpsat(
                     .filter_map(|idx| hints.get(idx).copied().map(|t| (idx, t)))
                     .filter(|&(_, t)| t >= 0)
                     .map(|(idx, t)| t + 1 + i32::from(producer_on_fma_path(idx)));
-                let after_producers = visible_cycles.max().unwrap_or(0);
+                let after_producers = visible_cycles.max().unwrap_or(0).max(cse_live_in_ready[g]);
                 // When the greedy put consumers on the multiply-add path, it reserved a vector
                 // slot for each one's subtract at the consumer's own cycle. The shared subtract
                 // takes the earliest of those slots: it is free in the hint, it is after the
@@ -5038,15 +5072,17 @@ pub fn schedule_ssa_cpsat(
     } else {
         reported_stop
     };
+    let solve_stats = super::window::WindowSolveStats {
+        num_variables,
+        num_constraints,
+        wall_secs: response.wall_time,
+        deterministic_time: response.deterministic_time,
+        stop: stop.to_string(),
+    };
+    super::window::LAST_SOLVE.set(Some((solve_stats.clone(), status)));
     if window.is_some() {
         eprintln!("[window probe]   solve: {} at {} deterministic time", stop, response.deterministic_time);
-        *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(super::window::WindowSolveStats {
-            num_variables,
-            num_constraints,
-            wall_secs: response.wall_time,
-            deterministic_time: response.deterministic_time,
-            stop: stop.to_string(),
-        });
+        *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(solve_stats);
     }
     let solve_time = start_time.elapsed().as_secs_f64();
     if matches!(stop, WALL_BACKSTOP | EARLY_STOP) {
@@ -5693,6 +5729,7 @@ pub fn schedule_ssa_cpsat(
                 verify_cse_sub_precedence(
                     check_ops,
                     &cse_producers,
+                    &cse_live_in_ready,
                     &cse_group_results,
                     check_cycles,
                     &shifted_ops,
