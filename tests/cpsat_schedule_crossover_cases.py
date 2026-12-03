@@ -1,6 +1,7 @@
 """Check parent identity, assignment validation and restriction scope."""
 
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -149,3 +150,24 @@ def test_paired_suffix_can_change_prefix_mode_at_the_fixed_clock():
     with pytest.raises(ValueError, match="violates a variable domain"):
         verify_assignment(paired, witness)
     verify_assignment(modes, witness)
+
+
+@pytest.mark.parametrize("symlink", [False, True])
+def test_paired_suffix_requires_new_output_directory(tmp_path, monkeypatch, capsys, symlink):
+    from scripts.research.cpsat_paired_suffix import main
+
+    inputs = parents(tmp_path, (4, 7), (6,))
+    directory = tmp_path / "existing"
+    directory.mkdir()
+    stale = directory / "paired.solution.json"
+    stale.write_text("existing output")
+    out = tmp_path / "link" if symlink else directory
+    if symlink:
+        out.symlink_to(directory, target_is_directory=True)
+    monkeypatch.setattr(sys, "argv", ["paired-suffix", *map(str, inputs), "--out", str(out)])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert "use a new output directory" in capsys.readouterr().err
+    assert list(directory.iterdir()) == [stale]
+    assert stale.read_text() == "existing output"

@@ -81,10 +81,11 @@ def main() -> None:
     goal = index.names["makespan"]
     target = shorter[goal] - 1
     methods = args.arm or ["unrestricted", "suffix", "paired"]
-    args.out.mkdir(parents=True, exist_ok=True)
-    report_path = args.out / "report.json"
-    if report_path.exists():
+    try:
+        args.out.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
         parser.error("use a new output directory")
+    report_path = args.out / "report.json"
     report = {
         "parents": [
             {"makespan": longer[goal], "sha256": longer_digest},

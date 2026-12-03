@@ -29,7 +29,7 @@ The control has two producers on a unit-capacity vector engine and a dependent f
 
 The configured deterministic limit is 8 for every native arm. OR-Tools can overshoot that limit during an interleaved batch, as the widened paired-modes run did. The 48-cycle paired restrictions exclude a 529-cycle R9 schedule even when additional modes and side clocks are released at fixed outside anchors. The full model remains open. The full reserve neighborhood yielded no checked 882-cycle assignment in these runs.
 
-A separate full reserve trial kept the verified 883-cycle incumbent feasible and supplied its complete assignment as the hint in both arms. The primary objective was makespan. The secondary objective minimized the sum of the same 583 paired-suffix anchor clocks in both arms. It was encoded by weighting makespan by one plus the sum of those clocks' domain spans. The paired-modes and unrestricted arms consumed 9.59953 and 8.00324 deterministic time, respectively, with a configured limit of 8 each. Both retained the incumbent's clocks and shift modes, with the same secondary score.
+A separate exploratory prototype, outside the command below, kept the verified 883-cycle incumbent feasible and supplied its complete assignment as the hint in both arms. The primary objective was makespan. The secondary objective minimized the sum of the same 583 paired-suffix anchor clocks in both arms. It was encoded by weighting makespan by one plus the sum of those clocks' domain spans. The paired-modes and unrestricted arms consumed 9.59953 and 8.00324 deterministic time, respectively, with a configured limit of 8 each. Both retained the incumbent's clocks and shift modes, with the same secondary score.
 
 ## Reproduce
 
