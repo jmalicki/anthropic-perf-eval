@@ -267,3 +267,49 @@ def test_counted_chains_keep_complete_external_implications_and_empty_domains():
     assert assignments(counted) == {tuple(sorted(row[:2]) + sorted(row[2:])) for row in original}
     empty = build_bucket_model(graph, 1, [], count_chains=True)
     assert not assignments(empty)
+
+
+@pytest.mark.parametrize(
+    ("flags", "cutoffs", "chains"),
+    [((), True, False), (("--no-count-interchangeable",), False, False), (("--count-chains",), False, True)],
+)
+def test_cli_whole_chain_opt_in_keeps_the_per_cutoff_default(tmp_path, monkeypatch, capsys, flags, cutoffs, chains):
+    import json
+    import sys
+
+    from scripts.research.retiming_buckets import main
+
+    path = tmp_path / "unit.json"
+    path.write_text(
+        json.dumps(
+            {
+                "forest_height": 3,
+                "batch_size": 8,
+                "rounds": 1,
+                "instrs": [{"load": [["const", 1, 2]]}],
+            }
+        )
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "retiming_buckets",
+            str(path),
+            "--horizon",
+            "1",
+            "--advance",
+            "1",
+            "--delay",
+            "0",
+            "--interior-width",
+            "1",
+            "--deterministic-time",
+            "0.1",
+            *flags,
+        ],
+    )
+    assert main() == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["count_interchangeable"] is cutoffs
+    assert report["count_chains"] is chains
