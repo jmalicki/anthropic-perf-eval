@@ -2,7 +2,7 @@
 
 The [pinned 881-cycle tape](881-constant-issue/README.md) contains 512 pairs with the same two affine arms, `33*x + 3925396509` and `16896*x + 2899272192`, modulo 2³². Of their XOR joins, 428 issue on VALU and 84 issue as eight scalar XORs. Each arm pair reads the same eight reaching scratch definitions. Each arm result word has exactly one reader, its corresponding XOR lane. Swapping both coefficients between the arms on odd lanes preserves the joined vector by commutativity of XOR.
 
-The physical scan evaluates each candidate coefficient in both symbolic header layouts and requires uniform equality across all eight words. It uses per-word reaching versions to identify companion arms and scalar joins. A producer can retire only when none of its written versions have surviving readers. Three coefficient broadcasts and their three literal LOADs qualify on the pinned tape. The uniform 33 producer has other readers and stays live. The prepared 882 tape and the independently generated [cold 881 tape](881-constant-issue/native-cold-route.md) have the same census.
+The physical scan validates the complete tree shape before evaluating each candidate coefficient under both headers. It requires uniform equality across all eight words. It uses per-word reaching versions to identify companion arms and scalar joins. A producer can retire only when none of its written versions have surviving readers. Three coefficient broadcasts and their three literal LOADs qualify on the pinned tape. The uniform 33 producer has other readers and stays live. The prepared 882 tape and the independently generated [cold 881 tape](881-constant-issue/native-cold-route.md) have the same census.
 
 The fixed layout has insufficient globally unused scratch for two nine-word windows. First-fit recoloring fits the source in a 1,518-word budget and preserves all 145,996 reaching reads. Compaction after operand replacement and setup removal leaves the new windows at words 1,510–1,527. The three-row literal prologue initializes those windows with four LOADs and 14 scalar copies.
 
@@ -57,7 +57,9 @@ All six archived prices are inconclusive on the packed affine graph. The inherit
 | Ten ticks, fixed memory issues, 16896 synthesized as `33 << 9` | INFEASIBLE | 0.144757834 | Proved witness | 0.041502746 |
 | Ten ticks, memory reads may move in order | INFEASIBLE | 0.181937446 | Proved witness | 0.106908699 |
 
-Each model retains the tail. The scalar 882 witness saves 18 arithmetic lanes and trades one scalar copy to FLOW, with LOAD unchanged. The shift-synthesis 882 witness saves 17 lanes and one LOAD while adding one FLOW issue. Both preserve the ordered memory effects on both headers.
+Each model retains the tail. The scalar 882 witness saves 18 arithmetic lanes and trades one scalar copy to FLOW, with LOAD unchanged. The shift-synthesis 882 witness saves 17 lanes and one LOAD while adding one FLOW issue. Both preserve the ordered memory effects on both headers and pass strict frozen grading.
+
+A source postpass receipt stays in the report as parent provenance. The witness carries the new instructions and the report records their own digest.
 
 ## Reproduction
 

@@ -4,7 +4,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from problem import SCRATCH_SIZE, VLEN
-from scripts.research.affine_select_repack import issue, layouts, new_operation
+from scripts.research.affine_select_repack import issue, new_operation
+from scripts.research.constant_issue_repair import checked_layouts
 from scripts.research.frozen_region import FrozenRegion
 from scripts.research.physical_operand_sharing import operand_dialect
 from verification.kernel_dataflow import _WrittenMemory
@@ -26,7 +27,7 @@ def physical_families(kernel):
     validate_straight_line_tape(tape)
     region = FrozenRegion(tape, (), start=0, stop=len(tape))
     states = []
-    for layout in layouts(kernel, require_complete=True):
+    for layout in checked_layouts(kernel):
         terms = AliasTerms()
         states.append((terms, _WrittenMemory(terms, layout.header()), [terms.const(0)] * SCRATCH_SIZE))
     arms = {}
@@ -256,7 +257,7 @@ def materialize(kernel, *, reuse_gap=0, forward_scalar_users=False):
     if forward_scalar_users:
         candidates = retained_coefficient_producers(tape, relocated, substitutions, removed, coefficients, len(prefix))
         forwarded, scalar_uses = forward_scalar_coefficients(witness["instrs"], candidates, targets, len(prefix))
-    for benchmark in layouts(kernel, require_complete=True):
+    for benchmark in checked_layouts(kernel):
         if compare(original, witness["instrs"], initial_scratch_zero=True, header=benchmark.header()) != "PROVED":
             raise ValueError(f"ordered memory proof was inconclusive on the {benchmark.forest_p}-word header")
     delta = Counter(inserted)
@@ -278,6 +279,8 @@ def materialize(kernel, *, reuse_gap=0, forward_scalar_users=False):
         "result_sha256": tape_digest(witness),
         "ordered_memory_equivalence": "PROVED",
     }
+    if "physical_postpass" in witness:
+        report["parent_physical_postpass"] = witness.pop("physical_postpass")
     return witness, report
 
 
