@@ -285,7 +285,7 @@ def threshold_costs(lower, upper, demand, curves):
     return base, {key: value for key, value in coefficients.items() if value}
 
 
-def verified_flow(coefficients, edges):
+def _verified_cut(coefficients, edges, *, recover_clocks=False):
     """Check a feasible integer flow and its equal-capacity cut by explicit arithmetic."""
     from ortools.graph.python.max_flow import SimpleMaxFlow
 
@@ -328,10 +328,16 @@ def verified_flow(coefficients, edges):
         or cut != value
     ):
         raise RuntimeError("flow witness and cut did not certify the same value")
+    thresholds = {key for key, node in nodes.items() if node in side} if recover_clocks else set()
+    return value, count, thresholds
+
+
+def verified_flow(coefficients, edges):
+    value, count, _ = _verified_cut(coefficients, edges)
     return value, count
 
 
-def verify(graph: Graph, certificate: Certificate) -> Result:
+def _price_solve(graph: Graph, certificate: Certificate, *, recover_clocks: bool):
     if graph.project_valu_shift != certificate.project_valu_shift:
         raise ValueError("graph and certificate must agree on the VALU shift model")
     integer(certificate.horizon, "horizon", 1)
@@ -340,14 +346,17 @@ def verify(graph: Graph, certificate: Certificate) -> Result:
     supply, curves = price_curves(graph.capacities, certificate)
     groups, lower, upper, demand = collapse(graph, certificate)
     if any(lo > hi for lo, hi in zip(lower, upper, strict=True)):
-        return Result("precedence_infeasible", supply, None, None, len(graph.cycles), len(groups.members), 0, 0, None)
+        result = Result("precedence_infeasible", supply, None, None, len(graph.cycles), len(groups.members), 0, 0, None)
+        return result, None
     base, coefficients = threshold_costs(lower, upper, demand, curves)
     negative = (key for key, weight in coefficients.items() if weight < 0)
     positive = (key for key, weight in coefficients.items() if weight > 0)
-    maximum, edge_count = verified_flow(coefficients, projected_implications(groups, lower, upper, negative, positive))
+    maximum, edge_count, source_side = _verified_cut(
+        coefficients, projected_implications(groups, lower, upper, negative, positive), recover_clocks=recover_clocks
+    )
     minimum = base + sum(min(0, weight) for weight in coefficients.values()) + maximum
     status = "capacity_infeasible" if minimum > supply else "inconclusive"
-    return Result(
+    result = Result(
         status,
         supply,
         minimum,
@@ -358,6 +367,42 @@ def verify(graph: Graph, certificate: Certificate) -> Result:
         edge_count,
         maximum,
     )
+
+    if not recover_clocks:
+        return result, None
+
+    # An ideal satisfies the negative coefficients on the source side and
+    # avoids the positive coefficients on the sink side. The projected arcs
+    # certify that these restrictions extend to every omitted threshold.
+    for (job, tick), weight in coefficients.items():
+        if weight < 0 and (job, tick) in source_side:
+            upper[job] = min(upper[job], tick)
+        elif weight > 0 and (job, tick) not in source_side:
+            lower[job] = max(lower[job], tick + 1)
+    for job in reversed(groups.order):
+        for child, lag in groups.succs[job]:
+            upper[job] = min(upper[job], upper[child] - lag)
+
+    clocks = [0] * len(groups.members)
+    for job in groups.order:
+        for pred, lag in groups.preds[job]:
+            lower[job] = max(lower[job], clocks[pred] + lag)
+        if lower[job] > upper[job]:
+            raise RuntimeError("minimum cut does not extend to a feasible priced calendar")
+        source = graph.cycles[groups.members[job][0]]
+        clocks[job] = max(lower[job], min(source, upper[job]))
+    if base + sum(weight for (job, tick), weight in coefficients.items() if clocks[job] <= tick) != minimum:
+        raise RuntimeError("recovered clocks do not attain the checked minimum price")
+    return result, [clocks[group] for group in groups.group]
+
+
+def verify(graph: Graph, certificate: Certificate) -> Result:
+    return _price_solve(graph, certificate, recover_clocks=False)[0]
+
+
+def minimum_price_clocks(graph: Graph, certificate: Certificate) -> tuple[Result, list[int] | None]:
+    """Recover one integral optimum of the price relaxation, without engine caps."""
+    return _price_solve(graph, certificate, recover_clocks=True)
 
 
 def main() -> int:
