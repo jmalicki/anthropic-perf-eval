@@ -53,8 +53,8 @@ inputs to trace which operations to keep.
 | 880, first 32 items | 467 | 290 | 290 | 281 | FEASIBLE | 10.47639 |
 | 864, first 8 items | 265 | 227 | 227 | 227 | OPTIMAL | 1.67431 |
 
-Both runs used one worker and a target of 10 deterministic units. The solver crossed
-that target in a single batch on 880. The 290-cycle result is a verified incumbent.
+Both runs used one worker and a target of 10 deterministic units. The 880 solve
+returned after 10.47639 units with a verified 290-cycle incumbent.
 A verified compiler calendar below 281 cycles would establish a timing win against
 every schedule in that fixed graph. The bound still allows faster schedules with new
 scratch addresses, as the 262-cycle reallocation above demonstrates. The 864 result
@@ -66,4 +66,16 @@ uv run python -m scripts.research.public_batch_slice artifacts/public-kernels/88
   --groups 4 --cpsat-deterministic-time 10 --cpsat-workers 1
 uv run python -m scripts.research.public_batch_slice artifacts/public-kernels/864.kernel.json \
   --groups 1 --cpsat-deterministic-time 10 --cpsat-workers 1
+```
+
+
+The end-to-end `slice/h10-b32-r16/generic-vs-880` rung at `029a1579` used the same
+public fixed control. The generic compiler returned a feasible 388-cycle calendar
+with its own graph bound of 225 after 10.8187 deterministic units. It passed
+symbolic dataflow and native simulation on both header layouts. This observed
+calendar trails the public calendar by 98 cycles. The ladder reports
+`NOT PROVED` because the bounds leave the two optima unresolved.
+
+```sh
+uv run python -m scripts.reduced_ladder   --rung slice/h10-b32-r16/generic-vs-880 --native-cpsat 10 --native-cpsat-workers 1
 ```
