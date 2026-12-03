@@ -212,13 +212,17 @@ def relaxation(graph, horizon, budget):
     }
 
 
-def materialize(code, graph):
+def materialize(code, graph, *, clocks=None):
     """Allocate only the new lifetimes, then compare the reaching lane for every operand."""
     scratch = ScratchLayout(code, SCRATCH_SIZE)
     # This constructor chooses to keep version order within each tied component.
     # That restriction is useful for finding a witness and is absent from the lower bound.
-    clocks = greedy(replace(graph, edges=required_edges(graph, scratch)), "height-late")
-    if failures := check_schedule(graph, clocks):
+    required = replace(graph, edges=required_edges(graph, scratch))
+    if clocks is None:
+        clocks = greedy(required, "height-late")
+    if len(clocks) != graph.n or any(type(tick) is not int or tick < 0 for tick in clocks):
+        raise ValueError("expected one nonnegative integer clock per source issue")
+    if failures := check_schedule(required, clocks):
         raise ValueError(f"invalid conservative calendar: {failures[:3]}")
     births, lasts = _alternate_lifetimes(scratch, graph.ops, clocks, SCRATCH_SIZE)
     components = {root: replace(value, spans={}) for root, value in scratch.components.items()}
