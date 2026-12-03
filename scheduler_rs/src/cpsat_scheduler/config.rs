@@ -255,6 +255,7 @@ pub enum MakespanRows {
     #[default]
     None,
     /// Only the strongest constant head/tail work bound, across engines and windows.
+    /// Projects dependency paths and demand when implementations are optional.
     Floor,
     /// Head/tail energy rows from the static longest-path heads and tails: per engine, the
     /// work of the ops that cannot start before cycle t (or must be followed by q cycles)
