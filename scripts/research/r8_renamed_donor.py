@@ -217,7 +217,7 @@ def materialize(code, graph):
     scratch = ScratchLayout(code, SCRATCH_SIZE)
     # This constructor chooses to keep version order within each tied component.
     # That restriction is useful for finding a witness and is absent from the lower bound.
-    clocks = greedy(replace(graph, edges=required_edges(graph, scratch)), "height")
+    clocks = greedy(replace(graph, edges=required_edges(graph, scratch)), "height-late")
     if failures := check_schedule(graph, clocks):
         raise ValueError(f"invalid conservative calendar: {failures[:3]}")
     births, lasts = _alternate_lifetimes(scratch, graph.ops, clocks, SCRATCH_SIZE)
@@ -252,18 +252,20 @@ def materialize(code, graph):
     }
 
 
-def retime_fixed(code, layout, budget):
+def fixed_graph(code, layout):
     ops = checked_ops({"instrs": code})
     graph = renamed_graph(ops, layout, finite_memory_edges(code, ops, layout))
     physical, _ = scratch_edges(graph.ops)
     edges = graph.edges | {edge: max(lag, graph.edges.get(edge, 0)) for edge, lag in physical.items()}
-    graph = replace(graph, edges=edges)
+    return replace(graph, edges=edges)
+
+
+def retime_fixed(code, graph, budget):
     original = [op.cycle for op in graph.ops]
     schedule, shifted, info = cpsat(graph, original, budget, 120.0, workers=1, valu_shift=False, log=False, seed=0)
     fields = ("status", "stop", "deterministic_time", "bound")
     report = {
         "incumbent_cycles": simulator_cycles(code),
-        "modeled_calendar": floor(graph),
         **{key: info[key] for key in fields if key in info},
     }
     if schedule is None:
@@ -307,8 +309,10 @@ def study(tape, *, target, budget, fixed_budget):
         "memory_edges": len(graph.memory),
         "sha256": tape_sha({"instrs": physical}),
     }
+    fixed = fixed_graph(physical, layout)
+    report["fixed_allocation_model"] = floor(fixed)
     if fixed_budget:
-        report["fixed_after_allocation"], physical = retime_fixed(physical, layout, fixed_budget)
+        report["fixed_after_allocation"], physical = retime_fixed(physical, fixed, fixed_budget)
     seeds = range(20_000, 20_064)
     for seed in seeds:
         _, before, _ = trace_memory(code, seed, layout)

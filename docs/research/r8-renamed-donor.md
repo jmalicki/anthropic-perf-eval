@@ -8,7 +8,7 @@ The [864 donor closure with its output adapter](full-batch-donor-r8.md) produces
 | Scratch read-after-write and observed memory conflicts, arbitrary renaming | At least 459 |
 | Scratch read-after-write and broad symbolic memory order, arbitrary renaming | At least 469 |
 | Scratch read-after-write and finite address footprints, arbitrary renaming | At least 459 |
-| Emitted tape with physical scratch allocation and finite address footprints | 497 |
+| Emitted tape with physical scratch allocation and finite address footprints | 495 |
 
 The observed order uses the conflicts that occur on frozen inputs 123 and 9241. All 913 LOAD issues have at least two cycles of tail under this graph. They need 457 LOAD issue cycles. The broad symbolic lift retains unresolved aliases. The existing frozen frame interpreter independently derives finite address footprints and separates tree reads from index writes. That model preserves 35,843 memory edges compared with 109,127 in the broad lift. The bound of 469 applies only to the broad ordering. The native 468-cycle control also preserves the compiler's stronger protected frame. [Native matched control](https://github.com/jmalicki/anthropic-perf-eval/pull/483)
 
@@ -20,11 +20,11 @@ For each case, the checker propagates the new releases through scratch read-afte
 
 ## Physical witness
 
-For the witness, the allocator uses scratch lifetimes at the new clocks. It keeps the original reuse order inside each component tied by contiguous operands and places those components into the 1,536 physical scratch words. The busiest half-tick has 1,166 live words. The checker verifies the reaching issue and lane for all 73,256 operand reads. The finite footprint analysis checks that every STORE targets a fixed set of words. Loads depend on the latest possible conflicting stores, including any word in a vector load's footprint. The schedule retains the original relative order of same-tick conflicting stores. The source adapter and the resulting physical tape produce the same full final memory on seeds 20,000–20,063. All 256 observed values also match the frozen reference.
+For the witness, the allocator uses scratch lifetimes at the new clocks. It keeps the original reuse order inside each component tied by contiguous operands and places those components into the 1,536 physical scratch words. The busiest half-tick has 1,145 live words. The checker verifies the reaching issue and lane for all 73,256 operand reads. The finite footprint analysis checks that every STORE targets a fixed set of words. Loads depend on the latest possible conflicting stores, including any word in a vector load's footprint. The schedule retains the original relative order of same-tick conflicting stores. The source adapter and the resulting physical tape produce the same full final memory on seeds 20,000–20,063. All 256 observed values also match the frozen reference.
 
-The source adapter instruction SHA-256 is `182fdf7b12eb0d334e19d469f24b51110eebd4a16ba14fbad77217d9f7771225`. The 497-cycle tape has instruction SHA-256 `2a69d2c618e19f3f12668832f1d09d3244182be73062d7b90bb32f1d6a33c9a9`.
+The source adapter instruction SHA-256 is `182fdf7b12eb0d334e19d469f24b51110eebd4a16ba14fbad77217d9f7771225`. The 495-cycle tape has instruction SHA-256 `9b1d5bac4bf2f2b899ad444cd21d2991bccf96903b4913540936e0d7a79293ce`.
 
-Holding the 497-cycle tape's physical allocation fixed adds scratch reuse constraints. In that graph, 247 LOAD instructions each have at least 369 cycles of tail, giving a 493-cycle floor. The interval between the 459 floor and the 497 witness still contains the native 468-cycle control.
+Holding the 495-cycle tape's physical allocation fixed adds scratch reuse constraints. A dependency path in that graph gives a 490-cycle floor. The interval between the 459 floor and the 495 witness still contains the native 468-cycle control.
 
 ## Replay
 
