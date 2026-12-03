@@ -49,8 +49,8 @@
         "hint": "original",
         "schedule_sha256": "7e0ce4df1b3eca823c819e9695376b4dd21299f40251167f310560f86d4bd09b"
       },
-      "fixed_lower_bound": 688.0,
-      "best_verified_cycles": 688
+      "best_verified_cycles": 688,
+      "initial_fixed_lower_bound": 688.0
     },
     {
       "forest_height": 8,
@@ -97,8 +97,8 @@
         "hint": "original",
         "schedule_sha256": "ad3b7ae9d73dd6cd9ab1394a56ce0e4b990103a632ae0cb2e848ed260ad65b73"
       },
-      "fixed_lower_bound": 582.0,
-      "best_verified_cycles": 582
+      "best_verified_cycles": 582,
+      "initial_fixed_lower_bound": 582.0
     },
     {
       "forest_height": 8,
@@ -140,8 +140,8 @@
         "valu_shift": false,
         "hint": "greedy"
       },
-      "fixed_lower_bound": 608,
-      "best_verified_cycles": 608
+      "best_verified_cycles": 608,
+      "initial_fixed_lower_bound": 608
     },
     {
       "forest_height": 8,
@@ -188,8 +188,8 @@
         "hint": "original",
         "schedule_sha256": "e13ba523cacf3739bbb2790936030e0aeb51d5a65c947d2bb836183eb13c54e9"
       },
-      "fixed_lower_bound": 816.0,
-      "best_verified_cycles": 816
+      "best_verified_cycles": 816,
+      "initial_fixed_lower_bound": 816.0
     },
     {
       "forest_height": 8,
@@ -231,8 +231,8 @@
         "valu_shift": false,
         "hint": "greedy"
       },
-      "fixed_lower_bound": 674,
-      "best_verified_cycles": 676
+      "best_verified_cycles": 676,
+      "initial_fixed_lower_bound": 674
     },
     {
       "forest_height": 8,
@@ -274,8 +274,8 @@
         "valu_shift": false,
         "hint": "original"
       },
-      "fixed_lower_bound": 616,
-      "best_verified_cycles": 617
+      "best_verified_cycles": 617,
+      "initial_fixed_lower_bound": 616
     },
     {
       "forest_height": 10,
@@ -322,8 +322,8 @@
         "hint": "original",
         "schedule_sha256": "7e0ce4df1b3eca823c819e9695376b4dd21299f40251167f310560f86d4bd09b"
       },
-      "fixed_lower_bound": 688.0,
-      "best_verified_cycles": 688
+      "best_verified_cycles": 688,
+      "initial_fixed_lower_bound": 688.0
     },
     {
       "forest_height": 10,
@@ -370,8 +370,8 @@
         "hint": "original",
         "schedule_sha256": "ad3b7ae9d73dd6cd9ab1394a56ce0e4b990103a632ae0cb2e848ed260ad65b73"
       },
-      "fixed_lower_bound": 582.0,
-      "best_verified_cycles": 582
+      "best_verified_cycles": 582,
+      "initial_fixed_lower_bound": 582.0
     },
     {
       "forest_height": 10,
@@ -413,8 +413,8 @@
         "valu_shift": false,
         "hint": "greedy"
       },
-      "fixed_lower_bound": 608,
-      "best_verified_cycles": 608
+      "best_verified_cycles": 608,
+      "initial_fixed_lower_bound": 608
     },
     {
       "forest_height": 10,
@@ -461,8 +461,8 @@
         "hint": "original",
         "schedule_sha256": "e13ba523cacf3739bbb2790936030e0aeb51d5a65c947d2bb836183eb13c54e9"
       },
-      "fixed_lower_bound": 816.0,
-      "best_verified_cycles": 816
+      "best_verified_cycles": 816,
+      "initial_fixed_lower_bound": 816.0
     },
     {
       "forest_height": 10,
@@ -504,8 +504,8 @@
         "valu_shift": false,
         "hint": "greedy"
       },
-      "fixed_lower_bound": 674,
-      "best_verified_cycles": 676
+      "best_verified_cycles": 676,
+      "initial_fixed_lower_bound": 674
     },
     {
       "forest_height": 10,
@@ -547,8 +547,183 @@
         "valu_shift": false,
         "hint": "original"
       },
-      "fixed_lower_bound": 616,
-      "best_verified_cycles": 617
+      "best_verified_cycles": 617,
+      "initial_fixed_lower_bound": 616
     }
-  ]
+  ],
+  "r9_exact_targets": {
+    "model_revision": "250b752a",
+    "advance": null,
+    "delay": null,
+    "workers": 1,
+    "seed": 0,
+    "bucket_width": 1,
+    "decisions": [
+      {
+        "horizon": 674,
+        "solver_status": "INFEASIBLE",
+        "verdict": "infeasible_in_scoped_window",
+        "stop": "proof",
+        "deterministic_budget": 2.0,
+        "deterministic_time": 0.0,
+        "wall_backstop": 120.0,
+        "branches": 0,
+        "variables": 45870,
+        "constraints": 80848,
+        "pooled_capacity_rows": 2090,
+        "empty_domains": 0,
+        "variant": "linear",
+        "source_sha256": "af16e26594fdb63d87f6d400143091cd61670a083b599cf230b91dde297ac89b",
+        "project_valu_shift": false
+      },
+      {
+        "horizon": 675,
+        "solver_status": "UNKNOWN",
+        "verdict": "incomplete",
+        "stop": "dtime",
+        "deterministic_budget": 2.0,
+        "deterministic_time": 2.001207603000063,
+        "wall_backstop": 120.0,
+        "branches": 0,
+        "variables": 54799,
+        "constraints": 110341,
+        "pooled_capacity_rows": 2303,
+        "empty_domains": 0,
+        "variant": "linear",
+        "source_sha256": "af16e26594fdb63d87f6d400143091cd61670a083b599cf230b91dde297ac89b",
+        "project_valu_shift": false
+      },
+      {
+        "horizon": 616,
+        "solver_status": "INFEASIBLE",
+        "verdict": "infeasible_in_scoped_window",
+        "stop": "proof",
+        "deterministic_budget": 2.0,
+        "deterministic_time": 0.0,
+        "wall_backstop": 120.0,
+        "branches": 0,
+        "variables": 43969,
+        "constraints": 87881,
+        "pooled_capacity_rows": 1879,
+        "empty_domains": 0,
+        "variant": "two-hop",
+        "source_sha256": "51699d7f9ea51c98c64854a4fa5ef344c2f0329f7a29e689c68dc34a27cb428d",
+        "project_valu_shift": false
+      }
+    ],
+    "forced_issue_certificates": [
+      {
+        "variant": "linear",
+        "horizon": 674,
+        "equal_edges_and_demands": true,
+        "operations": 9468,
+        "edges": 80164,
+        "forced_overflows": [
+          {
+            "tick": 217,
+            "engine": "flow",
+            "ops": [
+              [
+                3688,
+                293,
+                [
+                  "vselect",
+                  185,
+                  673,
+                  1201,
+                  1202
+                ]
+              ],
+              [
+                3690,
+                294,
+                [
+                  "vselect",
+                  673,
+                  673,
+                  1215,
+                  1216
+                ]
+              ]
+            ],
+            "capacity": 1
+          }
+        ]
+      },
+      {
+        "variant": "two-hop",
+        "horizon": 616,
+        "equal_edges_and_demands": true,
+        "operations": 9050,
+        "edges": 107522,
+        "forced_overflows": [
+          {
+            "tick": 605,
+            "engine": "flow",
+            "ops": [
+              [
+                9017,
+                605,
+                [
+                  "vselect",
+                  513,
+                  1,
+                  209,
+                  210
+                ]
+              ],
+              [
+                9024,
+                606,
+                [
+                  "vselect",
+                  1,
+                  1,
+                  241,
+                  242
+                ]
+              ]
+            ],
+            "capacity": 1
+          }
+        ]
+      }
+    ],
+    "hinted_linear_675_retries": [
+      {
+        "status": "UNKNOWN",
+        "deterministic_time": 4.0000721960846155,
+        "deterministic_budget": 4.0,
+        "stop": "dtime",
+        "horizon": 675,
+        "presolve": false,
+        "branches": 290256,
+        "conflicts": 1131,
+        "source_sha256": "af16e26594fdb63d87f6d400143091cd61670a083b599cf230b91dde297ac89b",
+        "valu_shift": false
+      },
+      {
+        "status": "UNKNOWN",
+        "deterministic_time": 4.143945333000158,
+        "deterministic_budget": 4.0,
+        "stop": "dtime",
+        "horizon": 675,
+        "presolve": true,
+        "branches": 0,
+        "conflicts": 0,
+        "source_sha256": "af16e26594fdb63d87f6d400143091cd61670a083b599cf230b91dde297ac89b",
+        "valu_shift": false
+      }
+    ],
+    "fixed_optimum_intervals": {
+      "linear": [
+        675,
+        676
+      ],
+      "two-hop": [
+        617,
+        617
+      ]
+    }
+  }
 }
