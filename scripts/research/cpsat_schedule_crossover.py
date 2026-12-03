@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import gzip
 from hashlib import sha256
 import json
 import math
@@ -118,7 +119,7 @@ def verify_assignment(model, values):
 def parent_pair(paths):
     candidates = []
     for path in paths:
-        raw = path.read_bytes()
+        raw = gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes()
         model = cp_model_pb2.CpModelProto.FromString(raw)
         assignment = hint_values(model)
         verify_assignment(model, assignment)

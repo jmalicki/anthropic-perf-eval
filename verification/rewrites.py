@@ -690,14 +690,17 @@ def check_mobius_select_needs_boolean(ctx=None) -> tuple[str, str, float, dict]:
     return ("R14-mobius-select-needs-boolean", str(solver.check()), 0.0, _stats(solver))
 
 
-def extract_bits(n, count: int):
-    """The `count` older bits from n = b_0 .. b_(count-1) in binary, as emit_select_bits does:
-    AND 1 and shift right for all but the top bit, which is what remains."""
+def _top_index_predicate(word):
+    return If(ULT(_const(1), word), _const(1), _const(0))
+
+
+def extract_bits(n, count: int, *, compare_top: bool):
+    """The older bits extracted by masking, shifting, and comparing the top fragment."""
     bits = [None] * count
     cur = n
     for k in range(count - 1, 0, -1):
         bits[k] = cur & _const(1)
-        cur = LShR(cur, 1)
+        cur = _top_index_predicate(cur) if k == 1 and compare_top else LShR(cur, 1)
     bits[0] = cur
     return bits
 
@@ -706,25 +709,29 @@ def check_bits_from_index(ctx=None) -> tuple[str, str, float, dict]:
     """R15: the older branch bits can be read back from the index (1 to 3 bits).
 
     With n = b_0 .. b_(k-1) in binary (the mirrored index after k rounds, R9), AND/shift
-    extraction returns exactly those bits; the top bit needs no AND because n < 2^k (R11).
-    A zero-based index is mirrored first: n = L - idx (R10).
+    extraction returns exactly those bits. A zero-based index is mirrored first (R10).
+    The comparison replacing the last shift also preserves the original nonzero test
+    for unrestricted words.
     """
-    violations = []
+    word = _bv("top_index_fragment")
+    shifted = LShR(word, 1)
+    violations = [_top_index_predicate(word) != If(shifted != 0, _const(1), _const(0))]
     for count in range(1, MAX_CACHED_DEPTH):
         bits, boolean = _bit_vars(count)
         n = _position(bits)
-        extracted = extract_bits(n, count)
-        violations.append(And(boolean, Or(*[e != b for e, b in zip(extracted, bits, strict=True)])))
         idx = _const(level_last_index(count)) - n
-        from_zero_based = extract_bits(_const(level_last_index(count)) - idx, count)
-        violations.append(And(boolean, Or(*[e != b for e, b in zip(from_zero_based, bits, strict=True)])))
+        for compare_top in (False, True):
+            extracted = extract_bits(n, count, compare_top=compare_top)
+            violations.append(And(boolean, Or(*[e != b for e, b in zip(extracted, bits, strict=True)])))
+            from_zero_based = extract_bits(_const(level_last_index(count)) - idx, count, compare_top=compare_top)
+            violations.append(And(boolean, Or(*[e != b for e, b in zip(from_zero_based, bits, strict=True)])))
     return _refute("R15-bits-from-index", *violations, ctx=ctx)
 
 
 def check_bits_from_index_needs_range(ctx=None) -> tuple[str, str, float, dict]:
     """R15-needs-range: for n >= 2^k the unmasked top "bit" is not 0 or 1 (SAT)."""
     n = _bv("n")
-    top = extract_bits(n, 2)[0]
+    top = LShR(n, 1)
     solver = _solver(ctx)
     solver.add(And(top != _const(0), top != _const(1)))
     return ("R15-bits-from-index-needs-range", str(solver.check()), 0.0, _stats(solver))
