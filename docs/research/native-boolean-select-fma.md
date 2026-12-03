@@ -33,6 +33,6 @@ Appending `address-cse` to the reserve plan reduces the baseline graph by 30 sca
 
 Both lowered the address-CSE tape byte for byte. The enabled arm kept the 124 inline VSELECTs after search. The active tape issued 10,457 ALU, 5,271 VALU, 1,655 LOAD, 861 FLOW and 95 STORE slots. Native replay and symbolic kernel-to-SSA verification passed.
 
-Reduced native regressions require the solver to select an FMA, resolve the shared optional setup, and replay the resulting SSA against the VSELECT program on wraparound words. Separate tests exercise a non-Boolean mask and reject shared SUBs with optional input definitions.
+Reduced native regressions activate both an affine FMA and a later shared SUB, then remap the shared group as the selected alternatives change the SSA indices. They allocate scratch, lower to concrete issues, and replay that tape against the original SSA on wraparound words. Separate tests exercise a non-Boolean mask and reject shared SUBs with optional input definitions.
 
 To reproduce the production observation, follow the [native 883 driver](native-883-cpsat.md) with `cpsat_boolean_select_fma=True` and `cpsat_makespan_rows="floor"`. Use the exact reserve plan's recorded address encodings.

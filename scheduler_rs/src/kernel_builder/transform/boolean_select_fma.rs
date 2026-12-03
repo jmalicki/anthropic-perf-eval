@@ -211,7 +211,7 @@ mod tests {
     use crate::kernel_builder::pipeline::PipelineConfig;
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
 
-    fn fixture(mask: u32, selects: i64) -> PipelineContext {
+    fn fixture(mask: u32, selects: i64, shared_selects: i64) -> PipelineContext {
         let mut emit = SsaEmitContext::new();
         let zero = emit.reserve_zero_vreg();
         let input = emit.emit_load(zero);
@@ -228,6 +228,11 @@ mod tests {
             let address = emit.emit_const_choice(address);
             emit.emit_vstore(address, chosen);
         }
+        for block in selects + 1..=selects + shared_selects {
+            let chosen = emit.emit_select_choice(pred, yes, no);
+            let address = emit.emit_const_choice(block * 8);
+            emit.emit_vstore(address, chosen);
+        }
         compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, Some(&emit.vector_group_lanes));
         let program = SsaProgram {
             ops: emit.ops,
@@ -242,7 +247,7 @@ mod tests {
 
     #[test]
     fn two_boolean_selects_share_their_conditional_delta_setup() {
-        let mut ctx = fixture(1, 2);
+        let mut ctx = fixture(1, 2, 0);
         let inline = ctx.ops.len();
         assert_eq!(offer_boolean_select_fma(&mut ctx, 0).unwrap(), 2);
         assert_eq!(ctx.ops.len(), inline + 2);
@@ -264,17 +269,33 @@ mod tests {
 
     #[cfg(feature = "cpsat")]
     #[test]
-    fn native_solver_can_lower_the_affine_form_and_replay_its_values() {
-        use crate::cpsat_scheduler::alt_groups::resolve;
-        use crate::cpsat_scheduler::{schedule_ssa_cpsat, CpsatObjective, CpsatTuning, SsaCpsatConfig, SsaCpsatHints};
+    fn native_affine_and_shared_sub_lower_and_replay_together() {
+        use crate::cpsat_scheduler::alt_groups::apply_resolution;
+        use crate::cpsat_scheduler::{
+            build_cse_groups, schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatTuning, SelectChoiceMode,
+            SsaCpsatConfig, SsaCpsatHints,
+        };
+        use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, FilterDeadStoresPass, LowerToOpsPass};
+        use crate::kernel_builder::pipeline::SchedulingDecisions;
         use crate::kernel_builder::transform::interp;
 
-        let mut ctx = fixture(1, 10);
+        let mut ctx = fixture(1, 10, 2);
         let baseline = ctx.ops.clone();
-        assert_eq!(offer_boolean_select_fma(&mut ctx, 0).unwrap(), 10);
-        let result = schedule_ssa_cpsat(
+        let mut cse_groups = build_cse_groups(&ctx.ops);
+        assert_eq!(cse_groups.len(), 1);
+        let synthetic = cse_groups[0].sub_temp_vreg;
+        let old_consumers = cse_groups[0].consumer_indices.clone();
+        let consumer_ids: Vec<_> = old_consumers.iter().map(|&i| ctx.ops[i].id).collect();
+        let true_id = ctx.ops[cse_groups[0].producer_true_idx.unwrap()].id;
+        let false_id = ctx.ops[cse_groups[0].producer_false_idx.unwrap()].id;
+        assert_eq!(offer_boolean_select_fma(&mut ctx, synthetic.id + 1).unwrap(), 10);
+
+        let mut result = schedule_ssa_cpsat(
             &ctx.ops,
             SsaCpsatConfig {
+                const_choice_mode: ConstChoiceMode::ForceLoad,
+                select_choice_mode: SelectChoiceMode::ForceFma,
+                enable_valu_shift: false,
                 deterministic_time_limit: Some(1.0),
                 tuning: CpsatTuning {
                     workers: 1,
@@ -284,33 +305,128 @@ mod tests {
                 },
                 ..Default::default()
             },
-            SsaCpsatHints { alt_groups: Some(&ctx.alt_groups), ..Default::default() },
+            SsaCpsatHints {
+                alt_groups: Some(&ctx.alt_groups),
+                cse_groups: Some(&cse_groups),
+                zero_reserved: true,
+                ..Default::default()
+            },
             None,
         )
         .unwrap()
         .unwrap();
-        let resolution = result.alt_resolution.unwrap();
+        let resolution = result.alt_resolution.as_ref().unwrap();
         assert!(resolution.chosen.contains(&1));
-        let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &|op| op.engine == Engine::Store, None).unwrap();
-        let output = resolve(&expansion, &result.cycle_assignments, &resolution).unwrap();
-        let program = |ops| SsaProgram {
-            ops,
+        assert!(result.cse_group_results[0].sub_active);
+        apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &ctx.alt_groups,
+            None,
+            &result.cycle_assignments,
+            Some(resolution),
+            &mut result.schedule_constraints,
+            &mut cse_groups,
+        )
+        .unwrap();
+        let group = &cse_groups[0];
+        assert_ne!(group.consumer_indices, old_consumers);
+        assert_eq!(group.consumer_indices.iter().map(|&i| ctx.ops[i].id).collect::<Vec<_>>(), consumer_ids);
+        assert_eq!(ctx.ops[group.producer_true_idx.unwrap()].id, true_id);
+        assert_eq!(ctx.ops[group.producer_false_idx.unwrap()].id, false_id);
+        assert_eq!(group.sub_temp_vreg, synthetic);
+
+        ctx.final_decisions = SchedulingDecisions {
+            const_choice_encoding: result.const_choice_encoding,
+            select_choice_encoding: result.select_choice_encoding,
+            cse_groups,
+            cse_group_results: result.cse_group_results,
+            ..Default::default()
+        };
+        ctx.final_metrics.cycles = result.makespan;
+        ctx.run_pass(&FilterDeadStoresPass).unwrap();
+        ctx.run_pass(&AssignAddressesPass).unwrap();
+        ctx.run_pass(&LowerToOpsPass).unwrap();
+
+        let lowered = ctx.lowered_ops.as_ref().unwrap();
+        assert_eq!(
+            lowered
+                .iter()
+                .filter(|op| op.engine == Engine::Valu && op.slot[0] == crate::types::SlotVal::Str("-".into()))
+                .count(),
+            1,
+            "exactly one shared vector subtraction is lowered",
+        );
+        let program = SsaProgram {
+            ops: baseline,
             vreg_def: HashMap::new(),
             vreg_count: ctx.vreg_count,
             const_alternatives: Vec::new(),
             zero_vreg: ctx.zero_vreg,
-            vector_group_lanes: ctx.vector_group_lanes.clone(),
+            vector_group_lanes: ctx.vector_group_lanes,
         };
-        let mut before: Vec<u32> = (0..96).map(|x: u32| x.wrapping_add(u32::MAX - 2)).collect();
-        let mut after = before.clone();
-        interp::run(&program(baseline), &mut before).unwrap();
-        interp::run(&program(output), &mut after).unwrap();
-        assert_eq!(after, before);
+        let mut expected: Vec<u32> = (0..112).map(|x: u32| x.wrapping_add(u32::MAX - 2)).collect();
+        let mut actual = expected.clone();
+        interp::run(&program, &mut expected).unwrap();
+        replay_lowered_fixture(lowered, &mut actual);
+        assert_eq!(actual, expected);
+    }
+
+    #[cfg(feature = "cpsat")]
+    fn replay_lowered_fixture(ops: &[crate::types::Op], memory: &mut [u32]) {
+        use crate::types::{SlotVal, VLEN};
+        use std::collections::BTreeMap;
+
+        let mut bundles = BTreeMap::<_, Vec<_>>::new();
+        for op in ops {
+            bundles.entry(op.cycle).or_default().push(op);
+        }
+        let mut scratch = vec![0u32; crate::kernel_builder::config::SCRATCH_SIZE];
+        for bundle in bundles.values() {
+            let input = scratch.clone();
+            for op in bundle {
+                let SlotVal::Str(name) = &op.slot[0] else { panic!("missing opcode") };
+                let arg = |i| match op.slot[i] {
+                    SlotVal::Int(x) => x as usize,
+                    _ => panic!("expected operand"),
+                };
+                let d = arg(1);
+                let lanes = if matches!(op.engine, Engine::Valu | Engine::Store)
+                    || matches!(name.as_str(), "vload" | "vselect")
+                {
+                    VLEN
+                } else {
+                    1
+                };
+                for lane in 0..lanes {
+                    let value = match name.as_str() {
+                        "const" => arg(2) as u32,
+                        "load" | "vload" => memory[input[arg(2)] as usize + lane],
+                        "vbroadcast" => input[arg(2)],
+                        "-" => input[arg(2) + lane].wrapping_sub(input[arg(3) + lane]),
+                        "&" => input[arg(2) + lane] & input[arg(3) + lane],
+                        "multiply_add" => {
+                            input[arg(2) + lane].wrapping_mul(input[arg(3) + lane]).wrapping_add(input[arg(4) + lane])
+                        }
+                        "vselect" => {
+                            let src = if input[arg(2) + lane] != 0 { arg(3) } else { arg(4) };
+                            input[src + lane]
+                        }
+                        "vstore" => {
+                            memory[input[d] as usize + lane] = input[arg(2) + lane];
+                            continue;
+                        }
+                        _ => panic!("unexpected lowered fixture instruction {name}"),
+                    };
+                    scratch[d + lane] = value;
+                }
+            }
+        }
     }
 
     #[test]
     fn wider_predicate_is_not_proved_boolean() {
-        let mut ctx = fixture(3, 2);
+        let mut ctx = fixture(3, 2, 0);
         assert_eq!(offer_boolean_select_fma(&mut ctx, 0).unwrap(), 0);
         assert!(ctx.alt_groups.is_empty());
     }

@@ -647,6 +647,7 @@ pub fn apply_resolution(
     cycles: &[i32],
     resolution: Option<&AltResolution>,
     schedule_constraints: &mut Vec<ScheduleConstraint>,
+    cse_groups: &mut Vec<super::cse_groups::CseGroup>,
 ) -> Result<(), String> {
     let Some(res) = resolution else { return Ok(()) };
     if groups.is_empty() {
@@ -662,7 +663,13 @@ pub fn apply_resolution(
         res.absent_producers.len()
     );
     let resolved = resolve(&exp, cycles, res)?;
-    *schedule_constraints = remap_resolved_constraints(schedule_constraints, &exp.ops, &resolved)?;
+    let constraints = remap_resolved_constraints(schedule_constraints, &exp.ops, &resolved)?;
+    if !cse_groups.is_empty() {
+        let positions: HashMap<_, _> = resolved.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
+        let old_to_new: Vec<_> = ops.iter().map(|op| positions.get(&op.id).copied()).collect();
+        super::cse_groups::remap_cse_indices(cse_groups, &old_to_new)?;
+    }
+    *schedule_constraints = constraints;
     *ops = resolved;
     // Definers follow the choice; entries of absent ops go (vector-group aliases of present
     // definers stay).
@@ -926,7 +933,17 @@ mod tests {
             Ordering { before_idx: 1, after_idx: 7 },
         ];
 
-        apply_resolution(&mut ops, &mut vreg_def, &[group], None, &cycles, Some(&resolution), &mut rows).unwrap();
+        apply_resolution(
+            &mut ops,
+            &mut vreg_def,
+            &[group],
+            None,
+            &cycles,
+            Some(&resolution),
+            &mut rows,
+            &mut Vec::new(),
+        )
+        .unwrap();
 
         assert_eq!(ops.iter().map(|op| op.id).collect::<Vec<_>>(), [1, 2, 3, 101, 102, 5]);
         assert_eq!(
