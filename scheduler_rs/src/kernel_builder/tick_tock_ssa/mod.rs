@@ -1888,9 +1888,6 @@ impl SsaTickTockKernelBuilder {
             vec![]
         };
         let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
-        // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
-        let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
-            .filter(|lanes| !lanes.is_empty());
 
         // Window optimality probe (analysis only; CPSAT_WINDOW_PROBE=spec.json): instead of the
         // whole-program solve, re-optimise windows of the warm start with everything outside
@@ -1904,6 +1901,24 @@ impl SsaTickTockKernelBuilder {
                 return Err(error);
             }
         };
+        if cpsat_config.tuning.boolean_select_fma {
+            if window_probe_spec.is_some() {
+                return Err(KernelBuilderError::Other(
+                    "Boolean select FMA offers require a whole-kernel solve without a window probe".into(),
+                ));
+            }
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = crate::kernel_builder::transform::boolean_select_fma::offer_boolean_select_fma(
+                &mut ctx, first_vreg,
+            ).map_err(KernelBuilderError::Other)?;
+            if verbose {
+                eprintln!("  Boolean select FMA: {count} alternative sites");
+            }
+            ctx.transform_sites.push(("boolean-select-fma".into(), count));
+        }
+        // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
+        let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
+            .filter(|lanes| !lanes.is_empty());
         let probe_result = if let Some(spec) = &window_probe_spec {
             let base = crate::cpsat_scheduler::WindowReference {
                 cycles: greedy_hints.clone(),
