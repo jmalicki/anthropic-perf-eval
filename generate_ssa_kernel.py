@@ -26,11 +26,15 @@ Example usage:
 
 import argparse
 import dataclasses
+import hashlib
 import json
 import math
 import os
+from pathlib import Path
 import random
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 
 from kernel_build_args import (
@@ -46,6 +50,7 @@ from kernel_build_args import (
     n_nodes_for_height,
     non_default_emission_options,
 )
+from scripts.output_paths import require_distinct_outputs
 from solver.memory_contract import MemoryContract, format_effects, precondition_refusals, run_and_check
 from solver.memory_contract.benchmark import observe_indices, shape as problem_shape
 
@@ -94,6 +99,9 @@ def main():
     parser.add_argument("--show-scheduled-cycles", action="store_true",
                         help="Diagnostic: also print the schedule length and how it relates to the cycle count "
                              "(the two pause bundles, empty bundles). Cycles is always the simulator count.")
+    parser.add_argument("--physical-operand-sharing", type=float, metavar="DTIME",
+                        help="After allocation, share proved equal scratch operands in a straight-line graded kernel. "
+                             "Opt-in CP-SAT deterministic budget, with separate parent tape and provenance report.")
 
     parser.add_argument("--count-bounds", action="store_true",
                         help="Compiler slice (off by default): build and replay the greedy incumbent of these options, "
@@ -127,6 +135,33 @@ def main():
         args.validate_only or (args.n_nodes is not None and args.n_nodes != n_nodes_for_height(args.forest_height))
     ):
         parser.error("--scalar-issue-dtime requires a new build with the full benchmark tree")
+    if args.physical_operand_sharing is not None:
+        if not math.isfinite(args.physical_operand_sharing) or args.physical_operand_sharing <= 0:
+            parser.error("--physical-operand-sharing needs a finite positive deterministic budget")
+        if args.validate_only or args.execution_contract != "graded":
+            parser.error("--physical-operand-sharing needs a new build with --execution-contract graded")
+        if args.n_nodes is not None and args.n_nodes != n_nodes_for_height(args.forest_height):
+            parser.error("--physical-operand-sharing requires the full benchmark tree")
+    if args.physical_operand_sharing is not None or args.scalar_issue_dtime is not None:
+        schedule = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
+        if args.save_kernel is None and args.validate:
+            args.save_kernel = "kernel_to_validate.json"
+        outputs = [schedule]
+        if args.physical_operand_sharing is not None:
+            if args.save_kernel is None:
+                args.save_kernel = f"{schedule}.operand-sharing.kernel.json"
+            outputs.extend(sharing_sidecars(schedule))
+        if args.save_kernel is not None:
+            outputs.append(args.save_kernel)
+        base = os.path.splitext(schedule)[0]
+        if args.count_bounds:
+            outputs.extend((f"{base}.count_bounds_incumbent.json", f"{base}.count_bounds.json"))
+        if args.cpsat_bound_stage:
+            outputs.extend((f"{base}.bound_greedy.json", f"{base}.bound.json"))
+        try:
+            require_distinct_outputs(outputs, inputs=(p for p in (args.emission_plan, args.transform_plan) if p))
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
     # Validate-only: load kernel and run validation, then exit
     if args.validate_only:
         return run_validate_only(
@@ -164,6 +199,8 @@ def main():
 
     scratch_size, scratch_constraint = scratch_settings(lambda name, default=None: getattr(args, name, default))
     relaxed = is_relaxed_scratch(scratch_size, scratch_constraint)
+    if args.physical_operand_sharing is not None and (scratch_size != MACHINE_SCRATCH_SIZE or not scratch_constraint):
+        parser.error("--physical-operand-sharing requires the normal machine scratch budget")
     if relaxed:
         if args.output_json is None:
             args.output_json = RELAXED_SCHEDULER_JSON
@@ -289,24 +326,51 @@ def main():
     if getattr(args, "cpsat_makespan_lower_bound", None) is not None:
         check_bound_applies(args.cpsat_makespan_lower_bound, output_json_path)
 
-    source_instrs = instrs
+    indices_unobserved = indices_unobserved_after_build(build_kwargs["values_only"], build_kwargs["transform"], stats)
+    native_instrs = instrs
+    postpass = None
+    kernel_path = args.save_kernel
+    if args.validate and kernel_path is None:
+        kernel_path = "kernel_to_validate.json"
+    if args.physical_operand_sharing is not None:
+        if stats.get("budget_exceeded"):
+            parser.error("--physical-operand-sharing requires a valid native scratch assignment")
+        try:
+            instrs, postpass = share_allocated_kernel(
+                native_instrs, args, output_json_path, kernel_path, indices_unobserved, memory_contract
+            )
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
     if args.scalar_issue_dtime is not None:
         if relaxed or stats.get("budget_exceeded"):
             print("  Scalar issue selection skipped: requires a valid machine-scratch allocation")
         else:
-            instrs = select_scalar_issues(instrs, args)
-
+            instrs, selection = select_scalar_issues(instrs, args)
+            if selection and postpass:
+                postpass = {
+                    "kind": "physical post-allocation passes",
+                    "schedule_role": "native pre-pass scheduler mapping",
+                    "parent_kernel": postpass["parent_kernel"],
+                    "parent_instruction_sha256": postpass["parent_instruction_sha256"],
+                    "result_instruction_sha256": selection["result_instruction_sha256"],
+                    "stages": [postpass, selection],
+                }
+            elif selection:
+                postpass = selection | {"schedule_role": "native pre-selection scheduler mapping"}
+    if postpass:
+        schedule = Path(output_json_path)
+        data = json.loads(schedule.read_text())
+        data["physical_postpass"] = postpass
+        schedule.write_text(json.dumps(data))
     try:
         counts = scored_cycle_counts(instrs, stats, forest_height=args.forest_height, batch_size=args.batch_size,
-                                     rounds=args.rounds, values_only=indices_unobserved_after_build(
-                                         build_kwargs["values_only"], build_kwargs["transform"], stats))
+                                     rounds=args.rounds, values_only=indices_unobserved)
         accounting_error = None
     except CycleAccountingError as e:
         counts = None
         accounting_error = str(e)
     cycles = counts["cycles"] if counts else None
     speedup = BASELINE / cycles if cycles else None
-    indices_unobserved = indices_unobserved_after_build(build_kwargs["values_only"], build_kwargs["transform"], stats)
     if "values-only" in (args.transform or []) and not indices_unobserved:
         print("\n  NOTE: --transform values-only rewrote no index store; the kernel stores the indices, "
               "so validation compares them too.")
@@ -325,8 +389,9 @@ def main():
               f"static nonempty footprint is {counts['static_nonempty_bundles']} bundles")
     if accounting_error:
         print(f"\n  !! {accounting_error}\n  !! The kernel is still saved and validated, and the run exits 1.\n")
-    print(f"  VRegs: {stats.get('vreg_count', 'N/A')}")
-    print(f"  Peak live: {stats.get('peak_live', 'N/A')} words")
+    native_label = "Native " if postpass else ""
+    print(f"  {native_label}VRegs: {stats.get('vreg_count', 'N/A')}")
+    print(f"  {native_label}Peak live: {stats.get('peak_live', 'N/A')} words")
     print(f"  Budget exceeded: {stats.get('budget_exceeded', False)}")
     if relaxed:
         print(f"  Highest scratch address used: {stats.get('max_addr', 'N/A')} "
@@ -340,14 +405,15 @@ def main():
         print("  The greedy scheduler does not currently respect budget constraints.")
         print("  Use CP-SAT scheduler (default) for correct results.")
 
-    schedule_role = "Pre-selection schedule JSON" if instrs is not source_instrs else "Schedule JSON"
+    schedule_role = {
+        "physical operand sharing": "Pre-sharing schedule JSON",
+        "scalar issue selection": "Pre-selection schedule JSON",
+        "physical post-allocation passes": "Native pre-pass schedule JSON",
+    }.get(postpass["kind"], "Schedule JSON") if postpass else "Schedule JSON"
     print(f"\n  {schedule_role} written to: {output_json_path}")
     print_schedule_report(output_json_path, full=verbose, diagnostics=args.show_scheduled_cycles)
 
     # Always save kernel before validating so failures can be analyzed without re-running.
-    kernel_path = args.save_kernel
-    if args.validate and kernel_path is None:
-        kernel_path = "kernel_to_validate.json"
     if kernel_path:
         save_kernel_to_json(
             instrs,
@@ -359,6 +425,7 @@ def main():
             values_only=indices_unobserved,
             relaxed_scratch_size=simulator_scratch_size(scratch_size, stats.get("max_addr")) if relaxed else None,
             memory_contract=memory_contract,
+            physical_postpass=postpass,
         )
         marked = " [RELAXED SCRATCH: not valid on the machine]" if relaxed else ""
         print(f"\n  Kernel saved to {kernel_path}{marked} (rerun with --validate-only {kernel_path})")
@@ -370,8 +437,9 @@ def main():
         if args.dataflow_check:
             # Symbolic replay first: it holds for all inputs and, on failure, names the
             # first cycle where the kernel departs from the SSA program.
-            print("\nChecking kernel dataflow against the SSA program...")
-            if not check_kernel_dataflow(source_instrs, output_json_path):
+            print("\nChecking native kernel dataflow against the SSA program..."
+                  if postpass else "\nChecking kernel dataflow against the SSA program...")
+            if not check_kernel_dataflow(native_instrs, output_json_path):
                 return 1
         sim_scratch = simulator_scratch_size(scratch_size, stats.get("max_addr")) if relaxed else None
         if refuse_on_preconditions(memory_contract, args.forest_height, args.batch_size, args.rounds, args.seed):
@@ -405,16 +473,61 @@ def main():
     return 0
 
 
+def physical_instruction_sha256(instrs):
+    return hashlib.sha256(json.dumps(instrs, separators=(",", ":")).encode()).hexdigest()
+
+
+def sharing_sidecars(scheduler_path):
+    return (
+        Path(f"{scheduler_path}.operand-sharing-parent.kernel.json"),
+        Path(f"{scheduler_path}.operand-sharing.report.json"),
+    )
+
+
+def share_allocated_kernel(instrs, args, scheduler_path, kernel_path, values_only, memory_contract):
+    """Keep the OR-Tools sharing process separate and preserve the native mapping as a parent artifact."""
+    parent, report_path = sharing_sidecars(scheduler_path)
+    require_distinct_outputs((scheduler_path, kernel_path, parent, report_path))
+    save_kernel_to_json(
+        instrs, parent, args.forest_height, args.batch_size, args.rounds, args.seed,
+        values_only=values_only, memory_contract=memory_contract,
+    )
+    with TemporaryDirectory(prefix="operand-sharing-") as temp:
+        output = Path(temp) / "kernel.json"
+        process = subprocess.run(
+            [
+                sys.executable, "-m", "scripts.research.physical_operand_sharing", str(parent),
+                "--out", str(output), "--report", str(report_path),
+                "--deterministic-time", str(args.physical_operand_sharing),
+            ],
+            capture_output=True, text=True, check=False,
+        )
+        if process.returncode:
+            raise ValueError(f"physical operand sharing failed. {process.stderr.strip()}")
+        shared = json.loads(output.read_text())["instrs"]
+    report = json.loads(report_path.read_text())
+    provenance = {
+        "kind": "physical operand sharing",
+        "schedule_role": "native pre-sharing scheduler mapping",
+        "parent_kernel": str(parent),
+        "report": str(report_path),
+        "parent_instruction_sha256": report["parent_instruction_sha256"],
+        "result_instruction_sha256": report["result_instruction_sha256"],
+    }
+    for tape, name in ((instrs, "parent"), (shared, "result")):
+        digest = physical_instruction_sha256(tape)
+        if digest != provenance[f"{name}_instruction_sha256"]:
+            raise ValueError("physical operand sharing report does not match its tape")
+    print(f"  Physical operand sharing: {process.stdout.strip()}")
+    return shared, provenance
+
+
 def select_scalar_issues(instrs, args):
     """Keep the pip CP-SAT selector separate from the native scheduler extension."""
-    import subprocess
-    from pathlib import Path
-    from tempfile import TemporaryDirectory
-
     wrapped = linear_pause_wrapped(instrs)
     if not wrapped and not linear_unpaused(instrs):
         print("  Scalar issue selection skipped: requires a straight-line schedule")
-        return instrs
+        return instrs, None
     body = instrs[1:-1] if wrapped else instrs
     with TemporaryDirectory(prefix="scalar-issue-") as temp:
         source = Path(temp) / "source.json"
@@ -441,10 +554,18 @@ def select_scalar_issues(instrs, args):
             if not block["complete"] or block["status"] not in ("OPTIMAL", "FEASIBLE"):
                 print(f"    Block {block['start']}: {run_status(block)}")
         if not report["verified"]:
-            return instrs
+            return instrs, None
         print(f"    Moves: {report['moves']}, retimed: {report['retimed']}, body cycles: {report['cycles']}")
         selected = json.loads(output.read_text())["instrs"]
-    return [instrs[0], *selected, instrs[-1]] if wrapped else selected
+    selected = [instrs[0], *selected, instrs[-1]] if wrapped else selected
+    return selected, {
+        "kind": "scalar issue selection",
+        "parent_instruction_sha256": physical_instruction_sha256(instrs),
+        "result_instruction_sha256": physical_instruction_sha256(selected),
+        "moves": report["moves"],
+        "deterministic_time": report["deterministic_time"],
+        "retimed": report["retimed"],
+    }
 
 
 def count_bounds_stage1(args):
@@ -861,7 +982,7 @@ def simulator_scratch_size(scratch_size, max_addr):
 
 
 def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, values_only=True,
-                        relaxed_scratch_size=None, memory_contract=None):
+                        relaxed_scratch_size=None, memory_contract=None, physical_postpass=None):
     """Save instruction list and problem params to JSON so --validate-only uses same params.
 
     relaxed_scratch_size: for a relaxed-scratch build, the scratch words the simulator needs;
@@ -896,6 +1017,8 @@ def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, v
             "machine_scratch_size": MACHINE_SCRATCH_SIZE,
             "note": "Analysis reference built with a relaxed scratch limit; see docs/RELAXED_SCRATCH_REFERENCE.md",
         }
+    if physical_postpass is not None:
+        payload["physical_postpass"] = physical_postpass
     with open(path, "w") as f:
         json.dump(payload, f, indent=2)
 

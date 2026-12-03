@@ -6,7 +6,7 @@ The pass offers an immediate add for addition with a proved constant operand or 
 
 The original encodings and times are a complete feasible hint in each block. The objective first removes ALU slots, then limits instruction changes and retiming. The radius defaults to one tick and blocks to 64 ticks. Moves are confined to a block and to ticks already occupied by the source. A block keeps its input when no improved incumbent is available at the deterministic budget or when the solve stops early. The pass also keeps the original tape if the symbolic slot budget is too small for complete replay, or if replay cannot establish the same final memory and set of written words under both layouts. The proof recognizes subtraction by a literal and equivalent wrapped immediate addition.
 
-The generator runs the solver in a separate process, preserves standalone entry and exit pauses, and scores the final instruction tape. The scheduler JSON and its bounds describe the pre-selection SSA schedule.
+The generator runs the solver in a separate process, preserves standalone entry and exit pauses, and scores the final instruction tape. The scheduler JSON and its bounds describe the native SSA schedule. With both physical postpasses enabled, operand sharing runs first, and both stage digests are recorded in the scheduler and final kernel provenance.
 
 ## Matched tapes
 

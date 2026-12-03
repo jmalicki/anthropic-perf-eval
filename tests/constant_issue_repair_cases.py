@@ -139,7 +139,8 @@ def test_generator_applies_exchange_inside_standalone_pauses():
     )
     pause = {"flow": [["pause"]]}
     original = [pause, *exchange_tape()["instrs"], pause]
-    result = select_scalar_issues(original, settings)
+    result, report = select_scalar_issues(original, settings)
+    assert report["kind"] == "scalar issue selection"
     assert result[0] == result[-1] == pause and len(result) == len(original)
     assert result[3]["flow"] == [["add_imm", 5, 3, 3]]
 
@@ -175,7 +176,8 @@ def test_dynamic_store_beyond_symbolic_model_keeps_valid_input():
     result, report = select(source, 0.05, radius=0)
     assert result is source and report["status"] == "unchanged"
     assert "symbolic stores require a select between fixed addresses" in report["reason"]
-    assert select_scalar_issues(source["instrs"], settings) is source["instrs"]
+    unchanged, receipt = select_scalar_issues(source["instrs"], settings)
+    assert unchanged is source["instrs"] and receipt is None
 
 
 def test_standalone_legacy_tape_does_not_assume_header_shape(monkeypatch, tmp_path, capsys):
