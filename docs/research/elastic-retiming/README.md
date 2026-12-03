@@ -39,3 +39,5 @@ uv run --locked python scripts/build_slot.py run --slot S --who elastic-recolor 
 ```
 
 Omit `--inner` for the matched feasibility control. Use `--outer 1 1` for the narrow exact decision.
+
+For the H881 positive control, the existing recolored clocks satisfy the same 3-earlier, 2-later outer domain and the 1-earlier, 1-later inner domain with zero departures. Materializing those checked clocks preserves the tape digest and its dual-header memory behavior. A separate H881 solve from the overloaded alternate hint was unresolved at 4.016591 deterministic units with 304,766 branches. Replaying the known clocks is a control for scope and encoding, while the solve measures recovery from that alternate hint.
