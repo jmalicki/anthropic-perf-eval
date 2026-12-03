@@ -236,3 +236,29 @@ def test_selection_cost_minimizes_worst_row_and_excludes_only_requested_charges(
     next_cover = run(problem, selection_costs=phase_costs, cost_first=True, selection_bounds=(excluded,))
     assert next_cover["covers"] == [("fast",)]
     assert next_cover["selection_score"] == 4 and next_cover["baseline"] == ("fast",)
+
+
+def test_conditional_selection_bounds_pair_an_address_with_its_setup():
+    from solver.count_bounds.providers import SelectionBound
+
+    address = Port("address", "word")
+    setup = Port("setup", "setup-mode")
+    problem = Problem(
+        (),
+        (address, setup),
+        (
+            Provider("basic", (), (address,), Work(flow=4)),
+            Provider("full", (), (address,), Work(flow=1)),
+            Provider("off", (), (setup,), Work()),
+            Provider("on", (), (setup,), Work(flow=2)),
+        ),
+        ("basic", "off"),
+    )
+    weights = (("full", 1),)
+    bounds = (
+        SelectionBound("off", weights, maximum=0, when=("off",)),
+        SelectionBound("on", weights, minimum=1, when=("on",)),
+    )
+    result = run(problem, selection_bounds=bounds)
+    assert result["objective"] == 3
+    assert result["covers"] == [("full", "on")]

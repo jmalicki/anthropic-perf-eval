@@ -104,6 +104,21 @@ def check_site_count(matched: int, encoding: str, expected_sites: int | None = N
         raise ValueError(f"address forms {encoding!r}: {matched} three-bit address sites matched, {want} expected")
 
 
+def resolve_address_encoding(emission, options, base_path, encoding, expected_sites=None):
+    """Turn a recorded address encoding into the compiler's stable site map."""
+    from kernel_build_args import build_kernel_with_args
+    from scripts.address_forms_producer import match_sites, materialise
+
+    build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **options)
+    baseline = json.loads(base_path.read_text())
+    sites = sorted(match_sites(baseline), key=lambda s: s["region"]["group"])
+    check_site_count(len(sites), encoding, expected_sites)
+    enc = (encoding * len(sites))[:len(sites)] if len(encoding) < len(sites) else encoding
+    forms = materialise({str(s["address"]): f for s, f in zip(sites, enc)}, baseline) if sites else {}
+    base_path.unlink()
+    return forms, sum(f != "a" for f in enc[:len(sites)])
+
+
 def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encoding: str | None,
               expected_sites: int | None = None) -> dict:
     """Build one setting. With an address `encoding`, the number of matched address sites must
@@ -112,7 +127,6 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
     import scheduler_rs
     from generate_ssa_kernel import save_kernel_to_json
     from kernel_build_args import build_kernel_with_args
-    from scripts.address_forms_producer import match_sites, materialise
     from solver.count_bounds.replay import simulate_samples
     from solver.emission_plan import expand_plan
 
@@ -122,16 +136,10 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
     requested_forms = None
     try:
         if encoding is not None:
-            base_path = out / f"{tag}.baseline.ssa.json"
-            build_kernel_with_args(emission_plan=emission, output_json=str(base_path), verbose=False, **options)
-            baseline = json.loads(base_path.read_text())
-            sites = sorted(match_sites(baseline), key=lambda s: s["region"]["group"])
-            check_site_count(len(sites), encoding, expected_sites)
-            enc = (encoding * len(sites))[:len(sites)] if len(encoding) < len(sites) else encoding
-            if sites:
-                options.update(materialise({str(s["address"]): f for s, f in zip(sites, enc)}, baseline))
-            requested_forms = sum(f != "a" for f in enc[:len(sites)])
-            base_path.unlink()
+            forms, requested_forms = resolve_address_encoding(
+                emission, options, out / f"{tag}.baseline.ssa.json", encoding, expected_sites
+            )
+            options.update(forms)
         ssa = out / f"{tag}.ssa.json"
         instrs, stats = build_kernel_with_args(emission_plan=emission, output_json=str(ssa), verbose=False, **options)
     except (scheduler_rs.ScratchBudgetExceeded, ValueError, RuntimeError) as err:

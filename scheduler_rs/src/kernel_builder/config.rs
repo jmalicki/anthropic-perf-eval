@@ -717,6 +717,26 @@ impl ProblemSpec {
         if self.family_active() { self.family_visit(rnd) } else { self.packet_visit(rnd) }
     }
 
+    /// Whether the emitted linear two-bit carry can replace its tail FMA with FLOW selects.
+    pub(crate) fn packet_address_full_bias_eligible(&self, round: usize, group: usize) -> bool {
+        round < self.rounds
+            && group < self.n_groups()
+            && self.in_family(group)
+            && self.packet_address_reuse_prefix.as_ref()
+                .and_then(|prefix| prefix.get(round))
+                .is_some_and(|&count| group < count)
+            && self.packet_visit_for(round, group).is_some_and(|(table, count, _)| {
+                self.round_depth(round) == table.depth
+                    && group < count
+                    && self.packet_group_reads(table, table.depth, group)
+                    && !self.packet_record_uses_anchor(table.depth, group)
+                    && table.bilinear.is_none()
+                    && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
+                        table.depth == source.depth + 2
+                    })
+            })
+    }
+
     /// Match consecutive packet producers within a single tree traversal.
     pub(super) fn packet_address_reuse_source(&self, round: usize) -> Option<(usize, PacketTable)> {
         let prefix = *self.packet_address_reuse_prefix.as_ref()?.get(round)?;
@@ -1005,18 +1025,7 @@ impl ProblemSpec {
         }
 
         for &(round, group) in &self.packet_address_full_bias_sites {
-            let eligible = self.packet_address_reuse_prefix.as_ref()
-                .and_then(|prefix| prefix.get(round))
-                .is_some_and(|&count| group < count)
-                && self.packet_visit_for(round, group).is_some_and(|(table, count, _)| {
-                    self.round_depth(round) == table.depth && group < count
-                        && self.packet_group_reads(table, table.depth, group)
-                        && !self.packet_record_uses_anchor(table.depth, group)
-                        && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
-                            table.depth == source.depth + 2
-                        })
-                });
-            if !eligible {
+            if !self.packet_address_full_bias_eligible(round, group) {
                 return Err(format!("packet address full bias needs a two-bit index-backed carry at {round}/{group}"));
             }
         }

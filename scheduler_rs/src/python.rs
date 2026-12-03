@@ -939,6 +939,14 @@ pub fn build_tick_tock_kernel_ssa<'py>(
                 }
             }
         }
+        let full_bias_sites: Vec<_> = (0..spec.rounds)
+            .flat_map(|round| {
+                (0..spec.n_groups())
+                    .filter(move |&group| spec.packet_address_full_bias_eligible(round, group))
+                    .map(move |group| (round, group))
+            })
+            .collect();
+        graph["packet_address_full_bias_candidates"] = serde_json::json!(full_bias_sites);
         graph["raw_gather_consumers"] = serde_json::json!(consumers);
         std::fs::write(output, graph.to_string())
             .map_err(|err| pyo3::exceptions::PyIOError::new_err(err.to_string()))?;
