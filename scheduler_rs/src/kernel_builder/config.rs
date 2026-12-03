@@ -1973,7 +1973,7 @@ pub struct CompilerConfig {
     /// When true, run ConstChoice hint pass after greedy: set add_imm where Flow has slack and Load is tight.
     /// Off by default. When enabled, greedy uses fixed default for ConstChoice so the pass owns the decision.
     pub enable_const_choice_hint_pass: bool,
-    /// When true, run SelectChoice hint pass after greedy: prefer FMA (Flow) over vselect when VALU saturated.
+    /// When true, run SelectChoice hint pass after greedy: free Flow slots where VALU has room for the multiply-add form.
     /// Off by default. When enabled, greedy uses fixed default for SelectChoice so the pass owns the decision.
     pub enable_select_choice_hint_pass: bool,
     /// When true, run VALU shift hint pass after greedy: add ops to shifted_ops where ALU has slack.

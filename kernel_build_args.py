@@ -1232,7 +1232,7 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="ConstChoice hint pass: set add_imm where Flow has slack and Load is tight.")
     group.add_argument("--select-choice-hint-pass", action="store_true", dest="enable_select_choice_hint_pass",
                        default=False,
-                       help="SelectChoice hint pass: prefer FMA over vselect when VALU saturated.")
+                       help="SelectChoice hint pass: free Flow slots where VALU has room for the multiply-add form.")
     group.add_argument("--valu-shift-hint-pass", action="store_true", dest="enable_valu_shift_hint_pass",
                        default=False,
                        help="VALU shift hint pass: add ops to shifted_ops where ALU has slack.")
