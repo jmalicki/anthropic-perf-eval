@@ -1911,6 +1911,56 @@ impl SsaTickTockKernelBuilder {
         self.ctx.packet_mixed[group] = true;
     }
 
+    /// If the matching source record was visited, take its physical heap anchor.
+    /// All pointers are input-header relative, including on the extended ABI.
+    fn raw_tree_anchor(&mut self, depth: usize, group: usize, lane: usize) -> Option<VReg> {
+        let round = self.emit.current_round?;
+        let (visited, _) = self.ctx.packet_address[group]?;
+        if visited + 2 != round || depth < 2 { return None; }
+        let source = self.config.spec.packet_records.iter().find(|r| {
+            r.depth + 2 == depth && r.uses_group(group)
+                && r.anchor.is_some_and(|a| a.raw_tree && a.target_depth == depth)
+        })?;
+        let anchor = source.anchor?;
+        let bits = &self.ctx.path_bits[group];
+        let (first, second) = (*bits.get(depth - 2)?, *bits.get(depth - 1)?);
+        let anchors = &self.ctx.packet_anchors[group];
+        let direct = anchor.direct_words && anchors.len() == VLEN;
+        if !direct && anchors.len() != anchor.width() { return None; }
+        let anchors = std::mem::take(&mut self.ctx.packet_anchors[group]);
+        let address = match anchors.as_slice() {
+            sources if direct => {
+                let high = self.select_constants(second, 3, 2);
+                let digit = self.select_2way(first, high, second);
+                let digits = self.emit.decompose_vector(digit);
+                let (pointer, result) = self.emit.fresh_vector_group();
+                for ((&source, digit), dest) in sources.iter().zip(digits).zip(result) {
+                    self.emit.emit_alu_into(Opcode::Sub, source, digit, dest);
+                }
+                pointer
+            }
+            [rightmost] => {
+                let high = self.select_constants(second, 3, 2);
+                let digit = self.select_2way(first, high, second);
+                self.emit.emit_valu(Opcode::Sub, *rightmost, digit)
+            }
+            [left, right] => {
+                let half = self.select_2way(first, *left, *right);
+                self.emit.emit_valu(Opcode::Sub, half, second)
+            }
+            [ll, lr, rl, rr] => {
+                let a = self.select_2way(first, *ll, *rl);
+                let b = self.select_2way(first, *lr, *rr);
+                self.select_2way(second, a, b)
+            }
+            _ => unreachable!("validated anchor width"),
+        };
+        if lane == 0 { Some(address) } else {
+            let displacement = self.v_constant(lane as i64);
+            Some(self.emit.emit_valu(Opcode::Sub, address, displacement))
+        }
+    }
+
     /// Transpose only the demanded words, even if the full vector load
     /// also touches the next record or the next table.
     fn emit_packet_parent(
@@ -1950,7 +2000,12 @@ impl SsaTickTockKernelBuilder {
         } else {
             (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect()
         };
-        let pointers: Vec<_> = table.anchor.filter(|_| !bank_anchors && single_bank.is_none())
+        // An overlapping child readout can overwrite the loaded anchor
+        // before the grandchild hash. Save that word immediately there.
+        let direct_field = table.anchor.filter(|a| a.direct_words && !strided)
+            .map(|a| table.read_prefix() + a.field);
+        let mut direct_words = [self.zero_vreg.unwrap(); VLEN];
+        let pointers: Vec<_> = table.anchor.filter(|_| direct_field.is_none() && !bank_anchors && single_bank.is_none())
             .into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
@@ -1965,6 +2020,9 @@ impl SsaTickTockKernelBuilder {
             self.emit.emit_alu_into(Opcode::Xor, words[table.read_prefix() + table.field(0)], incoming[lane], values[lane]);
             for (role, (_, lanes)) in descendants.iter().enumerate() {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + table.field(role + 1)], zero, lanes[lane]);
+            }
+            if let Some(field) = direct_field {
+                direct_words[lane] = words[field];
             }
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
@@ -1990,7 +2048,11 @@ impl SsaTickTockKernelBuilder {
             }
             self.ctx.packet_select_inputs[g] = packets;
         }
-        self.ctx.packet_anchors[g] = pointers.into_iter().map(|(_, (vector, _))| vector).collect();
+        self.ctx.packet_anchors[g] = if direct_field.is_some() {
+            direct_words.to_vec()
+        } else {
+            pointers.into_iter().map(|(_, (vector, _))| vector).collect()
+        };
         if let (Some((_, bank)), Some(addresses)) = (single_bank, bank_words) {
             // Read the bank back at once, so a later group may reuse it (exact memory edges
             // order the next group's stores after this load).
@@ -2659,6 +2721,8 @@ impl SsaTickTockKernelBuilder {
                     let penultimate = self.emit.emit_fma(b7, minus_two, rank);
                     self.emit.set_next_var_type(VarType::Address);
                     self.emit.emit_valu(Opcode::Sub, penultimate, b8)
+                } else if let Some(pointer) = self.raw_tree_anchor(tree_depth, g, if carried { mode.window_lane().unwrap_or(0) } else { 0 }) {
+                    pointer
                 } else if let Some(table) = round.and_then(|r| self.config.spec.record_pointer_source(r, g)) {
                     // Chain part B: heap-ordered 4-word records at heap h put node m at
                     // forest_p + h + 4 (m - first_d); its grandchild 4m + 6 - 2b - b' is then

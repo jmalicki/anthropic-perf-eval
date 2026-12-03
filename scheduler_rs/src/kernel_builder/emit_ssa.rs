@@ -1175,6 +1175,13 @@ impl SsaEmitContext {
     /// A Vec of 8 scalar VRegs, one per SIMD lane.
     pub fn decompose_vector(&mut self, v: VReg) -> Vec<VReg> {
         assert!(v.is_vector(), "decompose_vector requires a vector VReg");
+        // A scalar-assembled vector is an alias, with no vector-wide definer.
+        // Its original lane definitions are the only valid scalar producers.
+        if !self.vreg_def.contains_key(&v) {
+            if let Some(lanes) = self.vector_group_lanes.get(&v) {
+                return lanes.clone();
+            }
+        }
         let elements: Vec<VReg> = (0..crate::types::VLEN)
             .map(|_| self.fresh_scalar())
             .collect();
