@@ -79,14 +79,14 @@ def search_constants(
     rlimit: int,
     iterations: int,
     samples=None,
-    decode=None,
+    matches=None,
 ):
     """Alternate literal fitting with a universal mismatch query.
 
     A query at reduced width requires compatible low-bit projections of all
-    operations, the target and the optional decoder. It excludes a full-word
-    implementation only with that precondition. Decode receives the output
-    and a function for declaring free word parameters shared across samples.
+    operations, the target and the optional output relation. It excludes a
+    full-word implementation only with that precondition. A custom relation
+    receives the candidate and target evaluators and the current inputs.
     """
     if not 1 <= bits <= ledger.width or rlimit <= 0 or iterations <= 0:
         raise ValueError("require a positive budget and a width in the declared word")
@@ -103,17 +103,12 @@ def search_constants(
         return result
 
     def relation(inputs, constants):
-        result = program.run(ledger.ops, inputs, bits, constants)
-        if decode is not None:
+        def candidate(sample):
+            return program.run(ledger.ops, sample, bits, constants)
 
-            def parameter(name):
-                if name not in constants:
-                    constants[name] = z3.FreshConst(z3.BitVecSort(bits), prefix=name)
-                return constants[name]
-
-            result, valid = decode(result, parameter)
-            return z3.And(valid, result == ledger.target(**inputs))
-        return result == ledger.target(**inputs)
+        if matches is not None:
+            return matches(candidate, ledger.target, inputs)
+        return candidate(inputs) == ledger.target(**inputs)
 
     fit = solver()
     constants = {}

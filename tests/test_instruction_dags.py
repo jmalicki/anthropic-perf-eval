@@ -2,7 +2,8 @@ from collections import Counter
 from itertools import product
 
 from scripts.instruction_ledger_examples import OPERATIONS
-from scripts.research.hash_small_dags import odd_affine
+from scripts.research.hash_affine_families import affine_family, affine_residue_counts
+from scripts.research.hash_small_dags import affine_decoder, odd_affine_match
 from verification.instruction_dags import live_programs, search_constants
 from verification.instruction_ledger import Ledger, Program
 
@@ -76,8 +77,38 @@ def test_decoder_proves_invertible_encoding_instead_of_exact_output():
     program = Program((), "x")
     args = {"rlimit": 50_000, "bits": 8, "iterations": 4}
     assert search_constants(ledger, program, **args).status == "excluded"
-    result = search_constants(ledger, program, **args, decode=odd_affine)
+    result = search_constants(ledger, program, **args, matches=odd_affine_match)
     assert result.status == "proved"
-    assert result.constants == {"$decode_scale": 3, "$decode_bias": 4}
-    even = task(lambda x: 2 * x)
-    assert search_constants(even, program, **args, decode=odd_affine).status == "excluded"
+    assert affine_decoder(ledger, program, 8, result.constants) == {"scale": 3, "bias": 4}
+    even = Program((("+", "x", "x"),), "@0")
+    assert search_constants(ledger, even, **args, matches=odd_affine_match).status == "excluded"
+
+
+def test_affine_family_classification_accounts_for_every_live_argument():
+    prefix = (("^", "x", "$k"), ("multiply_add", "@0", "$a", "$b"))
+    assert affine_family(Program((*prefix, ("^", "@1", "$r")), "@2")) == "mask-affine-mask"
+    assert affine_family(Program((*prefix, ("^", "x", "@1")), "@2")) is None
+    prefix = (("^", "x", "$k"), ("^", "@0", "$r"))
+    assert affine_family(Program((*prefix, ("multiply_add", "@0", "$a", "@1")), "@2")) == "bit-separable"
+    assert affine_family(Program((*prefix, ("multiply_add", "@0", "@1", "x")), "@2")) is None
+
+
+def test_mask_affine_mask_residue_quotient_matches_unrestricted_enumeration():
+    bits = 3
+    words = tuple(range(1 << bits))
+    modulus = len(words)
+    target = lambda x: 3 * ((5 * (x ^ 3) + 2) ^ 7) + 4
+    wanted = tuple(target(x) - target(0) for x in words)
+    unrestricted = 0
+    for a, b, k, r in product(words, repeat=4):
+        encoded = tuple((a * (x ^ k) + b) ^ r for x in words)
+        step = encoded[1] - encoded[0]
+        if step & 1 and all(
+            (delta * step - (value - encoded[0]) * wanted[1]) % modulus == 0
+            for value, delta in zip(encoded, wanted, strict=True)
+        ):
+            unrestricted += 1
+    counts = affine_residue_counts("mask-affine-mask", target, words, bits)
+    # Four independent top bits and the two mask complement symmetries.
+    assert counts[bits] * 64 == unrestricted
+    assert counts[bits] > 0

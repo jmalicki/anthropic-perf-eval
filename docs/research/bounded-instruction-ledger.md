@@ -6,6 +6,7 @@ The checker certifies an instruction count only when it has a full-width impleme
 |---|---:|---:|---|
 | Element address `base + 4*i + 12` | 2 | 2 | Three zero-cost forms and 45 one-instruction forms excluded |
 | Input XOR followed by merged hash stages 2 and 3 | 4 | 4 | All 2 zero-, 9 one-, 162 two-, and 5,832 three-instruction shapes excluded in the exhaustive DAG study. |
+| Same hash target with an absorbable odd-affine output decoder | 4 | 4 | 5,818 three-instruction shapes excluded by the initial checks and 14 by residue lifting or a mixed difference. All shorter shapes excluded. |
 
 Both clients use independent input words, one exact output word, arbitrary prepared word constants and modular addition, XOR and multiply-add. Each declared operation costs one instruction. These assumptions omit constant setup, other instructions, address validity, scheduling and register allocation. The address consumer is a load with a required exact physical address. The hash consumer needs the full word for the following affine stage. A different live branch, output convention, instruction set or cost model requires its own contract.
 
@@ -35,7 +36,29 @@ uv run python -m scripts.research.hash_small_dags \
 uv run python -m pytest -q tests/test_instruction_dags.py tests/test_instruction_ledger.py
 ```
 
-The driver also accepts `--input masked` for an input that already includes `XOR C1`. That contract has the existing three-op witness and requires obtaining the masked word elsewhere. The optional `--output-form affine` searches for an encoded word `G` and an odd `m` with `F = m*G+b`. The next affine hash stage can absorb this decoder as coefficients `9*m` and `9*b+C4`. Any resulting compiler proposal would still have to charge for preparing those coefficients, keep any other consumers valid, and measure actual issue and scratch use. The direct exclusion applies to the exact input/output contract and this three-op grammar. Other opcodes, branch outputs and representations remain separate cases. [Enumerator](../../verification/instruction_dags.py) · [Replay driver](../../scripts/research/hash_small_dags.py)
+With Z3 4.15.8, the finite difference excluded 3,383 shapes. The 40,000-unit pass excluded 2,560 more at six bits and five at 11 bits. The 1,000,000- and 20,000,000-unit passes at 11 bits excluded the final 49 and eight shapes. The report records each final query width, sample set, outcome and attempted resource limits.
+
+The driver also accepts `--input masked` for an input that already includes `XOR C1`. Its minimum is three once that word is available. It has the existing three-op witness, and prepending the mask to any hypothetical two-op implementation would contradict the unmasked minimum of four.
+
+The optional `--output-form affine` searches for an encoded word `G` and an odd `m` with `F = m*G+b`. The target difference `dF = F(1)-F(0)` is odd. The search requires `dG = G(1)-G(0)` odd and checks `(F(x)-F(0))*dG = (G(x)-G(0))*dF`. Because both differences are invertible, this is exactly the decoding condition with `m = dF/dG` and `b = F(0)-m*G(0)`. It keeps the two decoder coefficients out of the sample constraints.
+
+The next affine hash stage can absorb the decoder as coefficients `9*m` and `9*b+C4`. The normalized Z3 search covers all shorter forms and closes 5,818 three-op shapes, with 14 resource-limited queries. Four of those have a bit-separable core, but the target mixed difference `F(3)-F(2)-F(1)+F(0)` is 1024 modulo 2048. The remaining ten reduce to the following coefficient families.
+
+| Encoded core before the output decoder | Shapes | Coefficient residues after ten bits | After 11 bits |
+|---|---:|---:|---:|
+| `(a*x+b) XOR r` | 8 | 1,024 | 0 |
+| `(a*x+b) XOR x` | 1 | 8 | 0 |
+| `(a*(x XOR k)+b) XOR r` | 1 | 157,056 | 0 |
+
+Each residue lift adds one bit to every coefficient and checks the anchor equations on legal inputs. The last family forces odd `a` by parity. Complementing `k` can be absorbed into `a,b`, and complementing `r` into the decoder, so the checker keeps both mask coefficients even. At width `w >= 2` it also clears the top bit of each coefficient. Toggling one of those bits changes only the top output bit, either uniformly or according to input parity, which can be absorbed into another odd-affine decoder. The next width restores every possible choice of the old top bits before pruning. The finite scan excludes all residual shapes at low 11 bits. The exact four-op hash witness also satisfies the affine-output contract with the identity decoder.
+
+```sh
+uv run python -m scripts.research.hash_small_dags --output-form affine \
+  --widths 6 11 --rlimit 40000 --refine-rlimits 1000000 20000000 \
+  --out /tmp/hash-small-dags-affine.json
+```
+
+Other opcodes, branch outputs and representations remain separate cases. [Enumerator](../../verification/instruction_dags.py) · [Replay driver](../../scripts/research/hash_small_dags.py) · [Residual coefficient checker](../../scripts/research/hash_affine_families.py)
 
 ## Replay and adversarial checks
 
