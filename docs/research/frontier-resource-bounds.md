@@ -17,9 +17,10 @@ B - A >= release - deadline + ceil(W / C) - 1.
 ```
 
 The proof is the integer capacity of that many issue ticks. The helper scans the
-observed thresholds and keeps the strongest bound per pair. It reads constant
+observed thresholds and keeps the strongest bound per endpoint pair within each
+frontier-side scan. It reads constant
 capacities, constant demands, and mandatory unit intervals from the protobuf.
-It follows unconditional difference rows and one-clock terms of unconditional
+It follows unconditional one-sided difference rows and single-variable terms of unconditional
 maximums. Each recognized interval has clock expressions with the same variable
 and an end one tick later than its start. Optional and conditional events never
 contribute. Relative anchors are chosen by shared predecessor or successor
@@ -55,6 +56,20 @@ frontier has 768 mandatory LOAD events and a relative bound of 439, with
 release 34, tail 22, and capacity two. These are relative separation bounds,
 and the source's frontier still has freedom to move.
 
+Propagating the difference rows alone with the original hint as a makespan
+upper bound gives the following inclusive frontier intervals.
+
+| Export and frontier | Factored only | Immediate bounds | Transitive bounds |
+| --- | ---: | ---: | ---: |
+| R16 reserve, first broadcast | [1, 706] | [1, 704] | [1, 79] |
+| R16 reserve, 47 stores | [9, 793] | [29, 732] | [45, 367] |
+| R9 two-hop, first broadcast | [1, 505] | [1, 500] | [1, 178] |
+| R9 two-hop, 57 stores | [5, 538] | [33, 402] | [51, 211] |
+
+The same closure gives makespan lower bounds of 878 and 499 in all three
+formulations, respectively. The relative bounds tighten domains even in
+cases where they leave the constant objective floor unchanged.
+
 The input is the native CP-SAT export from the
 [paired warm-start study](https://github.com/jmalicki/anthropic-perf-eval/pull/475).
 For both forms, the full-model checker validates the original warm assignment
@@ -84,3 +99,39 @@ uv run --locked python -m scripts.research.frontier_resource_bounds \
 The CLI prints the input and output digests, the endpoints by variable index,
 and the resource row index, release, deadline, work, capacity and lag for each
 new row. An absent endpoint denotes the constant zero.
+
+The optimization comparison uses one worker, a budget of 4 deterministic time
+per arm and a 300-second wall backstop. Probing and linearization are both at
+level 2. Interleaving and search randomization are enabled. Re-run all three
+outputs under the same resource slot.
+
+```sh
+uv run --locked python scripts/build_slot.py run --slot S \
+    --who frontier-resource-bounds --purpose 'Compare implied frontier capacity rows' \
+    --minutes 8 -- uv run --locked python - "$run" <<'PYTHON'
+import gzip
+from pathlib import Path
+import sys
+
+from ortools.sat import cp_model_pb2
+
+from scripts.research.cpsat_incumbent_neighborhood import hint_values
+from scripts.research.cpsat_proto_ops import solve
+from scripts.research.cpsat_schedule_crossover import verify_assignment
+from scripts.research.solver_budget import budget_stop
+
+for name in ("factored", "immediate", "transitive"):
+    input_path = Path(sys.argv[1]) / f"{name}.pb.gz"
+    model = cp_model_pb2.CpModelProto.FromString(gzip.decompress(input_path.read_bytes()))
+    verify_assignment(model, hint_values(model))
+    status, incumbent, bound, response, _ = solve(
+        model, dtime=4, workers=1, wall=300,
+        params={"linearization_level": 2, "cp_model_probing_level": 2, "randomize_search": True},
+    )
+    if incumbent is not None:
+        verify_assignment(model, response.solution)
+    used = response.deterministic_time
+    print(name, status, incumbent, bound, used, response.num_branches,
+          budget_stop(status, used, 4, response.wall_time, 300))
+PYTHON
+```
