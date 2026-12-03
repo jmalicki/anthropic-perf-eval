@@ -99,7 +99,7 @@ def free_vector_until(ops, times, tick, horizon):
     return [min(last[b : b + VLEN]) for b in range(SCRATCH_SIZE - VLEN + 1)]
 
 
-def build_model(ops, times, edges, facts, usage):
+def build_model(ops, times, edges, facts, usage, *, prefer_slack=False):
     horizon = max(times) + 1
     model = cp_model.CpModel()
     setup = {}
@@ -108,6 +108,8 @@ def build_model(ops, times, edges, facts, usage):
     mandatory = defaultdict(list)
     scalars = defaultdict(list)
     free = {}
+    margins = []
+    setup_costs = []
     # A setup can supply several conversion sites. Only one setup at a given tick
     # can fit because this grammar writes eight scalar lanes in one bundle.
     for index, delta in facts.deltas.items():
@@ -147,6 +149,32 @@ def build_model(ops, times, edges, facts, usage):
                 w_interval = model.new_optional_fixed_size_interval_var(base, VLEN, active, "bank_words")
                 setup[key] = (active, base, recipes, [], t_interval, w_interval, end)
                 scalars[t].append(VLEN * active)
+                if prefer_slack:
+                    expiry = model.new_int_var(-1, horizon + 1, "next_write")
+                    # Many scratch addresses have the same next-writer tick.
+                    # Project the footprint onto distinct expiry classes. Each
+                    # class keeps the complete set of legal physical bases.
+                    classes = defaultdict(list)
+                    for address, until in enumerate(free[t]):
+                        if until > t:
+                            classes[until].append(address)
+                    choose_class = []
+                    for until, addresses in sorted(classes.items(), reverse=True):
+                        choose = model.new_bool_var(f"expiry_{t}_{until}")
+                        model.add_linear_expression_in_domain(
+                            base, cp_model.Domain.from_values(addresses)
+                        ).only_enforce_if(choose)
+                        choose_class.append((until, choose))
+                    model.add(sum(choose for _, choose in choose_class) == active)
+                    model.add(expiry == sum(until * choose for until, choose in choose_class))
+                    model.add_decision_strategy(
+                        [choose for _, choose in choose_class], cp_model.CHOOSE_FIRST, cp_model.SELECT_MAX_VALUE
+                    )
+                    margin = model.new_int_var(0, horizon + 1, "forward_slack")
+                    model.add(margin == expiry - end + 1).only_enforce_if(active)
+                    model.add(margin == 0).only_enforce_if(active.Not())
+                    margins.append(margin)
+                    setup_costs.append((t, active))
             group = setup.get(key)
             if group is None:
                 continue
@@ -211,11 +239,22 @@ def build_model(ops, times, edges, facts, usage):
         elif times[a] + lag > times[b]:
             raise ValueError("invalid seed non-FLOW precedence")
     model.add_no_overlap(intervals)
-    model.minimize(sum(g[0] for g in active_groups) + sum(p for ss in selections.values() for p, _ in ss))
+    packages = sum(g[0] for g in active_groups) + sum(p for ss in selections.values() for p, _ in ss)
+    if prefer_slack and margins:
+        # One package outweighs the entire possible margin change; one tick of
+        # margin outweighs every possible change of startup issue time.
+        potential_ticks = {t for t, _ in setup_costs}
+        tick_weight = 1 + sum(potential_ticks)
+        package_weight = (1 + len(potential_ticks) * (horizon + 1)) * tick_weight
+        model.minimize(
+            packages * package_weight - sum(margins) * tick_weight + sum(t * active for t, active in setup_costs)
+        )
+    else:
+        model.minimize(packages)
     return model, setup, selections
 
 
-def discover(tape, graph, times, budget):
+def discover(tape, graph, times, budget, *, prefer_slack=False):
     if len(times) != len(graph.ops) or not times or min(times) < 0:
         raise ValueError("invalid seed length or clock")
     usage = defaultdict(Counter)
@@ -223,7 +262,7 @@ def discover(tape, graph, times, budget):
         usage[t][op.engine] += 1
         usage[t]["mandatory"] += op.engine == "valu" and op.slot[0] in NON_SHIFTABLE
     facts = census(tape, graph.ops, times, usage)
-    model, setup, selections = build_model(graph.ops, times, graph.edges, facts, usage)
+    model, setup, selections = build_model(graph.ops, times, graph.edges, facts, usage, prefer_slack=prefer_slack)
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.max_deterministic_time = budget
@@ -240,6 +279,7 @@ def discover(tape, graph, times, budget):
     if status not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
         return None, report
     plan = {"startup": [], "alternatives": []}
+    last_use = {}
     for key, g in setup.items():
         if g is None or not solver.value(g[0]):
             continue
@@ -254,8 +294,19 @@ def discover(tape, graph, times, budget):
             original = graph.ops[i].slot
             if kind == "paid":
                 _, dest, pred, _, no = original
+                last_use[recipe] = max(times[i], last_use.get(recipe, -1))
                 recipe = ("multiply_add", dest, pred, solver.value(setup[recipe][1]), no)
             plan["alternatives"].append(dict(operation=i, original=original, slot=list(recipe)))
+    if prefer_slack:
+        report["banks"] = []
+        horizon = max(times) + 1
+        for key, final_read in sorted(last_use.items()):
+            tick, _ = key
+            base = solver.value(setup[key][1])
+            expires = free_vector_until(graph.ops, times, tick, horizon)[base]
+            report["banks"].append(
+                {"base": base, "setup": tick, "last_use": final_read, "expiry": expires, "slack": expires - final_read}
+            )
     return plan, report
 
 
@@ -267,6 +318,11 @@ def main():
     ap.add_argument("--deterministic-time", type=float, default=5.0, help="affine startup selection budget")
     ap.add_argument(
         "--calendar-deterministic-time", type=float, default=12.0, help="budget for the preceding calendar search"
+    )
+    ap.add_argument(
+        "--prefer-forward-slack",
+        action="store_true",
+        help="prefer banks whose next forced overwrite is latest after the last use",
     )
     args = ap.parse_args()
     if args.output.exists():
@@ -283,7 +339,7 @@ def main():
         print(json.dumps({"calendar_search": calendar_report}), flush=True)
         if times is None:
             raise SystemExit("No precedence-valid calendar within the allowed FLOW overflow was found")
-    plan, report = discover(tape, graph, times, args.deterministic_time)
+    plan, report = discover(tape, graph, times, args.deterministic_time, prefer_slack=args.prefer_forward_slack)
     print(json.dumps(report), flush=True)
     if plan is None:
         raise SystemExit("No feasible assignment found")
