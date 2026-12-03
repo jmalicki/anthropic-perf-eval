@@ -1038,17 +1038,77 @@ fn nearby_load_address(graph: &SsaGraph) -> Vec<bool> {
 
 pub fn apply_early_branch_bit(
     program: SsaProgram,
+    select: impl FnMut(&EarlyBranchBitSite) -> bool,
+) -> Result<(SsaProgram, RuleReport), String> {
+    apply_early_bit(program, EarlyBitConsumer::LoadAddress, select)
+}
+
+pub fn apply_early_select_bit(
+    program: SsaProgram,
+    select: impl FnMut(&EarlyBranchBitSite) -> bool,
+) -> Result<(SsaProgram, RuleReport), String> {
+    apply_early_bit(program, EarlyBitConsumer::SelectPredicate, select)
+}
+
+#[derive(Clone, Copy)]
+enum EarlyBitConsumer {
+    LoadAddress,
+    SelectPredicate,
+}
+
+fn select_predicate_groups<'a>(
+    graph: &'a SsaGraph<'_>,
+    bit: usize,
+    live: &'a [bool],
+) -> impl Iterator<Item = Option<u32>> + 'a {
+    let dest = graph.ops[bit].dest;
+    graph.readers(bit).iter().copied().filter_map(move |i| {
+        let op = &graph.ops[i];
+        (live[i]
+            && matches!(op.opcode, Opcode::Vselect | Opcode::SelectChoice)
+            && dest.is_some()
+            && op.srcs.first().and_then(Operand::as_vreg) == dest)
+            .then(|| op.region.and_then(|tag| tag.group))
+    })
+}
+
+fn apply_early_bit(
+    program: SsaProgram,
+    consumer: EarlyBitConsumer,
     mut select: impl FnMut(&EarlyBranchBitSite) -> bool,
 ) -> Result<(SsaProgram, RuleReport), String> {
     let rule = EarlyBranchBitRule;
     let (sites, rejections) = {
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         let (sites, rejections) = find(&rule, &graph);
-        let reaches_load = nearby_load_address(&graph);
-        let sites = sites.into_iter().filter(|site| reaches_load[site.bit] && select(site)).collect::<Vec<_>>();
+        let sites = match consumer {
+            EarlyBitConsumer::LoadAddress => {
+                let reaches_load = nearby_load_address(&graph);
+                sites.into_iter().filter(|site| reaches_load[site.bit] && select(site)).collect::<Vec<_>>()
+            }
+            EarlyBitConsumer::SelectPredicate => {
+                let live = graph.live();
+                sites
+                    .into_iter()
+                    .filter_map(|mut site| {
+                        let mut groups = select_predicate_groups(&graph, site.bit, &live);
+                        let group = groups.next()?;
+                        if site.round_group.is_none() && groups.all(|other| other == group) {
+                            let round = graph.ops[site.bit].region.and_then(|tag| tag.round);
+                            site.round_group = round.zip(group);
+                        }
+                        select(&site).then_some(site)
+                    })
+                    .collect::<Vec<_>>()
+            }
+        };
         (sites, rejections)
     };
-    run(program, rule.id(), rejections, sites.len(), |surgery, report| {
+    let (name, site_class) = match consumer {
+        EarlyBitConsumer::LoadAddress => (rule.id(), "load-address-bit"),
+        EarlyBitConsumer::SelectPredicate => ("early-select-bit", "cached-select-bit"),
+    };
+    run(program, name, rejections, sites.len(), |surgery, report| {
         for site in &sites {
             let old = surgery.ops()[site.bit].clone();
             let stamp = Stamp::of(&old);
@@ -1082,7 +1142,7 @@ pub fn apply_early_branch_bit(
             new.srcs = vec![Operand::VReg(shifted), Operand::VReg(site.mask)];
             surgery.insert_before(site.bit, new, &stamp);
             surgery.remove(site.bit);
-            record_delta(report, "load-address-bit", &[], added);
+            record_delta(report, site_class, &[], added);
         }
     })
 }

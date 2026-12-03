@@ -5,13 +5,48 @@
 
 use std::collections::HashMap;
 
-use crate::kernel_builder::pipeline::{Pass, PipelineContext};
-use crate::types::{ConstChoiceEncoding, Engine, Opcode, SelectChoiceEncoding};
+use crate::kernel_builder::pipeline::{Pass, PipelineContext, SchedulingDecisions};
+use crate::kernel_builder::ssa_greedy::{is_two_op_select, justify::decided_engine};
+use crate::types::{ConstChoiceEncoding, Engine, Opcode, SelectChoiceEncoding, SsaOp, VLEN};
+
+/// Native issue slots in the input schedule, including the extra issue of a two-op select
+/// and the scalar lanes of shifted vector operations.
+#[derive(Default)]
+struct IssueUsage(HashMap<(i32, Engine), usize>);
+
+impl IssueUsage {
+    fn from_schedule(ops: &[SsaOp], decisions: &SchedulingDecisions) -> Self {
+        let mut usage = Self::default();
+        for op in ops.iter().filter(|op| op.cycle >= 0) {
+            if decisions.shifted_ops.contains(&op.id) {
+                if let Some(lanes) = decisions.shifted_alu_cycles.get(&op.id) {
+                    for &cycle in lanes {
+                        *usage.slots(cycle, Engine::Alu) += 1;
+                    }
+                } else {
+                    *usage.slots(op.cycle, Engine::Alu) += VLEN;
+                }
+                continue;
+            }
+            let engine = decided_engine(op, &decisions.const_choice_encoding, &decisions.select_choice_encoding);
+            *usage.slots(op.cycle, engine) += 1;
+            if engine == Engine::Valu && is_two_op_select(op) {
+                *usage.slots(op.cycle + 1, Engine::Valu) += 1;
+            }
+        }
+        usage
+    }
+
+    fn slots(&mut self, cycle: i32, engine: Engine) -> &mut usize {
+        self.0.entry((cycle, engine)).or_default()
+    }
+
+    fn full(&self, cycle: i32, engine: Engine) -> bool {
+        self.0.get(&(cycle, engine)).copied().unwrap_or_default() >= engine.slot_limit()
+    }
+}
 
 /// ConstChoice hint pass: set AddImm where Flow has slack and Load is tight.
-///
-/// For each ConstChoice op at cycle C, count load_used and flow_used at C (from other ops and
-/// current ConstChoice encodings). If flow_used < 1 and load_used >= 2, set encoding to AddImm.
 pub struct ConstChoiceHintPass;
 
 impl Pass for ConstChoiceHintPass {
@@ -20,71 +55,26 @@ impl Pass for ConstChoiceHintPass {
     }
 
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
-        let decisions = &ctx.greedy_decisions;
-        let load_limit = 2;
-        let flow_limit = 1;
-
-        // Per-cycle (load_used, flow_used) using current encodings
-        let mut cycle_load: HashMap<i32, usize> = HashMap::new();
-        let mut cycle_flow: HashMap<i32, usize> = HashMap::new();
-        for op in &ctx.ops {
-            let c = op.cycle;
-            if c < 0 {
-                continue;
-            }
-            let (eng_load, eng_flow) = effective_load_flow(op.opcode, op.engine, decisions, op.id);
-            if eng_load {
-                *cycle_load.entry(c).or_insert(0) += 1;
-            }
-            if eng_flow {
-                *cycle_flow.entry(c).or_insert(0) += 1;
-            }
-        }
-
-        let mut flipped = 0usize;
-        for op in &ctx.ops {
-            if op.opcode != Opcode::ConstChoice || op.cycle < 0 {
-                continue;
-            }
-            let c = op.cycle;
-            let load_used = *cycle_load.get(&c).unwrap_or(&0);
-            let flow_used = *cycle_flow.get(&c).unwrap_or(&0);
-            // Flow has slack and Load is tight → use AddImm (Flow). At most one per cycle (Flow limit 1).
-            if flow_used < flow_limit && load_used >= load_limit {
-                ctx.greedy_decisions.const_choice_encoding.insert(op.id, ConstChoiceEncoding::AddImm);
+        let decisions = &mut ctx.greedy_decisions;
+        let mut usage = IssueUsage::from_schedule(&ctx.ops, decisions);
+        let mut flipped = 0;
+        for op in ctx.ops.iter().filter(|op| op.opcode == Opcode::ConstChoice && op.cycle >= 0) {
+            let cycle = op.cycle;
+            if !usage.full(cycle, Engine::Flow)
+                && usage.full(cycle, Engine::Load)
+                && matches!(decisions.const_choice_encoding.get(&op.id), None | Some(ConstChoiceEncoding::Load))
+            {
+                decisions.const_choice_encoding.insert(op.id, ConstChoiceEncoding::AddImm);
+                *usage.slots(cycle, Engine::Load) -= 1;
+                *usage.slots(cycle, Engine::Flow) += 1;
                 flipped += 1;
-                if let Some(v) = cycle_load.get_mut(&c) {
-                    *v = v.saturating_sub(1);
-                }
-                *cycle_flow.entry(c).or_insert(0) += 1;
             }
         }
-
         Ok(format!("{} ConstChoice → AddImm", flipped))
     }
 }
 
-fn effective_load_flow(
-    opcode: Opcode,
-    engine: Engine,
-    decisions: &crate::kernel_builder::pipeline::SchedulingDecisions,
-    op_id: usize,
-) -> (bool, bool) {
-    if opcode == Opcode::ConstChoice {
-        let enc = decisions.const_choice_encoding.get(&op_id);
-        let use_load = enc.map_or(true, |e| matches!(e, ConstChoiceEncoding::Load));
-        let use_flow = enc.map_or(false, |e| matches!(e, ConstChoiceEncoding::AddImm));
-        return (use_load, use_flow);
-    }
-    let load = engine == Engine::Load;
-    let flow = engine == Engine::Flow;
-    (load, flow)
-}
-
-/// SelectChoice hint pass: prefer FMA (Flow) when VALU is saturated and Flow has slack.
-///
-/// For each SelectChoice op at cycle C, count valu_used and flow_used at C. If valu_used >= 6
-/// and flow_used < 1, set encoding to Fma (frees VALU, uses Flow for sub).
+/// SelectChoice hint pass: free a saturated Flow slot with VALU work when all its issues fit.
 pub struct SelectChoiceHintPass;
 
 impl Pass for SelectChoiceHintPass {
@@ -93,68 +83,36 @@ impl Pass for SelectChoiceHintPass {
     }
 
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
-        let decisions = &ctx.greedy_decisions;
-        let valu_limit = 6;
-        let flow_limit = 1;
-
-        let mut cycle_valu: HashMap<i32, usize> = HashMap::new();
-        let mut cycle_flow: HashMap<i32, usize> = HashMap::new();
-        for op in &ctx.ops {
-            let c = op.cycle;
-            if c < 0 {
+        let decisions = &mut ctx.greedy_decisions;
+        let mut usage = IssueUsage::from_schedule(&ctx.ops, decisions);
+        let mut flipped = 0;
+        for op in ctx.ops.iter().filter(|op| op.opcode == Opcode::SelectChoice && op.cycle >= 0) {
+            let cycle = op.cycle;
+            let needs_sub = is_two_op_select(op);
+            // Native lowering requires either a precomputed delta or a subtract temporary.
+            if op.delta_vreg.is_none() && !needs_sub {
                 continue;
             }
-            let (use_valu, use_flow) = effective_valu_flow_select(op.opcode, op.engine, decisions, op.id);
-            if use_valu {
-                *cycle_valu.entry(c).or_insert(0) += 1;
-            }
-            if use_flow {
-                *cycle_flow.entry(c).or_insert(0) += 1;
-            }
-        }
-
-        let mut flipped = 0usize;
-        for op in &ctx.ops {
-            if op.opcode != Opcode::SelectChoice || op.cycle < 0 {
+            if matches!(decisions.select_choice_encoding.get(&op.id), Some(SelectChoiceEncoding::Fma))
+                || !usage.full(cycle, Engine::Flow)
+                || usage.full(cycle, Engine::Valu)
+                || (needs_sub && usage.full(cycle + 1, Engine::Valu))
+            {
                 continue;
             }
-            let c = op.cycle;
-            let valu_used = *cycle_valu.get(&c).unwrap_or(&0);
-            let flow_used = *cycle_flow.get(&c).unwrap_or(&0);
-            if valu_used >= valu_limit && flow_used < flow_limit {
-                ctx.greedy_decisions.select_choice_encoding.insert(op.id, SelectChoiceEncoding::Fma);
-                flipped += 1;
-                if let Some(v) = cycle_valu.get_mut(&c) {
-                    *v = v.saturating_sub(1);
-                }
-                *cycle_flow.entry(c).or_insert(0) += 1;
+            decisions.select_choice_encoding.insert(op.id, SelectChoiceEncoding::Fma);
+            *usage.slots(cycle, Engine::Flow) -= 1;
+            *usage.slots(cycle, Engine::Valu) += 1;
+            if needs_sub {
+                *usage.slots(cycle + 1, Engine::Valu) += 1;
             }
+            flipped += 1;
         }
-
         Ok(format!("{} SelectChoice → FMA", flipped))
     }
 }
 
-fn effective_valu_flow_select(
-    opcode: Opcode,
-    engine: Engine,
-    decisions: &crate::kernel_builder::pipeline::SchedulingDecisions,
-    op_id: usize,
-) -> (bool, bool) {
-    if opcode == Opcode::SelectChoice {
-        let enc = decisions.select_choice_encoding.get(&op_id);
-        let use_valu = enc.map_or(true, |e| matches!(e, SelectChoiceEncoding::Vselect));
-        let use_flow = enc.map_or(false, |e| matches!(e, SelectChoiceEncoding::Fma));
-        return (use_valu, use_flow);
-    }
-    let valu = engine == Engine::Valu;
-    let flow = engine == Engine::Flow;
-    (valu, flow)
-}
-
 /// VALU shift hint pass: add ops to shifted_ops where ALU has slack and VALU is tight.
-///
-/// For each shiftable VALU op at cycle C, if valu_used >= 6 and alu_used + 8 <= 12, add to shifted_ops.
 pub struct ValuShiftHintPass;
 
 impl Pass for ValuShiftHintPass {
@@ -165,52 +123,20 @@ impl Pass for ValuShiftHintPass {
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
         use crate::kernel_builder::ssa_lower::can_ssa_valu_shift_to_alu;
 
-        let valu_limit = 6;
-        let alu_limit = 12;
-        let alu_per_shift = 8;
-
-        let mut cycle_valu: HashMap<i32, usize> = HashMap::new();
-        let mut cycle_alu: HashMap<i32, usize> = HashMap::new();
-        for op in &ctx.ops {
-            let c = op.cycle;
-            if c < 0 {
-                continue;
-            }
-            if op.engine == Engine::Valu {
-                if !ctx.greedy_decisions.shifted_ops.contains(&op.id) {
-                    *cycle_valu.entry(c).or_insert(0) += 1;
-                }
-            }
-            if op.engine == Engine::Alu {
-                *cycle_alu.entry(c).or_insert(0) += 1;
-            }
-            if ctx.greedy_decisions.shifted_ops.contains(&op.id) {
-                *cycle_alu.entry(c).or_insert(0) += alu_per_shift;
+        let decisions = &mut ctx.greedy_decisions;
+        let mut usage = IssueUsage::from_schedule(&ctx.ops, decisions);
+        let mut added = 0;
+        for op in ctx.ops.iter().filter(|op| op.cycle >= 0 && can_ssa_valu_shift_to_alu(op)) {
+            let cycle = op.cycle;
+            if usage.full(cycle, Engine::Valu)
+                && *usage.slots(cycle, Engine::Alu) + VLEN <= Engine::Alu.slot_limit()
+                && decisions.shifted_ops.insert(op.id)
+            {
+                *usage.slots(cycle, Engine::Valu) -= 1;
+                *usage.slots(cycle, Engine::Alu) += VLEN;
+                added += 1;
             }
         }
-
-        let mut added = 0usize;
-        for op in ctx.ops.iter() {
-            if op.engine != Engine::Valu || op.cycle < 0 {
-                continue;
-            }
-            if !can_ssa_valu_shift_to_alu(op) {
-                continue;
-            }
-            let c = op.cycle;
-            let valu_used = *cycle_valu.get(&c).unwrap_or(&0);
-            let alu_used = *cycle_alu.get(&c).unwrap_or(&0);
-            if valu_used >= valu_limit && alu_used + alu_per_shift <= alu_limit {
-                if ctx.greedy_decisions.shifted_ops.insert(op.id) {
-                    added += 1;
-                    if let Some(v) = cycle_valu.get_mut(&c) {
-                        *v = v.saturating_sub(1);
-                    }
-                    *cycle_alu.entry(c).or_insert(0) += alu_per_shift;
-                }
-            }
-        }
-
         Ok(format!("{} VALU → ALU shift", added))
     }
 }
@@ -314,5 +240,87 @@ impl Pass for ScheduleWithFixedChoicesPass {
         };
 
         Ok(format!("{} cycles (fixed choices; {} ALU-derived constants rescheduled as loads)", cycles, demoted))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kernel_builder::{emit_ssa::SsaEmitContext, pipeline::PipelineConfig, SsaProgram};
+    use crate::types::{MemLocation, MemRegion, SlotVal, SsaOp, VReg, VLEN};
+
+    #[test]
+    fn test_select_hint_checks_every_valu_issue_cycle() {
+        let cases = [
+            (0, None, Some(VReg::vector(1)), SelectChoiceEncoding::Vselect),
+            (1, None, Some(VReg::vector(1)), SelectChoiceEncoding::Vselect),
+            (1, Some(VReg::vector(1)), None, SelectChoiceEncoding::Fma),
+            (1, None, None, SelectChoiceEncoding::Vselect),
+        ];
+        for (full_cycle, delta, sub_temp, expected) in cases {
+            let mut select = SsaOp::new(0, Engine::Flow, Opcode::SelectChoice, None, vec![]);
+            select.cycle = 0;
+            select.delta_vreg = delta;
+            select.sub_temp_vreg = sub_temp;
+            let ops = std::iter::once(select)
+                .chain((1..=Engine::Valu.slot_limit()).map(|id| {
+                    let mut op = SsaOp::new(id, Engine::Valu, Opcode::Add, None, vec![]);
+                    op.cycle = full_cycle;
+                    op
+                }))
+                .collect();
+            let program = SsaProgram {
+                ops,
+                vreg_def: Default::default(),
+                vreg_count: 2,
+                const_alternatives: vec![],
+                zero_vreg: None,
+                vector_group_lanes: Default::default(),
+            };
+            let mut ctx = PipelineContext::new(program, PipelineConfig::default());
+            ctx.greedy_decisions.select_choice_encoding.insert(0, SelectChoiceEncoding::Vselect);
+            SelectChoiceHintPass.run(&mut ctx).unwrap();
+            assert_eq!(ctx.greedy_decisions.select_choice_encoding[&0], expected);
+        }
+    }
+
+    #[test]
+    fn test_select_hint_moves_flow_selects_to_valu() {
+        let mut emit = SsaEmitContext::new();
+        let one = emit.emit_const(1);
+        let five = emit.emit_const(5);
+        let three = emit.emit_const(3);
+        let condition = emit.emit_vbroadcast(one);
+        let true_val = emit.emit_vbroadcast(five);
+        let false_val = emit.emit_vbroadcast(three);
+        let select = emit.emit_select_choice(condition, true_val, false_val);
+        let select_id = emit.ops.last().unwrap().id;
+        let address = emit.emit_const(100);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        emit.emit_vstore(address, select);
+
+        let program = SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: emit.zero_vreg,
+            vector_group_lanes: emit.vector_group_lanes,
+        };
+        let mut config = PipelineConfig::default();
+        config.compiler.enable_select_choice_hint_pass = true;
+        let mut ctx = PipelineContext::new(program, config);
+        ctx.run_greedy_pipeline(true).unwrap();
+
+        let ops = ctx.lowered_ops.unwrap();
+        let mut select_ops: Vec<_> = ops.iter().filter(|op| op.from_select_choice == Some(select_id)).collect();
+        select_ops.sort_by_key(|op| op.cycle);
+        assert_eq!(select_ops.len(), 2);
+        assert!(select_ops.iter().all(|op| op.engine == Engine::Valu));
+        assert_eq!(select_ops[0].slot[0], SlotVal::Str("-".into()));
+        assert_eq!(select_ops[1].slot[0], SlotVal::Str("multiply_add".into()));
+        assert_eq!(select_ops[1].cycle, select_ops[0].cycle + 1);
+        let store = ops.iter().find(|op| op.engine == Engine::Store).unwrap();
+        assert!(store.cycle > select_ops[1].cycle);
     }
 }

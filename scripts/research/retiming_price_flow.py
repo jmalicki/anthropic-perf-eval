@@ -42,7 +42,7 @@ class PriceFlow:
         self.arcs.append((tail, head, capacity))
         return arc
 
-    def checked_solution(self, *, pinned_arc=None):
+    def checked_solution(self, *, pinned_arc=None, recover_thresholds=True):
         """Verify an integer feasible flow and the source cut of equal capacity."""
         flow = self.flow
         side = set(flow.get_source_side_min_cut())
@@ -67,7 +67,8 @@ class PriceFlow:
             or cut != value
         ):
             raise RuntimeError("flow witness and cut did not certify the same value")
-        return value, {key for key, node in self.nodes.items() if node in side}
+        thresholds = {key for key, node in self.nodes.items() if node in side} if recover_thresholds else set()
+        return value, thresholds
 
     def solve(self):
         status = self.flow.solve(self.source, self.sink)
@@ -84,7 +85,7 @@ class PriceFlow:
         try:
             self.solve()
             if self.flow.optimal_flow() > limit:
-                return self.checked_solution(pinned_arc=arc)[0]
+                return self.checked_solution(pinned_arc=arc, recover_thresholds=False)[0]
             return None
         finally:
             self.flow.set_arc_capacity(arc, old)

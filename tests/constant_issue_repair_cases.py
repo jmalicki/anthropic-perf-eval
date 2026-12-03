@@ -24,8 +24,11 @@ def test_joint_literal_engine_change_preserves_inputs_and_gaps():
     result, report = recover(source, [0, 0, 1, 1, 1, 1, 3])
     assert report["scheduled_ticks"] == 4
     assert report["cycles"] == 3
-    for simulator in (problem, frozen_problem):
-        machine = simulator.Machine([0] * 64, result["instrs"], simulator.DebugInfo({}), n_cores=1)
+    machines = (
+        problem.Machine([0] * 64, result["instrs"], problem.DebugInfo({}), n_cores=1),
+        frozen_problem.Machine([0] * 64, result["instrs"], frozen_problem.DebugInfo({}), n_cores=1),
+    )
+    for machine in machines:
         machine.run()
         assert machine.cycle == report["cycles"]
     assert result["instrs"][2] == {}
@@ -59,3 +62,197 @@ def test_excludes_control_flow_and_wrong_source_issue_width():
         checked_ops(kernel([{"flow": [["halt"]]}]))
     with pytest.raises(ValueError, match="issue width"):
         checked_ops(kernel([{"load": [["const", i, i] for i in range(3)]}]))
+
+
+def exchange_tape():
+    return kernel(
+        [
+            {"load": [["const", 1, 9], ["const", 2, 3]]},
+            {"load": [["load", 3, 1], ["const", 4, 20]]},
+            {"alu": [["+", 5, 3, 2]], "flow": [["add_imm", 6, 0, 13]], "load": [["const", 7, 21]]},
+            {"store": [["store", 4, 5], ["store", 7, 6]]},
+        ]
+    )
+
+
+def test_at_fixed_tick_joint_exchange_uses_load_to_free_flow():
+    from scripts.research.scalar_issue_selection import select
+
+    source = exchange_tape()
+    # Neither an isolated ALU-to-FLOW change (FLOW is full) nor an ALU-to-LOAD
+    # change (the ALU result is unknown) can reduce ALU demand at this tick.
+    result, report = select(source, 0.05, radius=0)
+    assert report["verified"]
+    assert report["moves"] == {"alu to flow": 1, "flow to load": 1}
+    assert report["cycles"] == 4
+    assert report["retimed"] == 0
+    assert sorted(result["instrs"][2]["load"]) == [["const", 6, 13], ["const", 7, 21]]
+    assert result["instrs"][2]["flow"] == [["add_imm", 5, 3, 3]]
+
+
+def test_selector_preserves_tape_when_budgets_expire():
+    from scripts.research.scalar_issue_selection import select
+
+    source = exchange_tape()
+    result, report = select(source, 0.05, proof_slots=1)
+    assert result is source and report["reason"] == "symbolic slot budget exhausted"
+    result, report = select(source, 1e-12, radius=0)
+    assert result is source
+    assert report["blocks"][0]["status"] == "UNKNOWN"
+    assert not report["blocks"][0]["accepted"]
+
+
+def test_layout_dependent_constant_is_never_frozen():
+    from scripts.research.scalar_issue_selection import select
+
+    source = kernel(
+        [
+            {"load": [["vload", 8, 0]]},
+            {"alu": [["+", 32, 12, 12]]},
+            {"store": [["store", 12, 32]]},
+        ]
+    )
+    result, report = select(source, 0.05, radius=0)
+    assert result is source and not report["blocks"]
+
+
+def test_unproved_candidate_keeps_original(monkeypatch):
+    from scripts.research import scalar_issue_selection
+
+    def reject(*args, **kwargs):
+        raise ValueError("test proof mismatch")
+
+    monkeypatch.setattr(scalar_issue_selection, "verify_same_memory", reject)
+    source = exchange_tape()
+    result, report = scalar_issue_selection.select(source, 0.05, radius=0)
+    assert result is source and not report["verified"]
+    assert report["reason"] == "candidate proof failed: test proof mismatch"
+
+
+def test_generator_applies_exchange_inside_standalone_pauses():
+    from types import SimpleNamespace
+
+    from generate_ssa_kernel import select_scalar_issues
+
+    settings = SimpleNamespace(
+        forest_height=10, batch_size=256, rounds=16, scalar_issue_dtime=0.05, scalar_issue_radius=0
+    )
+    pause = {"flow": [["pause"]]}
+    original = [pause, *exchange_tape()["instrs"], pause]
+    result, report = select_scalar_issues(original, settings)
+    assert report["kind"] == "scalar issue selection"
+    assert result[0] == result[-1] == pause and len(result) == len(original)
+    assert result[3]["flow"] == [["add_imm", 5, 3, 3]]
+
+
+def test_subtraction_from_runtime_value_proves_wrapped_immediate():
+    from scripts.research.scalar_issue_selection import select
+
+    source = exchange_tape()
+    source["instrs"][2]["alu"][0][0] = "-"
+    result, report = select(source, 0.05, radius=0)
+    assert report["verified"]
+    assert result["instrs"][2]["flow"] == [["add_imm", 5, 3, (1 << 32) - 3]]
+
+
+def test_dynamic_store_beyond_symbolic_model_keeps_valid_input():
+    from types import SimpleNamespace
+
+    from generate_ssa_kernel import select_scalar_issues
+    from scripts.research.scalar_issue_selection import select
+
+    source = kernel(
+        [
+            {"load": [["vload", 8, 0], ["const", 33, 9]]},
+            {"load": [["load", 34, 33], ["const", 35, 1]]},
+            {"alu": [["&", 36, 34, 35]]},
+            {"alu": [["+", 37, 14, 36]]},
+            {"store": [["store", 37, 35]]},
+        ]
+    )
+    settings = SimpleNamespace(
+        forest_height=10, batch_size=256, rounds=16, scalar_issue_dtime=0.05, scalar_issue_radius=0
+    )
+    result, report = select(source, 0.05, radius=0)
+    assert result is source and report["status"] == "unchanged"
+    assert "symbolic stores require a select between fixed addresses" in report["reason"]
+    unchanged, receipt = select_scalar_issues(source["instrs"], settings)
+    assert unchanged is source["instrs"] and receipt is None
+
+
+def test_standalone_legacy_tape_does_not_assume_header_shape(monkeypatch, tmp_path, capsys):
+    import json
+    import sys
+
+    from scripts.research import scalar_issue_selection
+
+    source = {
+        "instrs": [
+            {"load": [["vload", 8, 0], ["const", 20, 9]]},
+            {"load": [["load", 21, 20]]},
+            {"alu": [["+", 22, 21, 8]]},
+            {"store": [["store", 14, 22]]},
+        ]
+    }
+    source_path = tmp_path / "source.json"
+    output_path = tmp_path / "selected.json"
+    source_path.write_text(json.dumps(source))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["scalar_issue_selection", str(source_path), "--out", str(output_path), "--deterministic-time", ".05"],
+    )
+    scalar_issue_selection.main()
+    report = json.loads(capsys.readouterr().out)
+    assert json.loads(output_path.read_text()) == source
+    assert report["status"] == "unchanged" and not report["verified"]
+    assert "forest_height must be an integer" in report["reason"]
+
+
+def test_shift_provenance_for_an_overlapping_vector_operand():
+    source = kernel(
+        [
+            {"load": [["const", 16, 7]]},
+            {"valu": [["vbroadcast", 24, 16]]},
+            {"alu": [["+", 40, 16, 16]], "valu": [["vbroadcast", 64 + 8 * k, 16] for k in range(6)]},
+            {"valu": [["+", 25, 24, 24]]},
+            {"store": [["vstore", 16, 25]]},
+        ]
+    )
+    result, report = recover(source, [0, 1, *([2] * 8), 3])
+    (shift,) = report["moves"]
+    assert shift["operation"] == 9
+    assert shift["source_tick"] == 3
+    assert shift["source_slot"] == ["+", 25, 24, 24]
+    assert shift["output_slots"] == [{"engine": "alu", "slot_index": k} for k in range(1, 9)]
+    assert result["instrs"][2]["alu"][1:] == [["+", 25 + k, 24 + k, 24 + k] for k in range(8)]
+
+
+def test_retiming_moves_the_source_receipt_to_the_report():
+    receipt = {"kind": "earlier-pass", "source_sha256": "earlier-tape"}
+    source = kernel([{"load": [["const", 7, 24]]}, {"alu": [["+", 8, 7, 7]]}]) | {"physical_postpass": receipt}
+    unchanged, original_report = recover(source, [0, 1])
+    assert unchanged == source
+    assert "parent_physical_postpass" not in original_report
+
+    changed, report = recover(source, [0, 2])
+    assert "physical_postpass" not in changed
+    assert report["parent_physical_postpass"] == receipt
+    assert source["physical_postpass"] == receipt
+
+
+def test_shape_dependent_literals_require_explicit_consistent_metadata():
+    from scripts.research.constant_issue_repair import verify_reference
+    from scripts.research.constant_issue_search import discover
+
+    tape = kernel([{"load": [["load", 8, 0]]}, {"flow": [["add_imm", 9, 8, 1009]]}])
+    missing = {k: v for k, v in tape.items() if k != "rounds"}
+    for invalid, field in ((missing, "rounds"), (tape | {"n_nodes": 17}, "n_nodes")):
+        with pytest.raises(ValueError, match=field):
+            discover(invalid)
+        with pytest.raises(ValueError, match=field):
+            recover(invalid, [0, 1])
+        with pytest.raises(ValueError, match=field):
+            verify_reference(tape, invalid)
+    with pytest.raises(ValueError, match="identical benchmark shapes"):
+        verify_reference(tape, tape | {"rounds": 3})

@@ -103,12 +103,13 @@ class ScratchLayout:
         self.parents[self.root(second)] = self.root(first)
 
     def lower(self, assignment):
-        tape = [{} for _ in self.tape]
+        # Even an empty engine list charges a simulator cycle.
+        tape = [{engine: [] for engine in bundle} for bundle in self.tape]
         for tick, engine, original, operands in self.slots:
             slot = list(original)
             for field, version, adjust in operands:
                 slot[field] = assignment[self.root(version)] + self.offsets[version] - adjust
-            tape[tick].setdefault(engine, []).append(slot)
+            tape[tick][engine].append(slot)
         return tape
 
 
@@ -220,6 +221,8 @@ def verify_versions(logical, physical, logical_size, physical_size):
     """Check every dynamic producer and every non-scratch instruction field."""
     if len(logical) != len(physical):
         raise ValueError("scratch recoloring changed the cycle count")
+    if any(old.keys() != new.keys() for old, new in zip(logical, physical, strict=True)):
+        raise ValueError("scratch recoloring changed the bundle engines")
     old_ops, _, _, _, old_reads = trace(logical, scratch_size=logical_size)
     new_ops, _, _, _, new_reads = trace(physical, scratch_size=physical_size)
     for old, new in zip(old_ops, new_ops, strict=True):

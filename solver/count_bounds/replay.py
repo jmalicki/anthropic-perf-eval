@@ -78,7 +78,7 @@ def implements(scheduler, encoding, require_all=False, source=None) -> dict:
     address_sites = []
     if source is not None:  # H7: the SSA ids must denote the same program
         src = source if isinstance(source, dict) else json.loads(Path(source).read_text())
-        if any(form in ("a", "b", "c") for form in encoding.values()):
+        if any(form in ("a", "b", "c", "d") for form in encoding.values()):
             from scripts.address_forms_producer import match_sites
 
             address_sites = match_sites(src)

@@ -37,7 +37,7 @@ The [certified tape](kernel.json.gz) has compact instruction-list SHA-256 `0d2cf
 
 ## Reproduction
 
-Run the repacker under a build/test slot. These inputs are sufficient to reproduce the witness without building a native extension. The catalog command can also be used alone or with `--auto-existing` to try eligible pre-existing single-slot alternatives. The known witness uses the explicit startup plan.
+Run the repacker under a build/test slot. These inputs are sufficient to reproduce the witness without building a native extension. The catalog command can also be used alone or with `--auto-existing` to try eligible pre-existing single-slot alternatives. The original witness uses the explicit startup plan. The [startup discovery pass](discovered-startup.md) recovers a strict 882-cycle tape directly from the parent and seed.
 
 ```sh
 root=docs/research/882-affine-flow

@@ -98,6 +98,28 @@ impl CseGroup {
     }
 }
 
+/// Project shared SUB indices to a rewritten SSA order. Group order and
+/// temporary VRegs identify the corresponding solver results.
+pub(crate) fn remap_cse_indices(groups: &mut Vec<CseGroup>, old_to_new: &[Option<usize>]) -> Result<(), String> {
+    let remap = |old: usize| {
+        old_to_new
+            .get(old)
+            .copied()
+            .flatten()
+            .ok_or_else(|| format!("shared SUB references removed SSA op at index {old}"))
+    };
+    let mut remapped = groups.clone();
+    for group in &mut remapped {
+        for index in &mut group.consumer_indices {
+            *index = remap(*index)?;
+        }
+        group.producer_true_idx = group.producer_true_idx.map(remap).transpose()?;
+        group.producer_false_idx = group.producer_false_idx.map(remap).transpose()?;
+    }
+    *groups = remapped;
+    Ok(())
+}
+
 /// Result from CP-SAT for one CSE group (Phase A: no sub_shift).
 #[derive(Debug, Clone, Default)]
 pub struct CseGroupResult {

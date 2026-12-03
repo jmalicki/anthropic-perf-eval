@@ -895,3 +895,34 @@ def test_memory_contract_is_recorded_in_run_options():
     plan = {"memory_contract": "frame-preserving,tree=may-overwrite"}
     assert resolve_memory_contract(None, plan).rule("tree").final == "may-overwrite"
     assert resolve_memory_contract("graded", plan) == MemoryContract.preset("graded")
+
+
+@pytest.mark.parametrize(
+    "rule,prefix,sites",
+    [
+        ("early-branch-bit", None, []),
+        ("early-select-bit", None, [(0, 0), (1, 0)]),
+        ("early-select-bit", [0, 1, 0], [(1, 0)]),
+        ("early-select-bit", [0, 0, 0], []),
+    ],
+)
+def test_early_select_bit_pipeline_for_cached_prefix(rule, prefix, sites):
+    from kernel_build_args import build_kernel_with_args
+    from solver.count_bounds.replay import simulate_samples
+
+    shape = {"forest_height": 10, "batch_size": 8, "rounds": 3, "values_only": True}
+    tape, stats = build_kernel_with_args(
+        **shape,
+        merge_hash_stages=True,
+        index_form="mirrored",
+        cached_select="bits-flow",
+        select_bit_source="path",
+        transform=[rule],
+        early_branch_bit_groups=prefix,
+        use_greedy=True,
+        use_git_sha=False,
+        verbose=False,
+    )
+    assert dict(stats["transform_sites"])[rule] == len(sites)
+    assert stats["early_branch_bit_sites"] == sites
+    simulate_samples({**shape, "instrs": tape}, index_store_words=0)
