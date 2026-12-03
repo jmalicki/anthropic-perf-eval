@@ -4,8 +4,8 @@
     uv run python -m scripts.reschedule_kernel kernel.json --graph NAME.graph.json \\
         --cpsat-deterministic-time 300 --save-kernel out.json
 
-The ops, their encodings and their scratch addresses are kept: only the issue cycles
-change. The dependency graph comes from ``scripts/kernel_lift.py`` (exact scratch RAW/WAR/WAW
+The retimer keeps the operators and physical scratch addresses. By default it moves
+only issue cycles. The dependency graph comes from ``scripts/kernel_lift.py`` (exact scratch RAW/WAR/WAW
 edges on lane words and Z3-exact memory edges); pass ``--graph`` to reuse one written by
 ``kernel_lift.py --save-graph-dir``, otherwise the kernel is lifted here.
 
@@ -28,6 +28,8 @@ relaxation whose CP-SAT bound holds for any re-allocation.
 ops in the same cycle (our VALU->ALU shift): an encoding freedom, so off by default.
 ``--project-valu-shift`` allows the same encodings through pooled per-cycle capacity.
 It selects the concrete scalar issues after CP-SAT chooses the issue cycles.
+``--revectorize-alu`` also lets matching physical ALU octets issue as one VALU.
+An unselected octet retains independent scalar issue times.
 
 CP-SAT here is the OR-Tools Python wheel. Do not import it into a process that has imported
 ``scheduler_rs`` (which links the Homebrew OR-Tools library): the two crash together; run
@@ -68,6 +70,7 @@ from scripts.kernel_lift import (  # noqa: E402
     value_dependency_graph,
 )
 from scripts.kernel_memory_use import peak_live_words, scratch_values  # noqa: E402
+from scripts.research.retiming_revectorization import alu_octets, verified_octets  # noqa: E402
 from verification.memory_alias import MemLayout, load_kernel, trace_memory  # noqa: E402
 
 
@@ -133,7 +136,14 @@ def greedy(g, priority: str = "height") -> list[int]:
 # =============================================================================
 
 
-def capacity_window_floor(g, heads: list[int], heights: list[int], shiftable: set[int]) -> dict | None:
+def capacity_window_floor(
+    g,
+    heads: list[int],
+    heights: list[int],
+    shiftable: set[int],
+    *,
+    flexible_alu: set[int] | frozenset[int] = frozenset(),
+) -> dict | None:
     """Strongest head-only or tail-only engine capacity bound and its witness.
 
     An issue with head >= t uses a cycle in [t, M), and an issue with
@@ -141,14 +151,14 @@ def capacity_window_floor(g, heads: list[int], heights: list[int], shiftable: se
     component have the same head and height, and every member consumes slots.
     """
     caps = dict(CAP)
-    if shiftable:
+    if shiftable or flexible_alu:
         caps["arithmetic lanes"] = VLEN * CAP["valu"] + CAP["alu"]
         caps["vector issues"] = CAP["valu"] + CAP["alu"] // VLEN
     head_work = {engine: collections.Counter() for engine in caps}
     tail_work = {engine: collections.Counter() for engine in caps}
     for i, op in enumerate(g.ops):
-        work = [] if i in shiftable else [(op.engine, 1)]
-        if shiftable:
+        work = [] if i in shiftable or i in flexible_alu else [(op.engine, 1)]
+        if shiftable or flexible_alu:
             if op.engine == "valu":
                 work.extend((("arithmetic lanes", VLEN), ("vector issues", 1)))
             elif op.engine == "alu":
@@ -172,9 +182,9 @@ def capacity_window_floor(g, heads: list[int], heights: list[int], shiftable: se
     return best
 
 
-def _recover_shifted(g, schedule, eligible):
+def _recover_shifted(g, schedule, eligible, revectorized=()):
     """Shift the first eligible issues at each tick until all VALUs fit."""
-    vectors = collections.Counter()
+    vectors = collections.Counter(schedule[lanes[0]] for lanes in revectorized)
     candidates = collections.defaultdict(list)
     for i, (op, tick) in enumerate(zip(g.ops, schedule, strict=True)):
         if op.engine == "valu":
@@ -202,6 +212,8 @@ def cpsat(
     *,
     use_capacity_floor: bool = True,
     project_valu_shift: bool = False,
+    revectorize_alu: bool = False,
+    target_horizon: int | None = None,
 ):
     """Minimise makespan over the graph; returns (start, shifted op set, info dict)."""
     from ortools.sat.python import cp_model
@@ -212,12 +224,30 @@ def cpsat(
     lo = asap(g, c)
     h = heights(g, c)
     shiftable = {
-        i for i, op in enumerate(g.ops) if valu_shift and op.engine == "valu" and op.slot[0] not in NON_SHIFTABLE
+        i
+        for i, op in enumerate(g.ops)
+        if (valu_shift or revectorize_alu) and op.engine == "valu" and op.slot[0] not in NON_SHIFTABLE
     }
+    octets = alu_octets(g.ops) if revectorize_alu else ()
+    flexible_alu = {lane for lanes in octets for lane in lanes}
     critical_path = max(lo[i] + h[i] for i in range(g.n))
-    floor = capacity_window_floor(g, lo, h, shiftable) if use_capacity_floor else None
+    floor = capacity_window_floor(g, lo, h, shiftable, flexible_alu=flexible_alu) if use_capacity_floor else None
     lower = max(critical_path, floor["bound"]) if floor else critical_path
-    horizon = max(s + 1 for s in hint)
+    horizon = target_horizon if target_horizon is not None else max(s + 1 for s in hint)
+    if horizon < critical_path:
+        return (
+            None,
+            set(),
+            {
+                "status": "INFEASIBLE",
+                "bound": critical_path,
+                "critical_path": critical_path,
+                "capacity_floor": floor,
+                "horizon": horizon,
+                "deterministic_time": 0.0,
+                "stop": "proof",
+            },
+        )
     m = cp_model.CpModel()
     start = [m.NewIntVar(lo[i], horizon - h[i], f"s{i}") for i in range(g.n)]
     for (s, d), lat in sorted(g.edges.items()):
@@ -231,11 +261,31 @@ def cpsat(
         if not successors:
             m.Add(makespan >= start[c.members[group][0]] + 1)
     capacities = {engine: CAP[engine] for engine in ENGINES}
-    project = bool(shiftable) and project_valu_shift
+    project = bool(octets) or (bool(shiftable) and (project_valu_shift or revectorize_alu))
     if project:
         capacities["arithmetic lanes"] = CAP["alu"] + VLEN * CAP["valu"]
     by_engine: dict[str, list] = collections.defaultdict(list)
     shift_vars = {}
+    fusions = {}
+    vector_choices = collections.defaultdict(list)
+    for lanes in octets:
+        fused = m.new_bool_var(f"fuse_{lanes[0]}")
+        fusions[lanes] = fused
+        for lane in lanes[1:]:
+            m.add(start[lane] == start[lanes[0]]).only_enforce_if(fused)
+        by_engine["valu"].append((m.new_optional_fixed_size_interval_var(start[lanes[0]], 1, fused, ""), 1))
+        for lane in lanes:
+            vector_choices[lane].append(fused)
+        m.add_hint(fused, 0)
+    scalar_guards = {}
+    for lane, options in vector_choices.items():
+        if len(options) == 1:
+            scalar_guards[lane] = ~options[0]
+        else:
+            scalar = m.new_bool_var(f"scalar_{lane}")
+            m.add_exactly_one([scalar, *options])
+            m.add_hint(scalar, 1)
+            scalar_guards[lane] = scalar
     for i, op in enumerate(g.ops):
         e = op.engine
         if project and e in ("alu", "valu"):
@@ -245,7 +295,9 @@ def cpsat(
             # guarantees that the ALUs can absorb exactly that many.
             interval = m.NewFixedSizeIntervalVar(start[i], 1, f"i{i}")
             by_engine["arithmetic lanes"].append((interval, VLEN if e == "valu" else 1))
-            if i not in shiftable:
+            if i in scalar_guards:
+                by_engine["alu"].append((m.new_optional_fixed_size_interval_var(start[i], 1, scalar_guards[i], ""), 1))
+            elif i not in shiftable:
                 by_engine[e].append((interval, 1))
         elif i in shiftable:
             s = m.NewBoolVar(f"shift{i}")
@@ -259,7 +311,7 @@ def cpsat(
         if issues := by_engine[e]:
             m.AddCumulative([iv for iv, _ in issues], [d for _, d in issues], cap)
     for i in range(g.n):
-        m.AddHint(start[i], hint[i])
+        m.AddHint(start[i], min(max(hint[i], lo[i]), horizon - h[i]) if target_horizon is not None else hint[i])
     m.AddHint(makespan, horizon)
     m.Minimize(makespan)
     solver = cp_model.CpSolver()
@@ -296,11 +348,18 @@ def cpsat(
         "critical_path": critical_path,
         "capacity_floor": floor,
     }
+    if revectorize_alu:
+        info["octet_candidates"] = len(octets)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None, set(), info
     sched = [solver.Value(v) for v in start]
+    fused = tuple(lanes for lanes, literal in fusions.items() if solver.value(literal))
+    if revectorize_alu:
+        info["revectorized"] = fused
     shifted = (
-        _recover_shifted(g, sched, shiftable) if project else {i for i, s in shift_vars.items() if solver.Value(s)}
+        _recover_shifted(g, sched, shiftable, fused)
+        if project
+        else {i for i, s in shift_vars.items() if solver.Value(s)}
     )
     return sched, shifted, info
 
@@ -310,18 +369,31 @@ def cpsat(
 # =============================================================================
 
 
-def emit(g, start: list[int], shifted: set[int] = frozenset()) -> list[dict]:
-    """Bundles from issue cycles (empty cycles dropped: the simulator does not count them)."""
+def emit(g, start: list[int], shifted: set[int] | frozenset[int] = frozenset(), revectorized=()) -> list[dict]:
+    """Materialize issue cycles and any selected arithmetic encodings."""
+    fusions = verified_octets(g.ops, start, revectorized)
+    replaced = {lane for lanes in fusions.values() for lane in lanes[1:]}
+    if fusions and any(start[b] < start[a] + lag for (a, b), lag in g.edges.items()):
+        raise ValueError("re-encoded schedule violates original lane dependencies")
     T = max(start) + 1
     bundles: list[dict] = [collections.defaultdict(list) for _ in range(T)]
     for i, op in enumerate(g.ops):
+        if i in replaced:
+            continue
         b = bundles[start[i]]
-        if i in shifted:
+        if i in fusions:
+            b["valu"].append(list(op.slot))
+        elif i in shifted:
             name, d, a, c = op.slot
             for k in range(VLEN):
                 b["alu"].append([name, d + k, a + k, c + k])
         else:
             b[op.engine].append(list(op.slot))
+    if fusions and any(len(slots) > CAP[engine] for bundle in bundles for engine, slots in bundle.items()):
+        raise ValueError("re-encoded schedule exceeds physical issue capacity")
+    if fusions and any(lag > 1 for lag in g.edges.values()):
+        # Explicit empty issue bundles preserve longer lags in supplied graphs.
+        return [dict(b) if b else {"alu": []} for b in bundles]
     return [dict(b) for b in bundles if b]
 
 
@@ -356,6 +428,8 @@ def main() -> int:
         help="allow VALU-to-ALU shifts using pooled per-tick arithmetic capacity",
     )
     ap.add_argument("--valu-shift", action="store_true", help="allow VALU->ALU shift (encoding change)")
+    ap.add_argument("--revectorize-alu", action="store_true", help="allow optional re-vectorization of ALU octets")
+    ap.add_argument("--target-horizon", type=int, help="upper bound on CP-SAT issue cycles")
     ap.add_argument(
         "--value-deps",
         action="store_true",
@@ -371,6 +445,10 @@ def main() -> int:
 
     if args.seeds < 0:
         ap.error("--seeds must be nonnegative")
+    if args.target_horizon is not None and args.target_horizon <= 0:
+        ap.error("--target-horizon must be positive")
+    if args.scheduler != "cpsat" and (args.revectorize_alu or args.target_horizon is not None):
+        ap.error("re-vectorization and target horizon require CP-SAT")
     try:
         bundles, layout = load_kernel(args.kernel)
     except ValueError as e:
@@ -419,7 +497,7 @@ def main() -> int:
         f"{result['greedy_original_cycles']} (kernel's own: {result['original_cycles']})",
         flush=True,
     )
-    sched, shifted = gstart, set()
+    sched, shifted, revectorized = gstart, set(), ()
     if args.scheduler == "cpsat":
         hint = original if args.hint == "original" else gstart
         sched, shifted, info = cpsat(
@@ -432,10 +510,13 @@ def main() -> int:
             log=not args.quiet,
             use_capacity_floor=not args.no_cpsat_capacity_floor,
             project_valu_shift=args.project_valu_shift,
+            revectorize_alu=args.revectorize_alu,
+            target_horizon=args.target_horizon,
         )
+        revectorized = info.get("revectorized", ())
         result["cpsat"] = info | {
             "hint": args.hint,
-            "valu_shift": args.valu_shift or args.project_valu_shift,
+            "valu_shift": args.valu_shift or args.project_valu_shift or args.revectorize_alu,
             "shifted": len(shifted),
             "deterministic_time_budget": args.cpsat_deterministic_time,
         }
@@ -446,6 +527,7 @@ def main() -> int:
         print(
             f"CP-SAT: {max(sched) + 1} cycles, bound {info['bound']:.0f}, status {info['status']}, "
             f"dtime {info['deterministic_time']:.0f}, {info['wall_seconds']}s, shifted {len(shifted)}"
+            + (f", re-vectorized {len(revectorized)}" if args.revectorize_alu else "")
             + (
                 "  WARNING: CP-SAT stopped on the wall-clock limit; result depends on machine load"
                 if info["hit_wall_clock"]
@@ -464,12 +546,12 @@ def main() -> int:
         if args.json:
             json.dump(result, open(args.json, "w"), indent=1)
         return 0
-    if not shifted:
+    if not shifted and not revectorized:
         bad = check_schedule(g, sched)
         if bad:
             print(f"INVALID schedule: {bad[:5]}", file=sys.stderr)
             return 1
-    out = emit(g, sched, shifted)
+    out = emit(g, sched, shifted, revectorized)
     ok = validate(out, args.seeds, layout) if args.seeds else None
     if ok is None:
         validation = "skipped"
