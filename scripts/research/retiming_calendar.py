@@ -81,7 +81,7 @@ def build_bucket_calendar(
     # Missing limits allow the whole horizon, irrespective of the source tick.
     earlier = max(graph.cycles) if advance is None else advance
     later = horizon - 1 if delay is None else delay
-    scope = Certificate(horizon, earlier, later, ())
+    scope = Certificate(horizon, earlier, later, (), project_valu_shift=graph.project_valu_shift)
     groups, lower, upper, demand = collapse(graph, scope)
     empty = [j for j, (lo, hi) in enumerate(zip(lower, upper, strict=True)) if lo > hi]
     if empty:

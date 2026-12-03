@@ -11,8 +11,9 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from scripts.kernel_lift import CAP, condense
+from scripts.kernel_lift import CAP, NON_SHIFTABLE, VLEN, condense
 from scripts.research.retiming_thresholds import projected_implications
+from scripts.research.scratch_order_cut import straight_line_slot_effects
 
 
 def integer(value, description, minimum=0):
@@ -35,10 +36,44 @@ class Certificate:
     earlier: int
     later: int
     prices: tuple[Price, ...]
+    project_valu_shift: bool = False
+
+    def __post_init__(self):
+        if type(self.project_valu_shift) is not bool:
+            raise ValueError("project_valu_shift must be a boolean")
 
     @classmethod
     def from_json(cls, data):
-        return cls(data["horizon"], data["earlier"], data["later"], tuple(Price(**row) for row in data["prices"]))
+        return cls(
+            data["horizon"],
+            data["earlier"],
+            data["later"],
+            tuple(Price(**row) for row in data["prices"]),
+            data.get("project_valu_shift", False),
+        )
+
+
+def issue_resources(issues, capacities, project_valu_shift):
+    """Physical resource demands with optional synchronous VALU-to-ALU encoding."""
+    if not project_valu_shift:
+        return [{engine: 1} for engine, _ in issues], capacities
+    lanes = "arithmetic lanes"
+    if lanes in capacities or not {"alu", "valu"} <= capacities.keys():
+        raise ValueError("vector shift projection requires separate ALU and VALU capacities")
+    projected = []
+    for engine, slot in issues:
+        straight_line_slot_effects(engine, slot)
+        demand = {}
+        if engine == "valu":
+            demand[lanes] = VLEN
+            if slot[0] in NON_SHIFTABLE:
+                demand["valu"] = 1
+        else:
+            demand[engine] = 1
+            if engine == "alu":
+                demand[lanes] = 1
+        projected.append(demand)
+    return projected, {**capacities, lanes: capacities["alu"] + VLEN * capacities["valu"]}
 
 
 @dataclass(frozen=True)
@@ -50,8 +85,11 @@ class Graph:
     predecessors: list[list[tuple[int, int]]]
     capacities: dict[str, int]
     domains: list[tuple[int, int] | None] | None = None
+    project_valu_shift: bool = False
 
     def __post_init__(self):
+        if type(self.project_valu_shift) is not bool:
+            raise ValueError("project_valu_shift must be a boolean")
         n = len(self.cycles)
         if n == 0 or len(self.demand) != n or len(self.predecessors) != n:
             raise ValueError("cycle, cost and preds must cover the same nonempty operation list")
@@ -79,9 +117,9 @@ class Graph:
                     raise ValueError(f"reversed bounds for operation {job}")
 
     @classmethod
-    def from_json(cls, data):
+    def from_json(cls, data, *, project_valu_shift=False):
         if "instrs" in data:
-            return cls.from_tape(data)
+            return cls.from_tape(data, project_valu_shift=project_valu_shift)
         capacities = data.get("capacity", CAP)
         if "ops" in data and "edges" in data:
             # The checked graph export from scripts.kernel_lift.
@@ -91,13 +129,18 @@ class Graph:
                 if integer(dest, "edge destination") >= len(ops):
                     raise ValueError(f"unknown edge destination {dest}")
                 preds[dest].append((source, lag))
-            return cls(
-                [op["cycle"] for op in ops], [{op["engine"]: 1} for op in ops], preds, capacities, data.get("bounds")
+            demand, capacities = issue_resources(
+                ((op["engine"], op.get("slot")) for op in ops), capacities, project_valu_shift
             )
+            return cls([op["cycle"] for op in ops], demand, preds, capacities, data.get("bounds"), project_valu_shift)
+        if project_valu_shift:
+            raise ValueError("to project VALU shifts, supply the original tape or its opcode-bearing lifted graph")
         return cls(data["cycle"], data["cost"], data["preds"], capacities, data.get("bounds"))
 
     @classmethod
-    def from_tape(cls, data):
+    def from_tape(cls, data, *, project_valu_shift=False):
+        if "relaxed_scratch" in data:
+            raise ValueError("expected a machine-legal source tape")
         from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
         from verification.memory_alias import MemLayout
 
@@ -107,7 +150,8 @@ class Graph:
         preds = [[] for _ in graph.ops]
         for (source, dest), lag in graph.edges.items():
             preds[dest].append((source, lag))
-        return cls([op.cycle for op in graph.ops], [{op.engine: 1} for op in graph.ops], preds, CAP)
+        demand, capacities = issue_resources(((op.engine, op.slot) for op in graph.ops), CAP, project_valu_shift)
+        return cls([op.cycle for op in graph.ops], demand, preds, capacities, project_valu_shift=project_valu_shift)
 
 
 @dataclass(frozen=True)
@@ -252,6 +296,8 @@ def verified_flow(coefficients, edges):
 
 
 def verify(graph: Graph, certificate: Certificate) -> Result:
+    if graph.project_valu_shift != certificate.project_valu_shift:
+        raise ValueError("graph and certificate must agree on the VALU shift model")
     integer(certificate.horizon, "horizon", 1)
     integer(certificate.earlier, "earlier shift")
     integer(certificate.later, "later shift")
@@ -285,12 +331,24 @@ def main() -> int:
     args = parser.parse_args()
     try:
         source = args.graph.read_bytes()
-        graph = Graph.from_json(json.loads(source))
         certificate = Certificate.from_json(json.loads(args.certificate.read_text()))
+        graph = Graph.from_json(json.loads(source), project_valu_shift=certificate.project_valu_shift)
         result = verify(graph, certificate)
     except (OSError, AttributeError, KeyError, TypeError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
-    print(json.dumps(asdict(result) | {"input_sha256": hashlib.sha256(source).hexdigest()}, indent=2))
+    print(
+        json.dumps(
+            asdict(result)
+            | {
+                "input_sha256": hashlib.sha256(source).hexdigest(),
+                "horizon": certificate.horizon,
+                "earlier": certificate.earlier,
+                "later": certificate.later,
+                "project_valu_shift": certificate.project_valu_shift,
+            },
+            indent=2,
+        )
+    )
     return 1 if result.status == "inconclusive" else 0
 
 
