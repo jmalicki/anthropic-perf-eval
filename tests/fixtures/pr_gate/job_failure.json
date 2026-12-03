@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "name": "Checkout",
+      "conclusion": "success"
+    },
+    {
+      "name": "Z3 proofs",
+      "conclusion": "failure"
+    }
+  ]
+}

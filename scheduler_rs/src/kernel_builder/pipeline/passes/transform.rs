@@ -44,7 +44,7 @@ use crate::kernel_builder::transform::fused_load_window::apply_fused_load_window
 use crate::kernel_builder::transform::pack_xor::{apply_pack_xor, apply_pack_xor_banks};
 use crate::kernel_builder::transform::packet_grandchild_bank;
 use crate::kernel_builder::transform::pure_cse::apply_pure_cse;
-use crate::kernel_builder::transform::vector_constants::apply_vector_constants;
+use crate::kernel_builder::transform::vector_constants::{apply_vector_constant_offers, apply_vector_constants};
 use crate::kernel_builder::SsaProgram;
 
 /// What one transform did.
@@ -112,10 +112,16 @@ pub fn apply_transform_with(
             batch_size.ok_or("packet-grandchild-bank needs the batch size")?,
             None,
             None,
+            false,
+            None,
+            &[],
+            false,
         )?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
+        TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
         TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
+        TransformKind::VectorConstantsChoice => rule_outcome(apply_vector_constant_offers(program)?),
         TransformKind::PureCse => {
             let (p, report, _) = apply_pure_cse(program, None, None)?;
             rule_outcome((p, report))
@@ -184,7 +190,7 @@ pub fn apply_transform_with(
             let (program, report, _) = apply_two_bit_path(program, layout()?, None)?;
             rule_outcome((program, report))
         }
-        TransformKind::AffinePacketAddress => rule_outcome(apply_affine_packet_address(program, layout()?, None)?),
+        TransformKind::AffinePacketAddress => rule_outcome(apply_affine_packet_address(program, layout()?, None, false)?),
         TransformKind::TreeAccess => {
             return Err("transform tree-access needs the emitter's instantiation record: it runs only in \
                         TransformPass, first, on a program from the kernel builder"
@@ -243,14 +249,16 @@ impl Pass for TransformPass {
     }
 
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
-        let transforms = ctx.config.compiler.transforms.clone();
+        let mut transforms = ctx.config.compiler.transforms.clone();
+        let late_cse = transforms.contains(&TransformKind::LatePureCse);
+        transforms.retain(|&transform| transform != TransformKind::LatePureCse);
         let ordinal = ctx.config.compiler.route_lane_site;
         if ordinal.is_some() && !matches!(
             transforms.last(), Some(TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne)
         ) {
             return Err("route_lane_site requires a terminal one-site lane routing transform".into());
         }
-        if transforms.is_empty() && ctx.config.compiler.address_forms.is_empty() {
+        if transforms.is_empty() && !late_cse && ctx.config.compiler.address_forms.is_empty() {
             return Ok("none".into());
         }
         if transforms.iter().rev().skip(1).any(|t| {
@@ -321,6 +329,10 @@ impl Pass for TransformPass {
                     batch_size.ok_or("packet-grandchild-bank needs the batch size")?,
                     ctx.config.compiler.packet_grandchild_bank_limit,
                     ctx.config.compiler.packet_grandchild_bank_sites.as_deref(),
+                    ctx.config.compiler.packet_grandchild_shared_sink,
+                    ctx.config.compiler.packet_grandchild_reload_banks,
+                    &ctx.config.compiler.packet_child_shared_bank_sites,
+                    ctx.config.compiler.packet_child_dedicated_bank,
                 )?
             } else if t == TransformKind::PackXor {
                 let b = batch_size.ok_or("pack-xor needs the batch size")?;
@@ -332,7 +344,8 @@ impl Pass for TransformPass {
                 let batch = batch_size.ok_or("affine packet address requires the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
                     |nodes| MemoryLayout::problem_with_tree(nodes, batch));
-                rule_outcome(apply_affine_packet_address(program, layout, ctx.config.compiler.affine_packet_limit)?)
+                rule_outcome(apply_affine_packet_address(program, layout, ctx.config.compiler.affine_packet_limit,
+                    ctx.config.compiler.select_choice_forms)?)
             } else if t == TransformKind::TwoBitPath {
                 let batch = batch_size.ok_or("two-bit path requires the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
@@ -418,7 +431,8 @@ impl Pass for TransformPass {
                         (None, TransformKind::PackXor) => " (no selected exclusive lane packs feeding vector XOR)".into(),
                         (None, TransformKind::SharedRoute) => String::new(),
                         (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
-                        (None, TransformKind::PureCse) => " (no eligible duplicate pure expressions)".into(),
+                        (None, TransformKind::VectorConstantsChoice) => " (no live broadcast of a derivable constant)".into(),
+                        (None, TransformKind::PureCse | TransformKind::LatePureCse) => " (no eligible duplicate pure expressions)".into(),
                         (None, TransformKind::HashTailFold) => {
                             " (every restore's lazy word has another reader, e.g. the branch bit; values-only output?)".into()
                         }
@@ -458,6 +472,29 @@ impl Pass for TransformPass {
             ctx.transform_sites.push(("packet-address-reuse".into(), sites));
             summaries.push(format!("packet address reuse: installed {sites} equal addresses"));
         }
+        if late_cse {
+            let program = SsaProgram {
+                ops: ctx.ops.clone(),
+                vreg_def: ctx.vreg_def.clone(),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: ctx.const_alternatives.clone(),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes.clone(),
+            };
+            let (program, report, _) = apply_pure_cse(program, None, None)?;
+            if let Some(reason) = report.refused {
+                return Err(format!("late-pure-cse refused: {reason}"));
+            }
+            let sites = report.n_sites();
+            ctx.ops = program.ops;
+            ctx.vreg_def = program.vreg_def;
+            ctx.vreg_count = program.vreg_count;
+            ctx.const_alternatives = program.const_alternatives;
+            ctx.zero_vreg = program.zero_vreg;
+            ctx.vector_group_lanes = program.vector_group_lanes;
+            ctx.transform_sites.push(("late-pure-cse".into(), sites));
+            summaries.push(format!("late-pure-cse: reused {sites} pure expressions"));
+        }
         // Address forms (count-bounds choice producer): after every transform and the late
         // packet-address reuse, so the address's readers (8 VLOAD lanes, the carry) are final.
         if !ctx.config.compiler.address_forms.is_empty() {
@@ -477,13 +514,13 @@ impl Pass for TransformPass {
             let (program, summary, applied) = crate::kernel_builder::transform::address_forms::apply_address_forms(
                 program, layout, &ctx.config.compiler.address_forms)?;
             // Every requested non-baseline form must have been applied: never build silently
-            // without part of the plan (the map is keyed by SSA VReg ids, which earlier
-            // transforms can renumber or hide).
+            // without part of the plan (legacy keys are SSA VReg ids, which emission changes and
+            // earlier transforms can renumber or hide; site keys are not).
             let requested = ctx.config.compiler.address_forms.values().filter(|&&c| c != 'a').count();
             if applied != requested {
                 return Err(format!(
                     "address_forms: {requested} non-baseline forms requested, {applied} applied; the map's \
-                     VReg-id keys do not match this program's address sites"
+                     keys do not match this program's address sites"
                 ));
             }
             ctx.ops = program.ops;

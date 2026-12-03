@@ -254,10 +254,15 @@ pub enum MakespanRows {
     /// No extra rows (default).
     #[default]
     None,
+    /// Only the strongest constant head/tail work bound, across engines and windows.
+    /// Projects dependency paths and demand when implementations are optional.
+    Floor,
     /// Head/tail energy rows from the static longest-path heads and tails: per engine, the
     /// work of the ops that cannot start before cycle t (or must be followed by q cycles)
     /// fits in [t, makespan - q).
     Static,
+    /// The static rows with repeated Boolean work columns expressed as shared counts.
+    FactoredStatic,
     /// `Static`, plus prefix/suffix variables per bucket of static heads that follow the
     /// solution: the ops of the first k buckets end by `prefix_end_k`, the ops of the last
     /// buckets start no earlier than `suffix_start_k`, and each set's work fits in its span.
@@ -318,9 +323,8 @@ pub const MAX_CPSAT_WORKERS: i32 = 10_000;
 
 /// Switchable CP-SAT configuration and modelling choices for the full-kernel solve.
 ///
-/// Every field defaults to what the scheduler did before the switch existed, so
-/// `CpsatTuning::default()` builds the same model and the same solver parameters. The
-/// per-section feasibility solves do not read this struct.
+/// `CpsatTuning::default()` supplies the full-kernel solve defaults. Per-section
+/// feasibility solves use their own settings.
 ///
 /// Carried across the Python binding as JSON (`cpsat_tuning_json`); unknown keys are
 /// rejected and missing keys take the default.
@@ -363,6 +367,9 @@ pub struct CpsatTuning {
     /// the makespan of each cumulative (`DetectMakespan` in `linear_relaxation.cc`) and uses
     /// it in the energy relaxation and cuts. Adds no restriction: every task ends by `makespan`.
     pub makespan_interval: bool,
+    /// Remove difference rows implied by one or two retained rows in whole-kernel solves
+    /// (default: on). Section feasibility and window probes use the original rows.
+    pub compact_precedence: bool,
     /// `push_all_tasks_toward_start` ("Experimental code: specify if the objective pushes all
     /// tasks toward the start of the schedule"; used by `rcpsp_sat.py`).
     pub push_all_tasks_toward_start: bool,
@@ -520,6 +527,7 @@ impl Default for CpsatTuning {
             horizon_at_least_max_latency_path: true,
             horizon_at_least_num_ops: true,
             makespan_interval: false,
+            compact_precedence: true,
             push_all_tasks_toward_start: false,
             cumulative_propagators: Vec::new(),
             timetable_edge_finding_max_intervals: None,

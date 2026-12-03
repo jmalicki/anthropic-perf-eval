@@ -12,6 +12,7 @@ import dataclasses
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 from typing import Any, Optional
@@ -138,6 +139,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_horizon_max_latency", "horizon_at_least_max_latency_path"),
     ("cpsat_horizon_num_ops", "horizon_at_least_num_ops"),
     ("cpsat_makespan_interval", "makespan_interval"),
+    ("cpsat_compact_precedence", "compact_precedence"),
     ("cpsat_push_tasks_toward_start", "push_all_tasks_toward_start"),
     ("cpsat_cumulative_propagators", "cumulative_propagators"),
     ("cpsat_ttef_max_intervals", "timetable_edge_finding_max_intervals"),
@@ -190,6 +192,10 @@ def certified_lower_bound(path: str) -> dict:
         data = json.loads(raw)
     except (OSError, ValueError) as e:
         raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
+    if data.get("scratch_budget"):
+        raise argparse.ArgumentTypeError(
+            f"{path}: the CP-SAT makespan floor requires a certificate computed without --scratch-budget"
+        )
     cert = data.get("certificate") or {}
     bound, at = data.get("lp_bound"), data.get("certificate_at")
     if not (cert.get("valid") is True and isinstance(bound, int) and at == bound - 1 and data.get("ssa_sha256")):
@@ -281,8 +287,9 @@ EMISSION_DEFAULTS = {
     "early_branch_bit_groups": None,
     "affine_packet_limit": None,
     "two_bit_path_prefix": None,
-    # Address form per three-bit packet address site, keyed by the address op's destination
-    # VReg id (scheduler_rs transform/address_forms.rs): "a" (emitted), "b" or "c". None/{} = off.
+    # Address form per three-bit packet address site (scheduler_rs transform/address_forms.rs):
+    # "a" (emitted), "b" or "c". Keyed by the site's round and group, "r<R>.g<G>" (stable under
+    # emission changes), or, legacy, by the address op's destination VReg id (int). None/{} = off.
     "address_forms": None,
     "reassociate_gather_xor": False,
     "cached_pair_high": "sum",
@@ -301,6 +308,11 @@ EMISSION_DEFAULTS = {
     "child_arm_banks": None,
     "packet_grandchild_bank_limit": None,
     "packet_grandchild_bank_sites": None,
+    "packet_grandchild_shared_sink": False,
+    "packet_grandchild_reload_banks": None,
+    "packet_child_shared_bank_sites": None,
+    "packet_child_dedicated_bank": False,
+    "relax_dead_sink_waw": False,
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
@@ -320,8 +332,30 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
-                   "vector-constants", "hash-tail-fold"]
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
+                   "vector-constants", "vector-constants-choice", "hash-tail-fold"]
+
+
+_SITE_KEY = re.compile(r"r([0-9]+)\.g([0-9]+)")
+
+
+def address_form_key(key):
+    """Return a canonical site key or integer legacy destination VReg id."""
+    site = _SITE_KEY.fullmatch(key) if isinstance(key, str) else None
+    if site:
+        round_, group = map(int, site.groups())
+        if max(round_, group) <= 0xFFFFFFFF:
+            return address_form_site_key(round_, group)
+    text = key[1:] if isinstance(key, str) and key.startswith("v") else key
+    if type(text) is int or (isinstance(text, str) and text.isascii() and text.isdecimal()):
+        dest = int(text)
+        if 0 <= dest <= 0xFFFFFFFF:
+            return dest
+    raise ValueError(f"invalid address_forms key {key!r}: expected r<round>.g<group> or a destination VReg id")
+
+
+def address_form_site_key(round_, group):
+    return f"r{round_}.g{group}"
 
 
 def _address_forms_arg(text):
@@ -479,7 +513,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
                             "standard, where the flag is an error). These five assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail (proof: R19). "
-                            "pure-cse reuses earlier equal pure computations. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
+                            "pure-cse reuses earlier equal pure computations. late-pure-cse repeats discovery after deferred packet "
+                            "addresses are installed. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
                             "with the stored SSA value. coalesce-loads: group adjacent scalar reads into an "
                             "in-bounds vector load when the memory version is unchanged. header-read: read the header pointers with one "
                             "vector load from the zero word (store-address readers keep a scalar re-load) and drop p + 0 address copies. pointer-increments: rebase B + 8k addresses on an earlier address of B by a power-of-two step. tree-access: choose the tree access of every round and group as "
@@ -500,7 +535,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--address-forms", dest="address_forms", type=_address_forms_arg, default=argparse.SUPPRESS,
                        help="Address form per three-bit packet address site: JSON object (or a path to one) "
-                            "mapping the address op's destination VReg id to a, b or c (count-bounds producer; "
+                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b or c "
+                            "(count-bounds producer; "
                             "transform/address_forms.rs). Absent = the emitted program, byte-identical")
     group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
                        help="Maximum eligible --transform two-bit-path sites per producing round.")
@@ -526,6 +562,16 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of eligible groups to begin a pointer chain per round")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
+    group.add_argument("--packet-child-dedicated-bank", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Give selected packet children a reload bank separate from the grandchild banks.")
+    group.add_argument("--relax-dead-sink-waw", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Relax sink-only output dependencies before a proven unobserved restore.")
+    group.add_argument("--packet-child-shared-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
+                       help="Child selectors that borrow their grandchild bank, as [round, group] pairs.")
+    group.add_argument("--packet-grandchild-shared-sink", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Share a leased discard window across grandchild banks.")
+    group.add_argument("--packet-grandchild-reload-banks", type=_positive_int, metavar="COUNT",
+                       help="Maximum distinct reload banks for packet-grandchild-bank (four by default)")
     group.add_argument("--packet-grandchild-bank-sites", type=json.loads, metavar="JSON",
                        help="Explicit grandchild bank sites as an array of [round, group] pairs")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
@@ -600,13 +646,16 @@ def emission_options(get) -> dict:
     # The explicit rewrite needs index stores in its input to prove and remove them.
     if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
         options["values_only"] = False
+    terminal_transform = next(
+        (name for name in reversed(options["transform"] or ()) if name != "late-pure-cse"), None
+    )
     missing = object()
     route_site = get("route_lane_site", missing)
     if route_site is missing:
         route_site = plan.get("route_lane_site") if isinstance(plan, dict) else None
     if route_site is not None and (type(route_site) is not int or route_site < 0):
         raise ValueError("route_lane_site must be a nonnegative integer or None")
-    if route_site is not None and (options["transform"] or [None])[-1] not in (
+    if route_site is not None and terminal_transform not in (
         "route-lanes-bank-one", "route-lanes-scratch-one",
     ):
         raise ValueError("route_lane_site requires a terminal one-site lane routing transform")
@@ -619,7 +668,7 @@ def emission_options(get) -> dict:
             type(site) is not int or site < 0 for site in route_sites
         ) or len(set(route_sites)) != len(route_sites):
             raise ValueError("route_lane_sites must be a list of distinct nonnegative integers or None")
-        if route_site is not None or (options["transform"] or [None])[-1] != "route-lanes-scratch-one":
+        if route_site is not None or terminal_transform != "route-lanes-scratch-one":
             raise ValueError("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site")
         route_sites = list(route_sites)
     options["route_lane_sites"] = route_sites
@@ -677,6 +726,45 @@ def emission_options(get) -> dict:
         raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):
         options["pack_xor_prefix"] = plan.get("pack_xor_prefix")
+    child_sites = options["packet_child_shared_bank_sites"]
+    if child_sites is None and isinstance(plan, dict):
+        child_sites = plan.get("packet_child_shared_bank_sites", plan.get("build_options", {}).get("packet_child_shared_bank_sites"))
+    if child_sites is not None:
+        if not isinstance(child_sites, (list, tuple)) or any(
+            not isinstance(row, (list, tuple)) or len(row) != 2 or any(type(x) is not int or x < 0 for x in row)
+            for row in child_sites
+        ) or len(set(map(tuple, child_sites))) != len(child_sites):
+            raise ValueError("packet_child_shared_bank_sites requires distinct nonnegative [round, group] pairs")
+        if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
+        options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
+    for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw"):
+        value = get(name, None)
+        if value is None and isinstance(plan, dict):
+            value = plan.get(name, plan.get("build_options", {}).get(name))
+        if value is not None and type(value) is not bool:
+            raise ValueError(f"{name} must be a boolean")
+        options[name] = bool(value)
+    if options["packet_child_dedicated_bank"] and not child_sites:
+        raise ValueError("packet_child_dedicated_bank requires selected child sites")
+    share_sink = get("packet_grandchild_shared_sink", None)
+    if share_sink is None and isinstance(plan, dict):
+        share_sink = plan.get("packet_grandchild_shared_sink", plan.get("build_options", {}).get("packet_grandchild_shared_sink"))
+    if share_sink is not None and type(share_sink) is not bool:
+        raise ValueError("packet_grandchild_shared_sink must be a boolean")
+    if share_sink and "packet-grandchild-bank" not in (options["transform"] or []):
+        raise ValueError("packet_grandchild_shared_sink requires packet-grandchild-bank")
+    options["packet_grandchild_shared_sink"] = bool(share_sink)
+    reload_banks = options["packet_grandchild_reload_banks"]
+    if reload_banks is None and isinstance(plan, dict):
+        reload_banks = plan.get("packet_grandchild_reload_banks", plan.get("build_options", {}).get(
+            "packet_grandchild_reload_banks"))
+    if reload_banks is not None:
+        if type(reload_banks) is not int or reload_banks <= 0:
+            raise ValueError("packet_grandchild_reload_banks must be a positive integer")
+        if "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError("packet_grandchild_reload_banks requires packet-grandchild-bank")
+    options["packet_grandchild_reload_banks"] = reload_banks
     bank_limit = options["packet_grandchild_bank_limit"]
     if bank_limit is None and isinstance(plan, dict):
         bank_limit = plan.get("packet_grandchild_bank_limit")
@@ -738,15 +826,13 @@ def emission_options(get) -> dict:
     if forms is None and isinstance(plan, dict):
         forms = plan.get("address_forms", plan.get("build_options", {}).get("address_forms"))
     if forms is not None and not isinstance(forms, dict):
-        raise ValueError("address_forms must map destination VReg ids to 'a', 'b' or 'c'")
+        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b' or 'c'")
     address_forms = {}
     for key, form in (forms or {}).items():
-        if type(key) is not int and not (isinstance(key, str) and key.isascii() and key.isdecimal()):
-            raise ValueError(f"invalid address_forms destination VReg id {key!r}")
-        dest = int(key)
-        if not 0 <= dest <= 0xFFFFFFFF or dest in address_forms or form not in ("a", "b", "c"):
+        norm = address_form_key(key)
+        if norm in address_forms or form not in ("a", "b", "c"):
             raise ValueError(f"invalid or duplicate address_forms choice {key!r}: {form!r}")
-        address_forms[dest] = form
+        address_forms[norm] = form
     options["address_forms"] = address_forms or None
     if isinstance(plan, dict) and options["shared_route"] is None:
         options["shared_route"] = plan.get("shared_route")
@@ -901,6 +987,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Raise the horizon (greedy makespan + 20) to the number of ops (default: on). "
                             "--no-cpsat-horizon-num-ops keeps the tight horizon; it relies on the greedy "
                             "schedule being feasible.")
+    group.add_argument("--cpsat-compact-precedence", action=argparse.BooleanOptionalAction, default=None,
+                       help="Remove CP-SAT difference rows implied by retained constraints (default: on).")
     group.add_argument("--cpsat-makespan-interval", action=argparse.BooleanOptionalAction, default=None,
                        help="Add an interval [makespan, horizon) with demand = capacity to each engine "
                             "cumulative, as OR-Tools' rcpsp_sat.py does, so the LP relaxation and energy cuts "
@@ -925,9 +1013,11 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "LP relaxations and cuts of cumulatives; see docs/CPSAT_CONFIG_ABLATION.md.")
     group.add_argument("--cpsat-probing-level", type=int, choices=[0, 1, 2, 3], default=None,
                        help="CP-SAT cp_model_probing_level (default: 2)")
-    group.add_argument("--cpsat-makespan-rows", choices=["none", "static", "bucketed"], default=None,
-                       help="Extra makespan lower-bound rows (default: none). static: per-engine head/tail "
-                            "energy rows from static longest-path heads and tails. bucketed: static plus "
+    group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed"], default=None,
+                       help="Extra makespan lower-bound rows (default: none). floor: one proved constant head/tail bound. "
+                            "static: the floor plus per-engine head/tail "
+                            "energy rows from static longest-path heads and tails. factored_static: the same rows with "
+                            "shared counts for repeated Boolean work terms. bucketed: static plus "
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
                             "See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
     group.add_argument("--cpsat-makespan-lower-bound", type=certified_lower_bound, default=None, metavar="CERT",
@@ -1048,10 +1138,14 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "wavefront key; 'feeds-load-first' flow ops that a non-final load depends on (the "
                             "selects before the mid-kernel gathers) before the others "
                             "(docs/GREEDY_SHAPE_ABLATION.md section 12); 'chain-first' flow ops by group (chain) rank, then key")
-    group.add_argument("--greedy-select-overflow", choices=["never", "valu"], default="never",
-                       help="Where a SelectChoice with a one-op multiply_add form runs: 'never' (default) always "
-                            "a flow vselect; 'valu' the multiply_add on the vector ALU when the flow slot is taken "
-                            "in that cycle and a vector slot is free (docs/GREEDY_SHAPE_ABLATION.md section 12)")
+    group.add_argument("--greedy-select-overflow", choices=["never", "valu", "valu2"], default="never",
+                       help="Where a SelectChoice runs when the flow slot is taken: 'never' (default) always "
+                            "a flow vselect; 'valu' the one-op multiply_add form (selects with a precomputed "
+                            "delta) on the vector ALU when a vector slot is free (docs/GREEDY_SHAPE_ABLATION.md "
+                            "section 12); 'valu2' also the two-op form of selects without a delta (subtract, "
+                            "then multiply_add one cycle later, result one cycle later) when a vector slot is "
+                            "free now and next cycle. An ablation switch and a CP-SAT warm-start generator, "
+                            "not a tuned option")
     group.add_argument("--greedy-budget-force", choices=["same-cycle", "stall"], default="same-cycle",
                        help="Scratch model words: when an op the greedy's budget check deferred is forced past "
                             "the budget. 'same-cycle' (default) forces one deferred op per cycle whenever it has "
@@ -1108,7 +1202,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     _constraint_names = ", ".join(scheduler_rs.optional_constraint_group_names())
     group.add_argument("--disable-cpsat-constraints", type=str, default=None,
                        metavar="GROUP1,GROUP2,...",
-                       help=f"Disable CP-SAT constraint groups. Valid: {_constraint_names}")
+                       help="Disable CP-SAT constraint groups. Use an empty value to enable every group. "
+                            f"Valid: {_constraint_names}")
     group.add_argument("--no-cse-groups", action="store_true",
                        help="Disable CSE groups (debugging depth-3)")
     group.add_argument("--enable-trace-ids", action="store_true",
@@ -1156,16 +1251,16 @@ def check_greedy_shape_combinations(get) -> None:
     `config::check_greedy_shape_combinations`, which guards direct binding calls).
 
     Raises:
-        ValueError: --greedy-select-overflow-limit without --greedy-select-overflow valu;
+        ValueError: --greedy-select-overflow-limit without --greedy-select-overflow valu or valu2;
             --greedy-load-priority or --greedy-flow-priority other than key without
             --greedy-priority wavefront;
-            --greedy-select-overflow valu when a fixed select encoding (--select-choice fma or
+            --greedy-select-overflow valu or valu2 when a fixed select encoding (--select-choice fma or
             vselect), the select-choice hint pass (--select-choice-hint-pass, --hint-passes) or
             --schedule-with-fixed-choices owns the select encoding.
     """
     overflow = get("greedy_select_overflow", "never")
-    if get("greedy_select_overflow_limit") is not None and overflow != "valu":
-        raise ValueError("--greedy-select-overflow-limit needs --greedy-select-overflow valu; otherwise it is ignored")
+    if get("greedy_select_overflow_limit") is not None and overflow not in ("valu", "valu2"):
+        raise ValueError("--greedy-select-overflow-limit needs --greedy-select-overflow valu or valu2; otherwise it is ignored")
     load_priority = get("greedy_load_priority", "key")
     if load_priority != "key" and get("greedy_priority", "fifo") != "wavefront":
         raise ValueError(f"--greedy-load-priority {load_priority} orders the wavefront priority only; "
@@ -1178,7 +1273,7 @@ def check_greedy_shape_combinations(get) -> None:
     if alu_priority != "key" and get("greedy_priority", "fifo") != "wavefront":
         raise ValueError(f"--greedy-alu-priority {alu_priority} orders the wavefront priority only; "
                          "it needs --greedy-priority wavefront")
-    if overflow == "valu":
+    if overflow in ("valu", "valu2"):
         select_choice = get("select_choice", "optimize")
         if select_choice != "optimize":
             owner = f"--select-choice {select_choice}"
@@ -1189,7 +1284,7 @@ def check_greedy_shape_combinations(get) -> None:
         else:
             owner = None
         if owner:
-            raise ValueError(f"--greedy-select-overflow valu is ignored when {owner} owns the select encoding")
+            raise ValueError(f"--greedy-select-overflow {overflow} is ignored when {owner} owns the select encoding")
 
 
 def check_encoding_option_combinations(get) -> None:
@@ -1280,14 +1375,16 @@ def args_to_build_kwargs(
     per_section_optimize = None if per_section is None or per_section <= 0 else per_section
     tree_reduce_max_depth = max(2, min(4, get("tree_reduce_max_depth", 3)))
 
-    disable_raw = get("disable_cpsat_constraints") or os.environ.get("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS")
+    disable_raw = get("disable_cpsat_constraints")
+    if disable_raw is None:
+        disable_raw = os.environ.get("CPSAT_DISABLE_OPTIONAL_CONSTRAINTS")
     optional_constraint_groups_to_disable = None
-    if disable_raw:
-        optional_constraint_groups_to_disable = []
-        for s in disable_raw.split(","):
-            t = s.strip()
-            if t:
-                optional_constraint_groups_to_disable.append(scheduler_rs.OptionalConstraintGroup.from_str(t))
+    if disable_raw is not None:
+        optional_constraint_groups_to_disable = [
+            scheduler_rs.OptionalConstraintGroup.from_str(group.strip())
+            for group in disable_raw.split(",")
+            if group.strip()
+        ]
 
     # CP-SAT tuning: send only what was set; record the effective values (defaults filled in by Rust).
     cpsat_tuning = {

@@ -1,10 +1,6 @@
-"""Pin the 891-cycle incumbent (graded contract) of docs/studies/stage1-graded-891-plan.json.
+"""Pin the graded packet plans from 891 through 884 cycles and the one-bank 889 alternative.
 
-The 902 plan with cached_pair_high broadcast, child-first packets carrying W8's
-least-contended-8 R15 and r4-8 overlap sites, vector-constants (nine constants), and hash-tail-fold, header-read and
-pointer-increments appended last, at the plan's own greedy settings. Greedy builds are
-deterministic: a different cycle count or instruction hash means the compiler changed.
-The saved kernel is also replayed on the unmodified upstream harness. 16 rounds: CI only.
+Each full-size build must reproduce its saved tape and pass the unmodified upstream harness.
 """
 
 import hashlib
@@ -19,22 +15,55 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-PLAN = ROOT / "docs/studies/stage1-graded-891-plan.json"
+PLANS = ROOT / "docs/studies"
 
 
 @pytest.mark.ci_only
-def test_891_plan_replays_to_891_proved_passed_and_strict():
+@pytest.mark.parametrize(
+    ("cycles", "suffix"), [(891, ""), (890, ""), (889, ""), (889, "-one-reload-bank"), (888, ""), (885, ""), (884, "")]
+)
+def test_graded_plan_replays_proved_passed_and_strict(cycles, suffix):
+    plan = json.loads((PLANS / f"stage1-graded-{cycles}{suffix}-plan.json").read_text())
+    check_graded_plan(plan, cycles)
+
+
+@pytest.mark.ci_only
+def test_late_pure_cse_shares_packet_setup_in_the_full_884_plan():
+    plan = json.loads((PLANS / "stage1-graded-884-plan.json").read_text())
+    plan["transform"].append("late-pure-cse")
+    plan["build_options"]["transform"].append("late-pure-cse")
+    plan["incumbent"].update(
+        instr_sha256="ad4e2161b2a8d5bcfb9ec754ea5dae370cd82422ab3fcef24265abd02b44aebc",
+        kernel_sha256="05ddc985648e9d675225b8d7c0e0344dc79e56c3c56bc179707bd0053675c819",
+        late_pure_cse_sites=5,
+        resources=dict(
+            arithmetic_lanes=52_655, load_slots=1656, flow_slots=860, store_slots=95, peak_scratch_words=1216
+        ),
+    )
+    check_graded_plan(plan, 884)
+
+
+def check_graded_plan(plan, cycles):
     from scripts.research.greedy_neighbourhood import build_one
 
-    plan = json.loads(PLAN.read_text())
     want = plan["incumbent"]
     with tempfile.TemporaryDirectory() as out:
         row = build_one(plan, dict(plan["build_options"]), 16, Path(out), "pin", want["address_encoding"])
+        assert not row.get("invalid"), row.get("invalid")
         assert row.get("proved"), row.get("error")
         assert row.get("passed"), row.get("error")
-        assert row["cycles"] == want["cycles"] == 891
+        assert row["cycles"] == want["cycles"] == cycles
         listing = json.dumps(row["instrs"], separators=(",", ":"), ensure_ascii=True).encode()
         assert hashlib.sha256(listing).hexdigest() == want["instr_sha256"]
+        assert hashlib.sha256(Path(row["kernel"]).read_bytes()).hexdigest() == want["kernel_sha256"]
+        if resources := want.get("resources"):
+            assert row["lanes"] == resources["arithmetic_lanes"]
+            for engine in ("load", "flow", "store"):
+                if f"{engine}_slots" in resources:
+                    assert sum(len(bundle.get(engine, ())) for bundle in row["instrs"]) == resources[f"{engine}_slots"]
+            assert row["peak_scratch"] == resources["peak_scratch_words"]
+        if "late_pure_cse_sites" in want:
+            assert row["transform_sites"]["late-pure-cse"] == want["late_pure_cse_sites"]
         strict = subprocess.run(
             ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", row["kernel"]],
             cwd=ROOT,
@@ -42,8 +71,8 @@ def test_891_plan_replays_to_891_proved_passed_and_strict():
             text=True,
         )
         assert strict.returncode == 0, strict.stdout[-2000:] + strict.stderr[-2000:]
-        cycles = {line.split()[-1] for line in strict.stdout.splitlines() if line.startswith("CYCLES:")}
-        assert cycles == {"891"}, cycles
+        measured = {line.split()[-1] for line in strict.stdout.splitlines() if line.startswith("CYCLES:")}
+        assert measured == {str(cycles)}, measured
         # check_upstream.sh also runs memory_contract_report (informational there); the pin
         # holds the recorded claim to it.
         frame = [line for line in strict.stdout.splitlines() if line.startswith("memory contract frame-preserving")]

@@ -33,6 +33,7 @@ pub mod ssa_emit;
 pub mod ssa_greedy;
 pub mod ssa_lower;
 pub mod ssa_program;
+pub mod subprogram;
 pub mod tick_tock_ssa;
 pub mod transform;
 

@@ -95,6 +95,19 @@ struct SsaScheduleOutput {
     /// Vector group key/alias VReg id → lane VReg ids, in lane order. Always written (even
     /// when empty) so checkers can tell "no groups" from "JSON predates this field".
     vector_group_lanes: std::collections::BTreeMap<u32, Vec<u32>>,
+    /// A cut sub-program's boundary (`kernel_builder::subprogram`): live-ins with their ready
+    /// cycle and scratch address, live-outs with their address. Absent for a whole kernel, so
+    /// a kernel's JSON is unchanged. Replay tools seed the live-ins' words from it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subprogram: Option<SubprogramOut>,
+}
+
+#[derive(Serialize)]
+struct SubprogramOut {
+    /// Value name (`v12_v`) -> `{ready, addr}`.
+    live_ins: std::collections::BTreeMap<String, serde_json::Value>,
+    /// Value name -> scratch address after the last cycle.
+    live_outs: std::collections::BTreeMap<String, Option<i64>>,
 }
 
 pub(crate) fn unplaced_ssa_json(
@@ -118,6 +131,7 @@ pub(crate) fn unplaced_ssa_json(
         })
         .collect();
     serde_json::json!({
+        "ssa_placement": "unplaced",
         "ssa_ops": serialize_ssa_ops(ops),
         "auxiliary_uses": auxiliary_uses,
         "run_options": {"forest_height": forest_height, "batch_size": batch_size, "rounds": rounds},
@@ -125,7 +139,7 @@ pub(crate) fn unplaced_ssa_json(
 }
 
 fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
-    use crate::types::{Operand, VRegWidth};
+    use crate::types::{Opcode, Operand, VRegWidth};
 
     // Values some op produces: what an ALU alternative's operands must be for the model.
     let produced: HashSet<i64> = ssa_ops.iter().filter_map(|op| op.produces_constant).collect();
@@ -161,6 +175,7 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
                 tree_depth: info.tree_depth,
                 iter: info.iter,
             });
+            let is_select = op.opcode == Opcode::SelectChoice;
 
             SsaOpDebugOut {
                 id: op.id,
@@ -178,6 +193,8 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
                 }),
                 srcs,
                 dep_ids: op.dep_ids.iter().copied().collect(),
+                vselect_only_deps: is_select.then(|| op.vselect_only_deps.iter().copied().collect()),
+                fma_only_deps: is_select.then(|| op.fma_only_deps.iter().copied().collect()),
                 mem_deps: op
                     .mem_deps
                     .iter()
@@ -186,17 +203,36 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
                 cycle: op.cycle,
                 var_type: op.var_type.as_ref().map(|vt| vt.as_str().to_string()),
                 source_info,
-                select_fma_vector_ops: (op.opcode == crate::types::Opcode::SelectChoice).then(|| {
+                select_fma_vector_ops: is_select.then(|| {
                     if op.delta_vreg.is_some() || !op.needs_subtraction {
                         1
                     } else {
                         2
                     }
                 }),
+                // The CP-SAT model's own predicate (op_times.rs `delayed_result`, model.rs 5d):
+                // the multiply-add form's result is visible 2 cycles after issue iff the op has a
+                // sub_temp_vreg; bounds must read this, not select_fma_vector_ops (a count).
+                select_result_latency: (op.opcode == crate::types::Opcode::SelectChoice)
+                    .then(|| if op.sub_temp_vreg.is_some() { 2 } else { 1 }),
+                // model.rs section 6c puts the FMA slot at issue for a precomputed delta and
+                // op_times.rs puts it at issue + 1 otherwise. This is independent of result delay.
+                select_fma_slot_offset: (op.opcode == crate::types::Opcode::SelectChoice)
+                    .then(|| u8::from(op.delta_vreg.is_none())),
                 const_alu_derivable: (op.opcode == crate::types::Opcode::ConstChoice)
                     .then(|| const_alu_derivable(op, &produced)),
                 const_encodings: (op.opcode == crate::types::Opcode::ConstChoice)
                     .then(|| const_encodings_json(op, &produced, &producer)),
+                vector_const_alternatives: op.vector_const_alternatives.as_ref().map(|alts| {
+                    alts.iter()
+                        .map(|a| match a {
+                            crate::types::VecConstEncoding::Broadcast => serde_json::json!({"enc": "broadcast"}),
+                            crate::types::VecConstEncoding::Ones => serde_json::json!({"enc": "ones"}),
+                            crate::types::VecConstEncoding::Derive { opcode, operands } => serde_json::json!(
+                                {"enc": "derive", "opcode": opcode.as_str(), "operands": operands}),
+                        })
+                        .collect()
+                }),
                 region: op.region.map(|r| RegionTagOut {
                     id: r.id,
                     kind: r.kind.as_str(),
@@ -207,6 +243,57 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
             }
         })
         .collect()
+}
+
+#[cfg(all(test, feature = "cpsat"))]
+mod tests {
+    use super::serialize_ssa_ops;
+    use crate::cpsat_scheduler::{schedule_ssa_cpsat, CpsatObjective, CpsatTuning, SsaCpsatConfig, SsaCpsatHints};
+    use crate::types::{Engine, Opcode, Operand, SelectChoiceEncoding, SsaOp, VReg};
+
+    #[test]
+    fn terminal_delta_selects_charge_fma_at_issue_even_with_sub_temps() {
+        let cond = VReg::vector(0);
+        let true_arm = VReg::vector(1);
+        let base = VReg::vector(2);
+        let delta = VReg::vector(3);
+        let ops: Vec<_> = (0..2)
+            .map(|id| {
+                let mut op = SsaOp::new(
+                    id,
+                    Engine::Flow,
+                    Opcode::SelectChoice,
+                    Some(VReg::vector(4 + id as u32)),
+                    [cond, true_arm, base].map(Operand::VReg).to_vec(),
+                );
+                op.delta_vreg = Some(delta);
+                op.sub_temp_vreg = Some(VReg::vector(6 + id as u32));
+                op
+            })
+            .collect();
+        let live = [(cond, 0), (true_arm, 8), (base, 16), (delta, 24)];
+        let result = schedule_ssa_cpsat(
+            &ops,
+            SsaCpsatConfig {
+                enable_valu_shift: false,
+                verbose: false,
+                tuning: CpsatTuning { objective: CpsatObjective::Makespan, workers: 1, ..Default::default() },
+                ..Default::default()
+            },
+            SsaCpsatHints { initial_live: Some(&live), ..Default::default() },
+            None,
+        )
+        .expect("valid native select model")
+        .expect("feasible one-cycle schedule");
+        assert_eq!(result.cycle_assignments, [0, 0]);
+        assert_eq!(result.makespan, 1);
+        assert!(result.select_choice_encoding.values().any(|e| matches!(e, SelectChoiceEncoding::Fma)));
+        let encoded = serde_json::to_value(serialize_ssa_ops(&ops)).unwrap();
+        for exported in encoded.as_array().unwrap() {
+            assert_eq!(exported["select_result_latency"], 2);
+            assert_eq!(exported["select_fma_slot_offset"], 0);
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -223,6 +310,12 @@ struct SsaOpDebugOut {
     dest: Option<String>, // VReg as string
     srcs: Vec<SsaOperandOut>,
     dep_ids: Vec<usize>,
+    /// SelectChoice only: the subset of `dep_ids` read only by vselect.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vselect_only_deps: Option<Vec<usize>>,
+    /// SelectChoice only: additional producers read only by the multiply-add form.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fma_only_deps: Option<Vec<usize>>,
     /// Memory ordering edges into this op (`SsaOp::mem_deps`). Written only when non-empty,
     /// so the JSON of a kernel without memory edges (every kernel emitted today) is unchanged.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -235,6 +328,13 @@ struct SsaOpDebugOut {
     /// flow op either way.
     #[serde(skip_serializing_if = "Option::is_none")]
     select_fma_vector_ops: Option<u8>,
+    /// SelectChoice only: cycles from issue to visible result in the multiply-add encoding, as
+    /// the CP-SAT model has it (2 iff `sub_temp_vreg` is set, else 1; the vselect encoding is 1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    select_result_latency: Option<u8>,
+    /// SelectChoice only: cycles from issue to the multiply_add VALU slot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    select_fma_slot_offset: Option<u8>,
     /// ConstChoice only: true if the CP-SAT model can derive it on the scalar ALU, i.e. one of
     /// its ALU alternatives reads only values some op of the program produces (an alternative
     /// reading the hardware zero, which has no producing op, is kept but switched off).
@@ -247,6 +347,10 @@ struct SsaOpDebugOut {
     /// produces that constant (a constant load, add_imm or ConstChoice).
     #[serde(skip_serializing_if = "Option::is_none")]
     const_encodings: Option<Vec<serde_json::Value>>,
+    /// Vbroadcast with offered alternatives (`vector-constants-choice`): each as
+    /// `{"enc": "broadcast" | "ones" | "derive", "opcode"?: ..., "operands"?: [values]}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vector_const_alternatives: Option<Vec<serde_json::Value>>,
     /// Emitter region tag (`SsaOp::region`): a hint about which region the op was emitted
     /// for, never its semantics. Written only for tagged ops.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -591,6 +695,18 @@ pub fn write_ssa_schedule_json(
             .iter()
             .map(|(group, lanes)| (group.id, lanes.iter().map(|lane| lane.id).collect()))
             .collect(),
+        subprogram: result.subprogram.as_ref().map(|boundary| {
+            use crate::kernel_builder::subprogram::vreg_name;
+            let addr = |v: &crate::types::VReg| result.address_result.vreg_to_addr.get(v).copied();
+            SubprogramOut {
+                live_ins: boundary
+                    .live_ins
+                    .iter()
+                    .map(|(v, l)| (vreg_name(*v), serde_json::json!({"ready": l.ready, "addr": addr(v)})))
+                    .collect(),
+                live_outs: boundary.live_outs.iter().map(|v| (vreg_name(*v), addr(v))).collect(),
+            }
+        }),
     };
 
     // Through `serde_json::Value`, whose maps are sorted by key: the output structs hold

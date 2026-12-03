@@ -63,7 +63,7 @@ from .precedence_fixpoint import (
 
 from .lane_model import EXPECT_SAT as LANE_EXPECT_SAT, LANE_CHECKS
 from .count_energy import check_registered_rule
-from .rewrites import EXPECT_SAT as REWRITE_EXPECT_SAT, REWRITE_CHECKS
+from .rewrites import EXPECT_SAT as REWRITE_EXPECT_SAT, REWRITE_CHECKS, rewrite_proof_timeout
 from .allocation_conjectures import ALLOCATION_CHECKS, EXPECT_SAT as ALLOCATION_EXPECT_SAT
 from .static_bounds_proof import STATIC_BOUND_CHECKS, EXPECT_SAT as STATIC_BOUND_EXPECT_SAT
 from .window_rows_proof import WINDOW_ROW_CHECKS, EXPECT_SAT as WINDOW_ROW_EXPECT_SAT
@@ -72,6 +72,18 @@ from .temporary_memory import TEMPORARY_MEMORY_CHECKS, EXPECT_SAT as TEMPORARY_M
 from .makespan_rows import MAKESPAN_ROW_CHECKS, EXPECT_SAT as MAKESPAN_ROW_EXPECT_SAT
 from .group_symmetry import GROUP_SYMMETRY_CHECKS, EXPECT_SAT as GROUP_SYMMETRY_EXPECT_SAT
 from .resource_bounds import RESOURCE_BOUND_CHECKS, EXPECT_SAT as RESOURCE_BOUND_EXPECT_SAT
+from .resource_bounds_class import (
+    EXPECT_SAT as RESOURCE_BOUND_CLASS_EXPECT_SAT,
+    RESOURCE_BOUND_CLASS_CHECKS,
+)
+from .makespan_rows_class import (
+    EXPECT_SAT as MAKESPAN_ROW_CLASS_EXPECT_SAT,
+    MAKESPAN_ROW_CLASS_CHECKS,
+)
+from .group_symmetry_class import (
+    EXPECT_SAT as GROUP_SYMMETRY_CLASS_EXPECT_SAT,
+    GROUP_SYMMETRY_CLASS_CHECKS,
+)
 from .const_alt_dominance import CONST_ALT_CHECKS, EXPECT_SAT as CONST_ALT_EXPECT_SAT
 
 THEOREM_CHECKS = [
@@ -244,10 +256,17 @@ THEOREM_CHECKS += TEMPORARY_MEMORY_CHECKS
 
 # Soundness of the CP-SAT makespan rows (verification/makespan_rows.py).
 THEOREM_CHECKS += MAKESPAN_ROW_CHECKS
+# The same rows for every graph, by local lemmas (verification/makespan_rows_class.py).
+THEOREM_CHECKS += MAKESPAN_ROW_CLASS_CHECKS
 # Group symmetry breaking (verification/group_symmetry.py).
 THEOREM_CHECKS += GROUP_SYMMETRY_CHECKS
+# The sorting argument for every orbit size, and the keep_live counterexample
+# (verification/group_symmetry_class.py).
+THEOREM_CHECKS += GROUP_SYMMETRY_CLASS_CHECKS
 # Resource-aware issue-cycle bounds of energetic tightening (verification/resource_bounds.py).
 THEOREM_CHECKS += RESOURCE_BOUND_CHECKS
+# The same bounds for every graph, by local lemmas (verification/resource_bounds_class.py).
+THEOREM_CHECKS += RESOURCE_BOUND_CLASS_CHECKS
 # Dominance among ALU-derived ConstChoice alternatives (verification/const_alt_dominance.py,
 # docs/DOMINANCE_PRUNING.md).
 THEOREM_CHECKS += CONST_ALT_CHECKS
@@ -262,12 +281,13 @@ def _spec_url(theorem_id: str) -> str:
 def run_verification(
     *,
     theorems: list[str] | None = None,
-    timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    timeout_ms: int | None = None,
     verbose: bool = True,
     seed: int = 42,
 ) -> int:
     """Run Z3 verification. Returns 0 if all pass, 1 otherwise."""
-    z3.set_param("timeout", timeout_ms)
+    default_budget_ms = DEFAULT_TIMEOUT_MS if timeout_ms is None else timeout_ms
+    z3.set_param("timeout", default_budget_ms)
     try:
         z3.set_param("sat.random_seed", seed)
     except (z3.Z3Exception, TypeError):
@@ -275,7 +295,8 @@ def run_verification(
     if verbose:
         z3.set_param("verbose", 1)
         z3.set_param("stats", True)
-    print(f"Z3 verification (timeout={timeout_ms}ms, seed={seed})")
+    budget_label = "default timeout" if timeout_ms is None else "timeout"
+    print(f"Z3 verification ({budget_label}={default_budget_ms}ms, seed={seed})")
     print(f"Spec: {SPEC_PATH} (anchors #t1..#t16)")
     print("-" * 60)
     failures = []
@@ -285,7 +306,8 @@ def run_verification(
         print(f"\n[{name}] {desc}...", end=" ", flush=True)
         t0 = time.perf_counter()
         try:
-            result_name, result_str, _, stats = check_fn()
+            with rewrite_proof_timeout(timeout_ms):
+                result_name, result_str, _, stats = check_fn()
             elapsed = time.perf_counter() - t0
         except Exception as e:
             print(f"ERROR: {e}")
@@ -312,8 +334,11 @@ def run_verification(
             *STATIC_BOUND_EXPECT_SAT,
             *WINDOW_ROW_EXPECT_SAT,
             *MAKESPAN_ROW_EXPECT_SAT,
+            *MAKESPAN_ROW_CLASS_EXPECT_SAT,
             *GROUP_SYMMETRY_EXPECT_SAT,
+            *GROUP_SYMMETRY_CLASS_EXPECT_SAT,
             *RESOURCE_BOUND_EXPECT_SAT,
+            *RESOURCE_BOUND_CLASS_EXPECT_SAT,
             *CONST_ALT_EXPECT_SAT,
             *TEMPORARY_MEMORY_EXPECT_SAT,
         )
@@ -367,8 +392,7 @@ def main() -> int:
     parser.add_argument(
         "--timeout",
         type=int,
-        default=DEFAULT_TIMEOUT_MS,
-        help=f"Timeout in ms (default: {DEFAULT_TIMEOUT_MS})",
+        help=f"Timeout in ms (default: {DEFAULT_TIMEOUT_MS}; REWRITE_PROOF_TIMEOUT_MS can set the rewrite default)",
     )
     parser.add_argument(
         "-q",

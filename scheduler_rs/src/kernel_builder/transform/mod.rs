@@ -39,7 +39,7 @@
 //! - `report` - per-site and cascade cost deltas of a rewrite
 
 pub mod apply;
-pub(crate) mod address_forms;
+pub mod address_forms;
 pub(crate) mod affine_packet_address;
 pub(crate) mod two_bit_path;
 pub(crate) mod coalesce_loads;

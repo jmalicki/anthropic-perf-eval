@@ -131,6 +131,45 @@ def greedy(g, priority: str = "height") -> list[int]:
 # =============================================================================
 
 
+def capacity_window_floor(g, heads: list[int], heights: list[int], shiftable: set[int]) -> dict | None:
+    """Strongest head-only or tail-only engine capacity bound and its witness.
+
+    An issue with head >= t uses a cycle in [t, M), and an issue with
+    height >= q + 1 uses a cycle in [0, M - q). All members of a zero-lag
+    component have the same head and height, and every member consumes slots.
+    """
+    caps = dict(CAP)
+    if shiftable:
+        caps["arithmetic lanes"] = VLEN * CAP["valu"] + CAP["alu"]
+        caps["vector issues"] = CAP["valu"] + CAP["alu"] // VLEN
+    head_work = {engine: collections.Counter() for engine in caps}
+    tail_work = {engine: collections.Counter() for engine in caps}
+    for i, op in enumerate(g.ops):
+        work = [] if i in shiftable else [(op.engine, 1)]
+        if shiftable:
+            if op.engine == "valu":
+                work.extend((("arithmetic lanes", VLEN), ("vector issues", 1)))
+            elif op.engine == "alu":
+                work.append(("arithmetic lanes", 1))
+        for engine, slots in work:
+            head_work[engine][heads[i]] += slots
+            tail_work[engine][heights[i] - 1] += slots
+
+    best = None
+    for side, by_engine in (("head", head_work), ("tail", tail_work)):
+        for engine, levels in by_engine.items():
+            cap = caps[engine]
+            work = 0
+            # The charged set changes only at an observed level. Within a gap
+            # the highest threshold for the same set gives the strongest bound.
+            for level in sorted(levels, reverse=True):
+                work += levels[level]
+                bound = level + (work + cap - 1) // cap
+                if best is None or bound > best["bound"]:
+                    best = dict(bound=bound, side=side, threshold=level, engine=engine, work=work, capacity=cap)
+    return best
+
+
 def cpsat(
     g,
     hint: list[int],
@@ -140,19 +179,31 @@ def cpsat(
     valu_shift: bool = False,
     log: bool = True,
     seed: int = 0,
+    *,
+    use_capacity_floor: bool = True,
 ):
     """Minimise makespan over the graph; returns (start, shifted op set, info dict)."""
     from ortools.sat.python import cp_model
 
+    from scripts.research.solver_budget import budget_stop
+
     c = condense(g)
     lo = asap(g, c)
     h = heights(g, c)
+    shiftable = {
+        i for i, op in enumerate(g.ops) if valu_shift and op.engine == "valu" and op.slot[0] not in NON_SHIFTABLE
+    }
+    critical_path = max(lo[i] + h[i] for i in range(g.n))
+    floor = capacity_window_floor(g, lo, h, shiftable) if use_capacity_floor else None
+    lower = max(critical_path, floor["bound"]) if floor else critical_path
     horizon = max(s + 1 for s in hint)
     m = cp_model.CpModel()
     start = [m.NewIntVar(lo[i], horizon - h[i], f"s{i}") for i in range(g.n)]
     for (s, d), lat in sorted(g.edges.items()):
         m.Add(start[d] >= start[s] + lat)
-    makespan = m.NewIntVar(max(lo[i] + h[i] for i in range(g.n)), horizon, "makespan")
+    makespan = m.NewIntVar(min(lower, horizon), horizon, "makespan")
+    if lower > horizon:
+        m.Add(makespan >= lower)
     # Every op reaches a sink in the condensed graph. Ops in a co-issue group
     # have equal starts, even when each one has successors inside that group.
     for group, successors in enumerate(c.succs):
@@ -162,7 +213,7 @@ def cpsat(
     shift_vars = {}
     for i, op in enumerate(g.ops):
         e = op.engine
-        if valu_shift and e == "valu" and op.slot[0] not in NON_SHIFTABLE:
+        if i in shiftable:
             s = m.NewBoolVar(f"shift{i}")
             shift_vars[i] = s
             by_engine["valu"].append((m.NewOptionalFixedSizeIntervalVar(start[i], 1, ~s, f"v{i}"), 1))
@@ -191,18 +242,21 @@ def cpsat(
     p.linearization_level = 2
     p.cp_model_probing_level = 2
     p.randomize_search = True
-    t0 = time.perf_counter()
     status = solver.Solve(m)
+    response = solver.ResponseProto()
+    name = solver.StatusName(status)
+    stop = budget_stop(name, response.deterministic_time, deterministic_time, response.wall_time, time_limit)
     info = {
-        "status": solver.StatusName(status),
+        "status": name,
         "objective": solver.ObjectiveValue() if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else None,
         "bound": solver.BestObjectiveBound(),
-        "deterministic_time": solver.deterministic_time,
-        "wall_seconds": round(time.perf_counter() - t0, 1),
-        "hit_wall_clock": (
-            time.perf_counter() - t0 >= time_limit * 0.98 and solver.deterministic_time < deterministic_time
-        ),
+        "deterministic_time": response.deterministic_time,
+        "wall_seconds": round(response.wall_time, 1),
+        "hit_wall_clock": stop == "wall-clock backstop",
+        "stop": stop,
         "horizon": horizon,
+        "critical_path": critical_path,
+        "capacity_floor": floor,
     }
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None, set(), info
@@ -255,6 +309,7 @@ def main() -> int:
     ap.add_argument("--cpsat-deterministic-time", type=float, default=120.0)
     ap.add_argument("--cpsat-time-limit", type=float, default=3600.0, help="wall-clock backstop")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--no-cpsat-capacity-floor", action="store_true", help="ablate the head/tail capacity bound")
     ap.add_argument("--valu-shift", action="store_true", help="allow VALU->ALU shift (encoding change)")
     ap.add_argument(
         "--value-deps",
@@ -330,6 +385,7 @@ def main() -> int:
             args.workers,
             args.valu_shift,
             log=not args.quiet,
+            use_capacity_floor=not args.no_cpsat_capacity_floor,
         )
         result["cpsat"] = info | {
             "hint": args.hint,

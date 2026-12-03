@@ -114,6 +114,9 @@ pub struct PipelineContext {
     pub zero_vreg: Option<VReg>,
     /// Maps vector group alias VRegs to their 8 scalar lane VRegs (for scatter loads).
     pub vector_group_lanes: HashMap<VReg, Vec<VReg>>,
+    /// Alternative groups offered to the whole-kernel CP-SAT solve (cpsat_scheduler/alt_groups.rs);
+    /// empty unless a pass adds them. Resolved right after the solve.
+    pub alt_groups: Vec<crate::cpsat_scheduler::alt_groups::AltGroup>,
     /// Per transform applied by `TransformPass`, in order: its name and the sites it rewrote
     /// (0 when it matched nothing or refused the program).
     pub transform_sites: Vec<(String, usize)>,
@@ -168,6 +171,11 @@ pub struct PipelineContext {
     /// `ComputeDependenciesPass` on the finished program: the contract and the problem's region
     /// map. Set by the kernel builder; None skips the check.
     pub memory_contract: Option<StoreContract>,
+    /// Set when `ops` is a cut of a program (`kernel_builder::subprogram`): its live-ins and
+    /// live-outs. The CP-SAT pass then solves in segment mode (the live-ins occupy scratch
+    /// until their last read, the live-outs to the end) and address assignment places them.
+    /// None for a whole kernel.
+    pub subprogram: Option<super::subprogram::SubprogramBoundary>,
 }
 
 /// What `ComputeDependenciesPass` checks stores against: a memory contract and the problem
@@ -203,6 +211,7 @@ impl PipelineContext {
             const_alternatives,
             zero_vreg,
             vector_group_lanes,
+            alt_groups: Vec::new(),
             transform_sites: Vec::new(),
             two_bit_path_candidates: Vec::new(),
             early_branch_bit_sites: Vec::new(),
@@ -224,6 +233,7 @@ impl PipelineContext {
             reports: Vec::new(),
             section_check_peak: None,
             memory_contract: None,
+            subprogram: None,
         }
     }
 
@@ -548,6 +558,7 @@ impl PipelineContext {
             shared_route_report: self.shared_route_report,
             route_lane_report: self.route_lane_report,
             pure_cse: self.pure_cse,
+            subprogram: self.subprogram,
         })
     }
 }

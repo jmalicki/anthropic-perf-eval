@@ -79,6 +79,7 @@ def test_defaults_come_from_rust_and_are_recorded():
     defaults = json.loads(scheduler_rs.resolve_cpsat_tuning())
     assert defaults["workers"] == 8
     assert defaults["interleave_search"] is True
+    assert defaults["compact_precedence"] is True
     assert defaults["subsolvers"] == [] and defaults["extra_subsolvers"] == [] and defaults["ignore_subsolvers"] == []
 
     kwargs = kernel_build_args.args_to_build_kwargs(_parse([]), use_git_sha=False)
@@ -524,8 +525,9 @@ def test_new_constraint_groups_are_listed():
 
 @pytest.mark.deep
 def test_conditional_makespan_rows_can_be_left_out(tmp_path):
-    _, base_path, _, _ = _run(tmp_path, "base", [])
-    _, lean_path, sched, _ = _run(tmp_path, "lean", ["--disable-cpsat-constraints", "conditional_makespan"])
+    raw = ["--no-cpsat-compact-precedence"]
+    _, base_path, _, _ = _run(tmp_path, "base", raw)
+    _, lean_path, sched, _ = _run(tmp_path, "lean", [*raw, "--disable-cpsat-constraints", "conditional_makespan"])
     base, lean = diff_cpsat_models.load(str(base_path)), diff_cpsat_models.load(str(lean_path))
     base_rows = [n for n in _constraint_names(base) if CONDITIONAL_MAKESPAN_ROW.match(n)]
     n_ops = sum(1 for name in _variables(base) if re.fullmatch(r"c\d+", name))
@@ -601,19 +603,73 @@ def test_makespan_rows_none_is_the_default_model(tmp_path):
 
 
 @pytest.mark.deep
-@pytest.mark.parametrize("mode,rounds", [("static", "3"), ("bucketed", "5")])
+@pytest.mark.parametrize("mode,rounds", [("floor", "3"), ("static", "3"), ("bucketed", "5")])
 def test_makespan_rows_reach_the_model(tmp_path, mode, rounds):
     """The rows are added, the hint stays complete and feasible, and the static bound printed
     is at least the capacity floor. Five rounds give static heads in more than one bucket."""
     output, model_path, _, _ = _run(tmp_path, mode, ["--rounds", rounds, "--cpsat-makespan-rows", mode], quiet=False)
     names = {c.name for c in diff_cpsat_models.load(str(model_path)).constraints}
     assert "makespan_ge_static_headtail" in names
-    assert any(n.startswith("makespan_rows_") for n in names)
+    assert any(n.startswith("makespan_rows_") for n in names) == (mode != "floor")
     assert any(n.startswith("prefix_energy_") for n in names) == (mode == "bucketed")
     assert "solution hint is complete and is feasible" in output
     assert "makespan rows cut off the hint" not in output
     bound = re.search(r"Static head/tail bound: makespan >= (\d+) .*capacity floor (\d+)\)", output)
     assert bound and int(bound.group(1)) >= int(bound.group(2))
+
+
+@pytest.mark.deep
+def test_factored_static_projects_to_the_same_rows_and_completes_hints(tmp_path):
+    from collections import Counter
+
+    shape = ["--rounds", "3"]
+    _, plain_path, _, _ = _run(tmp_path, "static", [*shape, "--cpsat-makespan-rows", "static"])
+    output, factored_path, schedule, _ = _run(
+        tmp_path, "factored_static", [*shape, "--cpsat-makespan-rows", "factored_static"], quiet=False
+    )
+    plain = diff_cpsat_models.load(str(plain_path))
+    factored = diff_cpsat_models.load(str(factored_path))
+    nvars = len(plain.variables)
+    assert list(plain.variables) == factored.variables[:nvars]
+    assert plain.objective == factored.objective
+    original_hint = dict(zip(plain.solution_hint.vars, plain.solution_hint.values, strict=True))
+    new_hint = dict(zip(factored.solution_hint.vars, factored.solution_hint.values, strict=True))
+    assert {v: h for v, h in new_hint.items() if v < nvars} == original_hint
+
+    definitions = {}
+    rows = []
+    for row in factored.constraints:
+        if row.name.startswith("static_work_definition_"):
+            terms = dict(zip(row.linear.vars, row.linear.coeffs, strict=True))
+            (aux,) = (index for index in terms if index >= nvars)
+            assert terms.pop(aux) == -1 and aux not in definitions
+            assert set(terms.values()) == {1}
+            assert list(row.linear.domain) == [0, 0] and not row.enforcement_literal
+            assert list(factored.variables[aux].domain) == [0, len(terms)]
+            assert new_hint[aux] == sum(original_hint[member] for member in terms)
+            definitions[aux] = terms
+        else:
+            rows.append(row)
+    assert definitions
+    assert len(plain.constraints) == len(rows)
+    for original, rewritten in zip(plain.constraints, rows, strict=True):
+        if original == rewritten:
+            continue
+        assert original.name == rewritten.name and original.name.startswith("makespan_rows_")
+        assert original.linear.domain == rewritten.linear.domain
+        assert original.enforcement_literal == rewritten.enforcement_literal
+        expanded = Counter()
+        for var, coeff in zip(rewritten.linear.vars, rewritten.linear.coeffs, strict=True):
+            for member in definitions.get(var, (var,)):
+                expanded[member] += coeff
+        expected = Counter()
+        for var, coeff in zip(original.linear.vars, original.linear.coeffs, strict=True):
+            expected[var] += coeff
+        assert {v: c for v, c in expanded.items() if c} == {v: c for v, c in expected.items() if c}, original.name
+    assert not unhinted_variables(factored)
+    check_hint_is_feasible(factored_path)
+    assert "makespan rows cut off the hint" not in output
+    assert json.loads(schedule.read_text())["run_options"]["cpsat_tuning"]["makespan_rows"] == "factored_static"
 
 
 # ----------------------------------------------------------------------------
