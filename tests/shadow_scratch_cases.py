@@ -8,7 +8,15 @@ from scripts.research.physical_operand_sharing import instruction_sha
 from scripts.research.retiming_price_certificate import Certificate, Graph, Price, minimum_price_clocks, verify
 from scripts.research.scratch_order_cut import decode
 from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
-from scripts.research.shadow_scratch import _logical_operands, allocate_shadow, check_edges, layout_for_clocks
+from scripts.research.scratch_window_release import release_window
+from scripts.research.shadow_scratch import (
+    _logical_operands,
+    allocate_shadow,
+    check_edges,
+    layout_for_clocks,
+    ordered_layout_for_clocks,
+    place_clock_vector,
+)
 
 
 def test_recovers_exact_minimum_price_and_full_precedence():
@@ -43,6 +51,93 @@ def test_shadow_hull_keeps_clock_that_uniform_gap_misses():
     recolored = scratch.lower(allocation)
     verify_versions(source, recolored, 2, 2)
     check_edges(scratch_edges(decode(recolored, split_binary=False))[0], clocks)
+
+
+def test_paired_order_keeps_original_layout_when_lifetime_hulls_overlap():
+    tape = [
+        {"load": [["const", 0, 17]]},
+        {"flow": [["add_imm", 1, 0, 1]]},
+        {"load": [["const", 0, 23]]},
+    ]
+    ops = decode(tape, split_binary=False)
+    scratch = ScratchLayout(tape, 2)
+    clocks = [3, 4, 5]
+    with pytest.raises(ValueError, match="no physical scratch placement"):
+        layout_for_clocks(scratch, ops, clocks, 2)
+    assignment, stats = ordered_layout_for_clocks(scratch, ops, clocks, 2)
+    assert scratch.lower(assignment) == tape
+    assert stats == {"conflicting_reuses": 0, "movable_components": 0, "moved_components": 0}
+
+
+def test_paired_clock_recolor_physically_separates_reversed_writers():
+    source = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"load": [["const", 100, 17]]},
+            {"load": [["const", 100, 23]]},
+            {"flow": [["add_imm", 104, 100, 1]]},
+        ],
+    }
+    clocks = [2, 0, 1]
+    output, report = place_clock_vector(source, clocks)
+    assert report["moved_components"] == 1
+    assert report["source_word_reads"] == 1
+    assert output["instrs"][0]["load"][0][1] != output["instrs"][1]["load"][0][1]
+    assert output["instrs"][1]["load"][0][1] == output["instrs"][2]["flow"][0][2]
+    with pytest.raises(ValueError, match="before its write"):
+        place_clock_vector(source, [2, 1, 0])
+
+
+def test_paired_clock_recolor_preserves_charged_empty_engine_keys():
+    source = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"alu": []},
+            {},
+            {"store": [], "load": [["const", 3, 7]]},
+        ],
+    }
+    output, report = place_clock_vector(source, [2])
+    assert output["instrs"] == source["instrs"]
+    assert report["source_cycles"] == 2
+    assert report["source_bundle_count"] == 3
+    with pytest.raises(ValueError, match="bundle engines"):
+        verify_versions(source["instrs"], [{}, {}, source["instrs"][-1]], 4, 4)
+
+
+def test_window_release_finds_a_physical_renaming_for_an_artificial_waw():
+    source = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"load": [["const", 0, 7]]},
+            {"flow": [["add_imm", 2, 0, 2]]},
+            {"flow": [["add_imm", 3, 0, 3]]},
+            {"load": [["const", 2, 11]]},
+        ],
+    }
+    cutoffs = [
+        {"operations": [2], "at_or_before": True, "tick": 1},
+        {"operations": [3], "at_or_before": True, "tick": 2},
+    ]
+    clocks, report = release_window(
+        source, [0, 1, 1, 2], anchor=1, stop=2, horizon=4, radius=3, resource="flow", cutoffs=cutoffs
+    )
+    assert clocks == [0, 2, 1, 2]
+    assert report["targets"] == (1,)
+    assert report["original_work"] == 2
+    assert report["recolored_work"] == report["capacity"] == 1
+    _, placement = place_clock_vector(source, clocks)
+    assert placement["moved_components"] == 1
+    source["instrs"].append({"load": [["const", 20, 11]]})
+    cutoffs.append({"operations": [4], "at_or_before": True, "tick": 2})
+    with pytest.raises(ValueError, match="seed is outside the requested issue scope"):
+        release_window(source, [0, 1, 1, 2, 3], anchor=1, stop=2, horizon=4, radius=3, resource="flow", cutoffs=cutoffs)
 
 
 def test_preserves_temporal_memory_precedence_and_all_scratch_reads():

@@ -7,7 +7,7 @@
 
 use crate::types::ConstEncodingFlags;
 
-use super::packet_setup::PacketTable;
+use super::packet_setup::{PacketTable, TerminalTwoHop};
 pub use super::packet_setup::{PacketRecord, RecordLookup};
 
 /// Hash stage definition: (op1, constant, op2, op3, shift)
@@ -594,7 +594,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -605,7 +605,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -678,7 +678,7 @@ impl ProblemSpec {
                 if relative % 2 == 1 || rnd + 1 < self.rounds {
                     return Some((table, self.n_groups(), 4));
                 }
-            } else if relative == 1 || (relative == 0 && rnd + 1 < self.rounds) {
+            } else if relative == 1 || (relative == 0 && (rnd + 1 < self.rounds || table.terminal_two_hop)) {
                 return Some((table, self.n_groups(), 2));
             }
         }
@@ -1120,6 +1120,27 @@ impl ProblemSpec {
     /// # Returns
     /// `Ok(())` when there is no plan or it is valid, else a message naming the first bad entry.
     pub fn check_access_plan(&self) -> Result<(), String> {
+        // Packet eligibility consults round/group access choices, so check the
+        // complete plan shape before any packet validation can read them.
+        if let Some(plan) = &self.access_plan {
+            if plan.len() != self.rounds {
+                return Err(format!(
+                    "emission plan has {} rounds, the kernel has {}",
+                    plan.len(),
+                    self.rounds
+                ));
+            }
+            for (rnd, row) in plan.iter().enumerate() {
+                if row.len() != self.n_groups() {
+                    return Err(format!(
+                        "emission plan round {} has {} groups, the kernel has {}",
+                        rnd,
+                        row.len(),
+                        self.n_groups()
+                    ));
+                }
+            }
+        }
         self.check_packet_records()?;
         if self.raw_root_groups > self.n_groups() || (self.rounds == 0 && self.raw_root_groups > 0) {
             return Err("raw_root_groups requires a round and must fit the batch group count".into());
@@ -1214,7 +1235,9 @@ impl ProblemSpec {
                         // an anchor bank reads the whole packet vector and cannot overlap.
                         && (table.anchor.is_none() || self.packet_anchor_bank(table.depth, group).is_none())
                         && table.read_prefix() == 0
-                        && [table.field(0), table.field(1), table.field(2)] == [2, 0, 1]
+                        && ([table.field(0), table.field(1), table.field(2)] == TerminalTwoHop::FIELDS
+                            || table.two_hop_stored_prefix
+                                && [table.field(0), table.field(1), table.field(2)] == TerminalTwoHop::PREFIX_FIELDS)
                 });
             if !eligible {
                 return Err(format!("packet_strided_select needs a two-level child-first packet at {round}/{group} and parity 0, 1 or 2"));
@@ -1223,22 +1246,7 @@ impl ProblemSpec {
         let Some(plan) = &self.access_plan else {
             return Ok(());
         };
-        if plan.len() != self.rounds {
-            return Err(format!(
-                "emission plan has {} rounds, the kernel has {}",
-                plan.len(),
-                self.rounds
-            ));
-        }
         for (rnd, row) in plan.iter().enumerate() {
-            if row.len() != self.n_groups() {
-                return Err(format!(
-                    "emission plan round {} has {} groups, the kernel has {}",
-                    rnd,
-                    row.len(),
-                    self.n_groups()
-                ));
-            }
             let depth = self.round_depth(rnd);
             for (g, encoding) in row.iter().enumerate() {
                 encoding
@@ -1428,6 +1436,107 @@ impl ProblemSpec {
         Ok(())
     }
 
+    pub(super) fn full_two_hop(&self) -> bool {
+        self.rounds == 16 && self.packet_records.iter().any(|record| record.terminal_two_hop)
+    }
+
+    pub(super) fn two_hop_stored_prefix(&self) -> bool {
+        self.packet_records.iter().any(|record| record.two_hop_stored_prefix)
+    }
+
+    fn check_terminal_two_hop(&self) -> Result<(), String> {
+        let fail = |why: &str| Err(format!("terminal two-hop packet needs {why}"));
+        if self.select_bit_source != SelectBitSource::Path || self.family_active()
+            || self.encoded_gather_depth.is_some() || self.packet_address_reuse_prefix.is_some()
+        {
+            return fail("standalone path-bit reads and exclusive input storage");
+        }
+        if self.full_two_hop() {
+            let carry = self.deep_pointer_prefix.as_deref().is_some_and(|counts| {
+                counts.len() == 16 && counts.iter().enumerate()
+                    .all(|(round, &count)| count == if round == 9 { self.n_groups() } else { 0 })
+            });
+            if self.forest_height != 10 || self.batch_size != 256
+                || self.deep_pointer_mode != DeepPointerMode::WindowFlow || !carry
+                || (9..=10).any(|round| (0..self.n_groups()).any(|g| !self.raw_gather_site(round, g)))
+            {
+                return fail("height 10, batch 256, and the native WindowFlow suffix at R9/R10");
+            }
+        } else if !matches!(self.rounds, 8 | 9) || self.forest_height < 8 || self.batch_size < 256
+            || self.deep_pointer_mode != DeepPointerMode::Off
+        {
+            return fail("8 or 9 rounds, height >= 8, and a 256+ input lease");
+        }
+        let stored_prefix = self.two_hop_stored_prefix();
+        if stored_prefix && !self.full_two_hop() {
+            return fail("the full-depth native suffix for stored prefixes");
+        }
+        if self.packet_records.iter().any(|record| {
+            let groups = &record.two_hop_prefix_copy_groups;
+            !groups.is_empty() && (!stored_prefix || record.depth != 7
+                || groups.iter().any(|&g| g >= self.n_groups())
+                || groups.iter().collect::<std::collections::BTreeSet<_>>().len() != groups.len())
+        }) {
+            return fail("distinct direct-copy groups on the stored D7 prefix");
+        }
+        let expected_fields = if stored_prefix { TerminalTwoHop::PREFIX_FIELDS } else { TerminalTwoHop::FIELDS };
+        let mut depths = self.packet_records.iter().map(|r| r.depth).collect::<Vec<_>>();
+        depths.sort_unstable();
+        if depths != [3, 5, 7] || self.packet_records.iter().any(|r| {
+            !r.terminal_two_hop || r.two_hop_stored_prefix != stored_prefix
+                || r.fields != expected_fields || r.offset != 0
+                || !r.lease_values || r.lookup != RecordLookup::Mirrored
+                || r.users.is_some() || r.anchor_users.is_some() || r.shared_users.is_some()
+                || r.lookbehind || r.anchor.is_some() || r.shared.is_some()
+                || r.tree_lease.is_some() || r.tree_resident.is_some() || r.stride.is_some()
+                || r.bilinear.is_some() || !r.anchor_banks.is_empty() || r.anchor_bank_count.is_some()
+                || r.continue_pointer || r.continue_pointer_flow || r.digit_flow
+        }) {
+            return fail("three child-first D3/D5/D7 records sharing the full input slab");
+        }
+        if stored_prefix {
+            use crate::types::{MemLocation, MemRegion};
+            let bank_offset = TerminalTwoHop::PREFIX_INPUT_WORDS - self.batch_size;
+            let bank = MemLocation::block(MemRegion::Values, bank_offset as i64, VLEN as u32);
+            if self.packet_records.iter().any(|record|
+                record.table(self.batch_size).read_location().may_alias(&bank)
+            ) {
+                return fail("the early prefix transfer bank to be outside all packet reads");
+            }
+        }
+        let capacity = self.batch_size.checked_mul(2).ok_or("terminal packet input lease overflows")?;
+        let cells = if stored_prefix { TerminalTwoHop::PREFIX_CELLS } else { TerminalTwoHop::CELLS };
+        let mut fields = vec![false; cells];
+        for record in &self.packet_records {
+            let table = record.table(self.batch_size);
+            for start in table.terminal_starts() {
+                let in_bounds = if stored_prefix {
+                    -4 <= start && start + VLEN as i64 <= cells as i64
+                } else {
+                    0 <= start && start as usize + VLEN <= capacity
+                };
+                if !in_bounds {
+                    return fail("every full VLOAD to fit in its restored backing");
+                }
+                let prefix = (stored_prefix && record.depth == 7).then_some(TerminalTwoHop::PREFIX_PORT);
+                for field in record.fields.into_iter().chain(prefix) {
+                    let Some(occupied) = fields.get_mut((start + field as i64) as usize) else {
+                        return fail("all payload fields to fit in the staged words");
+                    };
+                    if std::mem::replace(occupied, true) {
+                        return fail("distinct physical payload fields");
+                    }
+                }
+            }
+        }
+        let initialized = fields.into_iter().filter(|&occupied| occupied).count();
+        let required = TerminalTwoHop::CELLS + if stored_prefix { 128 } else { 0 };
+        if initialized != required {
+            return fail("one initialized cell for each declared packet field");
+        }
+        Ok(())
+    }
+
     fn check_packet_records(&self) -> Result<(), String> {
         if self.packet_records.is_empty() {
             return Ok(());
@@ -1446,13 +1555,17 @@ impl ProblemSpec {
         {
             return Err("packet records need a complete values-only mirrored tree and a vector-aligned batch".into());
         }
+        if self.packet_records.iter().any(|record| record.terminal_two_hop || record.two_hop_stored_prefix
+                || !record.two_hop_prefix_copy_groups.is_empty()) {
+            self.check_terminal_two_hop()?;
+        }
         if self.family_active() {
             self.check_records_beside_family()?;
         }
         for (i, record) in self.packet_records.iter().enumerate() {
             let capacity = self.batch_size.checked_mul(if record.lease_values { 2 } else { 1 })
                 .ok_or("packet record storage capacity overflows")?;
-            if record.depth < 3 || record.depth >= self.forest_height || record.depth + 1 >= self.rounds
+            if record.depth < 3 || record.depth >= self.forest_height || (record.depth + 1 >= self.rounds && !record.terminal_two_hop)
                 || record.offset >= capacity
             {
                 return Err(format!("invalid packet record depth or offset: {record:?}"));
@@ -1604,7 +1717,7 @@ impl ProblemSpec {
                 }
                 fields.sort_unstable();
                 let width = fields.len();
-                if fields != (0..width).collect::<Vec<_>>() {
+                if !record.two_hop_stored_prefix && fields != (0..width).collect::<Vec<_>>() {
                     return Err(format!("packet record fields must cover the record exactly: {record:?}"));
                 }
                 // A padded stride only appends unread words after the record.
@@ -1622,7 +1735,8 @@ impl ProblemSpec {
                     .tree_word_span()
                     .zip(other_table.tree_word_span())
                     .is_some_and(|((a, b), (c, d))| a < d && c < b);
-                let linear = record.bilinear.is_none() && other.bilinear.is_none();
+                let linear = record.bilinear.is_none() && other.bilinear.is_none()
+                    && !record.terminal_two_hop && !other.terminal_two_hop;
                 if other.depth.abs_diff(record.depth) < depth_span
                     || (table.shares_storage_with(other_table) && linear
                         && table.offset < other_table.offset + other_table.input_words()
@@ -1899,7 +2013,7 @@ pub struct CompilerConfig {
     /// When true, run ConstChoice hint pass after greedy: set add_imm where Flow has slack and Load is tight.
     /// Off by default. When enabled, greedy uses fixed default for ConstChoice so the pass owns the decision.
     pub enable_const_choice_hint_pass: bool,
-    /// When true, run SelectChoice hint pass after greedy: prefer FMA (Flow) over vselect when VALU saturated.
+    /// When true, run SelectChoice hint pass after greedy: free Flow slots where VALU has room for the multiply-add form.
     /// Off by default. When enabled, greedy uses fixed default for SelectChoice so the pass owns the decision.
     pub enable_select_choice_hint_pass: bool,
     /// When true, run VALU shift hint pass after greedy: add ops to shifted_ops where ALU has slack.
@@ -1978,7 +2092,7 @@ pub struct CompilerConfig {
     /// options, because they read only the program, never emitter state (except
     /// `TransformKind::TreeAccess`, whose alternatives the emitter builds; see there).
     pub transforms: Vec<TransformKind>,
-    /// Group prefix by branch production round for EarlyBranchBit. None selects all matches.
+    /// Group prefix by branch production round for early-bit transforms. None selects all matches.
     pub early_branch_bit_groups: Option<Vec<usize>>,
     /// Maximum number of eligible affine packet address sites to rewrite.
     pub affine_packet_limit: Option<usize>,
@@ -2071,6 +2185,8 @@ pub enum TransformKind {
     SelectXorPushdownAll,
     /// Compute the branch bit feeding a nearby load independently of the last hash XOR.
     EarlyBranchBit,
+    /// Compute the predicate of a live cached select independently of the last hash XOR.
+    EarlySelectBit,
     /// `(e ^ u) ^ K` as `(e ^ K) ^ u` where `u` is computed from `e` and the lazy word `e ^ u`
     /// has no other reader (`transform::critical_path`, proof R28): the restore of the true
     /// hash no longer waits for the lazy tail XOR. Same op count.
@@ -2136,7 +2252,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 33] = [
+    pub const ALL: [TransformKind; 34] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2148,6 +2264,7 @@ impl TransformKind {
         TransformKind::SelectXorPushdownFirstPass,
         TransformKind::SelectXorPushdownAll,
         TransformKind::EarlyBranchBit,
+        TransformKind::EarlySelectBit,
         TransformKind::TreeAccess,
         TransformKind::MemoryForward,
         TransformKind::CoalesceLoads,
@@ -2201,6 +2318,7 @@ impl TransformKind {
             TransformKind::SelectXorPushdownFirstPass => "select-xor-pushdown-first-pass",
             TransformKind::SelectXorPushdownAll => "select-xor-pushdown-all",
             TransformKind::EarlyBranchBit => "early-branch-bit",
+            TransformKind::EarlySelectBit => "early-select-bit",
             TransformKind::TreeAccess => "tree-access",
             TransformKind::MemoryForward => "memory-forward",
             TransformKind::CoalesceLoads => "coalesce-loads",
@@ -2524,7 +2642,7 @@ impl KernelConfig {
                 TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::PointerIncrements
-                    | TransformKind::HashTailFold | TransformKind::VectorConstants));
+                    | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }
@@ -2551,8 +2669,8 @@ impl KernelConfig {
             }
         }
         if let Some(prefix) = &self.compiler.early_branch_bit_groups {
-            if !self.compiler.transforms.contains(&TransformKind::EarlyBranchBit) {
-                return Err("early_branch_bit_groups needs --transform early-branch-bit".into());
+            if !self.compiler.transforms.iter().any(|t| matches!(t, TransformKind::EarlyBranchBit | TransformKind::EarlySelectBit)) {
+                return Err("early_branch_bit_groups needs --transform early-branch-bit or early-select-bit".into());
             }
             if prefix.len() != self.spec.rounds || prefix.iter().any(|&n| n > self.spec.n_groups()) {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
@@ -3042,6 +3160,49 @@ mod tests {
         assert!(bad(&mut spec, 2, 3, AccessEncoding::Standard).unwrap_err().contains("standard"));
         spec.access_plan.as_mut().unwrap().pop();
         assert!(spec.check_access_plan().unwrap_err().contains("15 rounds"));
+    }
+
+    #[test]
+    fn test_full_two_hop_rejects_malformed_access_plan() {
+        let mut carry = vec![0; 16];
+        carry[9] = 32;
+        let records = [3, 5, 7].into_iter().map(|depth| {
+            serde_json::from_value(serde_json::json!({
+                "depth": depth,
+                "offset": 0,
+                "fields": [2, 0, 1],
+                "lease_values": true,
+                "terminal_two_hop": true
+            })).unwrap()
+        }).collect();
+        let mut spec = ProblemSpec {
+            forest_height: 10,
+            n_nodes: 2047,
+            batch_size: 256,
+            rounds: 16,
+            values_only: true,
+            index_form: IndexForm::Mirrored,
+            select_bit_source: SelectBitSource::Path,
+            deep_pointer_mode: DeepPointerMode::WindowFlow,
+            deep_pointer_prefix: Some(carry),
+            packet_records: records,
+            access_plan: Some(Vec::new()),
+            ..Default::default()
+        };
+        assert!(spec.check_access_plan().unwrap_err().contains("0 rounds"));
+
+        let mut plan: Vec<_> = (0..16).map(|round| {
+            let encoding = if round % 11 == 0 { AccessEncoding::Bits } else { AccessEncoding::Gather };
+            vec![encoding; 32]
+        }).collect();
+        spec.access_plan = Some(plan[..9].to_vec());
+        assert!(spec.check_access_plan().unwrap_err().contains("9 rounds"));
+
+        plan[9].pop();
+        spec.access_plan = Some(plan);
+        assert!(spec.check_access_plan().unwrap_err().contains("round 9 has 31 groups"));
+        spec.access_plan.as_mut().unwrap()[9].push(AccessEncoding::Gather);
+        assert_eq!(spec.check_access_plan(), Ok(()));
     }
 
     #[test]

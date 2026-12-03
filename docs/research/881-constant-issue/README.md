@@ -10,6 +10,8 @@ The height-10, batch-256, 16-round kernel runs in **881 cycles**. The vendored f
 
 ## Obtaining the calendar
 
+[Cold preparation](cold-preparation.md) reconstructs the prepared source from the pinned 882 tape using the generic setup and operand-sharing passes.
+
 The preparation starts from the earlier 882 witness. Eight scalar subtractions form the vector constant −6 in spare startup ALU slots using header values 10 and 16. The arithmetic vector holding 16 can itself be obtained by broadcasting the live rounds word in cycle 1. Another constant broadcast can move from cycle 3 to cycle 2. At each operand use, matching equal registers across both layouts and keeping their reaching producers eliminates four FLOW immediates, two constant loads and one scalar addition. The complete [prepared source](prepared-source.json.gz) is included because physical operation IDs depend on this instruction list and its order.
 
 One-tick dependency-closed contractions supplied candidate calendars. A sequence of local CP-SAT repairs at the head minimized remaining machine issue overflow while respecting all fixed scratch and dual-header memory dependencies. After 72.854586 deterministic units of neighborhood solves, just three LOAD instructions competed for the two slots in cycle 1. The [saved calendar](calendar.json.gz) records one tick per source operation at this point.
@@ -22,11 +24,28 @@ In cycle 1 the encoder recovers the hash constant 3,042,594,569 by adding 914,68
 
 A separate [integer capacity certificate](target-880.json) rules out 880 cycles on this emitted tape's physical graph. The independent checker lifts dependencies under both headers, allows every operation to move anywhere in the 880-cycle horizon, and allows eligible vector issues to use eight synchronous ALU slots. The minimum priced work is **52,583**, against **52,572** available. The check uses 144 varying cutoffs, 237 implications and a max-flow value of 167. Together with the witness, this establishes **881 as the optimum for that graph and encoding family**. Different instructions, scratch addresses, lane grouping and memory dependencies can change the result.
 
-The [memory-flow cut](memory-flow.md) isolates the producer versions behind this bound and checks an immutable-tree forwarding alternative.
+The [memory-flow cut](memory-flow.md) isolates the producer versions behind this bound and checks an immutable-tree forwarding alternative. The [packet producer calendar](packet-producer-calendar.md) screens an alternate one-VLOAD layout and its setup resource requirements.
 
-## Reproduction
+## Search from the prepared tape
 
-Run each solver invocation using the repository's build slot workflow. The command refuses to overwrite an existing output. For the price checker, supply the decompressed JSON produced by the encoder.
+The [native-to-881 command](native-cold-route.md) starts earlier in the lineage and discovers both calendar contractions from the generated 883-cycle reserve tape.
+
+The search takes the prepared kernel JSON and discovers a shorter calendar from its physical operations and dependencies. It tries one-tick contractions at the head and tail, then moves overflow through overlapping CP-SAT windows. It uses the literal and vector encoder whenever the remaining overload could be resolved by changing issue engines. Successful output has strictly fewer executed bundles and preserves final memory and the write footprint under both header layouts. The report records consumed deterministic solver time and the emitted slots for every changed encoding.
+
+```sh
+study=docs/research/881-constant-issue
+uv run python scripts/build_slot.py run --slot S --who constant-issue-search \
+  --purpose "Discover a shorter physical calendar" --minutes 5 -- \
+  uv run python -m scripts.research.constant_issue_search \
+  "$study/prepared-source.json.gz" --deterministic-time 75 \
+  --reference docs/research/882-affine-flow/kernel.json.gz --out /tmp/constant-issue-discovered.json
+```
+
+The deterministic budget covers the calendar and encoding solves. The search probes a bounded set of neighborhoods, so exhaustion gives an incomplete search.
+
+## Replay and grading
+
+Use the repository's build slot workflow for solver and grader invocations. The commands refuse to overwrite an existing output. For the price checker, supply the decompressed JSON produced by the encoder.
 
 ```sh
 study=docs/research/881-constant-issue

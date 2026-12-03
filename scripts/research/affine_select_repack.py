@@ -241,8 +241,11 @@ def repack(tape, graph, times, plan, catalog=None):
     ops = list(graph.ops)
     proposed_times = list(times)
     for tick, engine, slot in plan.get("startup", ()):
-        if not 0 <= tick < horizon or engine != "valu" or slot[0] not in ARITHMETIC:
-            raise ValueError("startup operations must be vector arithmetic inside the calendar")
+        supported = (engine == "valu" and slot[0] in ARITHMETIC) or (
+            engine == "alu" and len(slot) == 4 and slot[0] in {"+", "-", "*", "^", "&", "|"}
+        )
+        if not 0 <= tick < horizon or not supported:
+            raise ValueError("startup operations must be supported arithmetic inside the calendar")
         ops.append(new_operation(len(ops), tick, engine, slot))
         proposed_times.append(tick)
     if catalog is None or len(ops) != len(graph.ops):

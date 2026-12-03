@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+from bisect import bisect_left, insort
+from collections import Counter, defaultdict
 from dataclasses import asdict, replace
 from itertools import groupby
 from hashlib import sha256
@@ -13,7 +14,7 @@ from types import SimpleNamespace
 from unicodedata import normalize
 
 from problem import SCRATCH_SIZE
-from scripts.kernel_lift import CAP, scratch_edges
+from scripts.kernel_lift import CAP, scratch_edges, simulator_cycles
 from scripts.research.physical_operand_sharing import instruction_sha
 from scripts.research.retiming_price_certificate import (
     Certificate,
@@ -67,10 +68,7 @@ def _logical_operands(ops, size):
     return reads
 
 
-def layout_for_clocks(layout, ops, clocks, size, *, reuse_gap=0):
-    """Allocate the closed lifetime hull of each version across both calendars."""
-    if type(reuse_gap) is not int or reuse_gap < 0:
-        raise ValueError("reuse gap must be a nonnegative integer")
+def _alternate_lifetimes(layout, ops, clocks, size):
     if len(clocks) != len(ops) or any(type(tick) is not int or tick < 0 for tick in clocks):
         raise ValueError("expected one nonnegative integer clock per issue")
     if len(layout.slots) != len(ops):
@@ -100,8 +98,20 @@ def layout_for_clocks(layout, ops, clocks, size, *, reuse_gap=0):
             active[word] = version
     if cursor != len(layout.words):
         raise ValueError("scratch layout and writer count differ")
+    return births, last
+
+
+def _gap(layout, clocks, reuse_gap):
+    if type(reuse_gap) is not int or reuse_gap < 0:
+        raise ValueError("reuse gap must be a nonnegative integer")
+    return 2 * min(reuse_gap, max(len(layout.tape), max(clocks, default=-1) + 1))
+
+
+def layout_for_clocks(layout, ops, clocks, size, *, reuse_gap=0):
+    """Allocate the closed lifetime hull of each version across both calendars."""
+    births, last = _alternate_lifetimes(layout, ops, clocks, size)
     components = {}
-    max_gap = 2 * min(reuse_gap, max(len(layout.tape), max(clocks, default=-1) + 1))
+    max_gap = _gap(layout, clocks, reuse_gap)
     for version, offset in layout.offsets.items():
         root = layout.root(version)
         if root not in components:
@@ -119,6 +129,83 @@ def layout_for_clocks(layout, ops, clocks, size, *, reuse_gap=0):
     return allocate(SimpleNamespace(components=components), size, repack_one=True)
 
 
+def _ordered(before, after):
+    """The shared word has the same version sequence in both calendars."""
+    return before[1] < after[0] and before[3] < after[2]
+
+
+def ordered_layout_for_clocks(layout, ops, clocks, size, *, reuse_gap=0):
+    """Keep existing component placements except where their reuse order conflicts."""
+    births, last = _alternate_lifetimes(layout, ops, clocks, size)
+    gap = _gap(layout, clocks, reuse_gap)
+    words = [[] for _ in range(size)]
+    versions = defaultdict(list)
+    assignment = {root: comp.origin for root, comp in layout.components.items()}
+    for version, offset in layout.offsets.items():
+        root = layout.root(version)
+        span = (layout.born[version], layout.last_read[version] + gap, births[version], last[version] + gap)
+        versions[root].append((offset, span))
+        words[assignment[root] + offset].append((span, root))
+
+    movable = set()
+    conflict_count = 0
+    for word in words:
+        word.sort()
+        for i, (span, root) in enumerate(word):
+            for after, other in word[i + 1 :]:
+                if _ordered(span, after):
+                    continue
+                if root == other:
+                    raise ValueError("alternate clock conflicts within a contiguous scratch component")
+                movable.update((root, other))
+                conflict_count += 1
+
+    occupied = [[span for span, root in word if root not in movable] for word in words]
+
+    def clearance(root, base):
+        space = 2 * max(len(layout.tape), max_clock + 1) + 1
+        for offset, span in versions[root]:
+            line = occupied[base + offset]
+            i = bisect_left(line, span)
+            if i:
+                previous = line[i - 1]
+                if not _ordered(previous, span):
+                    return 0
+                space = min(space, span[0] - previous[1], span[2] - previous[3])
+            if i < len(line):
+                following = line[i]
+                if not _ordered(span, following):
+                    return 0
+                space = min(space, following[0] - span[1], following[2] - span[3])
+        return space
+
+    def priority(root):
+        volume = sum(span[3] - span[2] + 1 for _, span in versions[root])
+        return -layout.components[root].width, -volume, root
+
+    max_clock = max(clocks, default=-1)
+    for root in sorted(movable, key=priority):
+        home = assignment[root]
+        if not clearance(root, home):
+            choices = (
+                (abs(base - home), -space, base)
+                for base in range(size - layout.components[root].width + 1)
+                if (space := clearance(root, base))
+            )
+            choice = min(choices, default=None)
+            if choice is None:
+                raise ValueError(f"no ordered scratch placement for component at {home}")
+            assignment[root] = choice[2]
+        for offset, span in versions[root]:
+            insort(occupied[assignment[root] + offset], span)
+
+    return assignment, {
+        "conflicting_reuses": conflict_count,
+        "movable_components": len(movable),
+        "moved_components": sum(base != layout.components[root].origin for root, base in assignment.items()),
+    }
+
+
 def _verify_layout(source, alternate, clocks, size):
     if len(source.ops) != len(alternate.ops):
         raise ValueError("scratch allocation changed the number of issues")
@@ -134,8 +221,7 @@ def _verify_layout(source, alternate, clocks, size):
             raise ValueError(f"alternate clock changed a reaching scratch version at issue {issue}")
 
 
-def allocate_shadow(kernel, certificate, *, reuse_gap=0, compare=()):
-    """Return a source-calendar tape and checked clock and price receipts."""
+def _source_graph(kernel):
     from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
 
     if "relaxed_scratch" in kernel:
@@ -146,8 +232,48 @@ def allocate_shadow(kernel, certificate, *, reuse_gap=0, compare=()):
     layouts = [frozen, ExtendedHeader(frozen.forest_height, frozen.batch_size, frozen.rounds)]
     code = kernel["instrs"]
     validate_straight_line_tape(code)
+    return layouts, lift_tape(code, layouts)
+
+
+def _place_and_verify(code, source, layouts, recolored, clocks):
+    from scripts.research.core_guided_retiming import lift_tape
+
+    checked = verify_versions(code, recolored, SCRATCH_SIZE, SCRATCH_SIZE)
+    physical = lift_tape(recolored, layouts)
+    _verify_layout(source, physical, clocks, SCRATCH_SIZE)
+    return recolored, physical, checked
+
+
+def place_clock_vector(kernel, clocks, *, reuse_gap=0):
+    """Recolor only conflicting original placements for an explicitly supplied clock vector."""
+    layouts, source = _source_graph(kernel)
+    code = kernel["instrs"]
     scratch = ScratchLayout(code, SCRATCH_SIZE)
-    source = lift_tape(code, layouts)
+    assignment, stats = ordered_layout_for_clocks(scratch, source.ops, clocks, SCRATCH_SIZE, reuse_gap=reuse_gap)
+    recolored, physical, checked = _place_and_verify(code, source, layouts, scratch.lower(assignment), clocks)
+    output = kernel | {"instrs": recolored}
+    report = dict(
+        parent_instruction_sha256=instruction_sha(kernel),
+        result_instruction_sha256=instruction_sha(output),
+        source_word_reads=checked,
+        memory_edges=len(source.memory),
+        recolored_memory_edges=len(physical.memory),
+        source_cycles=simulator_cycles(code),
+        source_bundle_count=len(code),
+        alternate_horizon=max(clocks, default=-1) + 1,
+        reuse_gap=reuse_gap,
+        **stats,
+    )
+    if "physical_postpass" in output:
+        report["parent_physical_postpass"] = output.pop("physical_postpass")
+    return output, report
+
+
+def allocate_shadow(kernel, certificate, *, reuse_gap=0, compare=()):
+    """Return a source-calendar tape and checked clock and price receipts."""
+    layouts, source = _source_graph(kernel)
+    code = kernel["instrs"]
+    scratch = ScratchLayout(code, SCRATCH_SIZE)
     scratch_precedence, raw = scratch_edges(source.ops)
     edges = {edge: scratch_precedence[edge] for edge in raw}
     for edge, lag in source.memory.items():
@@ -158,10 +284,7 @@ def allocate_shadow(kernel, certificate, *, reuse_gap=0, compare=()):
     check_edges(edges, clocks)
 
     assignment = layout_for_clocks(scratch, source.ops, clocks, SCRATCH_SIZE, reuse_gap=reuse_gap)
-    recolored = scratch.lower(assignment)
-    checked = verify_versions(code, recolored, SCRATCH_SIZE, SCRATCH_SIZE)
-    physical = lift_tape(recolored, layouts)
-    _verify_layout(source, physical, clocks, SCRATCH_SIZE)
+    recolored, physical, checked = _place_and_verify(code, source, layouts, scratch.lower(assignment), clocks)
     controls = [
         dict(
             certificate=asdict(control),
@@ -182,7 +305,8 @@ def allocate_shadow(kernel, certificate, *, reuse_gap=0, compare=()):
         source_word_reads=checked,
         memory_edges=len(source.memory),
         recolored_memory_edges=len(physical.memory),
-        source_cycles=len(code),
+        source_cycles=simulator_cycles(code),
+        source_bundle_count=len(code),
         reuse_gap=reuse_gap,
         original_engine_overflow=exceeded,
         certificate=asdict(certificate),
@@ -196,14 +320,19 @@ def allocate_shadow(kernel, certificate, *, reuse_gap=0, compare=()):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("certificate", type=Path)
+    parser.add_argument("certificate", type=Path, nargs="?")
+    parser.add_argument("--clocks", type=Path, help="JSON array of alternate issue ticks in source bundle order")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
     parser.add_argument("--reuse-gap", type=int, default=0)
     parser.add_argument("--radius", type=int)
     parser.add_argument("--compare", type=Path, action="append", default=[])
     args = parser.parse_args()
-    inputs = (args.source, args.certificate, *args.compare)
+    if (args.certificate is None) == (args.clocks is None):
+        parser.error("supply either a certificate or --clocks")
+    if args.clocks and (args.radius is not None or args.compare):
+        parser.error("--radius and --compare require a price certificate")
+    inputs = (args.source, args.certificate or args.clocks, *args.compare)
     outputs = (args.report, args.out)
     output_keys = {normalize("NFC", str(path.resolve())).casefold() for path in outputs}
     input_keys = {normalize("NFC", str(path.resolve())).casefold() for path in inputs}
@@ -214,10 +343,15 @@ def main():
     try:
         source_bytes = args.source.read_bytes()
         source = json.loads(source_bytes)
-        original = Certificate.from_json(json.loads(args.certificate.read_bytes()))
-        certificate = original if args.radius is None else replace(original, earlier=args.radius, later=args.radius)
-        compare = [Certificate.from_json(json.loads(path.read_bytes())) for path in args.compare]
-        kernel, report = allocate_shadow(source, certificate, reuse_gap=args.reuse_gap, compare=compare)
+        if args.clocks:
+            clocks_bytes = args.clocks.read_bytes()
+            kernel, report = place_clock_vector(source, json.loads(clocks_bytes), reuse_gap=args.reuse_gap)
+            report["clocks_sha256"] = sha256(clocks_bytes).hexdigest()
+        else:
+            original = Certificate.from_json(json.loads(args.certificate.read_bytes()))
+            certificate = original if args.radius is None else replace(original, earlier=args.radius, later=args.radius)
+            compare = [Certificate.from_json(json.loads(path.read_bytes())) for path in args.compare]
+            kernel, report = allocate_shadow(source, certificate, reuse_gap=args.reuse_gap, compare=compare)
         report["input_sha256"] = sha256(source_bytes).hexdigest()
         for path, data in ((args.out, kernel), (args.report, report)):
             with path.open("x") as handle:

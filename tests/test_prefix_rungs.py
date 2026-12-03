@@ -47,7 +47,7 @@ def test_prefix_native_row_uses_the_selected_solver_settings(tmp_path, monkeypat
     monkeypatch.setattr(pn, "build", build)
     solver = reduced_ladder.NativeCpsat(10, symmetry_rows="none", disable="capacity_load", time_limit=300)
     row = reduced_ladder.prefix_native_row(1, 3, "recipe891", str(tmp_path), asdict(solver))
-    assert row == {"proved": True, "instrs": []}
+    assert row == {"proved": True, "instrs": [], "kernel": str(tmp_path / "h10-b8-r3-recipe891.kernel.json")}
 
 
 def test_fixed_instruction_control_checks_exact_identity_and_replay(monkeypatch):
@@ -152,3 +152,75 @@ def test_cached_prefix_keeps_and_rechecks_both_executable_solve_arms(tmp_path, m
         "scripts.research.prefix_fixed_reference:measure_path",
     ]
     assert replays == [fixed_row]
+
+
+def test_native_fixed_control_cache_is_bound_to_the_emitted_tape(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+
+    from scripts import reduced_ladder
+    from scripts.research import prefix_fixed_native
+
+    kernel = tmp_path / "native.json"
+    tape = dict(forest_height=10, batch_size=8, rounds=3, instrs=[{"load": [["const", 1, 0]]}])
+    kernel.write_text(json.dumps(tape))
+    calls = []
+    replays = []
+
+    def isolated(target, path, dtime, workers, seed):
+        assert target == "scripts.research.prefix_fixed_native:measure_path"
+        assert (dtime, workers, seed) == (10.0, 4, 0)
+        source = json.loads(Path(path).read_text())["instrs"]
+        calls.append(source)
+        return {
+            "source_sha256": reduced_ladder.tape_sha({"instrs": source}),
+            "layouts": ["frozen7", "local8"],
+            "greedy": {"cycles": 1, "bundles": source},
+            "fixed_cpsat": {"status": "OPTIMAL", "cycles": 1, "hit_wall_clock": False, "bundles": source},
+        }
+
+    monkeypatch.setattr(reduced_ladder, "call_isolated", isolated)
+    monkeypatch.setattr(prefix_fixed_native, "replay", lambda _tape, bundles: replays.append(bundles) or 1)
+    first = reduced_ladder.cached_fixed_native(kernel, tmp_path)
+    assert reduced_ladder.cached_fixed_native(kernel, tmp_path) == first
+    assert len(calls) == 1
+    assert replays == [tape["instrs"]] * 2
+    assert "bundles" not in first["fixed_cpsat"]
+    tape["instrs"] = [{"load": [["const", 1, 1]]}]
+    kernel.write_text(json.dumps(tape))
+    changed = reduced_ladder.cached_fixed_native(kernel, tmp_path)
+    assert len(calls) == 2
+    assert changed["fixed_cpsat"]["source_sha256"] != first["fixed_cpsat"]["source_sha256"]
+
+
+def test_native_fixed_backend_error_keeps_the_verified_path_bound():
+    import subprocess
+    import sys
+
+    code = """
+from unittest.mock import patch
+from scripts.research.prefix_fixed_native import measure
+
+tape = {
+    'forest_height': 1, 'batch_size': 8, 'rounds': 0,
+    'instrs': [
+        {'load': [['const', 1, 6]]},
+        {'load': [['load', 2, 1]]},
+        {'load': [['vload', 16, 2]]},
+        {'store': [['vstore', 2, 16]]},
+    ],
+}
+with (
+    patch('ortools.sat.python.cp_model.CpSolver.Solve', side_effect=IndexError('absl::btree_map::at')),
+    patch('scripts.research.prefix_fixed_native.replay', side_effect=lambda _tape, bundles: len(bundles)),
+):
+    result = measure(tape)
+row = result['fixed_cpsat']
+assert result['original']['cycles'] == result['greedy']['cycles'] == row['bound'] == 4
+assert row['status'] == 'ERROR' and row['bound_matches_verified_schedule']
+assert row['deterministic_time'] is None and 'bundles' not in row
+assert [(attempt['status'], attempt['hinted'], attempt['deterministic_time']) for attempt in row['attempts']] == [
+    ('ERROR', True, None), ('ERROR', False, None),
+]
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)

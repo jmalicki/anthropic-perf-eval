@@ -1208,7 +1208,7 @@ pub(super) fn is_two_op_select(op: &SsaOp) -> bool {
     op.opcode == Opcode::SelectChoice && op.delta_vreg.is_none() && op.sub_temp_vreg.is_some()
 }
 
-/// Bookkeeping for a select placed in the two-op form at `cycle` (`SelectOverflow::Valu2`):
+/// Bookkeeping for a select placed in the two-op form at `cycle`:
 /// reserve the next cycle's vector slot, delay its readers by one cycle, hold its operands to
 /// cycle + 1 (as `select_fma_ops` does in address assignment) and count `sub_temp`, which
 /// address assignment keeps over `[cycle, cycle + 1)`.
@@ -1218,14 +1218,14 @@ fn two_op_placed(
     idx: usize,
     cycle: usize,
     fma_carry: &mut usize,
-    overflow_two_op: &std::cell::RefCell<HashSet<usize>>,
+    placed_two_op: &std::cell::RefCell<HashSet<usize>>,
     live_vregs: &mut HashSet<VReg>,
     live: &mut LiveCount,
     vreg_expiry_heap: &mut BinaryHeap<Reverse<(i32, VReg)>>,
     trace: &mut CounterTrace,
 ) {
     *fma_carry += 1;
-    overflow_two_op.borrow_mut().insert(idx);
+    placed_two_op.borrow_mut().insert(idx);
     trace.fma_selects.insert(op.id);
     let sub = op.sub_temp_vreg.unwrap();
     if live_vregs.insert(sub) {
@@ -2223,21 +2223,20 @@ fn schedule_ssa_greedy_core(
             ops.iter()
                 .enumerate()
                 .filter(|(_, op)| {
-                    op.opcode == Opcode::SelectChoice
-                        && op.sub_temp_vreg.is_some()
+                    is_two_op_select(op)
                         && matches!(fixed.get(&op.id), Some(SelectChoiceEncoding::Fma))
                 })
                 .map(|(idx, _)| idx)
                 .collect()
         })
         .unwrap_or_default();
-    // Selects this run placed in the two-op multiply_add form (`SelectOverflow::Valu2`):
-    // like `fma_extra_latency`, their result is visible one cycle later.
-    let overflow_two_op: std::cell::RefCell<HashSet<usize>> = Default::default();
+    // Selects already placed in the two-op multiply_add form: their result is visible
+    // one cycle later and their destination write is delayed to that cycle.
+    let placed_two_op: std::cell::RefCell<HashSet<usize>> = Default::default();
     // Cycles after a producer at which its result can be read.
     let result_latency = |ops: &[SsaOp], idx: usize| -> i32 {
         ops[idx].precedence_offset_for_asap(shiftable_set.contains(&idx))
-            + i32::from(fma_extra_latency.contains(&idx) || overflow_two_op.borrow().contains(&idx))
+            + i32::from(fma_extra_latency.contains(&idx) || placed_two_op.borrow().contains(&idx))
     };
 
     // =========================================================================
@@ -3338,17 +3337,19 @@ fn schedule_ssa_greedy_core(
 
                 // Check scratch budget with same-cycle reuse model:
                 // VRegs that will be freed when this op runs (their last use) reduce pressure.
-                let added: Vec<VReg> = match dest.map(|d| write_groups.counted(d)) {
+                // A two-op select uses one vector for its subtract result in this phase.
+                // The destination takes its place at cycle + 1, when the temporary expires.
+                let issue_dest = if engine == Engine::Valu && is_two_op_select(&ops[idx]) {
+                    ops[idx].sub_temp_vreg
+                } else {
+                    dest
+                };
+                let added: Vec<VReg> = match issue_dest.map(|d| write_groups.counted(d)) {
                     // Later lanes of a write group land in the block its first lane reserved.
                     Some(counted) if live_vregs.contains(&counted) => vec![],
                     Some(counted) => vec![counted],
                     None => vec![],
                 };
-                // The two-op multiply_add form also holds its subtract result (`sub_temp`).
-                let mut added = added;
-                if engine == Engine::Valu && fixed_select_choice_encoding.is_none() && is_two_op_select(&ops[idx]) {
-                    added.extend(ops[idx].sub_temp_vreg);
-                }
                 let words_added: usize = added.iter().map(|v| v.size()).sum();
                 // Exactly what the release loop below frees: every value (operand, keep_live
                 // or vector-group alias) for which this op is the last remaining reader.
@@ -3422,9 +3423,6 @@ fn schedule_ssa_greedy_core(
                 }
                 match place_result {
                     SlotResult::Placed => {
-                        if engine == Engine::Valu && fma_extra_latency.contains(&idx) {
-                            fma_carry += 1;
-                        }
                         if engine == Engine::Valu && ops[idx].opcode == Opcode::SelectChoice
                             && fixed_select_choice_encoding.is_none()
                         {
@@ -3439,11 +3437,9 @@ fn schedule_ssa_greedy_core(
                         {
                             trace.fma_selects.insert(op_id);
                         }
-                        if engine == Engine::Valu && fixed_select_choice_encoding.is_none()
-                            && is_two_op_select(&ops[idx])
-                        {
+                        if engine == Engine::Valu && is_two_op_select(&ops[idx]) {
                             two_op_placed(
-                                &ops[idx], idx, cycle, &mut fma_carry, &overflow_two_op,
+                                &ops[idx], idx, cycle, &mut fma_carry, &placed_two_op,
                                 &mut live_vregs, &mut live, &mut vreg_expiry_heap, trace,
                             );
                         }
@@ -3499,7 +3495,7 @@ fn schedule_ssa_greedy_core(
 
                 // Update live tracking for destination VReg
                 if let Some(d) = dest {
-                    let deferred = overflow_two_op.borrow().contains(&idx);
+                    let deferred = placed_two_op.borrow().contains(&idx);
                     let write_cycle = cycle + usize::from(deferred);
                     count_written_dest(
                         d,
@@ -3731,20 +3727,17 @@ fn schedule_ssa_greedy_core(
                 let mut force_shifted = false;
                 match force_place_result {
                     SlotResult::Placed => {
-                        if engine == Engine::Valu && fma_extra_latency.contains(&force_idx) {
-                            fma_carry += 1;
-                        }
                         if engine == Engine::Valu && ops[force_idx].opcode == Opcode::SelectChoice
                             && ops[force_idx].delta_vreg.is_some()
                         {
                             trace.fma_selects.insert(op_id);
                         }
-                        if engine == Engine::Valu && fixed_select_choice_encoding.is_none()
-                            && is_two_op_select(&ops[force_idx])
-                        {
-                            overflow_select_fma.insert(op_id);
+                        if engine == Engine::Valu && is_two_op_select(&ops[force_idx]) {
+                            if fixed_select_choice_encoding.is_none() {
+                                overflow_select_fma.insert(op_id);
+                            }
                             two_op_placed(
-                                &ops[force_idx], force_idx, cycle, &mut fma_carry, &overflow_two_op,
+                                &ops[force_idx], force_idx, cycle, &mut fma_carry, &placed_two_op,
                                 &mut live_vregs, &mut live, &mut vreg_expiry_heap, trace,
                             );
                         }
@@ -3785,7 +3778,7 @@ fn schedule_ssa_greedy_core(
 
                 // Update liveness (same as normal scheduling path)
                 if let Some(dest_vreg) = dest {
-                    let deferred = overflow_two_op.borrow().contains(&force_idx);
+                    let deferred = placed_two_op.borrow().contains(&force_idx);
                     let write_cycle = cycle + usize::from(deferred);
                     count_written_dest(
                         dest_vreg,

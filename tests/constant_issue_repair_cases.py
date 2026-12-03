@@ -215,11 +215,12 @@ def test_warm_clock_checks_register_versions_and_rebinds_engine_order():
     meta = {"forest_height": 3, "rounds": 2, "batch_size": 8}
     first = {"load": [["const", 10, 3]], "alu": [["+", 20, 0, 0]]}
     donor = meta | {"instrs": [first, {"alu": [["+", 15, 10, 20]]}]}
-    target = meta | {"instrs": [{"alu": [["+", 30, 0, 0]], "load": [["const", 12, 3]]}, {"alu": [["+", 25, 12, 30]]}]}
+    target_instrs = [{"alu": [["+", 30, 0, 0]], "load": [["const", 12, 3]]}, {"alu": [["+", 25, 12, 30]]}]
+    target = meta | {"instrs": target_instrs}
     plan = {"times": [0, 1, 2], "source_sha256": instruction_digest(donor["instrs"])}
     times, receipt = transfer_clock(donor, target, plan)
     assert times == [1, 0, 2] and receipt["verified_operand_versions"] == 4
-    target["instrs"][1]["alu"][0][2] = 13
+    target_instrs[1]["alu"][0][2] = 13
     with pytest.raises(ValueError):
         transfer_clock(donor, target, plan)
 
@@ -249,6 +250,8 @@ def test_warm_transfer_requires_complete_shapes_and_the_exact_donor_digest():
         transfer_clock(donor, donor, plan | {"source_sha256": "different"})
     with pytest.raises(ValueError, match="shapes"):
         transfer_clock(donor, donor | {"rounds": 4}, plan)
+    with pytest.raises(ValueError, match="n_nodes"):
+        transfer_clock(donor, donor | {"n_nodes": 17}, plan)
 
 
 def test_changed_issue_clock_preserves_original_physical_receipt_in_report():
@@ -260,3 +263,52 @@ def test_changed_issue_clock_preserves_original_physical_receipt_in_report():
     assert "physical_postpass" not in out
     assert report["parent_physical_postpass"] == source["physical_postpass"]
     assert report["sha256"] != report["parent_physical_postpass"]["result_instruction_sha256"]
+
+
+def test_shift_provenance_for_an_overlapping_vector_operand():
+    source = kernel(
+        [
+            {"load": [["const", 16, 7]]},
+            {"valu": [["vbroadcast", 24, 16]]},
+            {"alu": [["+", 40, 16, 16]], "valu": [["vbroadcast", 64 + 8 * k, 16] for k in range(6)]},
+            {"valu": [["+", 25, 24, 24]]},
+            {"store": [["vstore", 16, 25]]},
+        ]
+    )
+    result, report = recover(source, [0, 1, *([2] * 8), 3])
+    (shift,) = report["moves"]
+    assert shift["operation"] == 9
+    assert shift["source_tick"] == 3
+    assert shift["source_slot"] == ["+", 25, 24, 24]
+    assert shift["output_slots"] == [{"engine": "alu", "slot_index": k} for k in range(1, 9)]
+    assert result["instrs"][2]["alu"][1:] == [["+", 25 + k, 24 + k, 24 + k] for k in range(8)]
+
+
+def test_retiming_moves_the_source_receipt_to_the_report():
+    receipt = {"kind": "earlier-pass", "source_sha256": "earlier-tape"}
+    source = kernel([{"load": [["const", 7, 24]]}, {"alu": [["+", 8, 7, 7]]}]) | {"physical_postpass": receipt}
+    unchanged, original_report = recover(source, [0, 1])
+    assert unchanged == source
+    assert "parent_physical_postpass" not in original_report
+
+    changed, report = recover(source, [0, 2])
+    assert "physical_postpass" not in changed
+    assert report["parent_physical_postpass"] == receipt
+    assert source["physical_postpass"] == receipt
+
+
+def test_shape_dependent_literals_require_explicit_consistent_metadata():
+    from scripts.research.constant_issue_repair import verify_reference
+    from scripts.research.constant_issue_search import discover
+
+    tape = kernel([{"load": [["load", 8, 0]]}, {"flow": [["add_imm", 9, 8, 1009]]}])
+    missing = {k: v for k, v in tape.items() if k != "rounds"}
+    for invalid, field in ((missing, "rounds"), (tape | {"n_nodes": 17}, "n_nodes")):
+        with pytest.raises(ValueError, match=field):
+            discover(invalid)
+        with pytest.raises(ValueError, match=field):
+            recover(invalid, [0, 1])
+        with pytest.raises(ValueError, match=field):
+            verify_reference(tape, invalid)
+    with pytest.raises(ValueError, match="identical benchmark shapes"):
+        verify_reference(tape, tape | {"rounds": 3})
