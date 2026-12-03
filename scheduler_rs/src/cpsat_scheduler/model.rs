@@ -658,6 +658,7 @@ pub fn schedule_ssa_cpsat(
             makespan: 0,
             status: CpsatStatus::Optimal,
             solve_time_secs: 0.0,
+            solve_stats: None,
             gap: 0.0,
             shifted_ops: HashSet::new(),
             shifted_alu_cycles: HashMap::new(),
@@ -5130,7 +5131,7 @@ pub fn schedule_ssa_cpsat(
     super::window::LAST_SOLVE.set(Some((solve_stats.clone(), status)));
     if window.is_some() {
         eprintln!("[window probe]   solve: {} at {} deterministic time", stop, response.deterministic_time);
-        *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(solve_stats);
+        *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(solve_stats.clone());
     }
     let solve_time = start_time.elapsed().as_secs_f64();
     if matches!(stop, WALL_BACKSTOP | EARLY_STOP) {
@@ -5914,6 +5915,7 @@ pub fn schedule_ssa_cpsat(
                 makespan: out_makespan,
                 status,
                 solve_time_secs: solve_time,
+                solve_stats: Some(solve_stats),
                 gap,
                 shifted_ops,
                 shifted_alu_cycles: out_shifted_alu_cycles,

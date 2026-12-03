@@ -1181,6 +1181,14 @@ impl ProblemSpec {
             }
             let eligible = parity <= 2 && round > 0 && round < self.rounds
                 && self.packet_visit_for(round, group).is_some_and(|(table, count, levels)| {
+                    if let Some(layout) = table.shared.filter(|l| l.uses_signed_lookup()) {
+                        if !layout.validate() { return false; }
+                        let relative = self.round_depth(round).checked_sub(table.depth);
+                        let [_, left, right] = layout.child_fields(relative == Some(3));
+                        return group < count && self.packet_group_reads(table, table.depth, group)
+                            && matches!(relative, Some(1 | 3))
+                            && matches!((left, right), (0, 1) | (6, 7));
+                    }
                     self.round_depth(round) == table.depth + 1
                         && group < count
                         && self.packet_levels_for_group(levels, group) == 2
@@ -1413,7 +1421,7 @@ impl ProblemSpec {
         // checked groups. Shared layouts have a separate second lookup.
         let carry = self.packet_address_reuse_prefix.is_some() || self.deep_pointer_mode != DeepPointerMode::Off;
         let ordinary_records = self.packet_records.iter().all(|record| {
-            record.shared.is_none() && record.users.is_none()
+            record.shared.is_none_or(|layout| layout.uses_signed_lookup()) && record.users.is_none()
         });
         if (carry && !ordinary_records && !self.family_active())
             || !matches!(self.deep_pointer_mode, DeepPointerMode::Off | DeepPointerMode::WindowFlow)
@@ -1454,7 +1462,10 @@ impl ProblemSpec {
                 }
             }
             if let Some(layout) = record.shared {
-                if !layout.validate() || record.lookbehind || record.anchor.is_some()
+                let conflicting_lookup = layout.uses_signed_lookup()
+                    && (record.shared_users.is_some() || record.users.is_some() || record.tree_lease.is_some()
+                        || record.tree_resident.is_some() || record.bilinear.is_some());
+                if conflicting_lookup || !layout.validate() || record.lookbehind || record.anchor.is_some()
                     || record.lookup != RecordLookup::Mirrored || record.depth + 3 > self.forest_height
                     || record.depth + 3 >= self.rounds || record.fields != layout.parent_fields
                 {

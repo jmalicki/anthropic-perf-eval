@@ -600,6 +600,8 @@ pub struct SsaCpsatResult {
     pub status: CpsatStatus,
     /// Time spent solving (seconds)
     pub solve_time_secs: f64,
+    /// Native solver response diagnostics. Absent when a solve was unnecessary.
+    pub(crate) solve_stats: Option<super::window::WindowSolveStats>,
     /// Optimality gap (0.0 = optimal)
     pub gap: f64,
     /// Set of op IDs that should be shifted from VALU to ALU

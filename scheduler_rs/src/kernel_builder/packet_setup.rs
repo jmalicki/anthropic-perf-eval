@@ -105,7 +105,10 @@ pub struct SharedRecord {
     pub row_words: usize,
     pub legacy_start: usize,
     pub starts: [usize; 4],
+    #[serde(default)]
     pub digit_stride: [usize; 2],
+    /// Indexed by the complemented first bit (0 = right, 1 = left).
+    pub signed_steps: Option<[i64; 2]>,
     pub parent_fields: [usize; 3],
     pub descendant_fields: [[usize; 3]; 4],
 }
@@ -123,7 +126,53 @@ impl SharedRecord {
         })
     }
 
+    pub(super) fn uses_signed_lookup(self) -> bool {
+        self.signed_steps.is_some()
+    }
+
+    pub(super) fn child_fields(self, descendant: bool) -> [usize; 3] {
+        if descendant {
+            self.descendant_fields[0].map(|field| field - self.starts[0])
+        } else {
+            self.parent_fields.map(|field| field - self.legacy_start)
+        }
+    }
+
+    fn valid_signed_windows(self, steps: [i64; 2]) -> bool {
+        let in_window = |start, fields: [usize; 3]| {
+            start < self.row_words && fields.iter().all(|field| (start..start + VLEN).contains(field))
+        };
+        if !(15..=32).contains(&self.row_words)
+            || self.digit_stride != [0, 0]
+            || !in_window(self.legacy_start, self.parent_fields)
+        {
+            return false;
+        }
+        let mut words = self.field_map();
+        words.sort_unstable();
+        if words[14] >= self.row_words || words.windows(2).any(|pair| pair[0] == pair[1]) {
+            return false;
+        }
+        for (case, &start) in self.starts.iter().enumerate() {
+            // Enumerate LL, LR, RL, RR. Each address is the existing parent
+            // window plus the first selector's signed step times (second_left - 2).
+            let step = steps[usize::from(case < 2)];
+            let factor = i64::from(case % 2 == 0) - 2;
+            let expected = step.checked_mul(factor)
+                .and_then(|delta| delta.checked_add(self.legacy_start as i64))
+                .and_then(|address| usize::try_from(address).ok());
+            if expected != Some(start) || !in_window(start, self.descendant_fields[case]) {
+                return false;
+            }
+        }
+        // The same physical lanes must implement each role on every path.
+        (0..3).all(|role| self.lanes(role).windows(2).all(|pair| pair[0] == pair[1]))
+    }
+
     pub(super) fn validate(self) -> bool {
+        if let Some(steps) = self.signed_steps {
+            return self.valid_signed_windows(steps);
+        }
         if !(15..=32).contains(&self.row_words)
             || self.legacy_start > self.row_words - VLEN
             || self.starts.iter().any(|&start| start > self.row_words - VLEN)
@@ -305,7 +354,11 @@ impl PacketTable {
         if let Some(starts) = self.bilinear_starts() {
             return (starts.iter().max().unwrap() + VLEN as i64) as usize;
         }
-        if self.shared.is_some() {
+        if let Some(layout) = self.shared.filter(|layout| layout.uses_signed_lookup()) {
+            let last_window = layout.legacy_start.max(*layout.starts.iter().max().unwrap());
+            let read_end = self.offset + (self.parents() - 1) * self.stride() + last_window + VLEN;
+            read_end.max(self.offset + self.stored_words())
+        } else if self.shared.is_some() {
             self.offset + self.stored_words()
         } else {
             self.offset + self.input_words() - self.stride() + VLEN - self.read_prefix()
@@ -420,8 +473,8 @@ impl PacketTable {
     }
 
     pub(super) fn shared_read_location(self, layout: SharedRecord) -> MemLocation {
-        let lo = self.offset + layout.starts[0];
-        let hi = self.offset + (self.parents() - 1) * self.stride() + layout.starts[3] + 1;
+        let lo = self.offset + *layout.starts.iter().min().unwrap();
+        let hi = self.offset + (self.parents() - 1) * self.stride() + *layout.starts.iter().max().unwrap() + 1;
         MemLocation {
             region: self.region,
             offset: MemOffset::Range { lo: lo as i64, hi: hi as i64 },
