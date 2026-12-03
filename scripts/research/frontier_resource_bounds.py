@@ -16,6 +16,7 @@ from tempfile import NamedTemporaryFile
 from ortools.sat import cp_model_pb2
 
 from scripts.research.cpsat_proto_ops import to_solver_model
+from scripts.research.shared_precedence_frontiers import _edge
 
 
 INT_MAX = (1 << 63) - 1
@@ -28,34 +29,13 @@ def clock(expr):
     return None
 
 
-def difference(row):
-    if row.enforcement_literal or not row.HasField("linear"):
-        return None
-    data = row.linear
-    if len(data.vars) != 2 or len(data.domain) != 2:
-        return None
-    target, source = data.vars
-    if min(source, target) < 0 or source == target:
-        return None
-    if list(data.coeffs) == [-1, 1]:
-        source, target = target, source
-    elif list(data.coeffs) != [1, -1]:
-        return None
-    low, high = data.domain
-    if high == INT_MAX and low != INT_MIN:
-        return source, target, low
-    if low == INT_MIN and INT_MIN < high < INT_MAX:
-        return target, source, -high
-    return None
-
-
 class ClockGraph:
     def __init__(self, model):
         self.incoming = defaultdict(dict)
         self.outgoing = defaultdict(dict)
         self.frontiers = {}
         for row in model.constraints:
-            if (edge := difference(row)) is not None:
+            if (edge := _edge(row)) is not None:
                 self.edge(*edge)
             if row.enforcement_literal or not row.HasField("lin_max"):
                 continue
