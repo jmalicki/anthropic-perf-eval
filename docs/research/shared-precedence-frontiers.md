@@ -21,6 +21,18 @@ The comparison uses the six native exports in the [paired warm-start study](http
 
 At R16 the five groups have source/target counts of 47/130, 11/130, 3/258 and two groups of 2/514. Only constraints already present in the source count toward these sets.
 
+## Deterministic presolve
+
+On OR-Tools 9.15.6755, both formulations reduced the deterministic work through completed presolve. The exact maximum saved 2.55% on the reduced two-hop graph and 0.41% on the full reserve graph. On the full graph, it left 273,400 presolved constraints versus the original 282,159. All nine arms accepted their respective complete hint during presolve. These runs stopped before search.
+
+| Graph and starting cycles | Original | Linear frontier | Maximum frontier |
+| --- | ---: | ---: | ---: |
+| R9 linear, 779 | 0.704761 | 0.696139 | 0.696125 |
+| R9 two-hop, 617 | 0.772740 | 0.753044 | 0.753028 |
+| R16 reserve, 901 | 1.554661 | 1.548238 | 1.548224 |
+
+In the separate verified 883-cycle assignment the 47-store frontier has no scheduling slack: its last store issues at 103 and its first load at 104. The remaining groups have slack of 27, 6, 2 and 1 cycles.
+
 ## Reproduction
 
 The CLI accepts an original protobuf or its gzip representation. It validates the rewritten model before creating a fresh output file. For example, an extra clock can exceed CP-SAT's int64 limit on the sum of variable domains. To get the linear form, omit `--exact`.
@@ -28,4 +40,31 @@ The CLI accepts an original protobuf or its gzip representation. It validates th
 ```sh
 uv run python -m scripts.research.shared_precedence_frontiers \
   r16-reserve-synchronous-cpsat.pb.gz --exact --out r16-ready-max.pb.gz
+```
+
+For a presolve comparison, run this probe on the original, linear, and exact-maximum exports under slot S. The comparison above used the Python OR-Tools wheel and the same seed and parameters for each arm. The reported unit is the solver response's deterministic time.
+
+```python
+import gzip
+from pathlib import Path
+import sys
+
+from ortools.sat import cp_model_pb2
+from ortools.sat.python import cp_model
+from scripts.research.cpsat_proto_ops import to_solver_model
+
+path = Path(sys.argv[1])
+data = gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes()
+model = to_solver_model(cp_model_pb2.CpModelProto.FromString(data))
+solver = cp_model.CpSolver()
+p = solver.parameters
+p.num_workers = 1
+p.random_seed = 1
+p.interleave_search = p.randomize_search = p.stop_after_presolve = True
+p.linearization_level = p.cp_model_probing_level = 2
+p.max_deterministic_time = 12
+p.max_time_in_seconds = 300
+p.log_search_progress = True
+solver.solve(model)
+print(solver.response_proto.deterministic_time)
 ```
