@@ -1821,6 +1821,7 @@ impl SsaTickTockKernelBuilder {
         table: PacketTable,
         levels: usize,
         addr: VReg,
+        footprint: MemLocation,
     ) {
         let addresses = self.emit.decompose_vector(addr);
         let incoming = self.emit.decompose_vector(self.ctx.all_val[g].unwrap());
@@ -1845,8 +1846,11 @@ impl SsaTickTockKernelBuilder {
             .into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
-        for (lane, address) in addresses.into_iter().enumerate() {
-            self.emit.set_next_mem_loc(table.read_location());
+        let reversed = strided && table.read_prefix() + table.field(1) == 6;
+        for ordinal in 0..VLEN {
+            let lane = if reversed { VLEN - 1 - ordinal } else { ordinal };
+            let address = addresses[lane];
+            self.emit.set_next_mem_loc(footprint);
             let packet = self.emit.emit_vload(address);
             let words = self.emit.decompose_vector(packet);
             // The parent transpose also performs the node XOR.
@@ -1870,6 +1874,9 @@ impl SsaTickTockKernelBuilder {
             }
         }
         if strided {
+            if reversed {
+                packets.reverse();
+            }
             self.ctx.packet_select_inputs[g] = packets;
         }
         self.ctx.packet_anchors[g] = pointers.into_iter().map(|(_, (vector, _))| vector).collect();
@@ -1904,7 +1911,7 @@ impl SsaTickTockKernelBuilder {
         words
     }
 
-    fn emit_packet_child_xor(&mut self, group: usize, bit: VReg, selected: usize) {
+    fn emit_packet_child_xor(&mut self, group: usize, bit: VReg, selected: usize, offset: usize) {
         let packets = std::mem::take(&mut self.ctx.packet_select_inputs[group]);
         assert_eq!(packets.len(), VLEN, "selected packet producer");
         let (mixed, lanes) = self.emit.fresh_vector_group();
@@ -1917,7 +1924,7 @@ impl SsaTickTockKernelBuilder {
         for parity in 0..2 {
             if selected == parity || selected == 2 {
                 let packets = std::array::from_fn(|i| packets[2 * i + parity].0);
-                let select = self.emit.emit_demanded_packet_select(bit, packets, parity);
+                let select = self.emit.emit_demanded_packet_select(bit, packets, parity, offset == 6);
                 let words = self.emit.decompose_vector(select);
                 for lane in (parity..VLEN).step_by(2) {
                     self.emit.emit_alu_into(Opcode::Xor, words[lane], inputs[lane], lanes[lane]);
@@ -1926,7 +1933,7 @@ impl SsaTickTockKernelBuilder {
                 let condition = condition.as_ref().unwrap();
                 for lane in (parity..VLEN).step_by(2) {
                     let words = &packets[lane].1;
-                    let child = self.emit.emit_select(condition[lane], words[0], words[1]);
+                    let child = self.emit.emit_select(condition[lane], words[offset], words[offset + 1]);
                     self.emit.emit_alu_into(Opcode::Xor, child, inputs[lane], lanes[lane]);
                 }
             }
@@ -1945,6 +1952,20 @@ impl SsaTickTockKernelBuilder {
         let first_bit = path[table.depth];
         let second_bit = path[table.depth + 1];
         let (_, address) = self.ctx.packet_address[group].unwrap();
+        if let Some(steps) = layout.signed_steps {
+            // In the mirrored representation the low lazy-hash bit equals second_left.
+            let step = self.select_constants(first_bit, steps[1], steps[0]);
+            let lazy = self.ctx.all_val[group].unwrap();
+            let mask = self.v_constant(!1i64);
+            let signed = self.emit.emit_valu(Opcode::Or, lazy, mask);
+            let addresses = self.emit.emit_fma(step, signed, address);
+            let view = PacketTable {
+                depth: table.depth + 2, levels: 2, fields: layout.child_fields(true), shared: None, ..table
+            };
+            self.emit_packet_parent(group, view, 2, addresses, table.shared_read_location(layout));
+            self.ctx.last_gather_round[group] = self.emit.current_round;
+            return;
+        }
         let delta = layout.starts[3] as i64 - layout.legacy_start as i64;
         let offset = self.v_constant(delta);
         let first_stride = self.v_constant(-(layout.digit_stride[0] as i64));
@@ -2385,7 +2406,12 @@ impl SsaTickTockKernelBuilder {
                             self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base)
                         };
                         self.ctx.packet_address[g] = Some((round, addr));
-                        self.emit_packet_parent(g, table, table.levels.min(levels), addr);
+                        let depth_levels = if table.shared.is_some_and(|l| l.uses_signed_lookup()) {
+                            2 // The second lookup materializes levels three and four.
+                        } else {
+                            table.levels.min(levels)
+                        };
+                        self.emit_packet_parent(g, table, depth_levels, addr, table.read_location());
                     } else if let Some(layout) = table.shared.filter(|_| tree_depth == table.depth + 2
                         && self.config.spec.shared_record_user(table.depth, g))
                     {
@@ -2397,7 +2423,12 @@ impl SsaTickTockKernelBuilder {
                         if let Some(parity) = self.emit.current_round.and_then(|round| {
                             self.config.spec.packet_strided_parity(round, g)
                         }) {
-                            self.emit_packet_child_xor(g, bit, parity);
+                            let left = if let Some(layout) = table.shared.filter(|l| l.uses_signed_lookup()) {
+                                layout.child_fields(tree_depth == table.depth + 3)[1]
+                            } else {
+                                table.read_prefix() + table.field(1)
+                            };
+                            self.emit_packet_child_xor(g, bit, parity, left);
                             continue;
                         }
                         self.ctx.v_nv[it][i] = Some(self.select_2way(bit, children[0], children[1]));

@@ -12,6 +12,8 @@ uv run python -m scripts.research.retiming_buckets guarded.kernel.json \
 
 The report names the source tape and file digests, movement limits, inclusive bucket ends, CP-SAT status, and consumed deterministic time. `infeasible_in_scoped_window` rules out a schedule for that fixed tape, horizon, and movement scope. `feasible_coarse_assignment` includes a zero-based bucket index for each condensed issue group in group order. A multi-tick bucket can fit the pooled total while overrunning an engine at an individual tick. The CLI emits `incomplete` and exits 2 when the solver produces neither an assignment nor an infeasibility result. The wall-clock backstop limits a run when deterministic work alone is insufficient to bound elapsed time.
 
+The optional `--project-valu-shift` mode allows the same-tick scalar encoding of valid binary VALU slots. See the [shift-aware capacity and certificate examples](shift-aware-retiming-proofs.md).
+
 ## Formulation
 
 Zero-lag strongly connected components must issue together. The model combines their demands and intersects their time windows. It propagates lower and upper bounds through the condensed dependence DAG. An empty propagated domain rules out the scope before the capacity model is built.

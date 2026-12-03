@@ -122,3 +122,24 @@ def test_empty_domain_and_coarse_feasibility_without_a_legal_schedule():
     assert report["empty_domains"] == 1
     report = solve_buckets(build_bucket_model(late, 2, []), 1.0, 10.0)
     assert report["verdict"] == "feasible_coarse_assignment"
+
+
+def test_unit_bucket_can_shift_one_of_seven_vectors_to_scalar_alus():
+    ops = [{"engine": "valu", "slot": ["vbroadcast", 8 * j, 100], "cycle": 0} for j in range(6)]
+    ops.append({"engine": "valu", "slot": ["^", 48, 56, 64], "cycle": 1})
+    data = {"ops": ops, "edges": []}
+    graph = Graph.from_json(data)
+    fixed = build_bucket_model(graph, 1, [0], advance=1, delay=0)
+    assert solve_buckets(fixed, 1.0, 10.0)["verdict"] == "infeasible_in_scoped_window"
+
+    graph = Graph.from_json(data, project_valu_shift=True)
+    projected = build_bucket_model(graph, 1, [0], advance=1, delay=0)
+    report = solve_buckets(projected, 1.0, 10.0)
+    assert report["verdict"] == "feasible_coarse_assignment"
+    assert report["group_buckets"] == [0] * 7
+
+    # Five scalar issues leave space for only seven more, so no vector can shift.
+    ops.extend({"engine": "alu", "slot": ["+", 110 + j, 100, 101], "cycle": 0} for j in range(5))
+    graph = Graph.from_json(data, project_valu_shift=True)
+    overfull = build_bucket_model(graph, 1, [0], advance=1, delay=0)
+    assert solve_buckets(overfull, 1.0, 10.0)["verdict"] == "infeasible_in_scoped_window"

@@ -118,6 +118,9 @@ def solve_buckets(model: BucketModel, deterministic_time: float, wall_backstop: 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel", type=Path)
+    parser.add_argument(
+        "--project-valu-shift", action="store_true", help="allow eligible VALUs to issue on eight simultaneous ALUs"
+    )
     parser.add_argument("--horizon", type=int, required=True)
     parser.add_argument("--advance", type=int, help="maximum ticks earlier than the original issue")
     parser.add_argument("--delay", type=int, help="maximum ticks later than the original issue")
@@ -129,9 +132,7 @@ def main() -> int:
     args = parser.parse_args()
     raw = args.kernel.read_bytes()
     kernel = json.loads(raw)
-    if "relaxed_scratch" in kernel:
-        raise ValueError("expected a machine-legal source tape")
-    graph = Graph.from_tape(kernel)
+    graph = Graph.from_tape(kernel, project_valu_shift=args.project_valu_shift)
     ends = interval_ends(args.horizon, *args.endpoints, args.interior_width)
     model = build_bucket_model(graph, args.horizon, ends, advance=args.advance, delay=args.delay)
     report = {
@@ -141,6 +142,7 @@ def main() -> int:
         "operations": len(graph.cycles),
         "coissue_groups": len(model.groups.members),
         "horizon": args.horizon,
+        "project_valu_shift": args.project_valu_shift,
         "advance": args.advance,
         "delay": args.delay,
         "endpoints": args.endpoints,

@@ -103,6 +103,8 @@ pub struct SsaScheduleResult {
     /// scratch constraint, `--no-scratch-constraint`). The allocator's limit is
     /// `address_result.budget`.
     pub cpsat_scratch_budget: Option<usize>,
+    /// Status and timing from the solve that produced this schedule.
+    pub(crate) cpsat_solve: Option<(crate::cpsat_scheduler::window::WindowSolveStats, crate::cpsat_scheduler::CpsatStatus)>,
     /// Whether the build was configured for relaxed scratch analysis.
     pub scratch_relaxed: bool,
     /// Vector group key/alias → lane VRegs (read groups from `decompose_vector`, write groups
@@ -709,6 +711,7 @@ pub fn export_partial_result_on_error(
         eliminated_vbroadcast_ops: ctx.final_decisions.eliminated_vbroadcast_ops.iter().copied().collect(),
         lb_cycles: ctx.cpsat_extra.as_ref().and_then(|e| e.lb_cycles),
         cpsat_scratch_budget: ctx.cpsat_extra.as_ref().and_then(|e| e.cpsat_scratch_budget),
+        cpsat_solve: ctx.cpsat_extra.as_ref().and_then(|e| e.solve.clone()),
         scratch_relaxed: ctx.config.compiler.is_relaxed_scratch(),
         vector_group_lanes: ctx.vector_group_lanes.clone(),
         greedy_justify_summary: None,
@@ -1942,6 +1945,7 @@ impl SsaTickTockKernelBuilder {
         let mut cpsat_result = if let Some(result) = probe_result {
             result
         } else {
+            crate::cpsat_scheduler::window::LAST_SOLVE.set(None);
             match schedule_ssa_cpsat(
             &ctx.ops,
             cpsat_config,
@@ -1966,7 +1970,14 @@ impl SsaTickTockKernelBuilder {
         ) {
             Ok(Some(r)) => r,
             Ok(None) => {
-                let error = KernelBuilderError::Other("CP-SAT scheduling failed".to_string());
+                let message = crate::cpsat_scheduler::window::LAST_SOLVE.take().map_or_else(
+                    || "CP-SAT scheduling failed".to_string(),
+                    |(stats, status)| format!(
+                        "CP-SAT scheduling failed ({status:?}, {}, {} deterministic time consumed)",
+                        stats.stop, stats.deterministic_time
+                    ),
+                );
+                let error = KernelBuilderError::Other(message);
                 export_partial_result_on_error_safe(&ctx, &error);
                 return Err(error);
             }
@@ -2132,6 +2143,9 @@ impl SsaTickTockKernelBuilder {
             ssa_ops_bulk_move,
             lb_cycles: cpsat_result.lb_cycles,
             cpsat_scratch_budget: Some(full_kernel_scratch_budget),
+            solve: cpsat_result.solve_stats.clone()
+                .filter(|_| window_probe_spec.is_none())
+                .map(|stats| (stats, cpsat_result.status)),
         });
 
         // Final passes: Filter → Assign → Lower

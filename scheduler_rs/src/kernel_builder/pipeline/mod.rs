@@ -90,6 +90,8 @@ pub struct CpSatExtra {
     pub lb_cycles: Option<usize>,
     /// Scratch budget the full-kernel CP-SAT model was given (0 = no scratch constraint).
     pub cpsat_scratch_budget: Option<usize>,
+    /// Status and timing of the schedule’s native CP-SAT solve, when there was one.
+    pub solve: Option<(crate::cpsat_scheduler::window::WindowSolveStats, crate::cpsat_scheduler::CpsatStatus)>,
 }
 
 // ============================================================================
@@ -543,6 +545,7 @@ impl PipelineContext {
                 .collect(),
             lb_cycles: self.cpsat_extra.as_ref().and_then(|e| e.lb_cycles),
             cpsat_scratch_budget: self.cpsat_extra.as_ref().and_then(|e| e.cpsat_scratch_budget),
+            cpsat_solve: self.cpsat_extra.as_ref().and_then(|e| e.solve.clone()),
             scratch_relaxed: self.config.compiler.is_relaxed_scratch(),
             greedy_justify_summary: self
                 .reports

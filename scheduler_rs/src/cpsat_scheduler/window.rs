@@ -529,8 +529,7 @@ impl WindowProbeSpec {
     }
 }
 
-/// Size and end of the last window model solved (set by `schedule_ssa_cpsat` when it solves a
-/// window, read by the probe right after).
+/// Model size and termination of one native CP-SAT solve.
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct WindowSolveStats {
     /// Model size before presolve.

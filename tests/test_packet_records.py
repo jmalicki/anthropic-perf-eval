@@ -269,3 +269,74 @@ def test_forward_four_pointer_packets_compile_a_mixed_d8_cover(tmp_path):
     assert any(parent == overwrite for parent, overwrite in parent_wars)
     proof = check(tape, schedule)
     assert proof.ok, proof.findings[:1]
+
+
+def _signed_record():
+    starts = [3, 0, 9, 12]
+    fields = [8, 6, 7]
+    return dict(
+        depth=5,
+        offset=24,
+        fields=fields,
+        lease_values=True,
+        shared=dict(
+            row_words=15,
+            legacy_start=6,
+            signed_steps=[-3, 3],
+            starts=starts,
+            parent_fields=fields,
+            descendant_fields=[[s + 2, s, s + 1] for s in starts],
+        ),
+    )
+
+
+@pytest.mark.parametrize("defect", ["step", "overflow", "field", "mixed", "end"])
+def test_signed_record_rejects_inconsistent_witness(defect):
+    record = _signed_record()
+    if defect == "step":
+        record["shared"]["signed_steps"].reverse()
+    elif defect == "overflow":
+        record["shared"]["signed_steps"][0] = -(1 << 63)
+    elif defect == "field":
+        record["shared"]["descendant_fields"][1][2] = 0
+    elif defect == "mixed":
+        record["shared_users"] = [0]
+    else:
+        record["offset"] = 32  # last VLOAD would read through word 516
+    kwargs = args_to_build_kwargs(**_options(5, 256), packet_records=[record])
+    with pytest.raises(ValueError, match="invalid shared record geometry|escapes its .*input lease"):
+        build_tick_tock_kernel_ssa(**kwargs)
+
+
+def test_signed_record_reads_tail_fields_in_reverse_load_order(tmp_path):
+    from verification.kernel_dataflow import check
+
+    starts = [4, 0, 12, 16]
+    fields = [13, 8, 9]
+    record = {
+        "depth": 3,
+        "offset": 0,
+        "fields": fields,
+        "lease_values": True,
+        "shared": {
+            "row_words": 24,
+            "legacy_start": 8,
+            "signed_steps": [-4, 4],
+            "starts": starts,
+            "parent_fields": fields,
+            "descendant_fields": [[s, s + 6, s + 7] for s in starts],
+        },
+    }
+    options = _options(3, 128)
+    graph = tmp_path / "schedule.json"
+    kwargs = args_to_build_kwargs(
+        **options, packet_records=[record], packet_strided_selects=[[6, 0, 2], [6, 1, 1]], output_json=str(graph)
+    )
+    tape, stats = build_tick_tock_kernel_ssa(**kwargs)
+    assert not stats["budget_exceeded"]
+    schedule = json.loads(graph.read_text())
+    selects = [op for op in schedule["ssa_ops"] if op["opcode"] == "demanded_packet_select"]
+    assert sorted(op["srcs"][-1]["Imm"] for op in selects) == [2, 3, 3]
+    proof = check(tape, schedule)
+    assert proof.ok, proof.findings[:1]
+    _replay(tape, options)
