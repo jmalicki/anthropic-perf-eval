@@ -1,6 +1,6 @@
 # Proving a local calendar cannot improve
 
-The one-tick contraction search uses CP-SAT to move instructions within overlapping windows. Each local model asks for a strict improvement in weighted issue overflow. The new `--screen-windows` option can prove that the current placement already minimizes that objective before building a model. A proof concerns that window, its current fixed neighbors, the allowed movement radius and the current objective. The next window is still eligible.
+The one-tick contraction search uses CP-SAT to move instructions within overlapping windows. Each local model asks for a strict improvement in weighted issue overflow. The contraction search first checks whether it can prove that the current placement already minimizes that objective before building a model. A proof concerns that window, its current fixed neighbors, the allowed movement radius and the current objective. The next window is still eligible.
 
 ## Lower bound
 
@@ -12,6 +12,17 @@ Every unmatched unit in this relaxed matching forces at least one unit of overfl
 
 The regression suite enumerates all tick assignments for 126 four-job interval multisets over three ticks at four different price patterns. It also exercises the search entry point on two mandatory FLOW operations and a single available tick.
 
+## Deterministic work to recover the 881-cycle witness
+
+The [prepared 882-cycle source](881-constant-issue/README.md) gives a positive control with a known one-tick improvement. Both arms searched the same 152 windows with a 75-unit deterministic budget. They returned byte-identical kernel files and the same ordered instruction hash, `b7a87c948961d47829f6904c09d2f95417409a5ce4c93fc16314921af721996e`. Both reached the same remaining LOAD overflow at tick 1 and used 0.00001629 deterministic units to encode it.
+
+| Contraction search | CP-SAT windows | Windows proved unimprovable before CP-SAT | Total deterministic units to witness |
+| --- | ---: | ---: | ---: |
+| Original | 152 | 0 | 72.854602 |
+| With interval matching | 109 | 43 | 70.414977 |
+
+Matching saved 2.439625 deterministic solver units, or 3.35%, to the same verified schedule. The baseline calls for exactly those 43 windows accounted for the entire difference. The one-tick contraction search enables the screen by default and supports `--no-screen-windows` for comparison. These numbers measure CP-SAT work. The Python matching stage runs outside CP-SAT.
+
 ## Packed 881-cycle graph at horizon 880
 
 The [literal-port compiler rewrite](https://github.com/jmalicki/anthropic-perf-eval/pull/491) gives an executable 881-cycle source with ordered instruction SHA-256 `490003c5b9a06c36f0c9ca9dd3e2f152fe778cf93a695a5a2d46b060c8eb40fb`. The original one-tick search used 75.000024 deterministic units across 164 windows and reached the literal encoder once. It found no 880-cycle schedule.
@@ -22,7 +33,7 @@ For comparison, an integer CP-SAT model fixing the first and last four ticks int
 
 ## Reproduction
 
-Use the packed kernel produced by the literal-port study. Run the same command twice, adding `--screen-windows` on the second invocation and selecting a fresh output path. For a positive control, use `docs/research/881-constant-issue/prepared-source.json.gz` and set the deterministic limit to 75.
+Use the packed kernel produced by the literal-port study. Run the same command twice, adding `--no-screen-windows` on the baseline invocation and selecting a fresh output path. For a positive control, use `docs/research/881-constant-issue/prepared-source.json.gz` and set the deterministic limit to 75.
 
 ```sh
 python -m scripts.build_slot run --slot S --who local-window-proof --minutes 6 \

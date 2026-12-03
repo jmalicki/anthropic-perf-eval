@@ -275,7 +275,7 @@ def windows_for_overflow(overflow, horizon, span, reverse):
             yield begin, begin + span - 1
 
 
-def discover(tape, deterministic_time=75.0, edge_width=65, *, screen_windows=False):
+def discover(tape, deterministic_time=75.0, edge_width=65, *, screen_windows=True):
     """Return a verified shorter tape (or None) and report actual CP-SAT work."""
     if not math.isfinite(deterministic_time) or deterministic_time < 0:
         raise ValueError("deterministic budget must be finite and nonnegative")
@@ -438,7 +438,10 @@ def main():
     parser.add_argument("--deterministic-time", type=float, default=75.0, help="combined calendar and encoding budget")
     parser.add_argument("--edge-width", type=int, default=65, help="number of seed cuts scanned at each end")
     parser.add_argument(
-        "--screen-windows", action="store_true", help="skip local solves with provably minimal overflow"
+        "--screen-windows",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="skip local solves with provably minimal overflow",
     )
     args = parser.parse_args()
     if args.out.exists():

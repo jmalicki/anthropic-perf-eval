@@ -117,7 +117,7 @@ def test_disjoint_intervals_and_weighted_overflow():
 
 def test_search_skips_unimprovable_flow_windows():
     source = kernel([{"flow": [["vselect", 32, 0, 8, 16]]}, {"flow": [["vselect", 40, 0, 8, 16]]}])
-    result, report = discover(source, deterministic_time=0.5, screen_windows=True)
+    result, report = discover(source, deterministic_time=0.5)
     assert result is None
     assert report["screened_windows"] > 0
     assert report["window_solves"] == 0
