@@ -61,10 +61,10 @@ def issue(terms, memory, scratch, slots):
         scratch[address] = value
 
 
-def verify_same_memory(tape, ops, times, reference):
+def verify_same_memory(tape, ops, times, reference, *, terms_factory=AliasTerms):
     """Require structural identity of all written memory under both benchmark headers."""
     for layout in layouts(tape):
-        terms = AliasTerms()
+        terms = terms_factory()
         memories = []
         for rows in (phased_slots(reference, [op.cycle for op in reference]), phased_slots(ops, times)):
             memory = _WrittenMemory(terms, layout.header())
