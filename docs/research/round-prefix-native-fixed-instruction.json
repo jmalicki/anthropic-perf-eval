@@ -1,0 +1,647 @@
+{
+  "source_build_revision": "df9f328e",
+  "measurement_base_revision": "37613b7f",
+  "ortools_version": "9.15.6755",
+  "data": [
+    {
+      "batch_size": 8,
+      "rounds": 3,
+      "variant": "base",
+      "source_sha256": "1a1404d87c2211b294ce504fa519dc721db615c1080c94f91800dbc5543d5dc9",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 39
+      },
+      "greedy": {
+        "cycles": 39,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "d6201a3734fe420d9944f109efd98673502379f22a7ce1baa322453db57b42d5"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 39.0,
+        "bound": 39.0,
+        "deterministic_time": 0.000829577999999997,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 39,
+        "encoding": "fixed",
+        "model_variables": 121,
+        "model_constraints": 473,
+        "branches": 0,
+        "critical_path": 39,
+        "capacity_floor": {
+          "bound": 39,
+          "side": "head",
+          "threshold": 38,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 39,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "7215978fcac91b759d120ce74d1939a612bd9c661c408328ac64c42a70dba6c3"
+      }
+    },
+    {
+      "batch_size": 8,
+      "rounds": 3,
+      "variant": "base-transforms",
+      "source_sha256": "395a02bcb88bd068ed47f98231b503843f7d36ee1bc74694d5ef12f745c986db",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 37
+      },
+      "greedy": {
+        "cycles": 37,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "395a02bcb88bd068ed47f98231b503843f7d36ee1bc74694d5ef12f745c986db"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 37.0,
+        "bound": 37.0,
+        "deterministic_time": 8.146999999999998e-06,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 37,
+        "encoding": "fixed",
+        "model_variables": 89,
+        "model_constraints": 356,
+        "branches": 0,
+        "critical_path": 37,
+        "capacity_floor": {
+          "bound": 37,
+          "side": "head",
+          "threshold": 36,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 37,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "e4c09a0f58cae3254959edbff255c33f1b2e1a00929f6f9b4fcc71845384da2a"
+      }
+    },
+    {
+      "batch_size": 8,
+      "rounds": 3,
+      "variant": "recipe891",
+      "source_sha256": "c6ffeeff746c7f009df2731c6cafe143475ceb4634fdf959144780f099f97295",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 35
+      },
+      "greedy": {
+        "cycles": 35,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "1db4c55dd1550569bc99004d18e65695b04efaa6f8dbf44ddc4820910f0d29dd"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 35.0,
+        "bound": 35.0,
+        "deterministic_time": 8.796700000000005e-05,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 35,
+        "encoding": "fixed",
+        "model_variables": 230,
+        "model_constraints": 1054,
+        "branches": 0,
+        "critical_path": 35,
+        "capacity_floor": {
+          "bound": 35,
+          "side": "head",
+          "threshold": 34,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 35,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "fb01df132cafdb90af6aa933c8eed80813c9bb74fd884e0fb07e42526bd3c336"
+      }
+    },
+    {
+      "batch_size": 8,
+      "rounds": 4,
+      "variant": "base",
+      "source_sha256": "b5c948e7777c051329934ce0c31cb93241d4f442bc1bb9abb42153d3d31f00f6",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 50
+      },
+      "greedy": {
+        "cycles": 50,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "d9565c2d802ba98ffa4ae30a87b9114bd48962f3ed58d647c73e4581e1d4b287"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 50.0,
+        "bound": 50.0,
+        "deterministic_time": 0.000331551,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 50,
+        "encoding": "fixed",
+        "model_variables": 188,
+        "model_constraints": 808,
+        "branches": 0,
+        "critical_path": 50,
+        "capacity_floor": {
+          "bound": 50,
+          "side": "head",
+          "threshold": 49,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 50,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "e43dbe21b92828d7a15a48411474652f5f6d2a8a5f8fca4b5ebd8fda2f6e6e52"
+      }
+    },
+    {
+      "batch_size": 8,
+      "rounds": 4,
+      "variant": "base-transforms",
+      "source_sha256": "988fdd21ea7207ba3c4a98b96f34a3edc1917594af6325e4e88301258c445411",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 48
+      },
+      "greedy": {
+        "cycles": 48,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "7b9c64ab53b30db1fd77274c4ee83853bb9ec8e4dc3c487125fd2a2f5184242c"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 48.0,
+        "bound": 48.0,
+        "deterministic_time": 0.0005145187000000003,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 48,
+        "encoding": "fixed",
+        "model_variables": 151,
+        "model_constraints": 691,
+        "branches": 65,
+        "critical_path": 48,
+        "capacity_floor": {
+          "bound": 48,
+          "side": "head",
+          "threshold": 47,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 48,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "8206cb6473690d7e425db77e6d4205fbd9857176c84f6ccb8a2fbf8647647a89"
+      }
+    },
+    {
+      "batch_size": 8,
+      "rounds": 4,
+      "variant": "recipe891",
+      "source_sha256": "2244b59bd1055154ada7c13d7fdfa3004e2db4b2cd158a1cf4c453eb6660ea8a",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 51
+      },
+      "greedy": {
+        "cycles": 51,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "856b34c8e4d0b06ad45f1c89e6cbef6af204ebfc5e806a001ad3f251b8cade02"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 51.0,
+        "bound": 51.0,
+        "deterministic_time": 0.017749825422626445,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 51,
+        "encoding": "fixed",
+        "model_variables": 109,
+        "model_constraints": 427,
+        "branches": 208,
+        "critical_path": 48,
+        "capacity_floor": {
+          "bound": 48,
+          "side": "head",
+          "threshold": 47,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 51,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "7ec02e105567d7ed4342db6cb5461a1686d2a445e9e0231f111ae6cc001c5b30"
+      }
+    },
+    {
+      "batch_size": 32,
+      "rounds": 3,
+      "variant": "base",
+      "source_sha256": "2e70d230cd7dd140f009d50ca2693ab8b49a23d8a03e546af29705cb57be0723",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 41
+      },
+      "greedy": {
+        "cycles": 41,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "f2529a8926f44ff6fa1f3bb8fc73218b19b4c9425fd63ca9e8a99d4cb18fb7ea"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 41.0,
+        "bound": 41.0,
+        "deterministic_time": 0.0011892159999999927,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 41,
+        "encoding": "fixed",
+        "model_variables": 301,
+        "model_constraints": 1638,
+        "branches": 0,
+        "critical_path": 41,
+        "capacity_floor": {
+          "bound": 41,
+          "side": "head",
+          "threshold": 40,
+          "engine": "store",
+          "work": 2,
+          "capacity": 2
+        },
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 41,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "2e70d230cd7dd140f009d50ca2693ab8b49a23d8a03e546af29705cb57be0723"
+      }
+    },
+    {
+      "batch_size": 32,
+      "rounds": 3,
+      "variant": "base-transforms",
+      "source_sha256": "ec8a004f062e79c7d583e279a4a49c57fd92655013e17e4ec9ceb8bdce6833fe",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 39
+      },
+      "greedy": {
+        "cycles": 39,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "bcf9cafaab1d7d43dc49cb4c397403f530052e5276dd37b2d5f92a0480881293"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 39.0,
+        "bound": 39.0,
+        "deterministic_time": 6.951299999999997e-05,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 39,
+        "encoding": "fixed",
+        "model_variables": 448,
+        "model_constraints": 2790,
+        "branches": 0,
+        "critical_path": 39,
+        "capacity_floor": {
+          "bound": 39,
+          "side": "head",
+          "threshold": 38,
+          "engine": "store",
+          "work": 2,
+          "capacity": 2
+        },
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 39,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "5e5f7e4e67e3ab5c33955fe7a69840d0004496460443f28e265ce08654cc15fe"
+      }
+    },
+    {
+      "batch_size": 32,
+      "rounds": 3,
+      "variant": "recipe891",
+      "source_sha256": "a0a16b8bdf8f8c371be5ef497e753544acc439c3b009117bd226fa197198167f",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 37
+      },
+      "greedy": {
+        "cycles": 38,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "7102c97af329f8df3ecb342670c29956bc775509af453ee9275402d1eee33447"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 37.0,
+        "bound": 37.0,
+        "deterministic_time": 7.281099999999999e-05,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 37,
+        "encoding": "fixed",
+        "model_variables": 236,
+        "model_constraints": 1221,
+        "branches": 0,
+        "critical_path": 37,
+        "capacity_floor": {
+          "bound": 37,
+          "side": "head",
+          "threshold": 36,
+          "engine": "store",
+          "work": 2,
+          "capacity": 2
+        },
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 37,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "9e0501bedf0f62ea09418beb6d7cc53a41cf352a4132464b19f60146f4bd8015"
+      }
+    },
+    {
+      "batch_size": 32,
+      "rounds": 4,
+      "variant": "base",
+      "source_sha256": "15e6365689e9420eb1125c4d32e598d15947ed6242de8b24a7442aed41bc1abb",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 52
+      },
+      "greedy": {
+        "cycles": 53,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "5cc71140e61417ff9415fc27c87dfdf89f70222ff74bf37e9a8b1686075015ce"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 52.0,
+        "bound": 52.0,
+        "deterministic_time": 0.0020406260000000384,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 52,
+        "encoding": "fixed",
+        "model_variables": 483,
+        "model_constraints": 2766,
+        "branches": 0,
+        "critical_path": 52,
+        "capacity_floor": {
+          "bound": 52,
+          "side": "head",
+          "threshold": 51,
+          "engine": "store",
+          "work": 2,
+          "capacity": 2
+        },
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 52,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "481ab7ab3acd832a7145ae1248b6296955d4d87ede988486e91c5097bacc3c7e"
+      }
+    },
+    {
+      "batch_size": 32,
+      "rounds": 4,
+      "variant": "base-transforms",
+      "source_sha256": "2735a809d2cdfd6b437b4b86f8dd592d18fb37e3afe3106898271d4a8df60b61",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 50
+      },
+      "greedy": {
+        "cycles": 50,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "2ef732430c2013dd667db6eef064078c7aa2af3ab2e26e2d262078d21ac2b7c6"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 50.0,
+        "bound": 50.0,
+        "deterministic_time": 0.00337413073707602,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 50,
+        "encoding": "fixed",
+        "model_variables": 435,
+        "model_constraints": 2801,
+        "branches": 214,
+        "critical_path": 50,
+        "capacity_floor": {
+          "bound": 50,
+          "side": "head",
+          "threshold": 49,
+          "engine": "store",
+          "work": 2,
+          "capacity": 2
+        },
+        "attempts": [
+          {
+            "status": "ERROR",
+            "stop": "backend error",
+            "error": "absl::btree_map::at",
+            "hinted": true,
+            "deterministic_time": null
+          },
+          {
+            "status": "OPTIMAL",
+            "stop": "proof",
+            "hinted": false,
+            "deterministic_time": 0.00337413073707602
+          }
+        ],
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 50,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "64f00ac40e5fffc09ec226b9d75e4125a9f3125da9042fda6c51150cc5fa0c3d"
+      },
+      "diagnostic": "The first attempt raised during hinted presolve. The same model without its hint solved and replayed at 50 cycles, matching the exact critical path."
+    },
+    {
+      "batch_size": 32,
+      "rounds": 4,
+      "variant": "recipe891",
+      "source_sha256": "a4984f5064d8720fb60f2770049339a924d824b9ce8cd086912f8b00bf8dc318",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "original": {
+        "cycles": 55
+      },
+      "greedy": {
+        "cycles": 55,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "replay_checked": true,
+        "schedule_sha256": "1f1644e3561cdf6379e5969536d2ff007101dc852a366add8a4ce56d1a7cc03a"
+      },
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 55.0,
+        "bound": 55.0,
+        "deterministic_time": 0.0009412099999999969,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 55,
+        "encoding": "fixed",
+        "model_variables": 339,
+        "model_constraints": 1770,
+        "branches": 0,
+        "critical_path": 55,
+        "capacity_floor": {
+          "bound": 55,
+          "side": "head",
+          "threshold": 54,
+          "engine": "store",
+          "work": 2,
+          "capacity": 2
+        },
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 55,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "49414cd786d13d3fa9368366fd97a2a4edf21fc089fbf662cebd412498e870da"
+      }
+    }
+  ]
+}

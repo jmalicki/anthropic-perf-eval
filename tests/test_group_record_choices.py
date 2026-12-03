@@ -28,7 +28,7 @@ def options():
 @pytest.mark.deep
 def test_mirrored_and_anchor_groups_share_one_native_table(tmp_path):
     from kernel_build_args import build_kernel_with_args
-    from verification.ssa_equivalence import check_temporal_equivalence
+    from verification.ssa_equivalence import check_temporal_equivalence, format_result
 
     control = options()
     problem, recipes, scope = discover(None, rows=None, options=control)
@@ -62,7 +62,8 @@ def test_mirrored_and_anchor_groups_share_one_native_table(tmp_path):
         )
         == 16
     )
-    assert all(result.ok for result in check_temporal_equivalence(original, rebuilt, values_only=True))
+    for result in check_temporal_equivalence(original, rebuilt, values_only=True):
+        assert result.ok, format_result(result, "native", "mixed record")
 
 
 def test_record_lookup_rejects_anchor_from_nonuser():

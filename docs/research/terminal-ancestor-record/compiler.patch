@@ -1,0 +1,440 @@
+diff --git a/scheduler_rs/src/kernel_builder/config.rs b/scheduler_rs/src/kernel_builder/config.rs
+index 6615f678..841629c2 100644
+--- a/scheduler_rs/src/kernel_builder/config.rs
++++ b/scheduler_rs/src/kernel_builder/config.rs
+@@ -594,7 +594,7 @@ impl ProblemSpec {
+ 
+     pub(super) fn deep_packet_table(&self) -> PacketTable {
+         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
+-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
++            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, ancestor_view: None }
+     }
+ 
+     pub(super) fn shallow_packet_table(&self) -> PacketTable {
+@@ -605,7 +605,7 @@ impl ProblemSpec {
+             // Only the trailing, unused vload lanes may read into the shallow table.
+             (true, _, _) => self.deep_packet_table().stored_words(),
+         };
+-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None }
++        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, ancestor_view: None }
+     }
+ 
+     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
+@@ -661,15 +661,34 @@ impl ProblemSpec {
+     /// family may then coexist, with disjoint user groups per depth (`check_packet_records`).
+     pub(super) fn packet_visit_for(&self, rnd: usize, g: usize) -> Option<(PacketTable, usize, usize)> {
+         let depth = self.round_depth(rnd);
+-        match self.record_visit(rnd) {
++        match self.record_visit_for(rnd,g) {
+             Some(visit) if self.packet_group_reads(visit.0, depth, g) => Some(visit),
+             _ => self.family_visit(rnd).filter(|_| self.in_family(g)),
+         }
+     }
+ 
+     /// The packet record table covering round `rnd`, if any.
+-    pub(super) fn record_visit(&self, rnd: usize) -> Option<(PacketTable, usize, usize)> {
+-        let depth = self.round_depth(rnd);
++    pub(super) fn record_visit(&self, rnd: usize) -> Option<(PacketTable,usize,usize)> {
++        self.record_visit_for(rnd, 0)
++    }
++
++    pub(super) fn record_visit_for(&self, rnd:usize,g:usize) -> Option<(PacketTable,usize,usize)> {
++        for record in &self.packet_records {
++            if let Some((round,ancestor)) = record.ancestor.filter(|desc|g<desc.groups.unwrap_or(self.n_groups())).and_then(|desc| desc.round.map(|r|(r,desc.field))) {
++                if rnd.checked_sub(round).is_some_and(|distance|distance<3) {
++                    let table = record.table(self.batch_size);
++                    let [r,l,h] = table.fields;
++                    let view = PacketTable {depth: table.depth-1, levels:3, pad_stride: Some(8),
++                        ancestor_view: Some([ancestor,r,r+4,l,h,l+4,h+4]), lookbehind:false, ..table};
++                    return Some((view,self.n_groups(),3));
++                }
++            }
++        }
++        self.ordinary_record_visit(rnd)
++    }
++
++    pub(super) fn ordinary_record_visit(&self, rnd:usize) -> Option<(PacketTable,usize,usize)> {
++        let depth=self.round_depth(rnd);
+         for relative in 0..=3 {
+             let Some(table) = depth.checked_sub(relative).and_then(|d| self.packet_record_at(d)) else {
+                 continue;
+@@ -778,7 +797,8 @@ impl ProblemSpec {
+                     })
+                 });
+             (self.round_depth(prior) == old.depth && prior + levels == round
+-                && old.stride() % 2 == 1 && prefix <= eligible && read_old && joint_digit_available
++                && super::ssa_emit::packet_stride_scale(old.stride() as u32,
++                    (1u32 << (round - prior)).wrapping_mul(self.carry_visit(round).map_or(1, |(next,_,_)| next.stride() as u32))).is_some() && prefix <= eligible && read_old && joint_digit_available
+                 && old.tree_lease.is_none_or(|lease| lease.tree_first) && !old.is_tree_resident()
+                 && old.bilinear.is_none())
+                 .then_some((prior, old))
+@@ -800,7 +820,7 @@ impl ProblemSpec {
+     /// every group: `Gather` unless `selects_cached_level`, then `Standard` or the bit-driven
+     /// encoding of `cached_select`.
+     pub fn access_encoding(&self, rnd: usize, tree_depth: usize, g: usize) -> AccessEncoding {
+-        if !self.packet_records.is_empty() && self.record_visit(rnd)
++        if !self.packet_records.is_empty() && self.record_visit_for(rnd,g)
+             .is_some_and(|(table, _, _)| self.packet_group_reads(table, tree_depth, g))
+         {
+             return AccessEncoding::Gather;
+@@ -1213,8 +1233,8 @@ impl ProblemSpec {
+                         // packet_select::scratch_edges orders before the next overlapping load;
+                         // an anchor bank reads the whole packet vector and cannot overlap.
+                         && (table.anchor.is_none() || self.packet_anchor_bank(table.depth, group).is_none())
+-                        && table.read_prefix() == 0
+-                        && [table.field(0), table.field(1), table.field(2)] == [2, 0, 1]
++                        && ((table.read_prefix() == 0 && [table.field(0), table.field(1), table.field(2)] == [2,0,1])
++                            || (table.read_prefix() + table.field(1)==6 && table.read_prefix()+table.field(2)==7))
+                 });
+             if !eligible {
+                 return Err(format!("packet_strided_select needs a two-level child-first packet at {round}/{group} and parity 0, 1 or 2"));
+@@ -1578,6 +1598,15 @@ impl ProblemSpec {
+             }
+             if record.shared.is_none() {
+                 let mut fields = record.fields.to_vec();
++                if let Some(desc) = record.ancestor {
++                    if desc.bank_capacity.is_some_and(|n|n==0||n>desc.bank_fields) || desc.groups.is_some_and(|n|n==0 || n>self.n_groups()) || desc.bank_fields>6 || (desc.bank_fields>0 && (desc.round.is_none() || !self.memory_contract.may_borrow(crate::kernel_builder::memory_contract::benchmark::TREE))) || record.depth != 3 || desc.round.is_some_and(|round| self.round_depth(round) + 1 != record.depth || round.checked_add(3)!=Some(self.rounds))
++                        || table.stride()!=4 || record.users.is_some() || record.anchor.is_some() || record.bilinear.is_some()
++                        || record.tree_resident.is_some() || record.tree_lease.is_some() || self.family_active()
++                        || self.packet_third_level_groups.is_some() || self.select_bit_source != SelectBitSource::Path {
++                        return Err("ancestor packet requires a terminal three-round linear view".into());
++                    }
++                    fields.push(desc.field);
++                }
+                 if let Some(anchor) = record.anchor {
+                     if anchor.target_depth != record.depth + 2
+                         || !self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
+diff --git a/scheduler_rs/src/kernel_builder/context_ssa.rs b/scheduler_rs/src/kernel_builder/context_ssa.rs
+index 03648f1e..2a7d8b0c 100644
+--- a/scheduler_rs/src/kernel_builder/context_ssa.rs
++++ b/scheduler_rs/src/kernel_builder/context_ssa.rs
+@@ -120,6 +120,7 @@ pub struct SsaScratchContext {
+     /// Raw packet vectors and their decomposed lanes for the selected child readout.
+     pub packet_select_inputs: Vec<Vec<(VReg, Vec<VReg>)>>,
+     pub shallow_packet_words: Vec<VReg>,
++    pub ancestor_banks: Vec<(Vec<VReg>, Vec<VReg>)>,
+     /// Most recent packet producer round and physical address vector by group.
+     pub packet_address: Vec<Option<(usize, VReg)>>,
+     pub packet_digit: Vec<Option<(usize, VReg)>>,
+@@ -260,6 +261,7 @@ impl SsaScratchContext {
+             packet_children: vec![Vec::new(); n_groups],
+             packet_select_inputs: vec![Vec::new(); n_groups],
+             shallow_packet_words: Vec::new(),
++            ancestor_banks: Vec::new(),
+             packet_address: vec![None; n_groups],
+             packet_digit: vec![None; n_groups],
+             packet_anchors: vec![Vec::new(); n_groups],
+diff --git a/scheduler_rs/src/kernel_builder/packet_setup.rs b/scheduler_rs/src/kernel_builder/packet_setup.rs
+index 8e981848..3659a93b 100644
+--- a/scheduler_rs/src/kernel_builder/packet_setup.rs
++++ b/scheduler_rs/src/kernel_builder/packet_setup.rs
+@@ -19,6 +19,7 @@ pub(super) struct PacketTable {
+     pub tree_lease: Option<TreePacketLease>,
+     /// Pad each record to this many words (`PacketRecord::stride`); `None` = natural width.
+     pub pad_stride: Option<usize>,
++    pub ancestor_view: Option<[usize; 7]>,
+     /// Records placed relative to their grandparent's record (`PacketRecord::bilinear`).
+     pub bilinear: Option<BilinearPlacement>,
+ }
+@@ -211,9 +212,23 @@ impl SharedRecord {
+     }
+ }
+ 
++#[derive(Clone, Copy, Debug, serde::Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct AncestorPacket {
++    pub round: Option<usize>,
++    pub field: usize,
++    #[serde(default)]
++    pub select_address: bool,
++    #[serde(default)]
++    pub bank_fields: usize,
++    pub bank_capacity: Option<usize>,
++    pub groups: Option<usize>,
++}
++
+ #[derive(Clone, Debug, serde::Deserialize)]
+ #[serde(deny_unknown_fields)]
+ pub struct PacketRecord {
++    pub ancestor: Option<AncestorPacket>,
+     pub depth: usize,
+     pub offset: usize,
+     pub fields: [usize; 3],
+@@ -293,6 +308,7 @@ impl PacketRecord {
+             },
+             tree_lease: self.tree_lease,
+             pad_stride: self.stride,
++            ancestor_view: None,
+             bilinear: self.bilinear,
+         }
+     }
+@@ -499,6 +515,7 @@ impl PacketTable {
+     }
+ 
+     pub fn field(self, role: usize) -> usize {
++        if let Some(fields)=self.ancestor_view {return fields[role];}
+         if let Some(layout) = self.shared {
+             layout.field_map()[role] - layout.legacy_start
+         } else {
+@@ -589,6 +606,12 @@ impl SsaTickTockKernelBuilder {
+             heap_words.extend(self.emit.decompose_vector(block));
+         }
+ 
++        let ancestor = self.config.spec.packet_records.iter().find(|r|r.depth==table.depth).and_then(|r|r.ancestor).map(|desc| {
++            let band = self.emit.emit_add_imm(forest, (parents/2-1) as i64);
++            self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Tree,(parents/2-1) as i64,VLEN as u32));
++            let vector=self.emit.emit_vload(band);
++            (desc.field,self.emit.decompose_vector(vector))
++        });
+         let shared_fields = table.shared.map(SharedRecord::field_map);
+         let mut saved = Vec::with_capacity(table.tree_words() / VLEN);
+         // (block, table word of each lane): a linear table stores its words in order; a
+@@ -618,7 +641,9 @@ impl SsaTickTockKernelBuilder {
+                 let parent = word / table.stride();
+                 let field = word % table.stride();
+                 let pointer = table.anchor.and_then(|anchor| anchor.target_child(field));
+-                if table.writes_through(word) {
++                if let Some((_, ancestor_words))=ancestor.as_ref().filter(|(slot,_)| *slot==field) {
++                    self.emit.emit_alu_into(Opcode::Xor,ancestor_words[parent/2],mask,lane);
++                } else if table.writes_through(word) {
+                     let heap = (table.offset + word) as i64;
+                     let address = self.emit.emit_add_imm(forest, heap);
+                     self.emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Tree, heap, heap + 1));
+@@ -734,7 +759,7 @@ mod tree_span_tests {
+     fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
+         PacketTable {
+             depth: 5, levels: 2, offset, aligned: false, fields: [0, 1, 2], region,
+-            lookbehind: false, anchor: None, shared: None, tree_lease, pad_stride: None, bilinear: None,
++            lookbehind: false, anchor: None, shared: None, tree_lease, pad_stride: None, bilinear: None, ancestor_view: None,
+         }
+     }
+ 
+diff --git a/scheduler_rs/src/kernel_builder/ssa_emit.rs b/scheduler_rs/src/kernel_builder/ssa_emit.rs
+index 3dd54bb5..5c5761af 100644
+--- a/scheduler_rs/src/kernel_builder/ssa_emit.rs
++++ b/scheduler_rs/src/kernel_builder/ssa_emit.rs
+@@ -46,6 +46,12 @@ fn inverse_odd_word(value: u32) -> u32 {
+     inverse
+ }
+ 
++pub(super) fn packet_stride_scale(source:u32,target:u32)->Option<u32> {
++    if source==0 || target.trailing_zeros()<source.trailing_zeros(){return None}
++    let shift=source.trailing_zeros();
++    Some((target>>shift).wrapping_mul(inverse_odd_word(source>>shift)))
++}
++
+ impl SsaTickTockKernelBuilder {
+     /// Internal build logic.
+     pub(super) fn build_internal(&mut self) {
+@@ -156,6 +162,12 @@ impl SsaTickTockKernelBuilder {
+         };
+ 
+         // Store data
++        for (block,(addresses,saved)) in std::mem::take(&mut self.ctx.ancestor_banks).into_iter().enumerate() {
++            for (lane,(addr,value)) in addresses.into_iter().zip(saved).enumerate() {
++                self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Tree,(block*VLEN+lane) as i64));
++                self.emit.emit_store(addr,value);
++            }
++        }
+         self.emit_store_data(n_groups, store_data_idxs.as_deref(), &store_data_vals);
+     }
+ 
+@@ -1690,7 +1702,7 @@ impl SsaTickTockKernelBuilder {
+         let k = depth - old.depth;
+         let span = 1u32 << k;
+         let old_stride = old.stride() as u32;
+-        let multiplier = span.wrapping_mul(stride).wrapping_mul(inverse_odd_word(old_stride));
++        let multiplier = packet_stride_scale(old_stride, span.wrapping_mul(stride)).expect("checked packet stride");
+         let bias = offset
+             .wrapping_add(stride * (span - 1))
+             .wrapping_sub(multiplier.wrapping_mul(old.start_offset() as u32));
+@@ -1876,6 +1888,26 @@ impl SsaTickTockKernelBuilder {
+         addr: VReg,
+         footprint: MemLocation,
+     ) {
++        let bank_fields=if table.ancestor_view.is_some() {
++            self.config.spec.packet_records.iter().find_map(|r|r.ancestor).map_or(0,|v|v.bank_fields)
++        } else {0};
++        let bank_capacity=self.config.spec.packet_records.iter().find_map(|r|r.ancestor).and_then(|v|v.bank_capacity).unwrap_or(bank_fields);
++        let serial=bank_capacity<bank_fields;
++        let mut pending=vec![Vec::new();if serial {bank_fields} else {0}];
++        if bank_fields>0 && self.ctx.ancestor_banks.is_empty() {
++            let forest=self.ctx.forest_p.unwrap();
++            for block in 0..bank_capacity {
++                let addresses: Vec<_>=(0..VLEN).map(|lane|{
++                    let word=(block*VLEN+lane) as i64;
++                    if word==0 { forest } else {self.emit.emit_add_imm(forest,word)}
++                }).collect();
++                let saved=addresses.iter().enumerate().map(|(lane,&addr)| {
++                    self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Tree,(block*VLEN+lane) as i64));
++                    self.emit.emit_load(addr)
++                }).collect();
++                self.ctx.ancestor_banks.push((addresses,saved));
++            }
++        }
+         let addresses = self.emit.decompose_vector(addr);
+         let incoming = self.emit.decompose_vector(self.ctx.all_val[g].unwrap());
+         let (mixed, values) = self.emit.fresh_vector_group();
+@@ -1909,7 +1941,15 @@ impl SsaTickTockKernelBuilder {
+             // The parent transpose also performs the node XOR.
+             self.emit.emit_alu_into(Opcode::Xor, words[table.read_prefix() + table.field(0)], incoming[lane], values[lane]);
+             for (role, (_, lanes)) in descendants.iter().enumerate() {
+-                self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + table.field(role + 1)], zero, lanes[lane]);
++                let word=words[table.read_prefix()+table.field(role+1)];
++                if serial && role<bank_fields {
++                    pending[role].push((lane,word));
++                } else if role<bank_fields {
++                    self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Tree,(role*VLEN+lane) as i64));
++                    self.emit.emit_store(self.ctx.ancestor_banks[role].0[lane],word);
++                } else {
++                    self.emit.emit_alu_into(Opcode::Add,word,zero,lanes[lane]);
++                }
+             }
+             for (field, (_, lanes)) in &pointers {
+                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
+@@ -1939,7 +1979,18 @@ impl SsaTickTockKernelBuilder {
+             self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, (VLEN * bank) as i64, VLEN as u32));
+             self.ctx.packet_anchors[g] = vec![self.emit.emit_vload(addresses[0])];
+         }
+-        self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
++        self.ctx.packet_children[g] = descendants.into_iter().enumerate().map(|(role,(vector,_))| {
++            if role>=bank_fields {return vector}
++            let bank=role%bank_capacity;
++            if serial {
++                for &(lane,word) in &pending[role] {
++                    self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Tree,(bank*VLEN+lane) as i64));
++                    self.emit.emit_store(self.ctx.ancestor_banks[bank].0[lane],word);
++                }
++            }
++            self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Tree,(bank*VLEN) as i64,VLEN as u32));
++            self.emit.emit_vload(self.ctx.ancestor_banks[bank].0[0])
++        }).collect();
+         self.ctx.packet_mixed[g] = true;
+         self.ctx.all_val[g] = Some(mixed);
+     }
+@@ -2308,6 +2359,22 @@ impl SsaTickTockKernelBuilder {
+         let record_terms = record
+             .filter(|(table, _, _)| tree_depth == table.depth)
+             .map(|(table, _, _)| self.packet_address_terms(table));
++        let ancestor_bases = record.filter(|(table,_,_)| table.ancestor_view.is_some() && table.depth == tree_depth)
++            .and_then(|(table,_,_)| {
++                let chosen=self.config.spec.packet_records.iter().any(|r|r.ancestor.is_some_and(|v|v.select_address));
++                chosen.then(|| {
++                    let storage=self.packet_storage_base(table.region);
++                    std::array::from_fn::<_,4,_>(|q| {
++                        let word=table.start_offset() + (3-q) as i64 * table.stride() as i64;
++                        let scalar=self.emit.emit_add_imm(storage,word);
++                        self.emit.emit_vbroadcast(scalar)
++                    })
++                })
++            });
++        let ordinary_terms=if record.is_some_and(|(t,_,_)|t.ancestor_view.is_some()){
++            self.emit.current_round.and_then(|r|self.config.spec.ordinary_record_visit(r))
++                .filter(|(table,_,_)|table.depth==tree_depth).map(|(table,_,_)|self.packet_address_terms(table))
++        }else{None};
+         let family_terms = family
+             .filter(|(table, _, _)| tree_depth == table.depth)
+             .map(|(table, _, _)| self.packet_address_terms(table));
+@@ -2378,8 +2445,12 @@ impl SsaTickTockKernelBuilder {
+                 }
+                 let g = base_g + i;
+                 self.emit.set_iter_group(it, g);
+-                let (visit, packet_terms) = match record {
+-                    Some(v) if self.config.spec.packet_group_reads(v.0, tree_depth, g) => (Some(v), record_terms),
++                let group_record=self.emit.current_round.and_then(|r|self.config.spec.record_visit_for(r,g));
++                let (visit, packet_terms) = match group_record {
++                    Some(v) if self.config.spec.packet_group_reads(v.0, tree_depth, g) => {
++                        let terms=if v.0.ancestor_view.is_none() && record.is_some_and(|(t,_,_)|t.ancestor_view.is_some()) {ordinary_terms} else {record_terms};
++                        (Some(v),terms)
++                    },
+                     _ if self.config.spec.in_family(g) => (family, family_terms),
+                     _ => (None, None),
+                 };
+@@ -2399,7 +2470,13 @@ impl SsaTickTockKernelBuilder {
+                         let round = self.emit.current_round.unwrap();
+                         self.ctx.last_gather_round[g] = Some(round);
+                         let anchored = self.config.spec.packet_record_uses_anchor(tree_depth, g);
+-                        let addr = if anchored {
++                        let addr = if let Some(offsets)=ancestor_bases.filter(|_|table.ancestor_view.is_some()) {
++                            let path=&self.ctx.path_bits[g];
++                            let (old,new)=(path[tree_depth-2],path[tree_depth-1]);
++                            let even=self.emit.emit_vselect(old,offsets[2],offsets[0]);
++                            let odd=self.emit.emit_vselect(old,offsets[3],offsets[1]);
++                            self.emit.emit_vselect(new,odd,even)
++                        } else if anchored {
+                             let anchors = std::mem::take(&mut self.ctx.packet_anchors[g]);
+                             let path = &self.ctx.path_bits[g];
+                             let (left, right) = (path[tree_depth - 2], path[tree_depth - 1]);
+diff --git a/scripts/research/ancestor_packet.py b/scripts/research/ancestor_packet.py
+new file mode 100644
+index 00000000..d6934af2
+--- /dev/null
++++ b/scripts/research/ancestor_packet.py
+@@ -0,0 +1,67 @@
++"""Compile a full-size native terminal three-round packet and its geometry control."""
++
++import argparse
++from collections import Counter
++import hashlib
++import json
++from pathlib import Path
++
++from scripts.research.connected_address_selection import resolve_seed
++from scripts.research.greedy_neighbourhood import build_one
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("output", type=Path)
++    parser.add_argument("--mode", choices=("matched", "fused", "select"), default="select")
++    parser.add_argument("--front", action="store_true")
++    parser.add_argument("--groups", type=int, default=32)
++    parser.add_argument("--bank-fields", type=int, default=0)
++    parser.add_argument("--bank-capacity", type=int)
++    args = parser.parse_args()
++    if not 1 <= args.groups <= 32 or not 0 <= args.bank_fields <= 6:
++        parser.error("groups must be 1..32 and bank-fields 0..6")
++    args.output.mkdir(exist_ok=True, parents=True)
++    plan = resolve_seed(json.loads(Path("docs/studies/stage1-graded-883-plan.json").read_text()), args.output)
++    options = dict(plan["build_options"])
++    records = [dict(row) for row in plan["packet_records"]]
++    for row, offset in zip(records, ([0, 32, 128] if args.front else [480, 384, 0]), strict=True):
++        row.update(offset=offset, lease_values=not args.front or row["depth"] == 7)
++    fields = [2, 0, 1] if args.front else [0, 2, 3]
++    records[0].update(
++        stride=4,
++        lookbehind=not args.front,
++        fields=fields,
++        ancestor={
++            "round": None if args.mode == "matched" else 13,
++            "field": 3 if args.front else 1,
++            "select_address": args.mode == "select",
++            "bank_fields": args.bank_fields,
++            "groups": args.groups,
++        },
++    )
++    if args.bank_capacity is not None:
++        if not 1 <= args.bank_capacity <= args.bank_fields:
++            parser.error("bank capacity must be in 1..bank-fields")
++        records[0]["ancestor"]["bank_capacity"] = args.bank_capacity
++    if args.front:
++        records[2].update(fields=[0, 1, 2], lookbehind=True)
++    choices = [
++        site
++        for site in plan["packet_strided_selects"]
++        if args.mode == "matched" or site[0] != 15 or site[1] >= args.groups
++    ]
++    options.update(packet_records=records, packet_strided_selects=choices)
++    result = build_one(plan, options, 16, args.output, "ancestor", None)
++    if not result.get("passed") or not result.get("proved"):
++        raise RuntimeError(result.get("error", "failed validation"))
++    issues = Counter()
++    for bundle in result["instrs"]:
++        issues.update({e: len(ops) for e, ops in bundle.items()})
++    receipt = {k: result[k] for k in ("cycles", "lanes", "peak_scratch", "passed", "proved")}
++    receipt.update(issues=dict(issues), kernel_sha256=hashlib.sha256(Path(result["kernel"]).read_bytes()).hexdigest())
++    print(json.dumps(receipt, indent=2))
++
++
++if __name__ == "__main__":
++    main()

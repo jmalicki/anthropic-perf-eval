@@ -122,6 +122,7 @@ pub struct SsaScratchContext {
     pub shallow_packet_words: Vec<VReg>,
     /// Most recent packet producer round and physical address vector by group.
     pub packet_address: Vec<Option<(usize, VReg)>>,
+    pub packet_digit: Vec<Option<(usize, VReg)>>,
     /// One rightmost target anchor or four ordinary-order target addresses per group.
     pub packet_anchors: Vec<Vec<VReg>>,
     /// The original D5 VLOAD vectors for groups with a banked half-anchor transfer.
@@ -260,6 +261,7 @@ impl SsaScratchContext {
             packet_select_inputs: vec![Vec::new(); n_groups],
             shallow_packet_words: Vec::new(),
             packet_address: vec![None; n_groups],
+            packet_digit: vec![None; n_groups],
             packet_anchors: vec![Vec::new(); n_groups],
             packet_anchor_rows: vec![Vec::new(); n_groups],
             packet_anchor_bank_setup: Default::default(),
