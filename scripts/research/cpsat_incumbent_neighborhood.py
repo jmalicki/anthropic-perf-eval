@@ -355,6 +355,23 @@ def makespan_floor(proto, goal):
     return floor
 
 
+def repair_windows(proto, current, horizon, args):
+    spans = tuple(dict.fromkeys(min(horizon, w) for w in (args.span, args.span * 2, args.span * 4)))
+    if args.strategy == "warm-tail":
+        for span in spans:
+            yield horizon - (span + 1) // 2, span
+        return
+
+    rows = calendar(proto, current, horizon)
+    ranks = [(span, args.seam or choose_seams(rows, horizon, span)) for span in spans]
+    # Interleave widths so a promising seam can get more freedom before we
+    # exhaust the narrow cuts.
+    for rank in range(max(len(order) for _, order in ranks)):
+        for span, order in ranks:
+            if rank < len(order) and 0 <= order[rank] < horizon:
+                yield order[rank], span
+
+
 def improve(proto, index, incumbent, args, record):
     goal = index.names["makespan"]
     lower = makespan_floor(proto, goal)
@@ -383,34 +400,28 @@ def improve(proto, index, incumbent, args, record):
         return response
 
     reserve = args.deterministic_time * args.full_fraction
-    if args.strategy == "compress":
+    if args.strategy in ("compress", "warm-tail"):
         while used < args.deterministic_time - reserve and current[goal] > lower:
             horizon = current[goal]
             if args.target is not None and horizon <= args.target:
                 return
-            rows = calendar(proto, current, horizon)
-            spans = tuple(dict.fromkeys(min(horizon, w) for w in (args.span, args.span * 2, args.span * 4)))
-            ranks = [(span, args.seam or choose_seams(rows, horizon, span)) for span in spans]
-            # Interleave widths so that a promising seam can receive more freedom before
-            # the portfolio spends its work on an exhaustive sequence of narrow cuts.
-            starts = (
-                (seam, span)
-                for i in range(max(len(order) for _, order in ranks))
-                for span, order in ranks
-                for seam in order[i : i + 1]
-                if 0 <= seam < horizon
-            )
-            for seam, span in starts:
+            for seam, span in repair_windows(proto, current, horizon, args):
                 left = args.deterministic_time - reserve - used
                 if left <= 0:
                     break
-                local, details = restrict(proto, index, current, horizon - 1, seam, span)
+                warm_tail = args.strategy == "warm-tail"
+                target = horizon if warm_tail else horizon - 1
+                local, details = restrict(proto, index, current, target, seam, span)
+                if warm_tail:
+                    # With zero translation, every fixed operation keeps its
+                    # original time. The complete incumbent remains feasible.
+                    local = with_hint(local, current)
                 if args.fold_calendar:
                     details |= fold_calendar(local)
                 response = attempt(
                     local,
                     min(left, args.slice_time),
-                    details | {"scope": "neighborhood", "target": horizon - 1},
+                    details | {"scope": "neighborhood", "target": target},
                 )
                 if response["stop"] == "wall-clock backstop" or response["status"] == "MODEL_INVALID":
                     return
@@ -430,7 +441,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model", type=Path)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--strategy", choices=("hinted", "compress"), default="compress")
+    p.add_argument("--strategy", choices=("hinted", "compress", "warm-tail"), default="compress")
     p.add_argument("--deterministic-time", type=float, required=True)
     p.add_argument("--slice-time", type=float, default=0.1)
     p.add_argument("--span", type=int, default=32)
@@ -458,17 +469,20 @@ def main():
     horizon = incumbent[goal]
     if a.target is not None and not makespan_floor(proto, goal) <= a.target < horizon:
         p.error("--target must be between the exported floor and the incumbent")
+    if a.seam and a.strategy == "warm-tail":
+        p.error("warm-tail selects windows ending at the incumbent horizon")
     if a.seam and any(not 0 <= seam < horizon for seam in a.seam):
         p.error("seams must be valid incumbent cycle indices")
     a.out.mkdir(parents=True, exist_ok=True)
     if (a.out / "report.json").exists():
         p.error("use a new result directory for each run")
+    attempts = []
     log = {
         "model_sha256": hashlib.sha256(raw).hexdigest(),
         "strategy": a.strategy,
         "initial_incumbent": horizon,
         "budget": a.deterministic_time,
-        "attempts": [],
+        "attempts": attempts,
         "seed": a.seed,
         "workers": 1,
         "span": a.span,
@@ -480,7 +494,7 @@ def main():
     }
 
     def record(row, witness):
-        log["attempts"].append(row)
+        attempts.append(row)
         log["deterministic_time"] = row["cumulative_deterministic_time"]
         log["incumbent"] = row["incumbent"]
         if witness is not None:
