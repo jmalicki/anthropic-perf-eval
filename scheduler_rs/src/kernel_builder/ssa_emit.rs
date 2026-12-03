@@ -983,7 +983,7 @@ impl SsaTickTockKernelBuilder {
         let bit0 = self.emit.emit_valu(Opcode::And, idx_adj, v_1);
         let idx_adj_shr1 = self.emit.emit_valu(Opcode::Shr, idx_adj, v_1);
         let bit1 = self.emit.emit_valu(Opcode::And, idx_adj_shr1, v_1);
-        let bit2 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr1, v_1);
+        let bit2 = self.emit.emit_valu(Opcode::Lt, v_1, idx_adj_shr1);
         self.emit.set_next_var_type(VarType::Temporary);
         self.emit.set_symmetry_hint(0);
         let p01 = self.select_2way(bit0, values[1], values[0]);
@@ -1140,8 +1140,8 @@ impl SsaTickTockKernelBuilder {
     /// `SelectBitSource::Path` returns the recorded bits. `SelectBitSource::Index` returns
     /// the newest recorded bit and extracts the older `d - 1` from the index before the last
     /// update, `n = b_0 .. b_(d-2)` in binary (`R15-bits-from-index`): AND and shift per bit,
-    /// the top bit needing no AND because `n < 2^(d-1)` (`R11`). A zero-based index is first
-    /// mirrored with one SUB. For `d <= 2` nothing is extracted: the one older bit is `b_0`,
+    /// with a final unsigned comparison for a BitsFlow predicate. A zero-based index is
+    /// first mirrored with one SUB. For `d <= 2` nothing is extracted: the one older bit is `b_0`,
     /// which is what the mirrored index holds at depth 1.
     ///
     /// # Arguments
@@ -1150,11 +1150,16 @@ impl SsaTickTockKernelBuilder {
     ///
     /// # Returns
     /// `tree_depth` 0/1 vectors, oldest first.
-    fn emit_select_bits(&mut self, g: usize, tree_depth: usize) -> Vec<crate::types::VReg> {
+    fn emit_select_bits(
+        &mut self,
+        g: usize,
+        tree_depth: usize,
+        mode: CachedSelect,
+    ) -> Vec<crate::types::VReg> {
         let path = self.ctx.path_bits[g].clone();
         let prev = self.ctx.prev_idx[g];
         let v_1 = self.ctx.v_1.unwrap();
-        self.emit_select_bits_from(&path, prev, v_1, tree_depth)
+        self.emit_select_bits_from(&path, prev, v_1, tree_depth, mode)
     }
 
     /// `emit_select_bits` on explicit operands: what one group's bit-driven tree access
@@ -1166,6 +1171,7 @@ impl SsaTickTockKernelBuilder {
     ///   extracted (`SelectBitSource::Index` at depth 3 or more).
     /// * `v_1` - Vector of ones.
     /// * `tree_depth` - Depth the indices are at.
+    /// * `mode` - BitsFlow needs a Boolean predicate. Bits and Mobius use the numeric fragment.
     ///
     /// # Returns
     /// `tree_depth` 0/1 vectors, oldest first (as `emit_select_bits`).
@@ -1175,6 +1181,7 @@ impl SsaTickTockKernelBuilder {
         prev: Option<crate::types::VReg>,
         v_1: crate::types::VReg,
         tree_depth: usize,
+        mode: CachedSelect,
     ) -> Vec<crate::types::VReg> {
         let path = path.to_vec();
         if self.config.spec.select_bit_source == SelectBitSource::Path || tree_depth <= 2 {
@@ -1195,7 +1202,13 @@ impl SsaTickTockKernelBuilder {
             self.emit.set_next_var_type(VarType::Temporary);
             bits[k] = self.emit.emit_valu(Opcode::And, cur, v_1);
             self.emit.set_next_var_type(VarType::Temporary);
-            cur = self.emit.emit_valu(Opcode::Shr, cur, v_1);
+            cur = if k == 1 && mode == CachedSelect::BitsFlow {
+                // Convert the final shift to a Boolean predicate. For any unsigned word,
+                // 1 < cur is exactly the nonzero test of cur >> 1.
+                self.emit.emit_valu(Opcode::Lt, v_1, cur)
+            } else {
+                self.emit.emit_valu(Opcode::Shr, cur, v_1)
+            };
         }
         bits[0] = cur;
         bits[older] = path[older];
@@ -1240,7 +1253,7 @@ impl SsaTickTockKernelBuilder {
                     self.ctx.v_nv[it][i] = Some(self.emit.emit_vbroadcast(self.ctx.tc[0].unwrap()));
                     continue;
                 }
-                let bits = self.emit_select_bits(g, tree_depth);
+                let bits = self.emit_select_bits(g, tree_depth, mode);
                 // Push the round XOR below the top select (R18) when the top is a SelectChoice.
                 let pushdown = self.config.spec.select_xor_pushdown_applies(
                     self.emit.current_round.map(|r| r as usize),
@@ -1491,7 +1504,9 @@ impl SsaTickTockKernelBuilder {
                     let bit0 = self.emit.emit_valu(Opcode::And, idx_adj, v_1);
                     let idx_adj_shr = self.emit.emit_valu(Opcode::Shr, idx_adj, v_1);
                     let bit1 = self.emit.emit_valu(Opcode::And, idx_adj_shr, v_1);
-                    let bit2 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr, v_1);
+                    // The top select tests the final shift for nonzero. Make that
+                    // predicate explicitly Boolean for its optional multiply-add form.
+                    let bit2 = self.emit.emit_valu(Opcode::Lt, v_1, idx_adj_shr);
 
                     // Level 0: 4 direct FMA with precomputed deltas (8→4)
                     // multiply_add(bit0, delta, base) = bit0 * delta + base
@@ -1607,7 +1622,7 @@ impl SsaTickTockKernelBuilder {
                 let bit1 = self.emit.emit_valu(Opcode::And, idx_adj_shr1, v_1);
                 let idx_adj_shr2 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr1, v_1);
                 let bit2 = self.emit.emit_valu(Opcode::And, idx_adj_shr2, v_1);
-                let bit3 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr2, v_1);
+                let bit3 = self.emit.emit_valu(Opcode::Lt, v_1, idx_adj_shr2);
 
                 // Level 0: 8 direct FMA with precomputed deltas (16→8)
                 // multiply_add(bit0, delta, base) = bit0 * delta + base
