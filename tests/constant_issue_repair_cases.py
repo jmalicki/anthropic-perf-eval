@@ -24,8 +24,11 @@ def test_joint_literal_engine_change_preserves_inputs_and_gaps():
     result, report = recover(source, [0, 0, 1, 1, 1, 1, 3])
     assert report["scheduled_ticks"] == 4
     assert report["cycles"] == 3
-    for simulator in (problem, frozen_problem):
-        machine = simulator.Machine([0] * 64, result["instrs"], simulator.DebugInfo({}), n_cores=1)
+    machines = (
+        problem.Machine([0] * 64, result["instrs"], problem.DebugInfo({}), n_cores=1),
+        frozen_problem.Machine([0] * 64, result["instrs"], frozen_problem.DebugInfo({}), n_cores=1),
+    )
+    for machine in machines:
         machine.run()
         assert machine.cycle == report["cycles"]
     assert result["instrs"][2] == {}
@@ -59,3 +62,22 @@ def test_excludes_control_flow_and_wrong_source_issue_width():
         checked_ops(kernel([{"flow": [["halt"]]}]))
     with pytest.raises(ValueError, match="issue width"):
         checked_ops(kernel([{"load": [["const", i, i] for i in range(3)]}]))
+
+
+def test_shift_provenance_for_an_overlapping_vector_operand():
+    source = kernel(
+        [
+            {"load": [["const", 16, 7]]},
+            {"valu": [["vbroadcast", 24, 16]]},
+            {"alu": [["+", 40, 16, 16]], "valu": [["vbroadcast", 64 + 8 * k, 16] for k in range(6)]},
+            {"valu": [["+", 25, 24, 24]]},
+            {"store": [["vstore", 16, 25]]},
+        ]
+    )
+    result, report = recover(source, [0, 1, *([2] * 8), 3])
+    (shift,) = report["moves"]
+    assert shift["operation"] == 9
+    assert shift["source_tick"] == 3
+    assert shift["source_slot"] == ["+", 25, 24, 24]
+    assert shift["output_slots"] == [{"engine": "alu", "slot_index": k} for k in range(1, 9)]
+    assert result["instrs"][2]["alu"][1:] == [["+", 25 + k, 24 + k, 24 + k] for k in range(8)]

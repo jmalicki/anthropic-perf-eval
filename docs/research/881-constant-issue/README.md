@@ -22,9 +22,24 @@ In cycle 1 the encoder recovers the hash constant 3,042,594,569 by adding 914,68
 
 A separate [integer capacity certificate](target-880.json) rules out 880 cycles on this emitted tape's physical graph. The independent checker lifts dependencies under both headers, allows every operation to move anywhere in the 880-cycle horizon, and allows eligible vector issues to use eight synchronous ALU slots. The minimum priced work is **52,583**, against **52,572** available. The check uses 144 varying cutoffs, 237 implications and a max-flow value of 167. Together with the witness, this establishes **881 as the optimum for that graph and encoding family**. Different instructions, scratch addresses, lane grouping and memory dependencies can change the result.
 
-## Reproduction
+## Search from the prepared tape
 
-Run each solver invocation using the repository's build slot workflow. The command refuses to overwrite an existing output. For the price checker, supply the decompressed JSON produced by the encoder.
+The search takes the prepared kernel JSON and discovers a shorter calendar from its physical operations and dependencies. It tries one-tick contractions at the head and tail, then moves overflow through overlapping CP-SAT windows. It uses the literal and vector encoder whenever the remaining overload could be resolved by changing issue engines. Successful output has strictly fewer executed bundles and preserves final memory and the write footprint under both header layouts. The report records consumed deterministic solver time and the emitted slots for every changed encoding.
+
+```sh
+study=docs/research/881-constant-issue
+uv run python scripts/build_slot.py run --slot S --who constant-issue-search \
+  --purpose "Discover a shorter physical calendar" --minutes 5 -- \
+  uv run python -m scripts.research.constant_issue_search \
+  "$study/prepared-source.json.gz" --deterministic-time 75 \
+  --reference docs/research/882-affine-flow/kernel.json.gz --out /tmp/constant-issue-discovered.json
+```
+
+The deterministic budget covers the calendar and encoding solves. The search probes a bounded set of neighborhoods, so exhaustion gives an incomplete search.
+
+## Replay and grading
+
+Use the repository's build slot workflow for solver and grader invocations. The commands refuse to overwrite an existing output. For the price checker, supply the decompressed JSON produced by the encoder.
 
 ```sh
 study=docs/research/881-constant-issue
