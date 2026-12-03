@@ -977,9 +977,13 @@ impl SsaEmitContext {
     /// Uses the flow engine's add_imm instruction.
     #[track_caller]
     pub fn emit_add_imm(&mut self, src: VReg, imm: i64) -> VReg {
-        assert!(src.is_scalar(), "add_imm src must be scalar");
-
         let dest = self.fresh_scalar();
+        self.emit_add_imm_into(src, imm, dest);
+        dest
+    }
+
+    pub fn emit_add_imm_into(&mut self, src: VReg, imm: i64, dest: VReg) {
+        assert!(src.is_scalar() && dest.is_scalar());
         let mut op = SsaOp::new(
             0,
             Engine::Flow,
@@ -995,7 +999,6 @@ impl SsaEmitContext {
         }
 
         self.emit(op);
-        dest
     }
 
     /// Emit SelectChoice: result = cond ? true_val : false_val

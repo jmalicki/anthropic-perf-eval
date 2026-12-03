@@ -718,8 +718,7 @@ impl SsaTickTockKernelBuilder {
                     self.emit.emit_load_into(address, lane);
                 } else if let Some(child) = pointer.filter(|_| table.anchor.is_some_and(|a| a.raw_tree)) {
                     let index = (1i64 << (table.depth + 2)) - 1 + (4 * parent + child) as i64;
-                    let offset = self.emit.emit_const_choice(index);
-                    self.emit.emit_alu_into(Opcode::Add, forest, offset, lane);
+                    self.emit.emit_add_imm_into(forest, index, lane);
                 } else if let Some((target, child)) = target.zip(pointer) {
                     let (region, offset) = target.storage_at(target.stride() * (4 * parent + child));
                     let offset = offset as i64 - target.read_prefix() as i64;
