@@ -15,33 +15,43 @@ class PriceFlow:
         if self.infinity >= (1 << 63) or self.sink >= (1 << 31):
             raise ValueError("projected flow exceeds backend integer limits")
         self.flow = SimpleMaxFlow()
-        self.flow.add_arc_with_capacity(self.source, self.sink, 0)
+        self.arcs = []
+        self.add_arc(self.source, self.sink, 0)
         self.pins = {}
         probe = set(probe)
         for key, node in self.nodes.items():
             weight = coefficients[key]
             programmable = key in probe
             if programmable or weight < 0:
-                arc = self.flow.add_arc_with_capacity(self.source, node, max(0, -weight))
+                arc = self.add_arc(self.source, node, max(0, -weight))
                 if programmable:
                     self.pins[key, True] = arc
             if programmable or weight > 0:
-                arc = self.flow.add_arc_with_capacity(node, self.sink, max(0, weight))
+                arc = self.add_arc(node, self.sink, max(0, weight))
                 if programmable:
                     self.pins[key, False] = arc
         self.implications = 0
         for a, b in edges:
-            self.flow.add_arc_with_capacity(self.nodes[a], self.nodes[b], self.infinity)
+            self.add_arc(self.nodes[a], self.nodes[b], self.infinity)
             self.implications += 1
 
-    def checked_solution(self):
+    def add_arc(self, tail, head, capacity):
+        arc = self.flow.add_arc_with_capacity(tail, head, capacity)
+        if arc != len(self.arcs):
+            raise RuntimeError("max-flow returned a nonsequential arc index")
+        self.arcs.append((tail, head, capacity))
+        return arc
+
+    def checked_solution(self, *, pinned_arc=None):
         """Verify an integer feasible flow and the source cut of equal capacity."""
         flow = self.flow
         side = set(flow.get_source_side_min_cut())
         balance = [0] * (self.sink + 1)
         cut = 0
-        for arc in range(flow.num_arcs()):
-            tail, head, amount, capacity = flow.tail(arc), flow.head(arc), flow.flow(arc), flow.capacity(arc)
+        for arc, (tail, head, capacity) in enumerate(self.arcs):
+            if arc == pinned_arc:
+                capacity = self.infinity
+            amount = flow.flow(arc)
             if not 0 <= amount <= capacity:
                 raise RuntimeError("invalid flow witness capacity")
             balance[tail] -= amount
@@ -67,14 +77,14 @@ class PriceFlow:
     def contradicts(self, cutoff, value, limit):
         """Return an exact certified flow if pinning this truth value violates the price."""
         arc = self.pins[cutoff, value]
-        old = self.flow.capacity(arc)
+        _, _, old = self.arcs[arc]
         # Whether the cut respects this pin or pays infinity, every schedule
         # satisfying the pin still has a cut of its original priced cost.
         self.flow.set_arc_capacity(arc, self.infinity)
         try:
             self.solve()
             if self.flow.optimal_flow() > limit:
-                return self.checked_solution()[0]
+                return self.checked_solution(pinned_arc=arc)[0]
             return None
         finally:
             self.flow.set_arc_capacity(arc, old)
