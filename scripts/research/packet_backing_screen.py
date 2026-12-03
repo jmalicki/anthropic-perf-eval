@@ -8,6 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 import random
+from typing import Any
 
 import problem
 from scripts.kernel_lift import CAP, scratch_edges
@@ -85,7 +86,8 @@ def opening_environment(kernel, symbolic):
 def sampled_anchor_reuse(tape, ops, headers, deadline):
     """A true constant reuse must occur at the same write in both sample runs."""
     matches = []
-    for simulator, layout in zip((frozen_problem, problem), headers, strict=True):
+    simulators: tuple[Any, Any] = (frozen_problem, problem)
+    for simulator, layout in zip(simulators, headers, strict=True):
         random.seed(141)
         tree = simulator.Tree.generate(layout.forest_height)
         inputs = simulator.Input.generate(tree, layout.batch_size, layout.rounds)
@@ -149,13 +151,11 @@ def audit(kernel):
         raise ValueError("instruction digest differs from the pinned control")
     frozen = MemLayout.from_metadata(kernel)
     headers = (frozen, ExtendedHeader(frozen.forest_height, frozen.batch_size, frozen.rounds))
-    by_header = {}
-    first_symbolic = None
-    for layout in headers:
-        symbolic = SymbolicKernel(tape, layout).run()
-        by_header[layout.forest_p] = opening_environment(kernel, symbolic)
-        if first_symbolic is None:
-            first_symbolic = symbolic
+    first_symbolic = SymbolicKernel(tape, headers[0]).run()
+    second_symbolic = SymbolicKernel(tape, headers[1]).run()
+    by_header = {
+        model.layout.forest_p: opening_environment(kernel, model) for model in (first_symbolic, second_symbolic)
+    }
     if by_header[7] != by_header[8]:
         raise ValueError("the header layouts disagree on native borrow deadlines")
     deadline = by_header[7]["d5_read_ticks"][0]
