@@ -105,6 +105,7 @@ def test_merge_reports_requires_one_reference():
     [
         ("feasible", "deterministic budget"),
         ("feasible", "wall-clock backstop"),
+        ("feasible", "early stop"),
         ("no solution", "deterministic budget"),
         (None, None),
     ],
@@ -159,7 +160,7 @@ def test_tail_probe_scopes_environment_and_reports_incomplete_runs(tmp_path, mon
     if stop is None:
         assert result["error"] == "the window solve did not produce a result"
         assert not (out / "window_report.json").exists()
-    elif stop == "wall-clock backstop":
+    elif stop in ("wall-clock backstop", "early stop"):
         assert "6.000 deterministic time" in result["error"]
     elif status == "no solution":
         assert result["error"] == "window solve has no incumbent: no solution"

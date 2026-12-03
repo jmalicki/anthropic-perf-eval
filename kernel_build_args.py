@@ -309,7 +309,10 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_bank_limit": None,
     "packet_grandchild_bank_sites": None,
     "packet_grandchild_shared_sink": False,
+    "packet_grandchild_reload_banks": None,
     "packet_child_shared_bank_sites": None,
+    "packet_child_dedicated_bank": False,
+    "relax_dead_sink_waw": False,
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
@@ -329,7 +332,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
                    "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
@@ -510,7 +513,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
                             "standard, where the flag is an error). These five assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail (proof: R19). "
-                            "pure-cse reuses earlier equal pure computations. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
+                            "pure-cse reuses earlier equal pure computations. late-pure-cse repeats discovery after deferred packet "
+                            "addresses are installed. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
                             "with the stored SSA value. coalesce-loads: group adjacent scalar reads into an "
                             "in-bounds vector load when the memory version is unchanged. header-read: read the header pointers with one "
                             "vector load from the zero word (store-address readers keep a scalar re-load) and drop p + 0 address copies. pointer-increments: rebase B + 8k addresses on an earlier address of B by a power-of-two step. tree-access: choose the tree access of every round and group as "
@@ -558,10 +562,16 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of eligible groups to begin a pointer chain per round")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
+    group.add_argument("--packet-child-dedicated-bank", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Give selected packet children a reload bank separate from the grandchild banks.")
+    group.add_argument("--relax-dead-sink-waw", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Relax sink-only output dependencies before a proven unobserved restore.")
     group.add_argument("--packet-child-shared-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
                        help="Child selectors that borrow their grandchild bank, as [round, group] pairs.")
     group.add_argument("--packet-grandchild-shared-sink", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Share a leased discard window across grandchild banks.")
+    group.add_argument("--packet-grandchild-reload-banks", type=_positive_int, metavar="COUNT",
+                       help="Maximum distinct reload banks for packet-grandchild-bank (four by default)")
     group.add_argument("--packet-grandchild-bank-sites", type=json.loads, metavar="JSON",
                        help="Explicit grandchild bank sites as an array of [round, group] pairs")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
@@ -636,13 +646,16 @@ def emission_options(get) -> dict:
     # The explicit rewrite needs index stores in its input to prove and remove them.
     if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
         options["values_only"] = False
+    terminal_transform = next(
+        (name for name in reversed(options["transform"] or ()) if name != "late-pure-cse"), None
+    )
     missing = object()
     route_site = get("route_lane_site", missing)
     if route_site is missing:
         route_site = plan.get("route_lane_site") if isinstance(plan, dict) else None
     if route_site is not None and (type(route_site) is not int or route_site < 0):
         raise ValueError("route_lane_site must be a nonnegative integer or None")
-    if route_site is not None and (options["transform"] or [None])[-1] not in (
+    if route_site is not None and terminal_transform not in (
         "route-lanes-bank-one", "route-lanes-scratch-one",
     ):
         raise ValueError("route_lane_site requires a terminal one-site lane routing transform")
@@ -655,7 +668,7 @@ def emission_options(get) -> dict:
             type(site) is not int or site < 0 for site in route_sites
         ) or len(set(route_sites)) != len(route_sites):
             raise ValueError("route_lane_sites must be a list of distinct nonnegative integers or None")
-        if route_site is not None or (options["transform"] or [None])[-1] != "route-lanes-scratch-one":
+        if route_site is not None or terminal_transform != "route-lanes-scratch-one":
             raise ValueError("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site")
         route_sites = list(route_sites)
     options["route_lane_sites"] = route_sites
@@ -725,6 +738,15 @@ def emission_options(get) -> dict:
         if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
         options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
+    for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw"):
+        value = get(name, None)
+        if value is None and isinstance(plan, dict):
+            value = plan.get(name, plan.get("build_options", {}).get(name))
+        if value is not None and type(value) is not bool:
+            raise ValueError(f"{name} must be a boolean")
+        options[name] = bool(value)
+    if options["packet_child_dedicated_bank"] and not child_sites:
+        raise ValueError("packet_child_dedicated_bank requires selected child sites")
     share_sink = get("packet_grandchild_shared_sink", None)
     if share_sink is None and isinstance(plan, dict):
         share_sink = plan.get("packet_grandchild_shared_sink", plan.get("build_options", {}).get("packet_grandchild_shared_sink"))
@@ -733,6 +755,16 @@ def emission_options(get) -> dict:
     if share_sink and "packet-grandchild-bank" not in (options["transform"] or []):
         raise ValueError("packet_grandchild_shared_sink requires packet-grandchild-bank")
     options["packet_grandchild_shared_sink"] = bool(share_sink)
+    reload_banks = options["packet_grandchild_reload_banks"]
+    if reload_banks is None and isinstance(plan, dict):
+        reload_banks = plan.get("packet_grandchild_reload_banks", plan.get("build_options", {}).get(
+            "packet_grandchild_reload_banks"))
+    if reload_banks is not None:
+        if type(reload_banks) is not int or reload_banks <= 0:
+            raise ValueError("packet_grandchild_reload_banks must be a positive integer")
+        if "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError("packet_grandchild_reload_banks requires packet-grandchild-bank")
+    options["packet_grandchild_reload_banks"] = reload_banks
     bank_limit = options["packet_grandchild_bank_limit"]
     if bank_limit is None and isinstance(plan, dict):
         bank_limit = plan.get("packet_grandchild_bank_limit")
@@ -981,9 +1013,11 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "LP relaxations and cuts of cumulatives; see docs/CPSAT_CONFIG_ABLATION.md.")
     group.add_argument("--cpsat-probing-level", type=int, choices=[0, 1, 2, 3], default=None,
                        help="CP-SAT cp_model_probing_level (default: 2)")
-    group.add_argument("--cpsat-makespan-rows", choices=["none", "static", "bucketed"], default=None,
-                       help="Extra makespan lower-bound rows (default: none). static: per-engine head/tail "
-                            "energy rows from static longest-path heads and tails. bucketed: static plus "
+    group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed"], default=None,
+                       help="Extra makespan lower-bound rows (default: none). floor: one proved constant head/tail bound. "
+                            "static: the floor plus per-engine head/tail "
+                            "energy rows from static longest-path heads and tails. factored_static: the same rows with "
+                            "shared counts for repeated Boolean work terms. bucketed: static plus "
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
                             "See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
     group.add_argument("--cpsat-makespan-lower-bound", type=certified_lower_bound, default=None, metavar="CERT",

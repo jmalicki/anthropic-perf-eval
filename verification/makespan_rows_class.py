@@ -61,6 +61,16 @@ and ``[suffix_start_k, M - 1]`` (MRC5, MRC6); the chain rows hold for a max / mi
 growing sets; the work sums are exact and within ``[0, max_total]`` (each ``op_work`` is
 non-negative).
 
+The projected floor uses these local facts on the mandatory graph and the active form of
+each group. A forward path can cross from mandatory work into its form just once;
+a backward path can cross from its form to mandatory work just once. Consequently each
+edge used in a charged op's head or tail is present whenever that op is present. The
+minimum demand for a window in a group is at most its demand on the selected form, so
+summing these independent minima and the mandatory demand undercounts occupied slots.
+MRC7 checks that step with symbolic demand and two groups; the argument adds the same
+inequality independently for each additional group. Inferred optional producers and
+optional constant roots contribute no charged work or retained edges.
+
 Assumed, not derived (file:line at the commit of this file):
 
 * A1. Edge rows as encoded in ``_edge``: ``c(o) >= end(p) + 1`` for every data edge,
@@ -332,6 +342,34 @@ def check_suffix_start(ctx=None):
     return _prove("MRC6-suffix-start", s, goal, start)
 
 
+def _projected_demand(use_max, ctx):
+    start = time.time()
+    s = Solver(ctx=ctx)
+    s.set("rlimit", 100_000)
+    mandatory, capacity = (Int(name, ctx) for name in ("mandatory", "capacity"))
+    actual = mandatory
+    projected = mandatory
+    s.add(mandatory >= 0)
+    for group in range(2):
+        first, second = (Int(f"work_{group}_{k}", ctx) for k in range(2))
+        choose_first = Bool(f"choose_{group}_0", ctx)
+        s.add(first >= 0, second >= 0)
+        actual += If(choose_first, first, second)
+        comparison = first >= second if use_max else first <= second
+        projected += If(comparison, first, second)
+    s.add(capacity >= actual)
+    tag = "MRC7-max-over-forms" if use_max else "MRC7-min-over-forms"
+    return _prove(tag, s, capacity >= projected, start)
+
+
+def check_projected_minimum(ctx=None):
+    return _projected_demand(False, ctx)
+
+
+def check_projected_maximum(ctx=None):
+    return _projected_demand(True, ctx)
+
+
 MAKESPAN_ROW_CLASS_CHECKS = [
     ("MRC1-head-edge", "Head step over one edge of any kind: every time variable >= head", check_head_edge),
     ("MRC2-tail-edge", "Tail step over one edge of any kind: every time variable <= M - 1 - tail", check_tail_edge),
@@ -344,9 +382,11 @@ MAKESPAN_ROW_CLASS_CHECKS = [
         check_prefix_end_without_early,
     ),
     ("MRC6-suffix-start", "suffix_start is in its domain and below every suffix slot", check_suffix_start),
+    ("MRC7-min-over-forms", "Selected work covers the sum of each group's minimum", check_projected_minimum),
+    ("MRC7-max-over-forms", "Guard: charging the maximum over forms is unsound (SAT)", check_projected_maximum),
 ]
 
-EXPECT_SAT = {"MRC5-fma-without-early"}
+EXPECT_SAT = {"MRC5-fma-without-early", "MRC7-max-over-forms"}
 
 
 if __name__ == "__main__":

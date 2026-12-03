@@ -113,3 +113,50 @@ def test_shared_child_bank_sites_survive_refinement_and_replay():
     kwargs = args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8, emission_plan=plan)
     assert kwargs[key] == [(6, 1), (6, 2)]
     assert json.loads(kwargs["run_options_json"])[key] == sites
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_reload_bank_count_survives_seed_and_run_options(nested):
+    key = "packet_grandchild_reload_banks"
+    transform = ["packet-grandchild-bank"]
+    plan = {"access": ["bits-flow"] * 5 + ["gather"] * 3, "transform": transform}
+    if nested:
+        plan["build_options"] = {"transform": transform, key: 1}
+    else:
+        plan[key] = 1
+    seed = seed_memory_options(plan, EMISSION_DEFAULTS, TRANSFORM_RULES)
+    assert seed[key] == 1
+    opts = dict(forest_height=7, batch_size=256, rounds=8, emission_plan=plan)
+    kwargs = args_to_build_kwargs(**opts)
+    assert kwargs[key] == json.loads(kwargs["run_options_json"])[key] == 1
+    assert args_to_build_kwargs(**opts, **{key: 4})[key] == 4
+
+
+@pytest.mark.parametrize(
+    "count,transform",
+    [(0, ["packet-grandchild-bank"]), (True, ["packet-grandchild-bank"]), (1, None)],
+)
+def test_reload_bank_count_refuses_invalid_options(count, transform):
+    with pytest.raises(ValueError, match="packet_grandchild_reload_banks"):
+        args_to_build_kwargs(transform=transform, packet_grandchild_reload_banks=count)
+
+
+def test_dedicated_child_and_sink_options_replay():
+    plan = {
+        "access": ["bits-flow"] * 5 + ["gather"] * 3,
+        "transform": ["packet-grandchild-bank"],
+        "packet_grandchild_shared_sink": True,
+        "packet_child_shared_bank_sites": [[6, 1]],
+        "packet_child_dedicated_bank": True,
+        "relax_dead_sink_waw": True,
+        "packet_grandchild_reload_banks": 1,
+    }
+    seed = seed_memory_options(plan, EMISSION_DEFAULTS, TRANSFORM_RULES)
+    kwargs = args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8, emission_plan=plan)
+    recorded = json.loads(kwargs["run_options_json"])
+    for key in ("packet_child_dedicated_bank", "relax_dead_sink_waw"):
+        assert seed[key] is kwargs[key] is recorded[key] is True
+    cap = "packet_grandchild_reload_banks"
+    assert seed[cap] == kwargs[cap] == recorded[cap] == 1
+    with pytest.raises(ValueError, match="requires"):
+        args_to_build_kwargs(packet_child_dedicated_bank=True)

@@ -26,7 +26,7 @@ for e in ALU (12), LOAD (2), STORE (2), FLOW (1), the non-shiftable VALU ops mul
 and vbroadcast (6), and pooled arithmetic lanes (ALU + 8 x VALU, 60). Shiftable VALU ops
 appear only in the pooled row (a split shift can put them on the ALU), and choice ops
 (SelectChoice, ConstChoice) in no row (they may take any of their engines). Edges are the
-SSA RAW edges at latency 1 (memory edges are left out: fewer edges, weaker but valid).
+unconditional SSA value edges. Eliminable broadcasts use zero work and zero outgoing latency.
 Heads and tails are capped at --depth; deeper ops count in every row they qualify for.
 
 Calibration: the row counts of probe builds. A literal's coefficient is
@@ -64,7 +64,6 @@ from scripts.research.solver_budget import budget_stop
 
 CAP = {"alu": 12, "valu": 6, "load": 2, "store": 2, "flow": 1, "arith": 60, "cert": 60}
 FIXED_VALU = {"multiply_add", "vbroadcast"}
-CHOICE = {"select_choice", "const_choice"}
 GLOBALS = ["HR", "PI", "FOLD", "CP", "VC", "CF"]
 SITES = [(r, g) for r in (4, 15) for g in range(32)]
 # v1 structure (W3, #254/W5): per-group record literals per tree visit depth, and the
@@ -129,41 +128,24 @@ TARGETS = [
 
 def graph_rows(ssa: dict, depth: int = 16) -> dict[str, int]:
     """Row counts n_e(t, u) of a scheduler JSON's SSA program, keyed "e:t:u"."""
-    ops = sorted(ssa["ssa_ops"], key=lambda o: o["id"])
-    head: dict[int, int] = {}
-    children = collections.defaultdict(list)
-    for o in ops:
-        # Match SsaOp::hard_deps. The FMA can issue before a
-        # vselect-only operand. Its own optional delta edge is outside dep_ids.
-        parents = set(o.get("dep_ids", ())).difference(o.get("vselect_only_deps") or ())
-        if any(p >= o["id"] for p in parents):
-            raise ValueError(f"op {o['id']} depends on a later id: SSA ids must be topological")
-        head[o["id"]] = max((head[p] + 1 for p in parents if p in head), default=0)
-        for p in parents:
-            children[p].append(o["id"])
-    tail: dict[int, int] = {}
-    for o in reversed(ops):
-        tail[o["id"]] = max((tail[c] + 1 for c in children[o["id"]]), default=0)
+    from scripts.static_bounds import JOINT, heads, ops_from_schedule_json, tails
+
+    select_ids = {op["id"] for op in ssa["ssa_ops"] if op["engine"] == "flow" and op["opcode"] == "select_choice"}
+    if not any(op["engine"] != "barrier" for op in ssa["ssa_ops"]):
+        return {}
+    ops = ops_from_schedule_json(ssa, encodings="any")
+    head, tail = heads(ops), tails(ops)
     rows: collections.Counter = collections.Counter()
-    for o in ops:
-        if o["opcode"] in CHOICE:
-            if o["opcode"] == "select_choice" and o["engine"] == "flow":
-                # Not a capacity row: counts for the joint bound (joint_bound).
-                h, q = min(head[o["id"]], depth), min(tail[o["id"]], depth)
-                for t in range(h + 1):
-                    for u in range(q + 1):
-                        rows[f"sel:{t}:{u}"] += 1
-            continue
-        e = o["engine"]
-        weight = {"alu": 1, "valu": 8}.get(e, 0)
-        fixed = e if e != "valu" else ("valu" if o["opcode"] in FIXED_VALU else None)
-        h, q = min(head[o["id"]], depth), min(tail[o["id"]], depth)
-        for t in range(h + 1):
-            for u in range(q + 1):
-                if fixed:
-                    rows[f"{fixed}:{t}:{u}"] += 1
-                if weight:
-                    rows[f"arith:{t}:{u}"] += weight
+    for op in ops:
+        # Keep a separate count for the joint FLOW/VALU choice. Every other
+        # row uses the same dependencies, minimum latencies and work as the
+        # static bound, including zero-cost eliminable broadcasts.
+        work = {"sel": 1} if op.id in select_ids else op.work
+        for engine, slots in work.items():
+            key = "arith" if engine == JOINT else engine
+            for t in range(min(head[op.id], depth) + 1):
+                for u in range(min(tail[op.id], depth) + 1):
+                    rows[f"{key}:{t}:{u}"] += slots
     return dict(rows)
 
 

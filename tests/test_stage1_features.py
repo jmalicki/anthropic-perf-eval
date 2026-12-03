@@ -90,3 +90,21 @@ def test_check_reports_graph_bound_without_tape_certificate(tmp_path, capsys, mo
     monkeypatch.setattr(sys, "argv", ["stage1_features", "check", str(table), str(graph)])
     assert sf.main() == 0
     assert json.loads(capsys.readouterr().out)["predicted_bound"] == [10, "arith:0:0"]
+
+
+def test_broadcast_elimination_changes_the_stage1_floor():
+    # Deliberately number the broadcast last; SSA identity is independent of issue order.
+    ops = [
+        {"id": 1, "engine": "alu", "opcode": "+"},
+        {"id": 9, "engine": "valu", "opcode": "vbroadcast", "dep_ids": [1]},
+        {"id": 2, "engine": "valu", "opcode": "^", "dep_ids": [9]},
+        {"id": 3, "engine": "store", "opcode": "vstore", "dep_ids": [2]},
+    ]
+    graph = {"ssa_ops": ops, "run_options": {"enable_vbroadcast_elimination": True}}
+    relaxed = sf.graph_rows(graph)
+    assert sf.graph_row_bound(relaxed)[0] == 3
+    assert relaxed["arith:0:0"] == 9
+    graph["run_options"]["enable_vbroadcast_elimination"] = False
+    fixed = sf.graph_rows(graph)
+    assert sf.graph_row_bound(fixed)[0] == 4
+    assert fixed["arith:0:0"] == 17

@@ -39,6 +39,8 @@ When the build enables the early-branch-bit transform, the optional top-level
 `packet_grandchild_bank_limit` caps the finished-SSA packet selection trees placed
 in temporary memory when the packet-grandchild-bank transform is enabled.
 `packet_grandchild_bank_sites` selects distinct `[round, group]` sites instead.
+`packet_grandchild_reload_banks` caps the number of distinct reload windows the
+selected sites can share (four by default).
 `packet_child_shared_bank_sites` names earlier child selectors that can borrow
 their grandchild bank and reuse its first-predicate routing vector.
 Every explicit site must pass the structural and lease checks. An empty list

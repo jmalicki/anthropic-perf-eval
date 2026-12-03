@@ -135,7 +135,7 @@ def main() -> int:
         row.setdefault("error", "the window solve did not produce a result")
     for entry in entries:
         solve = entry.get("solve") or {}
-        if solve.get("stop") == "wall-clock backstop":
+        if solve.get("stop") in ("wall-clock backstop", "early stop"):
             row.setdefault(
                 "error", f"window solve incomplete after {solve['deterministic_time']:.3f} deterministic time"
             )

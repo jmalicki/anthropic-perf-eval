@@ -163,3 +163,25 @@ def test_r4_overlap_on_anchored_shallow_records():
     instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
     assert not stats["budget_exceeded"]
     _replay_values(instructions, options)
+
+
+def test_digit_flow_form_replays():
+    options = _chain_options(False)
+    options["packet_records"][1] = options["packet_records"][1] | {"digit_flow": True}
+    instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
+    assert not stats["budget_exceeded"]
+    _replay_values(instructions, options)
+
+
+@pytest.mark.parametrize("overlap", [False, True])
+def test_single_anchor_bank_replays(overlap):
+    """The D3 -> D5 anchor goes through two shared 8-word banks (scalar stores right after
+    each record load, one vload) instead of the ALU transpose; with the R4 overlap the
+    stores are field readers ordered before the next overlapping load."""
+    options = _chain_options(False)
+    options["packet_records"][0] = options["packet_records"][0] | {"anchor_bank_count": 2, "fields": [2, 0, 1]}
+    if overlap:
+        options["packet_strided_selects"] = [[4, g, 2] for g in range(BATCH // 8)]
+    instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
+    assert not stats["budget_exceeded"]
+    _replay_values(instructions, options)
