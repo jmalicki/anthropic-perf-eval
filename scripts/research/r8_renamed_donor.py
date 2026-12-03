@@ -15,6 +15,7 @@ from scripts.kernel_lift import CAP, Graph, asap, check_schedule, condense, heig
 from scripts.reduced_ladder import tape_sha
 from scripts.research.constant_issue_repair import checked_ops
 from scripts.research.fixed_instruction_control import check_identity
+from scripts.research.frame_provenance import HEADER, INDEX_START, VALUES_START, bundle_effect, commit, entry_state
 from scripts.research.prefix_slice import check, counts, find_live_outs, slice_prefix, with_stores
 from scripts.research.scratch_version_layout import ScratchLayout, allocate
 from scripts.research.scratch_window_release import required_edges
@@ -62,6 +63,42 @@ def concrete_edges(code, ops, layout, seeds):
                         for reader in readers.pop(word, ()):
                             edges.setdefault((reader, issue), 0)
                         writers[word] = issue
+    return edges
+
+
+def finite_memory_edges(code, ops, layout):
+    """Build memory order from finite word footprints under the frozen header."""
+    if tuple(layout.header()) != HEADER:
+        raise ValueError("finite address replay requires the pinned frozen donor layout")
+    scratch, memory = entry_state(range(INDEX_START, VALUES_START))
+    memory_ops = defaultdict(list)
+    for op in ops:
+        if op.engine in ("load", "store") and op.slot[0] != "const":
+            memory_ops[op.cycle].append(op)
+    edges = {}
+    readers = defaultdict(set)
+    writers = {}
+    for tick, bundle in enumerate(code):
+        pending = []
+        for op in memory_ops[tick]:
+            event = bundle_effect({op.engine: [op.slot]}, scratch, memory, tick=tick)
+            if op.engine == "load":
+                for word in event.reads:
+                    if word in writers:
+                        edges[writers[word], op.index] = 1
+                    readers[word].add(op.index)
+            else:
+                if event.stores != event.definite:
+                    raise ValueError("expected fixed STORE footprints")
+                pending.append((op.index, event.stores))
+        for issue, words in pending:
+            for word in words:
+                if word in writers:
+                    edges.setdefault((writers[word], issue), 0)
+                for reader in readers.pop(word, ()):
+                    edges.setdefault((reader, issue), 0)
+                writers[word] = issue
+        commit(bundle_effect(bundle, scratch, memory, tick=tick), scratch, memory)
     return edges
 
 
@@ -216,8 +253,8 @@ def materialize(code, graph):
 
 
 def retime_fixed(code, layout, budget):
-    symbolic = ConservativeMemory(code, layout).run()
-    graph = renamed_graph(symbolic.ops, layout, symbolic.mem_edges)
+    ops = checked_ops({"instrs": code})
+    graph = renamed_graph(ops, layout, finite_memory_edges(code, ops, layout))
     physical, _ = scratch_edges(graph.ops)
     edges = graph.edges | {edge: max(lag, graph.edges.get(edge, 0)) for edge, lag in physical.items()}
     graph = replace(graph, edges=edges)
@@ -259,6 +296,11 @@ def study(tape, *, target, budget, fixed_budget):
     graph = renamed_graph(ops, layout, symbolic.mem_edges)
     report["raw_and_symbolic_memory"] = floor(graph)
     report["symbolic_flow_tail_cut"] = flow_tail_cut(graph)
+    finite = finite_memory_edges(code, ops, layout)
+    if any(finite.get(edge, -1) < lag for edge, lag in memory.items()):
+        raise ValueError("finite memory model missed an observed conflict")
+    graph = renamed_graph(ops, layout, finite)
+    report["raw_and_finite_memory"] = floor(graph)
     physical, placement = materialize(code, graph)
     report["allocated"] = placement | {
         "cycles": simulator_cycles(physical),
@@ -276,7 +318,7 @@ def study(tape, *, target, budget, fixed_budget):
     check(tape, physical, 32, 8, seeds)
     report["verified_output"] = {"cycles": simulator_cycles(physical), "sha256": tape_sha({"instrs": physical})}
     if budget:
-        report["free_scratch_symbolic_order_relaxation"] = relaxation(graph, target, budget)
+        report["free_scratch_finite_order_relaxation"] = relaxation(graph, target, budget)
     return report, physical
 
 
