@@ -147,6 +147,7 @@ class Outcome:
     bounds: list[Bound] = field(default_factory=list)
     note: str = ""
     reference_controls: dict[str, dict] = field(default_factory=dict)
+    native_controls: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -1391,11 +1392,13 @@ def native_cold_row(
     row = build(Path(out), height, batch, rounds, mode, scheduler_args=scheduler_args)
     if row["status"] != "ok":
         raise RuntimeError(f"native refused: {row.get('last_error')}")
-    instrs = json.loads((Path(out) / row["kernel"]).read_text())["instrs"]
+    kernel = Path(out) / row["kernel"]
+    instrs = json.loads(kernel.read_text())["instrs"]
     return {
         "cycles": row["cycles"],
         "slots": {e: row["slots"][e] for e in ENGINES},
         "instrs": instrs,
+        "kernel": str(kernel),
         "schedule_cycles": row.get("schedule_cycles"),
         "lb_cycles": row.get("lb_cycles"),
         "log": str(Path(out) / row["kernel"].replace(".kernel.json", ".log")),
@@ -1517,6 +1520,56 @@ PREFIX_FIXED_SOURCES = (
     "scripts/research/prefix_fixed_reference.py",
     "scripts/research/fixed_instruction_control.py",
 )
+PREFIX_NATIVE_FIXED_SOURCES = (
+    PREFIX_SOURCES
+    + PREFIX_FIXED_SOURCES
+    + (
+        "scripts/research/prefix_fixed_native.py",
+        "scripts/research/core_guided_retiming.py",
+        "scripts/research/scratch_order_cut.py",
+        "solver/count_bounds/replay.py",
+        "problem.py",
+        "uv.lock",
+    )
+)
+
+
+def cached_fixed_native(kernel: Path, out: Path) -> dict:
+    """Reuse the control across donors only when the exact native tape and solver match."""
+    import hashlib
+    from tempfile import NamedTemporaryFile
+
+    from scripts.research.prefix_fixed_native import verify_cached
+
+    tape = json.loads(kernel.read_text())
+    budget = (PREFIX_REFERENCE_DTIME, PREFIX_REFERENCE_WORKERS, PREFIX_REFERENCE_SEED)
+    dimensions = tuple(tape[key] for key in ("forest_height", "batch_size", "rounds")) + (
+        tape.get("values_only", True),
+    )
+    source_hash = tape_sha(tape)
+    digest = hashlib.sha256(json.dumps((source_hash, dimensions, budget)).encode())
+    for source in PREFIX_NATIVE_FIXED_SOURCES:
+        digest.update((ROOT / source).read_bytes() + b"\0")
+    path = out / "prefix-fixed-native" / f"{digest.hexdigest()[:24]}.json"
+    cached = path.exists()
+    if cached:
+        controls = json.loads(path.read_text())
+    else:
+        controls = call_isolated("scripts.research.prefix_fixed_native:measure_path", str(kernel.resolve()), *budget)
+    if controls["source_sha256"] != source_hash:
+        raise RuntimeError("native prefix control was measured on a different tape")
+    if cached:
+        verify_cached(tape, controls)
+    elif not controls["fixed_cpsat"]["hit_wall_clock"]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+            json.dump(controls, tmp)
+        Path(tmp.name).replace(path)
+    return {
+        kind: {k: v for k, v in controls[kind].items() if k != "bundles"}
+        | {"source_sha256": source_hash, "layouts": controls["layouts"]}
+        for kind in ("greedy", "fixed_cpsat")
+    }
 
 
 def cached_prefix_slice(public: int, groups: int, rounds: int, out: Path) -> dict:
@@ -1600,6 +1653,7 @@ def prefix_native_row(groups: int, rounds: int, variant: str, out: str, solver_o
     row = build(groups, rounds, variant, Path(out), NativeCpsat(**solver_options))
     kernel = Path(out) / f"h10-b{8 * groups}-r{rounds}-{variant}.kernel.json"
     row["instrs"] = json.loads(kernel.read_text())["instrs"]
+    row["kernel"] = str(kernel)
     return row
 
 
@@ -1707,6 +1761,7 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
             reference=reference,
             bounds=bounds + solved,
             reference_controls={"fixed_cpsat": {k: v for k, v in fixed_ref.items() if k != "bundles"}},
+            native_controls=cached_fixed_native(Path(native_row["kernel"]), ctx.out),
         )
 
     return run
