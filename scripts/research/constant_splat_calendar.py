@@ -100,24 +100,31 @@ def dead_setup(goal, versions):
     return frozenset(removed)
 
 
+def word_replacement_window(goal, word, removed, versions, horizon):
+    low, high = 0, horizon - 1
+    history = versions.writes[word]
+    i = bisect_left(versions.ticks[word], goal[0])
+    previous = next((s for s in reversed(history[:i]) if s not in removed), None)
+    following = next((s for s in history[i + 1 :] if s not in removed), None)
+    if previous is not None:
+        low = max(low, previous[0] + 1)
+    if following is not None:
+        high = min(high, following[0] - 1)
+    for reader in versions.readers[word, previous]:
+        if reader not in removed:
+            low = max(low, reader[0])
+    for reader in versions.readers[word, goal]:
+        if reader not in removed:
+            high = min(high, reader[0] - 1)
+    return low, high
+
+
 def replacement_window(goals, removed, versions, horizon):
     low, high = 0, horizon - 1
     for goal in goals:
         for word in write_words(goal):
-            history = versions.writes[word]
-            i = bisect_left(versions.ticks[word], goal[0])
-            previous = next((s for s in reversed(history[:i]) if s not in removed), None)
-            following = next((s for s in history[i + 1 :] if s not in removed), None)
-            if previous is not None:
-                low = max(low, previous[0] + 1)
-            if following is not None:
-                high = min(high, following[0] - 1)
-            for reader in versions.readers[word, previous]:
-                if reader not in removed:
-                    low = max(low, reader[0])
-            for reader in versions.readers[word, goal]:
-                if reader not in removed:
-                    high = min(high, reader[0] - 1)
+            a, b = word_replacement_window(goal, word, removed, versions, horizon)
+            low, high = max(low, a), min(high, b)
     return low, high
 
 
@@ -214,6 +221,86 @@ def proposals(tape, constants, versions):
         yield from plans.values()
 
 
+def _match_lane_ports(choices):
+    """Find a complete matching of required words to individual issue slots."""
+    owner = {}
+
+    def take(word, visited):
+        for port in choices[word]:
+            if port in visited:
+                continue
+            visited.add(port)
+            if port not in owner or take(owner[port], visited):
+                owner[port] = word
+                return True
+        return False
+
+    for word in sorted(choices, key=lambda word: (len(choices[word]), word)):
+        if not take(word, set()):
+            return None
+    return owner
+
+
+def literal_port_proposals(tape, constants, versions):
+    """Offer an already allocated literal vector as its observed scalar writes."""
+    program = tape["instrs"]
+    occupied = [Counter({engine: len(slots) for engine, slots in bundle.items()}) for bundle in program]
+    total = Counter()
+    for row in occupied:
+        total.update(row)
+    for goal in sorted(versions.slots):
+        tick, engine, slot = goal
+        if engine != "valu" or slot[0] not in PURE:
+            continue
+        words = list(write_words(goal))
+        if len(words) != VLEN:
+            continue
+        literal = constants[tick + 1][words[0]]
+        if literal is None or any(constants[tick + 1][word] != literal for word in words):
+            continue
+        removed = dead_setup(goal, versions)
+        reclaimed = Counter((cycle, kind) for cycle, kind, _ in removed)
+        choices, anchors = {}, {}
+        for word in words:
+            if all(reader in removed for reader in versions.readers[word, goal]):
+                continue
+            low, high = word_replacement_window(goal, word, removed, versions, len(program))
+            options = []
+            for cycle in range(low, high + 1):
+                if not program[cycle]:
+                    continue
+                for kind in ("flow", "load"):
+                    spare = CAP[kind] - occupied[cycle][kind] + reclaimed[cycle, kind]
+                    if spare <= 0:
+                        continue
+                    if kind == "flow" and cycle not in anchors:
+                        values = available_words(cycle, constants, versions, removed, words[0])
+                        initial = min(values, default=None)
+                        anchors[cycle] = None if initial is None else (values[initial], initial)
+                    if kind != "flow" or anchors[cycle] is not None:
+                        options.extend((cycle, kind, ordinal) for ordinal in range(spare))
+            choices[word] = sorted(
+                options,
+                key=lambda slot: (
+                    slot[2] < CAP[slot[1]] - occupied[slot[0]][slot[1]],
+                    total[slot[1]] / CAP[slot[1]],
+                    slot,
+                ),
+            )
+        chosen = _match_lane_ports(choices)
+        if chosen is None:
+            continue
+        inserted = []
+        for (cycle, kind, _), word in sorted(chosen.items()):
+            if kind == "load":
+                command = ("const", word, literal)
+            else:
+                address, initial = anchors[cycle]
+                command = ("add_imm", word, address, (literal - initial) & MASK)
+            inserted.append((cycle, kind, command))
+        yield Recipe(goal, "literal-ports", removed, tuple(inserted))
+
+
 def broadcast_groups(versions, *, include_arithmetic=False):
     lanes = {}
     for slot in sorted(versions.slots):
@@ -290,11 +377,15 @@ def compact_earlier_broadcasts(tape, *, include_arithmetic=False):
             return result, changes
 
 
-def apply(tape, plan):
+def apply(tape, plan, *, preserve_charged_rows=False):
     remaining = [slot for slot in source_slots(tape) if slot not in plan.removed]
     bundles: list[dict] = [{} for _ in tape["instrs"]]
     for tick, engine, slot in (*remaining, *plan.inserted):
         bundles[tick].setdefault(engine, []).append(list(slot))
+    if preserve_charged_rows:
+        for source, output in zip(tape["instrs"], bundles, strict=True):
+            if source and not output:
+                output[next(iter(source))] = []
     if any(len(items) > CAP[engine] for bundle in bundles for engine, items in bundle.items()):
         raise ValueError("a synthesized setup exceeds a physical issue width")
     reference = operations(source_slots(tape))
@@ -318,6 +409,37 @@ def describe(plan):
     }
 
 
+def best_literal_port_setup(tape):
+    frozen, _ = layouts(tape, require_complete=True)
+    nodes = tape.get("n_nodes", frozen.n_nodes)
+    if type(nodes) is not int or nodes != frozen.n_nodes:
+        raise ValueError("n_nodes must match the complete benchmark tree")
+    validate_straight_line_tape(tape["instrs"])
+    versions = Versions(tape["instrs"])
+    plans = sorted(literal_port_proposals(tape, paired_constants(tape), versions), key=Recipe.rank)
+    rejected = []
+    for plan in plans:
+        try:
+            result = apply(tape, plan, preserve_charged_rows=True)
+        except ValueError as exc:
+            rejected.append(describe(plan) | {"reason": str(exc)})
+            continue
+        counts = Counter(engine for _, engine, _ in plan.inserted)
+        counts.subtract(engine for _, engine, _ in plan.removed)
+        report = {
+            "parent_sha256": digest(tape),
+            "result_sha256": digest(result),
+            "candidate_count": len(plans),
+            "chosen": describe(plan),
+            "issue_changes": {engine: count for engine, count in sorted(counts.items()) if count},
+            "rejected": rejected,
+        }
+        if "physical_postpass" in result:
+            report["parent_physical_postpass"] = result.pop("physical_postpass")
+        return result, report
+    raise ValueError("no verified constant vector placement on scalar issue ports")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tape", type=Path)
@@ -325,28 +447,41 @@ def main():
     parser.add_argument("--report", required=True, type=Path)
     parser.add_argument(
         "--mode",
-        choices=("auto", "scalar-lanes", "scalar-and-broadcast", "broadcast", "earlier-broadcasts", "earlier-uniform"),
+        choices=(
+            "auto",
+            "scalar-lanes",
+            "scalar-and-broadcast",
+            "broadcast",
+            "earlier-broadcasts",
+            "earlier-uniform",
+            "literal-ports",
+        ),
         default="auto",
     )
     args = parser.parse_args()
     tape = read_json(args.tape)
-    if args.mode in ("earlier-broadcasts", "earlier-uniform"):
+    if args.mode in ("earlier-broadcasts", "earlier-uniform", "literal-ports"):
         try:
             outputs = (args.out, args.report)
             require_distinct_outputs(outputs, inputs=(args.tape,))
             if any(path.exists() or path.is_symlink() for path in outputs):
                 raise ValueError("refusing to overwrite a setup output")
-            result, changes = compact_earlier_broadcasts(tape, include_arithmetic=args.mode == "earlier-uniform")
-            report = {"parent_sha256": digest(tape), "result_sha256": digest(result), "chosen": changes}
-            if changes and "physical_postpass" in tape:
-                report["parent_physical_postpass"] = tape["physical_postpass"]
+            if args.mode == "literal-ports":
+                result, report = best_literal_port_setup(tape)
+                count = report["chosen"]["lanes_saved"]
+            else:
+                result, changes = compact_earlier_broadcasts(tape, include_arithmetic=args.mode == "earlier-uniform")
+                report = {"parent_sha256": digest(tape), "result_sha256": digest(result), "chosen": changes}
+                if changes and "physical_postpass" in tape:
+                    report["parent_physical_postpass"] = tape["physical_postpass"]
+                count = len(changes)
             for path, content in ((args.out, result), (args.report, report)):
                 with path.open("x") as output:
                     json.dump(content, output, separators=(",", ":"))
                     output.write("\n")
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
-        print(digest(result), args.mode, len(changes))
+        print(digest(result), args.mode, count)
         return
     constants = paired_constants(tape)
     candidates = sorted(
