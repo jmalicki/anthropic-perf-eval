@@ -28,6 +28,8 @@ The [memory-flow cut](memory-flow.md) isolates the producer versions behind this
 
 ## Search from the prepared tape
 
+The [native-to-881 command](native-cold-route.md) starts earlier in the lineage and discovers both calendar contractions from the generated 883-cycle reserve tape.
+
 The search takes the prepared kernel JSON and discovers a shorter calendar from its physical operations and dependencies. It tries one-tick contractions at the head and tail, then moves overflow through overlapping CP-SAT windows. It uses the literal and vector encoder whenever the remaining overload could be resolved by changing issue engines. Successful output has strictly fewer executed bundles and preserves final memory and the write footprint under both header layouts. The report records consumed deterministic solver time and the emitted slots for every changed encoding.
 
 ```sh

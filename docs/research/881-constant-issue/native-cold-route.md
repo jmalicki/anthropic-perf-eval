@@ -1,0 +1,49 @@
+# Cold recovery from native 883 to 881
+
+The [cold retiming command](../../../scripts/research/cold_native_retiming.py) takes one generated native reserve tape. It discovers the two calendar contractions and writes the verified physical kernel and an optional stage report. The report records the new tape's instruction digest at each rewrite and the deterministic work of each solve.
+
+1. Discover earlier equal store pointers and retire their redundant address additions. Lower unit FMAs and allocate physical scratch with a four-cycle reuse guard. [Store-pointer pass](../native-store-pointer-reuse.md)
+2. Search precedence-closed cuts and local retiming windows for an 882-tick seed with at most one extra FLOW issue. Synthesize its affine startup on both header layouts and select the temporary with the greatest forward reuse slack after its final read. [Calendar and affine startup](../882-affine-flow/discovered-startup.md)
+3. Move uniform arithmetic setup to earlier broadcasts where their original inputs and scratch lifetimes permit it. Share equal physical operands to retire additional issues. [Preparation and contraction](cold-preparation.md)
+4. Contract the prepared physical schedule to 881 and resolve the remaining overload with an exact same-tick encoding. Replay the emitted tape symbolically against the generated affine tape on both header layouts.
+
+## Verified run
+
+The reserve plan regenerated the source instructions byte for byte, with SHA-256 `4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b`. The physical compiler removed 30 redundant address additions, lowered 32 unit FMAs, and verified 145,999 scratch-word reads after allocation. The regenerated guarded source matched the published parent instruction digest.
+
+| Solve | Consumed deterministic work | Result |
+| --- | ---: | --- |
+| FLOW calendar | 9.03950615 | 882 ticks, one extra FLOW issue at tick 109 |
+| Affine startup | 0.09604703 | 882 executed cycles, bank at word 1528 with next overwrite at tick 315 |
+| Operand sharing | 0 | Seven retired issues after moving two broadcasts earlier |
+| Final contraction and encoding | 72.85460223 | 881 executed cycles |
+| Total | **81.99015541** | **Verified physical tape** |
+
+The final ordered instruction SHA-256 is `a7c4d095e843e93476879451eab80ddef3f61ac51f533675aea724a5e299f4a2`. The output matched the previously measured maximum-slack result byte for byte in a comparison after emission. It passed strict upstream correctness and all eight speed thresholds. Both header layouts preserved the memory frame and wrote exactly 256 index words and 256 value words.
+
+## Reproduction
+
+Use the project's release Rust extension to export the 883 tape from the [reserve plan](../native-reserve-shift.md). The cold retiming stage takes that JSON as its only tape input. Run it under solver slot S with unused output paths.
+
+```sh
+run=$(mktemp -d)
+uv run python scripts/build_slot.py run --slot any-build --who native-reserve-export \
+  --purpose "Export the native reserve kernel" --minutes 3 -- \
+  uv run python -m scripts.research.greedy_neighbourhood \
+  --plan docs/studies/stage1-graded-883-plan.json --control-only \
+  --only plan/justify10 --out "$run/native"
+native="$run/native/control.plan.justify10.kernel.json"
+uv run python scripts/build_slot.py run --slot S --who native-cold-retime \
+  --purpose "Discover and verify the 881-cycle kernel" --minutes 7 -- \
+  uv run python -m scripts.research.cold_native_retiming "$native" \
+  --out "$run/recovered.json" --report "$run/stages.json"
+uv run python scripts/build_slot.py run --slot any-build --who native-cold-grade \
+  --purpose "Grade and check both memory frames" --minutes 3 -- \
+  sh -c '
+    scripts/check_upstream.sh --strict --kernel "$1" &&
+    uv run python -m scripts.memory_contract_report --kernel "$1" \
+      --contract frame-preserving --layouts all --enforce
+  ' _ "$run/recovered.json"
+```
+
+The default deterministic budgets are 12 for FLOW calendar discovery, 5 for affine startup selection, 1 for operand sharing, and 95 for the final contraction and encoding. The affine startup CLI also exposes `--prefer-forward-slack` when running the 883→882 stages separately. It discovers the FLOW calendar when the optional seed argument is omitted.
