@@ -8,6 +8,7 @@ from scripts.research.physical_operand_sharing import instruction_sha
 from scripts.research.retiming_price_certificate import Certificate, Graph, Price, minimum_price_clocks, verify
 from scripts.research.scratch_order_cut import decode
 from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
+from scripts.research.scratch_window_release import release_window
 from scripts.research.shadow_scratch import (
     _logical_operands,
     allocate_shadow,
@@ -87,6 +88,33 @@ def test_paired_clock_recolor_physically_separates_reversed_writers():
     assert output["instrs"][1]["load"][0][1] == output["instrs"][2]["flow"][0][2]
     with pytest.raises(ValueError, match="before its write"):
         place_clock_vector(source, [2, 1, 0])
+
+
+def test_window_release_finds_a_physical_renaming_for_an_artificial_waw():
+    source = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"load": [["const", 0, 7]]},
+            {"flow": [["add_imm", 2, 0, 2]]},
+            {"flow": [["add_imm", 3, 0, 3]]},
+            {"load": [["const", 2, 11]]},
+        ],
+    }
+    cutoffs = [
+        {"operations": [2], "at_or_before": True, "tick": 1},
+        {"operations": [3], "at_or_before": True, "tick": 2},
+    ]
+    clocks, report = release_window(
+        source, [0, 1, 1, 2], anchor=1, stop=2, horizon=4, radius=3, resource="flow", cutoffs=cutoffs
+    )
+    assert clocks == [0, 2, 1, 2]
+    assert report["targets"] == (1,)
+    assert report["original_work"] == 2
+    assert report["recolored_work"] == report["capacity"] == 1
+    _, placement = place_clock_vector(source, clocks)
+    assert placement["moved_components"] == 1
 
 
 def test_preserves_temporal_memory_precedence_and_all_scratch_reads():
