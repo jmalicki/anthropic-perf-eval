@@ -3337,17 +3337,19 @@ fn schedule_ssa_greedy_core(
 
                 // Check scratch budget with same-cycle reuse model:
                 // VRegs that will be freed when this op runs (their last use) reduce pressure.
-                let added: Vec<VReg> = match dest.map(|d| write_groups.counted(d)) {
+                // A two-op select uses one vector for its subtract result in this phase.
+                // The destination takes its place at cycle + 1, when the temporary expires.
+                let issue_dest = if engine == Engine::Valu && is_two_op_select(&ops[idx]) {
+                    ops[idx].sub_temp_vreg
+                } else {
+                    dest
+                };
+                let added: Vec<VReg> = match issue_dest.map(|d| write_groups.counted(d)) {
                     // Later lanes of a write group land in the block its first lane reserved.
                     Some(counted) if live_vregs.contains(&counted) => vec![],
                     Some(counted) => vec![counted],
                     None => vec![],
                 };
-                // The two-op multiply_add form also holds its subtract result (`sub_temp`).
-                let mut added = added;
-                if engine == Engine::Valu && is_two_op_select(&ops[idx]) {
-                    added.extend(ops[idx].sub_temp_vreg);
-                }
                 let words_added: usize = added.iter().map(|v| v.size()).sum();
                 // Exactly what the release loop below frees: every value (operand, keep_live
                 // or vector-group alias) for which this op is the last remaining reader.
