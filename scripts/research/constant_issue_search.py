@@ -27,6 +27,7 @@ from scripts.research.constant_issue_repair import (
 # arithmetic lanes and the demand that cannot switch engines still count.
 CAPACITY = {"lanes": CAP["alu"] + VLEN * CAP["valu"], **CAP}
 WEIGHT = {"lanes": 1, "alu": 1, "valu": 8, "load": 8, "flow": 8, "store": 8}
+CUT_WEIGHT = {**WEIGHT, "valu": 1}
 
 
 @dataclass
@@ -64,8 +65,8 @@ class CalendarProblem:
                 excess[int(tick), engine] = int(count[tick] - capacity)
         return excess
 
-    def contractions(self, edge_width: int):
-        """Best precedence-closed contraction at each end, in stable cut order."""
+    def contractions(self, edge_width: int | None):
+        """Rank one-tick closed cuts at each end or across the entire tape."""
         times = np.array(self.source)
         last = max(self.source)
         # Tight edges imply that moving a child earlier also moves its parent.
@@ -87,16 +88,35 @@ class CalendarProblem:
             return []
 
         seeds = []
-        head = range(min(last + 1, edge_width))
-        tail = range(max(0, last + 1 - edge_width), last + 1)
-        for side, cuts in (("head", head), ("tail", tail)):
+        if edge_width is None:
+            regions = (("all", range(last + 1)),)
+        else:
+            head = range(min(last + 1, edge_width))
+            tail = range(max(0, last + 1 - edge_width), last + 1)
+            regions = (("head", head), ("tail", tail))
+        for side, cuts in regions:
             best = None
+            best_rank = None
             for cut in cuts:
                 for boundary, kind in ((latest_descendant, "early"), (earliest_ancestor, "late")):
                     moved = forced | (allowed & (boundary >= cut))
                     candidate = times - moved
-                    score = overflow_cost(self.overflow(candidate))
-                    if best is None or score < best[0]:
+                    excess = self.overflow(candidate)
+                    score = overflow_cost(excess)
+                    if edge_width is None:
+                        # Rank all cuts by issue pressure, then concentrate the
+                        # same excess into fewer ticks for the local repair.
+                        rank = (
+                            overflow_cost(excess, CUT_WEIGHT),
+                            len({tick for tick, _ in excess}),
+                            sum(excess.values()),
+                            kind,
+                            cut,
+                        )
+                    else:
+                        rank = (score,)
+                    if best_rank is None or rank < best_rank:
+                        best_rank = rank
                         best = (score, side, cut, kind, candidate.tolist())
             if best is not None and all(best[-1] != old[-1] for old in seeds):
                 seeds.append(best)
@@ -111,8 +131,8 @@ class CalendarProblem:
                 high[parent] = min(high[parent], high[child] - lag)
 
 
-def overflow_cost(rows):
-    return sum(WEIGHT[engine] * excess for (_, engine), excess in rows.items())
+def overflow_cost(rows, weights=WEIGHT):
+    return sum(weights[engine] * excess for (_, engine), excess in rows.items())
 
 
 def repair_window(problem, times, overflow, begin, end, radius, mode, budget):
@@ -252,17 +272,21 @@ def discover(tape, deterministic_time=75.0, edge_width=65):
         ]
         return result
 
-    seeds = problem.contractions(edge_width)
+    status, result = search_windows(problem, problem.contractions(edge_width), report, remaining, encode)
+    return finish(status, result)
+
+
+def search_windows(problem, seeds, report, remaining, accept):
+    """Walk overfull rows through overlapping bounded CP-SAT windows."""
+    horizon = max(problem.source)
     if not seeds:
-        return finish("tight_path")
+        return "tight_path", None
     for score, side, cut, kind, seed_times in seeds:
         seed = {"side": side, "cut": cut, "closure": kind, "weighted_overflow": score}
         overflow = problem.overflow(seed_times)
-        if result := encode(seed_times, overflow, seed):
-            return finish("recovered", result)
+        if result := accept(seed_times, overflow, seed):
+            return "recovered", result
 
-    # First evacuate from the head (where the header-derived literals are
-    # available), then try the tail if the preceding neighborhoods finish.
     for best_cost, side, cut, kind, best in seeds:
         seed = {"side": side, "cut": cut, "closure": kind, "weighted_overflow": best_cost}
         for span, radius, slice_time in WINDOWS:
@@ -271,7 +295,7 @@ def discover(tape, deterministic_time=75.0, edge_width=65):
                 seen = set()
                 for _ in range(80):
                     if remaining() <= 0:
-                        return finish("budget_exhausted")
+                        return "budget_exhausted", None
                     overflow = problem.overflow(times)
                     choices = windows_for_overflow(overflow, horizon, min(span, horizon), mode == "left")
                     window = next((key for key in choices if key not in seen), None)
@@ -290,9 +314,44 @@ def discover(tape, deterministic_time=75.0, edge_width=65):
                     score = overflow_cost(overflow)
                     if score < best_cost:
                         best_cost, best = score, times
-                    if result := encode(times, overflow, seed):
-                        return finish("recovered", result)
-    return finish("neighborhoods_exhausted")
+                    if result := accept(times, overflow, seed):
+                        return "recovered", result
+    return "neighborhoods_exhausted", None
+
+
+def find_flow_calendar(graph, deterministic_time):
+    """Find a one-tick contraction with at most one projected FLOW excess."""
+    if not math.isfinite(deterministic_time) or deterministic_time < 0:
+        raise ValueError("deterministic budget must be finite and nonnegative")
+    problem = CalendarProblem.from_graph(graph)
+    horizon = max(problem.source)
+    report = {
+        "target_ticks": horizon,
+        "deterministic_budget": deterministic_time,
+        "calendar_deterministic_time": 0.0,
+        "window_solves": 0,
+    }
+
+    def remaining():
+        return deterministic_time - report["calendar_deterministic_time"]
+
+    def accept(times, overflow, seed):
+        if any(engine != "flow" for _, engine in overflow) or sum(overflow.values()) > 1:
+            return None
+        physical = [times[group] for group in problem.groups.group]
+        if any(not 0 <= tick < horizon for tick in physical) or any(
+            physical[a] + lag > physical[b] for (a, b), lag in graph.edges.items()
+        ):
+            raise ValueError("contraction violates the original physical dependencies or horizon")
+        report["seed"] = seed
+        report["calendar_overflow"] = [
+            {"tick": tick, "engine": engine, "excess": excess} for (tick, engine), excess in sorted(overflow.items())
+        ]
+        return physical
+
+    status, times = search_windows(problem, problem.contractions(None), report, remaining, accept)
+    report["status"] = "flow_calendar" if times is not None else status
+    return times, report
 
 
 def main():

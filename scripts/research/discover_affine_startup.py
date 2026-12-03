@@ -296,15 +296,16 @@ def discover(tape, graph, times, budget, *, prefer_slack=False):
                 recipe = ("multiply_add", dest, pred, solver.value(setup[recipe][1]), no)
             plan["alternatives"].append(dict(operation=i, original=original, slot=list(recipe)))
     if prefer_slack:
-        report["banks"] = []
+        banks = []
         horizon = max(times) + 1
         for key, final_read in sorted(last_use.items()):
             tick, _ = key
             base = solver.value(setup[key][1])
             expires = free_vector_until(graph.ops, times, tick, horizon)[base]
-            report["banks"].append(
+            banks.append(
                 {"base": base, "setup": tick, "last_use": final_read, "expiry": expires, "slack": expires - final_read}
             )
+        report["banks"] = banks
     return plan, report
 
 
