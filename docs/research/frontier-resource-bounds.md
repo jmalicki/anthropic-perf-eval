@@ -77,6 +77,25 @@ extended by the frontier maxima. The small exhaustive controls compare every
 legal assignment, including optional intervals, guarded precedence, affine
 interval offsets, and a bound that requires transitive resource events.
 
+## Matched deterministic solves
+
+Each row uses the same complete hint for its export and the same one-worker
+settings. All six runs returned FEASIBLE at the deterministic limit. The
+full-model checker accepted each returned assignment.
+
+| Export | Formulation | Added rows | Incumbent | Best bound | Deterministic time used | Branches |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| R16 reserve | Factored only | 0 | 901 | 878 | 4.001351 | 8,793 |
+| R16 reserve | Immediate | 36 | 901 | 878 | 4.001252 | 8,785 |
+| R16 reserve | Transitive | 53 | 901 | 878 | 4.001157 | 8,795 |
+| R9 two-hop | Factored only | 0 | 617 | 499 | 4.001206 | 7,601 |
+| R9 two-hop | Immediate | 35 | 617 | 499 | 4.000838 | 7,939 |
+| R9 two-hop | Transitive | 40 | 617 | 499 | 4.001407 | 7,431 |
+
+The tighter frontier domains leave the measured incumbents and objective bounds
+at the baseline values on both exports. The tested comparison gives no basis
+for making the additional rows a solver default.
+
 ## Replay
 
 The decoded export SHA-256 values are `06579f74de0a9d618d840e91d5cf0391db8b0032ba657c9d4380ee77d22023e7`
