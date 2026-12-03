@@ -7,7 +7,9 @@ from dataclasses import asdict, dataclass
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from ortools.linear_solver import pywraplp
 
@@ -120,6 +122,33 @@ def discover(graph: Graph, calendar: BucketCalendar, deterministic_time: float) 
     return Discovery(status_name, iterations, total_slack, *stats, len(checked), None, None, None)
 
 
+def require_new_output(source: Path, destination: Path) -> None:
+    try:
+        destination.lstat()
+    except FileNotFoundError:
+        return
+    try:
+        aliases_source = destination.samefile(source)
+    except FileNotFoundError:
+        aliases_source = False
+    if aliases_source:
+        raise ValueError("certificate path aliases the source input")
+    raise FileExistsError(f"certificate path already exists: {destination}. Choose a new path.")
+
+
+def write_certificate(destination: Path, certificate: Certificate) -> None:
+    # Publish the complete file atomically. link fails if any entry, including
+    # a symlink to the input, appeared at the destination during discovery.
+    encoded = json.dumps(asdict(certificate), indent=2) + "\n"
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent) as temporary:
+        temporary.write(encoded)
+        temporary.flush()
+        try:
+            os.link(temporary.name, destination)
+        except FileExistsError as exc:
+            raise FileExistsError(f"certificate path appeared during discovery: {destination}") from exc
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="compact graph, kernel_lift graph or native tape JSON")
@@ -129,9 +158,13 @@ def main() -> int:
     parser.add_argument("--endpoints", type=int, nargs=2, metavar=("HEAD", "TAIL"), default=(4, 2))
     parser.add_argument("--interior-width", type=int, help="maximum width of an interior bucket")
     parser.add_argument("--deterministic-time", type=float, default=32.0)
-    parser.add_argument("--certificate", type=Path, help="write a verified certificate for the independent checker")
+    parser.add_argument(
+        "--certificate", type=Path, help="write a verified certificate to a new path for the independent checker"
+    )
     args = parser.parse_args()
     try:
+        if args.certificate is not None:
+            require_new_output(args.input, args.certificate)
         raw = args.input.read_bytes()
         data = json.loads(raw)
         if "relaxed_scratch" in data:
@@ -154,8 +187,10 @@ def main() -> int:
         }
         if "instrs" in data:
             report.update(tape_sha256=tape_key(data["instrs"]), header_words=[7, 8])
-        if result.certificate is not None and args.certificate:
-            args.certificate.write_text(json.dumps(asdict(result.certificate), indent=2) + "\n")
+        report["certificate_file"] = None
+        if result.certificate is not None and args.certificate is not None:
+            write_certificate(args.certificate, result.certificate)
+            report["certificate_file"] = str(args.certificate)
     except (OSError, AttributeError, KeyError, TypeError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
     print(json.dumps(report, indent=2, allow_nan=False))

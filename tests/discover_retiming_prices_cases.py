@@ -69,10 +69,10 @@ def test_rounding_merges_adjacent_intervals_and_keeps_different_weights():
     )
 
 
-def test_cli_emits_only_verified_standalone_certificate(tmp_path, monkeypatch, capsys):
+@pytest.fixture
+def mixed_input(tmp_path):
     graph = mixed_graph()
     source = tmp_path / "graph.json"
-    certificate = tmp_path / "prices.json"
     source.write_text(
         json.dumps(
             {
@@ -84,14 +84,87 @@ def test_cli_emits_only_verified_standalone_certificate(tmp_path, monkeypatch, c
             }
         )
     )
+    return graph, source
+
+
+def test_cli_emits_only_verified_standalone_certificate(tmp_path, mixed_input, monkeypatch, capsys):
+    graph, source = mixed_input
+    certificate = tmp_path / "prices.json"
     args = ["prices", str(source), "--horizon", "2", "--certificate", str(certificate)]
     monkeypatch.setattr(sys, "argv", [*args, "--endpoints", "0", "0"])
     assert discovery.main() == 1
     assert not certificate.exists()
-    assert json.loads(capsys.readouterr().out)["status"] == "unresolved"
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "unresolved"
+    assert report["certificate_file"] is None
     monkeypatch.setattr(sys, "argv", [*args, "--endpoints", "0", "0", "--interior-width", "1"])
     assert discovery.main() == 0
     receipt = json.loads(capsys.readouterr().out)
     assert receipt["status"] == "capacity_infeasible"
     assert receipt["bucket_ends"] == [0, 1]
+    assert receipt["certificate_file"] == str(certificate)
     assert verify(graph, Certificate.from_json(json.loads(certificate.read_text()))).deficit == 1
+
+
+def test_cli_refuses_previous_certificate_for_an_unresolved_rerun(tmp_path, mixed_input, monkeypatch, capsys):
+    graph, source = mixed_input
+    certificate = tmp_path / "prior.json"
+    args = ["prices", str(source), "--horizon", "2", "--certificate", str(certificate)]
+    monkeypatch.setattr(sys, "argv", [*args, "--endpoints", "1", "1"])
+    assert discovery.main() == 0
+    assert json.loads(capsys.readouterr().out)["certificate_file"] == str(certificate)
+    previous = certificate.read_bytes()
+    assert verify(graph, Certificate.from_json(json.loads(previous))).deficit == 1
+    monkeypatch.setattr(sys, "argv", [*args, "--endpoints", "0", "0"])
+    with pytest.raises(SystemExit) as stopped:
+        discovery.main()
+    assert stopped.value.code == 2
+    assert "certificate path already exists" in capsys.readouterr().err
+    assert certificate.read_bytes() == previous
+
+
+@pytest.mark.parametrize("kind", ["direct", "hardlink", "symlink", "dangling"])
+def test_cli_refuses_input_aliases_and_dangling_symlinks(kind, tmp_path, mixed_input, monkeypatch, capsys):
+    _, source = mixed_input
+    contents = source.read_bytes()
+    destination = tmp_path / "certificate.json"
+    if kind == "direct":
+        destination = source
+    elif kind == "hardlink":
+        destination.hardlink_to(source)
+    elif kind == "symlink":
+        destination.symlink_to(source.name)
+    else:
+        destination.symlink_to("missing.json")
+    monkeypatch.setattr(sys, "argv", ["prices", str(source), "--horizon", "2", "--certificate", str(destination)])
+    with pytest.raises(SystemExit) as stopped:
+        discovery.main()
+    assert stopped.value.code == 2
+    error = capsys.readouterr().err
+    assert ("certificate path already exists" if kind == "dangling" else "aliases the source input") in error
+    assert source.read_bytes() == contents
+    if kind != "dangling":
+        assert destination.samefile(source)
+    else:
+        assert destination.is_symlink()
+
+
+def test_cli_exclusive_publication_protects_link_created_during_discovery(tmp_path, mixed_input, monkeypatch, capsys):
+    _, source = mixed_input
+    contents = source.read_bytes()
+    destination = tmp_path / "certificate.json"
+    original = discovery.discover
+
+    def install_link_then_verify(graph, calendar, deterministic_time):
+        destination.hardlink_to(source)
+        return original(graph, calendar, deterministic_time)
+
+    monkeypatch.setattr(discovery, "discover", install_link_then_verify)
+    monkeypatch.setattr(sys, "argv", ["prices", str(source), "--horizon", "2", "--certificate", str(destination)])
+    with pytest.raises(SystemExit) as stopped:
+        discovery.main()
+    assert stopped.value.code == 2
+    assert "certificate path appeared during discovery" in capsys.readouterr().err
+    assert destination.samefile(source)
+    assert source.read_bytes() == contents
+    assert set(tmp_path.iterdir()) == {source, destination}

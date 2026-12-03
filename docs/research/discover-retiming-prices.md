@@ -5,8 +5,8 @@ The [bucket calendar](retiming-buckets.md) can supply a floating-point search fo
 ```sh
 uv run python -m scripts.research.discover_retiming_prices guarded.kernel.json \
   --horizon 882 --endpoints 4 2 --deterministic-time 32 \
-  --certificate /tmp/price-882.json
-uv run python -m scripts.research.retiming_price_certificate guarded.kernel.json /tmp/price-882.json
+  --certificate /tmp/price-882.json &&
+  uv run python -m scripts.research.retiming_price_certificate guarded.kernel.json /tmp/price-882.json
 ```
 
 Omitting `--advance` or `--delay` leaves that direction limited by the horizon and precedence. Use `--endpoints HEAD TAIL` to make those first and last ticks unit buckets. Optional `--interior-width` partitions the remaining interval. The report records the exact input digest, movement limits, inclusive bucket ends, the iteration count and configured deterministic work budget for one-thread GLOP, and any verified certificate. GLOP's Python interface reports iterations but does not expose consumed deterministic units.
@@ -17,7 +17,7 @@ CP-SAT and GLOP use the same inclusive cutoff variables, projected precedence ar
 
 The discovery command tries a fixed sequence of integer scales and rounds each price independently. It combines adjacent equal-weight intervals and divides out a common factor. Each distinct nonempty candidate is checked by rebuilding the fixed graph's implied windows and computing a certified integer minimum priced demand. The command reports `capacity_infeasible` only when the exact checker proves demand exceeds priced capacity. A propagated empty domain also receives an independent `precedence_infeasible` check. Both return zero and can write a standalone certificate.
 
-A zero-slack optimum, unavailable optimal duals, or unsuccessful integer proposals produce `unresolved` and exit 1. The pooled relaxation can have zero slack even when issue capacity at an individual tick makes the exact problem infeasible. An unresolved report leaves the specified scheduling problem open.
+A zero-slack optimum, unavailable optimal duals, or unsuccessful integer proposals produce `unresolved` and exit 1. With `--certificate`, choose a new path for each scope. The CLI rejects existing entries, including aliases of the source, with exit 2. A completed run reports `certificate_file: null` when it writes no file. The pooled relaxation can have zero slack even when issue capacity at an individual tick makes the exact problem infeasible. An unresolved report leaves the specified scheduling problem open.
 
 ## Guard-4 fixed-engine tape
 
@@ -29,4 +29,4 @@ Use the physical 884-cycle tape from the [scratch reuse study's recipe](../studi
 | 883 | 2 earlier, 1 later | 95 | 13 | 43 | 3 | 5,273 / 5,270 |
 | 883 | 4 earlier, 2 later | 191 | 16 | 106 | 0 | Unresolved |
 
-Both proofs were discovered at scale one. The [unrestricted 882 decision](https://github.com/jmalicki/anthropic-perf-eval/pull/404) uses unit prices on LOAD `[0,2)`, VALU `[3,880)`, and STORE `[881,882)`. For 883, add `--advance 2 --delay 1` to the discovery command. It reproduces the [narrow-window certificate](retiming-price-certificate.md) on LOAD `[0,3)`, VALU `[4,881)`, and STORE `[882,883)`. The standalone checker reproduced both integer inequalities on the separate compact dual-header graph with file SHA-256 `d8691fbc622d9e1a7eb83541462c78777508b161825c63c68470c002ea422e11`. Replacing the limits with `--advance 4 --delay 2` returned `unresolved` and emitted no certificate.
+Both proofs were discovered at scale one. The [unrestricted 882 decision](https://github.com/jmalicki/anthropic-perf-eval/pull/404) uses unit prices on LOAD `[0,2)`, VALU `[3,880)`, and STORE `[881,882)`. For 883, set the horizon to 883, add `--advance 2 --delay 1`, and use a new path such as `/tmp/price-883-narrow.json`. It reproduces the [narrow-window certificate](retiming-price-certificate.md) on LOAD `[0,3)`, VALU `[4,881)`, and STORE `[882,883)`. The standalone checker reproduced both integer inequalities on the separate compact dual-header graph with file SHA-256 `d8691fbc622d9e1a7eb83541462c78777508b161825c63c68470c002ea422e11`. Using `--advance 4 --delay 2` and the fresh path `/tmp/price-883-wide.json` returned `unresolved` and emitted no certificate.
