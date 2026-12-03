@@ -99,7 +99,9 @@ def run(args: argparse.Namespace) -> None:
                 cpsat_deterministic_time=args.dtime,
                 cpsat_time_limit=180,
             )
-            if any(options.get(key, "optimize") != "optimize" for key in ("const_choice", "select_choice", "valu_shift")):
+            if any(
+                options.get(key, "optimize") != "optimize" for key in ("const_choice", "select_choice", "valu_shift")
+            ):
                 raise ValueError("the study requires all three optimizer choices to remain open")
         with ExitStack() as sinks:
             export = sinks.enter_context(compressed_sink(ssa, scratch))
@@ -108,11 +110,23 @@ def run(args: argparse.Namespace) -> None:
             if not args.greedy:
                 model = sinks.enter_context(compressed_sink(args.out / f"{tag}.pb.gz", scratch))
                 os.environ["CPSAT_EXPORT_MODEL"] = str(model)
-            kernel, stats = build_kernel_with_args(emission_plan=emission, output_json=str(export), verbose=True, **options)
+            kernel, stats = build_kernel_with_args(
+                emission_plan=emission, output_json=str(export), verbose=True, **options
+            )
         kernel_path = args.out / f"{tag}.kernel.json"
         save_kernel_to_json(kernel, str(kernel_path), height, batch, rounds, 123)
-    proof = [sys.executable, "-m", "verification.kernel_dataflow", "--kernel", str(kernel_path), "--scheduler", "/dev/stdin"]
+    proof = [
+        sys.executable,
+        "-m",
+        "verification.kernel_dataflow",
+        "--kernel",
+        str(kernel_path),
+        "--scheduler",
+        "/dev/stdin",
+    ]
     with subprocess.Popen(proof, stdin=subprocess.PIPE) as child:
+        if child.stdin is None:
+            raise RuntimeError("dataflow verifier input pipe was not opened")
         with gzip.open(ssa, "rb") as source, child.stdin as target:
             shutil.copyfileobj(source, target)
         if child.wait():
@@ -166,10 +180,18 @@ def compare(args: argparse.Namespace) -> None:
             fragmented += len(set(expected)) > 1
         if shifted != tape["valu_shifted"]:
             raise ValueError(f"{policy} has a different number of shifted ops in the hint")
-        print(json.dumps({
-            "policy": policy, "ssa_ops": len(operations), "variables": len(values), "shifted": shifted,
-            "fragmented": fragmented, "makespan_hint": values[names["makespan"]],
-        }))
+        print(
+            json.dumps(
+                {
+                    "policy": policy,
+                    "ssa_ops": len(operations),
+                    "variables": len(values),
+                    "shifted": shifted,
+                    "fragmented": fragmented,
+                    "makespan_hint": values[names["makespan"]],
+                }
+            )
+        )
     for model in models:
         model.ClearField("solution_hint")
     if models[0] != models[1]:
