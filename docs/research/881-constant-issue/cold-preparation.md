@@ -1,0 +1,41 @@
+# Prepare 882 for cold contraction
+
+The compiler can reconstruct the [prepared source](prepared-source.json.gz) from the [pinned 882-cycle kernel](../882-affine-flow/kernel.json.gz). The generated JSON has the same metadata and ordered instructions as the prepared source, with instruction SHA-256 `cc8dc2879244abd34b3eeab37f4ecc54f1b495647813ffb3dd3bdae1aeccf924`.
+
+The existing constant setup pass replaces two vector arithmetic issues with eight scalar subtractions. The new `earlier-broadcasts` mode then combines eight coissued scalar definitions of a uniform constant into one earlier broadcast. It also advances a separate broadcast when its source word is already live. Each changed destination obeys the bounds from every earlier scratch reader and adjacent writer. The pass checks the replacement ports and compares the source and result's final memory and write footprint under both benchmark headers.
+
+Physical equal-operand sharing then removes four FLOW immediates, two constant loads and one scalar addition. Running the first setup pass and sharing alone yields 10,496 ALU and 5,267 VALU issues. Inserting early broadcast preparation yields the prepared source's 10,488 ALU, 5,268 VALU, 1,652 LOAD, 856 FLOW and 95 STORE issues.
+
+## Reproduction
+
+The compiler receives only the earlier kernel and the outputs of preceding stages. The archived prepared source can be compared with the generated file after the compiler has finished.
+
+```sh
+earlier=docs/research/882-affine-flow/kernel.json.gz
+run=$(mktemp -d)
+uv run python scripts/build_slot.py run --slot any-build --who cold-setup \
+  --purpose 'Synthesize and place constant setup' --minutes 4 -- \
+  bash -c '
+    set -e
+    uv run python -m scripts.research.constant_splat_calendar "$1" \
+      --out "$2/splat.json" --report "$2/splat-report.json"
+    uv run python -m scripts.research.constant_splat_calendar "$2/splat.json" \
+      --mode earlier-broadcasts --out "$2/hoisted.json" --report "$2/hoisted-report.json"
+  ' _ "$earlier" "$run"
+uv run python scripts/build_slot.py run --slot S --who cold-op-sharing \
+  --purpose 'Share equal operands during startup' --minutes 4 -- \
+  uv run python -m scripts.research.physical_operand_sharing "$run/hoisted.json" \
+    --deterministic-time 1 --out "$run/prepared.json" --report "$run/sharing-report.json"
+```
+
+Use the compiler from #432 to search the generated physical graph. Its only comparison input is the same pinned 882 kernel.
+
+```sh
+uv run python scripts/build_slot.py run --slot S --who cold-contraction \
+  --purpose 'Contract the generated calendar' --minutes 12 -- \
+  uv run python -m scripts.research.constant_issue_search "$run/prepared.json" \
+    --reference "$earlier" --deterministic-time 90 --out "$run/recovered.json"
+uv run python scripts/build_slot.py run --slot any-build --who cold-check \
+  --purpose 'Replay the recovered tape' --minutes 4 -- \
+  scripts/check_upstream.sh --strict --kernel "$run/recovered.json"
+```

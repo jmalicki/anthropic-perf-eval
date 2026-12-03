@@ -13,10 +13,12 @@ from pathlib import Path
 from problem import SCRATCH_SIZE, VLEN
 from scripts.inspect_schedule import slot_effects
 from scripts.kernel_lift import CAP
+from scripts.output_paths import require_distinct_outputs
 from scripts.research.affine_select_repack import issue, layouts, new_operation, read_json, verify_same_memory
 from scripts.research.pinned_native_hash_rebinding import Versions
 from verification.kernel_dataflow import _WrittenMemory
-from verification.memory_alias import AliasTerms
+from verification.memory_alias import AliasTerms, MemLayout
+from verification.packet_layout_frame import validate_straight_line_tape
 
 MASK = (1 << 32) - 1
 BINARY = ("-", "+", "^", "*", "&", "|")
@@ -98,23 +100,24 @@ def dead_setup(goal, versions):
     return frozenset(removed)
 
 
-def replacement_window(goal, removed, versions, horizon):
+def replacement_window(goals, removed, versions, horizon):
     low, high = 0, horizon - 1
-    for word in write_words(goal):
-        history = versions.writes[word]
-        i = bisect_left(versions.ticks[word], goal[0])
-        previous = next((s for s in reversed(history[:i]) if s not in removed), None)
-        following = next((s for s in history[i + 1 :] if s not in removed), None)
-        if previous is not None:
-            low = max(low, previous[0] + 1)
-        if following is not None:
-            high = min(high, following[0] - 1)
-        for reader in versions.readers[word, previous]:
-            if reader not in removed:
-                low = max(low, reader[0])
-        for reader in versions.readers[word, goal]:
-            if reader not in removed:
-                high = min(high, reader[0] - 1)
+    for goal in goals:
+        for word in write_words(goal):
+            history = versions.writes[word]
+            i = bisect_left(versions.ticks[word], goal[0])
+            previous = next((s for s in reversed(history[:i]) if s not in removed), None)
+            following = next((s for s in history[i + 1 :] if s not in removed), None)
+            if previous is not None:
+                low = max(low, previous[0] + 1)
+            if following is not None:
+                high = min(high, following[0] - 1)
+            for reader in versions.readers[word, previous]:
+                if reader not in removed:
+                    low = max(low, reader[0])
+            for reader in versions.readers[word, goal]:
+                if reader not in removed:
+                    high = min(high, reader[0] - 1)
     return low, high
 
 
@@ -180,7 +183,7 @@ def proposals(tape, constants, versions):
         removed = dead_setup(goal, versions)
         if work(removed) <= VLEN:
             continue
-        low, high = replacement_window(goal, removed, versions, horizon)
+        low, high = replacement_window((goal,), removed, versions, horizon)
         free = Counter((d, e) for d, e, _ in removed)
 
         def spare(cycle, engine):
@@ -209,6 +212,66 @@ def proposals(tape, constants, versions):
                 lanes = tuple((cycle, "alu", (opcode, dest + k, left, right)) for k in range(VLEN))
                 plans.setdefault("scalar-lanes", Recipe(goal, "scalar-lanes", removed, lanes))
         yield from plans.values()
+
+
+def broadcast_groups(versions):
+    lanes = {}
+    for slot in sorted(versions.slots):
+        tick, engine, instruction = slot
+        if engine == "valu" and instruction[0] == "vbroadcast":
+            yield (slot,)
+        if engine == "alu" and instruction[0] in PURE:
+            lanes[tick, instruction[1]] = slot
+    for tick, dest in lanes:
+        group = tuple(lanes.get((tick, dest + lane)) for lane in range(VLEN))
+        if None not in group:
+            yield group
+
+
+def earlier_broadcasts(tape, constants, versions):
+    """Get equal-lane-work broadcasts that complete earlier than the original writes."""
+    horizon = len(tape["instrs"])
+    for goals in broadcast_groups(versions):
+        tick, _, instruction = goals[0]
+        dest = instruction[1]
+        target = constants[tick + 1][dest]
+        if target is None or any(value != target for value in constants[tick + 1][dest : dest + VLEN]):
+            continue
+        removed = frozenset(goals)
+        low, high = replacement_window(goals, removed, versions, horizon)
+        for cycle in range(low, min(high, tick - 1) + 1):
+            if len(tape["instrs"][cycle].get("valu", ())) >= CAP["valu"]:
+                continue
+            source = available_words(cycle, constants, versions, removed, dest).get(target)
+            if source is not None:
+                mode = "coalesced-broadcast" if len(goals) > 1 else "hoisted-broadcast"
+                yield Recipe(goals[0], mode, removed, ((cycle, "valu", ("vbroadcast", dest, source)),))
+                break
+
+
+def compact_earlier_broadcasts(tape):
+    """Compact equivalent setup at its earliest exact scratch-version placement."""
+    shape = MemLayout.from_metadata(tape, require_complete=True)
+    if "n_nodes" in tape and (type(tape["n_nodes"]) is not int or tape["n_nodes"] != shape.n_nodes):
+        raise ValueError("n_nodes must agree with forest_height")
+    validate_straight_line_tape(tape["instrs"])
+    result, changes = tape, []
+    while True:
+        options = sorted(
+            earlier_broadcasts(result, paired_constants(result), Versions(result["instrs"])),
+            key=lambda plan: (-len(plan.removed), plan.inserted[0][0], plan.goal),
+        )
+        for plan in options:
+            try:
+                result = apply(result, plan)
+            except ValueError:
+                continue
+            changes.append(describe(plan))
+            break
+        else:
+            if changes:
+                result.pop("physical_postpass", None)
+            return result, changes
 
 
 def apply(tape, plan):
@@ -244,9 +307,31 @@ def main():
     parser.add_argument("tape", type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
-    parser.add_argument("--mode", choices=("auto", "scalar-lanes", "scalar-and-broadcast", "broadcast"), default="auto")
+    parser.add_argument(
+        "--mode",
+        choices=("auto", "scalar-lanes", "scalar-and-broadcast", "broadcast", "earlier-broadcasts"),
+        default="auto",
+    )
     args = parser.parse_args()
     tape = read_json(args.tape)
+    if args.mode == "earlier-broadcasts":
+        try:
+            outputs = (args.out, args.report)
+            require_distinct_outputs(outputs, inputs=(args.tape,))
+            if any(path.exists() or path.is_symlink() for path in outputs):
+                raise ValueError("refusing to overwrite a setup output")
+            result, changes = compact_earlier_broadcasts(tape)
+            report = {"parent_sha256": digest(tape), "result_sha256": digest(result), "chosen": changes}
+            if changes and "physical_postpass" in tape:
+                report["parent_physical_postpass"] = tape["physical_postpass"]
+            for path, content in ((args.out, result), (args.report, report)):
+                with path.open("x") as output:
+                    json.dump(content, output, separators=(",", ":"))
+                    output.write("\n")
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        print(digest(result), args.mode, len(changes))
+        return
     constants = paired_constants(tape)
     candidates = sorted(
         (

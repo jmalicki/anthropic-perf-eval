@@ -10,6 +10,8 @@ The height-10, batch-256, 16-round kernel runs in **881 cycles**. The vendored f
 
 ## Obtaining the calendar
 
+[Cold preparation](cold-preparation.md) reconstructs the prepared source from the pinned 882 tape using the generic setup and operand-sharing passes.
+
 The preparation starts from the earlier 882 witness. Eight scalar subtractions form the vector constant −6 in spare startup ALU slots using header values 10 and 16. The arithmetic vector holding 16 can itself be obtained by broadcasting the live rounds word in cycle 1. Another constant broadcast can move from cycle 3 to cycle 2. At each operand use, matching equal registers across both layouts and keeping their reaching producers eliminates four FLOW immediates, two constant loads and one scalar addition. The complete [prepared source](prepared-source.json.gz) is included because physical operation IDs depend on this instruction list and its order.
 
 One-tick dependency-closed contractions supplied candidate calendars. A sequence of local CP-SAT repairs at the head minimized remaining machine issue overflow while respecting all fixed scratch and dual-header memory dependencies. After 72.854586 deterministic units of neighborhood solves, just three LOAD instructions competed for the two slots in cycle 1. The [saved calendar](calendar.json.gz) records one tick per source operation at this point.
