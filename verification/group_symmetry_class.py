@@ -50,9 +50,11 @@ check_identical compares it or why it is symmetric):
 * domains (asap/alap, greedy ALAP cap, resource and scratch tightening; lanes, completion,
   multiply_add and CSE-subtract domains derive from them) -> unioned by ``symmetric_domains``
   on both the tightened and the untightened maps (model.rs:918, 926).
-* precedence (``prec_raw``, lane rows, ``consumer_after_completion``, FMA-delay selects,
-  vbroadcast elimination) -> ``dep_ids`` (mapped sets), opcode (shiftability), ``sub_temp``
-  and ``delta_vreg`` presence (select delay), structure (eliminable vbroadcasts).
+* precedence (``prec_raw``, ``prec_delta``, lane rows, ``consumer_after_completion``, FMA-delay
+  selects, vbroadcast elimination) -> mapped dependency sets for unconditional, vselect-only,
+  and FMA-only edges, opcode (shiftability), ``sub_temp`` and ``delta_vreg`` presence (select
+  delay), structure (eliminable vbroadcasts). Each conditional edge to a fixed reader keeps
+  its form guard.
 * memory ordering -> incoming and outgoing ``mem_deps`` with their kind, both directions.
 * engine cumulatives -> engine, opcode, select and const encodings.
 * ConstChoice derivations -> encodings with producers mapped, and derivation users compared
@@ -60,6 +62,7 @@ check_identical compares it or why it is symmetric):
 * CSE groups -> mapped position by position.
 * scratch -> destination widths, vector-group lanes and aliases, and every reader with its
   role (operand, delta, keep_live), resolved with the model's scratch alias resolver.
+  Each one-form scratch read keeps its form guard under the swap.
   Write aliases spanning a candidate group boundary are rejected because they could couple
   a moved value to a fixed lane in a scratch-pool interval.
 * objective -> makespan and a sum of completion cycles with equal weights: symmetric.
