@@ -38,7 +38,7 @@ The consumer-minimum form applies to a common producer bound imposed on all eigh
 
 At a configured 12 deterministic units on the 779-cycle R9 linear hint, all four forms returned 779 with bound 515 after 17,489 branches. The original consumed 18.127651 deterministic units, consumer-minimum consumed 17.837036, shift-count consumed 17.437258, and joint arithmetic consumed 18.136932. The single-worker interleaved runs crossed the configured budget during a search batch. The smallest model by constraint count and the fastest model by deterministic work were different. None improved its initial schedule.
 
-Stopping immediately after presolve isolates part of the cost of the long capacity constraints. Shift-count adds one variable and one constraint to each presolved model. The change removes 2,119, 2,122 and 3,813 terms respectively.
+Stopping immediately after presolve isolates part of the cost of the long capacity constraints. These runs used the weaker-hint exports `r9-linear-wavefront-cpsat.pb.gz`, `r9-two-hop-wavefront-cpsat.pb.gz`, and `r16-reserve-synchronous-cpsat.pb.gz`. OR-Tools' presolve logs show that shift-count adds one variable and one constraint to each presolved model and removes 2,119, 2,122 and 3,813 terms respectively. The CLI emits the deterministic time and search statistics as JSON. OR-Tools' `log_search_progress` output supplies the presolved term counts.
 
 | Presolve, deterministic units | Original | Shift-count | Reduction |
 | --- | ---: | ---: | ---: |
