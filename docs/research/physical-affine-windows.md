@@ -27,7 +27,7 @@ At the seven-tick boundary, exact one-worker CP-SAT held actual memory issues at
 | Scalar copies with the separate −6 broadcast | INFEASIBLE | 0.005289898 | Proved witness | 0.012604954 |
 | One addend broadcast and five scalar patches | INFEASIBLE | 0.001878568 | Proved witness | 0.219455979 |
 
-All three 882 calendars passed the ordered physical proof on both headers. These infeasibility results apply to the stated local startup models and fixed tail.
+All three 882 calendars passed the ordered physical proof on both headers. These infeasibility results apply to the stated local startup models and fixed tail. With scalar-use forwarding and a fixed-memory ten-tick prefix, CP-SAT proved 881 infeasible at 0.013395798 deterministic units and found a verified 882 at 0.037219193. A 16-tick model that may move main-memory reads while preserving their order stopped at 1.000293920 deterministic units with 881 unresolved.
 
 ## Testing the inherited 880-cycle price
 
@@ -39,10 +39,11 @@ The optional scalar-use forwarding step finds the single surviving consumer of t
 | 882, FLOW-neutral startup | −8 | 0 | 52,573 | Excluded |
 | 882, FLOW-neutral startup with scalar forwarding | −16 | 0 | 52,573 | Excluded |
 | 882, two scalar copies issued on FLOW | −10 | +2 | 52,571 | Inconclusive |
+| 882, ten-tick startup with forwarding and two FLOW copies | −18 | +2 | 52,571 | Inconclusive |
 
 Each price check lifts the corresponding physical graph under both headers with synchronous shifts and prices it against capacity 52,572. The FMA removed by forwarding could already issue before the price starts charging arithmetic, so its lane saving does not lower the weighted minimum. The two-FLOW variant lowers that minimum below capacity. Conditional testing of the same price proves 89 of 148 tested clock cutoffs, tightens 421 physical operation domains, and fixes 13 clocks without contradiction.
 
-Four other compatible archived prices independently exclude 880 on the two-FLOW graph. The [mixed-port exchange price](mixed-port-881/target-880-after-exchange.json) gives 52,607 against 52,600 capacity. The [guided joint-packet price](joint-packet-bias/guided-target880.json), [mixed-port inverse price](mixed-port-881/inverse-target-880.json), and [shadow scratch price](shadow-scratch/gap3-target880.json) also give positive deficits in their own units. All three altered 882 calendars pass ordered proof, strict frozen grading and both frames. The H880 exclusions address fixed scratch-version dependencies under synchronous VALU shifts.
+Four other compatible archived prices independently exclude 880 on the two-FLOW graph. The [mixed-port exchange price](mixed-port-881/target-880-after-exchange.json) gives 52,607 against 52,600 capacity. The [guided joint-packet price](joint-packet-bias/guided-target880.json), [mixed-port inverse price](mixed-port-881/inverse-target-880.json), and [shadow scratch price](shadow-scratch/gap3-target880.json) also give positive deficits in their own units. On the ten-tick forwarding witness, the exchange price is inconclusive by one unit, while the other three still exclude 880. All four altered 882 calendars pass ordered proof, strict frozen grading and both frames. The H880 exclusions address fixed scratch-version dependencies under synchronous VALU shifts.
 
 ## Reproduction
 
