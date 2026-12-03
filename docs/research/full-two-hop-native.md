@@ -26,6 +26,8 @@ The [native reserve tape](native-reserve-shift.md) has a fixed physical schedule
 | R10, R14, R15 and remaining rounds | 0 | Matched arithmetic lane counts |
 | Total | +859 | Arithmetic lanes counted from SSA and reconciled to the physical tape |
 
+A separate matched enqueue sweep changed the reduced-kernel standings and retained 883 as the fastest full native reserve control. The 892-cycle floor here applies to the emitted full two-hop tape with its carried D9 rank. A change to that lowering or its instruction encodings would require a new comparison. [Matched enqueue study](https://github.com/jmalicki/anthropic-perf-eval/pull/465)
+
 The R7 physical hop removes 32 FMAs and uses 32 lazy ORs, two broadcasts, and one vector add. The 160 carried-rank FMAs across R3, R5 and R7 are the main gap. The changed tree-access sites add no payload copies or duplicate hash XORs.
 
 The saved kernels had SHA-256 digests `d282b6b6b705427dfad2ebf1f29a06e04421fc46de2663552d84b884ebb41213` (native reserve) and `61dfdb5d60ab4880c8347dbbdfba48ae161a30aec73d5f108b5ae6a56225ac5f` (two-hop).
