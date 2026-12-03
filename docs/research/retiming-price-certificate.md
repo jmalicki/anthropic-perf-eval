@@ -16,6 +16,14 @@ The 18,320 issue groups of the guard-4 tape originally occupy ticks 0–883. All
 
 The lower bound is for this physical tape with its opcodes, addresses, engines, and lifted dependencies held fixed. A different encoding, register assignment, or ALU/VALU lane assignment can change the graph and its makespan.
 
+## Bound after removing scratch reuse and memory ordering
+
+The horizon-882 certificate also applies with unlimited scratch renaming and with all explicit memory ordering removed. Start from the physical tape's individual slots, retain each slot's engine, and connect a read only to the operation that last wrote the same scratch word in a strictly earlier tick. Reads before a word's first write retain their initial-zero value, with no scheduled producer. This retains 48,120 distinct unit-lag scratch RAW edges. It drops scratch WAR and WAW constraints and all store/load memory dependencies.
+
+The checker still finds **5,272** units of minimum priced work against **5,268** capacity with only these scratch RAW edges. This instance has 148 varying thresholds and 23 projected implications, with max flow 21. Retaining the lifted memory edges gives the same minimum on 74,039 edges, with 85 varying thresholds, 23 projected implications, and max flow 21. At horizon 883 with the same prices, both relaxed graphs have minimum 5,242 and the certificate is inconclusive. Separate checks of the physical operand sets and a cycle-by-cycle reaching-writer walk agree on the edges. Reassigning scratch or relaxing memory order alone therefore cannot reach 882 while preserving these physical operations, engine demands, and scratch value producers.
+
+To reconstruct the scratch-only instance, decode the guarded tape with `scripts.research.scratch_order_cut.decode(instrs, split_binary=False)`. Keep only the RAW set returned by `scripts.kernel_lift.scratch_edges` on those operations, with lag one for each edge. Use the individual operations' issue cycles and demand one on their original engine in the compact format below. The scratch-only compact graph has file SHA-256 `e194fdf848a9b4b4f082bf08fdaa25fa72ea180ef20bc0f425e6de9a85932dc1` when written in that format with the default `capacity` map, operations in engine-name order within each bundle, sorted predecessor edges, compact JSON and sorted object keys.
+
 ## Restricted certificate at 883 cycles
 
 A sparse three-interval integer certificate rules out all 883-cycle retimings of the guarded 884 tape in which each issue can move at most two ticks earlier or one tick later. The check minimizes priced work over the tape's fixed dependence graph and bounded issue domains. The result is **5,273**, above the **5,270** priced issue slots available. The certificate applies to these movement bounds, exact instruction encodings, and fixed dependence edges.
