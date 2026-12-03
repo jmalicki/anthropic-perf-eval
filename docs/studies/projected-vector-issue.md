@@ -29,6 +29,27 @@ The two-layout lift of the guarded 884 tape contains 18,320 instructions. Of its
 
 Both arms returned the supplied schedule with zero shifted issues. Removing all 2,917 encoding literals reduced model size, but these cutoff runs establish neither a faster proof nor a shorter schedule. The fixed-encoding 882 lower bound in the scratch reuse study has a different scope.
 
+## Round-prefix controls
+
+Each solver used the same greedy height-priority hint on the same physical donor graph, one interleaved worker, seed 0 and a limit of 10 deterministic units. Both formulations proved all 12 optima. The table gives consumed deterministic units to proof.
+
+| Donor | Items | Rounds | Proved cycles | Explicit | Projected |
+|---|---:|---:|---:|---:|---:|
+| 864 | 8 | 3 | 38 | 0.000560 | 0.000581 |
+| 864 | 8 | 4 | 55 | 0.053545 | 0.054381 |
+| 864 | 32 | 3 | 48 | 0.003521 | 0.003383 |
+| 864 | 32 | 4 | 76 | 0.038248 | 0.037301 |
+| 865 | 8 | 3 | 42 | 0.013253 | 0.014185 |
+| 865 | 8 | 4 | 61 | 0.041788 | 0.045301 |
+| 865 | 32 | 3 | 54 | 0.039732 | 0.038795 |
+| 865 | 32 | 4 | 73 | 0.184624 | 0.174570 |
+| 880 | 8 | 3 | 37 | 0.000777 | 0.000762 |
+| 880 | 8 | 4 | 52 | 0.001607 | 0.001594 |
+| 880 | 32 | 3 | 51 | 0.001558 | 0.001401 |
+| 880 | 32 | 4 | 74 | 0.006305 | 0.006117 |
+
+The totals were 0.385520 explicit and 0.378369 projected. Projection took less deterministic work in 8 of 12 pairs. The per-case results and the full-size cutoff motivate keeping both formulations available.
+
 ## Reproduction
 
 Use the guarded compiler tape and layout definitions from [the scratch reuse study](retiming-scratch-gap.md). The following compares the same original schedule, memory edges, makespan objective and eligible shifts. OR-Tools 9.15.6755, seed 1 and one interleaved worker are used for both arms.
@@ -48,4 +69,25 @@ for projected in (False, True):
         valu_shift=True, project_valu_shift=projected, log=False,
     )
     print(info, len(shifted))
+```
+
+For a round-prefix pair, fetch the pinned donors as described in [the fixed-instruction study](../research/round-prefix-fixed-instruction.md) and use the same slice and hint for both arms.
+
+```python
+from pathlib import Path
+from scripts.kernel_lift import lift
+from scripts.research.prefix_slice import measure
+from scripts.reschedule_kernel import greedy
+
+for donor in (864, 865, 880):
+    tape = json.loads(Path(f"artifacts/public-kernels/{donor}.kernel.json").read_text())
+    for groups in (1, 4):
+        for rounds in (3, 4):
+            row = measure(tape, groups, rounds)
+            graph = lift(row["original_bundles"], MemLayout.from_metadata(tape))
+            hint = greedy(graph, "height")
+            for projected in (False, True):
+                _, _, info = cpsat(graph, hint, 10, 600, workers=1, seed=0,
+                                   valu_shift=True, project_valu_shift=projected, log=False)
+                print(donor, groups, rounds, projected, info)
 ```
