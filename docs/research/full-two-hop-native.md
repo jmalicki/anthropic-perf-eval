@@ -2,7 +2,7 @@
 
 The [terminal two-hop layout](terminal-two-hop-packets.md) can compile the full height-10, batch-256, 16-round kernel. It keeps D3, D5 and D7 packets in the 504-word input lease and feeds the native WindowFlow suffix at R9 and R10. The separate rank carry pays for a raw D9 address and retains the native R14 and R15 access forms. The option remains restricted to the demonstrated shape and suffix.
 
-Let (F) be the tree base and (g) the ordinary D3 node offset. The D3 packet address is (p_3 = F+2077+63g). With (M=64/63) in 32-bit word arithmetic, a vector FMA recovers (F+559+64g) from (p_3). Its uniform term is (F(1-M)+559-2077M). At R5 subtract (16(2b_3+b_4)), at R7 subtract (4(2b_5+b_6-2)), and at R9 subtract (2b_7+b_8), where (b_i) are mirrored path bits starting at zero. The offset 559 includes the seven-word gather bias. The R7 rank uses the same lazy OR as the physical packet hop.
+Let `F` be the tree base and `g` the ordinary D3 node offset. The D3 packet address is `p3 = F + 2077 + 63*g`. With `M = 64/63` in 32-bit word arithmetic, a vector FMA recovers `F + 559 + 64*g` from `p3`. Its uniform term is `F*(1 − M) + 559 − 2077*M`. At R5 subtract `16*(2*b3 + b4)`, at R7 subtract `4*(2*b5 + b6 − 2)`, and at R9 subtract `2*b7 + b8`, where `bi` is the mirrored path bit at zero-based depth `i`. The offset 559 includes the seven-word gather bias. The R7 rank uses the same lazy OR as the physical packet hop.
 
 ## Matched native runs
 
@@ -13,8 +13,7 @@ Both variants used the reserve plan's greedy settings and identical form entries
 | Native reserve | 883 | 52,655 | 878 | 1,224 | 1,655 | 861 | 5,273 | 10,471 | 95 |
 | Two-hop with rank carry | 898 | 53,514 | 892 | 1,307 | 1,657 | 845 | 5,359 | 10,642 | 95 |
 
-The [native reserve tape](native-reserve-shift.md) has a fixed physical schedule certificate at 883 cycles. The two-hop tape needs at least (lceil 53514 / 60 
-ceil = 892) cycles just for its recorded arithmetic work. Synchronous VALU-to-ALU shifts preserve this lane count.
+The [native reserve tape](native-reserve-shift.md) has a fixed physical schedule certificate at 883 cycles. The two-hop tape needs at least `ceil(53,514 / 60) = 892` cycles just for its recorded arithmetic work. Synchronous VALU-to-ALU shifts preserve this lane count.
 
 | Stage | Two-hop lane delta | Cost in the emitted SSA |
 | --- | ---: | --- |
