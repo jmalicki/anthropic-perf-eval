@@ -113,3 +113,14 @@ In the wider exact window, 54,681 variables and 92,524 constraints become 40,541
 Use the preceding reproduction command with `--count-chains` in place of `--count-interchangeable`. The unrestricted rows omit both movement flags and use `--endpoints 8 6` or `--endpoints 12 8` without `--interior-width`. Use `--no-count-interchangeable` to select Boolean cutoffs.
 
 The `b7a87c94` public control can be decompressed from [the pinned 881 tape](881-constant-issue/kernel.json.gz) before running the CLI.
+
+### Soft LP hints
+
+On the unrestricted `91a10e39` H880 scopes, single-worker GLOP solved the individual cutoff relaxation under a four-unit deterministic budget. The 8 / 6 and 12 / 8 relaxations had 599 and 1,900 numerically fractional cutoffs after 2,298 and 5,964 iterations. GLOP's Python interface reports the iteration counts here. For the CP-SAT run, round each named LP value to a Boolean and hint each count with the sum over its members. These are hints only. No cutoff is fixed and no capacity row or implication is removed.
+
+| Head / tail unit buckets | Individual | Per-cut counts | Whole-chain counts |
+| --- | --- | --- | --- |
+| 8 / 6 | Unknown, 4.000339 | Unknown, 4.000340 | Unknown, 4.000000 |
+| 12 / 8 | Unknown, 8.000073 | Unknown, 8.000093 | Unknown, 8.000203 |
+
+All three formulations exhaust the matched CP-SAT budgets in these two LP-guided runs.
