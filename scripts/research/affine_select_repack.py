@@ -25,8 +25,8 @@ ZERO = (0, ())
 ARITHMETIC = {"+", "-", "*", "^", "multiply_add"}
 
 
-def layouts(tape):
-    frozen = MemLayout.from_metadata(tape)
+def layouts(tape, *, require_complete=False):
+    frozen = MemLayout.from_metadata(tape, require_complete=require_complete)
     return frozen, ExtendedHeader(frozen.forest_height, frozen.batch_size, frozen.rounds)
 
 
@@ -61,10 +61,10 @@ def issue(terms, memory, scratch, slots):
         scratch[address] = value
 
 
-def verify_same_memory(tape, ops, times, reference):
+def verify_same_memory(tape, ops, times, reference, *, terms_type=AliasTerms):
     """Require structural identity of all written memory under both benchmark headers."""
     for layout in layouts(tape):
-        terms = AliasTerms()
+        terms = terms_type()
         memories = []
         for rows in (phased_slots(reference, [op.cycle for op in reference]), phased_slots(ops, times)):
             memory = _WrittenMemory(terms, layout.header())
