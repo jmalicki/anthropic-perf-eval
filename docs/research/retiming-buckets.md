@@ -32,3 +32,23 @@ Both runs use OR-Tools 9.15.6755, one worker, a budget of 4 deterministic units,
 | 4 | 2 | Feasible coarse assignment | 191 | 410 | 16 | 1,975 | 0.0054686728 |
 
 The tighter window agrees with the [separately checkable integer price certificate](retiming-price-certificate.md). The wider-window result leaves exact retiming feasibility open at 883. Both runs test the fixed original tape and preserve its issue engines.
+
+## Stopping at an exact retained cutoff
+
+An example explains which implications the calendar emits. Suppose an issue at or before tick 12 requires its producer by tick 10. If the producer has a retained cutoff at 10, the calendar emits that implication. The producer's own cutoff already imposes all earlier dependencies. If the next retained cutoff is 11, the calendar emits the implication to 11 and continues walking the producer's predecessors using the required tick 10. Stopping at 11 could silently admit a later predecessor.
+
+Inductively, every implication in the full projection is either emitted or follows through a retained cutoff that carries the exact bound. Moving along a dependency visits an earlier group in the condensed DAG. The same-group cutoffs form a monotone chain. This preserves the entire Boolean feasible set. It also preserves the LP relaxation because every omitted inequality is implied by a chain of inequalities of the form (x_i \le x_j). The price checker still builds its own implication graph.
+
+The following matched runs used the physical guarded 884 tape identified above, OR-Tools 9.15.6755, one worker, and a budget of four deterministic units per CP-SAT solve. The baseline was commit `26c3fa32`. Counts include both implications and capacity constraints. A feasible coarse assignment can still violate capacity inside a pooled interval.
+
+| Target | Maximum movement | Unit buckets at head/tail | Constraints, baseline → new | Deterministic units, baseline → new | CP-SAT result for both |
+| ---: | --- | --- | ---: | ---: | --- |
+| 883 | 2 earlier, 1 later | 7 / 4 | 789 → 580 | 0.003848 → 0.004418 | Infeasible |
+| 883 | Unrestricted | 7 / 4 | 6,934 → 3,268 | 0.471428 → 0.109949 | Feasible coarse assignment |
+| 883 | Unrestricted | 12 / 8 | 44,774 → 12,677 | 4.001025 → 4.001009 | Unknown |
+| 882 | Unrestricted | 12 / 8 | 44,774 → 12,677 | 3.373055 → 0.552661 | Infeasible |
+| 883 | Unrestricted | 20 / 16 | 376,556 → 57,540 | 4.195853 → 4.389856 | Unknown, zero branches |
+
+For the unrestricted 20 / 16 model, GLOP reached zero optimal capacity slack with the new implications at a budget of 32 deterministic units. At the same budget the baseline ended with a positive feasible slack and no proof of optimality. Zero slack concerns the continuous relaxation. At target 882 with 12 / 8 buckets, both formulations independently produced the same checked certificate of 5,273 required versus 5,268 available.
+
+To reproduce a row on either revision, run the command at the top of this page with its target and endpoint counts. Omit both movement flags for unrestricted runs. For the LP result, use `scripts.research.discover_retiming_prices` with the same input and scope and `--deterministic-time 32`.

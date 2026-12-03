@@ -4,10 +4,11 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from heapq import heappop, heappush
 
 from scripts.kernel_lift import Condensed
 from scripts.research.retiming_price_certificate import Certificate, Graph, collapse, integer
-from scripts.research.retiming_thresholds import Threshold, projected_implications
+from scripts.research.retiming_thresholds import Threshold
 
 
 def interval_ends(horizon: int, head: int, tail: int, interior_width: int | None = None) -> list[int]:
@@ -51,19 +52,32 @@ class BucketCalendar:
     def implications(self) -> Iterator[tuple[Threshold, Threshold]]:
         if self.empty_domains:
             return
-        for job, group_cuts in enumerate(self.cuts_by_group):
-            for earlier, later in zip(group_cuts, group_cuts[1:]):
-                yield (job, earlier), (job, later)
-        last_pair = None
-        for source, target in projected_implications(
-            self.groups, self.lower, self.upper, self.thresholds, self.thresholds
-        ):
-            pair = source, target[0]
-            # Targets arrive ordered by group and cutoff. Monotonicity implies
-            # the later targets once the earliest retained target holds.
-            if target[0] != source[0] and pair != last_pair:
-                yield source, target
-            last_pair = pair
+        position = {job: i for i, job in enumerate(self.groups.order)}
+        for source_job, source_cuts in enumerate(self.cuts_by_group):
+            for earlier, later in zip(source_cuts, source_cuts[1:]):
+                yield (source_job, earlier), (source_job, later)
+            for cutoff in source_cuts:
+                source = source_job, cutoff
+                latest = {source_job: cutoff}
+                pending = [(-position[source_job], source_job)]
+                while pending:
+                    _, job = heappop(pending)
+                    required = latest[job]
+                    if job != source_job:
+                        cuts = self.cuts_by_group[job]
+                        i = bisect_left(cuts, required)
+                        if i < len(cuts):
+                            yield source, (job, cuts[i])
+                            # This threshold's own implications cover the rest
+                            # of the path only when it preserves the exact lag.
+                            if cuts[i] == required:
+                                continue
+                    for pred, lag in self.groups.preds[job]:
+                        bound = required - lag
+                        if bound < latest.get(pred, self.upper[pred]):
+                            if pred not in latest:
+                                heappush(pending, (-position[pred], pred))
+                            latest[pred] = bound
 
 
 def build_bucket_calendar(
