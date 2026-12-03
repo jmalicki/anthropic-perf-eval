@@ -5,13 +5,13 @@ from __future__ import annotations
 import argparse
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from scripts.kernel_lift import CAP, NON_SHIFTABLE, VLEN, condense
+from scripts.kernel_lift import CAP, NON_SHIFTABLE, VLEN, KOp, condense, scratch_edges
 from scripts.research.retiming_thresholds import projected_implications
 from scripts.research.scratch_order_cut import straight_line_slot_effects
 
@@ -76,6 +76,37 @@ def issue_resources(issues, capacities, project_valu_shift):
     return projected, {**capacities, lanes: capacities["alu"] + VLEN * capacities["valu"]}
 
 
+def independent_lane_issues(graph, demand):
+    """Relax binary vector issues into eight independently timed lane demands.
+
+    Charging scalarized lanes only against combined throughput admits both an
+    intact vector and any legal interleaving of its scalar instructions.
+    """
+    ops = []
+    relaxed_demand = []
+    original_to_first = []
+    for op, resources in zip(graph.ops, demand, strict=True):
+        original_to_first.append(len(ops))
+        if op.engine != "valu" or op.slot[0] in NON_SHIFTABLE:
+            ops.append(replace(op, index=len(ops)))
+            relaxed_demand.append(resources)
+            continue
+        opcode, dest, left, right = op.slot
+        for lane in range(VLEN):
+            reads = [left + lane, right + lane]
+            word = dest + lane
+            ops.append(KOp(len(ops), op.cycle, "alu", [opcode, word, *reads], reads, [word]))
+            relaxed_demand.append({"arithmetic lanes": 1})
+
+    edges, _ = scratch_edges(ops)
+    # The memory proof already includes both header layouts. Its endpoints
+    # remain whole instructions, even when they depend on a split scratch value.
+    for (source, dest), lag in graph.memory.items():
+        edge = original_to_first[source], original_to_first[dest]
+        edges[edge] = max(lag, edges.get(edge, 0))
+    return ops, edges, relaxed_demand
+
+
 @dataclass(frozen=True)
 class Graph:
     """Original issue ticks, fixed multi-resource issue demands and minimum-lag edges."""
@@ -138,7 +169,9 @@ class Graph:
         return cls(data["cycle"], data["cost"], data["preds"], capacities, data.get("bounds"))
 
     @classmethod
-    def from_tape(cls, data, *, project_valu_shift=False):
+    def from_tape(cls, data, *, project_valu_shift=False, independent_lanes=False):
+        if independent_lanes and not project_valu_shift:
+            raise ValueError("independent lane clocks require projected VALU shifts")
         if "relaxed_scratch" in data:
             raise ValueError("expected a machine-legal source tape")
         from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
@@ -147,11 +180,14 @@ class Graph:
         frozen = MemLayout.from_metadata(data)
         extended = ExtendedHeader(frozen.forest_height, frozen.batch_size, frozen.rounds)
         graph = lift_tape(data["instrs"], [frozen, extended])
-        preds = [[] for _ in graph.ops]
-        for (source, dest), lag in graph.edges.items():
+        ops, edges = graph.ops, graph.edges
+        demand, capacities = issue_resources(((op.engine, op.slot) for op in ops), CAP, project_valu_shift)
+        if independent_lanes:
+            ops, edges, demand = independent_lane_issues(graph, demand)
+        preds = [[] for _ in ops]
+        for (source, dest), lag in edges.items():
             preds[dest].append((source, lag))
-        demand, capacities = issue_resources(((op.engine, op.slot) for op in graph.ops), CAP, project_valu_shift)
-        return cls([op.cycle for op in graph.ops], demand, preds, capacities, project_valu_shift=project_valu_shift)
+        return cls([op.cycle for op in ops], demand, preds, capacities, project_valu_shift=project_valu_shift)
 
 
 @dataclass(frozen=True)
@@ -328,11 +364,20 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("graph", type=Path, help="compact graph, kernel_lift graph or native tape JSON")
     parser.add_argument("certificate", type=Path, help="integer resource price intervals and retiming limits")
+    parser.add_argument(
+        "--independent-lanes",
+        action="store_true",
+        help="relax binary VALU lanes to independent clocks on a physical tape",
+    )
     args = parser.parse_args()
     try:
         source = args.graph.read_bytes()
         certificate = Certificate.from_json(json.loads(args.certificate.read_text()))
-        graph = Graph.from_json(json.loads(source), project_valu_shift=certificate.project_valu_shift)
+        data = json.loads(source)
+        if args.independent_lanes:
+            graph = Graph.from_tape(data, project_valu_shift=certificate.project_valu_shift, independent_lanes=True)
+        else:
+            graph = Graph.from_json(data, project_valu_shift=certificate.project_valu_shift)
         result = verify(graph, certificate)
     except (OSError, AttributeError, KeyError, TypeError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
@@ -345,6 +390,7 @@ def main() -> int:
                 "earlier": certificate.earlier,
                 "later": certificate.later,
                 "project_valu_shift": certificate.project_valu_shift,
+                **({"independent_lanes": True} if args.independent_lanes else {}),
             },
             indent=2,
         )
