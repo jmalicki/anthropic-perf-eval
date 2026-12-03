@@ -23,6 +23,7 @@ from scripts.research.cpsat_incumbent_neighborhood import (
     value_of,
     write,
 )
+from scripts.research.solver_budget import budget_stop
 
 
 def interval_data(model, values):
@@ -237,16 +238,7 @@ def solve(model, index, parent, budget, wall, probe, repair_hint):
     callback = Solutions(cp.get_int_var_from_proto_index(goal), parent, tuple(index.anchors.values()))
     status = solver.status_name(solver.solve(cp, callback))
     r = solver.response_proto
-    proof = status in ("OPTIMAL", "INFEASIBLE")
-    stop = (
-        "proof"
-        if proof
-        else "deterministic budget"
-        if r.deterministic_time >= budget
-        else "wall-clock backstop"
-        if r.wall_time >= wall * 0.999
-        else "other"
-    )
+    stop = budget_stop(status, r.deterministic_time, budget, r.wall_time, wall)
     values = list(r.solution) if status in ("OPTIMAL", "FEASIBLE") else None
     return {
         "status": status,
