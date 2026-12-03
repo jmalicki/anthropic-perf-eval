@@ -1120,6 +1120,27 @@ impl ProblemSpec {
     /// # Returns
     /// `Ok(())` when there is no plan or it is valid, else a message naming the first bad entry.
     pub fn check_access_plan(&self) -> Result<(), String> {
+        // Packet eligibility consults round/group access choices, so check the
+        // complete plan shape before any packet validation can read them.
+        if let Some(plan) = &self.access_plan {
+            if plan.len() != self.rounds {
+                return Err(format!(
+                    "emission plan has {} rounds, the kernel has {}",
+                    plan.len(),
+                    self.rounds
+                ));
+            }
+            for (rnd, row) in plan.iter().enumerate() {
+                if row.len() != self.n_groups() {
+                    return Err(format!(
+                        "emission plan round {} has {} groups, the kernel has {}",
+                        rnd,
+                        row.len(),
+                        self.n_groups()
+                    ));
+                }
+            }
+        }
         self.check_packet_records()?;
         if self.raw_root_groups > self.n_groups() || (self.rounds == 0 && self.raw_root_groups > 0) {
             return Err("raw_root_groups requires a round and must fit the batch group count".into());
@@ -1223,22 +1244,7 @@ impl ProblemSpec {
         let Some(plan) = &self.access_plan else {
             return Ok(());
         };
-        if plan.len() != self.rounds {
-            return Err(format!(
-                "emission plan has {} rounds, the kernel has {}",
-                plan.len(),
-                self.rounds
-            ));
-        }
         for (rnd, row) in plan.iter().enumerate() {
-            if row.len() != self.n_groups() {
-                return Err(format!(
-                    "emission plan round {} has {} groups, the kernel has {}",
-                    rnd,
-                    row.len(),
-                    self.n_groups()
-                ));
-            }
             let depth = self.round_depth(rnd);
             for (g, encoding) in row.iter().enumerate() {
                 encoding
@@ -3110,6 +3116,49 @@ mod tests {
         assert!(bad(&mut spec, 2, 3, AccessEncoding::Standard).unwrap_err().contains("standard"));
         spec.access_plan.as_mut().unwrap().pop();
         assert!(spec.check_access_plan().unwrap_err().contains("15 rounds"));
+    }
+
+    #[test]
+    fn test_full_two_hop_rejects_malformed_access_plan() {
+        let mut carry = vec![0; 16];
+        carry[9] = 32;
+        let records = [3, 5, 7].into_iter().map(|depth| {
+            serde_json::from_value(serde_json::json!({
+                "depth": depth,
+                "offset": 0,
+                "fields": [2, 0, 1],
+                "lease_values": true,
+                "terminal_two_hop": true
+            })).unwrap()
+        }).collect();
+        let mut spec = ProblemSpec {
+            forest_height: 10,
+            n_nodes: 2047,
+            batch_size: 256,
+            rounds: 16,
+            values_only: true,
+            index_form: IndexForm::Mirrored,
+            select_bit_source: SelectBitSource::Path,
+            deep_pointer_mode: DeepPointerMode::WindowFlow,
+            deep_pointer_prefix: Some(carry),
+            packet_records: records,
+            access_plan: Some(Vec::new()),
+            ..Default::default()
+        };
+        assert!(spec.check_access_plan().unwrap_err().contains("0 rounds"));
+
+        let mut plan: Vec<_> = (0..16).map(|round| {
+            let encoding = if round % 11 == 0 { AccessEncoding::Bits } else { AccessEncoding::Gather };
+            vec![encoding; 32]
+        }).collect();
+        spec.access_plan = Some(plan[..9].to_vec());
+        assert!(spec.check_access_plan().unwrap_err().contains("9 rounds"));
+
+        plan[9].pop();
+        spec.access_plan = Some(plan);
+        assert!(spec.check_access_plan().unwrap_err().contains("round 9 has 31 groups"));
+        spec.access_plan.as_mut().unwrap()[9].push(AccessEncoding::Gather);
+        assert_eq!(spec.check_access_plan(), Ok(()));
     }
 
     #[test]
