@@ -120,6 +120,7 @@ pub fn apply_transform_with(
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
         TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
+        TransformKind::UnitScaleFma => return Err("unit-scale-fma requires the transform pipeline".into()),
         TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
         TransformKind::VectorConstantsChoice => rule_outcome(apply_vector_constant_offers(program)?),
         TransformKind::PureCse => {
@@ -251,14 +252,15 @@ impl Pass for TransformPass {
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
         let mut transforms = ctx.config.compiler.transforms.clone();
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
-        transforms.retain(|&transform| transform != TransformKind::LatePureCse);
+        let unit_fma = transforms.contains(&TransformKind::UnitScaleFma);
+        transforms.retain(|&transform| !transform.is_late());
         let ordinal = ctx.config.compiler.route_lane_site;
         if ordinal.is_some() && !matches!(
             transforms.last(), Some(TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne)
         ) {
             return Err("route_lane_site requires a terminal one-site lane routing transform".into());
         }
-        if transforms.is_empty() && !late_cse && ctx.config.compiler.address_forms.is_empty() {
+        if transforms.is_empty() && !late_cse && !unit_fma && ctx.config.compiler.address_forms.is_empty() {
             return Ok("none".into());
         }
         if transforms.iter().rev().skip(1).any(|t| {
@@ -433,6 +435,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
                         (None, TransformKind::VectorConstantsChoice) => " (no live broadcast of a derivable constant)".into(),
                         (None, TransformKind::PureCse | TransformKind::LatePureCse) => " (no eligible duplicate pure expressions)".into(),
+                        (None, TransformKind::UnitScaleFma) => " (no proven uniform unit multiplier)".into(),
                         (None, TransformKind::HashTailFold) => {
                             " (every restore's lazy word has another reader, e.g. the branch bit; values-only output?)".into()
                         }
@@ -534,6 +537,13 @@ impl Pass for TransformPass {
                 eprintln!("[transform] {summary}");
             }
             summaries.push(summary);
+        }
+        if unit_fma {
+            let sites = crate::kernel_builder::transform::unit_scale_fma::lower(
+                &mut ctx.ops, &ctx.vector_group_lanes, ctx.zero_vreg,
+            );
+            ctx.transform_sites.push(("unit-scale-fma".into(), sites));
+            summaries.push(format!("unit-scale-fma: lowered {sites} FMAs to add/sub"));
         }
         Ok(summaries.join("; "))
     }
