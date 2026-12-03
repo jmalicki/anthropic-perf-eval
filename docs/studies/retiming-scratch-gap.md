@@ -18,6 +18,8 @@ Only 663 FLOW issues in the new scratch graph retain the 173-cycle tail. The str
 
 Each decision uses both layouts' memory edges, fixed instruction spellings, one CP-SAT worker, and a target of six deterministic units. In the first window the instructions forced into cycles 5 through 880 include 5,257 VALU issues, one more than the available 5,256 slots. Neither wider search returned a witness. Gaps of one and two cycles also produced verified recolorings. The first-fit allocator failed to pack an eight-cycle gap. That failure does not prove infeasibility.
 
+A second experiment removed the movement windows and supplied the complete recolored 884 schedule as the hint. With one interleaved worker, seed 1 and 12 requested deterministic units, CP-SAT returned 884 in both runs. Fixed issue engines consumed 13.948032 units and reported a bound of 562. Allowing eligible VALUs to switch to eight simultaneous scalar ALUs consumed 13.814542 units and reported a bound of 879. The separately computed 882 certificate applies to the fixed-engine arm. Interleaved solver batches can exceed the configured deterministic budget.
+
 ## Reproduction
 
 Use the full native late-CSE tape from the [compiler recipe](../research/late-packet-setup-sharing.md).
@@ -35,6 +37,7 @@ import json
 from ortools.sat.python import cp_model
 from scripts.research.core_guided_retiming import ExtendedHeader, WindowModel, lift_tape
 from verification.memory_alias import MemLayout
+from scripts.reschedule_kernel import cpsat
 
 with open("/tmp/884-spaced.json") as stream:
     tape = json.load(stream)["instrs"]
@@ -46,4 +49,9 @@ for movement in [(1, 0), (2, 1), (4, 2)]:
     solver.parameters.max_deterministic_time = 6
     status = solver.solve(window.model)
     print(movement, solver.status_name(status), solver.response_proto.deterministic_time, solver.num_branches)
+
+for shift in (False, True):
+    _, _, info = cpsat(graph, [op.cycle for op in graph.ops], deterministic_time=12,
+                       time_limit=1800, workers=1, valu_shift=shift, log=False, seed=1)
+    print(shift, info["objective"], info["bound"], info["deterministic_time"])
 ```
