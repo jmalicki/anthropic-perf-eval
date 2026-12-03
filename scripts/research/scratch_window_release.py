@@ -113,7 +113,9 @@ def release_window(kernel, seed, *, anchor, stop, horizon, radius, resource="lan
     layout = ScratchLayout(code, SCRATCH_SIZE)
     required = required_edges(original, layout)
     relaxed = replace(original, edges=required)
-    before, _, original_low, original_high = scoped_windows(original, seed, anchor, horizon, radius, cutoffs)
+    before, original_times, original_low, original_high = scoped_windows(original, seed, anchor, horizon, radius, cutoffs)
+    if any(not lo <= tick <= hi for lo, tick, hi in zip(original_low, original_times, original_high, strict=True)):
+        raise ValueError("seed is outside the requested issue scope")
     logical, times, relaxed_low, relaxed_high = scoped_windows(relaxed, seed, anchor, horizon, radius, cutoffs)
     initial = mandatory_work(before, original_low, original_high, anchor, stop, resource)
     remaining = mandatory_work(logical, relaxed_low, relaxed_high, anchor, stop, resource)
@@ -151,6 +153,7 @@ def release_window(kernel, seed, *, anchor, stop, horizon, radius, resource="lan
             edges, _ = scratch_edges(ops)
             for edge, lag in original.memory.items():
                 edges[edge] = max(lag, edges.get(edge, 0))
+            check_edges(edges, clocks)
             trial = replace(original, ops=ops, edges=edges)
             problem, _, low, high = scoped_windows(trial, seed, anchor, horizon, radius, cutoffs)
         except ValueError:

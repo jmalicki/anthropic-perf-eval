@@ -90,6 +90,25 @@ def test_paired_clock_recolor_physically_separates_reversed_writers():
         place_clock_vector(source, [2, 1, 0])
 
 
+def test_paired_clock_recolor_preserves_charged_empty_engine_keys():
+    source = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"alu": []},
+            {},
+            {"store": [], "load": [["const", 3, 7]]},
+        ],
+    }
+    output, report = place_clock_vector(source, [2])
+    assert output["instrs"] == source["instrs"]
+    assert report["source_cycles"] == 2
+    assert report["source_bundle_count"] == 3
+    with pytest.raises(ValueError, match="bundle engines"):
+        verify_versions(source["instrs"], [{}, {}, source["instrs"][-1]], 4, 4)
+
+
 def test_window_release_finds_a_physical_renaming_for_an_artificial_waw():
     source = {
         "forest_height": 3,
@@ -115,6 +134,12 @@ def test_window_release_finds_a_physical_renaming_for_an_artificial_waw():
     assert report["recolored_work"] == report["capacity"] == 1
     _, placement = place_clock_vector(source, clocks)
     assert placement["moved_components"] == 1
+    source["instrs"].append({"load": [["const", 20, 11]]})
+    cutoffs.append({"operations": [4], "at_or_before": True, "tick": 2})
+    with pytest.raises(ValueError, match="seed is outside the requested issue scope"):
+        release_window(
+            source, [0, 1, 1, 2, 3], anchor=1, stop=2, horizon=4, radius=3, resource="flow", cutoffs=cutoffs
+        )
 
 
 def test_preserves_temporal_memory_precedence_and_all_scratch_reads():

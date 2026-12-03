@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unicodedata import normalize
 
 from problem import SCRATCH_SIZE
-from scripts.kernel_lift import CAP, scratch_edges
+from scripts.kernel_lift import CAP, scratch_edges, simulator_cycles
 from scripts.research.physical_operand_sharing import instruction_sha
 from scripts.research.retiming_price_certificate import (
     Certificate,
@@ -258,7 +258,8 @@ def place_clock_vector(kernel, clocks, *, reuse_gap=0):
         source_word_reads=checked,
         memory_edges=len(source.memory),
         recolored_memory_edges=len(physical.memory),
-        source_cycles=len(code),
+        source_cycles=simulator_cycles(code),
+        source_bundle_count=len(code),
         alternate_horizon=max(clocks, default=-1) + 1,
         reuse_gap=reuse_gap,
         **stats,
@@ -304,7 +305,8 @@ def allocate_shadow(kernel, certificate, *, reuse_gap=0, compare=()):
         source_word_reads=checked,
         memory_edges=len(source.memory),
         recolored_memory_edges=len(physical.memory),
-        source_cycles=len(code),
+        source_cycles=simulator_cycles(code),
+        source_bundle_count=len(code),
         reuse_gap=reuse_gap,
         original_engine_overflow=exceeded,
         certificate=asdict(certificate),
