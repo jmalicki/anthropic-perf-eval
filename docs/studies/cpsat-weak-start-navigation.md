@@ -43,6 +43,24 @@ at 1,104 words for both. The 921 instruction SHA-256 is
 `2d6e446f3ad0c3d996c967f6cced5538910d57bedfb1220d18f6f2103eb53991`.
 [Decision record](cpsat-weak-start-navigation-results.json)
 
+## Continuation from the solver's own witness
+
+The continuation replaced the original hint with the complete unfolded
+921 assignment. Clearing the hint from both protobufs yielded identical
+bytes. This retained the same graph and excluded independently available
+stronger schedules. The driver recomputed resource-slack rankings and
+sought 920. It used a 3.2-unit deterministic budget and a slice of at most
+0.5 configured units per repair.
+
+The run tried eleven neighborhoods and consumed 3.332267 deterministic
+units. Five neighborhoods were infeasible and six returned UNKNOWN.
+OR-Tools overshot the configured deterministic budget. Every stop was
+either a local proof or a deterministic limit. The terminal best was
+the already replayed 921 witness. Cumulative time from the original 922
+input was 0.008093520 deterministic units to the first witness and
+3.424943500 to the end of the restart. The continuation supplies no full
+infeasibility proof for 920.
+
 ## Reproduce
 
 Use the raw `justify-0.pb` native export from #382 under solver slot S.
@@ -63,3 +81,9 @@ unrestricted control. Use a fresh output directory per arm. Place the
 original PB and the witness solution array in `CPSAT_REPLAY_DIR` as
 `model.pb` and `solution.json` before reconstructing with the exact
 native build options and justification count zero.
+
+For the continuation, replace the PB's hint with the unfolded
+`solution.json` using `with_hint` from the same module. Run the ranked
+command on that PB without `--target` and use
+`--deterministic-time 3.2 --slice-time .5`. The driver sets the next
+target from the current complete solution and recomputes its ranked cuts.
