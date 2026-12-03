@@ -1,0 +1,266 @@
+{
+  "solver_revision": "4140728d070db171b3ea1f14641e7cebcf99cf9e",
+  "native_compiler_revision": "188b1f3e3a61e2a34cbcc75e4e3d7890cde085ea",
+  "ortools": "9.15.6755",
+  "original_model_only": true,
+  "wall_backstop_seconds_per_solve": 300,
+  "arms": {
+    "unrestricted": {
+      "model_sha256": "1d2d4d144f22870ff72d3530891bf20a9658d7f04bcc8d36965acf9c1f0eb4f6",
+      "strategy": "hinted",
+      "initial_incumbent": 922,
+      "budget": 0.8,
+      "attempts": [
+        {
+          "scope": "full",
+          "status": "UNKNOWN",
+          "stop": "deterministic budget",
+          "budget": 0.8,
+          "deterministic_time": 0.8028041531904966,
+          "branches": 0,
+          "conflicts": 0,
+          "best": null,
+          "bound": 0.0,
+          "solutions": [],
+          "first_nonhint": null,
+          "before_deterministic_time": 0.0,
+          "cumulative_deterministic_time": 0.8028041531904966,
+          "incumbent": 922
+        }
+      ],
+      "seed": 1,
+      "workers": 1,
+      "span": 32,
+      "fold_calendar": false,
+      "slice_time": 0.2,
+      "full_fraction": 0.0,
+      "target": 921,
+      "seam_override": null,
+      "exported_floor": 878,
+      "deterministic_time": 0.8028041531904966,
+      "incumbent": 922
+    },
+    "ranked": {
+      "model_sha256": "1d2d4d144f22870ff72d3530891bf20a9658d7f04bcc8d36965acf9c1f0eb4f6",
+      "strategy": "compress",
+      "initial_incumbent": 922,
+      "budget": 0.8,
+      "attempts": [
+        {
+          "seam": 906,
+          "span": 32,
+          "free_operations": 123,
+          "fixed_variables": 22659,
+          "cross_window_precedence_repairs": 0,
+          "scope": "neighborhood",
+          "target": 921,
+          "status": "INFEASIBLE",
+          "stop": "proof",
+          "budget": 0.2,
+          "deterministic_time": 1.87e-06,
+          "branches": 0,
+          "conflicts": 0,
+          "best": null,
+          "bound": 0.0,
+          "solutions": [],
+          "first_nonhint": null,
+          "before_deterministic_time": 0.0,
+          "cumulative_deterministic_time": 1.87e-06,
+          "incumbent": 922
+        },
+        {
+          "seam": 890,
+          "span": 64,
+          "free_operations": 386,
+          "fixed_variables": 22261,
+          "cross_window_precedence_repairs": 0,
+          "scope": "neighborhood",
+          "target": 921,
+          "status": "OPTIMAL",
+          "stop": "proof",
+          "budget": 0.2,
+          "deterministic_time": 0.0926746266665907,
+          "branches": 3470,
+          "conflicts": 4,
+          "best": 921,
+          "bound": 921.0,
+          "solutions": [
+            {
+              "makespan": 921,
+              "deterministic_time": 0.008091649999996073,
+              "branches": 3470
+            }
+          ],
+          "first_nonhint": {
+            "makespan": 921,
+            "deterministic_time": 0.008091649999996073,
+            "branches": 3470,
+            "changed_operation_cycles": 270
+          },
+          "before_deterministic_time": 1.87e-06,
+          "cumulative_deterministic_time": 0.0926764966665907,
+          "incumbent": 921
+        }
+      ],
+      "seed": 1,
+      "workers": 1,
+      "span": 32,
+      "fold_calendar": false,
+      "slice_time": 0.2,
+      "full_fraction": 0.0,
+      "target": 921,
+      "seam_override": null,
+      "exported_floor": 878,
+      "deterministic_time": 0.0926764966665907,
+      "incumbent": 921,
+      "original_model_assignment_checked": true,
+      "solution_sha256": "5cc92a86d886123126fec3ade98cbbc300f67e45463b78df1b6e3c5087f37c0f"
+    },
+    "ranked-folded": {
+      "model_sha256": "1d2d4d144f22870ff72d3530891bf20a9658d7f04bcc8d36965acf9c1f0eb4f6",
+      "strategy": "compress",
+      "initial_incumbent": 922,
+      "budget": 0.8,
+      "attempts": [
+        {
+          "seam": 906,
+          "span": 32,
+          "free_operations": 123,
+          "fixed_variables": 22659,
+          "cross_window_precedence_repairs": 0,
+          "resource_intervals_removed": 42401,
+          "fixed_calendar_segments": 218,
+          "scope": "neighborhood",
+          "target": 921,
+          "status": "INFEASIBLE",
+          "stop": "proof",
+          "budget": 0.2,
+          "deterministic_time": 2.16e-06,
+          "branches": 0,
+          "conflicts": 0,
+          "best": null,
+          "bound": 0.0,
+          "solutions": [],
+          "first_nonhint": null,
+          "before_deterministic_time": 0.0,
+          "cumulative_deterministic_time": 2.16e-06,
+          "incumbent": 922
+        },
+        {
+          "seam": 890,
+          "span": 64,
+          "free_operations": 386,
+          "fixed_variables": 22261,
+          "cross_window_precedence_repairs": 0,
+          "resource_intervals_removed": 41313,
+          "fixed_calendar_segments": 183,
+          "scope": "neighborhood",
+          "target": 921,
+          "status": "OPTIMAL",
+          "stop": "proof",
+          "budget": 0.2,
+          "deterministic_time": 0.09267540466659077,
+          "branches": 3470,
+          "conflicts": 4,
+          "best": 921,
+          "bound": 921.0,
+          "solutions": [
+            {
+              "makespan": 921,
+              "deterministic_time": 0.008094359999996078,
+              "branches": 3470
+            }
+          ],
+          "first_nonhint": {
+            "makespan": 921,
+            "deterministic_time": 0.008094359999996078,
+            "branches": 3470,
+            "changed_operation_cycles": 270
+          },
+          "before_deterministic_time": 2.16e-06,
+          "cumulative_deterministic_time": 0.09267756466659077,
+          "incumbent": 921
+        }
+      ],
+      "seed": 1,
+      "workers": 1,
+      "span": 32,
+      "fold_calendar": true,
+      "slice_time": 0.2,
+      "full_fraction": 0.0,
+      "target": 921,
+      "seam_override": null,
+      "exported_floor": 878,
+      "deterministic_time": 0.09267756466659077,
+      "incumbent": 921,
+      "original_model_assignment_checked": true,
+      "solution_sha256": "2990f68eac9b01a8d46af42d2eaf7e9041c6d433df3a9ea017bdf76fd12d52eb"
+    }
+  },
+  "native_replay": {
+    "replay-922": {
+      "cycles": 922,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 922
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 922
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 922
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 922
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "instr_sha256": "217975fde4d9f010770149a91588128f0932a6d71e6c3eb7ed300a7b3dadc35c",
+      "scratch_peak": 1104,
+      "dataflow_proved": true,
+      "strict_upstream_passed": true,
+      "frozen_frame_passed": true
+    },
+    "replay-ranked": {
+      "cycles": 921,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 921
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 921
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 921
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 921
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "instr_sha256": "2d6e446f3ad0c3d996c967f6cced5538910d57bedfb1220d18f6f2103eb53991",
+      "scratch_peak": 1104,
+      "dataflow_proved": true,
+      "strict_upstream_passed": true,
+      "frozen_frame_passed": true
+    }
+  },
+  "folded_unfolded_assignment_differences": 16,
+  "folded_unfolded_operation_cycle_differences": 0
+}
