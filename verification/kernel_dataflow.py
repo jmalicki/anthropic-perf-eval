@@ -223,6 +223,22 @@ def _where(op: dict) -> str:
     return " ".join(parts)
 
 
+def normalize_ssa_placement(sched: dict) -> dict:
+    """Resolve native emit-only cycle sentinels before filtering dead scheduled operations."""
+    ops = sched["ssa_ops"]
+    placement = sched.get("ssa_placement")
+    if placement == "unplaced":
+        if any(op.get("cycle") not in (-1, None) for op in ops):
+            raise ValueError("unplaced SSA contains an operation with an assigned or invalid cycle")
+        if any(op.get("cycle") == -1 or "cycle" not in op for op in ops):
+            return {**sched, "ssa_ops": [{**op, "cycle": None} for op in ops]}
+    elif placement is not None:
+        raise ValueError(f"unknown SSA placement {placement!r}")
+    elif ops and all(op.get("cycle") is not None and op["cycle"] < 0 for op in ops):
+        raise ValueError("all SSA cycles are negative and placement is ambiguous. Re-export the source or schedule")
+    return sched
+
+
 def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
                context: dict | None = None) -> SsaValues:
     """Build the term of every SSA value, lane by lane.
@@ -231,6 +247,7 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
     gets the term of that definition (built from the whole program's values, memory as opaque
     words) instead of an unknown word, so relations such as a select delta being t - f hold.
     """
+    sched = normalize_ssa_placement(sched)
     read_word = memory.load if memory is not None else terms.mem
     ops = sched["ssa_ops"]
     out = SsaValues()
@@ -644,6 +661,7 @@ def check(kernel: dict | list, sched: dict, context: dict | None = None) -> Repo
     A Report whose findings are ordered by cycle; the first is the earliest point at which
     the kernel departs from the SSA program.
     """
+    sched = normalize_ssa_placement(sched)
     instrs = kernel["instrs"] if isinstance(kernel, dict) else kernel
     if sched.get("subprogram"):
         # A cut's store addresses derive from live-in pointers, which the memory model cannot

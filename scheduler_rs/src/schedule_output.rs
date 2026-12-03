@@ -131,6 +131,7 @@ pub(crate) fn unplaced_ssa_json(
         })
         .collect();
     serde_json::json!({
+        "ssa_placement": "unplaced",
         "ssa_ops": serialize_ssa_ops(ops),
         "auxiliary_uses": auxiliary_uses,
         "run_options": {"forest_height": forest_height, "batch_size": batch_size, "rounds": rounds},
