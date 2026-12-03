@@ -5,7 +5,7 @@ from collections import defaultdict
 from itertools import combinations
 
 from problem import SCRATCH_SIZE, VLEN
-from scripts.research.joint_packet_bias import trace_inputs
+from scripts.research.joint_packet_bias import detached_layout, trace_inputs
 from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
 from verification.packet_layout_frame import validate_straight_line_tape
 
@@ -214,14 +214,7 @@ def _verify_reaching(code, size, identities, expected):
 def materialize(kernel, offers, literals, choice, *, full_recolor=False):
     code = kernel["instrs"]
     original, operands = trace_inputs(code)
-    old = ScratchLayout(code, SCRATCH_SIZE)
-    logical_addresses = {}
-    extent = 0
-    for root, component in sorted(old.components.items()):
-        logical_addresses[root] = extent
-        extent += component.width
-    logical = old.lower(logical_addresses)
-    verify_versions(code, logical, SCRATCH_SIZE, extent)
+    old, logical_addresses, logical, extent = detached_layout(code)
     ops, _ = trace_inputs(logical, extent)
     current = [(op.engine, list(op.slot)) for op in ops]
     expected = dict(enumerate(operands))

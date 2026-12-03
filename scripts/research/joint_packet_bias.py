@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import groupby
@@ -14,6 +15,7 @@ from scripts.inspect_schedule import slot_effects
 from scripts.kernel_lift import CAP, KOp, scratch_edges
 from scripts.research.affine_select_repack import MASK, issue, layouts
 from scripts.research.scratch_reuse_distance import trace
+from scripts.research.scratch_version_layout import ScratchLayout, verify_versions
 from scripts.research.solver_budget import budget_stop
 from verification.kernel_dataflow import _WrittenMemory
 from verification.memory_alias import AliasTerms
@@ -151,6 +153,53 @@ def discover(kernel):
     return ops, offers, literals, dict(screened)
 
 
+def detached_layout(code):
+    """Separate unrelated versions while keeping contiguous mixed operands."""
+    layout = ScratchLayout(code, SCRATCH_SIZE)
+    addresses = {}
+    extent = 0
+    for root, component in sorted(layout.components.items()):
+        addresses[root] = extent
+        extent += component.width
+    logical = layout.lower(addresses)
+    verify_versions(code, logical, SCRATCH_SIZE, extent)
+    return layout, addresses, logical, extent
+
+
+def _recipe_overwrites(ops, offers):
+    """Find live-through limits on every word read by a changed recipe."""
+    if not offers:
+        return {}
+    bundles = [defaultdict(list) for _ in range(ops[-1].tick + 1)]
+    for op in ops:
+        bundles[op.tick][op.engine].append(op.slot)
+    _, _, logical, extent = detached_layout(bundles)
+    detached, inputs = trace_inputs(logical, extent)
+    written = defaultdict(list)
+    for i, op in enumerate(detached):
+        for word in range(op.dest, op.dest + op.width):
+            written[word].append(i)
+
+    def overwrites(base, refs):
+        out = set()
+        for offset, (origin, _) in enumerate(refs):
+            writers_at_word = written[base + offset]
+            out.update(writers_at_word[bisect_right(writers_at_word, origin) :])
+        return out
+
+    out = {}
+    for i, offer in offers.items():
+        first, bias, final = detached[offer.first], detached[offer.bias], detached[i]
+        complement = overwrites(bias.slot[2], inputs[offer.bias][0])
+        for j in offer.shifted_palette:
+            complement.update(overwrites(detached[j].dest, [(j, lane) for lane in range(VLEN)]))
+        late = overwrites(final.slot[2 + offer.late_operand], inputs[i][offer.late_operand])
+        address = overwrites(first.slot[2], inputs[offer.first][0])
+        address.update(overwrites(first.slot[3], inputs[offer.first][1]))
+        out[i] = complement, late, address
+    return out
+
+
 def _kernel_ops(ops):
     def words(ranges):
         return [word for base, width in ranges for word in range(base, base + width)]
@@ -184,6 +233,7 @@ def solve(ops, offers, literals, horizon, *, budget, radius=0, count_only=False)
         model.add(usage["load"] + sum(literal.values()) <= CAP["load"] * horizon)
     else:
         intervals = defaultdict(list)
+        overwrites = _recipe_overwrites(ops, offers)
         for i, op in enumerate(ops):
             if op.engine == "flow" or i in active:
                 lo, hi = 0, horizon - 1
@@ -229,6 +279,14 @@ def solve(ops, offers, literals, horizon, *, budget, radius=0, count_only=False)
             model.add(starts[i] >= join + 1).only_enforce_if(active[i])
             for source in offer.base:
                 model.add(starts[i] >= starts[source] + 1).only_enforce_if(active[i])
+            for read, following in zip((complement, join, starts[i]), overwrites[i], strict=True):
+                for writer in sorted(following):
+                    enabled = [active[i]]
+                    if writer in retire:
+                        enabled.append(~retire[writer])
+                    if writer in replaced_bias:
+                        enabled.append(~replaced_bias[writer])
+                    model.add(read <= starts[writer]).only_enforce_if(enabled)
             reserve("flow", complement, f"complement-issue-{i}", active[i])
             reserve("flow", join, f"join-issue-{i}", active[i])
         for engine, uses in intervals.items():

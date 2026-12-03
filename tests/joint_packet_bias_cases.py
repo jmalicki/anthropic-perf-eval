@@ -2,7 +2,7 @@ from collections import Counter
 
 import pytest
 
-from scripts.research.joint_packet_bias import discover, solve
+from scripts.research.joint_packet_bias import _recipe_overwrites, discover, solve
 from scripts.research.joint_packet_bias_lower import materialize
 
 
@@ -62,3 +62,18 @@ def test_rejects_malformed_input_before_or_tools():
     kernel["instrs"][0]["load"][0].append(37)
     with pytest.raises(ValueError, match="invalid instruction"):
         discover(kernel)
+
+
+def test_mixed_predicate_reuse_bounds_new_read_tick():
+    kernel = packet()
+    kernel["instrs"][5]["alu"] = [["+", 73, 0, 1]]
+    kernel["instrs"][6]["flow"] = [["vselect", 200, 72, 16, 24]]
+    ops, offers, literals, _ = discover(kernel)
+    (final,) = offers
+    writer = next(i for i, op in enumerate(ops) if op.engine == "alu" and op.dest == 73)
+    complement_writers, _, _ = _recipe_overwrites(ops, offers)[final]
+    assert writer in complement_writers
+    choice = solve(ops, offers, literals, len(kernel["instrs"]), budget=1)
+    assert choice["selected"] == [final]
+    assert choice["added_flow"][final][0] <= ops[writer].tick
+    materialize(kernel, offers, literals, choice)
