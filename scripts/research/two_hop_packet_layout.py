@@ -5,8 +5,6 @@ import json
 from dataclasses import asdict, dataclass
 from itertools import product
 
-from ortools.sat.python import cp_model
-
 VLEN = 8
 TRIPLE = 3
 RECORDS = 1 + 4 + 16
@@ -39,6 +37,8 @@ class Tile:
 
 def select_tile(budget, *, allow_polarity=True):
     """Minimize extra sign selects within two signed, common-stride-pair hops."""
+    from ortools.sat.python import cp_model
+
     model = cp_model.CpModel()
     center = model.new_int_var(0, RECORDS - 1, "root_record")
     parents, records, stages = [center], [center], []
