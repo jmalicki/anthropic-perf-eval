@@ -28,7 +28,7 @@ def measure(tape, deterministic_time=10.0, workers=4, seed=0):
     from scripts.reduced_ladder import tape_sha
     from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
     from scripts.research.fixed_instruction_control import check_identity, solve_fixed
-    from scripts.reschedule_kernel import emit, greedy
+    from scripts.reschedule_kernel import RetimingBackendError, emit, greedy
     from verification.memory_alias import MemLayout
 
     if not math.isfinite(deterministic_time) or deterministic_time <= 0 or workers < 1:
@@ -49,16 +49,15 @@ def measure(tape, deterministic_time=10.0, workers=4, seed=0):
     hint, hint_kind = min(((source, "original"), (list_schedule, "greedy")), key=lambda pair: max(pair[0]))
     try:
         fixed = solve_fixed(graph, hint, original, deterministic_time, workers=workers, seed=seed)
-    except IndexError as error:
-        if str(error) != "absl::btree_map::at":
-            raise
-        # The 9.15 backend can throw before returning a response, even with a
-        # valid model and hint. Report the independent bound and keep the replays.
+    except RetimingBackendError as error:
+        # Both solver attempts failed before returning a response. Keep the
+        # independent bound and the original and greedy replays.
         lower = max(asap(graph)) + 1
         fixed = dict(
             status="ERROR",
             stop="backend error",
             error=str(error),
+            attempts=error.attempts,
             bound=lower,
             bound_method="critical path",
             critical_path=lower,

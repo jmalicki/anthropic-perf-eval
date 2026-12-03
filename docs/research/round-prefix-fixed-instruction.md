@@ -29,7 +29,7 @@ The current reference runs use `4e3dc9b8` plus the fixed-control implementation.
 
 ## Matched native controls
 
-The native side now also exposes a fixed-instruction control. It takes the actual emitted native tape, keeps its instruction encodings and physical operands, and constructs a single dependency graph with the memory edges from both of the native header layouts. Greedy retiming and fixed CP-SAT work on that same graph. Both schedules are checked for issue widths, dependencies and instruction identity, then replayed on both layouts. CP-SAT is warm-started from the shorter of the emitted and greedy calendars.
+The native side now also exposes a fixed-instruction control. It takes the actual emitted native tape, keeps its instruction encodings and physical operands, and constructs a single dependency graph with the memory edges from both of the native header layouts. Greedy retiming and fixed CP-SAT work on that same graph. Both schedules are checked for issue widths, dependencies and instruction identity, then replayed on both layouts. CP-SAT starts with the shorter of the emitted and greedy calendars as a hint. If the known OR-Tools hinted presolve exception occurs, the fixed control retries the same model without that hint.
 
 This answers two different comparisons. Greedy versus fixed CP-SAT shows the effect of the retimer with a fixed stream and allocation. Fixed native versus fixed donor compares the two emitted streams and their dependencies, which include their distinct data layouts and allocation choices. The ordinary native compiler run can also select encodings and allocate scratch. Its emitted stream is the input to the matched control.
 
@@ -45,12 +45,12 @@ This answers two different comparisons. Greedy versus fixed CP-SAT shows the eff
 | 32 / 3 | base-transforms | 39 | 39 | 39 OPTIMAL | 0.000070 |
 | 32 / 3 | recipe891 | 37 | 38 | 37 OPTIMAL | 0.000073 |
 | 32 / 4 | base | 52 | 53 | 52 OPTIMAL | 0.002041 |
-| 32 / 4 | base-transforms | 50 | 50 | ERROR† | — |
+| 32 / 4 | base-transforms | 50 | 50 | 50 OPTIMAL† | 0.003374 |
 | 32 / 4 | recipe891 | 55 | 55 | 55 OPTIMAL | 0.000941 |
 
-† OR-Tools 9.15.6755 raised `absl::btree_map::at` on this valid model before returning a response. The exact lifted critical path is 50 cycles, matching both verified executable schedules. The tape therefore has a 50-cycle optimum on the fixed graph by a separate certificate.
+† OR-Tools 9.15.6755 raised `absl::btree_map::at` during presolve after reporting the complete 50-cycle hint feasible. The retry cleared only the hint and returned OPTIMAL at 50 cycles with a bound of 50, 214 branches and 0.003374 deterministic units. It passed instruction identity, graph checks and both header replays. No deterministic time was available from the failed attempt. The separate lifted critical path is 50 cycles.
 
-The remaining 11 direct fixed CP-SAT optima also match their emitted native tapes. Each run used a configured budget of 10 deterministic units, four interleaved workers and seed 0. The same fixed b8/r3 base stream still takes 39 cycles versus 38 for donor 864 and 37 for donor 880. Base transforms take 37 and the 891 recipe takes 35 on their own fixed streams. [Native solver records and tape hashes](round-prefix-native-fixed-instruction.json)
+All 12 direct fixed CP-SAT optima match their emitted native tapes. Each attempt used a configured budget of 10 deterministic units, four interleaved workers and seed 0. The same fixed b8/r3 base stream still takes 39 cycles versus 38 for donor 864 and 37 for donor 880. Base transforms take 37 and the 891 recipe takes 35 on their own fixed streams. [Native solver records and tape hashes](round-prefix-native-fixed-instruction.json)
 
 ## Reproduction
 

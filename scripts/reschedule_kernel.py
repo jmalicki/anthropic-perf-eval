@@ -200,6 +200,45 @@ def _recover_shifted(g, schedule, eligible, revectorized=()):
     return shifted
 
 
+class RetimingBackendError(IndexError):
+    """The known retiming presolve exception also occurred without a hint."""
+
+    def __init__(self, attempts):
+        super().__init__(attempts[-1]["error"])
+        self.attempts = attempts
+
+
+def solve_retiming_model(model, solver, retry_without_hint):
+    """Retry this exact model after the 9.15 hinted presolve failure."""
+    from ortools.sat.python import cp_model
+
+    def failed(error, hinted):
+        return {
+            "status": "ERROR",
+            "stop": "backend error",
+            "error": str(error),
+            "hinted": hinted,
+            "deterministic_time": None,
+        }
+
+    try:
+        return solver, solver.Solve(model), []
+    except IndexError as error:
+        if not retry_without_hint or not model.proto.solution_hint.vars or str(error) != "absl::btree_map::at":
+            raise
+        attempts = [failed(error, True)]
+
+    model.clear_hints()
+    cold = cp_model.CpSolver()
+    cold.parameters.copy_from(solver.parameters)
+    try:
+        return cold, cold.Solve(model), attempts
+    except IndexError as error:
+        if str(error) != "absl::btree_map::at":
+            raise
+        raise RetimingBackendError([*attempts, failed(error, False)]) from error
+
+
 def cpsat(
     g,
     hint: list[int],
@@ -214,6 +253,7 @@ def cpsat(
     project_valu_shift: bool = False,
     revectorize_alu: bool = False,
     target_horizon: int | None = None,
+    retry_without_hint: bool = False,
 ):
     """Minimise makespan over the graph; returns (start, shifted op set, info dict)."""
     from ortools.sat.python import cp_model
@@ -328,7 +368,7 @@ def cpsat(
     p.linearization_level = 2
     p.cp_model_probing_level = 2
     p.randomize_search = True
-    status = solver.Solve(m)
+    solver, status, attempts = solve_retiming_model(m, solver, retry_without_hint)
     response = solver.ResponseProto()
     name = solver.StatusName(status)
     stop = budget_stop(name, response.deterministic_time, deterministic_time, response.wall_time, time_limit)
@@ -348,6 +388,11 @@ def cpsat(
         "critical_path": critical_path,
         "capacity_floor": floor,
     }
+    if attempts:
+        info["attempts"] = [
+            *attempts,
+            {"status": name, "stop": stop, "hinted": False, "deterministic_time": response.deterministic_time},
+        ]
     if revectorize_alu:
         info["octet_candidates"] = len(octets)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
@@ -482,7 +527,12 @@ def main() -> int:
     if check_schedule(g, original):
         print("the kernel's own schedule violates its lifted graph; refusing to reschedule", file=sys.stderr)
         return 2
-    result = {"kernel": args.kernel, "ops": g.n, "edges": len(g.edges), "original_cycles": len({c for c in original})}
+    result = {
+        "kernel": args.kernel,
+        "ops": len(g.ops),
+        "edges": len(g.edges),
+        "original_cycles": len({c for c in original}),
+    }
     t0 = time.perf_counter()
     runs = {p: greedy(g, p) for p in ("height", "original")}
     for p, s in runs.items():

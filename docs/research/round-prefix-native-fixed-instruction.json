@@ -543,22 +543,53 @@
         "schedule_sha256": "2ef732430c2013dd667db6eef064078c7aa2af3ab2e26e2d262078d21ac2b7c6"
       },
       "fixed_cpsat": {
-        "status": "ERROR",
-        "stop": "backend error",
-        "error": "absl::btree_map::at",
-        "bound": 50,
-        "bound_method": "critical path",
-        "critical_path": 50,
-        "bound_matches_verified_schedule": true,
-        "budget": 10.0,
-        "deterministic_time": null,
+        "status": "OPTIMAL",
+        "objective": 50.0,
+        "bound": 50.0,
+        "deterministic_time": 0.00337413073707602,
         "hit_wall_clock": false,
-        "seed": 0,
+        "stop": "proof",
+        "horizon": 50,
+        "encoding": "fixed",
+        "model_variables": 435,
+        "model_constraints": 2801,
+        "branches": 214,
+        "critical_path": 50,
+        "capacity_floor": {
+          "bound": 50,
+          "side": "head",
+          "threshold": 49,
+          "engine": "store",
+          "work": 2,
+          "capacity": 2
+        },
+        "attempts": [
+          {
+            "status": "ERROR",
+            "stop": "backend error",
+            "error": "absl::btree_map::at",
+            "hinted": true,
+            "deterministic_time": null
+          },
+          {
+            "status": "OPTIMAL",
+            "stop": "proof",
+            "hinted": false,
+            "deterministic_time": 0.00337413073707602
+          }
+        ],
+        "budget": 10.0,
         "workers": 4,
+        "seed": 0,
         "valu_shift": false,
-        "hint": "original"
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 50,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "64f00ac40e5fffc09ec226b9d75e4125a9f3125da9042fda6c51150cc5fa0c3d"
       },
-      "diagnostic": "Native source and greedy schedule have a longest-path-matching 50-cycle replay. CP-SAT raised the reported exception before returning a response."
+      "diagnostic": "The first attempt raised during hinted presolve. The same model without its hint solved and replayed at 50 cycles, matching the exact critical path."
     },
     {
       "batch_size": 32,

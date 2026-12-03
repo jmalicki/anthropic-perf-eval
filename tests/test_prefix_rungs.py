@@ -211,7 +211,7 @@ tape = {
     ],
 }
 with (
-    patch('scripts.research.fixed_instruction_control.solve_fixed', side_effect=IndexError('absl::btree_map::at')),
+    patch('ortools.sat.python.cp_model.CpSolver.Solve', side_effect=IndexError('absl::btree_map::at')),
     patch('scripts.research.prefix_fixed_native.replay', side_effect=lambda _tape, bundles: len(bundles)),
 ):
     result = measure(tape)
@@ -219,5 +219,8 @@ row = result['fixed_cpsat']
 assert result['original']['cycles'] == result['greedy']['cycles'] == row['bound'] == 4
 assert row['status'] == 'ERROR' and row['bound_matches_verified_schedule']
 assert row['deterministic_time'] is None and 'bundles' not in row
+assert [(attempt['status'], attempt['hinted'], attempt['deterministic_time']) for attempt in row['attempts']] == [
+    ('ERROR', True, None), ('ERROR', False, None),
+]
 """
     subprocess.run([sys.executable, "-c", code], check=True)
