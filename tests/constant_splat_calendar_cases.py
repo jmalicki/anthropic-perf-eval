@@ -1,6 +1,12 @@
 """Check constant setup synthesis through physical def-use and paired-header replay."""
 
-from scripts.research.constant_splat_calendar import Versions, apply, paired_constants, proposals
+from scripts.research.constant_splat_calendar import (
+    Versions,
+    apply,
+    compact_earlier_broadcasts,
+    paired_constants,
+    proposals,
+)
 
 
 def test_constant_chain_is_recreated_around_an_older_live_destination_read():
@@ -28,3 +34,31 @@ def test_constant_chain_is_recreated_around_an_older_live_destination_read():
     replacement = apply(tape, lanes)
     assert replacement["instrs"][1]["alu"][0] == ["+", 43, 80, 0]
     apply(tape, splat)
+
+
+def test_equal_cost_setup_coalesces_constant_lanes_without_crossing_older_readers():
+    kernel = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"load": [["const", 10, 16], ["const", 12, 11]]},
+            {"load": [["const", 11, 6]]},
+            {"store": [["store", 12, 32]]},
+            {"alu": [["+", 32 + lane, 10, 0] for lane in range(8)], "valu": [["vbroadcast", 80, 11]]},
+            {"store": [["vstore", 12, 32]]},
+            {"store": [["vstore", 12, 80]]},
+        ],
+        "physical_postpass": {"result_instruction_sha256": "parent"},
+    }
+    prepared, changes = compact_earlier_broadcasts(kernel)
+    assert [row["mode"] for row in changes] == ["coalesced-broadcast", "hoisted-broadcast"]
+    assert [row["lanes_saved"] for row in changes] == [0, 0]
+    # Both definitions can issue in tick 2. Its store still reads the old s32.
+    assert prepared["instrs"][2]["valu"] == [["vbroadcast", 32, 10], ["vbroadcast", 80, 11]]
+    assert prepared["instrs"][2]["store"] == kernel["instrs"][2]["store"]
+    assert prepared["instrs"][3] == {}
+    assert "physical_postpass" not in prepared
+    assert kernel["physical_postpass"]["result_instruction_sha256"] == "parent"
+    unchanged, extra = compact_earlier_broadcasts(prepared)
+    assert unchanged == prepared and not extra
