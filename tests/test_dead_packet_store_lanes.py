@@ -60,3 +60,18 @@ def test_preserves_original_occupied_ticks():
     update = tape["instrs"][1].pop("alu")
     tape["instrs"].insert(2, {"alu": update})
     assert lower(tape)[0] == tape
+
+
+@pytest.mark.parametrize("opcode", ["//", "cdiv", "%"])
+def test_disposable_store_can_feed_trapping_arithmetic(opcode):
+    tape = fixture()
+    tape["instrs"][1]["load"].append(["const", 8, 10])
+    tape["instrs"][2]["flow"] = [["add_imm", 3, 2, 4]]
+    tape["instrs"].extend(
+        [
+            {"load": [["load", 4, 3], ["load", 5, 8]]},
+            {"alu": [[opcode, 6, 5, 4]]},
+        ]
+    )
+    with pytest.raises(ValueError, match="potentially trapping"):
+        lower(tape)

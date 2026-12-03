@@ -16,6 +16,7 @@ from scripts.research.public_batch_slice import word_effects
 from upstream.tests import frozen_problem as frozen
 from verification.kernel_dataflow import _WrittenMemory
 from verification.memory_alias import AliasTerms
+from verification.packet_layout_frame import validate_straight_line_tape
 
 TOTAL_ALU = {"+", "-", "*", "^", "|", "&", "<", "=="}
 
@@ -145,6 +146,7 @@ def verify(tape, original, revised):
 
 
 def lower(tape):
+    validate_straight_line_tape(tape["instrs"])
     frozen_layout, _ = layouts(tape, require_complete=True)
     if "n_nodes" in tape and (type(tape["n_nodes"]) is not int or tape["n_nodes"] != frozen_layout.n_nodes):
         raise ValueError("node count disagrees with forest height")
