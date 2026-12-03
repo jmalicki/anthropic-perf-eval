@@ -6,14 +6,15 @@ Let (F) be the tree base and (g) the ordinary D3 node offset. The D3 packet addr
 
 ## Matched native runs
 
-Both variants used the reserve plan's greedy settings and selected the same 30 explicit R3 address forms. Both emitted 32 affine second-visit address rewrites. At R14, each emitted 96 vector selects, 32 address FMAs, and 256 vector loads. At R15, both emitted 64 demanded packet selects. Both passed the strict vendored grader, both-header sampled replays and frame checks, and the physical machine-to-SSA proof.
+Both variants used the reserve plan's greedy settings and identical form entries at all 32 R3 sites. Thirty explicitly change the native address expression. Both emitted 32 affine second-visit address rewrites. At R14, each emitted 96 vector selects, 32 address FMAs, and 256 vector loads. At R15, both emitted 64 demanded packet selects. Both passed the strict vendored grader, both-header sampled replays and frame checks, and the physical machine-to-SSA proof.
 
 | Variant | Cycles | Arithmetic lanes | Arithmetic floor | Peak scratch | LOAD | FLOW | VALU | ALU | STORE |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Native reserve | 883 | 52,655 | 878 | 1,224 | 1,655 | 861 | 5,273 | 10,471 | 95 |
 | Two-hop with rank carry | 898 | 53,514 | 892 | 1,307 | 1,657 | 845 | 5,359 | 10,642 | 95 |
 
-The [native reserve tape](native-reserve-shift.md) has a fixed physical schedule certificate at 883 cycles. The two-hop tape needs at least (lceil 53514 / 60 ceil = 892) cycles just for its recorded arithmetic work. Synchronous VALU-to-ALU shifts preserve this lane count.
+The [native reserve tape](native-reserve-shift.md) has a fixed physical schedule certificate at 883 cycles. The two-hop tape needs at least (lceil 53514 / 60 
+ceil = 892) cycles just for its recorded arithmetic work. Synchronous VALU-to-ALU shifts preserve this lane count.
 
 | Stage | Two-hop lane delta | Cost in the emitted SSA |
 | --- | ---: | --- |

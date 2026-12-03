@@ -22,7 +22,7 @@ def main():
         {**record, "offset": 0, "lease_values": True, "terminal_two_hop": True} for record in base["packet_records"]
     ]
     success = True
-    selected_sites = []
+    address_evidence = []
     second_visit = []
     for name, options in (
         ("native", base),
@@ -47,8 +47,9 @@ def main():
             )
             evidence = json.loads(Path(row["scheduler_json"]).read_bytes())
             forms = evidence["run_options"]["address_forms"]
-            selected_sites.append(forms)
-            row["address_form_site_rounds"] = dict(Counter(site.split(".")[0] for site in forms))
+            applied_forms = row["transform_sites"].get("address-forms", 0)
+            address_evidence.append((forms, applied_forms))
+            row["configured_address_form_rounds"] = dict(Counter(site.split(".")[0] for site in forms))
             lanes_by_round = Counter()
             visit_ops = Counter()
             for op in evidence["ssa_ops"]:
@@ -72,10 +73,10 @@ def main():
             ]
         print(json.dumps({"variant": name, **row}), flush=True)
         success &= bool(row.get("passed") and row.get("proved") and row.get("frames_preserved"))
-    matched = len(selected_sites) == 2 and selected_sites[0] == selected_sites[1]
+    matched_forms = len(address_evidence) == 2 and address_evidence[0] == address_evidence[1]
     matched_visit = len(second_visit) == 2 and second_visit[0] == second_visit[1]
-    print(json.dumps({"matched_address_form_sites": matched, "matched_second_visit_ops": matched_visit}), flush=True)
-    return 0 if success and matched and matched_visit else 1
+    print(json.dumps({"matched_address_form_sites": matched_forms, "matched_second_visit_ops": matched_visit}), flush=True)
+    return 0 if success and matched_forms and matched_visit else 1
 
 
 if __name__ == "__main__":
