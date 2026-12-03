@@ -29,10 +29,13 @@ Store and Flow. The cut issues within the declared horizon, including every shif
 lane and select component. Caller-supplied live-in readiness and a separate boundary
 check still govern cross-cut dependencies, memory order and physical scratch reuse.
 
-Restrictions (report them with any result): live-ins at declared addresses hold their words for
-the whole cut; no per-section repair; the benchmark machine only; the production tuning's
-heuristic restrictions apply unchanged (greedy cycle + 15 ALAP cap unless
-`cpsat_greedy_alap_slack` is `none` in the tuning, horizon from the greedy start).
+Declared live-in addresses reserve their words for the whole cut. Scheduling uses the
+benchmark machine and runs CP-SAT directly after preparing the greedy start, skipping
+per-section repair. Ordinary cuts use the production tuning's greedy-derived horizon and
+ALAP cap when available. The cap defaults to the greedy cycle plus 15 and can be disabled
+with `cpsat_greedy_alap_slack="none"`. With an issue calendar, the greedy schedule only
+supplies hints. The declared horizon limits the cut, and the exterior reservations reduce
+the available slots.
 """
 
 from __future__ import annotations
