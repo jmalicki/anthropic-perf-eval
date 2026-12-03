@@ -1,4 +1,4 @@
-"""Pin the graded packet plans from 891 through 884 cycles and the one-bank 889 alternative.
+"""Pin the graded packet plans from 891 through 883 cycles and the one-bank 889 alternative.
 
 Each full-size build must reproduce its saved tape and pass the unmodified upstream harness.
 """
@@ -20,11 +20,12 @@ PLANS = ROOT / "docs/studies"
 
 @pytest.mark.ci_only
 @pytest.mark.parametrize(
-    ("cycles", "suffix"), [(891, ""), (890, ""), (889, ""), (889, "-one-reload-bank"), (888, ""), (885, ""), (884, "")]
+    ("cycles", "suffix"),
+    [(891, ""), (890, ""), (889, ""), (889, "-one-reload-bank"), (888, ""), (885, ""), (884, ""), (883, "")],
 )
 def test_graded_plan_replays_proved_passed_and_strict(cycles, suffix):
     plan = json.loads((PLANS / f"stage1-graded-{cycles}{suffix}-plan.json").read_text())
-    check_graded_plan(plan, cycles)
+    check_graded_plan(plan, cycles, check_both_frames=cycles == 883)
 
 
 @pytest.mark.ci_only
@@ -43,7 +44,7 @@ def test_late_pure_cse_shares_packet_setup_in_the_full_884_plan():
     check_graded_plan(plan, 884)
 
 
-def check_graded_plan(plan, cycles):
+def check_graded_plan(plan, cycles, *, check_both_frames=False):
     from scripts.research.greedy_neighbourhood import build_one
 
     want = plan["incumbent"]
@@ -58,7 +59,7 @@ def check_graded_plan(plan, cycles):
         assert hashlib.sha256(Path(row["kernel"]).read_bytes()).hexdigest() == want["kernel_sha256"]
         if resources := want.get("resources"):
             assert row["lanes"] == resources["arithmetic_lanes"]
-            for engine in ("load", "flow", "store"):
+            for engine in ("alu", "valu", "load", "flow", "store"):
                 if f"{engine}_slots" in resources:
                     assert sum(len(bundle.get(engine, ())) for bundle in row["instrs"]) == resources[f"{engine}_slots"]
             assert row["peak_scratch"] == resources["peak_scratch_words"]
@@ -77,3 +78,14 @@ def check_graded_plan(plan, cycles):
         # holds the recorded claim to it.
         frame = [line for line in strict.stdout.splitlines() if line.startswith("memory contract frame-preserving")]
         assert frame and frame[0].endswith(": holds"), frame or strict.stdout[-2000:]
+        if check_both_frames:
+            from scripts.memory_contract_report import report
+            from solver.count_bounds.replay import simulate_samples
+
+            kernel = Path(row["kernel"])
+            effects = report(kernel, "frame-preserving", "all")
+            assert effects["ok"], effects["violations"]
+            replay = json.loads(kernel.read_text())
+            replay["values_only"] = True
+            measured = simulate_samples(replay, index_store_words=replay["batch_size"])
+            assert {sample["cycles"] for sample in measured["samples"]} == {cycles}
