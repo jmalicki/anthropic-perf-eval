@@ -1005,10 +1005,7 @@ mod cpsat_tests {
         for makespan_rows in [MakespanRows::Static, MakespanRows::FactoredStatic, MakespanRows::Bucketed] {
             let result = schedule_ssa_cpsat(
                 &ops,
-                SsaCpsatConfig {
-                    tuning: CpsatTuning { makespan_rows, ..Default::default() },
-                    ..Default::default()
-                },
+                SsaCpsatConfig { tuning: CpsatTuning { makespan_rows, ..Default::default() }, ..Default::default() },
                 SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() },
                 None,
             );
@@ -1029,8 +1026,12 @@ mod cpsat_tests {
             let id = implementation.ops[0].id;
             let dest = implementation.outputs[0];
             implementation.ops = vec![op(
-                id, Engine::Flow, Opcode::Vselect, Some(dest),
-                &[VReg::vector(1), VReg::vector(2), VReg::vector(3)], &[1, 2, 3],
+                id,
+                Engine::Flow,
+                Opcode::Vselect,
+                Some(dest),
+                &[VReg::vector(1), VReg::vector(2), VReg::vector(3)],
+                &[1, 2, 3],
             )];
         }
         let expansion = Expansion::build(&ops, &groups, &|o| o.engine == Engine::Store, None).unwrap();
