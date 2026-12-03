@@ -6,6 +6,8 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
+from output import write_new
+
 from ortools.sat.python import cp_model
 
 
@@ -100,7 +102,7 @@ def main():
     result = {
         g: solve_group(words, candidates[g], args.deterministic_time_per_group) for g, words in sorted(groups.items())
     }
-    args.output.write_text(json.dumps(result, indent=2))
+    write_new(args.output, json.dumps(result, indent=2).encode())
     print(
         "incumbent",
         sum(row.get("opt", 0) for row in result.values()),

@@ -8,6 +8,8 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
+from output import write_new
+
 from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
 from scripts.research.scratch_zero_uses import reads_writes
 
@@ -126,7 +128,7 @@ def main():
     encoded = json.dumps(result).encode()
     if hashlib.sha256(encoded).hexdigest() != WITNESS:
         raise ValueError("output differs from the graded witness")
-    args.output.write_bytes(encoded)
+    write_new(args.output, encoded)
 
 
 if __name__ == "__main__":
