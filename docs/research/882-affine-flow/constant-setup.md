@@ -22,6 +22,15 @@ Both emitted alternatives passed strict frozen grading, the frozen frame report,
 
 A separate census checked all 845 remaining VSELECTs on the eight-scalar tape for an existing lane-wise affine recoding `q = k*p + c` of the Boolean predicate. For a live vector factor `r` and addend `s`, the candidate is `fma(q, r, s)` when `k*r = a-b` and `s = b-c*r` lane by lane. Restricting the census to zero intercept found no matches. Allowing a lane-wise constant intercept found five additional operand choices at sites that already have a direct FMA offer. No new selectable site emerged from this grammar on the measured tape. These candidate encodings were evaluated symbolically on both header layouts.
 
+The five sites have physical operation IDs 1554, 1639, 2584, 3001, and 3377 in the saved tape's lift order. The diagnostic prints their issue cycles, original slots, and proposed operands.
+
+```sh
+PYTHONPATH=. uv run python docs/research/882-affine-flow/scaled_select_census.py \
+  docs/research/882-affine-flow/scalar-lanes.kernel.json.gz
+```
+
+Add `--zero-intercept` to repeat the narrower census.
+
 ## Reproduction
 
 ```sh
