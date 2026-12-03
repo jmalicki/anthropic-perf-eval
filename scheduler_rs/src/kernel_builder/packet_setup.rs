@@ -109,6 +109,8 @@ pub struct SharedRecord {
     pub digit_stride: [usize; 2],
     /// Indexed by the complemented first bit (0 = right, 1 = left).
     pub signed_steps: Option<[i64; 2]>,
+    /// Affine displacement per mirrored two-bit digit, shared with the next pointer.
+    pub joint_digit_stride: Option<i64>,
     pub parent_fields: [usize; 3],
     pub descendant_fields: [[usize; 3]; 4],
 }
@@ -127,7 +129,7 @@ impl SharedRecord {
     }
 
     pub(super) fn uses_signed_lookup(self) -> bool {
-        self.signed_steps.is_some()
+        self.signed_steps.is_some() || self.joint_digit_stride.is_some()
     }
 
     pub(super) fn child_fields(self, descendant: bool) -> [usize; 3] {
@@ -138,7 +140,7 @@ impl SharedRecord {
         }
     }
 
-    fn valid_signed_windows(self, steps: [i64; 2]) -> bool {
+    fn valid_windows(self) -> bool {
         let in_window = |start, fields: [usize; 3]| {
             start < self.row_words && fields.iter().all(|field| (start..start + VLEN).contains(field))
         };
@@ -156,10 +158,17 @@ impl SharedRecord {
         for (case, &start) in self.starts.iter().enumerate() {
             // Enumerate LL, LR, RL, RR. Each address is the existing parent
             // window plus the first selector's signed step times (second_left - 2).
-            let step = steps[usize::from(case < 2)];
-            let factor = i64::from(case % 2 == 0) - 2;
-            let expected = step.checked_mul(factor)
-                .and_then(|delta| delta.checked_add(self.legacy_start as i64))
+            let expected = match (self.signed_steps, self.joint_digit_stride) {
+                (Some(steps), None) => {
+                    let step = steps[usize::from(case < 2)];
+                    let factor = i64::from(case % 2 == 0) - 2;
+                    step.checked_mul(factor).and_then(|delta| delta.checked_add(self.legacy_start as i64))
+                }
+                (None, Some(step)) if step % 2 != 0 && (-31..=31).contains(&step) => {
+                    step.checked_mul(3 - case as i64).and_then(|delta| delta.checked_add(self.starts[3] as i64))
+                }
+                _ => None,
+            }
                 .and_then(|address| usize::try_from(address).ok());
             if expected != Some(start) || !in_window(start, self.descendant_fields[case]) {
                 return false;
@@ -170,8 +179,8 @@ impl SharedRecord {
     }
 
     pub(super) fn validate(self) -> bool {
-        if let Some(steps) = self.signed_steps {
-            return self.valid_signed_windows(steps);
+        if self.uses_signed_lookup() {
+            return self.valid_windows();
         }
         if !(15..=32).contains(&self.row_words)
             || self.legacy_start > self.row_words - VLEN

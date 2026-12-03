@@ -340,3 +340,66 @@ def test_signed_record_reads_tail_fields_in_reverse_load_order(tmp_path):
     proof = check(tape, schedule)
     assert proof.ok, proof.findings[:1]
     _replay(tape, options)
+
+
+@pytest.mark.parametrize("change", ["even", "reordered", "ambiguous"])
+def test_joint_digit_rejects_inconsistent_address(change):
+    record = _signed_record()
+    shared = record["shared"]
+    shared.pop("signed_steps")
+    shared["joint_digit_stride"] = 3
+    shared["starts"] = [9, 6, 3, 0]
+    shared["legacy_start"] = 12
+    shared["parent_fields"] = record["fields"] = [14, 12, 13]
+    shared["descendant_fields"] = [[start + 2, start, start + 1] for start in shared["starts"]]
+    if change == "even":
+        shared["joint_digit_stride"] = 4
+    elif change == "reordered":
+        shared["starts"].reverse()
+    else:
+        shared["signed_steps"] = [-3, 3]
+    kwargs = args_to_build_kwargs(**_options(5, 256), packet_records=[record])
+    with pytest.raises(ValueError, match="invalid shared record geometry"):
+        build_tick_tock_kernel_ssa(**kwargs)
+
+
+@pytest.mark.parametrize("displacement", [0, 3])
+def test_joint_digit_feeds_four_level_tree_pointer(displacement, tmp_path):
+    from verification.kernel_dataflow import check
+
+    # Zero displacement can keep the ordinary digit. This row uses a separate
+    # parent role permutation from the three descendant fields in the same window.
+    if displacement == 0:
+        starts, window, parent, roles = [9, 6, 3, 0], 0, [2, 0, 1], [5, 3, 4]
+    else:
+        starts, window, parent, roles = [12, 9, 6, 3], 0, [2, 0, 1], [2, 0, 1]
+    shared = dict(
+        row_words=15,
+        legacy_start=window,
+        joint_digit_stride=3,
+        starts=starts,
+        parent_fields=parent,
+        descendant_fields=[[start + rel for rel in roles] for start in starts],
+    )
+    options = _options(3, 128) | dict(
+        forest_height=8,
+        rounds=9,
+        deep_pointer_mode="window-flow",
+        deep_pointer_prefix=[0] * 7 + [16, 0],
+        packet_address_reuse_prefix=[0] * 7 + [16, 0],
+        packet_address_full_bias_sites=[[7, 1], [7, 7]],
+        packet_records=[dict(depth=3, offset=0, fields=parent, shared=shared, lease_values=True)],
+    )
+    if displacement == 0:
+        for full_bias in ([], options["packet_address_full_bias_sites"]):
+            capped = options | dict(
+                packet_levels=3, packet_third_level_groups=1, packet_address_full_bias_sites=full_bias
+            )
+            with pytest.raises(ValueError, match="packet_address_reuse_prefix"):
+                build_tick_tock_kernel_ssa(**args_to_build_kwargs(**capped))
+    graph = tmp_path / "joint.json"
+    tape, stats = build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options, output_json=str(graph)))
+    assert not stats["budget_exceeded"]
+    proof = check(tape, json.loads(graph.read_text()))
+    assert proof.ok, proof.findings[:1]
+    _replay(tape, options)
