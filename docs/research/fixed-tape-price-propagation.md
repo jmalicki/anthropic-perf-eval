@@ -10,7 +10,14 @@ The retimer accepts a conditional proof only when the certificate covers the act
 
 The source is the radius-20, gap-2 physical allocation from [the shadow scratch study](https://github.com/jmalicki/anthropic-perf-eval/pull/435). Both arms lift its actual seven- and eight-word memory dependencies, use synchronous projected VALU shifts, and disable CP-SAT hints. The graph has 18,376 instructions and 151,933 timing edges. The reused uniform-gap price is inconclusive at 880. Its minimum priced work is 21,912,423 against 21,914,309 available.
 
-The conditional run checks 1,666 cutoff events and proves 143 of them. The resulting bounds narrow 102 physical operation domains. At 0.25 configured deterministic units, both arms return UNKNOWN with bound 878 and zero branches. The control consumes 0.256993 deterministic units and the conditioned model 0.256218.
+The conditional run checks 1,666 cutoff events and proves 143 of them. The resulting bounds narrow 102 physical operation domains and make six issue ticks fixed. The graph digest in the result is `947acfafef36872f233eca80d79ab88f765d7fdc006aa5df4205270a666d5085`.
+
+| Configured CP-SAT deterministic budget | Control consumed | Conditioned consumed | Both statuses | Both bounds | Both branch counts |
+| ---: | ---: | ---: | --- | ---: | ---: |
+| 0.25 | 0.256993 | 0.256218 | UNKNOWN | 878 | 0 |
+| 1.0 | 1.006665 | 1.022195 | UNKNOWN | 879 | 0 |
+
+Both comparisons preserve the same model sizes. The verified issue-domain improvement leaves the target open, and these budgets show no deterministic CP-SAT speedup.
 
 Reproduce the radius-20 tape as described in the shadow scratch study, then use its emitted kernel and source price in the fixed retimer.
 
