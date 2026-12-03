@@ -118,17 +118,44 @@ def verify_hint(args: argparse.Namespace) -> None:
     print(json.dumps(dict(ops=len(ops), makespan_hint=hint[names["makespan"]], shifted=shifted, split=split)))
 
 
-def fixed_graph(args: argparse.Namespace):
+def memory_rows(model_path: Path | None, source_ssa: list[dict]):
+    if model_path is None:
+        index = {op["id"]: i for i, op in enumerate(source_ssa)}
+        for dst, op in enumerate(source_ssa):
+            for dep in op.get("mem_deps", ()):
+                yield index[dep["source"]], dst, dep["latency"], dep["kind"]
+        return
+
     from ortools.sat import cp_model_pb2
 
+    with gzip.open(model_path, "rb") as source:
+        model = cp_model_pb2.CpModelProto.FromString(source.read())
+    for row in model.constraints:
+        if not row.name.startswith("prec_mem_"):
+            continue
+        _, _, kind, dst, src = row.name.split("_")
+        terms = {
+            model.variables[index].name: coefficient
+            for index, coefficient in zip(row.linear.vars, row.linear.coeffs, strict=True)
+        }
+        latency, upper = row.linear.domain
+        if (
+            row.enforcement_literal
+            or len(row.linear.vars) != 2
+            or terms != {f"c{src}": -1, f"c{dst}": 1}
+            or upper != 2**63 - 1
+        ):
+            raise ValueError(f"unsupported memory row {row.name}")
+        yield int(src), int(dst), latency, kind
+
+
+def fixed_graph(args: argparse.Namespace):
     from scripts.kernel_lift import Graph, check_schedule, scratch_edges
     from scripts.research.scratch_order_cut import decode
     from verification.memory_alias import MemLayout
 
     tape = json.loads(args.kernel.read_bytes())
     receipt = load_receipt(args.receipt)
-    with gzip.open(args.model, "rb") as source:
-        model = cp_model_pb2.CpModelProto.FromString(source.read())
     ops = decode(tape["instrs"], split_binary=False)
     edges, raw = scratch_edges(ops)
 
@@ -148,24 +175,10 @@ def fixed_graph(args: argparse.Namespace):
         return matches[0]
 
     memory: dict[tuple[int, int], int] = {}
-    for row in model.constraints:
-        if not row.name.startswith("prec_mem_"):
-            continue
-        _, _, kind, dst, src = row.name.split("_")
-        terms = {
-            model.variables[index].name: coefficient
-            for index, coefficient in zip(row.linear.vars, row.linear.coeffs, strict=True)
-        }
-        latency, upper = row.linear.domain
-        if (
-            row.enforcement_literal
-            or len(row.linear.vars) != 2
-            or terms != {f"c{src}": -1, f"c{dst}": 1}
-            or not 0 <= latency <= 1
-            or upper != 2**63 - 1
-        ):
-            raise ValueError(f"unsupported memory row {row.name}")
-        edge = physical_idx(int(src)), physical_idx(int(dst))
+    for src, dst, latency, kind in memory_rows(args.model, source_ssa):
+        if not 0 <= latency <= 1 or kind not in ("raw", "war", "waw"):
+            raise ValueError(f"unsupported {kind} memory dependency {src} -> {dst} with latency {latency}")
+        edge = physical_idx(src), physical_idx(dst)
         edges[edge] = max(latency, edges.get(edge, 0))
         memory[edge] = max(latency, memory.get(edge, 0))
         if kind == "raw":
