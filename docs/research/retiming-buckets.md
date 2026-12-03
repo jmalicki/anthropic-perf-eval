@@ -54,3 +54,33 @@ The following matched runs used the physical guarded 884 tape identified above, 
 For the unrestricted 20 / 16 model, GLOP reached zero optimal capacity slack with the new implications at a budget of 32 deterministic units. At the same budget the baseline ended with a positive feasible slack and no proof of optimality. Zero slack concerns the continuous relaxation. At target 882 with 12 / 8 buckets, both formulations independently produced the same checked certificate of 5,273 required versus 5,268 available.
 
 To reproduce a row on either revision, run the command at the top of this page with its target and endpoint counts. Omit both movement flags for unrestricted runs. For the LP result, use `scripts.research.discover_retiming_prices` with the same input and scope and `--deterministic-time 32`.
+
+## Counting interchangeable issue cutoffs
+
+With `--count-interchangeable`, CP-SAT uses one integer count for a set of Boolean cutoffs that have identical coefficients in every resource row and identical incoming and outgoing implication neighbors. The option applies after dependence projection. A feasible solution expands into named issue groups in the ordinary output format.
+
+Let a class of size $n$ have $k$ true cutoffs. Its contribution to a resource row with coefficient $a$ is exactly $ak$. If one member of class $C$ implies one member of $D$, equality of the source and target neighborhoods makes every member of $C$ imply every member of $D$. The count model therefore requires $k_D=|D|$ whenever $k_C>0$. Conversely, choose any $k_C$ members of each class. The resulting assignment satisfies every original implication and resource row. This also covers monotone implications between successive cutoffs. The CLI selects the first members in the original enumeration. Additional constraints on named cutoffs would need to enter the equivalence check before grouping.
+
+### Matched full-size measurements
+
+These whole-tape decisions allow each issue to advance one tick or stay at its source tick. Each unit bucket has the original machine capacity, including synchronous binary VALU-to-ALU encoding. Both runs used OR-Tools 9.15.6755, one worker, and the same deterministic budget within each row. The 880 infeasibility proofs apply only to these movement limits. Expanded 881 witnesses were checked against the original group domains, dependencies and resource rows.
+
+| Input instruction digest prefix | Target cycles | Individual variables / constraints | Counted variables / constraints | Individual result and deterministic work | Counted result and deterministic work |
+| --- | ---: | ---: | ---: | --- | --- |
+| `91a10e39` | 880 | 18,214 / 13,825 | 10,841 / 11,352 | UNKNOWN, 4.000263 | INFEASIBLE, 0.129431 |
+| `dbb19d41` | 880 | 18,212 / 13,824 | 10,841 / 11,351 | INFEASIBLE, 3.834834 | INFEASIBLE, 0.129393 |
+| `dbb19d41` | 881 | 18,247 / 13,866 | 10,868 / 11,383 | feasible, 1.767487 | feasible, 0.180471 |
+| `b7a87c94` (versioned 881 tape) | 880 | 18,223 / 13,827 | 10,852 / 11,353 | INFEASIBLE, 4.063920 | INFEASIBLE, 0.071365 |
+| `b7a87c94` (versioned 881 tape) | 881 | 18,258 / 13,869 | 10,879 / 11,385 | feasible, 1.847667 | feasible, 0.136922 |
+
+On the second input the 880 proof consumed 3.4% of the original deterministic work, and finding a feasible 881 assignment consumed 10.2%. At 880 the 10,841 variables include 9,969 class counts plus 872 indicators for nonempty classes with outgoing implications. With unrestricted movement and only 12 head and 8 tail unit buckets on the first input, grouping reduced 3,457 variables to 3,428. Both models exhausted eight deterministic units. With 8 head and 6 tail buckets their variable and constraint counts were identical. [First input compiler](https://github.com/jmalicki/anthropic-perf-eval/pull/462) · [Second input and checked schedule](https://github.com/jmalicki/anthropic-perf-eval/pull/469)
+
+For unit buckets with `--advance 1 --delay 0`, the standalone decision CLI now chooses counts by default. In other scopes it retains individual cutoffs. Both overrides are available in every scope. Low-level callers building additional constraints on named cutoffs retain the individual Boolean API by default.
+
+For a matched pair, supply `--no-count-interchangeable` and `--count-interchangeable` in turn. The first table row used a four-unit budget. The remaining rows used eight. To reproduce the last two rows, decompress [the versioned 881 tape](881-constant-issue/kernel.json.gz) to `$KERNEL_JSON` and set the target to 880 and 881.
+
+```sh
+uv run python -m scripts.research.retiming_buckets "$KERNEL_JSON" \
+  --horizon 880 --advance 1 --delay 0 --interior-width 1 \
+  --project-valu-shift --deterministic-time 8 --count-interchangeable
+```

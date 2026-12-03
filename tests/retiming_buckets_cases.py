@@ -7,7 +7,13 @@ from itertools import combinations, product
 from ortools.sat.python import cp_model
 import pytest
 
-from scripts.research.retiming_buckets import BucketModel, build_bucket_model, interval_ends, solve_buckets
+from scripts.research.retiming_buckets import (
+    BucketModel,
+    build_bucket_model,
+    interval_ends,
+    solve_buckets,
+    use_counted_cutoffs,
+)
 from scripts.research.retiming_price_certificate import Graph
 
 
@@ -175,3 +181,53 @@ def test_unit_bucket_can_shift_one_of_seven_vectors_to_scalar_alus():
     graph = Graph.from_json(data, project_valu_shift=True)
     overfull = build_bucket_model(graph, 1, [0], advance=1, delay=0)
     assert solve_buckets(overfull, 1.0, 10.0)["verdict"] == "infeasible_in_scoped_window"
+
+
+def test_counted_cutoffs_preserve_resource_columns_and_implications():
+    # Two interchangeable sources both precede two interchangeable consumers.
+    # Either early consumer requires both early producers. A partial count on
+    # the producer side cannot satisfy that implication.
+    graph = Graph([0, 0, 1, 1], [{"alu": 1}] * 4, [[], [], [(0, 1), (1, 1)], [(0, 1), (1, 1)]], {"alu": 2})
+    model = build_bucket_model(graph, 3, range(3), count_interchangeable=True)
+    assert model.counted is not None
+    with pytest.raises(ValueError, match="named cutoff"):
+        _ = model.thresholds
+    assert [len(group) for group in model.counted.members] == [2, 2]
+    decoded = assignments(model)
+    expected = exhaustive(graph, model)
+    assert decoded < expected
+    assert {(sum(t == 0 for t in row[:2]), sum(t == 1 for t in row[2:])) for row in decoded} == {
+        (sum(t == 0 for t in row[:2]), sum(t == 1 for t in row[2:])) for row in expected
+    }
+
+
+def test_counted_projection_recovers_every_feasible_count_on_four_job_graphs():
+    edges = list(combinations(range(4), 2))
+    for active_edges in product((False, True), repeat=len(edges)):
+        preds: list[list[tuple[int, int]]] = [[], [], [], []]
+        for (a, b), enabled in zip(edges, active_edges, strict=True):
+            if enabled:
+                preds[b].append((a, (a + b) % 2))
+        graph = Graph([0, 1, 1, 2], [{"alu": 1}, {"alu": 1}, {"alu": 1}, {"flow": 1}], preds, {"alu": 2, "flow": 1})
+        for cuts in ((0, 1, 2), (0, 2)):
+            control = build_bucket_model(graph, 3, cuts)
+            counted = build_bucket_model(graph, 3, cuts, count_interchangeable=True)
+            assert counted.counted is not None
+            members = counted.counted.members
+
+            def class_counts(row):
+                return tuple(sum(counted.ends[row[j]] <= t for j, t in group) for group in members)
+
+            original = assignments(control)
+            expanded = assignments(counted)
+            assert expanded <= original
+            assert {class_counts(row) for row in original} == {class_counts(row) for row in expanded}
+
+
+def test_counted_default_and_explicit_overrides():
+    unit = dict(advance=1, delay=0, bucket_count=8, horizon=8)
+    assert use_counted_cutoffs(None, **unit)
+    assert not use_counted_cutoffs(False, **unit)
+    for broader in (unit | {"bucket_count": 7}, unit | {"advance": None}, unit | {"delay": 1}):
+        assert not use_counted_cutoffs(None, **broader)
+        assert use_counted_cutoffs(True, **broader)
