@@ -28,3 +28,19 @@ uv run python scripts/build_slot.py run --slot S --who affine-startup \
   "$study/parent-883.kernel.json.gz" "$study/seed.json.gz" --output /tmp/discovered-882.json
 sh scripts/check_upstream.sh --strict --kernel /tmp/discovered-882.json
 ```
+
+## Choosing scratch by time until reuse
+
+The optional `--prefer-forward-slack` objective first minimizes the number of conversions plus paid setup packages. Among equal-cost choices it maximizes the sum of the intervals from last use to the next mandatory overwrite of each eight-word bank. Earlier setup breaks any remaining time tie. These distances are calculated on the supplied issue seed. A bank with no subsequent write receives the end-of-horizon sentinel. Every original encoding and legal physical base remains selectable.
+
+Enumerating each of the 1,529 possible bases with an element constraint reached a feasible base 1512 with expiry 314 in 5.00949 deterministic units. Grouping all bases with identical next-writer clocks lets CP-SAT select a reuse time first and then choose any physical address belonging to it. This equivalent model proved optimal in **0.09604703 deterministic units**. The last FMA reading the startup value issues at 43. These placements have the same complete 882-cycle score and arithmetic counts.
+
+| Placement | Scalar setup cycle | First word | Earliest subsequent original write | Remaining distance |
+|---|---:|---:|---:|---:|
+| Original package-cost objective | 2 | 1296 | 56 | 13 |
+| Historical temporary | — | 1489 | 269 | 226 |
+| Maximum-forward-slack objective | 1 | 1528 | 315 | 272 |
+
+The optimized emission matched an independently constructed tape with compact instruction-list SHA-256 `b6fad912a6017464c66f60380bcd7dad10289426067395ace6cd6627de3bb2d2`. It passed strict frozen grading with the expected frame and complete symbolic memory comparison on both layouts.
+
+For the same measured delta, a separate issue census found no single binary vector expression, no existing scalar −6 to broadcast, and no spare LOAD followed by a broadcast before use. A scalar subtraction followed by a broadcast fits three tick pairs: (1, 2), (1, 3), and (2, 3). Each emitted peer passed strict 882 and both-layout memory proof. Those peers spend nine arithmetic lanes to form the vector constant, compared with eight for the reported model’s independently written scalar lanes.

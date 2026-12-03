@@ -102,3 +102,39 @@ def test_solver_keeps_both_original_flow_and_optional_shared_setup():
     model, groups, offers = build_model(ops, times, {}, facts, usage)
     assert solver.solve(model) == cp_model.OPTIMAL
     assert all(not solver.value(p) for row in offers.values() for p, _ in row)
+
+
+def test_slack_tie_break_retains_package_cost_and_chooses_longest_bank():
+    from collections import Counter, defaultdict
+    from ortools.sat.python import cp_model
+    from scripts.research.affine_select_repack import new_operation
+    from scripts.research.discover_affine_startup import Facts, build_model, free_vector_until
+
+    ops = [
+        new_operation(0, 0, "load", ["const", 100, 7]),
+        new_operation(1, 1, "alu", ["+", 105, 98, 99]),
+        new_operation(2, 2, "flow", ["vselect", 120, 144, 160, 176]),
+        new_operation(3, 2, "flow", ["add_imm", 102, 110, 1]),
+        new_operation(4, 3, "alu", ["+", 104, 105, 106]),
+        new_operation(5, 3, "valu", ["vbroadcast", 0, 99]),
+    ]
+    times = [op.cycle for op in ops]
+    usage = defaultdict(Counter)
+    for op in ops:
+        usage[op.cycle][op.engine] += 1
+    constants = [None] * 1536
+    constants[32:34] = [2, 7]
+    facts = Facts({2: set()}, {2: (5,) * 8}, {0: constants, 1: constants}, 1)
+    edges = {(1, 2): 1, (1, 3): 1, (2, 4): 1, (3, 4): 1}
+    model, groups, _ = build_model(ops, times, edges, facts, usage, prefer_slack=True)
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    solver.parameters.max_deterministic_time = 1
+    assert solver.solve(model) == cp_model.OPTIMAL
+    active = [(key, g) for key, g in groups.items() if g is not None and solver.value(g[0])]
+    assert len(active) == 1
+    (tick, _), group = active[0]
+    assert tick == 0
+    expiry = free_vector_until(ops, times, tick, 4)
+    assert expiry[0] == 3
+    assert expiry[solver.value(group[1])] == max(expiry)
