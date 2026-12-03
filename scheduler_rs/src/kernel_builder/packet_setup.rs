@@ -99,6 +99,12 @@ pub struct TreePacketLease {
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PacketAnchor {
+    /// Store addresses into the original heap rather than a descendant packet table.
+    #[serde(default)]
+    pub raw_tree: bool,
+    /// Consume the individual loaded words directly in the numeric address readout.
+    #[serde(default)]
+    pub direct_words: bool,
     pub field: usize,
     pub target_depth: usize,
     /// Store all four target addresses in ordinary child order.
@@ -670,7 +676,7 @@ impl SsaTickTockKernelBuilder {
     pub(super) fn emit_packet_setup(&mut self, table: PacketTable) -> Vec<(usize, VReg, VReg)> {
         let forest = self.ctx.forest_p.unwrap();
         let mask = self.ctx.stage5_xor_s.unwrap();
-        let target = table.anchor.map(|anchor| {
+        let target = table.anchor.filter(|anchor| !anchor.raw_tree).map(|anchor| {
             self.config.spec.packet_record_at(anchor.target_depth).unwrap()
         });
 
@@ -710,6 +716,10 @@ impl SsaTickTockKernelBuilder {
                     let address = self.emit.emit_add_imm(forest, heap);
                     self.emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Tree, heap, heap + 1));
                     self.emit.emit_load_into(address, lane);
+                } else if let Some(child) = pointer.filter(|_| table.anchor.is_some_and(|a| a.raw_tree)) {
+                    let index = (1i64 << (table.depth + 2)) - 1 + (4 * parent + child) as i64;
+                    let offset = self.emit.emit_const_choice(index);
+                    self.emit.emit_alu_into(Opcode::Add, forest, offset, lane);
                 } else if let Some((target, child)) = target.zip(pointer) {
                     let (region, offset) = target.storage_at(target.stride() * (4 * parent + child));
                     let offset = offset as i64 - target.read_prefix() as i64;

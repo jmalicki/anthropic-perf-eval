@@ -1629,9 +1629,17 @@ impl ProblemSpec {
                 let mut fields = record.fields.to_vec();
                 if let Some(anchor) = record.anchor {
                     if anchor.target_depth != record.depth + 2
-                        || !self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
+                        || (!anchor.raw_tree && !self.packet_records.iter().any(|r| r.depth == anchor.target_depth))
                     {
                         return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
+                    }
+                    if anchor.direct_words && (!anchor.raw_tree || anchor.width() != 1 || record.anchor_bank_count.is_some()) {
+                        return Err("direct anchor words require one unbanked raw tree pointer".into());
+                    }
+                    if anchor.raw_tree && (anchor.target_depth > self.forest_height
+                        || self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
+                        || !record.anchor_banks.is_empty()) {
+                        return Err("raw tree anchors require reachable grandchildren and a direct record readout".into());
                     }
                     if anchor.per_descendant && anchor.half_anchors {
                         return Err(format!("packet record at depth {} mixes two anchor layouts", record.depth));
