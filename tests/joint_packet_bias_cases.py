@@ -1,0 +1,56 @@
+from collections import Counter
+
+import pytest
+
+from scripts.research.joint_packet_bias import discover, solve
+from scripts.research.joint_packet_bias_lower import materialize
+
+
+def packet(*, subtract=False, shared=False, nonbit=False):
+    delta = 1 if subtract else 3
+    tail = ["-", 112, 104, 80] if subtract else ["multiply_add", 112, 80, 88, 104]
+    tape = [
+        {"load": [["const", 0, 10], ["const", 1, 13]]},
+        {"load": [["const", 2, 10-delta], ["const", 3, 13-delta]]},
+        {"load": [["const", 4, -delta]], "valu": [["vbroadcast", 16, 0], ["vbroadcast", 24, 1]]},
+        {"valu": [["vbroadcast", 32, 2], ["vbroadcast", 40, 3], ["vbroadcast", 88, 4],
+                  ["==", 72, 0, 0], ["==", 80, 0, 0]]},
+        {"flow": [["vselect", 96, 72, 16, 24]]},
+        {"valu": [["multiply_add", 104, 56, 64, 96]]},
+        {}, {"valu": [tail]},
+        *[{"load": [["vload", 128 + 8 * lane, 112 + lane]]} for lane in range(8)],
+        {"store": [["vstore", 0, 128]]},
+    ]
+    if shared:
+        tape[-1]["store"].append(["vstore", 1, 104])
+    if nonbit:
+        tape[3]["valu"][-1] = ["vbroadcast", 80, 0]
+    return {"forest_height": 3, "batch_size": 8, "rounds": 2, "instrs": tape}
+
+
+@pytest.mark.parametrize("subtract", [False, True])
+def test_schedule_preserving_lowering(subtract):
+    kernel = packet(subtract=subtract)
+    ops, offers, literals, screened = discover(kernel)
+    assert len(offers) == 1 and not screened
+    choice = solve(ops, offers, literals, len(kernel["instrs"]), budget=1)
+    assert choice["arithmetic_credit"] == 8
+    output, receipt = materialize(kernel, offers, literals, choice)
+    assert len(output["instrs"]) == len(kernel["instrs"])
+    assert receipt["reaching_reads"] > 0
+    used = Counter(op.engine for op in discover(output)[0])
+    orig = Counter(op.engine for op in ops)
+    assert used == orig + Counter({"flow": 2, "valu": -1})
+
+
+def test_refuses_shared_intermediate_and_nonbit_predicate():
+    _, offers, _, screened = discover(packet(shared=True))
+    assert not offers and screened["shared_intermediate"] == 1
+    assert not discover(packet(nonbit=True))[1]
+
+
+def test_rejects_malformed_input_before_or_tools():
+    kernel = packet()
+    kernel["instrs"][0]["load"][0].append(37)
+    with pytest.raises(ValueError, match="invalid instruction"):
+        discover(kernel)
