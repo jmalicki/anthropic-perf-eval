@@ -27,6 +27,7 @@ Example usage:
 import argparse
 import dataclasses
 import json
+import math
 import os
 import random
 import sys
@@ -108,7 +109,24 @@ def main():
                              "full-kernel CP-SAT as --cpsat-makespan-lower-bound. Certificate: "
                              "<output-json>.bound.json. docs/research/cpsat-bound-stage.md")
 
+    parser.add_argument("--scalar-issue-dtime", type=float,
+                        help="Opt in to post-allocation scalar issue selection with this deterministic budget per block")
+    parser.add_argument("--scalar-issue-radius", type=int,
+                        help="Maximum movement from the original physical issue tick (default: 1)")
+
     args = parser.parse_args()
+    if args.scalar_issue_dtime is not None and (
+        not math.isfinite(args.scalar_issue_dtime) or args.scalar_issue_dtime <= 0
+    ):
+        parser.error("--scalar-issue-dtime must be finite and positive")
+    if args.scalar_issue_radius is not None and (
+        args.scalar_issue_radius < 0 or args.scalar_issue_dtime is None
+    ):
+        parser.error("--scalar-issue-radius requires --scalar-issue-dtime and a nonnegative radius")
+    if args.scalar_issue_dtime is not None and (
+        args.validate_only or (args.n_nodes is not None and args.n_nodes != n_nodes_for_height(args.forest_height))
+    ):
+        parser.error("--scalar-issue-dtime requires a new build with the full benchmark tree")
     # Validate-only: load kernel and run validation, then exit
     if args.validate_only:
         return run_validate_only(
@@ -271,6 +289,13 @@ def main():
     if getattr(args, "cpsat_makespan_lower_bound", None) is not None:
         check_bound_applies(args.cpsat_makespan_lower_bound, output_json_path)
 
+    source_instrs = instrs
+    if args.scalar_issue_dtime is not None:
+        if relaxed or stats.get("budget_exceeded"):
+            print("  Scalar issue selection skipped: requires a valid machine-scratch allocation")
+        else:
+            instrs = select_scalar_issues(instrs, args)
+
     try:
         counts = scored_cycle_counts(instrs, stats, forest_height=args.forest_height, batch_size=args.batch_size,
                                      rounds=args.rounds, values_only=indices_unobserved_after_build(
@@ -315,7 +340,8 @@ def main():
         print("  The greedy scheduler does not currently respect budget constraints.")
         print("  Use CP-SAT scheduler (default) for correct results.")
 
-    print(f"\n  Schedule JSON written to: {output_json_path}")
+    schedule_role = "Pre-selection schedule JSON" if instrs is not source_instrs else "Schedule JSON"
+    print(f"\n  {schedule_role} written to: {output_json_path}")
     print_schedule_report(output_json_path, full=verbose, diagnostics=args.show_scheduled_cycles)
 
     # Always save kernel before validating so failures can be analyzed without re-running.
@@ -345,7 +371,7 @@ def main():
             # Symbolic replay first: it holds for all inputs and, on failure, names the
             # first cycle where the kernel departs from the SSA program.
             print("\nChecking kernel dataflow against the SSA program...")
-            if not check_kernel_dataflow(instrs, output_json_path):
+            if not check_kernel_dataflow(source_instrs, output_json_path):
                 return 1
         sim_scratch = simulator_scratch_size(scratch_size, stats.get("max_addr")) if relaxed else None
         if refuse_on_preconditions(memory_contract, args.forest_height, args.batch_size, args.rounds, args.seed):
@@ -377,6 +403,48 @@ def main():
         print(f"\n  !! {accounting_error}")
         return 1
     return 0
+
+
+def select_scalar_issues(instrs, args):
+    """Keep the pip CP-SAT selector separate from the native scheduler extension."""
+    import subprocess
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    wrapped = linear_pause_wrapped(instrs)
+    if not wrapped and not linear_unpaused(instrs):
+        print("  Scalar issue selection skipped: requires a straight-line schedule")
+        return instrs
+    body = instrs[1:-1] if wrapped else instrs
+    with TemporaryDirectory(prefix="scalar-issue-") as temp:
+        source = Path(temp) / "source.json"
+        output = Path(temp) / "selected.json"
+        source.write_text(json.dumps({
+            "instrs": body, "forest_height": args.forest_height, "batch_size": args.batch_size, "rounds": args.rounds,
+        }))
+        command = [
+            sys.executable, "-m", "scripts.research.scalar_issue_selection", str(source),
+            "--out", str(output), "--deterministic-time", str(args.scalar_issue_dtime),
+        ]
+        if args.scalar_issue_radius is not None:
+            command.extend(("--radius", str(args.scalar_issue_radius)))
+        proc = subprocess.run(command, cwd=os.path.dirname(os.path.abspath(__file__)),
+                              check=True, text=True, stdout=subprocess.PIPE)
+        report = json.loads(proc.stdout)
+        print(
+            f"  Scalar issue selection: {report['status']} at {report['deterministic_time']:.6g} dtime "
+            f"{report.get('reason', '')}"
+        )
+        from scripts.research.solver_budget import run_status
+
+        for block in report["blocks"]:
+            if not block["complete"] or block["status"] not in ("OPTIMAL", "FEASIBLE"):
+                print(f"    Block {block['start']}: {run_status(block)}")
+        if not report["verified"]:
+            return instrs
+        print(f"    Moves: {report['moves']}, retimed: {report['retimed']}, body cycles: {report['cycles']}")
+        selected = json.loads(output.read_text())["instrs"]
+    return [instrs[0], *selected, instrs[-1]] if wrapped else selected
 
 
 def count_bounds_stage1(args):

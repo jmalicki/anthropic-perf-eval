@@ -41,13 +41,18 @@ def checked_ops(tape):
     return ops
 
 
+def common_literal(states, word):
+    left, right = (terms.const_value(scratch[word]) for terms, _, scratch in states)
+    return left if left == right else None
+
+
 def common_constants(states):
     """One live register for each scalar with the same proved value on both layouts."""
     known = {}
     for addr in range(SCRATCH_SIZE):
-        a, b = (terms.const_value(scratch[addr]) for terms, _, scratch in states)
-        if a is not None and a == b:
-            known.setdefault(a, addr)
+        value = common_literal(states, addr)
+        if value is not None:
+            known.setdefault(value, addr)
     return known
 
 
@@ -62,10 +67,10 @@ def alternatives(op, known, states):
 
     if name == "add_imm":
         base, immediate = args
-        a, b = (terms.const_value(scratch[base]) for terms, _, scratch in states)
-        if a is None or a != b:
+        base_value = common_literal(states, base)
+        if base_value is None:
             return slots
-        value = (a + immediate) & MASK
+        value = (base_value + immediate) & MASK
     else:
         value = args[0] & MASK
 

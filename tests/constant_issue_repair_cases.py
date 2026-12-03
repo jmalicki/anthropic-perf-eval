@@ -24,8 +24,11 @@ def test_joint_literal_engine_change_preserves_inputs_and_gaps():
     result, report = recover(source, [0, 0, 1, 1, 1, 1, 3])
     assert report["scheduled_ticks"] == 4
     assert report["cycles"] == 3
-    for simulator in (problem, frozen_problem):
-        machine = simulator.Machine([0] * 64, result["instrs"], simulator.DebugInfo({}), n_cores=1)
+    machines = (
+        problem.Machine([0] * 64, result["instrs"], problem.DebugInfo({}), n_cores=1),
+        frozen_problem.Machine([0] * 64, result["instrs"], frozen_problem.DebugInfo({}), n_cores=1),
+    )
+    for machine in machines:
         machine.run()
         assert machine.cycle == report["cycles"]
     assert result["instrs"][2] == {}
@@ -59,3 +62,93 @@ def test_excludes_control_flow_and_wrong_source_issue_width():
         checked_ops(kernel([{"flow": [["halt"]]}]))
     with pytest.raises(ValueError, match="issue width"):
         checked_ops(kernel([{"load": [["const", i, i] for i in range(3)]}]))
+
+
+def exchange_tape():
+    return kernel(
+        [
+            {"load": [["const", 1, 9], ["const", 2, 3]]},
+            {"load": [["load", 3, 1], ["const", 4, 20]]},
+            {"alu": [["+", 5, 3, 2]], "flow": [["add_imm", 6, 0, 13]], "load": [["const", 7, 21]]},
+            {"store": [["store", 4, 5], ["store", 7, 6]]},
+        ]
+    )
+
+
+def test_at_fixed_tick_joint_exchange_uses_load_to_free_flow():
+    from scripts.research.scalar_issue_selection import select
+
+    source = exchange_tape()
+    # Neither an isolated ALU-to-FLOW change (FLOW is full) nor an ALU-to-LOAD
+    # change (the ALU result is unknown) can reduce ALU demand at this tick.
+    result, report = select(source, 0.05, radius=0)
+    assert report["verified"]
+    assert report["moves"] == {"alu to flow": 1, "flow to load": 1}
+    assert report["cycles"] == 4
+    assert report["retimed"] == 0
+    assert sorted(result["instrs"][2]["load"]) == [["const", 6, 13], ["const", 7, 21]]
+    assert result["instrs"][2]["flow"] == [["add_imm", 5, 3, 3]]
+
+
+def test_selector_preserves_tape_when_budgets_expire():
+    from scripts.research.scalar_issue_selection import select
+
+    source = exchange_tape()
+    result, report = select(source, 0.05, proof_slots=1)
+    assert result is source and report["reason"] == "symbolic slot budget exhausted"
+    result, report = select(source, 1e-12, radius=0)
+    assert result is source
+    assert report["blocks"][0]["status"] == "UNKNOWN"
+    assert not report["blocks"][0]["accepted"]
+
+
+def test_layout_dependent_constant_is_never_frozen():
+    from scripts.research.scalar_issue_selection import select
+
+    source = kernel(
+        [
+            {"load": [["vload", 8, 0]]},
+            {"alu": [["+", 32, 12, 12]]},
+            {"store": [["store", 12, 32]]},
+        ]
+    )
+    result, report = select(source, 0.05, radius=0)
+    assert result is source and not report["blocks"]
+
+
+def test_unproved_candidate_keeps_original(monkeypatch):
+    from scripts.research import scalar_issue_selection
+
+    def reject(*args, **kwargs):
+        raise ValueError("test proof mismatch")
+
+    monkeypatch.setattr(scalar_issue_selection, "verify_same_memory", reject)
+    source = exchange_tape()
+    result, report = scalar_issue_selection.select(source, 0.05, radius=0)
+    assert result is source and not report["verified"]
+    assert report["reason"] == "candidate proof failed: test proof mismatch"
+
+
+def test_generator_applies_exchange_inside_standalone_pauses():
+    from types import SimpleNamespace
+
+    from generate_ssa_kernel import select_scalar_issues
+
+    settings = SimpleNamespace(
+        forest_height=10, batch_size=256, rounds=16, scalar_issue_dtime=0.05, scalar_issue_radius=0
+    )
+    pause = {"flow": [["pause"]]}
+    original = [pause, *exchange_tape()["instrs"], pause]
+    result = select_scalar_issues(original, settings)
+    assert result[0] == result[-1] == pause and len(result) == len(original)
+    assert result[3]["flow"] == [["add_imm", 5, 3, 3]]
+
+
+def test_subtraction_from_runtime_value_proves_wrapped_immediate():
+    from scripts.research.scalar_issue_selection import select
+
+    source = exchange_tape()
+    source["instrs"][2]["alu"][0][0] = "-"
+    result, report = select(source, 0.05, radius=0)
+    assert report["verified"]
+    assert result["instrs"][2]["flow"] == [["add_imm", 5, 3, (1 << 32) - 3]]
