@@ -38,7 +38,10 @@ def window_work(tape, windows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel", type=Path)
-    parser.add_argument("--reuse-gap", type=int, required=True, help="cycles between different owners of a word")
+    parser.add_argument("--reuse-gap", type=int, required=True, help="cycles between different components using a word")
+    parser.add_argument(
+        "--repack-one", action="store_true", help="try moving a single blocking component on first-fit failure"
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
         "--window",
@@ -55,7 +58,7 @@ def main():
         parser.error("the recolored tape needs its own output path")
     source = json.loads(args.kernel.read_text())
     layout = ScratchLayout(source["instrs"], SCRATCH_SIZE)
-    assignment = allocate(layout, SCRATCH_SIZE, reuse_gap=args.reuse_gap)
+    assignment = allocate(layout, SCRATCH_SIZE, reuse_gap=args.reuse_gap, repack_one=args.repack_one)
     result = layout.lower(assignment)
     checked = verify_versions(source["instrs"], result, SCRATCH_SIZE, SCRATCH_SIZE)
     args.out.write_text(json.dumps(source | {"instrs": result}, separators=(",", ":")) + "\n")

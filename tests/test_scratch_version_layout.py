@@ -48,6 +48,30 @@ def test_reuse_gap_keeps_independent_values_apart_and_preserves_incumbent():
     assert layout.lower(allocate(layout, 2)) == tape
 
 
+def test_repack_one_resolves_a_guarded_first_fit_failure():
+    tape = [
+        {},
+        {"load": [["const", 2, 7]]},
+        {},
+        {"load": [["const", 1, 6]]},
+        {},
+        {"load": [["const", 3, 8]], "store": [["store", 1, 1]]},
+        {"load": [["const", 0, 5]], "store": [["store", 2, 2], ["store", 3, 3]]},
+        {},
+        {"store": [["store", 0, 0]]},
+    ]
+    layout = ScratchLayout(tape, 4)
+    with pytest.raises(ValueError, match="no physical scratch placement"):
+        allocate(layout, 3, reuse_gap=1)
+    assignment = allocate(layout, 3, reuse_gap=1, repack_one=True)
+    output = layout.lower(assignment)
+    assert verify_versions(tape, output, 4, 3) == 8
+    # The same physical word is reused only by the bindings with an idle cycle.
+    assert output[3]["load"][0][1] == output[6]["load"][0][1]
+    with pytest.raises(ValueError, match="no physical scratch placement"):
+        allocate(layout, 2, reuse_gap=1, repack_one=True)
+
+
 def test_reported_tail_excludes_own_issue_cycle():
     from scripts.research.retiming_scratch import window_work
 
