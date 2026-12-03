@@ -12,13 +12,22 @@ A cut is a dict (the binding's `subprogram_json`)::
       "ops": [op ids, as the program's scheduler JSON lists them in ssa_ops],
       "live_ins": {"v12_v": {"ready": 3, "addr": 40}},   # optional, per live-in
       "live_outs": ["v99_v"],                             # optional, beyond those read outside
-      "scratch_budget": 1536                              # optional
+      "scratch_budget": 1536,                             # optional
+      "issue_calendar": {"horizon": 40, "reserved": [      # optional, local clock
+          {"engine": "Valu", "start": 4, "end": 10, "slots": 5}
+      ]}
     }
 
 Live-ins default to ready at cycle 0 with an address chosen by address assignment. The result's
 stats carry `subprogram_live_ins` / `subprogram_live_outs` (name -> address) and `lb_cycles`; the
 scheduler JSON (output_json) carries the same boundary under `subprogram`, which
 `verification/kernel_dataflow.py` reads to seed live-ins and check live-outs.
+
+The issue calendar holds the exterior's per-engine slot demand at fixed local cycles.
+Intervals are half-open and disjoint per engine. Engine names are Alu, Valu, Load,
+Store and Flow. The cut issues within the declared horizon, including every shifted
+lane and select component. Caller-supplied live-in readiness and a separate boundary
+check still govern cross-cut dependencies, memory order and physical scratch reuse.
 
 Restrictions (report them with any result): live-ins at declared addresses hold their words for
 the whole cut; no per-section repair; the benchmark machine only; the production tuning's

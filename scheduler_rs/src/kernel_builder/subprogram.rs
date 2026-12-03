@@ -571,15 +571,14 @@ pub fn run_subprogram_cpsat(ctx: &mut PipelineContext) -> Result<(), String> {
             }
             *counts.entry((op.engine, op.cycle)).or_insert(0usize) += 1;
         }
-        for r in &calendar.reserved {
-            for cycle in r.start..r.end {
-                let local = counts.get(&(r.engine, cycle)).copied().unwrap_or_default();
-                if local + r.slots > r.engine.slot_limit() {
-                    return Err(format!(
-                        "cut issue calendar: lowered {:?} capacity exceeded at cycle {}",
-                        r.engine, cycle
-                    ));
-                }
+        for ((engine, cycle), local) in counts {
+            let exterior = calendar
+                .reserved
+                .iter()
+                .find(|r| r.engine == engine && (r.start..r.end).contains(&cycle))
+                .map_or(0, |r| r.slots);
+            if local + exterior > engine.slot_limit() {
+                return Err(format!("cut issue calendar: lowered {engine:?} capacity exceeded at cycle {cycle}"));
             }
         }
     }
@@ -664,6 +663,16 @@ mod tests {
         let (initial_live, live_out) = cut.boundary.segment_inputs(&cut.ops, &HashMap::new());
         assert_eq!(initial_live, vec![(VReg::vector(3), 1)]);
         assert_eq!(live_out, [VReg::vector(12)].into_iter().collect());
+    }
+
+    #[test]
+    fn test_issue_calendar_rejects_overlapping_reservations() {
+        let reference = IssueReservation { engine: Engine::Valu, start: 0, end: 3, slots: 1 };
+        let other = IssueReservation { start: 2, end: 4, ..reference };
+        let calendar = IssueCalendar { horizon: 5, reserved: vec![other, reference] };
+        assert!(calendar.validate().unwrap_err().contains("overlap"));
+        let other = IssueReservation { engine: Engine::Alu, ..other };
+        IssueCalendar { horizon: 5, reserved: vec![other, reference] }.validate().unwrap();
     }
 
     #[test]
@@ -847,6 +856,33 @@ mod tests {
             }
             assert!(!op.writes.iter().any(|a| (1000..1008).contains(a)), "a write lands on the live-in's words");
         }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    #[cfg_attr(not(feature = "deep-tests"), ignore = "deep tier (CP-SAT solves): --features deep-tests")]
+    fn test_reserved_arithmetic_capacity_delays_the_real_hash_cut() {
+        let (config, _, ids) = hash_cut();
+        let base = schedule_cut(config.clone(), SubprogramSpec { ops: ids.clone(), ..Default::default() });
+        let first_free = 3;
+        let stop = base.cycles as i32 + first_free;
+        let mut reserved: Vec<_> = [Engine::Alu, Engine::Valu]
+            .into_iter()
+            .map(|engine| IssueReservation { engine, start: 0, end: first_free, slots: engine.slot_limit() })
+            .collect();
+        // Exterior work can continue after the fragment ends.
+        reserved.push(IssueReservation { engine: Engine::Valu, start: stop, end: stop + 4, slots: 6 });
+        let blocked = schedule_cut(
+            config,
+            SubprogramSpec {
+                ops: ids,
+                issue_calendar: Some(IssueCalendar { horizon: stop + 4, reserved }),
+                ..Default::default()
+            },
+        );
+        assert_eq!(blocked.cycles, stop as usize);
+        assert_eq!(blocked.lb_cycles, Some(blocked.cycles), "the constrained optimum is proved");
+        assert!(blocked.ops.iter().all(|op| op.cycle >= first_free));
     }
 
     #[cfg(feature = "cpsat")]
