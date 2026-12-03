@@ -32,11 +32,13 @@ The existing deep-cone reducer traces the first eight items on frozen seeds 123 
 | Public 864 | 16 / 16 | 23 / 23 |
 | Native control, no carry | 18 / 18 | 19 / 19 |
 | Single raw anchor, no carry | 20 / 20 | 16 / 21 |
+| Direct raw anchor, no carry | 24 / 24 | 13 / **17** |
 | Half raw anchors, no carry | 21 / 21 | 10 / **17** |
 | Native control, with carry | 24 / 24 | 18 / 18 |
 | Single raw anchor, with carry | 26 / 26 | 23 / 23 |
+| Direct raw anchor, with carry | 26 / 26 | 13 / 18 |
 
-The D5–D7 comparison exposes the cost of making the pointer available. The shorter feasible D7–D9 schedule uses the half-anchor packet with the normal index recurrence after D7. Its optimum remains unresolved. The carry variant's full accounting includes its later address producers.
+The D5–D7 comparison exposes the cost of making the pointer available. Both the half-anchor and the direct single-anchor arms reach 17 at D7–D9 with the normal index recurrence after D7. Their optima remain unresolved. For the direct arm, D5–D7 closed in 0.207389 deterministic units and the D7–D9 solve consumed 2.463200 units against its requested budget of two. The carry variant's full accounting includes its later address producers.
 
 ## Reproduction
 

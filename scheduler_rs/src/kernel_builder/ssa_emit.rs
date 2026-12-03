@@ -2428,7 +2428,24 @@ impl SsaTickTockKernelBuilder {
         let v_stage5_xor = self.ctx.v_stage5_xor.unwrap();
         let mode = self.config.spec.deep_pointer_mode;
         let round = self.emit.current_round;
+        let two_hop_rank_terms = if round == Some(3) && self.config.spec.full_two_hop() {
+            // For p3 = F + 2047 + 30 + 63*g, convert directly to the rank origin
+            // F + 566 - 7 + 64*g in word arithmetic. Only p3 reads n3, so the
+            // existing affine packet-address rewrite may remove its index chain.
+            let multiplier = 64u32.wrapping_mul(inverse_odd_word(TerminalTwoHop::PITCH as u32));
+            let forest_scale = self.emit.emit_const_choice(i64::from(1u32.wrapping_sub(multiplier)));
+            let offset = 559u32.wrapping_sub(multiplier.wrapping_mul(2047 + TerminalTwoHop::CENTER as u32));
+            let offset = self.emit.emit_const_choice(i64::from(offset));
+            let forest_bias = self.emit.emit_alu(Opcode::Mul, forest_p, forest_scale);
+            let base = self.emit.emit_alu(Opcode::Add, forest_bias, offset);
+            Some((self.v_constant(i64::from(multiplier)), self.emit.emit_vbroadcast(base)))
+        } else {
+            None
+        };
         let pointer_start_base = round.and_then(|round| {
+            if round == 9 && self.config.spec.full_two_hop() {
+                return None;
+            }
             let lane = mode.window_lane()?;
             let needs_base = (0..n_groups).any(|g| self.deep_pointer_enabled(round, g)
                 && self.ctx.deep_pointer[g].is_none());
@@ -2533,6 +2550,16 @@ impl SsaTickTockKernelBuilder {
                                 let lazy = self.ctx.all_val[g].unwrap();
                                 self.emit.emit_valu(Opcode::Or, lazy, not_one)
                             };
+                            if self.config.spec.full_two_hop() {
+                                // Prefix the raw D9 heap rank beside the physical packet address.
+                                // At D7 the low term is b6 - 2, paid above for the packet hop.
+                                let rank = self.ctx.two_hop_rank[g].expect("the first packet visit seeds the rank");
+                                let low = if tree_depth == 5 { self.ctx.path_bits[g][tree_depth - 1] } else { factor };
+                                let two = self.ctx.v_2.unwrap();
+                                let digit = self.emit.emit_fma(first, two, low);
+                                let weight = self.v_constant(if tree_depth == 5 { -16 } else { -4 });
+                                self.ctx.two_hop_rank[g] = Some(self.emit.emit_fma(digit, weight, rank));
+                            }
                             self.emit.emit_fma(step, factor, grandparent)
                         } else if let Some(placement) = table.bilinear {
                             // Chain part C: p = FMA(select(b, s1, s0), lazy | !1, p_grandparent)
@@ -2560,6 +2587,9 @@ impl SsaTickTockKernelBuilder {
                         } else {
                             self.emit.emit_fma(self.ctx.all_idx[g].unwrap(), stride, base)
                         };
+                        if let Some((scale, base)) = two_hop_rank_terms {
+                            self.ctx.two_hop_rank[g] = Some(self.emit.emit_fma(addr, scale, base));
+                        }
                         self.ctx.packet_address[g] = Some((round, addr));
                         let depth_levels = if table.shared.is_some_and(|l| l.uses_signed_lookup()) {
                             2 // The second lookup materializes levels three and four.
@@ -2608,6 +2638,13 @@ impl SsaTickTockKernelBuilder {
                         == crate::kernel_builder::config::IndexEarlyTerms::FirstGather;
                 let v_addr = if let Some(pointer) = self.ctx.deep_pointer[g].filter(|_| carried) {
                     pointer
+                } else if round == Some(9) && self.config.spec.full_two_hop() {
+                    let rank = self.ctx.two_hop_rank[g].take().expect("D7 completed the carried raw rank");
+                    let (b7, b8) = (self.ctx.path_bits[g][7], self.ctx.path_bits[g][8]);
+                    let minus_two = self.v_constant(-2);
+                    let penultimate = self.emit.emit_fma(b7, minus_two, rank);
+                    self.emit.set_next_var_type(VarType::Address);
+                    self.emit.emit_valu(Opcode::Sub, penultimate, b8)
                 } else if let Some(pointer) = self.raw_tree_anchor(tree_depth, g, if carried { mode.window_lane().unwrap_or(0) } else { 0 }) {
                     pointer
                 } else if let Some(table) = round.and_then(|r| self.config.spec.record_pointer_source(r, g)) {
