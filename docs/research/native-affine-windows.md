@@ -8,6 +8,21 @@ On the 883 tape this removes one vector multiply-add, three broadcasts and three
 
 The new graph has 256 demanded packet selects. Each select's original physical binding is verified against the input tape, then its issue clock and operand addresses are translated through the actual constructor placement and scratch permutation. The machine-to-SSA verifier checks the demanded parity against the original SSA values and checks final stored words on both benchmark headers. In a control that swapped the two data operands of a relocated select, the verifier rejected the tape. The source register assignment and graph are preserved for independent replay.
 
+## Solver and machine results
+
+Each constructor used one CP-SAT worker and a limit of two deterministic units. All four minimized the number of scalar ALU writes in the existing prefix and kept the original cycle count. The two full graphs each saved 17 arithmetic lanes, counting a removed vector issue as eight lanes. The nine-round linear graph saved 21 and consumed one additional LOAD and three FLOW slots.
+
+| Compiler export | Cycles before and after | Affine pairs | New LOAD / FLOW / ALU writes | Deterministic units used | Branches | Stage 1 issue bound | Minimizing setup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| R16 reserve wavefront | 883 | 512 | 3 / 0 / 15 | 0.000402 | 171 | 878 | Both |
+| R16 reserve synchronous | 901 | 512 | 3 / 0 / 15 | 0.000507 | 79 | 878 | Both |
+| R9 linear synchronous | 530 | 288 | 4 / 3 / 11 | 0.000508 | 250 | 514 | Striped |
+| R9 two-hop when full | 504 | 288 | 3 / 0 / 15 | 0.000206 | 48 | 498 | Striped |
+
+Stage 1 compared the uniform and striped constructors with the same unchanged body, using a one-unit deterministic limit. It proved all four issue-count objectives optimal and enumerated every tied setup. The two full graphs still have a pooled issue bound of 878. Whether their saved arithmetic can shorten the executable schedule is open.
+
+Replaying each constructor recipe reproduced the ordered tape exactly. The final-store proof passed on both headers for all four tapes, followed by execution on both layouts at seeds 123 and 9241. The 883-cycle wavefront tape also passed the strict upstream suite. Its ordered instruction SHA-256 is `c717e467d5d8792fe351e223fb28dcb451ceb6a7c4399e63ed21215ccd163e8e`. The [saved constructor](native-affine-wavefront-recipe.json) records the exact writes and input digest for replay with `--use-recipe`.
+
 ## Reproduction
 
 Use the matching tape and scheduler export from the [native paired warm starts](https://github.com/jmalicki/anthropic-perf-eval/pull/475). Decompress the wavefront R16 kernel and SSA JSON, then run the fixed-prefix constructor under solver slot S.
