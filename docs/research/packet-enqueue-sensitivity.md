@@ -22,7 +22,7 @@ The native recipes use the same compiler transforms, memory effects, packet setu
 | Wavefront, forces LOAD, vselect, and native VALU | 555 | 524 | 603 | 582 | 1,035 |
 | FIFO, forces LOAD, vselect, and native VALU | 619 | 626 | 603 | 584 | 1,101 |
 
-The four best reduced tapes use peak scratch of 922, 1,164, 1,122, and 1,153 words in table order. Fixed physical proofs from the [original-stream study](https://github.com/jmalicki/anthropic-perf-eval/pull/464) apply to the original tapes. The new best R9 tapes reach their own critical-path floors of 530 and 504 cycles. They have different physical instructions and scratch bindings.
+The four best reduced tapes use peak scratch of 922, 1,164, 1,122, and 1,153 words in table order. With an unchanged instruction stream, the original R8 tapes have exact optima of 582 and 608. At R9, the original linear optimum lies between 675 and 676, and the original two-hop optimum is 617. Those results use the fixed no-shift model. The new best R9 tapes reach their own precedence floors of 530 and 504 cycles. [Original-stream study](https://github.com/jmalicki/anthropic-perf-eval/pull/464) They have different physical instructions and scratch bindings.
 
 ## Why the R9 linear control left slack
 
