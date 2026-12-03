@@ -20,7 +20,6 @@ from scripts.research.affine_select_repack import (
     layouts,
     phased_slots,
     read_json,
-    verify_same_memory,
 )
 from scripts.research.constant_splat_calendar import operations, paired_constants, scalar_op, source_slots
 from scripts.research.physical_operand_sharing import instruction_sha
@@ -58,7 +57,7 @@ def symbolic_rows(tape, ops, free_flow):
     """Return per-layout result expressions and scratch at free FLOW slots."""
     times = [op.cycle for op in ops]
     pairs = []
-    for layout in layouts(tape, require_complete=True):
+    for layout in checked_layouts(tape):
         terms = AliasTerms()
         form = affine_terms(terms)
         memory = _WrittenMemory(terms, layout.header())
@@ -127,11 +126,35 @@ def collect(tape):
     return ops, slots, versions, packages
 
 
+def checked_layouts(tape):
+    pair = layouts(tape, require_complete=True)
+    if "n_nodes" in tape and (type(tape["n_nodes"]) is not int or tape["n_nodes"] != pair[0].n_nodes):
+        raise ValueError("n_nodes disagrees with forest_height")
+    return pair
+
+
+def memory_trace(ops, terms, layout):
+    memory = _WrittenMemory(terms, layout.header())
+    scratch = [terms.const(0)] * SCRATCH_SIZE
+    loads = []
+    for tick, row in phased_slots(ops, [op.cycle for op in ops]):
+        for op in row:
+            if op.engine == "load" and op.slot[0] != "const":
+                base = scratch[op.reads[0]]
+                width = VLEN if op.slot[0] == "vload" else 1
+                loads.append((tick, width, base))
+        issue(terms, memory, scratch, row)
+    return loads, {address: memory.load(terms.const(address)) for address in memory.written}
+
+
 def verified_rewrite(source, bundles, original):
     validate_straight_line_tape(bundles)
     result = source | {"instrs": bundles}
     actual = operations(source_slots(result))
-    verify_same_memory(source, actual, [op.cycle for op in actual], original)
+    for layout in checked_layouts(source):
+        terms = AliasTerms()
+        if memory_trace(original, terms, layout) != memory_trace(actual, terms, layout):
+            raise ValueError("memory read addresses, final values or write footprint differ")
     if "physical_postpass" in result and instruction_sha(source) != instruction_sha(result):
         result.pop("physical_postpass")
     return result
@@ -224,6 +247,7 @@ def select(tape, prices, budget, *, project_valu_shift=True):
 
 def early_uniform(tape, prices):
     """Price one scalar synthesis followed by a broadcast into its original bank."""
+    checked_layouts(tape)
     cutoff = min((p.start for p in prices if p.resource == "arithmetic lanes" and p.weight), default=0)
     rows = source_slots(tape)
     ops = operations(rows)
