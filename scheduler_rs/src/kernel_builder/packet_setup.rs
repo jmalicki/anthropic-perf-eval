@@ -67,6 +67,7 @@ impl TerminalTwoHop {
     pub const PREFIX_FIELDS: [usize; 3] = [4, 6, 7];
     pub const PREFIX_PORT: usize = 5;
     pub const PREFIX_TREE_START: usize = 7;
+    pub const PREFIX_TREE_NODES: usize = (1 << 11) - 1;
     pub const PREFIX_TREE_TILES: usize = 2;
     pub const PREFIX_TREE_WORDS: usize = Self::PREFIX_TREE_TILES * Self::PREFIX_PITCH;
     pub const PREFIX_INPUT_WORDS: usize = (8 - Self::PREFIX_TREE_TILES) * Self::PREFIX_PITCH;
@@ -542,9 +543,17 @@ impl PacketTable {
         if self.two_hop_stored_prefix {
             let boundary = TerminalTwoHop::PREFIX_TREE_WORDS as i64;
             let tree_start = TerminalTwoHop::PREFIX_TREE_START as i64 + self.terminal_starts().min().unwrap();
-            let tree_end = self.terminal_starts().filter(|&start| start < boundary - 4).max().unwrap()
-                + TerminalTwoHop::PREFIX_TREE_START as i64 + 1;
-            let lo = self.terminal_starts().filter(|&start| start >= boundary - 4).min().unwrap() - boundary;
+            let first_input = self.terminal_starts().filter(|&start| start >= boundary - 4).min().unwrap() - boundary;
+            // The first input-backed D7 packet starts four words before Indices.
+            // Its unused leading lanes are still physical reads of the tree tail.
+            // SplitPacket has one tree range, so include both tree spans conservatively.
+            let tree_end = if first_input < 0 {
+                (TerminalTwoHop::PREFIX_TREE_NODES + 1 - VLEN) as i64
+            } else {
+                self.terminal_starts().filter(|&start| start < boundary - 4).max().unwrap()
+                    + TerminalTwoHop::PREFIX_TREE_START as i64 + 1
+            };
+            let lo = first_input.max(0);
             let hi = self.read_end() as i64 - VLEN as i64 + 1;
             let MemRegion::InputStorage { batch_size } = self.region else { unreachable!() };
             return MemLocation {
@@ -990,6 +999,24 @@ mod tree_span_tests {
         }
         cells.sort_unstable();
         assert_eq!(cells, (0..504).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn stored_prefix_read_includes_tree_tail_and_excludes_value_bank() {
+        let table = PacketTable {
+            depth: 7,
+            fields: TerminalTwoHop::PREFIX_FIELDS,
+            terminal_two_hop: true,
+            two_hop_stored_prefix: true,
+            ..table(0, MemRegion::InputStorage { batch_size: 256 }, None)
+        };
+        let read = table.read_location();
+        assert_eq!(TerminalTwoHop::prefix_start(7, 37), TerminalTwoHop::PREFIX_TREE_WORDS as i64 - 4);
+        for word in 2043..2047 {
+            assert!(read.may_alias(&MemLocation::word(MemRegion::Tree, word)));
+        }
+        assert!(read.may_alias(&MemLocation::word(MemRegion::Tree, 7)));
+        assert!(!read.may_alias(&MemLocation::block(MemRegion::Values, 248, VLEN as u32)));
     }
 
     fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
