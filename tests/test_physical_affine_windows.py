@@ -41,3 +41,20 @@ def test_rejects_other_readers_and_mismatched_input_versions():
     same_tick.append(["vbroadcast", 80, 2])
     different_version["instrs"].insert(5, {"valu": [second_arm]})
     assert census(different_version) == []
+
+
+def test_ordered_proof_must_cover_each_header_independently():
+    pending_pointer = {"load": [["const", 1, 4], ["const", 2, 20]]}
+    before = [
+        pending_pointer,
+        {"load": [["load", 3, 1]]},
+        {"store": [["store", 2, 3]]},
+    ]
+    after = [
+        pending_pointer,
+        {"load": [["load", 3, 1], ["const", 4, 7]]},
+        {"store": [["store", 2, 4]]},
+    ]
+    assert compare(before, after) == "UNKNOWN"
+    assert compare(before, after, header=[16, 2047, 256, 10, 7, 2054, 2310]) == "PROVED"
+    assert compare(before, after, header=[16, 2047, 256, 10, 8, 2055, 2311, 2567]) == "UNKNOWN"
