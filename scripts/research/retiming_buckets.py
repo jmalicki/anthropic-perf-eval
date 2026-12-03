@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 from bisect import bisect_left
-from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 import hashlib
@@ -15,26 +14,11 @@ from pathlib import Path
 from ortools.sat.python import cp_model
 
 from scripts.kernel_lift import Condensed
-from scripts.research.retiming_price_certificate import Certificate, Graph, collapse, integer
-from scripts.research.retiming_thresholds import Threshold, projected_implications
+from scripts.research.retiming_calendar import build_bucket_calendar, interval_ends as interval_ends
+from scripts.research.retiming_price_certificate import Graph
+from scripts.research.retiming_thresholds import Threshold
 from scripts.research.scratch_order_cut import tape_key
 from scripts.research.solver_budget import budget_stop
-
-
-def interval_ends(horizon: int, head: int, tail: int, interior_width: int | None = None) -> list[int]:
-    """Inclusive bucket ends, with unit buckets at the endpoints."""
-    integer(horizon, "horizon", 1)
-    start = min(integer(head, "first endpoint count"), horizon)
-    stop = max(start, horizon - integer(tail, "last endpoint count"))
-    if interior_width is not None:
-        integer(interior_width, "interior width", 1)
-    ends = list(range(start))
-    if start < stop:
-        if interior_width is not None:
-            ends.extend(range(start + interior_width - 1, stop - 1, interior_width))
-        ends.append(stop - 1)
-    ends.extend(range(stop, horizon))
-    return ends
 
 
 @dataclass
@@ -71,76 +55,29 @@ def build_bucket_model(
     Every legal retiming induces a model assignment. A model assignment can
     group too much work at the same exact tick inside a multi-cycle bucket.
     """
-    integer(horizon, "horizon", 1)
-    for name, value in (("advance", advance), ("delay", delay)):
-        if value is not None:
-            integer(value, name)
-    ends = sorted({integer(t, "inclusive cut") for t in cuts} | {horizon - 1})
-    if ends[-1] != horizon - 1:
-        raise ValueError("inclusive cuts must be below the horizon")
-
-    # Missing limits allow the whole horizon, irrespective of the source tick.
-    earlier = max(graph.cycles) if advance is None else advance
-    later = horizon - 1 if delay is None else delay
-    groups, lower, upper, demand = collapse(graph, Certificate(horizon, earlier, later, ()))
+    calendar = build_bucket_calendar(graph, horizon, cuts, advance=advance, delay=delay)
     model = cp_model.CpModel()
-    empty = [j for j, (lo, hi) in enumerate(zip(lower, upper, strict=True)) if lo > hi]
-    if empty:
+    thresholds = {key: model.new_bool_var(f"by_{key[0]}_{key[1]}") for key in calendar.thresholds}
+    if calendar.empty_domains:
         model.add_bool_or([])
-        return BucketModel(model, groups, ends, lower, upper, [], {}, empty, 0)
-
-    cuts_by_group = [ends[bisect_left(ends, lo) : bisect_left(ends, hi)] for lo, hi in zip(lower, upper, strict=True)]
-    thresholds = {
-        (job, cut): model.new_bool_var(f"by_{job}_{cut}")
-        for job, group_cuts in enumerate(cuts_by_group)
-        for cut in group_cuts
-    }
-    for job, group_cuts in enumerate(cuts_by_group):
-        for earlier_cut, later_cut in zip(group_cuts, group_cuts[1:]):
-            model.add_implication(thresholds[job, earlier_cut], thresholds[job, later_cut])
-    last_pair = None
-    for source, target in projected_implications(groups, lower, upper, thresholds, thresholds):
-        pair = source, target[0]
-        # Targets arrive ordered by group and increasing cutoff. The first
-        # target implies every later target in that same group by monotonicity.
-        if target[0] != source[0] and pair != last_pair:
-            model.add_implication(thresholds[source], thresholds[target])
-        last_pair = pair
-
-    fixed = Counter()
-    terms = defaultdict(list)
-    for job, resources in enumerate(demand):
-        first = bisect_left(ends, lower[job])
-        last = bisect_left(ends, upper[job])
-        previous = None
-        for bucket in range(first, last + 1):
-            current = thresholds[job, ends[bucket]] if bucket != last else None
-            for engine, count in resources.items():
-                key = bucket, engine
-                if current is None:
-                    fixed[key] += count
-                else:
-                    terms[key].append((current, count))
-                if previous is not None:
-                    terms[key].append((previous, -count))
-            previous = current
-
-    rows = 0
-    start = 0
-    for bucket, end in enumerate(ends):
-        width = end + 1 - start
-        for engine, capacity in sorted(graph.capacities.items()):
-            key = bucket, engine
-            available = width * capacity - fixed[key]
-            row = terms[key]
-            if sum(max(0, coefficient) for _, coefficient in row) > available:
-                expression = cp_model.LinearExpr.weighted_sum(
-                    [variable for variable, _ in row], [coefficient for _, coefficient in row]
-                )
-                model.add(expression <= available).with_name(f"pool_{bucket}_{engine}")
-                rows += 1
-        start = end + 1
-    return BucketModel(model, groups, ends, lower, upper, cuts_by_group, thresholds, [], rows)
+    for source, target in calendar.implications():
+        model.add_implication(thresholds[source], thresholds[target])
+    for row in calendar.capacities:
+        expression = cp_model.LinearExpr.weighted_sum(
+            [thresholds[key] for key, _ in row.terms], [coefficient for _, coefficient in row.terms]
+        )
+        model.add(expression <= row.available).with_name(f"pool_{row.bucket}_{row.resource}")
+    return BucketModel(
+        model,
+        calendar.groups,
+        calendar.ends,
+        calendar.lower,
+        calendar.upper,
+        calendar.cuts_by_group,
+        thresholds,
+        calendar.empty_domains,
+        len(calendar.capacities),
+    )
 
 
 def solve_buckets(model: BucketModel, deterministic_time: float, wall_backstop: float) -> dict:
