@@ -23,6 +23,10 @@ Linear R8 uses a final D7 gather and does less packet setup. Its measured schedu
 
 For the R9 packet tapes, the union of the lifted scratch and two-header memory edges gives a precedence floor of 674 for linear packets and 616 for two-hop. The arithmetic capacity floors are 515 and 499. With a requested two deterministic units per tape and synchronous binary VALU shifts allowed, fixed-tape CP-SAT returned the linear incumbent at 779 after 2.009580 units and stopped unresolved on two-hop after 2.010275 units. The known native 617-cycle two-hop schedule gives an upper bound. The resulting ranges are **[674, 779]** and **[616, 617]** for these particular fixed graphs. Rescheduling the linear graph cannot close this gap under those dependencies. The experiment leaves other layouts and producer choices outside those bounds.
 
+## Enqueue-policy comparison
+
+The table above uses one wavefront recipe for all layouts. A matched recompilation study varied FIFO or wavefront order, whole or split vector shifts, and the reserve policy. Its best height-8 R8 schedules measured 465 cycles for linear and 478 for two-hop. At R9, linear reached 530 and two-hop reached 504. Each R9 result reaches its own physical precedence floor. The earlier 674-cycle lower bound applies to the original 779-cycle linear tape. For that original instruction stream, the separate fixed no-shift study narrows the optimum to 675–676 cycles and certifies 617 for the original two-hop tape. [Native enqueue study](https://github.com/jmalicki/anthropic-perf-eval/pull/465), [fixed-stream study](https://github.com/jmalicki/anthropic-perf-eval/pull/464)
+
 ## Reproduction
 
 Build the release Rust extension, then run the matched native comparison under a build slot. The command saves both the physical kernel and its SSA evidence for each row. Its retiming mode takes those physical tapes and runs under solver slot S.
