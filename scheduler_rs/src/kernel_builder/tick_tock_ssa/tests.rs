@@ -2679,7 +2679,7 @@ fn test_const_choice_hint_pass_flips_to_add_imm() {
     );
 }
 
-/// With SelectChoice hint pass enabled, encoding can flip to FMA when VALU saturated.
+/// With SelectChoice hint pass enabled, encoding can flip to FMA when VALU has room.
 #[test]
 fn test_select_choice_hint_pass_runs() {
     let mut config = KernelConfig::new(4, 15, 8, 2);

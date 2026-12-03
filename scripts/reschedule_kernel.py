@@ -52,6 +52,7 @@ import os
 import sys
 import time
 from dataclasses import asdict
+from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -200,6 +201,39 @@ def _recover_shifted(g, schedule, eligible, revectorized=()):
     return shifted
 
 
+def certified_price_floor(g, heads, heights, lower, certificate, *, shiftable, flexible_alu):
+    """Verify the price on the model's own edges and issue demands."""
+    from scripts.research.retiming_price_certificate import Graph, integer, issue_resources, verify
+
+    target = integer(certificate.horizon, "horizon", 1)
+    earlier = integer(certificate.earlier, "earlier shift")
+    later = integer(certificate.later, "later shift")
+    result = {"target": target}
+    if target < lower:
+        return result | {"status": "dominated"}
+    if (shiftable or flexible_alu) and not certificate.project_valu_shift:
+        return result | {"status": "incompatible encoding"}
+    cycles = [op.cycle for op in g.ops]
+    # Below the target, every schedule has heads[i] <= start[i] <= target - heights[i].
+    # A proof that excludes only part of that interval cannot tighten global makespan.
+    if any(
+        max(0, tick - earlier) > head or tick + later < target - tail
+        for tick, head, tail in zip(cycles, heads, heights, strict=True)
+    ):
+        return result | {"status": "incompatible radius"}
+    demand, capacities = issue_resources(((op.engine, op.slot) for op in g.ops), CAP, certificate.project_valu_shift)
+    # Scalar members of an optional octet still count toward arithmetic
+    # lane work at their issue ticks. They need no ALU slot if fused.
+    for i in flexible_alu:
+        demand[i].pop("alu")
+    graph = Graph(cycles, demand, g.preds(), capacities, project_valu_shift=certificate.project_valu_shift)
+    checked = verify(graph, certificate)
+    result.update(asdict(checked))
+    if checked.status in ("capacity_infeasible", "precedence_infeasible"):
+        result["bound"] = target + 1
+    return result
+
+
 class RetimingBackendError(IndexError):
     """The known retiming presolve exception also occurred without a hint."""
 
@@ -253,6 +287,7 @@ def cpsat(
     project_valu_shift: bool = False,
     revectorize_alu: bool = False,
     target_horizon: int | None = None,
+    price_certificates=(),
     retry_without_hint: bool = False,
 ):
     """Minimise makespan over the graph; returns (start, shifted op set, info dict)."""
@@ -274,18 +309,35 @@ def cpsat(
     floor = capacity_window_floor(g, lo, h, shiftable, flexible_alu=flexible_alu) if use_capacity_floor else None
     lower = max(critical_path, floor["bound"]) if floor else critical_path
     horizon = target_horizon if target_horizon is not None else max(s + 1 for s in hint)
-    if horizon < critical_path:
+    price_bound = 0
+    price_info = {}
+    if price_certificates and horizon >= critical_path:
+        candidates = sorted(price_certificates, key=lambda candidate: candidate.horizon, reverse=True)
+        checks = []
+        for certificate in candidates:
+            price = certified_price_floor(g, lo, h, lower, certificate, shiftable=shiftable, flexible_alu=flexible_alu)
+            checks.append(price)
+            price_bound = price.get("bound", 0)
+            if price_bound or price["status"] == "dominated":
+                break
+        price_info["price_floor"] = checks[-1]
+        if len(candidates) > 1:
+            price_info["price_checks"] = checks
+        lower = max(lower, price_bound)
+    if horizon < critical_path or price_bound > horizon:
         return (
             None,
             set(),
             {
                 "status": "INFEASIBLE",
-                "bound": critical_path,
+                "bound": max(critical_path, price_bound),
                 "critical_path": critical_path,
                 "capacity_floor": floor,
                 "horizon": horizon,
                 "deterministic_time": 0.0,
                 "stop": "proof",
+                "proof_source": "critical_path" if horizon < critical_path else "resource_price",
+                **price_info,
             },
         )
     m = cp_model.CpModel()
@@ -387,6 +439,7 @@ def cpsat(
         "branches": response.num_branches,
         "critical_path": critical_path,
         "capacity_floor": floor,
+        **price_info,
     }
     if attempts:
         info["attempts"] = [
@@ -476,6 +529,13 @@ def main() -> int:
     ap.add_argument("--revectorize-alu", action="store_true", help="allow optional re-vectorization of ALU octets")
     ap.add_argument("--target-horizon", type=int, help="upper bound on CP-SAT issue cycles")
     ap.add_argument(
+        "--cpsat-price-certificate",
+        type=Path,
+        action="append",
+        help="verify a price against the actual CP-SAT graph before search (repeatable)",
+    )
+    ap.add_argument("--both-headers", action="store_true", help="lift the union of seven- and eight-word header edges")
+    ap.add_argument(
         "--value-deps",
         action="store_true",
         help="drop the write-after-read/write-after-write scratch edges (needs --graph): "
@@ -492,8 +552,21 @@ def main() -> int:
         ap.error("--seeds must be nonnegative")
     if args.target_horizon is not None and args.target_horizon <= 0:
         ap.error("--target-horizon must be positive")
-    if args.scheduler != "cpsat" and (args.revectorize_alu or args.target_horizon is not None):
-        ap.error("re-vectorization and target horizon require CP-SAT")
+    if args.scheduler != "cpsat" and (
+        args.revectorize_alu or args.target_horizon is not None or args.cpsat_price_certificate is not None
+    ):
+        ap.error("re-vectorization, target horizon and price certificates require CP-SAT")
+    if args.both_headers and args.graph:
+        ap.error("--both-headers constructs the union graph and cannot be combined with --graph")
+    certificates = []
+    if args.cpsat_price_certificate:
+        from scripts.research.retiming_price_certificate import Certificate
+
+        for path in args.cpsat_price_certificate:
+            try:
+                certificates.append(Certificate.from_json(json.loads(path.read_text())))
+            except (OSError, TypeError, KeyError, ValueError) as exc:
+                ap.error(f"{path}: {exc}")
     try:
         bundles, layout = load_kernel(args.kernel)
     except ValueError as e:
@@ -517,6 +590,13 @@ def main() -> int:
         cached_ops = ((op.cycle, op.engine, op.slot) for op in g.ops)
         if any(source != cached for source, cached in zip_longest(source_ops, cached_ops)):
             ap.error("saved graph does not match the supplied kernel's original cycles and slots")
+    elif args.both_headers:
+        from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
+
+        try:
+            g = lift_tape(bundles, [layout, ExtendedHeader(layout.forest_height, layout.batch_size, layout.rounds)])
+        except ValueError as exc:
+            ap.error(str(exc))
     else:
         g = lift(bundles, layout)
     original = [o.cycle for o in g.ops]
@@ -524,7 +604,7 @@ def main() -> int:
         if not args.graph:
             ap.error("--value-deps needs --graph")
         g = value_dependency_graph(g)
-    if check_schedule(g, original):
+    if not args.both_headers and check_schedule(g, original):
         print("the kernel's own schedule violates its lifted graph; refusing to reschedule", file=sys.stderr)
         return 2
     result = {
@@ -562,6 +642,7 @@ def main() -> int:
             project_valu_shift=args.project_valu_shift,
             revectorize_alu=args.revectorize_alu,
             target_horizon=args.target_horizon,
+            price_certificates=certificates,
         )
         revectorized = info.get("revectorized", ())
         result["cpsat"] = info | {
