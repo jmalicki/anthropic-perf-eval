@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import replace
 from hashlib import sha256
+from itertools import chain
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +18,7 @@ from scripts.research.scratch_version_layout import ScratchLayout, allocate
 from scripts.research.scratch_window_release import required_edges
 from scripts.research.shadow_scratch import _alternate_lifetimes, _logical_operands, check_edges
 from scripts.research.stored_d9_schedule_comparison import fixed_graph
-from scripts.reschedule_kernel import emit, greedy
+from scripts.reschedule_kernel import _recover_shifted, emit, greedy
 
 
 def scratch_peak(layout, ops, clocks) -> int:
@@ -33,21 +34,32 @@ def scratch_peak(layout, ops, clocks) -> int:
     return peak
 
 
-def propose(graph):
-    yield "original", greedy(graph, "original")
+def propose(graph, initial=None, *, pooled=False):
+    if initial is None:
+        yield "original", greedy(graph, "original")
+        initial = [op.cycle for op in graph.ops]
     forward = graph
     backward = replace(graph, edges={(dst, src): lag for (src, dst), lag in graph.edges.items()})
-    clocks = [op.cycle for op in graph.ops]
+    clocks = initial
     for step in range(1, 7):
         end = max(clocks)
         reverse_ops = [replace(op, cycle=end - clock) for op, clock in zip(backward.ops, clocks, strict=True)]
-        reverse_clocks = greedy(replace(backward, ops=reverse_ops), "original")
+        reverse_clocks = greedy(replace(backward, ops=reverse_ops), "original", project_valu_shift=pooled)
         reverse_end = max(reverse_clocks)
         clocks = [reverse_end - clock for clock in reverse_clocks]
         yield f"backward-{step}", clocks
         forward_ops = [replace(op, cycle=clock) for op, clock in zip(forward.ops, clocks, strict=True)]
-        clocks = greedy(replace(forward, ops=forward_ops), "original")
+        clocks = greedy(replace(forward, ops=forward_ops), "original", project_valu_shift=pooled)
         yield f"forward-{step}", clocks
+
+
+def rank_proposals(graph, layout, proposals):
+    ranked = []
+    for label, clocks in proposals:
+        peak = scratch_peak(layout, graph.ops, clocks)
+        if peak <= SCRATCH_SIZE:
+            ranked.append((max(clocks) + 1, peak, label, clocks))
+    return sorted(ranked)
 
 
 def materialize(graph, layout, clocks, shifted=()):
@@ -78,34 +90,42 @@ def materialize(graph, layout, clocks, shifted=()):
     }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kernel", type=Path)
-    parser.add_argument("receipt", type=Path)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--model", type=Path, help="production protobuf with explicit memory rows")
-    args = parser.parse_args()
-    args.output.mkdir(parents=True)
-    tape, fixed = fixed_graph(args)
-    # The graph decoder sorts engine names and preserves the order within an engine.
-    code = [dict(sorted(bundle.items())) for bundle in tape["instrs"]]
+def reallocate(tape, fixed, output: Path, *, pooled: bool, memory_source: str) -> dict:
+    output.mkdir(parents=True)
+    # Match the graph's issue identities while preserving each engine's slot order.
+    code = [{engine: [] for engine, slots in bundle.items() if not slots} for bundle in tape["instrs"]]
+    for op in fixed.ops:
+        code[op.cycle].setdefault(op.engine, []).append(list(op.slot))
+    if code != tape["instrs"]:
+        raise ValueError("fixed graph and source tape differ")
     layout = ScratchLayout(code, SCRATCH_SIZE)
     logical = value_dependency_graph(fixed)
     timed = replace(logical, edges=required_edges(logical, layout))
-    proposals = []
-    for label, clocks in propose(timed):
-        peak = scratch_peak(layout, timed.ops, clocks)
-        if peak <= SCRATCH_SIZE:
-            proposals.append((max(clocks) + 1, peak, label, clocks))
+    proposals = rank_proposals(timed, layout, propose(timed))
+    eligible = set()
+    if pooled:
+        original = [op.cycle for op in timed.ops]
+        seeds = [("source", original), ("reallocated", proposals[0][3])] if proposals else [("source", original)]
+        pooled_proposals = chain(
+            [("original", original)],
+            (
+                (f"{name}-{label}", clocks)
+                for name, seed in seeds
+                for label, clocks in propose(timed, seed, pooled=True)
+            ),
+        )
+        proposals = rank_proposals(timed, layout, pooled_proposals)
+        eligible = {op.index for op in timed.ops if op.engine == "valu" and op.slot[0] not in NON_SHIFTABLE}
 
     seen = set()
-    for _, peak, label, clocks in sorted(proposals):
+    for _, peak, label, clocks in proposals:
         identity = tuple(clocks)
         if identity in seen:
             continue
         seen.add(identity)
         try:
-            result, accounting = materialize(timed, layout, clocks)
+            shifted = _recover_shifted(timed, clocks, eligible) if eligible else set()
+            result, accounting = materialize(timed, layout, clocks, shifted)
             standard = logical.layout
             extended = ExtendedHeader(standard.forest_height, standard.batch_size, standard.rounds)
             for header in (standard, extended):
@@ -118,16 +138,37 @@ def main() -> None:
             **accounting,
             "cycles": len(result),
             "peak_live_words": peak,
+            "synchronous_shifts": len(shifted),
             "priority": label,
-            "memory_source": "production proto" if args.model else "archived SSA receipt",
+            "memory_source": memory_source,
             "instruction_sha": sha256(normalized).hexdigest(),
         }
-        (args.output / "kernel.json").write_text(json.dumps({**tape, "instrs": result}, separators=(",", ":")))
-        (args.output / "result.json").write_text(json.dumps(receipt, indent=2) + "\n")
-        (args.output / "clocks.json").write_text(json.dumps(clocks, separators=(",", ":")) + "\n")
-        print(json.dumps(receipt), flush=True)
-        return
+        (output / "kernel.json").write_text(json.dumps({**tape, "instrs": result}, separators=(",", ":")))
+        (output / "result.json").write_text(json.dumps(receipt, indent=2) + "\n")
+        (output / "clocks.json").write_text(json.dumps(clocks, separators=(",", ":")) + "\n")
+        return receipt
     raise ValueError("no proposed calendar could be allocated")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("kernel", type=Path)
+    parser.add_argument("receipt", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--model", type=Path, help="production protobuf with explicit memory rows")
+    parser.add_argument(
+        "--synchronous-valu-shift", action="store_true", help="allow scalar vector encodings before allocation"
+    )
+    args = parser.parse_args()
+    tape, fixed = fixed_graph(args)
+    receipt = reallocate(
+        tape,
+        fixed,
+        args.output,
+        pooled=args.synchronous_valu_shift,
+        memory_source="production proto" if args.model else "archived SSA receipt",
+    )
+    print(json.dumps(receipt), flush=True)
 
 
 if __name__ == "__main__":

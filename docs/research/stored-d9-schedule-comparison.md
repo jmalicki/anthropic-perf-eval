@@ -49,6 +49,10 @@ Alternating backward and forward list scheduling, then allocating the reaching s
 
 The constructor preserves each instruction's engine, opcode, and reaching producer and lane for every operand. Each resulting tape passed output and protected memory-frame checks on 64 seeds per header. Direct copy and mixed passed the strict vendored upstream suite. Their normalized instruction SHA-256 digests are `212cd313bf8e57d8a764b00ddd1935114cc514c58ebb0e49a67ebf8931153661` and `dfa46aa0f60c9d248e8c759335f41863db86a1ea1e40437b171ae6727008d917`.
 
+A second constructor grants pooled arithmetic capacity before scratch allocation. Its direct-copy tape runs in 888 cycles, shifting 63 eligible vector issues to synchronous scalar lanes and preserving all 145,584 reaching word operands. It uses 1,207 peak live scratch words and retains the 52,613 arithmetic lanes. It passes protected frames and output checks on 64 seeds per layout as well as strict upstream grading. The normalized instruction SHA-256 is `f8eae1b78aa6f3f339aeef91acc47121a29a24b3c655780114fcfc336d412198`.
+
+The order of these decisions matters. With the 896-cycle allocation fixed, the synchronous shift capacity window gives a floor of 890 cycles. A matched CP-SAT replay kept the 896-cycle incumbent at that bound after 8.797184881 deterministic units at a configured budget of eight. Constructing the issue calendar and selecting scalar encodings before placement produced the 888-cycle tape.
+
 ## Full-size work and the 861/859 targets
 
 | Tape | Cycles | VALU | ALU | LOAD | FLOW | STORE | Arithmetic lanes | Fixed-engine floor | Pooled arithmetic floor |
@@ -56,11 +60,12 @@ The constructor preserves each instruction's engine, opcode, and reaching produc
 | Pinned 881 | 881 | 5,266 | 10,505 | 1,651 | 856 | 95 | 52,633 | 878 | 878 |
 | Reallocated carried | 898 | 5,359 | 10,642 | 1,657 | 845 | 95 | 53,514 | 894 | 892 |
 | Reallocated direct | 896 | 5,326 | 10,005 | 1,670 | 847 | 137 | 52,613 | 888 | 877 |
+| Reallocated direct with synchronous shifts | 888 | 5,263 | 10,509 | 1,670 | 847 | 137 | 52,613 | 878 | 877 |
 | Reallocated mixed | 911 | 5,393 | 9,404 | 1,688 | 847 | 209 | 52,548 | 899 | 876 |
 
 Direct copy uses 20 fewer arithmetic lanes than the pinned 881 tape. It issues 60 more VALU ops and 500 fewer ALU ops, raising the fixed VALU floor by ten cycles. It also uses 19 more LOADs and 42 more STOREs. The two-seed physical role trace found the same hash, hash-repair, node-XOR and parity work in both. Direct copy uses 216 fewer address lanes and 16 fewer broadcast lanes. Its R9 address role grows from 512 to 768 lanes, and seed 123 reports 176 additional setup lanes and 40 additional lanes classified as dead. [Pinned 881 physical tape](881-constant-issue/README.md)
 
-For direct copy, perfect arithmetic packing still requires removing or relocating 953 lanes for 861 cycles and 1,073 for 859. At the pinned 881 tape's 99.57% arithmetic occupancy, those requirements rise to approximately 1,175 and 1,295 lanes. The current direct tape leaves 52 LOAD and 14 FLOW slots at 861 cycles, or 48 LOAD and 12 FLOW slots at 859. The all-bank stored-prefix arm reaches a pooled floor of 873 cycles while increasing LOADs to 1,707 and FLOW to 851. Its arithmetic savings still leave 704 lanes above the ideal 861-cycle capacity.
+For direct copy, perfect arithmetic packing still requires removing or relocating 953 lanes for 861 cycles and 1,073 for 859. At the pinned 881 tape's 99.57% arithmetic occupancy, those requirements rise to approximately 1,175 and 1,295 lanes. At the 888-cycle tape's occupancy they reach 1,600 and 1,719 lanes. The current direct tape leaves 52 LOAD and 14 FLOW slots at 861 cycles, or 48 LOAD and 12 FLOW slots at 859. The all-bank stored-prefix arm reaches a pooled floor of 873 cycles while increasing LOADs to 1,707 and FLOW to 851. Its arithmetic savings still leave 704 lanes above the ideal 861-cycle capacity.
 
 An unpacked D7 prefix readout could remove the 256 scalar copies if a revised scratch layout keeps the prefix word live alongside the child readouts. The current stride-two overlap clobbers that word. The existing full-depth stored-prefix configuration requires its exact records and rejects the raw-tree anchor option. A full-size comparison must price the revised record setup, the prefix's lifetime, and any added selector, LOAD or FLOW work. [Raw-tree field readout](raw-tree-descendant-anchors.md)
 
@@ -104,6 +109,9 @@ uv run --locked python -m scripts.research.stored_d9_reallocate \
 uv run --locked python -m scripts.research.stored_d9_reallocate \
   "$run/stored/copy.kernel.json" "$run/stored/copy.ssa.json" "$run/direct-renamed" \
   --model "$run/direct-native/model.pb.gz"
+uv run --locked python -m scripts.research.stored_d9_reallocate \
+  "$run/stored/copy.kernel.json" "$run/stored/copy.ssa.json" "$run/direct-packed" \
+  --model "$run/direct-native/model.pb.gz" --synchronous-valu-shift
 uv run --locked python -m scripts.research.stored_d9_reallocate \
   "$run/mixed-source/mixed.kernel.json" "$run/mixed-source/mixed.ssa.json" "$run/mixed-renamed"
 ```

@@ -80,14 +80,28 @@ from verification.memory_alias import MemLayout, load_kernel, trace_memory  # no
 # =============================================================================
 
 
-def greedy(g, priority: str = "height") -> list[int]:
+def greedy(g, priority: str = "height", *, project_valu_shift: bool = False) -> list[int]:
     """List-schedule the graph, one co-issue group (usually a single op) at a time.
     `priority`: "height" (longest path to the end first, ties by original cycle) or
-    "original" (original cycle first, i.e. replay the kernel's own order)."""
+    "original" (original cycle first, i.e. replay the kernel's own order).
+    Set `project_valu_shift` to allow synchronous scalar encodings in the calendar.
+    """
     c = condense(g)
     h = heights(g, c)
     m = len(c.members)
-    need = [collections.Counter(g.ops[i].engine for i in c.members[x]) for x in range(m)]
+    capacities = CAP
+    if project_valu_shift:
+        from scripts.research.retiming_price_certificate import issue_resources
+
+        projected, capacities = issue_resources(((op.engine, op.slot) for op in g.ops), CAP, True)
+        need = []
+        for members in c.members:
+            demand = collections.Counter()
+            for i in members:
+                demand.update(projected[i])
+            need.append(demand)
+    else:
+        need = [collections.Counter(g.ops[i].engine for i in members) for members in c.members]
     remaining = [len(p) for p in c.preds]
     earliest = [0] * m
     start = [-1] * g.n
@@ -110,7 +124,7 @@ def greedy(g, priority: str = "height") -> list[int]:
         deferred = []
         while heap:
             _, x = heapq.heappop(heap)
-            if any(used[e] + k > CAP[e] for e, k in need[x].items()):
+            if any(used[e] + k > capacities[e] for e, k in need[x].items()):
                 deferred.append(x)
                 continue
             used.update(need[x])
