@@ -158,7 +158,10 @@ def main():
     )
     parser.add_argument("--out", type=Path, help="write the selected formulation")
     parser.add_argument("--dtime", type=float, help="solve the selected formulation with one worker")
+    parser.add_argument("--presolve-only", action="store_true", help="stop the timed run before search")
     args = parser.parse_args()
+    if args.presolve_only and args.dtime is None:
+        parser.error("--presolve-only requires --dtime")
     if args.dtime is not None and (not math.isfinite(args.dtime) or args.dtime <= 0):
         parser.error("--dtime must be finite and positive")
     data = args.model.read_bytes()
@@ -191,10 +194,17 @@ def main():
             workers=1,
             dtime=args.dtime,
             wall=wall_backstop,
-            params=dict(interleave_search=True, linearization_level=2, randomize_search=True, cp_model_probing_level=2),
+            params=dict(
+                interleave_search=True,
+                linearization_level=2,
+                randomize_search=True,
+                cp_model_probing_level=2,
+                stop_after_presolve=args.presolve_only,
+            ),
         )
         report.update(
             status=status,
+            presolve_only=args.presolve_only,
             objective=objective,
             bound=bound,
             deterministic_time=response.deterministic_time,
