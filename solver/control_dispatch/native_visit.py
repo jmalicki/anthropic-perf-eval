@@ -137,10 +137,11 @@ def lower_visit(original, ssa, region):
         return result
 
     domains = []
-    for module in (frozen, problem):
-        tree = module.Tree(10, [0] * 2047)
-        inp = module.Input([0] * 256, [0] * 256, 16)
-        mem = module.build_mem_image(tree, inp)
+    memories = (
+        frozen.build_mem_image(frozen.Tree(10, [0] * 2047), frozen.Input([0] * 256, [0] * 256, 16)),
+        problem.build_mem_image(problem.Tree(10, [0] * 2047), problem.Input([0] * 256, [0] * 256, 16)),
+    )
+    for mem in memories:
         domains.append(
             check_domains(
                 original,

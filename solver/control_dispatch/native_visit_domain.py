@@ -11,7 +11,7 @@ def require(condition, message):
 
 
 def check_domains(tape, header, indices, visit, addr, store_cycles):
-    scratch = [frozenset([0])] * 1536
+    scratch: list[frozenset[int] | None] = [frozenset([0])] * 1536
     memory = {i: frozenset([v]) for i, v in enumerate(header)}
 
     def f(x):
@@ -50,7 +50,7 @@ def check_domains(tape, header, indices, visit, addr, store_cycles):
         vals = [memory.get(a + offset) for a in x]
         if any(v is None for v in vals):
             return None
-        return frozenset().union(*vals)
+        return frozenset(word for values in vals if values is not None for word in values)
 
     initialized = set()
     actual_writes = 0
@@ -139,5 +139,6 @@ def check_domains(tape, header, indices, visit, addr, store_cycles):
         initialized == set(range(indices, indices + 24)) and actual_writes == 3,
         "unsupported region: initialized == set(range(indices, indices + 24)) and actual_writes == 3",
     )
-    require(target is not None, "missing expected indirect packet load")
+    if target is None:
+        raise ValueError("missing expected indirect packet load")
     return sorted(target)
