@@ -4242,6 +4242,10 @@ fn test_fixed_fma_selects_get_their_latency_and_two_vector_slots() {
     assert!(!budget_exceeded);
     assert!(agreement.agrees(), "live-word counter disagrees: {}", agreement);
 
+    let fixed_fma_ops = fixed.keys().copied().collect();
+    let (_, peak, _) = interval_liveness_curve(ops, None, &lane_cycles, &fixed_fma_ops, &HashMap::new()).unwrap();
+    assert_eq!(agreement.counter_cycle_end_peak, peak, "count the fixed FMA temporaries and their readers");
+
     for (&s, &r) in selects.iter().zip(&readers) {
         assert!(
             ops[r].cycle >= ops[s].cycle + 2,
