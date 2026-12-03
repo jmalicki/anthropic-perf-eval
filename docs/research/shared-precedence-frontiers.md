@@ -23,7 +23,7 @@ At R16 the five groups have source/target counts of 47/130, 11/130, 3/258 and tw
 
 ## Reproduction
 
-The CLI accepts an original protobuf or its gzip representation and creates a fresh output file. To get the linear form, omit `--exact`.
+The CLI accepts an original protobuf or its gzip representation. It validates the rewritten model before creating a fresh output file. For example, an extra clock can exceed CP-SAT's int64 limit on the sum of variable domains. To get the linear form, omit `--exact`.
 
 ```sh
 uv run python -m scripts.research.shared_precedence_frontiers \

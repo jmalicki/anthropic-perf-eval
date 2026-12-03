@@ -115,6 +115,12 @@ def main():
         data = gzip.decompress(data)
     model = cp_model_pb2.CpModelProto.FromString(data)
     stats = share_frontiers(model, args.minimum_saving, args.exact)
+    # Adding even one individually valid clock can exceed CP-SAT's global
+    # int64 domain-sum limit. Validate before reserving the requested output.
+    from scripts.research.cpsat_proto_ops import to_solver_model
+
+    if error := to_solver_model(model).validate():
+        parser.error(f"rewritten model is invalid: {error}")
     out = model.SerializeToString()
     with args.out.open("xb") as f:
         f.write(gzip.compress(out, mtime=0) if args.out.suffix == ".gz" else out)

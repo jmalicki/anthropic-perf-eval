@@ -101,3 +101,31 @@ def test_incomplete_hint():
     del model.solution_hint.values[0]
     share_frontiers(model, 1)
     assert list(model.solution_hint.vars) == [1]
+
+
+def test_cli_rejects_a_frontier_that_exceeds_the_model_domain_limit(tmp_path):
+    import subprocess
+    import sys
+
+    original = graph()
+    for v in original.variables[:5]:
+        v.domain[:] = [0, 1_700_000_000_000_000_000]
+    original.ClearField("objective")
+    # Avoid adding other potentially overflowing arithmetic unrelated to the sum.
+    for row in original.constraints:
+        if row.HasField("linear"):
+            if row.linear.domain[0] == LOW:
+                row.linear.domain[1] = 0
+            else:
+                row.linear.domain[0] = 0
+    source = tmp_path / "source.pb"
+    out = tmp_path / "modified.pb"
+    data = original.SerializeToString()
+    source.write_bytes(data)
+    cmd = [sys.executable, "-m", "scripts.research.shared_precedence_frontiers", str(source)]
+    control = subprocess.run([*cmd, "--out", str(tmp_path / "unchanged.pb")], capture_output=True, text=True)
+    assert control.returncode == 0, control.stderr
+    failed = subprocess.run([*cmd, "--out", str(out), "--minimum-saving", "1"], capture_output=True, text=True)
+    assert failed.returncode and "domain" in failed.stderr.lower(), failed.stderr
+    assert not out.exists()
+    assert source.read_bytes() == data
