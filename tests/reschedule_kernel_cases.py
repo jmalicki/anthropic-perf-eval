@@ -159,3 +159,194 @@ def test_each_projected_capacity_can_exclude_a_coissue(fixed, eligible, scalar):
             project_valu_shift=projected,
         )
         assert info["status"] == "INFEASIBLE"
+
+
+def _physical_octet():
+    return [("alu", ["^", lane, 16 + lane, 24 + lane]) for lane in range(8)]
+
+
+def _octet_graph(extra, edges=None):
+    from verification.memory_alias import KOp
+
+    instructions = _physical_octet() + extra
+    ops = [KOp(j, 0 if j < 8 else 1, engine, slot, [], []) for j, (engine, slot) in enumerate(instructions)]
+    return kernel_lift.Graph(ops, edges or {}, 0, set(), {})
+
+
+def test_optional_revectorization_makes_thirteen_scalars_fit_one_tick():
+    graph = _octet_graph([("alu", ["+", j + 50, 70, 71]) for j in range(5)])
+    hint = [op.cycle for op in graph.ops]
+    baseline, _, old = reschedule_kernel.cpsat(
+        graph,
+        hint,
+        1,
+        30,
+        workers=1,
+        log=False,
+        target_horizon=1,
+        project_valu_shift=True,
+    )
+    assert baseline is None and old["status"] == "INFEASIBLE"
+    times, shifted, result = reschedule_kernel.cpsat(
+        graph,
+        hint,
+        1,
+        30,
+        workers=1,
+        log=False,
+        target_horizon=1,
+        revectorize_alu=True,
+    )
+    assert result["status"] == "OPTIMAL"
+    assert result["revectorized"] == (tuple(range(8)),)
+    [bundle] = reschedule_kernel.emit(graph, times, shifted, result["revectorized"])
+    assert bundle["valu"] == [["^", 0, 16, 24]]
+    assert bundle["alu"] == [op.slot for op in graph.ops[8:]]
+
+
+def test_alu_octet_keeps_independent_scalar_issue_times_when_unselected():
+    from verification.memory_alias import KOp
+
+    code = _physical_octet() + [("flow", ["add_imm", 50, 60, 0]), ("flow", ["add_imm", 51, 61, 0])]
+    ops = [KOp(i, 1 if i < 8 else (0 if i == 8 else 2), engine, slot, [], []) for i, (engine, slot) in enumerate(code)]
+    graph = kernel_lift.Graph(ops, {(8, 7): 1, (0, 9): 1}, 0, set(), {})
+    times, shifted, result = reschedule_kernel.cpsat(
+        graph,
+        [op.cycle for op in graph.ops],
+        1,
+        30,
+        workers=1,
+        log=False,
+        target_horizon=2,
+        revectorize_alu=True,
+    )
+    assert result["status"] == "OPTIMAL"
+    assert result["octet_candidates"] == 1
+    assert result["revectorized"] == ()
+    assert times[0] == 0 and times[7] == 1
+    assert not shifted
+    assert not kernel_lift.check_schedule(graph, times)
+    with pytest.raises(ValueError, match="same tick"):
+        reschedule_kernel.emit(graph, times, shifted, [tuple(range(8))])
+
+
+def test_recover_original_vector_shift_after_a_scalar_octet_fuses():
+    from verification.packet_layout_frame import compare
+
+    fixed = [("valu", ["vbroadcast", 8 * j + 100, 210]) for j in range(5)]
+    eligible = [("valu", ["^", 180, 190, 200])]
+    graph = _octet_graph(fixed + eligible + [("alu", ["+", j + 40, 60, 61]) for j in range(4)])
+    fused = (tuple(range(8)),)
+    schedule = [0] * len(graph.ops)
+    shifted = reschedule_kernel._recover_shifted(graph, schedule, {13}, fused)
+    assert shifted == {13}
+    [actual] = reschedule_kernel.emit(graph, schedule, shifted, fused)
+    assert len(actual["valu"]) == 6 and len(actual["alu"]) == 12
+    original = {"alu": [slot for engine, slot in _physical_octet()]}
+    store = {"store": [["vstore", 75, 0]]}
+    assert compare([original, store], [{"valu": [actual["valu"][0]]}, store]) == "PROVED"
+
+
+def test_overlapping_octets_cannot_both_replace_the_same_scalar_lanes():
+    from verification.memory_alias import KOp
+
+    slots = [("alu", ["^", lane, 16 + lane, 32 + lane]) for lane in range(9)]
+    slots.extend(("alu", ["+", 80 + lane, 100, 101]) for lane in range(11))
+    graph = kernel_lift.Graph(
+        [KOp(j, 0 if j < 9 else 1, engine, slot, [], []) for j, (engine, slot) in enumerate(slots)],
+        {},
+        0,
+        set(),
+        {},
+    )
+    times, _, result = reschedule_kernel.cpsat(
+        graph,
+        [op.cycle for op in graph.ops],
+        1,
+        30,
+        workers=1,
+        log=False,
+        target_horizon=1,
+        revectorize_alu=True,
+    )
+    assert times is not None
+    assert result["octet_candidates"] == 2
+    assert len(result["revectorized"]) == 1
+    [bundle] = reschedule_kernel.emit(graph, times, revectorized=result["revectorized"])
+    assert len(bundle["alu"]) == 12 and len(bundle["valu"]) == 1
+    with pytest.raises(ValueError, match="overlapping"):
+        reschedule_kernel.emit(graph, times, revectorized=[tuple(range(8)), tuple(range(1, 9))])
+
+
+def test_revectorization_cli_emits_a_legal_one_tick_kernel(tmp_path, monkeypatch):
+    import json
+    import sys
+
+    from verification.packet_layout_frame import compare
+
+    source, output = tmp_path / "source.json", tmp_path / "packed.json"
+    original = [
+        {"alu": [slot for _, slot in _physical_octet()]},
+        {"alu": [["+", 50 + j, 70, 71] for j in range(5)]},
+    ]
+    source.write_text(json.dumps({"forest_height": 3, "batch_size": 8, "rounds": 2, "instrs": original}))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "reschedule_kernel",
+            str(source),
+            "--hint",
+            "original",
+            "--target-horizon",
+            "1",
+            "--revectorize-alu",
+            "--cpsat-deterministic-time",
+            "1",
+            "--workers",
+            "1",
+            "--seeds",
+            "0",
+            "--quiet",
+            "--save-kernel",
+            str(output),
+        ],
+    )
+    assert reschedule_kernel.main() == 0
+    actual = json.loads(output.read_text())["instrs"]
+    assert len(actual) == 1
+    assert actual[0]["valu"] == [["^", 0, 16, 24]]
+    assert len(actual[0]["alu"]) == 5
+    assert compare(original, actual) == "PROVED"
+
+
+def test_revectorized_emission_preserves_a_supplied_longer_lag():
+    graph = _octet_graph([("store", ["vstore", 50, 0])], {(j, 8): 2 for j in range(8)})
+    actual = reschedule_kernel.emit(graph, [0] * 8 + [2], revectorized=[tuple(range(8))])
+    assert actual == [{"valu": [["^", 0, 16, 24]]}, {"alu": []}, {"store": [["vstore", 50, 0]]}]
+
+
+def test_scalar_choice_emission_preserves_a_supplied_longer_lag():
+    fixed_vectors = [("valu", ["vbroadcast", 80 + 8 * j, 140]) for j in range(6)]
+    store = ("store", ["vstore", 150, 0])
+    graph = _octet_graph(fixed_vectors + [store], {(j, 14): 2 for j in range(14)})
+    hint = [0] * 14 + [2]
+    times, shifted, result = reschedule_kernel.cpsat(
+        graph,
+        hint,
+        1,
+        30,
+        workers=1,
+        log=False,
+        target_horizon=3,
+        revectorize_alu=True,
+    )
+    assert result["status"] == "OPTIMAL"
+    assert result["octet_candidates"] == 1
+    assert result["revectorized"] == () and not shifted
+    assert times == hint
+    assert reschedule_kernel.emit(graph, times, shifted, result["revectorized"]) == [
+        {"alu": [slot for _, slot in _physical_octet()], "valu": [slot for _, slot in fixed_vectors]},
+        {"alu": []},
+        {"store": [store[1]]},
+    ]
