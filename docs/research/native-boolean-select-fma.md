@@ -18,6 +18,19 @@ The native offer model with default shared SUBs has 72,396 variables, 124 exactl
 
 A separate 882 decision used the same native model. It fixed the implementation choice for that affine site and supplied timing neighborhoods of ±2 ticks around verified physical lineage where available. The 23,277 hints included 7,280 lane timings and six synchronous shifts identified by matching original port lineage. The decision returned UNKNOWN at 4.001535 deterministic units with 11,972 branches, 46 conflicts and bound 880. This radius-limited solve left 882 unresolved. The published post-scheduling 882 uses further physical rewrites and remains a separate result.
 
+A tighter control fixed the same named positions to their exact retimed ticks. It ended incomplete during presolve after 0.029313 deterministic units with UNKNOWN and no incumbent. The fixed positions provide no infeasibility proof.
+
+## Matched address-CSE source
+
+Appending `address-cse` to the reserve plan reduces the baseline graph by 30 scalar address additions. The current-main release retained its complete 883 hint with and without the affine offers.
+
+| Address-CSE arm | Requested deterministic units | Consumed units | Status | Cycles | Bound | Variables | Constraints |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| Control | 4 | 4.000814 | FEASIBLE | 883 | 879 | 71,057 | 344,871 |
+| Affine offers | 4 | 4.000181 | FEASIBLE | 883 | 879 | 72,321 | 348,078 |
+
+Both lowered the address-CSE tape byte for byte. The enabled arm kept the 124 inline VSELECTs after search. The active tape issued 10,457 ALU, 5,271 VALU, 1,655 LOAD, 861 FLOW and 95 STORE slots. Native replay and symbolic kernel-to-SSA verification passed.
+
 Reduced native regressions require the solver to select an FMA, resolve the shared optional setup, and replay the resulting SSA against the VSELECT program on wraparound words. Separate tests exercise a non-Boolean mask and reject shared SUBs with optional input definitions.
 
 To reproduce the production observation, follow the [native 883 driver](native-883-cpsat.md) with `cpsat_boolean_select_fma=True` and `cpsat_makespan_rows="floor"`. Use the exact reserve plan's recorded address encodings.
