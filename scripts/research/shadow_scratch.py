@@ -1,0 +1,224 @@
+"""Allocate one scratch layout for the original calendar and a minimum-price clock vector."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from dataclasses import asdict, replace
+from itertools import groupby
+from hashlib import sha256
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unicodedata import normalize
+
+from problem import SCRATCH_SIZE
+from scripts.kernel_lift import CAP, scratch_edges
+from scripts.research.retiming_price_certificate import (
+    Certificate,
+    Graph,
+    issue_resources,
+    minimum_price_clocks,
+    verify,
+)
+from scripts.research.scratch_order_cut import straight_line_slot_effects
+from scripts.research.scratch_version_layout import ScratchLayout, _guard_span, allocate, verify_versions
+from verification.memory_alias import MemLayout
+from verification.packet_layout_frame import validate_straight_line_tape
+
+
+def check_edges(edges, clocks):
+    for (source, dest), lag in edges.items():
+        if clocks[source] + lag > clocks[dest]:
+            raise ValueError(f"alternate clock violates {source} -> {dest} (lag {lag})")
+
+
+def _priced_graph(physical, edges, certificate):
+    ops = physical.ops
+    demand, capacities = issue_resources(((op.engine, op.slot) for op in ops), CAP, certificate.project_valu_shift)
+    predecessors = [[] for _ in ops]
+    for (source, dest), lag in edges.items():
+        predecessors[dest].append((source, lag))
+    return Graph(
+        [op.cycle for op in ops], demand, predecessors, capacities, project_valu_shift=certificate.project_valu_shift
+    )
+
+
+def _logical_operands(ops, size):
+    """Tag every scratch read with its reaching original issue and destination lane."""
+    active = [(-1, 0)] * size
+    reads = {}
+    for _, bundle in groupby(ops, key=lambda op: op.cycle):
+        pending = {}
+        for op in bundle:
+            writes, operands = straight_line_slot_effects(op.engine, op.slot)
+            inputs = [word for base, width in operands for word in range(base, base + width)]
+            outputs = [word for base, width in writes for word in range(base, base + width)]
+            if any(word < 0 or word >= size for word in inputs + outputs):
+                raise ValueError("scratch address is outside the target")
+            reads[op.index] = tuple(active[word] for word in inputs)
+            for lane, word in enumerate(outputs):
+                if word in pending:
+                    raise ValueError("alternate clock creates simultaneous scratch writers")
+                pending[word] = op.index, lane
+        for word, value in pending.items():
+            active[word] = value
+    return reads
+
+
+def layout_for_clocks(layout, ops, clocks, size, *, reuse_gap=0):
+    """Allocate the closed lifetime hull of each version across both calendars."""
+    if type(reuse_gap) is not int or reuse_gap < 0:
+        raise ValueError("reuse gap must be a nonnegative integer")
+    if len(clocks) != len(ops) or any(type(tick) is not int or tick < 0 for tick in clocks):
+        raise ValueError("expected one nonnegative integer clock per issue")
+    if len(layout.slots) != len(ops):
+        raise ValueError("scratch layout and operation list differ")
+    for op, (tick, engine, slot, _) in zip(ops, layout.slots, strict=True):
+        if (op.cycle, op.engine, op.slot) != (tick, engine, slot):
+            raise ValueError("scratch layout and operation order differ")
+    active = list(range(size))
+    cursor = size
+    births, last = [0] * len(layout.words), [0] * len(layout.words)
+    for _, bundle in groupby(zip(ops, clocks, strict=True), key=lambda pair: pair[0].cycle):
+        pending = {}
+        for op, tick in bundle:
+            for word in op.reads:
+                version = active[word]
+                if 2 * tick < births[version]:
+                    raise ValueError("alternate clock reads a version before its write")
+                last[version] = max(last[version], 2 * tick)
+            for word in op.writes:
+                if layout.words[cursor] != word:
+                    raise ValueError("scratch layout and writer order differ")
+                births[cursor] = 2 * tick + 1
+                last[cursor] = max(last[cursor], births[cursor])
+                pending[word] = cursor
+                cursor += 1
+        for word, version in pending.items():
+            active[word] = version
+    if cursor != len(layout.words):
+        raise ValueError("scratch layout and writer count differ")
+    components = {}
+    max_gap = 2 * min(reuse_gap, max(len(layout.tape), max(clocks, default=-1) + 1))
+    for version, offset in layout.offsets.items():
+        root = layout.root(version)
+        if root not in components:
+            components[root] = replace(layout.components[root], spans={})
+        lo = min(births[version], layout.born[version])
+        hi = max(last[version], layout.last_read[version])
+        span = (1 << (hi + 1)) - (1 << lo)
+        spans = components[root].spans
+        if spans.get(offset, 0) & span:
+            raise ValueError("scratch component has overlapping version hulls")
+        spans[offset] = spans.get(offset, 0) | span
+    if max_gap:
+        for component in components.values():
+            component.spans = {offset: _guard_span(span, max_gap) for offset, span in component.spans.items()}
+    return allocate(SimpleNamespace(components=components), size, repack_one=True)
+
+
+def _verify_layout(source, alternate, clocks, size):
+    if len(source.ops) != len(alternate.ops):
+        raise ValueError("scratch allocation changed the number of issues")
+    check_edges(source.memory, clocks)
+    check_edges(alternate.edges, clocks)
+    time_order = sorted(
+        (replace(op, cycle=clocks[op.index]) for op in alternate.ops), key=lambda op: (op.cycle, op.index)
+    )
+    expected = _logical_operands(source.ops, size)
+    actual = _logical_operands(time_order, size)
+    for issue, refs in expected.items():
+        if refs != actual.get(issue):
+            raise ValueError(f"alternate clock changed a reaching scratch version at issue {issue}")
+
+
+def allocate_shadow(kernel, certificate, *, reuse_gap=0, compare=()):
+    """Return a source-calendar tape and checked clock and price receipts."""
+    from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
+
+    if "relaxed_scratch" in kernel:
+        raise ValueError("expected a machine-legal source tape")
+    frozen = MemLayout.from_metadata(kernel, require_complete=True)
+    if "n_nodes" in kernel and (type(kernel["n_nodes"]) is not int or kernel["n_nodes"] != frozen.n_nodes):
+        raise ValueError("n_nodes must agree with forest_height")
+    layouts = [frozen, ExtendedHeader(frozen.forest_height, frozen.batch_size, frozen.rounds)]
+    code = kernel["instrs"]
+    validate_straight_line_tape(code)
+    scratch = ScratchLayout(code, SCRATCH_SIZE)
+    source = lift_tape(code, layouts)
+    scratch_precedence, raw = scratch_edges(source.ops)
+    edges = {edge: scratch_precedence[edge] for edge in raw}
+    for edge, lag in source.memory.items():
+        edges[edge] = max(edges.get(edge, 0), lag)
+    result, clocks = minimum_price_clocks(_priced_graph(source, edges, certificate), certificate)
+    if clocks is None:
+        raise ValueError("priced relaxation has no precedence-feasible clock vector")
+    check_edges(edges, clocks)
+
+    assignment = layout_for_clocks(scratch, source.ops, clocks, SCRATCH_SIZE, reuse_gap=reuse_gap)
+    recolored = scratch.lower(assignment)
+    checked = verify_versions(code, recolored, SCRATCH_SIZE, SCRATCH_SIZE)
+    physical = lift_tape(recolored, layouts)
+    _verify_layout(source, physical, clocks, SCRATCH_SIZE)
+    controls = [
+        dict(
+            certificate=asdict(control),
+            source=asdict(verify(_priced_graph(source, source.edges, control), control)),
+            recolored=asdict(verify(_priced_graph(physical, physical.edges, control), control)),
+        )
+        for control in compare
+    ]
+    occupancies = Counter((tick, op.engine) for op, tick in zip(source.ops, clocks, strict=True))
+    exceeded = sum(max(0, count - CAP[engine]) for (_, engine), count in occupancies.items())
+    return kernel | {"instrs": recolored}, dict(
+        clock=clocks,
+        changed_clock=sum(op.cycle != tick for op, tick in zip(source.ops, clocks, strict=True)),
+        priced_relaxation=asdict(result),
+        source_word_reads=checked,
+        memory_edges=len(source.memory),
+        recolored_memory_edges=len(physical.memory),
+        source_cycles=len(code),
+        reuse_gap=reuse_gap,
+        original_engine_overflow=exceeded,
+        certificate=asdict(certificate),
+        comparisons=controls,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("certificate", type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--report", required=True, type=Path)
+    parser.add_argument("--reuse-gap", type=int, default=0)
+    parser.add_argument("--radius", type=int)
+    parser.add_argument("--compare", type=Path, action="append", default=[])
+    args = parser.parse_args()
+    inputs = (args.source, args.certificate, *args.compare)
+    outputs = (args.report, args.out)
+    output_keys = {normalize("NFC", str(path.resolve())).casefold() for path in outputs}
+    input_keys = {normalize("NFC", str(path.resolve())).casefold() for path in inputs}
+    if len(output_keys) != 2 or output_keys & input_keys:
+        parser.error("outputs must be distinct from each other and all inputs")
+    if any(path.exists() or path.is_symlink() for path in outputs):
+        parser.error("refusing to overwrite an existing output")
+    try:
+        source_bytes = args.source.read_bytes()
+        source = json.loads(source_bytes)
+        original = Certificate.from_json(json.loads(args.certificate.read_bytes()))
+        certificate = original if args.radius is None else replace(original, earlier=args.radius, later=args.radius)
+        compare = [Certificate.from_json(json.loads(path.read_bytes())) for path in args.compare]
+        kernel, report = allocate_shadow(source, certificate, reuse_gap=args.reuse_gap, compare=compare)
+        report["input_sha256"] = sha256(source_bytes).hexdigest()
+        for path, data in ((args.out, kernel), (args.report, report)):
+            with path.open("x") as handle:
+                json.dump(data, handle, separators=(",", ":"))
+                handle.write("\n")
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

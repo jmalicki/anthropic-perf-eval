@@ -1,0 +1,92 @@
+from dataclasses import replace
+from itertools import product
+
+import pytest
+
+from scripts.kernel_lift import scratch_edges
+from scripts.research.retiming_price_certificate import Certificate, Graph, Price, minimum_price_clocks, verify
+from scripts.research.scratch_order_cut import decode
+from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
+from scripts.research.shadow_scratch import _logical_operands, allocate_shadow, check_edges, layout_for_clocks
+
+
+def test_recovers_exact_minimum_price_and_full_precedence():
+    graph = Graph([0, 1, 2], [{"alu": 1}] * 3, [[], [(0, 1)], [(0, 0)]], {"alu": 2})
+    cert = Certificate(4, 3, 3, (Price("alu", 0, 1, 7), Price("alu", 2, 4, 4)))
+    result, ticks = minimum_price_clocks(graph, cert)
+
+    def price(times):
+        return sum(row.weight for tick in times for row in cert.prices if row.start <= tick < row.stop)
+
+    expected = min(price(t) for t in product(range(4), repeat=3) if t[0] + 1 <= t[1] and t[0] <= t[2])
+    assert ticks is not None and ticks[0] + 1 <= ticks[1] and ticks[0] <= ticks[2]
+    assert price(ticks) == expected == result.minimum_priced_work
+    assert result == verify(graph, cert)
+
+
+def test_shadow_hull_keeps_clock_that_uniform_gap_misses():
+    source = [
+        {"load": [["const", 0, 17], ["const", 1, 21]]},
+        {"load": [["const", 0, 42]]},
+        {"load": [["const", 0, 93]]},
+    ]
+    clocks = [0, 0, 2, 1]
+    scratch = ScratchLayout(source, 2)
+    ordinary = scratch.lower(allocate(scratch, 2))
+    with pytest.raises(ValueError, match="alternate clock violates"):
+        check_edges(scratch_edges(decode(ordinary, split_binary=False))[0], clocks)
+    with pytest.raises(ValueError, match="no physical scratch placement"):
+        allocate(scratch, 2, reuse_gap=1)
+
+    allocation = layout_for_clocks(scratch, decode(source, split_binary=False), clocks, 2)
+    recolored = scratch.lower(allocation)
+    verify_versions(source, recolored, 2, 2)
+    check_edges(scratch_edges(decode(recolored, split_binary=False))[0], clocks)
+
+
+def test_preserves_temporal_memory_precedence_and_all_scratch_reads():
+    source = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"load": [["const", 0, 11], ["const", 1, 99]]},
+            {"store": [["store", 0, 1]]},
+            {"load": [["load", 2, 0]]},
+            {},
+        ],
+    }
+    cert = Certificate(3, 3, 3, (Price("load", 2, 3, 4),))
+    output, receipt = allocate_shadow(source, cert, compare=(cert,))
+    assert len(output["instrs"]) == 4
+    assert receipt["clock"] == [0, 0, 1, 2]
+    assert receipt["memory_edges"] >= 1
+    assert receipt["source_word_reads"] == 3
+
+
+def test_rejects_ambiguous_benchmark_shape_and_malformed_instructions():
+    cert = Certificate(1, 1, 1, ())
+    source = {"forest_height": 3, "batch_size": 8, "instrs": [{"load": [["const", 0, 9]]}]}
+    with pytest.raises(ValueError, match="rounds must be an integer"):
+        allocate_shadow(source, cert)
+    source.update(rounds=2, n_nodes=17)
+    with pytest.raises(ValueError, match="n_nodes must agree"):
+        allocate_shadow(source, cert)
+    del source["n_nodes"]
+    source["instrs"][0]["load"][0].append(123)
+    with pytest.raises(ValueError, match="invalid instruction"):
+        allocate_shadow(source, cert)
+
+
+def test_reaching_word_replay_uses_operand_order_not_sorted_physical_addresses():
+    original = [
+        {"load": [["const", 0, 4], ["const", 1, 7]]},
+        {"alu": [["-", 2, 1, 0]]},
+    ]
+    recolored = [
+        {"load": [["const", 1, 4], ["const", 0, 7]]},
+        {"alu": [["-", 2, 0, 1]]},
+    ]
+    old = [replace(op, reads=sorted(op.reads)) for op in decode(original, split_binary=False)]
+    new = [replace(op, reads=sorted(op.reads)) for op in decode(recolored, split_binary=False)]
+    assert _logical_operands(old, 3) == _logical_operands(new, 3)
