@@ -21,6 +21,8 @@ The native ancestor-packet experiment supplied the `fused` 915-cycle and `select
 
 These rows use producer-ready and consumer-deadline windows that allow scratch reassignment. Both formulations proved zero packages under the narrower windows that keep each reaching version at its original scratch address. The selected version windows still require physical checks. The client checked every reaching scratch value after inserting the lanes, repacked the resulting versions into 1,536 words, and proved final memory and all 512 written words equal under both benchmark headers. Both materialized tapes passed the strict upstream grader and preserve their original cycle counts. A later scheduling pass can place the reduced arithmetic work.
 
+The same reaching-definition screen found zero exclusive-copy packages on the [native 883-cycle reserve source](../882-affine-flow/parent-883.kernel.json.gz) and the [pinned 881-cycle physical calendar](881-constant-issue/README.md). These two tapes yielded no rewrites with this pattern.
+
 ## Reproduction
 
 Use the [scalar select client](../../scripts/research/scalar_select_calendar.py) on a straight-line `--save-kernel` tape. It leaves the input file in place and writes its original instructions to the requested output if materialization is blocked. The report records the selected source operation IDs and the EDF calendar for every solve.
