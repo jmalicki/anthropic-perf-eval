@@ -43,5 +43,5 @@ uv run --locked python scripts/build_slot.py run --slot any-build --who full-two
     for t in native two-hop; do
       sh scripts/check_upstream.sh --strict --kernel "$1/$t.kernel.json"
     done
-  ' _ "$run"
+  ' _ "$run/paired"
 ```
