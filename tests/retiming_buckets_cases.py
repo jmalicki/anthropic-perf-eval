@@ -1,0 +1,145 @@
+"""Check inclusive-cut bucket repair against enumerated legal schedules."""
+
+from bisect import bisect_left
+from collections import Counter
+from itertools import combinations, product
+
+from ortools.sat.python import cp_model
+import pytest
+
+from scripts.research.retiming_buckets import BucketModel, build_bucket_model, interval_ends, solve_buckets
+from scripts.research.retiming_price_certificate import Graph
+
+
+def assignments(model: BucketModel) -> set[tuple[int, ...]]:
+    class Collector(cp_model.CpSolverSolutionCallback):
+        def __init__(self):
+            super().__init__()
+            self.assignments = set()
+
+        def on_solution_callback(self):
+            self.assignments.add(tuple(model.assignment(self)))
+
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    solver.parameters.enumerate_all_solutions = True
+    solver.parameters.max_deterministic_time = 0.5
+    collector = Collector()
+    status = solver.solve(model.model, collector)
+    assert status == (cp_model.OPTIMAL if collector.assignments else cp_model.INFEASIBLE)
+    return collector.assignments
+
+
+def exhaustive(
+    graph: Graph, model: BucketModel, advance: int | None = None, delay: int | None = None
+) -> set[tuple[int, ...]]:
+    ranges = []
+    for job, original in enumerate(graph.cycles):
+        low, high = 0, model.ends[-1]
+        if advance is not None:
+            low = max(low, original - advance)
+        if delay is not None:
+            high = min(high, original + delay)
+        if graph.domains is not None and (bounds := graph.domains[job]) is not None:
+            bound_low, bound_high = bounds
+            low, high = max(low, bound_low), min(high, bound_high)
+        ranges.append(range(low, high + 1))
+
+    result = set()
+    for times in product(*ranges):
+        if any(times[dest] < times[src] + lag for dest, preds in enumerate(graph.predecessors) for src, lag in preds):
+            continue
+        demand = Counter()
+        for time, resources in zip(times, graph.demand, strict=True):
+            for engine, amount in resources.items():
+                demand[time, engine] += amount
+        if any(amount > graph.capacities[engine] for (_, engine), amount in demand.items()):
+            continue
+        result.add(tuple(bisect_left(model.ends, times[group[0]]) for group in model.groups.members))
+    return result
+
+
+def test_endpoint_partition():
+    assert interval_ends(10, 2, 2, 3) == [0, 1, 4, 7, 8, 9]
+    assert interval_ends(3, 2, 2) == [0, 1, 2]
+    assert interval_ends(10, 0, 0) == [9]
+    assert interval_ends(10, 0, 0, 1) == list(range(10))
+    with pytest.raises(ValueError, match="interior width"):
+        interval_ends(10, 2, 2, 0)
+
+
+def test_unit_buckets_match_exhaustive_four_op_dags():
+    edges = list(combinations(range(4), 2))
+    for selected in product((False, True), repeat=len(edges)):
+        preds: list[list[tuple[int, int]]] = [[], [], [], []]
+        for (src, dest), include in zip(edges, selected, strict=True):
+            if include:
+                preds[dest].append((src, (src + dest) % 2))
+        graph = Graph(
+            [0, 1, 1, 2],
+            [{"valu": 1}, {"alu": 1}, {"alu": 1, "load": 1}, {"valu": 1, "flow": 1, "store": 1}],
+            preds,
+            dict.fromkeys(("alu", "valu", "load", "store", "flow"), 1),
+            [None, (0, 2), (0, 2), None],
+        )
+        unit = build_bucket_model(graph, 4, range(4), advance=1, delay=1)
+        coarse = build_bucket_model(graph, 4, [0, 2], advance=1, delay=1)
+        assert assignments(unit) == exhaustive(graph, unit, 1, 1)
+        assert exhaustive(graph, coarse, 1, 1) <= assignments(coarse)
+
+
+def test_zero_lag_scc_preserves_same_tick_and_combined_issue_demand():
+    graph = Graph([0, 0, 0], [{"alu": 1}] * 3, [[(1, 0)], [(0, 0)], [(1, 0)]], {"alu": 3})
+    model = build_bucket_model(graph, 3, range(3))
+    assert sorted(map(len, model.groups.members)) == [1, 2]
+    actual = assignments(model)
+    assert actual == exhaustive(graph, model)
+    assert {(0, 0), (1, 1), (2, 2)} <= actual
+
+    constrained = Graph(graph.cycles, graph.demand, graph.predecessors, {"alu": 2})
+    model = build_bucket_model(constrained, 3, range(3))
+    actual = assignments(model)
+    assert actual == exhaustive(constrained, model)
+    assert actual and all(first != second for first, second in actual)
+
+
+def test_empty_domain_and_coarse_feasibility_without_a_legal_schedule():
+    graph = Graph([0, 0], [{"alu": 1}] * 2, [[], []], {"alu": 1}, [(0, 0), (0, 0)])
+    coarse = build_bucket_model(graph, 2, [])
+    unit = build_bucket_model(graph, 2, range(2))
+    assert not exhaustive(graph, coarse)
+    assert assignments(coarse) == {(0, 0)}
+    assert not assignments(unit)
+    report = solve_buckets(coarse, 1.0, 10.0)
+    assert report["verdict"] == "feasible_coarse_assignment"
+    assert report["group_buckets"] == [0, 0]
+    report = solve_buckets(unit, 1.0, 10.0)
+    assert report["verdict"] == "infeasible_in_scoped_window"
+    assert report["empty_domains"] == 0
+    late = Graph([2], [{"load": 1}], [[]], {"load": 1})
+    report = solve_buckets(build_bucket_model(late, 2, [], advance=0), 1.0, 10.0)
+    assert report["verdict"] == "infeasible_in_scoped_window"
+    assert report["empty_domains"] == 1
+    report = solve_buckets(build_bucket_model(late, 2, []), 1.0, 10.0)
+    assert report["verdict"] == "feasible_coarse_assignment"
+
+
+def test_unit_bucket_can_shift_one_of_seven_vectors_to_scalar_alus():
+    ops = [{"engine": "valu", "slot": ["vbroadcast", 8 * j, 100], "cycle": 0} for j in range(6)]
+    ops.append({"engine": "valu", "slot": ["^", 48, 56, 64], "cycle": 1})
+    data = {"ops": ops, "edges": []}
+    graph = Graph.from_json(data)
+    fixed = build_bucket_model(graph, 1, [0], advance=1, delay=0)
+    assert solve_buckets(fixed, 1.0, 10.0)["verdict"] == "infeasible_in_scoped_window"
+
+    graph = Graph.from_json(data, project_valu_shift=True)
+    projected = build_bucket_model(graph, 1, [0], advance=1, delay=0)
+    report = solve_buckets(projected, 1.0, 10.0)
+    assert report["verdict"] == "feasible_coarse_assignment"
+    assert report["group_buckets"] == [0] * 7
+
+    # Five scalar issues leave space for only seven more, so no vector can shift.
+    ops.extend({"engine": "alu", "slot": ["+", 110 + j, 100, 101], "cycle": 0} for j in range(5))
+    graph = Graph.from_json(data, project_valu_shift=True)
+    overfull = build_bucket_model(graph, 1, [0], advance=1, delay=0)
+    assert solve_buckets(overfull, 1.0, 10.0)["verdict"] == "infeasible_in_scoped_window"

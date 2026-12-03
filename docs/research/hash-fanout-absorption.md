@@ -54,6 +54,8 @@ For each row and shift class, Z3 checks all free coefficients against the same 1
 
 A high-upside synthesis target begins at the already masked word and ends at the lazy full hash. The current suffix takes two affine FMAs, their XOR, one more affine FMA, a right shift and a final XOR. Seek an equivalent five-slot circuit, or four slots as a stretch. Search actual machine operations including a prepared-constant affine FMA and division, remainder or ceiling division by a nonzero constant. At sites where the branch is live, account for extracting it, the critical path to it and all full-word consumers. An output represented differently needs a costed conversion or a proved use by the consumer.
 
+Finite-width tests now exclude several common-fold prefixes and any polynomial shifted branch in an all-word split fold with a low-bit-preserving unshifted branch. [Subsequent suffix certificates](hash-suffix-pruning.md)
+
 One fewer arithmetic equivalent per group-round could remove 512 equivalents, or about 68 cycles of fully occupied arithmetic capacity. Two could remove 1,024 equivalents. The 880 program's 1,724 load issues alone require 862 cycles, so keeping its loads would limit the elapsed gain to 18 cycles. An 800-cycle target needs at least 124 fewer loads *as well as* sufficient arithmetic capacity. A lookup needing one scalar load per lane for each group-round would add 4,096 loads. A credible candidate must avoid that charge, respect the separate VALU capacity and pass all-word equivalence before scheduling. No shorter suffix has been demonstrated here.
 
 ## Stage 1 scope and reproduction

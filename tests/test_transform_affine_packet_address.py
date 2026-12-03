@@ -4,7 +4,13 @@ import json
 
 import pytest
 
-from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES, build_kernel_with_args, emission_options
+from kernel_build_args import (
+    EMISSION_DEFAULTS,
+    TRANSFORM_RULES,
+    args_to_build_kwargs,
+    build_kernel_with_args,
+    emission_options,
+)
 from scripts.emission_memory_choices import seed_memory_options
 from verification.ssa_equivalence import check_temporal_equivalence
 
@@ -50,6 +56,31 @@ def test_zero_limit_preserves_original_and_used_path_is_refused(tmp_path):
     assert dict(stats["transform_sites"])[RULE] == 0
     _, stats = build(tmp_path / "indices.json", transform=[RULE], values_only=False)
     assert dict(stats["transform_sites"])[RULE] == 0
+
+
+def test_gated_affine_select_choice_replays(tmp_path):
+    from scheduler_rs import build_tick_tock_kernel_ssa
+
+    from tests.test_tree_resident_records import _replay_values
+    from verification.kernel_dataflow import check, format_report
+
+    output = tmp_path / "gated.json"
+    options = OPTIONS | {"transform": [RULE]}
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(**options, output_json=str(output)) | {"verbose": False}),
+        _select_choice_forms=True,
+    )
+    assert dict(stats["transform_sites"])[RULE] == 2
+    sched = json.loads(output.read_text())
+    assert any(
+        op["opcode"] == "select_choice"
+        and op.get("select_fma_slot_offset") == 0
+        and (op.get("source_info") or {}).get("round") == 3
+        for op in sched["ssa_ops"]
+    )
+    report = check(instructions, sched)
+    assert report.ok, format_report(report)
+    _replay_values(instructions, options)
 
 
 def test_plan_limit_and_cli_override():

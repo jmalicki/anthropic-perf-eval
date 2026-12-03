@@ -493,3 +493,16 @@ def test_report_json_states_whether_cycles_are_exact():
     code, cases, reference = _correlated()
     report = verify(code, lambda m: spec_from_program(m, reference, [100]), live_ins=[1, 3, 100])
     assert report_json(report)["cycles"]["exact"] is True
+
+
+def test_unobserved_workspace_allows_only_unspecified_writes():
+    terms = Terms()
+    code = [{"store": [("store", 1, 2)]}]
+    address, value = 31, 17
+    constants = {1: address, 2: value}
+    workspace = frozenset({address})
+    assert verify(code, Spec({}, {}, unobserved=workspace), terms=terms, scratch_constants=constants).status == "PROVED"
+    assert verify(code, Spec({}, {}), terms=terms, scratch_constants=constants).status == "REFUTED"
+    wrong_value = {terms.const(address): terms.const(value + 1)}
+    report = verify(code, Spec({}, wrong_value, unobserved=workspace), terms=terms, scratch_constants=constants)
+    assert report.status == "REFUTED"

@@ -1,0 +1,121 @@
+"""Inclusive-cut precedence and pooled issue capacity for fixed-tape retiming."""
+
+from bisect import bisect_left
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+
+from scripts.kernel_lift import Condensed
+from scripts.research.retiming_price_certificate import Certificate, Graph, collapse, integer
+from scripts.research.retiming_thresholds import Threshold, projected_implications
+
+
+def interval_ends(horizon: int, head: int, tail: int, interior_width: int | None = None) -> list[int]:
+    """Inclusive bucket ends, with unit buckets at the endpoints."""
+    integer(horizon, "horizon", 1)
+    start = min(integer(head, "first endpoint count"), horizon)
+    stop = max(start, horizon - integer(tail, "last endpoint count"))
+    if interior_width is not None:
+        integer(interior_width, "interior width", 1)
+    ends = list(range(start))
+    if start < stop:
+        if interior_width is not None:
+            ends.extend(range(start + interior_width - 1, stop - 1, interior_width))
+        ends.append(stop - 1)
+    ends.extend(range(stop, horizon))
+    return ends
+
+
+@dataclass(frozen=True)
+class CapacityRow:
+    bucket: int
+    resource: str
+    start: int
+    stop: int
+    terms: list[tuple[Threshold, int]]
+    available: int
+
+
+@dataclass
+class BucketCalendar:
+    groups: Condensed
+    ends: list[int]
+    lower: list[int]
+    upper: list[int]
+    cuts_by_group: list[list[int]]
+    thresholds: list[Threshold]
+    empty_domains: list[int]
+    capacities: list[CapacityRow]
+    scope: Certificate
+
+    def implications(self) -> Iterator[tuple[Threshold, Threshold]]:
+        if self.empty_domains:
+            return
+        for job, group_cuts in enumerate(self.cuts_by_group):
+            for earlier, later in zip(group_cuts, group_cuts[1:]):
+                yield (job, earlier), (job, later)
+        last_pair = None
+        for source, target in projected_implications(
+            self.groups, self.lower, self.upper, self.thresholds, self.thresholds
+        ):
+            pair = source, target[0]
+            # Targets arrive ordered by group and cutoff. Monotonicity implies
+            # the later targets once the earliest retained target holds.
+            if target[0] != source[0] and pair != last_pair:
+                yield source, target
+            last_pair = pair
+
+
+def build_bucket_calendar(
+    graph: Graph, horizon: int, cuts: Iterable[int], *, advance: int | None = None, delay: int | None = None
+) -> BucketCalendar:
+    """Build the mathematical rows before choosing a solver backend."""
+    integer(horizon, "horizon", 1)
+    for name, value in (("advance", advance), ("delay", delay)):
+        if value is not None:
+            integer(value, name)
+    ends = sorted({integer(t, "inclusive cut") for t in cuts} | {horizon - 1})
+    if ends[-1] != horizon - 1:
+        raise ValueError("inclusive cuts must be below the horizon")
+
+    # Missing limits allow the whole horizon, irrespective of the source tick.
+    earlier = max(graph.cycles) if advance is None else advance
+    later = horizon - 1 if delay is None else delay
+    scope = Certificate(horizon, earlier, later, (), project_valu_shift=graph.project_valu_shift)
+    groups, lower, upper, demand = collapse(graph, scope)
+    empty = [j for j, (lo, hi) in enumerate(zip(lower, upper, strict=True)) if lo > hi]
+    if empty:
+        return BucketCalendar(groups, ends, lower, upper, [], [], empty, [], scope)
+
+    cuts_by_group = [ends[bisect_left(ends, lo) : bisect_left(ends, hi)] for lo, hi in zip(lower, upper, strict=True)]
+    thresholds = [(job, cut) for job, group_cuts in enumerate(cuts_by_group) for cut in group_cuts]
+    fixed: Counter[tuple[int, str]] = Counter()
+    terms: dict[tuple[int, str], list[tuple[Threshold, int]]] = defaultdict(list)
+    for job, resources in enumerate(demand):
+        first = bisect_left(ends, lower[job])
+        last = bisect_left(ends, upper[job])
+        previous = None
+        for bucket in range(first, last + 1):
+            current = (job, ends[bucket]) if bucket != last else None
+            for engine, count in resources.items():
+                key = bucket, engine
+                if current is None:
+                    fixed[key] += count
+                else:
+                    terms[key].append((current, count))
+                if previous is not None:
+                    terms[key].append((previous, -count))
+            previous = current
+
+    capacities = []
+    start = 0
+    for bucket, end in enumerate(ends):
+        stop = end + 1
+        for engine, capacity in sorted(graph.capacities.items()):
+            key = bucket, engine
+            available = (stop - start) * capacity - fixed[key]
+            row = terms[key]
+            if sum(max(0, coefficient) for _, coefficient in row) > available:
+                capacities.append(CapacityRow(bucket, engine, start, stop, row, available))
+        start = stop
+    return BucketCalendar(groups, ends, lower, upper, cuts_by_group, thresholds, [], capacities, scope)
