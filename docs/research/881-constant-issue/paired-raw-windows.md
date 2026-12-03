@@ -22,7 +22,9 @@ The bank row charges the two payload transfers. It also needs bank setup and an 
 
 ## Pinned-calendar screen
 
-The CP-SAT projection chooses whole groups. It keeps the native predicates and the users of both payload XORs fixed, and allows the selected group’s raw LOADs and payload XORs to change clocks. The new D10 FMA can run before the D9 hash has produced `b9` when its bias uses `b8`. Background FLOW can move within a specified radius subject to its scratch dependency rows. The solver charges all relevant engine issues. It grants the setup constants and permits later allocation of the new scratch values. The bank upper bound grants memory ownership and omits cross-bank ordering and per-item STORE data readiness.
+The CP-SAT projection chooses whole groups. It keeps the native predicates and the users of both payload XORs fixed, and allows the selected group’s raw LOADs and payload XORs to change clocks. The new D10 FMA can run before the D9 hash has produced `b9` when its bias uses `b8`. Background FLOW can move within a specified radius subject to its scratch dependency rows. For the adjacent direct and adjacent bank routes, the terminal bias selects of eligible but unselected groups retain their native clocks. The original-bias route includes those selects in the movable background.
+
+The projection grants the setup constants and permits later allocation of the new scratch values. Its bank route grants memory ownership and omits cross-bank ordering and per-item STORE data readiness. It prices each banked payload XOR as eight scalar ALU issues. The physical bank fixture uses one vector VALU XOR after each reload, so the zero-group rows apply to the scalar-mix encoding in the projection.
 
 | Route | Background FLOW radius | Required packet-write order | Maximum groups | Deterministic time |
 |---|---:|---|---:|---:|
