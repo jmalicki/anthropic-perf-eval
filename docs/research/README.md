@@ -22,6 +22,7 @@ and those tags are the value of the notes. Read a claim's tag before relying on 
 | [dispatch-rungs.md](dispatch-rungs.md) | Depth-3 record routing as the 861's dispatch, our dispatch prototype, our 895 gather and two select forms: one interface and one specification, every program proved on every path, cycles unloaded and under LOAD- or FLOW-bound background; what the 861 gains (LOAD) and why the native splice lost |
 | [cfg-emitter-interface.md](cfg-emitter-interface.md) | What `--validate` needs from scheduler_rs for a branching kernel: declared case tables, region markers, key-word domains, both header layouts, the per-path cycle report |
 | [native-dispatch-w10.md](native-dispatch-w10.md) | Native dispatch built the 861's way (`native-chain`): proved, matches the 861 encoding in every rung regime; sizing on the 892 (dispatch does not pay while arithmetic and FLOW bind) and the compiler path |
+| [Native resource-order search](native-resource-order-search.md) | Four native starts on one full model, time to first incumbent, and the limits of critical-path repair under exact engine capacities |
 | [Native issue-capacity windows](../studies/native-issue-capacity-windows.md) | Checkable multi-cycle resource conflicts and exact CP-SAT decisions on native schedule neighborhoods |
 | [tail-window-cpsat.md](tail-window-cpsat.md) | Deterministic-budget experiment on a pinned tail window of the collapsed greedy schedules, with the model restrictions and warm-start comparison |
 
