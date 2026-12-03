@@ -108,7 +108,8 @@ def cut(tape, region, pairs):
         ref = pending.pop()
         pc, engine, index = ref
         opcode = tape[pc][engine][index][0]
-        if (engine, opcode) not in {("valu", "vbroadcast"), ("load", "const"), ("flow", "add_imm")}:
+        # The admitted straight-line ISA contains no trapping arithmetic.
+        if engine not in ("alu", "valu", "flow") and (engine, opcode) != ("load", "const"):
             continue
         writes, reads = region.effects[ref]
         if any(
