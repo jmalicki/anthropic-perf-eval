@@ -970,6 +970,79 @@ mod cpsat_tests {
         }
     }
 
+    #[test]
+    fn optional_groups_keep_their_optimum_under_the_projected_floor() {
+        use crate::cpsat_scheduler::{CpsatStatus, CpsatTuning, MakespanRows};
+
+        let (ops, groups) = selects(4);
+        for makespan_rows in [MakespanRows::None, MakespanRows::Floor] {
+            let solved = schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig {
+                    time_limit_secs: 60.0,
+                    deterministic_time_limit: Some(1.0),
+                    verbose: false,
+                    force_zero_gap: true,
+                    tuning: CpsatTuning { makespan_rows, workers: 1, ..Default::default() },
+                    ..Default::default()
+                },
+                SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() },
+                None,
+            )
+            .expect("valid model")
+            .expect("a solution");
+            assert!(matches!(solved.status, CpsatStatus::Optimal));
+            assert_eq!(solved.makespan, 5);
+            assert!(solved.alt_resolution.unwrap().chosen.iter().filter(|&&k| k == 1).count() >= 2);
+        }
+    }
+
+    #[test]
+    fn alternative_groups_require_constant_makespan_rows() {
+        use crate::cpsat_scheduler::{CpsatTuning, MakespanRows};
+
+        let (ops, groups) = selects(1);
+        for makespan_rows in [MakespanRows::Static, MakespanRows::FactoredStatic, MakespanRows::Bucketed] {
+            let result = schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig { tuning: CpsatTuning { makespan_rows, ..Default::default() }, ..Default::default() },
+                SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() },
+                None,
+            );
+            assert_eq!(result.unwrap_err(), "alternative groups: use --cpsat-makespan-rows floor");
+        }
+    }
+
+    #[test]
+    fn projected_floor_charges_slots_common_to_all_forms() {
+        use crate::cpsat_scheduler::makespan_rows::{projected_bound, projected_paths, OpClasses, RowCaps, RowEngine};
+        use std::collections::HashSet;
+
+        let (ops, mut groups) = selects(4);
+        for group in &mut groups {
+            // Give the template the same FLOW work as the inline form so the window
+            // contains one required FLOW slot per group.
+            let implementation = &mut group.implementations[1];
+            let id = implementation.ops[0].id;
+            let dest = implementation.outputs[0];
+            implementation.ops = vec![op(
+                id,
+                Engine::Flow,
+                Opcode::Vselect,
+                Some(dest),
+                &[VReg::vector(1), VReg::vector(2), VReg::vector(3)],
+                &[1, 2, 3],
+            )];
+        }
+        let expansion = Expansion::build(&ops, &groups, &|o| o.engine == Engine::Store, None).unwrap();
+        let empty = HashSet::new();
+        let paths = projected_paths(&expansion.ops, Some(&expansion), &empty, &empty).unwrap();
+        let classes = OpClasses { shiftable: &empty, eliminable_vbs: &empty };
+        let caps = RowCaps { valu: 6, alu: 12, load: 2, store: 2, flow: 1 };
+        let row = projected_bound(&expansion.ops, &paths, &classes, &caps, Some(&expansion), &empty).unwrap();
+        assert_eq!((row.bound, row.engine, row.t, row.q), (6, RowEngine::Flow, 1, 1));
+    }
+
     /// The model with groups contains the model without them.
     #[test]
     fn groups_never_lengthen_the_schedule() {

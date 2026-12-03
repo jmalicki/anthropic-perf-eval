@@ -207,7 +207,7 @@ def _raw_consumers(ssa):
     """Index possible consumers, including readers from either SelectChoice form."""
     consumers = collections.defaultdict(list)
     for o in ssa.values():
-        for p in set(o["dep_ids"]).union(o.get("fma_only_deps") or ()):
+        for p in set(o.get("dep_ids", ())).union(o.get("fma_only_deps") or ()):
             consumers[p].append(o["id"])
     return consumers
 
@@ -219,8 +219,9 @@ def _eliminable_vbroadcasts(ssa, consumers, shiftable):
     for o in ssa.values():
         if o["engine"] != "valu" or o["opcode"] != "vbroadcast":
             continue
-        deps = [d for d in o["dep_ids"] if d in ssa]
-        if len(o["dep_ids"]) != 1 or not deps or ssa[deps[0]]["engine"] == "valu":
+        inputs = o.get("dep_ids", ())
+        deps = [d for d in inputs if d in ssa]
+        if len(inputs) != 1 or not deps or ssa[deps[0]]["engine"] == "valu":
             continue
         cons = consumers.get(o["id"], [])
         if cons and all(c in shiftable for c in cons):
@@ -325,7 +326,9 @@ def ops_from_schedule_json(d, encodings="any", vlen=VLEN):
     for i, o in ssa.items():
         # Head and tail windows use dependencies that hold for every encoding.
         vselect_only = set(o.get("vselect_only_deps") or ())
-        deps = tuple((p, 0 if p in eliminable else 1) for p in o["dep_ids"] if p in ssa and p not in vselect_only)
+        deps = tuple(
+            (p, 0 if p in eliminable else 1) for p in o.get("dep_ids", ()) if p in ssa and p not in vselect_only
+        )
         work = dict(run.get(i, {})) if run is not None else _min_work(o, shiftable, eliminable, vlen)
         out.append(BoundOp(i, deps, work))
     if run is not None and run.get(None):

@@ -107,7 +107,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from problem import HASH_STAGES  # noqa: E402
-from verification.kernel_dataflow import _FOLD, _WrittenMemory, VLEN, Terms, ssa_values  # noqa: E402
+from verification.kernel_dataflow import _FOLD, _WrittenMemory, VLEN, Terms, normalize_ssa_placement, ssa_values  # noqa: E402
 from verification.memory_alias import PRODUCT_CAP, SET_CAP, ValueSets  # noqa: E402
 
 MOD = 1 << 32
@@ -693,6 +693,10 @@ def well_formed(sched: dict, name: str) -> dict:
     * An op without a destination must be a ``store`` or ``vstore``: control flow (``halt``,
       ``jump``, ``cond_jump``) and any other dest-less opcode would be skipped silently.
     """
+    try:
+        sched = normalize_ssa_placement(sched)
+    except ValueError as exc:
+        raise EquivalenceError(f"{name}: {exc}") from exc
     live = _live_ops(sched["ssa_ops"])
     first: dict[int, dict] = {}
     for op in live:

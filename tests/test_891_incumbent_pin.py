@@ -1,4 +1,4 @@
-"""Pin the graded packet plans from 891 through 885 cycles and the one-bank 889 alternative.
+"""Pin the graded packet plans from 891 through 883 cycles and the one-bank 889 alternative.
 
 Each full-size build must reproduce its saved tape and pass the unmodified upstream harness.
 """
@@ -20,12 +20,33 @@ PLANS = ROOT / "docs/studies"
 
 @pytest.mark.ci_only
 @pytest.mark.parametrize(
-    ("cycles", "suffix"), [(891, ""), (890, ""), (889, ""), (889, "-one-reload-bank"), (888, ""), (885, "")]
+    ("cycles", "suffix"),
+    [(891, ""), (890, ""), (889, ""), (889, "-one-reload-bank"), (888, ""), (885, ""), (884, ""), (883, "")],
 )
 def test_graded_plan_replays_proved_passed_and_strict(cycles, suffix):
+    plan = json.loads((PLANS / f"stage1-graded-{cycles}{suffix}-plan.json").read_text())
+    check_graded_plan(plan, cycles, check_both_frames=cycles == 883)
+
+
+@pytest.mark.ci_only
+def test_late_pure_cse_shares_packet_setup_in_the_full_884_plan():
+    plan = json.loads((PLANS / "stage1-graded-884-plan.json").read_text())
+    plan["transform"].append("late-pure-cse")
+    plan["build_options"]["transform"].append("late-pure-cse")
+    plan["incumbent"].update(
+        instr_sha256="ad4e2161b2a8d5bcfb9ec754ea5dae370cd82422ab3fcef24265abd02b44aebc",
+        kernel_sha256="05ddc985648e9d675225b8d7c0e0344dc79e56c3c56bc179707bd0053675c819",
+        late_pure_cse_sites=5,
+        resources=dict(
+            arithmetic_lanes=52_655, load_slots=1656, flow_slots=860, store_slots=95, peak_scratch_words=1216
+        ),
+    )
+    check_graded_plan(plan, 884)
+
+
+def check_graded_plan(plan, cycles, *, check_both_frames=False):
     from scripts.research.greedy_neighbourhood import build_one
 
-    plan = json.loads((PLANS / f"stage1-graded-{cycles}{suffix}-plan.json").read_text())
     want = plan["incumbent"]
     with tempfile.TemporaryDirectory() as out:
         row = build_one(plan, dict(plan["build_options"]), 16, Path(out), "pin", want["address_encoding"])
@@ -38,8 +59,12 @@ def test_graded_plan_replays_proved_passed_and_strict(cycles, suffix):
         assert hashlib.sha256(Path(row["kernel"]).read_bytes()).hexdigest() == want["kernel_sha256"]
         if resources := want.get("resources"):
             assert row["lanes"] == resources["arithmetic_lanes"]
-            assert sum(len(bundle.get("load", ())) for bundle in row["instrs"]) == resources["load_slots"]
+            for engine in ("alu", "valu", "load", "flow", "store"):
+                if f"{engine}_slots" in resources:
+                    assert sum(len(bundle.get(engine, ())) for bundle in row["instrs"]) == resources[f"{engine}_slots"]
             assert row["peak_scratch"] == resources["peak_scratch_words"]
+        if "late_pure_cse_sites" in want:
+            assert row["transform_sites"]["late-pure-cse"] == want["late_pure_cse_sites"]
         strict = subprocess.run(
             ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", row["kernel"]],
             cwd=ROOT,
@@ -53,3 +78,14 @@ def test_graded_plan_replays_proved_passed_and_strict(cycles, suffix):
         # holds the recorded claim to it.
         frame = [line for line in strict.stdout.splitlines() if line.startswith("memory contract frame-preserving")]
         assert frame and frame[0].endswith(": holds"), frame or strict.stdout[-2000:]
+        if check_both_frames:
+            from scripts.memory_contract_report import report
+            from solver.count_bounds.replay import simulate_samples
+
+            kernel = Path(row["kernel"])
+            effects = report(kernel, "frame-preserving", "all")
+            assert effects["ok"], effects["violations"]
+            replay = json.loads(kernel.read_text())
+            replay["values_only"] = True
+            measured = simulate_samples(replay, index_store_words=replay["batch_size"])
+            assert {sample["cycles"] for sample in measured["samples"]} == {cycles}

@@ -557,6 +557,8 @@ pub struct SsaCpsatHints<'a> {
     pub const_add_imm_hints: Option<&'a HashSet<usize>>,
     /// Segment mode: (VReg, op index of last use); adds fixed [0, end] intervals to scratch (per-section feasibility).
     pub initial_live: Option<&'a [(VReg, usize)]>,
+    /// A cut clock and exterior reservations shared by every choice of encoding.
+    pub issue_calendar: Option<&'a crate::kernel_builder::subprogram::IssueCalendar>,
     /// First readable cycle of each cut live-in, including fixed-address values.
     /// Synthetic shared SUBs read their own subset of these values.
     pub live_in_ready: Option<&'a HashMap<VReg, i32>>,

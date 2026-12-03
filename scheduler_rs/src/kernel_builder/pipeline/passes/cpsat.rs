@@ -142,6 +142,7 @@ impl Pass for CpSatSchedulePass {
                 eliminate_vbroadcast_hints: None,
                 initial_live: segment.as_ref().map(|(initial_live, _)| initial_live.as_slice()),
                 live_in_ready: live_in_ready.as_ref(),
+                issue_calendar: ctx.subprogram.as_ref().and_then(|b| b.issue_calendar.as_ref()),
                 live_out_vregs: segment.as_ref().map(|(_, live_out)| live_out).filter(|s| !s.is_empty()),
                 live_through_vregs: None,
                 cse_groups: cse_groups_ref,
