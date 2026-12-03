@@ -15,7 +15,7 @@ from scripts.research.constant_splat_calendar import operations, paired_constant
 from scripts.research.frozen_region import straight_line_slot_effects
 from scripts.research.physical_operand_sharing import instruction_sha
 from scripts.research.pinned_native_hash_rebinding import Versions
-from scripts.research.priced_port_materialization import verified_rewrite, write_window
+from scripts.research.priced_port_materialization import checked_layouts, verified_rewrite, write_window
 from scripts.research.scratch_version_layout import scratch_fields
 from verification.packet_layout_frame import validate_straight_line_tape
 
@@ -48,6 +48,12 @@ def can_hoist(versions, site, tick, width, horizon):
 
 def shadow_prefix(code, versions, destination, stop):
     """Rename whole operands before the old producer into an unobserved initial bank."""
+    # Every instruction in the displaced producer bundle reads pre-cycle scratch.
+    for engine, slots in code[stop].items():
+        for slot in slots:
+            _, reads = straight_line_slot_effects(engine, slot)
+            if any(word < destination + VLEN and word + width > destination for word, width in reads):
+                return None
     for bank in range(SCRATCH_SIZE - VLEN + 1):
         if abs(destination - bank) < VLEN:
             continue
@@ -125,6 +131,7 @@ def exchanges(tape, history, versions, boundary):
 
 
 def exchange(tape, prices):
+    checked_layouts(tape)
     code = tape["instrs"]
     validate_straight_line_tape(code)
     slots = source_slots(tape)
