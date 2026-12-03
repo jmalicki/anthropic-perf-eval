@@ -133,6 +133,56 @@ def test_slice_cache_key_covers_every_input(monkeypatch):
     assert key != ladder.slice_cache_key(tape, 2)
 
 
+def test_slice_cache_covers_fixed_solver_settings(monkeypatch):
+    tape = {"instrs": [{"alu": [["+", 1, 2, 3]]}], "rounds": 16}
+    key = ladder.slice_cache_key(tape, 2)
+    assert key != ladder.slice_cache_key(tape | {"rounds": 15}, 2)
+    for option, value in [("SLICE_REFERENCE_DTIME", 11.0), ("SLICE_REFERENCE_WORKERS", 2)]:
+        with monkeypatch.context() as options:
+            options.setattr(ladder, option, value)
+            assert key != ladder.slice_cache_key(tape, 2)
+
+
+def test_slice_program_retains_unknown_even_with_a_checked_fallback(tmp_path):
+    row = {
+        "check_seeds": [1, 8, 8],
+        "traced_inputs": 18,
+        "kept_slots": 1,
+        "thinned": {"cycles": 1},
+        "thinned_bundles": [{"load": [["const", 0, 0]]}],
+        "rescheduled": {"cycles": 1},
+        "cpsat": {
+            "status": "UNKNOWN",
+            "stop": "deterministic budget",
+            "bound": 0.0,
+            "hit_wall_clock": False,
+            "deterministic_time": 1.0,
+            "budget": 1.0,
+            "workers": 1,
+        },
+    }
+    reference = ladder._slice_program(row, "test", 8, ladder.Context(out=tmp_path, cases=8))
+    assert reference.cycles == 1
+    assert reference.solver_status == "UNKNOWN"
+    assert "incumbent none" in reference.note
+
+
+@pytest.mark.parametrize("status", ["FEASIBLE", "UNKNOWN", "FEASIBLE (incomplete, wall-clock backstop)"])
+def test_slice_time_win_against_a_fixed_graph_lower_bound(status):
+    rung = _rung(reference_kind="public-slice")
+    rung.family = "batch-slice"
+    outcome = Outcome(
+        native=_program(4, status="FEASIBLE"),
+        reference=_program(8, status=status),
+        bounds=[ladder.Bound(6, ladder.REFERENCE_FIXED_SLICE, "longest latency path")],
+    )
+    assert verdict(outcome, rung).startswith("SLICE-ONLY BEAT by at least 2")
+    outcome.bounds = [ladder.Bound(4, ladder.REFERENCE_FIXED_SLICE, "longest latency path")]
+    assert verdict(outcome, rung).startswith("NOT PROVED")
+    outcome.bounds = [ladder.Bound(6, "unrelated graph", "longest latency path")]
+    assert verdict(outcome, rung).startswith("NOT PROVED")
+
+
 def test_unpinned_895_tape_is_refused(tmp_path, monkeypatch):
     path = tmp_path / "895.kernel.json"
     path.write_text(json.dumps({"instrs": []}))

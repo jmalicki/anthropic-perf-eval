@@ -576,3 +576,26 @@ def test_two_stores_to_one_word_may_share_a_cycle():
     g = lift(k)
     out = emit(g, [0, 0, 1, 1])
     assert out[1]["store"] == [["store", 3, 3], ["store", 3, 4]]
+
+
+def test_reschedule_reports_wall_backstop_when_both_limits_cross(monkeypatch):
+    from types import SimpleNamespace
+
+    from ortools.sat.python import cp_model
+
+    solver = SimpleNamespace(
+        parameters=SimpleNamespace(),
+        Solve=lambda _model: cp_model.FEASIBLE,
+        StatusName=lambda _status: "FEASIBLE",
+        ObjectiveValue=lambda: 1.0,
+        BestObjectiveBound=lambda: 1.0,
+        Value=lambda _var: 0,
+        deterministic_time=1.1,
+    )
+    monkeypatch.setattr(cp_model, "CpSolver", lambda: solver)
+    elapsed = iter((5.0, 15.0))
+    monkeypatch.setattr(reschedule_kernel, "time", SimpleNamespace(perf_counter=lambda: next(elapsed)))
+    graph = kernel_lift.lift([{"load": [["const", 0, 1]]}])
+    _, _, info = reschedule_kernel.cpsat(graph, [0], 1.0, 10.0, workers=1, log=False)
+    assert info["hit_wall_clock"]
+    assert info["deterministic_time"] == 1.1

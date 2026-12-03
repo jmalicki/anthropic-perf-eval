@@ -193,15 +193,16 @@ def cpsat(
     p.randomize_search = True
     t0 = time.perf_counter()
     status = solver.Solve(m)
+    elapsed = time.perf_counter() - t0
     info = {
         "status": solver.StatusName(status),
         "objective": solver.ObjectiveValue() if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else None,
         "bound": solver.BestObjectiveBound(),
         "deterministic_time": solver.deterministic_time,
-        "wall_seconds": round(time.perf_counter() - t0, 1),
-        "hit_wall_clock": (
-            time.perf_counter() - t0 >= time_limit * 0.98 and solver.deterministic_time < deterministic_time
-        ),
+        "wall_seconds": round(elapsed, 1),
+        # A partial response near the wall deadline is load-sensitive even
+        # when one presolve/search batch also crosses its deterministic limit.
+        "hit_wall_clock": elapsed >= time_limit * 0.98 and status in (cp_model.FEASIBLE, cp_model.UNKNOWN),
         "horizon": horizon,
     }
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):

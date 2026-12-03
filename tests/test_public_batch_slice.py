@@ -1,4 +1,6 @@
-from scripts.research.public_batch_slice import check, measure, slice_tape, thinned_program, word_effects
+import pytest
+
+from scripts.research.public_batch_slice import best_schedule, check, measure, slice_tape, thinned_program, word_effects
 from scripts.research.reduced_packet_machine import STANDARD, compile_kernel
 
 
@@ -33,6 +35,25 @@ def test_measure_reschedules_and_checks():
     row = measure(_tape(), 1, check_seeds=tuple(range(600, 608)))
     assert row["rescheduled"]["cycles"] <= row["thinned"]["cycles"]
     assert row["rescheduled"]["issues"] == row["thinned"]["issues"]
+
+
+@pytest.mark.deep
+def test_fixed_instructions_are_solved_and_replayed():
+    from scripts.research.fixed_instruction_control import check_identity
+
+    row = measure(_tape(), 1, check_seeds=tuple(range(650, 658)), cpsat_dtime=1.0)
+    solved = row["cpsat"]
+    assert solved["status"] == "OPTIMAL"
+    assert solved["bound"] == solved["cycles"]
+    assert solved["cycles"] <= min(row["thinned"]["cycles"], row["rescheduled"]["cycles"])
+    assert solved["valu_shift"] is False
+    assert solved["workers"] == 1 and solved["budget"] == 1.0
+    check_identity(row["thinned_bundles"], solved["bundles"])
+
+
+def test_unknown_uses_the_shorter_checked_control():
+    row = {"thinned": {"cycles": 4}, "rescheduled": {"cycles": 3}, "cpsat": {"status": "UNKNOWN"}}
+    assert best_schedule(row) == "rescheduled"
 
 
 def test_reallocated_slice_is_replayed():
