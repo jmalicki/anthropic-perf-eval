@@ -11,7 +11,7 @@ import random
 
 import z3
 
-from scripts.public_hash_trace import profile
+from scripts.public_hash_trace import profile_instructions
 from upstream.tests.frozen_problem import HASH_STAGES, myhash
 
 
@@ -180,7 +180,7 @@ def tape_census(path):
     digest = hashlib.sha256(json.dumps(code, separators=(",", ":")).encode()).hexdigest()
     if digest != PACKED_DIGEST:
         raise ValueError(f"expected packed 881 instruction digest {PACKED_DIGEST}, got {digest}")
-    result = profile(path)
+    result = profile_instructions(code)
     matches = result["matches"]
     repair = [sum(matches[tag]["by_round"][r] for tag in ("tail C5 into e", "tail restore lazy")) for r in range(16)]
     return {"source_sha256": digest, "cycles": result["cycles"], "repair_lanes_by_round": repair}
