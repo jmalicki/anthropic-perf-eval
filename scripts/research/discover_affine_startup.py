@@ -11,7 +11,7 @@ from pathlib import Path
 from ortools.sat.python import cp_model
 
 from problem import SCRATCH_SIZE, VLEN
-from scripts.kernel_lift import CAP, NON_SHIFTABLE
+from scripts.kernel_lift import CAP, NON_SHIFTABLE, simulator_cycles
 from scripts.research.affine_select_repack import (
     affine_add,
     affine_terms,
@@ -22,6 +22,8 @@ from scripts.research.affine_select_repack import (
     read_json,
     repack,
 )
+from scripts.research.constant_issue_repair import instruction_digest
+from scripts.research.constant_issue_search import find_flow_calendar
 from scripts.research.constant_splat_calendar import scalar_op
 from scripts.research.core_guided_retiming import lift_tape
 from verification.kernel_dataflow import _WrittenMemory
@@ -260,13 +262,27 @@ def discover(tape, graph, times, budget):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("parent", type=Path)
-    ap.add_argument("seed", type=Path)
+    ap.add_argument("seed", type=Path, nargs="?", help="use saved clocks instead of discovering a FLOW calendar")
     ap.add_argument("--output", type=Path, required=True)
-    ap.add_argument("--deterministic-time", type=float, default=5.0)
+    ap.add_argument("--deterministic-time", type=float, default=5.0, help="affine startup selection budget")
+    ap.add_argument(
+        "--calendar-deterministic-time", type=float, default=12.0, help="budget for the preceding calendar search"
+    )
     args = ap.parse_args()
+    if args.output.exists():
+        ap.error(f"output already exists: {args.output}")
     tape = read_json(args.parent)
-    times = read_json(args.seed)["times"]
     graph = lift_tape(tape["instrs"], list(layouts(tape, require_complete=True)))
+    if args.seed:
+        seed = read_json(args.seed)
+        if "source_sha256" in seed and seed["source_sha256"] != instruction_digest(tape["instrs"]):
+            ap.error("calendar digest differs from source")
+        times = seed["times"]
+    else:
+        times, calendar_report = find_flow_calendar(graph, args.calendar_deterministic_time)
+        print(json.dumps({"calendar_search": calendar_report}), flush=True)
+        if times is None:
+            raise SystemExit("No precedence-valid calendar within the allowed FLOW overflow was found")
     plan, report = discover(tape, graph, times, args.deterministic_time)
     print(json.dumps(report), flush=True)
     if plan is None:
@@ -278,7 +294,7 @@ def main():
     with args.output.open("x") as f:
         json.dump(result[0], f, separators=(",", ":"))
         f.write("\n")
-    print("cycles", len(result[0]["instrs"]), "FLOW moves", result[1], "vector shifts", len(result[2]))
+    print("cycles", simulator_cycles(result[0]["instrs"]), "FLOW moves", result[1], "vector shifts", len(result[2]))
 
 
 if __name__ == "__main__":

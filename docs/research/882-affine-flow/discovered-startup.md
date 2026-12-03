@@ -1,6 +1,12 @@
 # Discovering the 883→882 startup
 
-The fixed-calendar compiler can recover 882 from the published 883-cycle physical parent and the 882-cycle neighborhood seed. Its only other inputs are the ISA, the two benchmark layouts, and a deterministic solve budget. The saved conversion plan is unnecessary. The result passed strict frozen correctness and all speed thresholds. Full temporal symbolic replay preserved final memory and the written address set on both headers.
+The compiler recovers 882 from the published 883-cycle physical parent in two solver stages. It first discovers a precedence-valid calendar for the shorter horizon, then selects and places the arithmetic and startup that resolve the remaining FLOW pressure. It uses the ISA, the two benchmark layouts, and deterministic solve budgets.
+
+## Calendar discovery
+
+Every tight dependence gives an implication between decisions to advance its endpoints one tick. The search ranks two families of precedence-closed cuts across the whole tape. It takes the least overloaded cut, preferring fewer affected ticks on a tie. Single-worker CP-SAT then reduces or moves that overload through overlapping windows. A calendar qualifies when it fits the shorter horizon, preserves the parent dependency graph, and has at most one FLOW issue beyond projected capacity. The affine repacker checks the added dependencies, physical issue widths, and memory after encoding.
+
+Starting from the parent alone, 23 window solves used 9.03950615 deterministic units to find the 882-tick calendar with one FLOW excess at tick 109. All 18,323 operation clocks matched the archive when compared after discovery.
 
 ## Selection
 
@@ -14,17 +20,18 @@ Startup synthesis can write eight scalar binary results in the same cycle. Each 
 | Published vector startup | 882 | 10,489 | 5,269 | 1,654 | 860 | 95 |
 | Discovered scalar startup | 882 | 10,489 | 5,268 | 1,654 | 860 | 95 |
 
-The solver selected the difference −6, derived from the live header values 10 minus 16. It placed eight subtractions at tick 2 into scratch words 1296 through 1303, then converted one select at tick 43. Repacking moved 673 FLOW jobs and lowered five vector issues onto ALU. The solve reached optimality in 0.00220349 deterministic time. This measures the selection solve after the supplied seed. The earlier neighborhood search for that seed consumed 9.03950615 deterministic time.
+The solver selected the difference −6, derived from the live header values 10 minus 16. It placed eight subtractions at tick 2 into scratch words 1296 through 1303, then converted one select at tick 43. Repacking moved 673 FLOW jobs and lowered five vector issues onto ALU. The startup selection solve reached optimality in 0.00220349 deterministic units after calendar discovery. The output passed strict upstream grading and preserved the frame on both headers. Its ordered compact instruction-list SHA-256 is `ed30f1ef65350e86a64df7fc322d54b804145eecb754ef880f72e11f5d12d0a0`.
 
 ## Replay
 
-From the repository root, use an unused output path. The solve takes one OR-Tools worker. The physical output has compact instruction-list SHA-256 `ed30f1ef65350e86a64df7fc322d54b804145eecb754ef880f72e11f5d12d0a0`.
+From the repository root, use an unused output path. Both solves take one OR-Tools worker. To inspect or reuse the intermediate calendar, run `scripts.research.constant_issue_search` with `--flow-calendar` and pass the resulting JSON as the optional second positional input to the startup command.
 
 ```sh
 study=docs/research/882-affine-flow
 uv run python scripts/build_slot.py run --slot S --who affine-startup \
   --purpose "synthesize startup and prove emitted physical calendar" --minutes 5 -- \
   uv run python -m scripts.research.discover_affine_startup \
-  "$study/parent-883.kernel.json.gz" "$study/seed.json.gz" --output /tmp/discovered-882.json
+  "$study/parent-883.kernel.json.gz" --calendar-deterministic-time 12 \
+  --output /tmp/discovered-882.json
 sh scripts/check_upstream.sh --strict --kernel /tmp/discovered-882.json
 ```
