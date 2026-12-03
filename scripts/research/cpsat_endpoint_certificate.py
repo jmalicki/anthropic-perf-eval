@@ -255,8 +255,15 @@ def counted_work(model, resources, names, lag):
     return arithmetic
 
 
-def terminal_caps(model, resources, names, horizon, rows, work, capacity):
-    """Cap counted work in the last two arithmetic cycles."""
+@dataclass(frozen=True)
+class TerminalChain:
+    completion: int
+    store: int
+    parent_completions: tuple[int, ...]
+
+
+def terminal_chains(model, resources, names, horizon, rows, work):
+    """Recover the distinct mandatory stores and checked producer chains."""
     last_groups = [group for group in work if group.lag == 2]
     parent_groups = [group for group in work if group.lag == 3]
     require(last_groups, "no eligible terminal arithmetic")
@@ -273,7 +280,7 @@ def terminal_caps(model, resources, names, horizon, rows, work, capacity):
         )
         return result
 
-    store_cap, stores = resources["store"]
+    _, stores = resources["store"]
     valid_store_starts = set()
     for i, demand in stores:
         c = model.constraints[i]
@@ -288,6 +295,7 @@ def terminal_caps(model, resources, names, horizon, rows, work, capacity):
             valid_store_starts.add(start.vars[0])
 
     last_by_op = {}
+    store_by_op = {}
     used_stores = set()
     for group in last_groups:
         end = completion(group)
@@ -296,8 +304,9 @@ def terminal_caps(model, resources, names, horizon, rows, work, capacity):
         used_stores.add(linked[0])
         require(group.op not in last_by_op, "duplicate terminal operation")
         last_by_op[group.op] = group
+        store_by_op[group.op] = end, linked[0]
 
-    parents = dict.fromkeys(last_by_op, 0)
+    parents = {op: [] for op in last_by_op}
     for parent in parent_groups:
         end = completion(parent)
         linked = [child for child in last_by_op.values() if after(child.starts[0], end, 1)]
@@ -312,14 +321,22 @@ def terminal_caps(model, resources, names, horizon, rows, work, capacity):
             ),
             f"missing mode-aware lane link {parent.op} -> {child.op}",
         )
-        parents[child.op] += 1
+        parents[child.op].append(end)
 
+    return tuple(TerminalChain(*store_by_op[op], tuple(parents[op])) for op in last_by_op)
+
+
+def terminal_caps(model, resources, names, horizon, rows, work, capacity):
+    """Cap counted work in the last two arithmetic cycles."""
+    chains = terminal_chains(model, resources, names, horizon, rows, work)
+    store_cap, _ = resources["store"]
+    parent_counts = [len(chain.parent_completions) for chain in chains]
     last = min(capacity, store_cap * VEC_LANES)
     # Stores at H-2 contribute at most one terminal group each. Stores also
     # at H-1 contribute at most max(1, fanin) issues per lane: a lane of their
     # terminal group at H-3 forbids the corresponding lane of every parent.
-    penultimate = min(capacity, store_cap * VEC_LANES * (1 + max(1, *parents.values())))
-    return len(last_groups), len(parent_groups), last, penultimate
+    penultimate = min(capacity, store_cap * VEC_LANES * (1 + max(1, *parent_counts)))
+    return len(chains), sum(parent_counts), last, penultimate
 
 
 def certificate(data, *, startup, rlimit, expected_sha=None):
