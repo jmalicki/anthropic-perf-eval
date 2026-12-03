@@ -27,6 +27,31 @@ All cycle counts in the fixed and shiftable columns have `OPTIMAL` status and ea
 
 The current reference runs use `4e3dc9b8` plus the fixed-control implementation. All original prefix instruction streams match the published slices. The lifted dependence graphs differ on the four 864/865 four-round references because the memory alias analysis changed. Their fixed and optional-shift optima still match the original published cycles. The native compiler columns are the published `df9f328e` runs. Against the now explicitly solved fixed control, the published native rows still have 33 slice-only beats, one match and two losses. [Solver records and schedule hashes](round-prefix-fixed-instruction.json)
 
+## Matched native controls
+
+The native side now also exposes a fixed-instruction control. It takes the actual emitted native tape, keeps its instruction encodings and physical operands, and constructs a single dependency graph with the memory edges from both of the native header layouts. Greedy retiming and fixed CP-SAT work on that same graph. Both schedules are checked for issue widths, dependencies and instruction identity, then replayed on both layouts. CP-SAT is warm-started from the shorter of the emitted and greedy calendars.
+
+This answers two different comparisons. Greedy versus fixed CP-SAT shows the effect of the retimer with a fixed stream and allocation. Fixed native versus fixed donor compares the two emitted streams and their dependencies, which include their distinct data layouts and allocation choices. The ordinary native compiler run can also select encodings and allocate scratch. Its emitted stream is the input to the matched control.
+
+| Batch / rounds | Native variant | Emitted | Greedy | Fixed CP-SAT | Consumed deterministic time |
+|---|---|---:|---:|---:|---:|
+| 8 / 3 | base | 39 | 39 | 39 OPTIMAL | 0.000830 |
+| 8 / 3 | base-transforms | 37 | 37 | 37 OPTIMAL | 0.000008 |
+| 8 / 3 | recipe891 | 35 | 35 | 35 OPTIMAL | 0.000088 |
+| 8 / 4 | base | 50 | 50 | 50 OPTIMAL | 0.000332 |
+| 8 / 4 | base-transforms | 48 | 48 | 48 OPTIMAL | 0.000515 |
+| 8 / 4 | recipe891 | 51 | 51 | 51 OPTIMAL | 0.017750 |
+| 32 / 3 | base | 41 | 41 | 41 OPTIMAL | 0.001189 |
+| 32 / 3 | base-transforms | 39 | 39 | 39 OPTIMAL | 0.000070 |
+| 32 / 3 | recipe891 | 37 | 38 | 37 OPTIMAL | 0.000073 |
+| 32 / 4 | base | 52 | 53 | 52 OPTIMAL | 0.002041 |
+| 32 / 4 | base-transforms | 50 | 50 | ERROR† | — |
+| 32 / 4 | recipe891 | 55 | 55 | 55 OPTIMAL | 0.000941 |
+
+† OR-Tools 9.15.6755 raised `absl::btree_map::at` on this valid model before returning a response. The exact lifted critical path is 50 cycles, matching both verified executable schedules. The tape therefore has a 50-cycle optimum on the fixed graph by a separate certificate.
+
+The remaining 11 direct fixed CP-SAT optima also match their emitted native tapes. Each run used a configured budget of 10 deterministic units, four interleaved workers and seed 0. The same fixed b8/r3 base stream still takes 39 cycles versus 38 for donor 864 and 37 for donor 880. Base transforms take 37 and the 891 recipe takes 35 on their own fixed streams. [Native solver records and tape hashes](round-prefix-native-fixed-instruction.json)
+
 ## Reproduction
 
 Fetch the three pinned donor tapes, then reproduce each reference's fixed schedule with the reference-only CLI. Output JSON includes the verified schedule bundles so they can be saved locally. [Public kernel provenance](public-kernels/README.md)
@@ -42,3 +67,11 @@ done
 ```
 
 `uv run python -m scripts.reduced_ladder --family round-prefix --native-cpsat 10` uses the fixed, optional-shift and renamed arms in a full ladder run. The fixed control is shared by the three compiler variants at each donor and shape. Its standalone cache under the ladder output retains emitted schedules and repeats the identity and replay checks when a later rung reuses one.
+
+Run the standalone native control on an emitted round-prefix tape under the solver slot. This leaves the source tape unchanged and saves the two checked retimings in its JSON output.
+
+```sh
+uv run python -m scripts.research.prefix_fixed_native "$NATIVE_TAPE" --dtime 10 --workers 4 --seed 0
+```
+
+The ladder records the result in `outcome.native_controls` and caches the schedules in its `prefix-fixed-native` directory. Native compilation retains its configured solver settings. Use the same `--native-cpsat` build settings when comparing two compiler variants.
