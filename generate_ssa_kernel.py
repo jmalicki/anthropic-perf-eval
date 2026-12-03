@@ -142,6 +142,40 @@ def main():
             parser.error("--physical-operand-sharing needs a new build with --execution-contract graded")
         if args.n_nodes is not None and args.n_nodes != n_nodes_for_height(args.forest_height):
             parser.error("--physical-operand-sharing requires the full benchmark tree")
+    # Validate-only: load kernel and run validation, then exit
+    if args.validate_only:
+        return run_validate_only(
+            args.validate_only,
+            args.forest_height,
+            args.batch_size,
+            args.rounds,
+            args.seed,
+            # Omission preserves the output contract recorded by the producer.
+            values_only=getattr(args, "values_only", None),
+            # Omission preserves the memory contract recorded by the producer (legacy: frame-preserving).
+            memory_contract=getattr(args, "memory_contract", None),
+        )
+
+    scratch_size, scratch_constraint = scratch_settings(lambda name, default=None: getattr(args, name, default))
+    relaxed = is_relaxed_scratch(scratch_size, scratch_constraint)
+    if args.physical_operand_sharing is not None and (scratch_size != MACHINE_SCRATCH_SIZE or not scratch_constraint):
+        parser.error("--physical-operand-sharing requires the normal machine scratch budget")
+    if relaxed:
+        if args.output_json is None:
+            args.output_json = RELAXED_SCHEDULER_JSON
+        if args.save_kernel is None:
+            args.save_kernel = RELAXED_KERNEL_JSON
+        for path in (args.output_json, args.save_kernel):
+            if os.path.basename(path) in NORMAL_KERNEL_PATHS:
+                print(f"error: refusing to write a relaxed-scratch build to {path}, a normal kernel/result path; "
+                      f"use another path (default {RELAXED_KERNEL_JSON} / {RELAXED_SCHEDULER_JSON})",
+                      file=sys.stderr)
+                return 2
+        if args.enable_scratch_tightening and not scratch_constraint:
+            print("error: --enable-scratch-tightening needs a scratch constraint; drop --no-scratch-constraint",
+                  file=sys.stderr)
+            return 2
+
     if args.physical_operand_sharing is not None or args.scalar_issue_dtime is not None:
         schedule = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
         if args.save_kernel is None and args.validate:
@@ -162,19 +196,6 @@ def main():
             require_distinct_outputs(outputs, inputs=(p for p in (args.emission_plan, args.transform_plan) if p))
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
-    # Validate-only: load kernel and run validation, then exit
-    if args.validate_only:
-        return run_validate_only(
-            args.validate_only,
-            args.forest_height,
-            args.batch_size,
-            args.rounds,
-            args.seed,
-            # Omission preserves the output contract recorded by the producer.
-            values_only=getattr(args, "values_only", None),
-            # Omission preserves the memory contract recorded by the producer (legacy: frame-preserving).
-            memory_contract=getattr(args, "memory_contract", None),
-        )
 
     if getattr(args, "values_only", None) is False and "values-only" in (args.transform or []):
         parser.error("--full-output cannot be combined with --transform values-only")
@@ -197,25 +218,7 @@ def main():
         bound_stage(args)
     verbose = not args.quiet  # Show Rust scheduler progress by default
 
-    scratch_size, scratch_constraint = scratch_settings(lambda name, default=None: getattr(args, name, default))
-    relaxed = is_relaxed_scratch(scratch_size, scratch_constraint)
-    if args.physical_operand_sharing is not None and (scratch_size != MACHINE_SCRATCH_SIZE or not scratch_constraint):
-        parser.error("--physical-operand-sharing requires the normal machine scratch budget")
     if relaxed:
-        if args.output_json is None:
-            args.output_json = RELAXED_SCHEDULER_JSON
-        if args.save_kernel is None:
-            args.save_kernel = RELAXED_KERNEL_JSON
-        for path in (args.output_json, args.save_kernel):
-            if os.path.basename(path) in NORMAL_KERNEL_PATHS:
-                print(f"error: refusing to write a relaxed-scratch build to {path}, a normal kernel/result path; "
-                      f"use another path (default {RELAXED_KERNEL_JSON} / {RELAXED_SCHEDULER_JSON})",
-                      file=sys.stderr)
-                return 2
-        if args.enable_scratch_tightening and not scratch_constraint:
-            print("error: --enable-scratch-tightening needs a scratch constraint; drop --no-scratch-constraint",
-                  file=sys.stderr)
-            return 2
         print(relaxed_scratch_banner(scratch_size, scratch_constraint))
 
     # Derive n_nodes if not set

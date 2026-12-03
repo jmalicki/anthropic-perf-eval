@@ -119,3 +119,43 @@ def test_generator_composes_both_physical_passes_and_chains_digests(tmp_path):
         assert hashlib.sha256(json.dumps(instructions, separators=(",", ":")).encode()).hexdigest() == expected
     assert "PROVED - final stored words match" in run.stdout
     assert "PASSED - memory contract" in run.stdout
+
+
+@pytest.mark.parametrize("alias_schedule", [False, True])
+def test_scalar_issue_preflight_uses_effective_relaxed_paths(tmp_path, alias_schedule):
+    import json
+
+    schedule = tmp_path / "scheduler_output_relaxed_scratch.json"
+    kernel = tmp_path / "kernel_relaxed_scratch.json"
+    script = Path(__file__).resolve().parents[1] / "generate_ssa_kernel.py"
+    command = [
+        sys.executable,
+        str(script),
+        "-q",
+        "--use-greedy",
+        "--no-scratch-constraint",
+        "--execution-contract",
+        "graded",
+        "--forest-height",
+        "4",
+        "--batch-size",
+        "32",
+        "--rounds",
+        "4",
+        "--scalar-issue-dtime",
+        ".05",
+    ]
+    if alias_schedule:
+        schedule.write_text("original schedule")
+        command.extend(("--no-validate", "--save-kernel", schedule.name))
+    run = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False)
+    if alias_schedule:
+        assert run.returncode == 2 and "aliases" in run.stderr
+        assert schedule.read_text() == "original schedule"
+        assert not kernel.exists()
+    else:
+        assert run.returncode == 0, run.stdout + run.stderr
+        assert "Scalar issue selection skipped" in run.stdout
+        assert json.loads(schedule.read_text())["ssa_ops"]
+        assert json.loads(kernel.read_text())["instrs"]
+        assert not (tmp_path / "kernel_to_validate.json").exists()
