@@ -1,6 +1,7 @@
 """Check paired scratch translation and retiming against physical validation."""
 
 from ortools.sat.python import cp_model
+import pytest
 
 from scripts.research.constant_issue_repair import lift_source
 from scripts.research.joint_scratch_calendar import (
@@ -46,14 +47,16 @@ def test_translation_can_release_a_hard_anti_dependency():
     output, evidence = materialize(tape, physical, joint, bases, clocks)
     assert len(output["instrs"]) == 2
     assert evidence["checked_scratch_reads"] > 0
+    with pytest.raises(ValueError, match="in-horizon"):
+        materialize(tape, physical, joint, bases, [clock + 1 for clock in clocks])
 
 
 def test_shared_candidate_words_preserve_same_cycle_source_reads():
-    left = Version(0, 0, 1, 4, 0, (1,))
-    right = Version(1, 0, 5, 6, 2, (3,))
+    left = Version(0, 1, 4, 0, (1,))
+    right = Version(0, 5, 6, 2, (3,))
     assert pair_edges([left], 0, {0: [right]}, 0) == ((0, 2, 1), (1, 2, 0))
     assert pair_edges([left], 1, {0: [right]}, 0) == ()
-    conflicting = Version(2, 0, 3, 7, 4, ())
+    conflicting = Version(0, 3, 7, 4, ())
     assert pair_edges([left], 0, {0: [conflicting]}, 0) is None
     assert against_fixed([left], 0, [[right]], [[right.born]]) == ((0, 2, 1), (1, 2, 0))
     assert against_fixed([left], 0, [[conflicting]], [[conflicting.born]]) is None

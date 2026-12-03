@@ -34,7 +34,6 @@ Edge = tuple[int, int, int]
 
 @dataclass(frozen=True)
 class Version:
-    root: int
     offset: int
     born: int
     last: int
@@ -66,7 +65,7 @@ def scratch_versions(layout: ScratchLayout, source: PhysicalGraph, size: int) ->
     for i, offset in layout.offsets.items():
         root = layout.root(i)
         by_root[root].append(
-            Version(root, offset, layout.born[i], layout.last_read[i], writers.get(i), tuple(sorted(readers[i])))
+            Version(offset, layout.born[i], layout.last_read[i], writers.get(i), tuple(sorted(readers[i])))
         )
     return dict(by_root)
 
@@ -253,6 +252,8 @@ def build_joint(
 
 
 def materialize(tape, source: PhysicalGraph, model: JointModel, bases: dict[int, int], clocks: list[int]):
+    if len(clocks) != len(source.ops) or any(type(tick) is not int or not 0 <= tick < model.horizon for tick in clocks):
+        raise ValueError("expected one in-horizon integer time per original issue")
     recolored, physical, checked = _place_and_verify(
         tape["instrs"], source, checked_layouts(tape), model.layout.lower(bases), clocks
     )
