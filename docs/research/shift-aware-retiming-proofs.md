@@ -12,7 +12,7 @@ If there are `V` vector instructions, shift `max(0, V − 6)` eligible ones. The
 
 Set `"project_valu_shift": true` in the integer certificate to use these resources. The verifier reads that setting before lifting the input and records it with the checked movement scope. It accepts a physical source tape or a lifted graph carrying slot opcodes and the desired dependence edges. Original tapes are lifted under both seven- and eight-word layouts. A cost-only graph has no instruction encodings to validate for shift projection. Missing mode fields preserve the fixed-engine certificate format.
 
-Pass `--project-valu-shift` to [the bucket solver](retiming-buckets.md) to pool the same capacities over intervals. A coarse assignment still requires per-tick placement. In particular, the seven-bucket model for the guarded 884 tape at horizon 883 and movement two earlier, one later was coarse-feasible in 0.00002256 deterministic units, with zero branches. The finer priced intervals below rule out exact placement for that scope.
+Pass `--project-valu-shift` to [the bucket solver](retiming-buckets.md) to pool the same capacities over intervals. A coarse assignment still requires per-tick placement. In particular, the seven-bucket model for the guarded 884 tape at horizon 883 and movement two earlier, one later was coarse-feasible in 0.00002256 deterministic units, with zero branches. The finer priced intervals below rule out exact placement for that scope. The same flag selects the encoding model in [LP price discovery](discover-retiming-prices.md).
 
 ## Checked physical tapes
 
