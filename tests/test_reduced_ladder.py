@@ -183,6 +183,20 @@ def test_slice_time_win_against_a_fixed_graph_lower_bound(status):
     assert verdict(outcome, rung).startswith("NOT PROVED")
 
 
+def test_slice_retains_analytic_window_bound_when_solver_is_unknown():
+    row = {
+        "rescheduled": {"issues": dict.fromkeys(ladder.ENGINES, 0) | {"flow": 3}},
+        "graph_critical_path": 5,
+        "cpsat": {
+            "status": "UNKNOWN",
+            "bound": 0,
+            "capacity_floor": {"bound": 7, "engine": "flow", "side": "tail", "threshold": 4},
+        },
+    }
+    bounds = ladder._slice_bounds(row, "reference")
+    assert bounds[-1] == ladder.Bound(7, ladder.REFERENCE_FIXED_SLICE, "flow capacity with tail >= 4")
+
+
 def test_unpinned_895_tape_is_refused(tmp_path, monkeypatch):
     path = tmp_path / "895.kernel.json"
     path.write_text(json.dumps({"instrs": []}))
