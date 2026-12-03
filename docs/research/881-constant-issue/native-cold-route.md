@@ -9,7 +9,7 @@ The [cold retiming command](../../../scripts/research/cold_native_retiming.py) t
 
 ## Verified run
 
-The reserve plan regenerated the source instructions byte for byte, with SHA-256 `4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b`. The physical compiler removed 30 redundant address additions, lowered 32 unit FMAs, and verified 145,999 scratch-word reads after allocation. The regenerated guarded source matched the published parent instruction digest.
+The reserve plan regenerated the source instructions byte for byte, with SHA-256 `4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b`. An independent integration run from this export on main `f160489a` removed 30 redundant address additions, lowered 32 unit FMAs, and verified 145,999 scratch-word reads after allocation. The guarded tape matched the published parent instruction digest. The input was 883 executed cycles in 883 physical rows.
 
 | Solve | Consumed deterministic work | Result |
 | --- | ---: | --- |
@@ -19,7 +19,7 @@ The reserve plan regenerated the source instructions byte for byte, with SHA-256
 | Final contraction and encoding | 72.85460223 | 881 executed cycles |
 | Total | **81.99015541** | **Verified physical tape** |
 
-The final ordered instruction SHA-256 is `a7c4d095e843e93476879451eab80ddef3f61ac51f533675aea724a5e299f4a2`. The output matched the previously measured maximum-slack result byte for byte in a comparison after emission. It passed strict upstream correctness and all eight speed thresholds. Both header layouts preserved the memory frame and wrote exactly 256 index words and 256 value words.
+The final ordered instruction SHA-256 is `a7c4d095e843e93476879451eab80ddef3f61ac51f533675aea724a5e299f4a2`. The 881 physical rows all contained instructions and all counted as cycles. The output matched the previously measured maximum-slack result byte for byte in a comparison after emission. It passed strict upstream correctness and all eight speed thresholds. Both header layouts preserved the memory frame and wrote exactly 256 index words and 256 value words.
 
 ## Reproduction
 
