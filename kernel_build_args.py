@@ -330,7 +330,7 @@ EMISSION_DEFAULTS = {
 # Names --transform accepts (scheduler_rs TransformKind::as_str, in declaration order).
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
-                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
+                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
                    "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
                    "vector-constants", "vector-constants-choice", "hash-tail-fold"]
@@ -450,7 +450,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "always emits the delta; broadcast builds high = vbroadcast(node) and emits the "
                             "delta only for bits leaves (9 lanes, 2 ops fewer per pair; R5)")
     group.add_argument("--early-branch-bit-groups", type=int, nargs="+",
-                       help="With --transform early-branch-bit, choose one group prefix per branch round")
+                       help="With --transform early-branch-bit or early-select-bit, choose one group prefix per branch round")
     group.add_argument("--index-early-terms", choices=["none", "final", "first-gather"],
                        default=EMISSION_DEFAULTS["index_early_terms"],
                        help="Mirrored index only: write consumers of n' = 2n + bit as madd(n, -2, V) - bit, so "
@@ -512,7 +512,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "round XOR of the value with a SelectChoice only it reads becomes a SelectChoice of two "
                             "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
-                            "standard, where the flag is an error). These five assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail (proof: R19). "
+                            "standard, where the flag is an error). These rules assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail and early-select-bit applies the same identity to cached select predicates (proof: R19). "
                             "pure-cse reuses earlier equal pure computations. address-cse shares equal scalar addresses after "
                             "memory lowering. late-pure-cse repeats discovery after deferred packet "
                             "addresses are installed. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
@@ -871,10 +871,10 @@ def emission_options(get) -> dict:
     if early is None and isinstance(plan, dict):
         early = plan.get("early_branch_bit_groups")
     if early is not None:
-        if ("early-branch-bit" not in (options["transform"] or [])
+        if (not {"early-branch-bit", "early-select-bit"}.intersection(options["transform"] or ())
                 or not isinstance(early, (list, tuple)) or len(early) != get("rounds", 16)
                 or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in early)):
-            raise ValueError("early_branch_bit_groups requires early-branch-bit and one group prefix per round")
+            raise ValueError("early_branch_bit_groups requires early-branch-bit or early-select-bit and one group prefix per round")
         options["early_branch_bit_groups"] = list(early)
     options["emission_plan"] = resolve_emission_plan(
         plan, get("rounds", 16), get("batch_size", 256), get("forest_height", 10),

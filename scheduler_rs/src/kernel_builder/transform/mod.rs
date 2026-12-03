@@ -92,7 +92,7 @@ mod tests_critical_path;
 pub use apply::{apply_tree_access_plan, apply_tree_access_selection};
 pub use cost::{derive_tree_access_costs, instantiate_tree_access, DerivedCostTable, CATEGORIES};
 pub use critical_path::{
-    apply_early_branch_bit, apply_gather_xor, apply_hash_tail_fold, apply_index_early, apply_select_xor, GatherXorRule, HashTailFoldRule,
+    apply_early_branch_bit, apply_early_select_bit, apply_gather_xor, apply_hash_tail_fold, apply_index_early, apply_select_xor, GatherXorRule, HashTailFoldRule,
     HashTailFoldSite, IndexEarlyRule, IndexEarlySites, SelectXorRounds, EarlyBranchBitRule, EarlyBranchBitSite, SelectXorRule,
 };
 pub use graph::SsaGraph;
