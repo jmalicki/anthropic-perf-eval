@@ -127,6 +127,8 @@ def repair(tape, original, changes):
     for op, tick in zip(ops, times, strict=True):
         bundles[tick].setdefault(op.engine, []).append(op.slot)
     for tick, row in enumerate(bundles):
+        if row and not tape["instrs"][tick]:
+            return None
         if not row and tape["instrs"][tick]:
             row["alu"] = []
     try:

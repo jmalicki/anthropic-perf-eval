@@ -50,3 +50,10 @@ def test_predicate_must_be_boolean_in_every_lane():
 def test_layout_metadata_required_even_if_no_offers():
     with pytest.raises(ValueError, match="rounds"):
         discover({"forest_height": 4, "batch_size": 8, "instrs": []})
+
+
+def test_repair_preserves_the_executed_tick_mask():
+    tape = example()
+    tape["instrs"].insert(4, {})
+    out, _ = discover(tape)
+    assert [bool(bundle) for bundle in out["instrs"]] == [bool(bundle) for bundle in tape["instrs"]]
