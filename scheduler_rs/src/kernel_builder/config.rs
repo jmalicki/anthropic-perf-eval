@@ -1236,8 +1236,7 @@ impl ProblemSpec {
                         // packet_select::scratch_edges orders before the next overlapping load;
                         // an anchor bank reads the whole packet vector and cannot overlap.
                         && (table.anchor.is_none() || self.packet_anchor_bank(table.depth, group).is_none())
-                        && table.read_prefix() == 0
-                        && [table.field(0), table.field(1), table.field(2)] == [2, 0, 1]
+                        && matches!((table.read_prefix() + table.field(1), table.read_prefix() + table.field(2)), (0, 1) | (6, 7))
                 });
             if !eligible {
                 return Err(format!("packet_strided_select needs a two-level child-first packet at {round}/{group} and parity 0, 1 or 2"));

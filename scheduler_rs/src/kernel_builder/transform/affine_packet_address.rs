@@ -170,7 +170,8 @@ fn match_site(
             || reader.opcode != Opcode::Vload
             || !reader.mem_loc.is_some_and(|mem| {
                 (mem.region == MemRegion::Indices
-                    || terminal_second_visit && matches!(mem.region, MemRegion::InputStorage { .. }))
+                    || (terminal_second_visit || stride_value == (-3i32) as u32)
+                        && matches!(mem.region, MemRegion::InputStorage { .. }))
                     && mem.width == VLEN as u32
                     && matches!(mem.offset, MemOffset::Range { .. })
             })
