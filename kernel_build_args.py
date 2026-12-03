@@ -646,13 +646,16 @@ def emission_options(get) -> dict:
     # The explicit rewrite needs index stores in its input to prove and remove them.
     if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
         options["values_only"] = False
+    terminal_transform = next(
+        (name for name in reversed(options["transform"] or ()) if name != "late-pure-cse"), None
+    )
     missing = object()
     route_site = get("route_lane_site", missing)
     if route_site is missing:
         route_site = plan.get("route_lane_site") if isinstance(plan, dict) else None
     if route_site is not None and (type(route_site) is not int or route_site < 0):
         raise ValueError("route_lane_site must be a nonnegative integer or None")
-    if route_site is not None and (options["transform"] or [None])[-1] not in (
+    if route_site is not None and terminal_transform not in (
         "route-lanes-bank-one", "route-lanes-scratch-one",
     ):
         raise ValueError("route_lane_site requires a terminal one-site lane routing transform")
@@ -665,7 +668,7 @@ def emission_options(get) -> dict:
             type(site) is not int or site < 0 for site in route_sites
         ) or len(set(route_sites)) != len(route_sites):
             raise ValueError("route_lane_sites must be a list of distinct nonnegative integers or None")
-        if route_site is not None or (options["transform"] or [None])[-1] != "route-lanes-scratch-one":
+        if route_site is not None or terminal_transform != "route-lanes-scratch-one":
             raise ValueError("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site")
         route_sites = list(route_sites)
     options["route_lane_sites"] = route_sites

@@ -2502,9 +2502,8 @@ impl KernelConfig {
         }
 
         if let Some(sites) = &self.compiler.route_lane_sites {
-            if self.compiler.route_lane_site.is_some()
-                || self.compiler.transforms.last() != Some(&TransformKind::RouteLanesScratchOne)
-            {
+            let terminal = self.compiler.transforms.iter().rfind(|&&kind| kind != TransformKind::LatePureCse);
+            if self.compiler.route_lane_site.is_some() || terminal != Some(&TransformKind::RouteLanesScratchOne) {
                 return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
             }
             let unique: std::collections::HashSet<_> = sites.iter().collect();
