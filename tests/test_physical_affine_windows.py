@@ -58,3 +58,18 @@ def test_ordered_proof_must_cover_each_header_independently():
     assert compare(before, after) == "UNKNOWN"
     assert compare(before, after, header=[16, 2047, 256, 10, 7, 2054, 2310]) == "PROVED"
     assert compare(before, after, header=[16, 2047, 256, 10, 8, 2055, 2311, 2567]) == "UNKNOWN"
+
+
+def test_retire_shared_coefficient_only_when_surviving_reads_are_scalar():
+    original = kernel_with_split_join()
+    original["instrs"][5]["alu"].append(["+", 70, 8, 8])
+    original["instrs"][6]["store"].append(["store", 2, 70])
+    _, shared = materialize(original, forward_scalar_users=True)
+    assert shared["forwarded_scalar_operands"] == 2
+    assert shared["retired_shared_setup"] == {"valu": 1}
+    assert shared["ordered_memory_equivalence"] == "PROVED"
+
+    original["instrs"][5]["valu"] = [["+", 88, 8, 8]]
+    _, shared = materialize(original, forward_scalar_users=True)
+    assert shared["forwarded_scalar_operands"] == 0
+    assert shared["retired_shared_setup"] == {}

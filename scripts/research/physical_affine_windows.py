@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from problem import SCRATCH_SIZE, VLEN
 from scripts.research.affine_select_repack import issue, layouts, new_operation
 from scripts.research.frozen_region import FrozenRegion
+from scripts.research.physical_operand_sharing import operand_dialect
 from verification.kernel_dataflow import _WrittenMemory
 from verification.memory_alias import AliasTerms
 from verification.packet_layout_frame import validate_straight_line_tape
@@ -86,6 +87,12 @@ def uniform(states, base):
     return None
 
 
+def pure_setup(tape, ref):
+    pc, engine, index = ref
+    # The admitted straight-line ISA contains no trapping arithmetic.
+    return engine in ("alu", "valu", "flow") or (engine == "load" and tape[pc][engine][index][0] == "const")
+
+
 def cut(tape, region, pairs):
     """Return coefficient substitutions and only the now-private pure setup operations."""
     substitutions = {}
@@ -106,10 +113,8 @@ def cut(tape, region, pairs):
     pending = {ref for _, ref in replaced if ref is not None}
     while pending:
         ref = pending.pop()
-        pc, engine, index = ref
-        opcode = tape[pc][engine][index][0]
-        # The admitted straight-line ISA contains no trapping arithmetic.
-        if engine not in ("alu", "valu", "flow") and (engine, opcode) != ("load", "const"):
+        pc = ref[0]
+        if not pure_setup(tape, ref):
             continue
         writes, reads = region.effects[ref]
         if any(
@@ -168,7 +173,61 @@ def literal_prologue(targets):
     return rows
 
 
-def materialize(kernel, *, reuse_gap=0):
+def retained_coefficient_producers(tape, region, substitutions, removed, coefficients, prefix_length):
+    """Map retained, uniform coefficient writers into the compacted slot numbering."""
+    candidates = {}
+    for (pc, engine, index), (multiplier, phase) in substitutions.items():
+        slot = tape[pc][engine][index]
+        for arg, value in zip((multiplier, 4), coefficients[phase], strict=True):
+            words = set(range(slot[arg], slot[arg] + VLEN))
+            writers = {region.source(word, pc) for word in words}
+            if len(writers) != 1:
+                continue
+            writer = next(iter(writers))
+            if writer is not None and writer not in removed and region.effects[writer][0] == words:
+                tick, port, ordinal = writer
+                compacted = ordinal - sum((tick, port, i) in removed for i in range(ordinal))
+                candidates[tick + prefix_length, port, compacted] = value
+    return candidates
+
+
+def forward_scalar_coefficients(tape, candidates, targets, prefix_length):
+    """Retire a remaining uniform producer when all its readers can use scalar setup words."""
+    region = FrozenRegion(tape, (), start=0, stop=len(tape))
+    retired = set()
+    substitutions = {}
+    for writer, value in candidates.items():
+        if not pure_setup(tape, writer):
+            continue
+        target = targets[value][0]
+        readers = {ref for word in region.effects[writer][0] for ref in region.versions[word, writer]}
+        changes = {}
+        for ref in sorted(readers):
+            pc, engine, index = ref
+            seed = region.source(target, pc)
+            if seed is None or seed[0] >= prefix_length:
+                break
+            operands = operand_dialect(engine, tape[pc][engine][index])
+            for arg, offset, base, width in operands:
+                if not any(region.source(word, pc) == writer for word in range(base, base + width)):
+                    continue
+                if width != 1:
+                    changes = None
+                    break
+                changes[ref, arg] = target - offset
+            if changes is None:
+                break
+        else:
+            retired.add(writer)
+            substitutions.update(changes)
+    for ((pc, engine, index), arg), base in substitutions.items():
+        tape[pc][engine][index][arg] = base
+    for pc, engine, index in sorted(retired, reverse=True):
+        del tape[pc][engine][index]
+    return Counter(engine for _, engine, _ in retired), len(substitutions)
+
+
+def materialize(kernel, *, reuse_gap=0, forward_scalar_users=False):
     """Emit a literal-prologue witness and require independent ordered memory equivalence."""
     from solver.count_bounds.affine_constant_views import compact, saved_constructor, tape_digest
     from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
@@ -193,11 +252,16 @@ def materialize(kernel, *, reuse_gap=0):
     prefix = [{} for _ in rows]
     inserted = saved_constructor(prefix, targets, base, rows)
     witness = dict(kernel, instrs=prefix + body)
+    forwarded, scalar_uses = Counter(), 0
+    if forward_scalar_users:
+        candidates = retained_coefficient_producers(tape, relocated, substitutions, removed, coefficients, len(prefix))
+        forwarded, scalar_uses = forward_scalar_coefficients(witness["instrs"], candidates, targets, len(prefix))
     for benchmark in layouts(kernel, require_complete=True):
         if compare(original, witness["instrs"], initial_scratch_zero=True, header=benchmark.header()) != "PROVED":
             raise ValueError(f"ordered memory proof was inconclusive on the {benchmark.forest_p}-word header")
     delta = Counter(inserted)
     delta.subtract(engine for _, engine, _ in removed)
+    delta.subtract(forwarded)
     report = {
         "coefficient_pairs": coefficients,
         "pairs": len(pairs),
@@ -205,6 +269,8 @@ def materialize(kernel, *, reuse_gap=0):
         "scratch_words": base + 2 * (VLEN + 1),
         "retired_setup": dict(Counter(engine for _, engine, _ in removed)),
         "constructor": inserted,
+        "forwarded_scalar_operands": scalar_uses,
+        "retired_shared_setup": dict(forwarded),
         "issue_delta": dict(delta),
         "arithmetic_lane_delta": delta["alu"] + VLEN * delta["valu"],
         "additional_setup_bundles": len(prefix),
@@ -226,12 +292,19 @@ def main():
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--out", type=Path, help="emit the ordered-proof-checked literal-prologue witness")
     parser.add_argument("--reuse-gap", type=int, default=0)
+    parser.add_argument(
+        "--forward-scalar-users", action="store_true", help="retire shared coefficient producers with only scalar reads",
+    )
     args = parser.parse_args()
+    if args.forward_scalar_users and args.out is None:
+        parser.error("--forward-scalar-users requires --out")
     kernel = read_json(args.kernel)
     if args.out:
         if args.out.exists():
             parser.error("output must be a new path")
-        transformed, report = materialize(kernel, reuse_gap=args.reuse_gap)
+        transformed, report = materialize(
+            kernel, reuse_gap=args.reuse_gap, forward_scalar_users=args.forward_scalar_users,
+        )
         with args.out.open("x") as output:
             output.write(json.dumps(transformed, separators=(",", ":")) + "\n")
     else:
