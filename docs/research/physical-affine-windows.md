@@ -19,6 +19,16 @@ A matched startup variant synthesizes 33 from the early scalar one and twice the
 
 With actual memory ticks and the tail fixed, a deterministic list scheduler found a proved 882-cycle witness. It retains all 1,651 LOADs and 856 FLOW issues of the source, with 10,513 ALU and 5,264 VALU issues. It saves eight arithmetic lanes, passes independent ordered equivalence and strict grading, and preserves both header frames. The sorted instruction-list digest is `3b33d5df6c3306a7eb6230a41e1779a9203fe2410086d3a01e3520e64cbca510`. Bounded list scheduling with 7-, 9-, 12- and 16-tick fixed-memory prefixes produced no 881 witness. A separate policy that moved startup reads while retaining their order also produced no 881 witness in the 7-, 10- and 15-tick windows. These are search results for the tested choices.
 
+At the seven-tick boundary, exact one-worker CP-SAT held actual memory issues at their original relative ticks and left the tail fixed. It allowed the three coefficient LOADs to move, synthesized 33 on ALU, and allowed a scalar copy to occupy ALU or FLOW. All six solves completed within a configured budget of one deterministic unit apiece.
+
+| Local constructor | 881 result | Consumed deterministic units | 882 result | Consumed deterministic units |
+|---|---|---:|---|---:|
+| Scalar copies | INFEASIBLE | 0.006302244 | Proved witness | 0.016090738 |
+| Scalar copies with the separate −6 broadcast | INFEASIBLE | 0.005289898 | Proved witness | 0.012604954 |
+| One addend broadcast and five scalar patches | INFEASIBLE | 0.001878568 | Proved witness | 0.219455979 |
+
+All three 882 calendars passed the ordered physical proof on both headers. These infeasibility results apply to the stated local startup models and fixed tail.
+
 ## Testing the inherited 880-cycle price
 
 The optional scalar-use forwarding step finds the single surviving consumer of the uniform 33 VALU FMA. It reads only lane zero, so the transform redirects it to the already-constructed stripe word and retires the whole vector producer. The literal-prologue version then saves 18 arithmetic lanes. Applying the forwarding to the 882 startup witness saves 16 lanes, with LOAD and FLOW unchanged.
