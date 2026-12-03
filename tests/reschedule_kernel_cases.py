@@ -25,7 +25,7 @@ def test_reschedule_uses_raw_wall_and_deterministic_time(monkeypatch, status, wa
         ObjectiveValue=lambda: 1.0,
         BestObjectiveBound=lambda: 1.0,
         Value=lambda _var: 0,
-        ResponseProto=lambda: SimpleNamespace(wall_time=wall, deterministic_time=1.1),
+        ResponseProto=lambda: SimpleNamespace(wall_time=wall, deterministic_time=1.1, num_branches=0),
     )
     monkeypatch.setattr(cp_model, "CpSolver", lambda: solver)
     graph = kernel_lift.lift([{"load": [["const", 0, 1]]}])
@@ -52,7 +52,10 @@ def _graph(instructions, edges=None):
         (13, 1, 0, True, 3, "valu"),
     ],
 )
-def test_sparse_floor_preserves_optional_encoding_optimum(fixed, optional, scalars, allow_shift, cycles, engine):
+@pytest.mark.parametrize("project_shift", [False, True])
+def test_sparse_floor_preserves_optional_encoding_optimum(
+    fixed, optional, scalars, allow_shift, cycles, engine, project_shift
+):
     graph = _graph(
         [("valu", ["multiply_add", 0, 8, 16, 24])] * fixed
         + [("valu", ["+", 0, 8, 16])] * optional
@@ -68,6 +71,7 @@ def test_sparse_floor_preserves_optional_encoding_optimum(fixed, optional, scala
             valu_shift=allow_shift,
             log=False,
             use_capacity_floor=floor,
+            project_valu_shift=project_shift,
         )
         assert info["status"] == "OPTIMAL"
         assert info["objective"] == info["bound"] == cycles
@@ -109,3 +113,49 @@ def test_floor_above_a_bad_hint_horizon_is_solver_infeasible():
     assert schedule is None
     assert info["status"] == "INFEASIBLE"
     assert info["capacity_floor"]["bound"] == 2
+
+
+def test_projected_shifts_respect_engine_eligibility_and_coissue():
+    instructions = (
+        [("valu", ["multiply_add", 0, 8, 16, 24])] * 6
+        + [("valu", ["^", 32, 40, 48])]
+        + [("alu", ["+", 56, 57, 58])] * 4
+    )
+    # Force the entire component into the same cycle, including the one
+    # vector issue which can run on the scalar engine.
+    edges = {(i, (i + 1) % len(instructions)): 0 for i in range(len(instructions))}
+    graph = _graph(instructions, edges)
+    schedule, shifted, info = reschedule_kernel.cpsat(
+        graph, [0] * graph.n, 1, 60, workers=1, valu_shift=True, log=False, project_valu_shift=True
+    )
+    assert info["status"] == "OPTIMAL"
+    assert schedule == [0] * graph.n
+    assert shifted == {6}
+    (bundle,) = reschedule_kernel.emit(graph, schedule, shifted)
+    assert len(bundle["valu"]) == 6
+    assert len(bundle["alu"]) == 12
+    assert bundle["alu"][:8] == [["^", 32 + i, 40 + i, 48 + i] for i in range(8)]
+
+
+@pytest.mark.parametrize(("fixed", "eligible", "scalar"), [(7, 1, 0), (0, 1, 13), (6, 1, 5)])
+def test_each_projected_capacity_can_exclude_a_coissue(fixed, eligible, scalar):
+    instructions = (
+        [("valu", ["vbroadcast", 0, 32])] * fixed
+        + [("valu", ["^", 0, 8, 16])] * eligible
+        + [("alu", ["+", 3, 1, 2])] * scalar
+    )
+    edges = {(i, (i + 1) % len(instructions)): 0 for i in range(len(instructions))}
+    graph = _graph(instructions, edges)
+    for projected in (False, True):
+        _, _, info = reschedule_kernel.cpsat(
+            graph,
+            [0] * graph.n,
+            1,
+            60,
+            workers=1,
+            valu_shift=True,
+            log=False,
+            use_capacity_floor=False,
+            project_valu_shift=projected,
+        )
+        assert info["status"] == "INFEASIBLE"
