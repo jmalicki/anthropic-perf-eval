@@ -180,7 +180,9 @@ def select(
     clean = [{engine: slots for engine, slots in bundle.items() if slots} for bundle in code]
     checked_ops(tape | {"instrs": clean})
     try:
-        header_layouts = layouts(tape)
+        header_layouts = layouts(tape, require_complete=True)
+        if tape.get("n_nodes", header_layouts[0].n_nodes) != header_layouts[0].n_nodes:
+            raise ValueError("n_nodes must match the complete benchmark tree")
         graph = lift_tape(clean, list(header_layouts))
         forms = offer_forms(graph.ops, header_layouts)
     except ValueError as exc:

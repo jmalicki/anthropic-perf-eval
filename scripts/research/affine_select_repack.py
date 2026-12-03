@@ -25,8 +25,8 @@ ZERO = (0, ())
 ARITHMETIC = {"+", "-", "*", "^", "multiply_add"}
 
 
-def layouts(tape):
-    frozen = MemLayout.from_metadata(tape)
+def layouts(tape, *, require_complete=False):
+    frozen = MemLayout.from_metadata(tape, require_complete=require_complete)
     return frozen, ExtendedHeader(frozen.forest_height, frozen.batch_size, frozen.rounds)
 
 

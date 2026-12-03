@@ -176,3 +176,32 @@ def test_dynamic_store_beyond_symbolic_model_keeps_valid_input():
     assert result is source and report["status"] == "unchanged"
     assert "symbolic stores require a select between fixed addresses" in report["reason"]
     assert select_scalar_issues(source["instrs"], settings) is source["instrs"]
+
+
+def test_standalone_legacy_tape_does_not_assume_header_shape(monkeypatch, tmp_path, capsys):
+    import json
+    import sys
+
+    from scripts.research import scalar_issue_selection
+
+    source = {
+        "instrs": [
+            {"load": [["vload", 8, 0], ["const", 20, 9]]},
+            {"load": [["load", 21, 20]]},
+            {"alu": [["+", 22, 21, 8]]},
+            {"store": [["store", 14, 22]]},
+        ]
+    }
+    source_path = tmp_path / "source.json"
+    output_path = tmp_path / "selected.json"
+    source_path.write_text(json.dumps(source))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["scalar_issue_selection", str(source_path), "--out", str(output_path), "--deterministic-time", ".05"],
+    )
+    scalar_issue_selection.main()
+    report = json.loads(capsys.readouterr().out)
+    assert json.loads(output_path.read_text()) == source
+    assert report["status"] == "unchanged" and not report["verified"]
+    assert "forest_height must be an integer" in report["reason"]
