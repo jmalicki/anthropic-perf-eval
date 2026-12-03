@@ -1,7 +1,7 @@
 """Recolor a fixed straight-line schedule while preserving scratch versions."""
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from scripts.research.frozen_region import straight_line_slot_effects
 from scripts.research.scratch_reuse_distance import trace
@@ -112,8 +112,31 @@ class ScratchLayout:
         return tape
 
 
-def allocate(layout, scratch_size):
-    """Place long live ranges first, then first-fit the remaining components."""
+def _guard_span(span, half_ticks):
+    """Extend every occupied bit through the following half_ticks positions."""
+    width = 1
+    while half_ticks:
+        shift = min(width, half_ticks)
+        span |= span << shift
+        width += shift
+        half_ticks -= shift
+    return span
+
+
+def allocate(layout, scratch_size, *, reuse_gap=0):
+    """First-fit version components, optionally leaving cycles between distinct owners."""
+    if reuse_gap < 0:
+        raise ValueError("scratch reuse gap must be nonnegative")
+    components = layout.components
+    if reuse_gap:
+        # Reads precede writes within a bundle, so each cycle has two bits.
+        # A gap longer than the whole tape cannot exclude additional placements.
+        half_ticks = 2 * min(reuse_gap, len(layout.tape))
+        components = {
+            root: replace(component, spans={offset: _guard_span(span, half_ticks)
+                                            for offset, span in component.spans.items()})
+            for root, component in components.items()
+        }
     occupied = [0] * scratch_size
     assignment = {}
 
@@ -124,7 +147,7 @@ def allocate(layout, scratch_size):
         start = min((span & -span).bit_length() for span in spans)
         return -volume, -component.width, start, root
 
-    for root, component in sorted(layout.components.items(), key=priority):
+    for root, component in sorted(components.items(), key=priority):
         latest = scratch_size - component.width
         preferred = component.origin if component.origin <= latest else latest
         spans = sorted(component.spans.items(), key=lambda item: -item[1].bit_count())
