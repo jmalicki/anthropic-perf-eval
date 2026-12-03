@@ -22,6 +22,8 @@ The full tape passes the upstream strict correctness and speed suites, two-layou
 python scripts/build_slot.py run --slot any-build --who native-885-replay --purpose 'Reproduce the 885 native tape' --minutes 15 -- python -m pytest -o addopts= -q tests/test_891_incumbent_pin.py -k 885
 ```
 
+The temporal memory checker also proves all final outputs and protected memory against the pinned 888 kernel on both layouts. For an encoded strided field, it enumerates every reachable read address, checks the current stored word against the immutable source word and common XOR mask, and verifies the modular affine address map on the entire set. With a 65-node query limit and deterministic Z3 resource limit of 25,000, each layout needs two solver queries. Neither layout had an unknown or a counterexample.
+
 
 ## One-FMA depth-5 addresses at 884 cycles
 

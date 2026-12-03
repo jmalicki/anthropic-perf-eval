@@ -503,7 +503,8 @@ def test_ignored_greedy_shape_combinations_are_errors(argv, message):
         args_to_build_kwargs(parser.parse_args(["--use-greedy", *argv]), use_git_sha=False)
 
 
-def test_valid_greedy_shape_combinations_are_accepted():
+@pytest.mark.parametrize("overflow", ["valu", "valu2"])
+def test_valid_greedy_shape_combinations_are_accepted(overflow):
     import argparse
 
     from kernel_build_args import add_kernel_build_args
@@ -512,9 +513,33 @@ def test_valid_greedy_shape_combinations_are_accepted():
     add_kernel_build_args(parser)
     kwargs = args_to_build_kwargs(parser.parse_args(
         ["--use-greedy", "--greedy-priority", "wavefront", "--greedy-flow-priority", "feeds-load-first",
-         "--greedy-select-overflow", "valu", "--greedy-select-overflow-limit", "3"]), use_git_sha=False)
+         "--greedy-select-overflow", overflow, "--greedy-select-overflow-limit", "3"]), use_git_sha=False)
     assert (kwargs["greedy_flow_priority"], kwargs["greedy_select_overflow"], kwargs["greedy_select_overflow_limit"]) == (
-        "feeds-load-first", "valu", 3)
+        "feeds-load-first", overflow, 3)
+
+
+def test_binding_accepts_valu2_overflow_limit():
+    import scheduler_rs
+
+    instrs, _ = scheduler_rs.build_tick_tock_kernel_ssa(
+        forest_height=2, n_nodes=7, batch_size=8, rounds=1, verbose=False, use_cpsat=False,
+        greedy_select_overflow="valu2", greedy_select_overflow_limit=3)
+    assert instrs
+
+
+@pytest.mark.parametrize("owner", [
+    {"select_choice": "fma"},
+    {"select_choice": "vselect"},
+    {"enable_select_choice_hint_pass": True},
+    {"enable_schedule_with_fixed_choices": True},
+])
+def test_binding_rejects_valu2_overflow_with_another_select_encoding_owner(owner):
+    import scheduler_rs
+
+    with pytest.raises(ValueError, match="greedy_select_overflow = 'valu2'.*owns the select encoding"):
+        scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=2, n_nodes=7, batch_size=8, rounds=1, verbose=False, use_cpsat=False,
+            greedy_select_overflow="valu2", **owner)
 
 
 def test_binding_rejects_ignored_greedy_shape_combinations():
@@ -572,7 +597,7 @@ def test_saved_contract_replay_uses_metadata_or_explicit_override(tmp_path, monk
 def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(monkeypatch, tmp_path):
     import generate_ssa_kernel
 
-    def export(name, mode, ordinal=None, ordinals=None):
+    def export(name, mode, ordinal=None, ordinals=None, late_cse=False):
         output = tmp_path / f"{name}.json"
         argv = [
             "generate_ssa_kernel.py", "--use-greedy", "-q",
@@ -582,6 +607,8 @@ def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(mo
         ]
         if mode:
             argv.extend(["--transform", mode])
+        if late_cse:
+            argv.extend(["--transform", "late-pure-cse"])
         if ordinal is not None:
             argv.extend(["--route-lane-site", str(ordinal)])
         if ordinals is not None:
@@ -628,6 +655,11 @@ def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(mo
     assert applied["selected_sites"] == [0, 2]
     assert applied["selected_sources"] == [catalog["candidates"][i] for i in (0, 2)]
     assert applied["refused"] is None
+
+    late_single = export("late_single", "route-lanes-bank-one", 2, late_cse=True)
+    assert late_single["route_lane_report"] == selected
+    late_subset = export("late_subset", "route-lanes-scratch-one", ordinals=[2, 0], late_cse=True)
+    assert late_subset["route_lane_report"] == applied
 
     invalid = export("scratch_invalid", "route-lanes-scratch-one", ordinals=[0, 8])
     assert invalid["route_lane_report"]["refused"] == "site 8 is unavailable"

@@ -113,9 +113,13 @@ pub fn apply_transform_with(
             None,
             None,
             false,
+            None,
+            &[],
+            false,
         )?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
+        TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
         TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
         TransformKind::VectorConstantsChoice => rule_outcome(apply_vector_constant_offers(program)?),
         TransformKind::PureCse => {
@@ -245,14 +249,16 @@ impl Pass for TransformPass {
     }
 
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
-        let transforms = ctx.config.compiler.transforms.clone();
+        let mut transforms = ctx.config.compiler.transforms.clone();
+        let late_cse = transforms.contains(&TransformKind::LatePureCse);
+        transforms.retain(|&transform| transform != TransformKind::LatePureCse);
         let ordinal = ctx.config.compiler.route_lane_site;
         if ordinal.is_some() && !matches!(
             transforms.last(), Some(TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne)
         ) {
             return Err("route_lane_site requires a terminal one-site lane routing transform".into());
         }
-        if transforms.is_empty() && ctx.config.compiler.address_forms.is_empty() {
+        if transforms.is_empty() && !late_cse && ctx.config.compiler.address_forms.is_empty() {
             return Ok("none".into());
         }
         if transforms.iter().rev().skip(1).any(|t| {
@@ -324,6 +330,9 @@ impl Pass for TransformPass {
                     ctx.config.compiler.packet_grandchild_bank_limit,
                     ctx.config.compiler.packet_grandchild_bank_sites.as_deref(),
                     ctx.config.compiler.packet_grandchild_shared_sink,
+                    ctx.config.compiler.packet_grandchild_reload_banks,
+                    &ctx.config.compiler.packet_child_shared_bank_sites,
+                    ctx.config.compiler.packet_child_dedicated_bank,
                 )?
             } else if t == TransformKind::PackXor {
                 let b = batch_size.ok_or("pack-xor needs the batch size")?;
@@ -423,7 +432,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::SharedRoute) => String::new(),
                         (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
                         (None, TransformKind::VectorConstantsChoice) => " (no live broadcast of a derivable constant)".into(),
-                        (None, TransformKind::PureCse) => " (no eligible duplicate pure expressions)".into(),
+                        (None, TransformKind::PureCse | TransformKind::LatePureCse) => " (no eligible duplicate pure expressions)".into(),
                         (None, TransformKind::HashTailFold) => {
                             " (every restore's lazy word has another reader, e.g. the branch bit; values-only output?)".into()
                         }
@@ -462,6 +471,29 @@ impl Pass for TransformPass {
             ctx.vector_group_lanes = program.vector_group_lanes;
             ctx.transform_sites.push(("packet-address-reuse".into(), sites));
             summaries.push(format!("packet address reuse: installed {sites} equal addresses"));
+        }
+        if late_cse {
+            let program = SsaProgram {
+                ops: ctx.ops.clone(),
+                vreg_def: ctx.vreg_def.clone(),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: ctx.const_alternatives.clone(),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes.clone(),
+            };
+            let (program, report, _) = apply_pure_cse(program, None, None)?;
+            if let Some(reason) = report.refused {
+                return Err(format!("late-pure-cse refused: {reason}"));
+            }
+            let sites = report.n_sites();
+            ctx.ops = program.ops;
+            ctx.vreg_def = program.vreg_def;
+            ctx.vreg_count = program.vreg_count;
+            ctx.const_alternatives = program.const_alternatives;
+            ctx.zero_vreg = program.zero_vreg;
+            ctx.vector_group_lanes = program.vector_group_lanes;
+            ctx.transform_sites.push(("late-pure-cse".into(), sites));
+            summaries.push(format!("late-pure-cse: reused {sites} pure expressions"));
         }
         // Address forms (count-bounds choice producer): after every transform and the late
         // packet-address reuse, so the address's readers (8 VLOAD lanes, the carry) are final.

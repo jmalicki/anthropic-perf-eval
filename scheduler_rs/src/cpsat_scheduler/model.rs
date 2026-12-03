@@ -23,7 +23,9 @@ use super::config::{
     OptionalConstraintGroup, ScratchTime, SelectChoiceMode, SymmetryRows, ValuShiftMode,
 };
 #[cfg(feature = "cpsat")]
-use super::makespan_rows::{add_makespan_rows, static_paths, OpClasses, RowCaps, WorkContext};
+use super::makespan_rows::{
+    add_makespan_rows, projected_bound, projected_paths, static_paths, OpClasses, RowCaps, WorkContext,
+};
 #[cfg(feature = "cpsat")]
 use super::validation::{
     build_flow_audit, summarise_ssa_solution_engines_and_choices,
@@ -32,12 +34,23 @@ use super::validation::{
     verify_select_choice_fma_consumer_precedence,
 };
 
+/// Value fixed by the shift constraints for one shiftable op, if any.
+#[cfg(feature = "cpsat")]
+fn required_shift(mode: ValuShiftMode, forced: Option<&HashSet<usize>>, id: usize) -> Option<bool> {
+    match mode {
+        ValuShiftMode::ForceAlu => Some(true),
+        ValuShiftMode::ForceValu => Some(false),
+        ValuShiftMode::Optimize => forced.is_some_and(|ids| ids.contains(&id)).then_some(true),
+    }
+}
+
 /// Whether the greedy schedule's encoding choices are allowed by the forced modes.
 ///
 /// # Arguments
 /// * `ops` - SSA ops
 /// * `shiftable_valu` - Indices of VALU ops that may be shifted to ALU
 /// * `valu_shift_mode`, `const_choice_mode`, `select_choice_mode` - Forced or free encodings
+/// * `forced_shifts` - Op IDs individually required to shift in optimize mode
 /// * `shift_hints`, `const_add_imm_hints`, `select_choice_hints` - Op IDs for which the greedy
 ///   chose ALU, add_imm and FMA respectively (None = chose none)
 ///
@@ -52,6 +65,7 @@ fn greedy_schedule_matches_forced_modes(
     valu_shift_mode: ValuShiftMode,
     const_choice_mode: ConstChoiceMode,
     select_choice_mode: SelectChoiceMode,
+    forced_shifts: Option<&HashSet<usize>>,
     shift_hints: Option<&HashSet<usize>>,
     const_add_imm_hints: Option<&HashSet<usize>>,
     select_choice_hints: Option<&HashSet<usize>>,
@@ -62,9 +76,13 @@ fn greedy_schedule_matches_forced_modes(
     let ids_of = |opcode: Opcode| ops.iter().filter(move |op| op.opcode == opcode).map(|op| op.id);
 
     let shift_ok = match valu_shift_mode {
-        ValuShiftMode::Optimize => true,
-        ValuShiftMode::ForceAlu => shiftable_valu.iter().all(|&idx| chosen(shift_hints, ops[idx].id)),
         ValuShiftMode::ForceValu => none_chosen(shift_hints),
+        ValuShiftMode::Optimize if none_chosen(forced_shifts) => true,
+        _ => shiftable_valu.iter().all(|&idx| {
+            let id = ops[idx].id;
+            required_shift(valu_shift_mode, forced_shifts, id)
+                .is_none_or(|required| chosen(shift_hints, id) == required)
+        }),
     };
     let const_ok = match const_choice_mode {
         ConstChoiceMode::Optimize => true,
@@ -123,6 +141,46 @@ pub(crate) fn makespan_lower_bound(best_objective_bound: f64, objective_scale: O
         return 0;
     }
     ((objective_at_least as i64).div_euclid(scale)) as usize
+}
+
+#[cfg(feature = "cpsat")]
+const WALL_BACKSTOP: &str = "wall-clock backstop";
+#[cfg(feature = "cpsat")]
+const EARLY_STOP: &str = "early stop";
+
+#[cfg(feature = "cpsat")]
+fn solve_stop(status: CpsatStatus, used: f64, budget: Option<f64>, elapsed: f64, backstop: f64) -> &'static str {
+    match status {
+        CpsatStatus::Optimal | CpsatStatus::Infeasible => "proved",
+        CpsatStatus::ModelInvalid => "invalid model",
+        // Interleaved search can account for a whole batch past both limits. In that
+        // case the response cannot establish a completed deterministic-budget run.
+        _ if elapsed >= backstop => WALL_BACKSTOP,
+        _ if budget.is_some_and(|budget| used >= budget) => "deterministic budget",
+        // The solver can stop below the configured wall limit. Without an explicit
+        // stop reason, an unexplained unproved response is still incomplete.
+        _ => EARLY_STOP,
+    }
+}
+
+#[cfg(all(test, feature = "cpsat"))]
+mod stop_tests {
+    use super::{solve_stop, CpsatStatus, EARLY_STOP, WALL_BACKSTOP};
+
+    #[test]
+    fn simultaneous_batch_overshoot_is_an_incomplete_wall_stop() {
+        let classify = |status, elapsed, used| solve_stop(status, used, Some(20.0), elapsed, 900.0);
+        assert_eq!(classify(CpsatStatus::Feasible, 950.59, 99.7733), WALL_BACKSTOP);
+        assert_eq!(classify(CpsatStatus::Unknown, 900.0, 19.0), WALL_BACKSTOP);
+        assert_eq!(classify(CpsatStatus::Feasible, 899.9, 21.0), "deterministic budget");
+        assert_eq!(classify(CpsatStatus::Unknown, 899.9, 19.0), EARLY_STOP);
+        assert_eq!(
+            solve_stop(CpsatStatus::Unknown, 0.143989887, Some(100.0), 0.098901, 0.1),
+            EARLY_STOP
+        );
+        assert_eq!(solve_stop(CpsatStatus::Feasible, 1.0, None, 0.09, 0.1), EARLY_STOP);
+        assert_eq!(classify(CpsatStatus::Infeasible, 950.59, 99.7733), "proved");
+    }
 }
 
 /// Solver parameters for one CP-SAT solve.
@@ -381,10 +439,45 @@ pub(crate) fn delta_only_readers(
     out
 }
 
+/// (value, reader) pairs that a delta SelectChoice reads on one form only, with the form:
+/// `true` = read only on the multiply-add form (the delta, [`delta_only_readers`]), `false` =
+/// read only on the vselect form (the true arm: `cond * delta + false` never reads it, and
+/// address assignment counts it only on that form). Vector-group aliases are resolved as in
+/// [`scratch_readers_by_vreg`].
+#[cfg(feature = "cpsat")]
+pub(crate) fn one_form_readers(
+    ops: &[SsaOp],
+    vreg_def_op: &HashMap<VReg, usize>,
+    vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
+) -> HashMap<(VReg, usize), bool> {
+    use crate::kernel_builder::round_budget::ScratchAliases;
+    let aliases = vector_group_lanes.map_or_else(ScratchAliases::default, |groups| {
+        ScratchAliases::new(groups, |v| vreg_def_op.contains_key(v))
+    });
+    let mut out: HashMap<(VReg, usize), bool> =
+        delta_only_readers(ops, vreg_def_op, vector_group_lanes).into_iter().map(|k| (k, true)).collect();
+    for (idx, op) in ops.iter().enumerate() {
+        let Some(true_val) = op.true_arm_read_only_by_vselect() else { continue };
+        let other: HashSet<VReg> = [op.srcs[0].as_vreg(), op.srcs[2].as_vreg(), op.delta_vreg]
+            .into_iter()
+            .flatten()
+            .chain(op.keep_live.iter().flatten().copied())
+            .flat_map(|v| aliases.resolve_owned(v))
+            .collect();
+        for vreg in aliases.resolve_owned(true_val) {
+            if vreg_def_op.contains_key(&vreg) && !other.contains(&vreg) {
+                out.insert((vreg, idx), false);
+            }
+        }
+    }
+    out
+}
+
 /// Vbroadcasts that can be eliminated when all their readers are shifted to scalar ALU.
 ///
 /// A vbroadcast qualifies when it has exactly one producer, that producer is not a VALU op
 /// (so it is a scalar the shifted readers can read directly), and every reader is shiftable.
+/// Include readers from both select forms, since an FMA may still need the broadcast vector.
 ///
 /// # Returns
 /// (vbroadcast index, scalar producer index, shiftable readers in index order) per
@@ -397,7 +490,7 @@ fn find_eliminable_vbroadcasts(
 ) -> Vec<(usize, usize, Vec<usize>)> {
     let mut consumers_of: HashMap<usize, Vec<usize>> = HashMap::new();
     for (idx, op) in ops.iter().enumerate() {
-        for &dep_id in &op.dep_ids {
+        for &dep_id in op.dep_ids.iter().chain(&op.fma_only_deps) {
             consumers_of.entry(dep_id).or_default().push(idx);
         }
     }
@@ -553,8 +646,8 @@ pub fn schedule_ssa_cpsat(
         }
         None => ops,
     };
-    if alt_exp.is_some() && tuning.makespan_rows != MakespanRows::None {
-        return Err("alternative groups: --cpsat-makespan-rows does not model optional ops yet".to_string());
+    if alt_exp.is_some() && !matches!(tuning.makespan_rows, MakespanRows::None | MakespanRows::Floor) {
+        return Err("alternative groups: use --cpsat-makespan-rows floor".to_string());
     }
     let n = ops.len();
 
@@ -603,6 +696,7 @@ pub fn schedule_ssa_cpsat(
         valu_shift_mode,
         const_choice_mode,
         select_choice_mode,
+        forced_shifts,
         shift_hints,
         const_add_imm_hints,
         select_choice_hints,
@@ -957,6 +1051,8 @@ pub fn schedule_ssa_cpsat(
         && !live_out_vregs.is_some_and(|vregs| !vregs.is_empty())
         && !live_through_vregs.is_some_and(|vregs| !vregs.is_empty())
         && !greedy_hints.is_some_and(|cycles| cycles.iter().any(|&cycle| cycle < 0))
+        // Release cycles of a cut sub-program's live-in readers distinguish groups too.
+        && !ops.iter().any(|op| op.earliest_issue.is_some())
     {
         let orbits = super::group_symmetry::group_orbits(bounds_ops, hints.vector_group_lanes, cse_groups.unwrap_or(&[]));
         super::group_symmetry::symmetric_domains(bounds_ops, &orbits, &mut [&mut final_asap, &mut final_alap]);
@@ -1101,11 +1197,41 @@ pub fn schedule_ssa_cpsat(
             v.enforce(model, c, idxs);
         }
     };
+    // Releases are semantic even when the fixed reference widens the ASAP domain.
+    for (idx, op) in ops.iter().enumerate() {
+        let Some(release) = op.earliest_issue else { continue };
+        let c = model.add_ge(times[idx].issue(), i64::from(release));
+        alt_enforce(&mut model, c, &[idx]);
+        model.set_constraint_name(c, &format!("live_in_release_{}", idx));
+        if let Some(shift) = times[idx].shift() {
+            for (lane, &issue) in times[idx].lanes().iter().enumerate() {
+                let c = model.add_ge(issue, i64::from(release));
+                model.only_enforce_if(c, [shift]);
+                alt_enforce(&mut model, c, &[idx]);
+                model.set_constraint_name(c, &format!("live_in_release_{}_lane_{}", idx, lane));
+            }
+        }
+    }
     // Decision literals by op index (shift, SelectChoice FMA path chosen).
     let shift_vars: HashMap<usize, BoolVar> =
         times.iter().enumerate().filter_map(|(idx, t)| t.shift().map(|b| (idx, b))).collect();
     let select_choice_vars: HashMap<usize, BoolVar> =
         times.iter().enumerate().filter_map(|(idx, t)| t.fma_chosen().map(|b| (idx, b))).collect();
+
+    // A data edge into op `idx` holds on every encoding, except a vselect-only edge (the
+    // true arm of a delta SelectChoice, `SsaOp::vselect_only_deps`): that one holds only on
+    // the vselect form. None = no row (FMA forced), Some(None) = unconditional, Some(Some(l))
+    // = enforced by literal l. An encoding's dependencies are per alternative, not per op.
+    let edge_holds = |idx: usize, dep_id: usize| -> Option<Option<BoolVar>> {
+        if !ops[idx].vselect_only_deps.contains(&dep_id) {
+            return Some(None);
+        }
+        match times[idx].fma_path() {
+            Some(FmaPath::Always) => None,
+            Some(FmaPath::Chosen(fma)) => Some(Some(fma.not())),
+            Some(FmaPath::Never) | None => Some(None),
+        }
+    };
 
     // 5. Add precedence constraints from RAW dependencies.
     // These ensure every consumer (including multiply_add) is scheduled at least one cycle after
@@ -1125,10 +1251,33 @@ pub fn schedule_ssa_cpsat(
                     continue;
                 }
                 // cycle[idx] >= cycle[dep_idx] + 1
+                let Some(when) = edge_holds(idx, dep_id) else { continue };
                 let c = model.add_ge(times[idx].issue(), times[dep_idx].visible());
+                if let Some(lit) = when {
+                    model.only_enforce_if(c, [lit]);
+                }
                 alt_enforce(&mut model, c, &[idx, dep_idx]);
                 model.set_constraint_name(c, &format!("prec_raw_{}_{}", idx, dep_idx));
             }
+        }
+    }
+
+    // 5-delta. The multiply-add form of a delta SelectChoice reads its delta: it follows the
+    // delta's producers (`SsaOp::fma_only_deps`), which the vselect form does not read.
+    for (idx, op) in ops.iter().enumerate() {
+        for &dep_id in &op.fma_only_deps {
+            let Some(&dep_idx) = op_id_to_idx.get(&dep_id) else { continue };
+            let when = match times[idx].fma_path() {
+                Some(FmaPath::Chosen(fma)) => Some(fma),
+                Some(FmaPath::Always) => None,
+                Some(FmaPath::Never) | None => continue,
+            };
+            let c = model.add_ge(times[idx].issue(), times[dep_idx].visible());
+            if let Some(lit) = when {
+                model.only_enforce_if(c, [lit]);
+            }
+            alt_enforce(&mut model, c, &[idx, dep_idx]);
+            model.set_constraint_name(c, &format!("prec_delta_{}_{}", idx, dep_idx));
         }
     }
 
@@ -1301,24 +1450,10 @@ pub fn schedule_ssa_cpsat(
     for &idx in &shiftable_valu {
         let shift_var = times[idx].shift().expect("shiftable op has a shift literal");
 
-        match valu_shift_mode {
-            ValuShiftMode::ForceValu => {
-                let c = model.add_eq(LinearExpr::from(shift_var.clone()), 0);
-                model.set_constraint_name(c, &format!("shift_fix_{}_0", idx));
-            }
-            ValuShiftMode::ForceAlu => {
-                let c = model.add_eq(LinearExpr::from(shift_var.clone()), 1);
-                model.set_constraint_name(c, &format!("shift_fix_{}_1", idx));
-            }
-            ValuShiftMode::Optimize => {
-                if let Some(forced) = forced_shifts {
-                    if forced.contains(&ops[idx].id) {
-                        let c = model.add_eq(LinearExpr::from(shift_var.clone()), 1);
-                        model.set_constraint_name(c, &format!("shift_fix_{}_1", idx));
-                    }
-                }
-                // Shift hints are added in section 11 with all other hints (avoids duplicate hint for same var)
-            }
+        if let Some(required) = required_shift(valu_shift_mode, forced_shifts, ops[idx].id) {
+            let value = i64::from(required);
+            let c = model.add_eq(LinearExpr::from(shift_var.clone()), value);
+            model.set_constraint_name(c, &format!("shift_fix_{}_{}", idx, value));
         }
 
         let valu_interval =
@@ -1392,7 +1527,11 @@ pub fn schedule_ssa_cpsat(
                 if shiftable_set.contains(&dep_idx) {
                     // cycle[idx] >= completion_cycle[dep_idx] + 1
                     // This ensures consumer waits for all 8 ALU ops to complete
+                    let Some(when) = edge_holds(idx, dep_id) else { continue };
                     let c = model.add_ge(times[idx].issue(), times[dep_idx].visible());
+                    if let Some(lit) = when {
+                        model.only_enforce_if(c, [lit]);
+                    }
                     alt_enforce(&mut model, c, &[idx, dep_idx]);
                     model.set_constraint_name(c, &format!("consumer_after_completion_{}_{}", idx, dep_idx));
                 }
@@ -1792,6 +1931,29 @@ pub fn schedule_ssa_cpsat(
         }
     }
 
+    // A shared SUB reads both full vectors at its own issue cycle. Reuse the
+    // scratch alias map so every scalar lane of an assembled vector contributes
+    // the readiness of its defining op, just as a single vector definer does.
+    use crate::kernel_builder::round_budget::ScratchAliases;
+    let (cse_producers, cse_live_in_ready): (Vec<Vec<usize>>, Vec<i32>) =
+        cse_groups.map_or_else(Default::default, |groups| {
+        let definitions: HashMap<_, _> =
+            ops.iter().enumerate().filter_map(|(idx, op)| Some((op.dest?, idx))).collect();
+        let aliases = hints.vector_group_lanes.map_or_else(
+            ScratchAliases::default,
+            |lanes| ScratchAliases::new(lanes, |value| definitions.contains_key(value)),
+        );
+        groups.iter().map(|group| {
+            let ready = hints.live_in_ready.map_or(0, |live_ins| {
+                [&group.true_val, &group.false_val].into_iter()
+                    .flat_map(|value| std::iter::once(value).chain(aliases.resolve(value)))
+                    .filter_map(|value| live_ins.get(value).copied())
+                    .max().unwrap_or(0)
+            });
+            (group.input_producers(&definitions, &aliases), ready)
+        }).unzip()
+    });
+
     // 6c-bis. CSE shared SUB: constraints per group (Phase A: SUB on VALU only); its
     // variables were created in section 4
     let mut cse_shared_sub_valu_intervals: Vec<IntervalVar> = Vec::new();
@@ -1800,19 +1962,18 @@ pub fn schedule_ssa_cpsat(
             let sub_active_var = cse_subs[g].active();
             let sub_cycle_var = cse_subs[g].cycle();
 
-            // Producer precedence: when sub is active, sub_cycle >= producer result visible cycle
-            // (completion + 1 for a shiftable producer, + 1 more for a select on the
-            // multiply-add path).
-            // For complex_phi, one or both producers are None; we only add precedence for present producers.
-            if let Some(pt) = group.producer_true_idx {
-                let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[pt].visible());
-                model.set_constraint_name(c, &format!("cse_sub_after_producer_true_g{}", g));
+            for &producer in &cse_producers[g] {
+                let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[producer].visible());
+                model.set_constraint_name(c, &format!("cse_sub_after_producer_{}_g{}", producer, g));
                 model.only_enforce_if(c, [sub_active_var]);
             }
-            if let Some(pf) = group.producer_false_idx {
-                let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[pf].visible());
-                model.set_constraint_name(c, &format!("cse_sub_after_producer_false_g{}", g));
+
+            // Only the two subtract operands are read here. The condition may
+            // become ready later, at each consumer's multiply_add.
+            if cse_live_in_ready[g] > 0 {
+                let c = model.add_ge(sub_cycle_var, i64::from(cse_live_in_ready[g]));
                 model.only_enforce_if(c, [sub_active_var]);
+                model.set_constraint_name(c, &format!("cse_sub_live_in_release_g{}", g));
             }
 
             // Activity: sub_active <=> (sum choice[c] >= 1)
@@ -1884,6 +2045,8 @@ pub fn schedule_ssa_cpsat(
             if !select_choice_with_fma_delay.contains(&dep_idx) {
                 continue;
             }
+            // The true arm of a delta select holds on its vselect form only (`edge_holds`).
+            let Some(when) = edge_holds(idx, dep_id) else { continue };
             // A shifted consumer executes as 8 scalar ops at its lane cycles, not at its issue
             // cycle, so each lane needs the same FMA delay. Section 5b only gives the lanes
             // dep_cycle + 1 (the vselect delay).
@@ -1891,16 +2054,25 @@ pub fn schedule_ssa_cpsat(
             match select_choice_mode {
                 SelectChoiceMode::ForceVselect => {
                     let c = model.add_ge(times[idx].issue(), times[dep_idx].visible());
-                    alt_enforce(&mut model, c, &[idx]);
+                    if let Some(lit) = when {
+                        model.only_enforce_if(c, [lit]);
+                    }
+                    alt_enforce(&mut model, c, &[idx, dep_idx]);
                     model.set_constraint_name(c, &format!("select_prec_{}_dep_{}_vselect", idx, dep_idx));
                 }
                 SelectChoiceMode::ForceFma => {
                     let c = model.add_ge(times[idx].issue(), times[dep_idx].visible());
-                    alt_enforce(&mut model, c, &[idx]);
+                    if let Some(lit) = when {
+                        model.only_enforce_if(c, [lit]);
+                    }
+                    alt_enforce(&mut model, c, &[idx, dep_idx]);
                     model.set_constraint_name(c, &format!("select_prec_{}_dep_{}_fma", idx, dep_idx));
                     for (lane_i, alu_cycle) in consumer_lanes.iter().enumerate() {
                         let c = model.add_ge(*alu_cycle, times[dep_idx].visible());
-                        alt_enforce(&mut model, c, &[idx]);
+                        if let Some(lit) = when {
+                            model.only_enforce_if(c, [lit]);
+                        }
+                        alt_enforce(&mut model, c, &[idx, dep_idx]);
                         model.set_constraint_name(c, &format!("select_prec_{}_{}_dep_{}_fma", idx, lane_i, dep_idx));
                     }
                 }
@@ -1917,14 +2089,20 @@ pub fn schedule_ssa_cpsat(
                         times[idx].issue(),
                         times[dep_idx].visible_with_latency(LinearExpr::from(extra)),
                     );
-                    alt_enforce(&mut model, c, &[idx]);
+                    if let Some(lit) = when {
+                        model.only_enforce_if(c, [lit]);
+                    }
+                    alt_enforce(&mut model, c, &[idx, dep_idx]);
                     model.set_constraint_name(c, &format!("select_prec_{}_dep_{}_opt", idx, dep_idx));
                     for (lane_i, alu_cycle) in consumer_lanes.iter().enumerate() {
                         let c = model.add_ge(
                             *alu_cycle,
                             times[dep_idx].visible_with_latency(LinearExpr::from(extra)),
                         );
-                        alt_enforce(&mut model, c, &[idx]);
+                        if let Some(lit) = when {
+                            model.only_enforce_if(c, [lit]);
+                        }
+                        alt_enforce(&mut model, c, &[idx, dep_idx]);
                         model.set_constraint_name(c, &format!("select_prec_{}_{}_dep_{}_opt", idx, lane_i, dep_idx));
                     }
                     select_fma_extra_vars.insert((dep_idx, idx), extra);
@@ -2274,7 +2452,7 @@ pub fn schedule_ssa_cpsat(
     // Per CSE group: (end, size) of the shared SUB's scratch interval, for hinting.
     let mut cse_sub_scratch_vars: Vec<(IntVar, IntVar)> = Vec::new();
     // Readers per live VReg (def idx, reader idxs), kept for the post-solve scratch check.
-    let mut scratch_values: Vec<(VReg, usize, Vec<usize>, Vec<usize>)> = Vec::new();
+    let mut scratch_values: Vec<(VReg, usize, Vec<usize>, Vec<(usize, bool)>)> = Vec::new();
 
     if scratch_budget > 0 {
         // Build VReg -> defining op index mapping
@@ -2389,9 +2567,32 @@ pub fn schedule_ssa_cpsat(
                 }
             }
         }
-        // Selects that read a value only as their delta keep it live only on the multiply-add
-        // path (`delta_only_readers`).
-        let delta_only = delta_only_readers(ops, &vreg_def_op, hints.vector_group_lanes);
+        // Selects that read a value on one form only (the delta on the multiply-add form, the
+        // true arm on the vselect form) keep it live only when that form is taken.
+        let mut one_form = one_form_readers(ops, &vreg_def_op, hints.vector_group_lanes);
+        if let Some(e) = &alt_exp {
+            let inline_of: HashMap<_, _> = e.groups.iter().flat_map(|group| {
+                group.implementations.iter().skip(1).flat_map(|implementation| {
+                    implementation.outputs.iter().zip(&group.outputs).map(|(&template, &inline)| (template, inline))
+                })
+            }).collect();
+            for &(template, reader) in &e.output_reads {
+                if let Some(&form) = one_form.get(&(inline_of[&template], reader)) {
+                    one_form.insert((template, reader), form);
+                }
+            }
+        }
+        let always_reads = |vreg, reader: usize| {
+            alt_vars.as_ref().is_none_or(|v| v.presence[reader].is_none())
+                && match one_form.get(&(vreg, reader)) {
+                    None => true,
+                    Some(&on_fma) => match times[reader].fma_path() {
+                        Some(FmaPath::Chosen(_)) => false,
+                        Some(FmaPath::Always) => on_fma,
+                        Some(FmaPath::Never) | None => !on_fma,
+                    },
+                }
+        };
         let hinted_fma = |idx: usize| {
             ops[idx].opcode == Opcode::SelectChoice
                 && match select_choice_mode {
@@ -2423,28 +2624,28 @@ pub fn schedule_ssa_cpsat(
             let cycle = hinted_issue(idx)?;
             Some(hinted_lanes(ops[idx].id).and_then(|lanes| lanes.iter().copied().max()).unwrap_or(cycle))
         };
-        // Cycle after the last read by reader `idx` under the greedy hint (None without hints).
         let hinted_read_end = |idx: usize| -> Option<i32> {
             if !present_in_hint(idx) {
                 return None;
             }
-            let cycle = if alt_vars.is_some() {
-                hinted_exec_end(idx)?
-            } else {
-                greedy_hints?.get(idx).copied().filter(|c| *c >= 0)?
-            };
-            Some(cycle + 1 + i32::from(hinted_fma(idx)))
+            Some(hinted_exec_end(idx)? + 1 + i32::from(hinted_fma(idx)))
         };
-        // Hinted end of each value's interval: the latest hinted read end over all readers.
+        // Mirror the interval end over active readers and the write slot if every read can disappear.
         let mut hinted_live_end: HashMap<VReg, i32> = scratch_readers
             .iter()
-            .filter_map(|(vreg, readers)| {
+            .filter_map(|(&vreg, readers)| {
+                let dead_end = if readers.iter().any(|&r| always_reads(vreg, r)) {
+                    None
+                } else {
+                    vreg_def_op.get(&vreg).and_then(|&d| hinted_exec_end(d)).map(|c| c + 2)
+                };
                 readers
                     .iter()
-                    .filter(|&&r| !delta_only.contains(&(*vreg, r)) || hinted_fma(r))
+                    .filter(|&&r| one_form.get(&(vreg, r)).map_or(true, |&on_fma| hinted_fma(r) == on_fma))
                     .filter_map(|&r| hinted_read_end(r))
+                    .chain(dead_end)
                     .max()
-                    .map(|e| (*vreg, e))
+                    .map(|e| (vreg, e))
             })
             .collect();
         // `vreg_last_use` stays as the representative reader (latest in the hint) for segment
@@ -2623,10 +2824,11 @@ pub fn schedule_ssa_cpsat(
                     .iter()
                     .filter_map(|&r| Some((r, alt_vars.as_ref()?.presence[r]?)))
                     .collect();
-                let delta_only_here: Vec<usize> =
-                    readers.iter().copied().filter(|&r| delta_only.contains(&(*vreg, r))).collect();
+                // Readers that read this value on one form only, with that form (true = FMA).
+                let one_form_here: Vec<(usize, bool)> =
+                    readers.iter().filter_map(|&r| one_form.get(&(*vreg, r)).map(|&f| (r, f))).collect();
                 if initial_live.is_none() {
-                    scratch_values.push((*vreg, def_idx, readers.to_vec(), delta_only_here.clone()));
+                    scratch_values.push((*vreg, def_idx, readers.to_vec(), one_form_here.clone()));
                 }
                 // Window probe: a value defined and read only by pruned ops is live only at
                 // cycles nothing can move to (the post-solve check still covers it).
@@ -2637,21 +2839,19 @@ pub fn schedule_ssa_cpsat(
                     let seg_end = segment_end_var.expect("segment_end when live_out");
                     let e = LinearExpr::from(seg_end) + 1;
                     (e.clone(), e)
-                } else if readers.len() > 1 || !delta_only_here.is_empty() || !alt_cond_readers.is_empty() {
+                } else if readers.len() > 1 || !one_form_here.is_empty() || !alt_cond_readers.is_empty() {
                     // Several readers: the value is live until the last of them has read it.
                     // A shifted reader reads at its lane cycles, so use its completion cycle.
-                    // A select that reads the value only as its delta reads it only on the
-                    // multiply-add path: its term is that path's read end when the path is
-                    // taken and 0 otherwise (`delta_only_readers`).
+                    // A one-form reader contributes its read end on that form and 0 otherwise.
                     let end_var = model.new_int_var_with_name(
                         [(0, horizon + 2)],
                         format!("live_end_{}", vreg.id),
                     );
                     let mut read_ends: Vec<LinearExpr> = Vec::with_capacity(readers.len() + 1);
-                    let mut unconditional = false;
                     for &r in readers {
                         if let Some(&(_, p)) = alt_cond_readers.iter().find(|(x, _)| *x == r) {
                             // Read only when the reader is present; 0 otherwise.
+                            // SelectChoice readers are mandatory, so form guards are handled below.
                             let t = model.new_int_var_with_name(
                                 [(0, horizon + 2)],
                                 format!("alt_read_end_{}_{}", vreg.id, r),
@@ -2668,42 +2868,54 @@ pub fn schedule_ssa_cpsat(
                             read_ends.push(LinearExpr::from(t));
                             continue;
                         }
-                        if !delta_only_here.contains(&r) {
+                        let Some(&(_, on_fma)) = one_form_here.iter().find(|(x, _)| *x == r) else {
                             read_ends.push(times[r].last_read_end());
-                            unconditional = true;
                             continue;
-                        }
+                        };
+                        // Read on one form only: the delta on the multiply-add form (`on_fma`),
+                        // the true arm on the vselect form.
+                        let (prefix, on_name, off_name) = if on_fma {
+                            ("delta_read_end", "scratch_delta_end_fma", "scratch_delta_end_vselect")
+                        } else {
+                            ("true_read_end", "scratch_true_end_vselect", "scratch_true_end_fma")
+                        };
                         match times[r].fma_path() {
                             Some(FmaPath::Always) => {
-                                read_ends.push(times[r].last_read_end_on_path(true));
-                                unconditional = true;
+                                if on_fma {
+                                    read_ends.push(times[r].last_read_end_on_path(true));
+                                }
                             }
                             Some(FmaPath::Chosen(fma)) => {
+                                let (lit_on, lit_off) = if on_fma { (fma, !fma) } else { (!fma, fma) };
                                 let t = model.new_int_var_with_name(
                                     [(0, horizon + 2)],
-                                    format!("delta_read_end_{}_{}", vreg.id, r),
+                                    format!("{}_{}_{}", prefix, vreg.id, r),
                                 );
-                                let c_on = model.add_eq(LinearExpr::from(t), times[r].last_read_end_on_path(true));
-                                model.only_enforce_if(c_on, [fma]);
-                                model.set_constraint_name(c_on, &format!("scratch_delta_end_fma_{}_{}", vreg.id, r));
+                                let c_on = model.add_eq(LinearExpr::from(t), times[r].last_read_end_on_path(on_fma));
+                                model.only_enforce_if(c_on, [lit_on]);
+                                model.set_constraint_name(c_on, &format!("{}_{}_{}", on_name, vreg.id, r));
                                 let c_off = model.add_eq(LinearExpr::from(t), LinearExpr::default());
-                                model.only_enforce_if(c_off, [!fma]);
-                                model.set_constraint_name(c_off, &format!("scratch_delta_end_vselect_{}_{}", vreg.id, r));
-                                if let Some(c) = greedy_hints.and_then(|h| h.get(r).copied()).filter(|c| *c >= 0) {
-                                    model.add_hint(t, if hinted_fma(r) { c as i64 + 2 } else { 0 });
+                                model.only_enforce_if(c_off, [lit_off]);
+                                model.set_constraint_name(c_off, &format!("{}_{}_{}", off_name, vreg.id, r));
+                                if let Some(c) = hinted_issue(r) {
+                                    let read = hinted_fma(r) == on_fma;
+                                    model.add_hint(t, if read { c as i64 + 1 + i64::from(on_fma) } else { 0 });
                                 }
                                 read_ends.push(LinearExpr::from(t));
                             }
-                            Some(FmaPath::Never) | None => {}
+                            Some(FmaPath::Never) | None => {
+                                if !on_fma {
+                                    read_ends.push(times[r].last_read_end_on_path(false));
+                                }
+                            }
                         }
                     }
-                    if !unconditional {
+                    if !readers.iter().any(|&r| always_reads(*vreg, r)) {
                         // Every read may vanish. The allocator then holds the value as a dead
                         // value over [last write, last write + 1] (8 words in the write slot of
                         // its last write); `+ 2` keeps that slot on the phase timeline, where an
-                        // end of `+ 1` would give an empty interval. Unreachable today: every
-                        // delta select's `true_val = base + delta` reads the delta
-                        // unconditionally.
+                        // end of `+ 1` would give an empty interval. Reached by a true arm read
+                        // only by delta selects that may all take the multiply-add form.
                         read_ends.push(times[def_idx].exec_end() + 2);
                         if alt_vars.is_some() {
                             if let Some(end) = hinted_exec_end(def_idx).map(|cycle| cycle + 2) {
@@ -3769,7 +3981,7 @@ pub fn schedule_ssa_cpsat(
     // Sanity: when greedy is within scratch budget, it must respect capacity lower bound (infeasible greedy can use fewer cycles).
     let greedy_ok = greedy_within_scratch_budget == Some(true);
     if greedy_ok {
-        if let Some(h) = greedy_hints {
+        if let Some(h) = bound_hints {
             let greedy_makespan = (h.iter().max().copied().unwrap_or(0) + 1) as i64;
             if greedy_makespan < capacity_lower_bound {
                 panic!(
@@ -4282,18 +4494,7 @@ pub fn schedule_ssa_cpsat(
                 .get(&idx)
                 .expect("shift_var should exist for all shiftable ops");
             let op_id = ops[idx].id;
-            let forced_value = match valu_shift_mode {
-                ValuShiftMode::ForceValu => Some(false),
-                ValuShiftMode::ForceAlu => Some(true),
-                ValuShiftMode::Optimize => forced_shifts.and_then(|forced| {
-                    if forced.contains(&op_id) {
-                        Some(true)
-                    } else {
-                        None
-                    }
-                }),
-            };
-            let should_shift = forced_value
+            let should_shift = required_shift(valu_shift_mode, forced_shifts, op_id)
                 .or_else(|| shift_hints.map(|h| h.contains(&op_id)))
                 .unwrap_or(false);
             if should_shift {
@@ -4459,11 +4660,7 @@ pub fn schedule_ssa_cpsat(
         }
         let horizon_i64 = horizon as i64;
         for (g, group) in groups.iter().enumerate() {
-            // sub_cycle hint: first cycle at which both producers' results are visible: producer
-            // cycle + 1, + 1 more for a producer that is itself a select on the multiply-add path
-            // (the same delay as the cse_sub_after_producer constraints). Do not unwrap
-            // producer_true_idx/producer_false_idx; for complex_phi groups we use only present
-            // producer hints and fall back to 0 when none exist.
+            // Use the same operand definitions in the hint and the precedence rows.
             let producer_on_fma_path = |idx: usize| -> bool {
                 select_choice_with_fma_delay.contains(&idx)
                     && match select_choice_mode {
@@ -4475,13 +4672,11 @@ pub fn schedule_ssa_cpsat(
                     }
             };
             let sub_cycle_hint = greedy_hints.map_or(0, |hints| {
-                let visible_cycles = [group.producer_true_idx, group.producer_false_idx]
-                    .into_iter()
-                    .flatten()
+                let visible_cycles = cse_producers[g].iter().copied()
                     .filter_map(|idx| hints.get(idx).copied().map(|t| (idx, t)))
                     .filter(|&(_, t)| t >= 0)
                     .map(|(idx, t)| t + 1 + i32::from(producer_on_fma_path(idx)));
-                let after_producers = visible_cycles.max().unwrap_or(0);
+                let after_producers = visible_cycles.max().unwrap_or(0).max(cse_live_in_ready[g]);
                 // When the greedy put consumers on the multiply-add path, it reserved a vector
                 // slot for each one's subtract at the consumer's own cycle. The shared subtract
                 // takes the earliest of those slots: it is free in the hint, it is after the
@@ -4523,7 +4718,22 @@ pub fn schedule_ssa_cpsat(
     // 11b. Makespan rows (tuning.makespan_rows, makespan_rows.rs): head/tail rows from static
     // longest-path heads and tails, and with Bucketed prefix/suffix variables that follow the
     // solution. Added after the hints so their auxiliaries are hinted from them.
-    if tuning.makespan_rows != MakespanRows::None {
+    if tuning.makespan_rows == MakespanRows::Floor && alt_exp.is_some() {
+        let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
+        let caps = RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap };
+        let classes = OpClasses { shiftable: &shiftable_set, eliminable_vbs: &eliminable_set };
+        let omitted = HashSet::new();
+        if let Some(sb) = projected_paths(ops, alt_exp.as_ref(), &omitted, &eliminable_set)
+            .and_then(|paths| projected_bound(ops, &paths, &classes, &caps, alt_exp.as_ref(), &omitted))
+        {
+            let row = model.add_ge(makespan, sb.bound);
+            model.set_constraint_name(row, "makespan_ge_projected_headtail");
+            eprintln!(
+                "  Projected head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {})",
+                sb.bound, sb.engine.name(), sb.t, sb.q, capacity_lower_bound
+            );
+        }
+    } else if tuning.makespan_rows != MakespanRows::None {
         let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
         let paths = static_paths(ops, &eliminable_set);
         let hint_map: HashMap<i32, i64> = model
@@ -4548,7 +4758,7 @@ pub fn schedule_ssa_cpsat(
             &caps,
             makespan,
             horizon,
-            tuning.makespan_rows == MakespanRows::Bucketed,
+            tuning.makespan_rows,
             &hint,
         );
         for &(var, value) in &added.hints {
@@ -4573,6 +4783,12 @@ pub fn schedule_ssa_cpsat(
                 added.new_vars
             );
         }
+        if verbose && tuning.makespan_rows == MakespanRows::FactoredStatic {
+            eprintln!(
+                "  Factored static work: {} shared counts, {} nonzeros saved",
+                added.new_vars, added.factored_nonzeros_saved,
+            );
+        }
         // Every row holds in every schedule (verification/makespan_rows.py), so a greedy
         // schedule within the slot limits satisfies them; a violation is a bug in the rows.
         let violations = if greedy_hints.is_some() { added.hint_violations(&hint) } else { Vec::new() };
@@ -4582,20 +4798,9 @@ pub fn schedule_ssa_cpsat(
                 violations.len(),
                 &violations[..violations.len().min(5)]
             );
-            // A greedy schedule that does not use the forced encodings is not a schedule of
-            // this model (its shift hints say ALU while its cycles were packed for VALU).
-            // Likewise for ops whose shift is forced (what-if runs) but which the greedy kept
-            // on VALU. (Checked here rather than in greedy_schedule_matches_forced_modes, which
-            // also decides the domains: changing it would change those models.)
-            let forced_shifts_honoured = forced_shifts.map_or(true, |forced| {
-                shiftable_valu.iter().all(|&idx| {
-                    !forced.contains(&ops[idx].id) || shift_hints.is_some_and(|h| h.contains(&ops[idx].id))
-                })
-            });
             if cfg!(debug_assertions)
                 && greedy_within_scratch_budget == Some(true)
                 && greedy_matches_forced_modes
-                && forced_shifts_honoured
             {
                 panic!("{}", message);
             }
@@ -4829,7 +5034,8 @@ pub fn schedule_ssa_cpsat(
         );
     }
     let (num_variables, num_constraints) = (model.proto().variables.len(), model.proto().constraints.len());
-    let response = if let Some(path) = std::env::var_os("CPSAT_REPLAY_DIR") {
+    let replay_dir = std::env::var_os("CPSAT_REPLAY_DIR");
+    let response = if let Some(path) = replay_dir.as_ref() {
         let path = std::path::Path::new(&path);
         let exported = std::fs::read(path.join("model.pb")).map_err(|e| format!("CP-SAT replay model: {e}"))?;
         if exported != prost::Message::encode_to_vec(model.proto()) {
@@ -4868,47 +5074,40 @@ pub fn schedule_ssa_cpsat(
     } else {
         model.solve_with_parameters(&params)
     };
+    let status: CpsatStatus = response.status().into();
+    let reported_stop = solve_stop(
+        status,
+        response.deterministic_time,
+        deterministic_budget,
+        response.wall_time,
+        time_limit_secs,
+    );
+    let stop = if replay_dir.is_some() {
+        "fixed replay"
+    } else if reported_stop == EARLY_STOP && stop_after_first_solution && status == CpsatStatus::Feasible {
+        "first solution"
+    } else {
+        reported_stop
+    };
+    let solve_stats = super::window::WindowSolveStats {
+        num_variables,
+        num_constraints,
+        wall_secs: response.wall_time,
+        deterministic_time: response.deterministic_time,
+        stop: stop.to_string(),
+    };
+    super::window::LAST_SOLVE.set(Some((solve_stats.clone(), status)));
     if window.is_some() {
-        eprintln!(
-            "[window probe]   solve: {:.1}s wall, {:.1} deterministic time",
-            response.wall_time, response.deterministic_time
-        );
-        let optimal = response.status() == cp_sat::proto::CpSolverStatus::Optimal
-            || response.status() == cp_sat::proto::CpSolverStatus::Infeasible;
-        let stop = if optimal {
-            "proved"
-        } else if response.wall_time >= time_limit_secs * 0.999
-            && deterministic_budget.map_or(true, |d| response.deterministic_time < d)
-        {
-            "wall-clock backstop"
-        } else if deterministic_budget.is_some_and(|d| response.deterministic_time >= d) {
-            "deterministic budget"
-        } else {
-            "other"
-        };
-        *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(super::window::WindowSolveStats {
-            num_variables,
-            num_constraints,
-            wall_secs: response.wall_time,
-            deterministic_time: response.deterministic_time,
-            stop: stop.to_string(),
-        });
+        eprintln!("[window probe]   solve: {} at {} deterministic time", stop, response.deterministic_time);
+        *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(solve_stats);
     }
     let solve_time = start_time.elapsed().as_secs_f64();
-    // A deterministic budget only makes the run reproducible if the solve ended on it (or on
-    // optimality). If the wall-clock backstop fired first, how far the search got depended on
-    // machine load, so say so.
-    if let Some(dtime) = deterministic_budget {
-        if response.wall_time >= time_limit_secs * 0.999 && response.deterministic_time < dtime {
-            eprintln!(
-                "  WARNING: CP-SAT stopped on the wall-clock limit ({:.0}s) after {:.1} of {} deterministic time; \
-                 this result is not reproducible. Raise --cpsat-time-limit.",
-                time_limit_secs, response.deterministic_time, dtime
-            );
-        }
+    if matches!(stop, WALL_BACKSTOP | EARLY_STOP) {
+        eprintln!(
+            "  WARNING: CP-SAT {status}, incomplete at {} deterministic time ({stop}).",
+            response.deterministic_time
+        );
     }
-
-    let status: CpsatStatus = response.status().into();
 
     match status {
         CpsatStatus::Optimal | CpsatStatus::Feasible => {
@@ -5475,9 +5674,13 @@ pub fn schedule_ssa_cpsat(
                         let mut o = o.clone();
                         if absent_ids.contains(&o.id) {
                             o.dep_ids.clear();
+                            o.vselect_only_deps.clear();
+                            o.fma_only_deps.clear();
                             o.mem_deps.clear();
                         } else {
                             o.dep_ids.retain(|d| !absent_ids.contains(d));
+                            o.vselect_only_deps.retain(|d| !absent_ids.contains(d));
+                            o.fma_only_deps.retain(|d| !absent_ids.contains(d));
                             o.mem_deps.retain(|(d, _)| !absent_ids.contains(d));
                         }
                         o
@@ -5487,7 +5690,7 @@ pub fn schedule_ssa_cpsat(
                     cycle_assignments.iter().zip(&alt_present).map(|(&c, &p)| if p { c } else { -1 }).collect();
                 (&alt_view_ops, &alt_view_cycles)
             };
-            let check_scratch_values: Vec<(VReg, usize, Vec<usize>, Vec<usize>)> = if alt_present.is_empty() {
+            let check_scratch_values: Vec<(VReg, usize, Vec<usize>, Vec<(usize, bool)>)> = if alt_present.is_empty() {
                 scratch_values.clone()
             } else {
                 scratch_values
@@ -5539,10 +5742,11 @@ pub fn schedule_ssa_cpsat(
                 );
             }
             // Shared CSE subs read true_val/false_val at sub_cycle; those must be visible by then.
-            if let Some(groups) = cse_groups {
+            if !cse_producers.is_empty() {
                 verify_cse_sub_precedence(
                     check_ops,
-                    groups,
+                    &cse_producers,
+                    &cse_live_in_ready,
                     &cse_group_results,
                     check_cycles,
                     &shifted_ops,
