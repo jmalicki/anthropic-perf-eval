@@ -66,12 +66,12 @@ def discover(kernel):
     def constants(base, width):
         uniform = []
         for terms, _, scratch in states:
-            values = {terms.const_value(value) for value in scratch[base:base + width]}
+            values = {terms.const_value(value) for value in scratch[base : base + width]}
             uniform.append(next(iter(values)) if len(values) == 1 else None)
         return tuple(uniform)
 
     def is_bit_vector(base):
-        return all(terms.is_bool(value) for terms, _, scratch in states for value in scratch[base:base + VLEN])
+        return all(terms.is_bool(value) for terms, _, scratch in states for value in scratch[base : base + VLEN])
 
     palette, masks, coefficients, literals = {}, {}, {}, {}
     for _, bundle in groupby(enumerate(ops), key=lambda row: row[1].tick):
@@ -117,8 +117,11 @@ def discover(kernel):
         # Each lane must have a distinct original packet reload. The final address
         # definition remains available to all other users at its selected time.
         packet_lanes = {
-            refs[0][1] for reader in readers[final] if ops[reader].slot[0] == "vload"
-            for refs in inputs[reader] if len(refs) == 1 and refs[0][0] == final
+            refs[0][1]
+            for reader in readers[final]
+            if ops[reader].slot[0] == "vload"
+            for refs in inputs[reader]
+            if len(refs) == 1 and refs[0][0] == final
         }
         if packet_lanes != set(range(VLEN)):
             continue
@@ -137,8 +140,13 @@ def discover(kernel):
             screened["missing_shifted_palette"] += 1
             continue
         offers[final] = Offer(
-            bias, first, late_operand, tuple(palette[pair] for pair in shifted),
-            writers(inputs[bias][0]), writers(inputs[final][late_operand]), writers(sum(inputs[first][:2], ())),
+            bias,
+            first,
+            late_operand,
+            tuple(palette[pair] for pair in shifted),
+            writers(inputs[bias][0]),
+            writers(inputs[final][late_operand]),
+            writers(sum(inputs[first][:2], ())),
         )
     return ops, offers, literals, dict(screened)
 
@@ -192,13 +200,12 @@ def solve(ops, offers, literals, horizon, *, budget, radius=0, count_only=False)
                 if starts[d] < starts[s] + lag:
                     raise ValueError("inconsistent source scratch dependency")
                 continue
-            model.add(starts[d] >= starts[s] + lag).only_enforce_if(
-                [~retire[i] for i in (s, d) if i in retire]
-            )
+            model.add(starts[d] >= starts[s] + lag).only_enforce_if([~retire[i] for i in (s, d) if i in retire])
 
         def reserve(engine, tick, name, enabled=None):
             interval = (
-                model.new_fixed_size_interval_var(tick, 1, name) if enabled is None
+                model.new_fixed_size_interval_var(tick, 1, name)
+                if enabled is None
                 else model.new_optional_fixed_size_interval_var(tick, 1, enabled, name)
             )
             intervals[engine].append(interval)
@@ -245,10 +252,18 @@ def solve(ops, offers, literals, horizon, *, budget, radius=0, count_only=False)
     selected = [i for i, flag in active.items() if feasible and solver.value(flag)]
     loads = [i for i, flag in literal.items() if feasible and solver.value(flag)]
     result = dict(
-        status=label, deterministic_time=used, budget=budget, branches=solver.num_branches,
-        stop=budget_stop(label, used, budget, solver.wall_time, backstop), selected=selected,
-        literal_loads=loads, arithmetic_credit=VLEN * len(selected), count_only=count_only, radius=radius,
-        objective=solver.objective_value if feasible else None, bound=solver.best_objective_bound,
+        status=label,
+        deterministic_time=used,
+        budget=budget,
+        branches=solver.num_branches,
+        stop=budget_stop(label, used, budget, solver.wall_time, backstop),
+        selected=selected,
+        literal_loads=loads,
+        arithmetic_credit=VLEN * len(selected),
+        count_only=count_only,
+        radius=radius,
+        objective=solver.objective_value if feasible else None,
+        bound=solver.best_objective_bound,
     )
     if selected and not count_only:
         result["calendar"] = [tick if isinstance(tick, int) else solver.value(tick) for tick in starts.values()]
@@ -279,8 +294,13 @@ def main():
     if args.no_literals:
         literals = {}
     result = solve(
-        ops, offers, literals, len(kernel["instrs"]), budget=args.deterministic_time,
-        radius=args.radius, count_only=args.count_only,
+        ops,
+        offers,
+        literals,
+        len(kernel["instrs"]),
+        budget=args.deterministic_time,
+        radius=args.radius,
+        count_only=args.count_only,
     )
     result.update(offers=len(offers), eligible_literal_loads=len(literals), screened=screened)
     if args.out is not None:

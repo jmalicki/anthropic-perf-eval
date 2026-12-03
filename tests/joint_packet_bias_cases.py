@@ -11,13 +11,21 @@ def packet(*, subtract=False, shared=False, nonbit=False):
     tail = ["-", 112, 104, 80] if subtract else ["multiply_add", 112, 80, 88, 104]
     tape = [
         {"load": [["const", 0, 10], ["const", 1, 13]]},
-        {"load": [["const", 2, 10-delta], ["const", 3, 13-delta]]},
+        {"load": [["const", 2, 10 - delta], ["const", 3, 13 - delta]]},
         {"load": [["const", 4, -delta]], "valu": [["vbroadcast", 16, 0], ["vbroadcast", 24, 1]]},
-        {"valu": [["vbroadcast", 32, 2], ["vbroadcast", 40, 3], ["vbroadcast", 88, 4],
-                  ["==", 72, 0, 0], ["==", 80, 0, 0]]},
+        {
+            "valu": [
+                ["vbroadcast", 32, 2],
+                ["vbroadcast", 40, 3],
+                ["vbroadcast", 88, 4],
+                ["==", 72, 0, 0],
+                ["==", 80, 0, 0],
+            ]
+        },
         {"flow": [["vselect", 96, 72, 16, 24]]},
         {"valu": [["multiply_add", 104, 56, 64, 96]]},
-        {}, {"valu": [tail]},
+        {},
+        {"valu": [tail]},
         *[{"load": [["vload", 128 + 8 * lane, 112 + lane]]} for lane in range(8)],
         {"store": [["vstore", 0, 128]]},
     ]

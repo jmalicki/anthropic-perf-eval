@@ -40,15 +40,12 @@ def _local_domains(components, fixed, movable, size):
         possible, blocked = [], []
         for base in range(size - component.width + 1):
             overlaps = [
-                (base + offset, span) for offset, span in component.spans.items()
-                if occupied[base + offset] & span
+                (base + offset, span) for offset, span in component.spans.items() if occupied[base + offset] & span
             ]
             if not overlaps:
                 possible.append(base)
             else:
-                conflicts = frozenset(
-                    other for word, span in overlaps for other, time in owners[word] if span & time
-                )
+                conflicts = frozenset(other for word, span in overlaps for other, time in owners[word] if span & time)
                 if len(conflicts) <= 3:
                     blocked.append((len(conflicts), base, conflicts))
         domains[root] = possible
@@ -100,9 +97,11 @@ def keep_near(layout, size, preferred, *, budget=1.0):
             if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                 assignment = fixed | {root: solver.value(addr) for root, addr in addresses.items()}
                 return assignment, dict(
-                    status=solver.status_name(status), pinned=len(fixed),
+                    status=solver.status_name(status),
+                    pinned=len(fixed),
                     moved=sum(assignment[root] != base for root, base in preferred.items()),
-                    new=len(components) - len(preferred), deterministic_time=used,
+                    new=len(components) - len(preferred),
+                    deterministic_time=used,
                 )
         if not nearby or used >= budget:
             break
@@ -177,16 +176,17 @@ def _guided_recolor(layout, size, preferred, movable, *, remaining, used):
         if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             assignment.update({root: preferred[root] for root in flags if not solver.value(flags[root])})
     return assignment, dict(
-        status="guided", pinned=len(fixed),
+        status="guided",
+        pinned=len(fixed),
         moved=sum(assignment[root] != base for root, base in preferred.items()),
-        new=len(components) - len(preferred), deterministic_time=used,
+        new=len(components) - len(preferred),
+        deterministic_time=used,
     )
 
 
 def _preferred_addresses(old, new, logical_addresses):
     blocks = sorted(
-        (base, base + old.components[i].width, old.components[i].origin)
-        for i, base in logical_addresses.items()
+        (base, base + old.components[i].width, old.components[i].origin) for i, base in logical_addresses.items()
     )
     start = [block[0] for block in blocks]
     preferred = {}
@@ -203,14 +203,8 @@ def _verify_reaching(code, size, identities, expected):
     _, seen = trace_inputs(code, size)
     reads = 0
     for identity, inputs in zip(identities, seen, strict=True):
-        actual = tuple(
-            tuple((identities[src], lane) if src >= 0 else (-1, 0) for src, lane in refs)
-            for refs in inputs
-        )
-        wanted = tuple(
-            tuple((src, lane) if src >= 0 else (-1, 0) for src, lane in refs)
-            for refs in expected[identity]
-        )
+        actual = tuple(tuple((identities[src], lane) if src >= 0 else (-1, 0) for src, lane in refs) for refs in inputs)
+        wanted = tuple(tuple((src, lane) if src >= 0 else (-1, 0) for src, lane in refs) for refs in expected[identity])
         if actual != wanted:
             raise ValueError(f"calendar changed a reaching word for issue {identity}")
         reads += sum(map(len, inputs))
@@ -248,10 +242,16 @@ def materialize(kernel, offers, literals, choice, *, full_recolor=False):
         join_id = shift_id + 1
         current[offer.bias] = ("flow", ["vselect", original_bias, *bias_slot[2:]])
         palette = [current[j][1][1] for j in offer.shifted_palette]
-        added.extend((
-            (complement, "flow", ["vselect", shifted_bias, bias_slot[2], *palette]),
-            (join, "flow", ["vselect", joined_bias, final_slot[2 + offer.late_operand], shifted_bias, original_bias]),
-        ))
+        added.extend(
+            (
+                (complement, "flow", ["vselect", shifted_bias, bias_slot[2], *palette]),
+                (
+                    join,
+                    "flow",
+                    ["vselect", joined_bias, final_slot[2 + offer.late_operand], shifted_bias, original_bias],
+                ),
+            )
+        )
         current[i] = ("valu", ["multiply_add", final_slot[1], *first_slot[2:4], joined_bias])
         retired.add(offer.first)
         expected[i] = (*operands[offer.first][:2], vector(join_id))
