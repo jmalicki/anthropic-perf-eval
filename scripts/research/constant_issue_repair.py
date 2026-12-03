@@ -12,7 +12,7 @@ from pathlib import Path
 from ortools.sat.python import cp_model
 
 from problem import SCRATCH_SIZE, VLEN
-from scripts.kernel_lift import CAP, NON_SHIFTABLE, KOp
+from scripts.kernel_lift import CAP, NON_SHIFTABLE
 from scripts.research.affine_select_repack import issue, layouts, new_operation, read_json, verify_same_memory
 from scripts.research.core_guided_retiming import lift_tape
 from scripts.research.frozen_region import straight_line_slot_effects
@@ -44,6 +44,15 @@ def checked_ops(tape):
 def common_literal(states, word):
     left, right = (terms.const_value(scratch[word]) for terms, _, scratch in states)
     return left if left == right else None
+
+
+def lift_source(tape):
+    """Lift a checked tape and keep physical operation indices in bundle order."""
+    source = checked_ops(tape)
+    graph = lift_tape(tape["instrs"], list(layouts(tape)))
+    if any((a.cycle, a.engine, a.slot) != (b.cycle, b.engine, b.slot) for a, b in zip(source, graph.ops, strict=True)):
+        raise ValueError("lift changed the order of source operations")
+    return source, graph
 
 
 def common_constants(states):
@@ -89,11 +98,21 @@ def alternatives(op, known, states):
     return slots
 
 
+class EncodingFailure(ValueError):
+    """A valid calendar could not be encoded within the given solver budget."""
+
+    def __init__(self, message, deterministic_time=0.0):
+        super().__init__(message)
+        self.deterministic_time = deterministic_time
+
+
 def repair_tick(ops, states, budget):
     counts = Counter(op.engine for op in ops)
     original = [[(op.engine, op.slot)] for op in ops]
     if all(n <= CAP[e] for e, n in counts.items()):
         return original, 0.0
+    if budget <= 0:
+        raise EncodingFailure("fixed tick has no recovered encoding: deterministic budget exhausted")
     known = common_constants(states) if any(op.slot[0] in ("const", "add_imm") for op in ops) else None
     alts = [alternatives(op, known, states) for op in ops]
     model = cp_model.CpModel()
@@ -117,7 +136,10 @@ def repair_tick(ops, states, budget):
     solver.parameters.max_deterministic_time = budget
     result = solver.solve(model)
     if result not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
-        raise ValueError(f"fixed tick has no recovered encoding: {solver.status_name(result)}")
+        raise EncodingFailure(
+            f"fixed tick has no recovered encoding: {solver.status_name(result)}",
+            solver.response_proto.deterministic_time,
+        )
     chosen = [
         choices[next(i for i, f in enumerate(row) if solver.value(f))] for choices, row in zip(alts, flags, strict=True)
     ]
@@ -127,10 +149,14 @@ def repair_tick(ops, states, budget):
 def recover(tape, times, deterministic_time=1.0):
     if not math.isfinite(deterministic_time) or deterministic_time <= 0:
         raise ValueError("per-tick deterministic budget must be finite and positive")
-    source = checked_ops(tape)
+    source, graph = lift_source(tape)
+    return recover_lifted(tape, times, source, graph, deterministic_time)
+
+
+def recover_lifted(tape, times, source, graph, per_tick_budget, total_budget=math.inf):
+    """Encode a calendar using the already checked source and its dual-layout lift."""
     if not source or len(times) != len(source) or any(type(t) is not int or t < 0 for t in times):
         raise ValueError("expected one nonnegative integer tick per source operation")
-    graph = lift_tape(tape["instrs"], list(layouts(tape)))
     if any(times[a] + lag > times[b] for (a, b), lag in graph.edges.items()):
         raise ValueError("seed violates source dependencies")
     groups = defaultdict(list)
@@ -146,16 +172,35 @@ def recover(tape, times, deterministic_time=1.0):
     total = 0.0
     for tick in range(max(times) + 1):
         ops = groups[tick]
-        encodings, consumed = repair_tick(ops, states, deterministic_time)
+        try:
+            encodings, consumed = repair_tick(ops, states, min(per_tick_budget, total_budget - total))
+        except EncodingFailure as failure:
+            raise EncodingFailure(str(failure), total + failure.deterministic_time) from failure
         total += consumed
         bundle = defaultdict(list)
         emitted = []
         for op, slots in zip(ops, encodings, strict=True):
-            if slots != [(op.engine, op.slot)]:
-                moves.append({"tick": tick, "operation": op.index, "from": op.engine, "to": slots[0][0]})
+            changed = slots != [(op.engine, op.slot)]
+            locations = []
             for engine, slot in slots:
                 emitted.append(new_operation(len(emitted), tick, engine, slot))
+                if changed:
+                    locations.append({"engine": engine, "slot_index": len(bundle[engine])})
                 bundle[engine].append(slot)
+            if changed:
+                # Record positions while emitting the slots. Address-range matching
+                # is ambiguous for in-place arithmetic and overlapping operands.
+                moves.append(
+                    {
+                        "tick": tick,
+                        "operation": op.index,
+                        "from": op.engine,
+                        "to": slots[0][0],
+                        "source_tick": op.cycle,
+                        "source_slot": op.slot,
+                        "output_slots": locations,
+                    }
+                )
         if any(len(slots) > CAP[e] for e, slots in bundle.items()):
             raise ValueError("emitted bundle exceeds issue capacity")
         for state in states:
@@ -173,6 +218,13 @@ def recover(tape, times, deterministic_time=1.0):
     }
 
 
+def verify_reference(result, reference):
+    if layouts(result) != layouts(reference):
+        raise ValueError("reference and result must use identical benchmark shapes")
+    ops = checked_ops(result)
+    verify_same_memory(result, ops, [op.cycle for op in ops], checked_ops(reference))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
@@ -187,11 +239,10 @@ def main():
         parser.error("calendar digest differs from source")
     result, report = recover(source, plan["times"], args.deterministic_time)
     if args.reference:
-        ref = read_json(args.reference)
-        if layouts(result) != layouts(ref):
-            parser.error("reference and result must use identical benchmark shapes")
-        ops = checked_ops(result)
-        verify_same_memory(result, ops, [op.cycle for op in ops], checked_ops(ref))
+        try:
+            verify_reference(result, read_json(args.reference))
+        except ValueError as failure:
+            parser.error(str(failure))
     with args.out.open("x") as stream:
         stream.write(json.dumps(result, separators=(",", ":")) + "\n")
     print(json.dumps(report, indent=2))

@@ -207,3 +207,22 @@ def test_standalone_legacy_tape_does_not_assume_header_shape(monkeypatch, tmp_pa
     assert json.loads(output_path.read_text()) == source
     assert report["status"] == "unchanged" and not report["verified"]
     assert "forest_height must be an integer" in report["reason"]
+
+
+def test_shift_provenance_for_an_overlapping_vector_operand():
+    source = kernel(
+        [
+            {"load": [["const", 16, 7]]},
+            {"valu": [["vbroadcast", 24, 16]]},
+            {"alu": [["+", 40, 16, 16]], "valu": [["vbroadcast", 64 + 8 * k, 16] for k in range(6)]},
+            {"valu": [["+", 25, 24, 24]]},
+            {"store": [["vstore", 16, 25]]},
+        ]
+    )
+    result, report = recover(source, [0, 1, *([2] * 8), 3])
+    (shift,) = report["moves"]
+    assert shift["operation"] == 9
+    assert shift["source_tick"] == 3
+    assert shift["source_slot"] == ["+", 25, 24, 24]
+    assert shift["output_slots"] == [{"engine": "alu", "slot_index": k} for k in range(1, 9)]
+    assert result["instrs"][2]["alu"][1:] == [["+", 25 + k, 24 + k, 24 + k] for k in range(8)]
