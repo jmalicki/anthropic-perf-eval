@@ -391,8 +391,8 @@ def emit(g, start: list[int], shifted: set[int] | frozenset[int] = frozenset(), 
             b[op.engine].append(list(op.slot))
     if fusions and any(len(slots) > CAP[engine] for bundle in bundles for engine, slots in bundle.items()):
         raise ValueError("re-encoded schedule exceeds physical issue capacity")
-    if fusions and any(lag > 1 for lag in g.edges.values()):
-        # Explicit empty issue bundles preserve longer lags in supplied graphs.
+    if not all(bundles) and any(lag > 1 for lag in g.edges.values()):
+        # Keep empty issue ticks when compressing the calendar could shorten a supplied lag.
         return [dict(b) if b else {"alu": []} for b in bundles]
     return [dict(b) for b in bundles if b]
 

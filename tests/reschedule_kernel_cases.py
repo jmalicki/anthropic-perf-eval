@@ -324,3 +324,29 @@ def test_revectorized_emission_preserves_a_supplied_longer_lag():
     graph = _octet_graph([("store", ["vstore", 50, 0])], {(j, 8): 2 for j in range(8)})
     actual = reschedule_kernel.emit(graph, [0] * 8 + [2], revectorized=[tuple(range(8))])
     assert actual == [{"valu": [["^", 0, 16, 24]]}, {"alu": []}, {"store": [["vstore", 50, 0]]}]
+
+
+def test_scalar_choice_emission_preserves_a_supplied_longer_lag():
+    fixed_vectors = [("valu", ["vbroadcast", 80 + 8 * j, 140]) for j in range(6)]
+    store = ("store", ["vstore", 150, 0])
+    graph = _octet_graph(fixed_vectors + [store], {(j, 14): 2 for j in range(14)})
+    hint = [0] * 14 + [2]
+    times, shifted, result = reschedule_kernel.cpsat(
+        graph,
+        hint,
+        1,
+        30,
+        workers=1,
+        log=False,
+        target_horizon=3,
+        revectorize_alu=True,
+    )
+    assert result["status"] == "OPTIMAL"
+    assert result["octet_candidates"] == 1
+    assert result["revectorized"] == () and not shifted
+    assert times == hint
+    assert reschedule_kernel.emit(graph, times, shifted, result["revectorized"]) == [
+        {"alu": [slot for _, slot in _physical_octet()], "valu": [slot for _, slot in fixed_vectors]},
+        {"alu": []},
+        {"store": [store[1]]},
+    ]
