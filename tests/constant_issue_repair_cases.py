@@ -226,3 +226,33 @@ def test_shift_provenance_for_an_overlapping_vector_operand():
     assert shift["source_slot"] == ["+", 25, 24, 24]
     assert shift["output_slots"] == [{"engine": "alu", "slot_index": k} for k in range(1, 9)]
     assert result["instrs"][2]["alu"][1:] == [["+", 25 + k, 24 + k, 24 + k] for k in range(8)]
+
+
+def test_retiming_moves_the_source_receipt_to_the_report():
+    receipt = {"kind": "earlier-pass", "source_sha256": "earlier-tape"}
+    source = kernel([{"load": [["const", 7, 24]]}, {"alu": [["+", 8, 7, 7]]}]) | {"physical_postpass": receipt}
+    unchanged, original_report = recover(source, [0, 1])
+    assert unchanged == source
+    assert "parent_physical_postpass" not in original_report
+
+    changed, report = recover(source, [0, 2])
+    assert "physical_postpass" not in changed
+    assert report["parent_physical_postpass"] == receipt
+    assert source["physical_postpass"] == receipt
+
+
+def test_shape_dependent_literals_require_explicit_consistent_metadata():
+    from scripts.research.constant_issue_repair import verify_reference
+    from scripts.research.constant_issue_search import discover
+
+    tape = kernel([{"load": [["load", 8, 0]]}, {"flow": [["add_imm", 9, 8, 1009]]}])
+    missing = {k: v for k, v in tape.items() if k != "rounds"}
+    for invalid, field in ((missing, "rounds"), (tape | {"n_nodes": 17}, "n_nodes")):
+        with pytest.raises(ValueError, match=field):
+            discover(invalid)
+        with pytest.raises(ValueError, match=field):
+            recover(invalid, [0, 1])
+        with pytest.raises(ValueError, match=field):
+            verify_reference(tape, invalid)
+    with pytest.raises(ValueError, match="identical benchmark shapes"):
+        verify_reference(tape, tape | {"rounds": 3})

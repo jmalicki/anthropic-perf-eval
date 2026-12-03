@@ -46,10 +46,18 @@ def common_literal(states, word):
     return left if left == right else None
 
 
+def checked_layouts(tape):
+    shape = layouts(tape, require_complete=True)
+    nodes = tape.get("n_nodes", shape[0].n_nodes)
+    if type(nodes) is not int or nodes != shape[0].n_nodes:
+        raise ValueError("n_nodes must match the complete benchmark tree")
+    return shape
+
+
 def lift_source(tape):
     """Lift a checked tape and keep physical operation indices in bundle order."""
     source = checked_ops(tape)
-    graph = lift_tape(tape["instrs"], list(layouts(tape)))
+    graph = lift_tape(tape["instrs"], list(checked_layouts(tape)))
     if any((a.cycle, a.engine, a.slot) != (b.cycle, b.engine, b.slot) for a, b in zip(source, graph.ops, strict=True)):
         raise ValueError("lift changed the order of source operations")
     return source, graph
@@ -163,7 +171,7 @@ def recover_lifted(tape, times, source, graph, per_tick_budget, total_budget=mat
     for op, tick in zip(source, times, strict=True):
         groups[tick].append(op)
     states = []
-    for layout in layouts(tape):
+    for layout in checked_layouts(tape):
         terms = AliasTerms()
         states.append((terms, _WrittenMemory(terms, layout.header()), [terms.const(0)] * SCRATCH_SIZE))
 
@@ -209,17 +217,20 @@ def recover_lifted(tape, times, source, graph, per_tick_budget, total_budget=mat
     result = tape | {"instrs": out}
     actual = checked_ops(result)
     verify_same_memory(tape, actual, [op.cycle for op in actual], source)
-    return result, {
+    report = {
         "cycles": sum(bool(bundle) for bundle in out),
         "scheduled_ticks": len(out),
         "moves": moves,
         "deterministic_time": total,
         "sha256": instruction_digest(out),
     }
+    if "physical_postpass" in result and report["sha256"] != instruction_digest(tape["instrs"]):
+        report["parent_physical_postpass"] = result.pop("physical_postpass")
+    return result, report
 
 
 def verify_reference(result, reference):
-    if layouts(result) != layouts(reference):
+    if checked_layouts(result) != checked_layouts(reference):
         raise ValueError("reference and result must use identical benchmark shapes")
     ops = checked_ops(result)
     verify_same_memory(result, ops, [op.cycle for op in ops], checked_ops(reference))
