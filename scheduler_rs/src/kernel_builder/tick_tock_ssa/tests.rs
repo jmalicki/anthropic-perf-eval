@@ -4511,14 +4511,25 @@ fn test_translate_section_cycles_moves_split_shift_lanes() {
     let mut lanes: HashMap<usize, Vec<i32>> =
         [(1, vec![10, 10, 10, 10, 11, 11, 11, 11]), (9, vec![5; 8])].into_iter().collect();
     lanes.insert(1, vec![9, 9, 9, 9, 11, 11, 11, 11]);
-    assert_eq!(section_cycle_range(&ops, &lanes), (9, 11), "earlier lanes extend the section");
+    let fma = HashSet::new();
+    assert_eq!(section_cycle_range(&ops, &lanes, &fma), (9, 11), "earlier lanes extend the section");
     lanes.insert(1, vec![10, 10, 10, 10, 11, 11, 11, 11]);
-    assert_eq!(section_cycle_range(&ops, &lanes), (10, 11));
-    assert_eq!(section_cycle_range(&ops[3..], &lanes), (i32::MAX, i32::MIN), "nothing scheduled");
+    assert_eq!(section_cycle_range(&ops, &lanes, &fma), (10, 11));
+    assert_eq!(section_cycle_range(&ops[3..], &lanes, &fma), (i32::MAX, i32::MIN), "nothing scheduled");
     translate_section_cycles(&mut ops, &mut lanes, -7);
     assert_eq!(ops.iter().map(|o| o.cycle).collect::<Vec<_>>(), vec![3, 4, 11, -1]);
     assert_eq!(lanes[&1], vec![3, 3, 3, 3, 4, 4, 4, 4]);
     assert_eq!(lanes[&9], vec![5; 8], "lanes of ops outside the section do not move");
+}
+
+#[test]
+fn test_section_cycle_range_includes_terminal_two_op_select() {
+    let mut select = make_test_ssa_op(0, Engine::Flow, Opcode::SelectChoice, Some(VReg::vector(0)), vec![], vec![]);
+    select.cycle = 11;
+    select.sub_temp_vreg = Some(VReg::vector(1));
+    let lanes = HashMap::new();
+    assert_eq!(section_cycle_range(&[select.clone()], &lanes, &HashSet::new()), (11, 11));
+    assert_eq!(section_cycle_range(&[select], &lanes, &HashSet::from([0])), (11, 12));
 }
 
 /// Every emission the generator offers today implies all of its main-memory edges through

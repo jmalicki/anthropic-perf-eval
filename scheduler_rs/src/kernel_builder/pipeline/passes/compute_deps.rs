@@ -7,7 +7,7 @@ use crate::kernel_builder::barrier_elision::{count_barriers, elide_barriers};
 use crate::kernel_builder::config::GreedyBarrierMode;
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::memory_contract::check_store_legality;
-use crate::kernel_builder::memory_deps::{add_barrier_dependencies, compute_memory_dependencies};
+use crate::kernel_builder::memory_deps::{add_barrier_dependencies, compute_memory_dependencies_with_sinks};
 use crate::kernel_builder::packet_select;
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 
@@ -47,7 +47,10 @@ impl Pass for ComputeDependenciesPass {
         }
         // Memory edges are filtered against data paths only, before the barrier edges are
         // added: barriers are elided before CP-SAT, so they cannot be what implies an edge.
-        let mem = compute_memory_dependencies(&mut ctx.ops)?;
+        let compiler = &ctx.config.compiler;
+        let shape = compiler.transform_n_nodes.zip(compiler.transform_batch_size)
+            .filter(|_| compiler.relax_dead_sink_waw);
+        let mem = compute_memory_dependencies_with_sinks(&mut ctx.ops, shape)?;
         // These edges order scratch versions of overlapping packet loads. They
         // have the same issue latencies as the main-memory ordering edges.
         for (source, target, kind) in packet_select::scratch_edges(

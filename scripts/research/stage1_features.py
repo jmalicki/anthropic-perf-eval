@@ -369,6 +369,7 @@ def solve(
     timeout: float = 10.0,
     joint: bool = True,
     memory_contract: str = "graded",
+    deterministic_time: float | None = None,
 ) -> list[dict]:
     """Minimise the valid row bound over all literals; return the `top` best distinct
     assignments (no-good cuts exclude ones already returned: dominated by construction)."""
@@ -399,6 +400,12 @@ def solve(
                 m.AddImplication(x[name], o[(r, gg)])
         for s in SITES:
             m.AddImplication(o[s], x["CF"])  # overlap needs child-first packets
+        # A reduced shape lists the sites that exist there (scripts/research/stage1_small.py).
+        if "allowed_sites" in table:
+            allowed = {tuple(x) for x in table["allowed_sites"]}
+            for s in SITES:
+                if s not in allowed:
+                    m.Add(o[s] == 0)
         # Records (v1 structure). A record user cannot also take the family strided select
         # (overlap) for that group: the forms cannot coexist (an exclusion, not a cut).
         rec = {k: m.NewBoolVar(f"record:d{k[0]}:{k[1]}") for k in RECORDS}
@@ -425,6 +432,11 @@ def solve(
             andv[name] = v
         for g, val in (fix or {}).items():
             m.Add(x[g] == int(val))
+        # A global without a calibrated coefficient (its probe did not build at this shape) would
+        # enter at zero cost: fix it off and report it.
+        missing = [g for g in GLOBALS if g not in table["coef"]]
+        for g in missing:
+            m.Add(x[g] == 0)
         T = m.NewIntVar(0, 100_000, "T")
 
         def row_expr(key):
@@ -464,9 +476,28 @@ def solve(
         solver = cp_model.CpSolver()
         solver.parameters.num_workers = 1
         solver.parameters.max_time_in_seconds = timeout
+        if deterministic_time is not None:
+            solver.parameters.max_deterministic_time = deterministic_time
         status = solver.Solve(m)
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             break
+        solve_cost = {}
+        if deterministic_time is not None:
+            consumed = solver.response_proto.deterministic_time
+            stop = (
+                "proved"
+                if status == cp_model.OPTIMAL
+                else "wall-clock backstop"
+                if solver.WallTime() >= 0.98 * timeout and consumed < deterministic_time
+                else "deterministic budget"
+            )
+            solve_cost = {
+                "solver_cost": {
+                    "deterministic_budget": deterministic_time,
+                    "deterministic_time": consumed,
+                    "stop": stop,
+                }
+            }
         g = {k: bool(solver.Value(v)) for k, v in x.items()}
         s = {k for k, v in o.items() if solver.Value(v)}
         lits = {k for k, v in g.items() if v}
@@ -475,6 +506,10 @@ def solve(
         jb, jx = joint_bound(pred)
         restricted = [RESTRICTIONS[n] for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
         restricted.append(RESTRICTIONS["record-exclusions"])
+        restricted += [
+            f"H: {g} fixed off: its probe did not build at this shape (unavailable here, or a build defect)"
+            for g in missing
+        ]
         restricted += [RESTRICTIONS[n] for n in ("chain-all-or-nothing", "offer-additivity") if offers]
         results.append(
             {
@@ -493,6 +528,7 @@ def solve(
                 "records": sorted(k for k, v in rec.items() if solver.Value(v)),
                 "optimal_for_restricted_model": status == cp_model.OPTIMAL,
                 "uncalibrated_fixed": restricted,
+                **solve_cost,
             }
         )
         cuts.append({"g": g, "s": s})
@@ -623,6 +659,7 @@ def main() -> int:
     s = sub.add_parser("solve")
     s.add_argument("table")
     s.add_argument("--top", type=int, default=8)
+    s.add_argument("--deterministic-time", type=float, help="work budget per solve")
     s.add_argument("--no-joint", action="store_true", help="leave SelectChoice out of every row")
     s.add_argument(
         "--memory-contract",
@@ -687,7 +724,16 @@ def main() -> int:
         for spec in args.offer:
             name, ssa_path, *kernel = spec.split(",")
             add_offer(table, name, ssa_path, kernel[0] if kernel else None)
-        for res in solve(table, args.top, joint=not args.no_joint, memory_contract=args.memory_contract):
+        if args.deterministic_time is not None and args.deterministic_time <= 0:
+            ap.error("--deterministic-time must be positive")
+        for res in solve(
+            table,
+            args.top,
+            timeout=300.0 if args.deterministic_time is not None else 10.0,
+            joint=not args.no_joint,
+            memory_contract=args.memory_contract,
+            deterministic_time=args.deterministic_time,
+        ):
             print(json.dumps(res))
         for target in TARGETS:
             print(json.dumps({"target": target}))

@@ -1986,6 +1986,14 @@ pub struct CompilerConfig {
     pub packet_grandchild_bank_limit: Option<usize>,
     /// Reuse the same leased discard window across disjoint packet reload banks.
     pub packet_grandchild_shared_sink: bool,
+    /// Maximum distinct leased reload banks. None uses the transform's usual four.
+    pub packet_grandchild_reload_banks: Option<usize>,
+    /// Route selected children through a distinct reload bank.
+    pub packet_child_dedicated_bank: bool,
+    /// Omit sink-only WAW edges with an unobserved interval and guaranteed restore.
+    pub relax_dead_sink_waw: bool,
+    /// Child selectors borrowing the bank and first route of a matched grandchild.
+    pub packet_child_shared_bank_sites: Vec<(usize, usize)>,
     /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
     pub packet_grandchild_bank_sites: Option<Vec<(usize, usize)>>,
     /// Optional counts of compiler-discovered pack XOR sites by consumer round.
@@ -2078,6 +2086,8 @@ pub enum TransformKind {
     RouteLanesBankSites,
     /// Reuse an earlier identical pure expression.
     PureCse,
+    /// Reuse equal expressions after deferred packet addresses become live.
+    LatePureCse,
     PackXor,
     PacketGrandchildBank,
     SharedRoute,
@@ -2098,7 +2108,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 31] = [
+    pub const ALL: [TransformKind; 32] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2122,6 +2132,7 @@ impl TransformKind {
         TransformKind::TwoBitPath,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
+        TransformKind::LatePureCse,
         TransformKind::PackXor,
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
@@ -2173,6 +2184,7 @@ impl TransformKind {
             TransformKind::TwoBitPath => "two-bit-path",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
+            TransformKind::LatePureCse => "late-pure-cse",
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
@@ -2249,6 +2261,10 @@ impl Default for CompilerConfig {
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
             packet_grandchild_shared_sink: false,
+            packet_grandchild_reload_banks: None,
+            packet_child_dedicated_bank: false,
+            relax_dead_sink_waw: false,
+            packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,
             route_lane_sites: None,
             pack_xor_prefix: None,
@@ -2475,7 +2491,7 @@ impl KernelConfig {
         // PackXor is scratch-only when no child-arm bank is requested.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
-                TransformKind::PureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
+                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants));
@@ -2495,9 +2511,8 @@ impl KernelConfig {
         }
 
         if let Some(sites) = &self.compiler.route_lane_sites {
-            if self.compiler.route_lane_site.is_some()
-                || self.compiler.transforms.last() != Some(&TransformKind::RouteLanesScratchOne)
-            {
+            let terminal = self.compiler.transforms.iter().rfind(|&&kind| kind != TransformKind::LatePureCse);
+            if self.compiler.route_lane_site.is_some() || terminal != Some(&TransformKind::RouteLanesScratchOne) {
                 return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
             }
             let unique: std::collections::HashSet<_> = sites.iter().collect();
@@ -2514,8 +2529,25 @@ impl KernelConfig {
                     self.spec.rounds, self.spec.n_groups()));
             }
         }
+        if self.compiler.packet_child_dedicated_bank && self.compiler.packet_child_shared_bank_sites.is_empty() {
+            return Err("packet_child_dedicated_bank requires selected child sites".into());
+        }
+        if !self.compiler.packet_child_shared_bank_sites.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            if !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
+                || self.compiler.packet_child_shared_bank_sites.iter().any(|&(r, g)| {
+                    r >= self.spec.rounds || g >= self.spec.n_groups() || !seen.insert((r, g))
+                }) {
+                return Err("packet_child_shared_bank_sites requires packet-grandchild-bank and distinct in-range round/group pairs".into());
+            }
+        }
         if self.compiler.packet_grandchild_shared_sink && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
             return Err("packet_grandchild_shared_sink requires packet-grandchild-bank".into());
+        }
+        if let Some(count) = self.compiler.packet_grandchild_reload_banks {
+            if count == 0 || !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
+                return Err("packet_grandchild_reload_banks requires a positive count and packet-grandchild-bank".into());
+            }
         }
         if self.compiler.packet_grandchild_bank_limit.is_some()
             && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
@@ -2562,6 +2594,10 @@ impl KernelConfig {
         }
         if self.compiler.shared_route.is_some() && !self.compiler.transforms.contains(&TransformKind::SharedRoute) {
             return Err("shared_route needs --transform shared-route".into());
+        }
+        let late_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::LatePureCse).count();
+        if late_cse_count > 1 {
+            return Err("--transform late-pure-cse may be given only once".into());
         }
         let pure_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::PureCse).count();
         if pure_cse_count > 1 {
@@ -2701,10 +2737,10 @@ pub fn merged_hash_stage_constants(first: usize) -> Option<(i64, i64, i64, i64)>
 
 /// Reject greedy shape options that would be silently ignored (review of #76).
 ///
-/// * `greedy_select_overflow_limit` only means something with `greedy_select_overflow = "valu"`.
+/// * `greedy_select_overflow_limit` only applies with `greedy_select_overflow = "valu"` or `"valu2"`.
 /// * `greedy_flow_priority = "feeds-load-first"` is a wavefront ordering; the FIFO priority
 ///   never reads it.
-/// * `greedy_select_overflow = "valu"` decides each select's form in the greedy; a fixed
+/// * `greedy_select_overflow = "valu"` or `"valu2"` decides each select's form in the greedy; a fixed
 ///   select encoding (`select_choice` other than `optimize`), the select-choice hint pass or
 ///   `schedule_with_fixed_choices` owns that decision, and the greedy then never overflows.
 ///
@@ -2722,9 +2758,10 @@ pub fn check_greedy_shape_combinations(
     enable_select_choice_hint_pass: bool,
     enable_schedule_with_fixed_choices: bool,
 ) -> Result<(), String> {
-    if greedy_select_overflow_limit.is_some() && greedy_select_overflow != "valu" {
+    let overflow_enabled = matches!(greedy_select_overflow, "valu" | "valu2");
+    if greedy_select_overflow_limit.is_some() && !overflow_enabled {
         return Err("greedy_select_overflow_limit (--greedy-select-overflow-limit) needs \
-                    greedy_select_overflow = 'valu' (--greedy-select-overflow valu); otherwise it is ignored"
+                    greedy_select_overflow = 'valu' or 'valu2'; otherwise it is ignored"
             .to_string());
     }
     if greedy_load_priority != "key" && greedy_priority != GreedyPriorityKind::Wavefront {
@@ -2748,7 +2785,7 @@ pub fn check_greedy_shape_combinations(
             greedy_alu_priority
         ));
     }
-    if greedy_select_overflow == "valu" {
+    if overflow_enabled {
         let owner = if select_choice != "optimize" {
             Some(format!("select_choice = '{}' (--select-choice {})", select_choice, select_choice))
         } else if enable_select_choice_hint_pass {
@@ -2760,9 +2797,8 @@ pub fn check_greedy_shape_combinations(
         };
         if let Some(owner) = owner {
             return Err(format!(
-                "greedy_select_overflow = 'valu' (--greedy-select-overflow valu) is ignored when {} owns \
-                 the select encoding",
-                owner
+                "greedy_select_overflow = '{greedy_select_overflow}' (--greedy-select-overflow {greedy_select_overflow}) \
+                 is ignored when {owner} owns the select encoding"
             ));
         }
     }

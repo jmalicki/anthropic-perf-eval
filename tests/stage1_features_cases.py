@@ -48,3 +48,12 @@ def test_cert_rows_do_not_bind_the_model():
     probes = {"base": base, **{g: base for g in sf.GLOBALS}}
     best = sf.solve(sf.table_from_probes(probes), top=1)[0]
     assert best["predicted_objective"] == 10 and best["cert_estimate"] == 100
+
+
+def test_allowed_sites_limit_the_model():
+    base = {"arith:0:0": 600}
+    probes = {"base": base, **{g: base for g in sf.GLOBALS}, "site:15": {"arith:0:0": 540}}
+    table = sf.table_from_probes(probes)
+    assert len(sf.solve(table, top=1)[0]["sites"]) == 32
+    table["allowed_sites"] = [[15, 0], [15, 1]]
+    assert sf.solve(table, top=1)[0]["sites"] == [(15, 0), (15, 1)]
