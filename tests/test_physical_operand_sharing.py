@@ -12,7 +12,7 @@ def test_physical_operand_sharing_cases():
     subprocess.run([sys.executable, "-m", "pytest", "-q", str(cases)], check=True)
 
 
-@pytest.mark.parametrize("target", ["parent", "schedule", "bound"])
+@pytest.mark.parametrize("target", ["parent", "schedule", "bound", "casefold"])
 def test_generator_refuses_aliases_before_native_or_bound_stage_writes(tmp_path, target):
     paths = {
         "schedule": tmp_path / "schedule.json",
@@ -21,11 +21,19 @@ def test_generator_refuses_aliases_before_native_or_bound_stage_writes(tmp_path,
         "bound": tmp_path / "schedule.bound.json",
         "kernel": tmp_path / "result.kernel.json",
     }
-    for role, path in paths.items():
-        if role != "kernel":
-            path.write_text(role)
-    paths["kernel"].hardlink_to(paths[target])
-    before = {name: path.read_bytes() for name, path in paths.items()}
+    if target == "casefold":
+        probe = tmp_path / "case-probe"
+        probe.touch()
+        if not (tmp_path / "CASE-PROBE").exists():
+            pytest.skip("case-sensitive filesystem")
+        probe.unlink()
+        paths["kernel"] = paths["parent"].with_name(paths["parent"].name.upper())
+    else:
+        for role, path in paths.items():
+            if role != "kernel":
+                path.write_text(role)
+        paths["kernel"].hardlink_to(paths[target])
+    before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
     child = """
 import sys
 import generate_ssa_kernel as generator
@@ -55,4 +63,4 @@ sys.exit(generator.main())
     result = subprocess.run(argv, capture_output=True, text=True, check=False)
     assert result.returncode == 2, result.stderr
     assert "aliases" in result.stderr
-    assert before == {name: path.read_bytes() for name, path in paths.items()}
+    assert before == {path.name: path.read_bytes() for path in tmp_path.iterdir()}

@@ -7,6 +7,7 @@ import pytest
 
 from scripts.research import physical_operand_sharing
 from scripts.research.physical_operand_sharing import Choice, Operand, share, solve
+from scripts.output_paths import require_distinct_outputs
 
 
 def test_joint_selection_keeps_one_shared_support_for_two_operands():
@@ -108,12 +109,20 @@ def test_standalone_aliases_are_refused_without_touching_files(tmp_path, monkeyp
     assert before == {name: path.read_bytes() for name, path in paths.items()}
 
 
-def test_nonexistent_output_and_report_cannot_use_the_same_path(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("case_alias", [False, True])
+def test_nonexistent_output_and_report_cannot_alias(tmp_path, monkeypatch, capsys, case_alias):
     path = tmp_path / "new.json"
+    report = tmp_path / "NEW.JSON" if case_alias else path
+    if case_alias:
+        probe = tmp_path / "case-probe"
+        probe.touch()
+        if not (tmp_path / "CASE-PROBE").exists():
+            pytest.skip("case-sensitive filesystem")
+        probe.unlink()
     source = tmp_path / "source.json"
     source.write_text("source")
     monkeypatch.setattr(
-        sys, "argv", ["physical_operand_sharing", str(source), "--out", str(path), "--report", str(path)]
+        sys, "argv", ["physical_operand_sharing", str(source), "--out", str(path), "--report", str(report)]
     )
     with pytest.raises(SystemExit) as error:
         physical_operand_sharing.main()
@@ -121,3 +130,12 @@ def test_nonexistent_output_and_report_cannot_use_the_same_path(tmp_path, monkey
     assert "aliases" in capsys.readouterr().err
     assert source.read_text() == "source"
     assert not path.exists()
+    assert not report.exists()
+
+
+def test_preflight_removes_reservations_for_distinct_outputs(tmp_path):
+    source = tmp_path / "input"
+    source.write_text("parent")
+    require_distinct_outputs((tmp_path / "tape", tmp_path / "report"), inputs=(source,))
+    assert list(tmp_path.iterdir()) == [source]
+    assert source.read_text() == "parent"
