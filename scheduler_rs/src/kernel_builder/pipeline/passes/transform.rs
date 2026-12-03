@@ -43,6 +43,7 @@ use crate::kernel_builder::transform::{memory_forward::apply_memory_forward, Mem
 use crate::kernel_builder::transform::fused_load_window::apply_fused_load_window;
 use crate::kernel_builder::transform::pack_xor::{apply_pack_xor, apply_pack_xor_banks};
 use crate::kernel_builder::transform::packet_grandchild_bank;
+use crate::kernel_builder::transform::address_cse::apply_address_cse;
 use crate::kernel_builder::transform::pure_cse::apply_pure_cse;
 use crate::kernel_builder::transform::vector_constants::{apply_vector_constant_offers, apply_vector_constants};
 use crate::kernel_builder::SsaProgram;
@@ -120,6 +121,7 @@ pub fn apply_transform_with(
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
         TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
+        TransformKind::AddressCse => rule_outcome(apply_address_cse(program, layout()?)?),
         TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
         TransformKind::VectorConstantsChoice => rule_outcome(apply_vector_constant_offers(program)?),
         TransformKind::PureCse => {
@@ -251,14 +253,15 @@ impl Pass for TransformPass {
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
         let mut transforms = ctx.config.compiler.transforms.clone();
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
-        transforms.retain(|&transform| transform != TransformKind::LatePureCse);
+        let address_cse = transforms.contains(&TransformKind::AddressCse);
+        transforms.retain(|&transform| !matches!(transform, TransformKind::LatePureCse | TransformKind::AddressCse));
         let ordinal = ctx.config.compiler.route_lane_site;
         if ordinal.is_some() && !matches!(
             transforms.last(), Some(TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne)
         ) {
             return Err("route_lane_site requires a terminal one-site lane routing transform".into());
         }
-        if transforms.is_empty() && !late_cse && ctx.config.compiler.address_forms.is_empty() {
+        if transforms.is_empty() && !late_cse && !address_cse && ctx.config.compiler.address_forms.is_empty() {
             return Ok("none".into());
         }
         if transforms.iter().rev().skip(1).any(|t| {
@@ -432,7 +435,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::SharedRoute) => String::new(),
                         (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
                         (None, TransformKind::VectorConstantsChoice) => " (no live broadcast of a derivable constant)".into(),
-                        (None, TransformKind::PureCse | TransformKind::LatePureCse) => " (no eligible duplicate pure expressions)".into(),
+                        (None, TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse) => " (no eligible duplicate pure expressions)".into(),
                         (None, TransformKind::HashTailFold) => {
                             " (every restore's lazy word has another reader, e.g. the branch bit; values-only output?)".into()
                         }
@@ -534,6 +537,28 @@ impl Pass for TransformPass {
                 eprintln!("[transform] {summary}");
             }
             summaries.push(summary);
+        }
+        if address_cse {
+            let program = SsaProgram {
+                ops: std::mem::take(&mut ctx.ops),
+                vreg_def: std::mem::take(&mut ctx.vreg_def),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: std::mem::take(&mut ctx.const_alternatives),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: std::mem::take(&mut ctx.vector_group_lanes),
+            };
+            let (p, outcome) = apply_transform_with(program, TransformKind::AddressCse, batch_size, n_nodes)?;
+            if let Some(reason) = outcome.refused {
+                return Err(format!("address-cse refused: {reason}"));
+            }
+            ctx.ops = p.ops;
+            ctx.vreg_def = p.vreg_def;
+            ctx.vreg_count = p.vreg_count;
+            ctx.const_alternatives = p.const_alternatives;
+            ctx.zero_vreg = p.zero_vreg;
+            ctx.vector_group_lanes = p.vector_group_lanes;
+            ctx.transform_sites.push(("address-cse".into(), outcome.sites));
+            summaries.push(outcome.summary);
         }
         Ok(summaries.join("; "))
     }
