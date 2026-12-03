@@ -8,6 +8,7 @@ from pathlib import Path
 from problem import SCRATCH_SIZE
 from scripts.research.affine_select_repack import issue, layouts, phased_slots, read_json, verify_same_memory
 from scripts.research.constant_splat_calendar import operations, source_slots
+from scripts.research.physical_operand_sharing import instruction_sha
 from verification.kernel_dataflow import _WrittenMemory
 from verification.memory_alias import AliasTerms
 from verification.packet_layout_frame import validate_straight_line_tape
@@ -98,7 +99,12 @@ def rewrite(tape, *, allow_any_producer=False):
     validate_straight_line_tape(output["instrs"])
     emitted = operations(source_slots(output))
     verify_same_memory(tape, emitted, [op.cycle for op in emitted], ops)
-    return output, {"rewritten_stores": len(replacements), "removed_address_adds": len(deleted)}
+    report = {"rewritten_stores": len(replacements), "removed_address_adds": len(deleted)}
+    if "physical_postpass" in output and instruction_sha(tape) != instruction_sha(output):
+        report["parent_physical_postpass"] = output.pop("physical_postpass")
+        report["parent_instruction_sha256"] = instruction_sha(tape)
+        report["result_instruction_sha256"] = instruction_sha(output)
+    return output, report
 
 
 def main():

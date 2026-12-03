@@ -45,3 +45,24 @@ def test_only_both_header_equalities_authorize_an_alias():
     # Reuse from address 11 is no longer possible when that word changes.
     src["instrs"][2]["load"] = [["const", 11, 99]]
     assert rewrite(src, allow_any_producer=True)[1]["removed_address_adds"] == 0
+
+
+def test_rewritten_and_empty_normalized_tapes_preserve_parent_receipt_only_in_report():
+    from scripts.research.physical_operand_sharing import instruction_sha
+
+    for src in (
+        tape(
+            {"load": [["const", 11, 20]]},
+            {"alu": [["+", 12, 11, 11]]},
+            {"alu": [["+", 13, 11, 11]]},
+            {"store": [["store", 13, 41]]},
+        ),
+        tape({"alu": [], "load": [["const", 10, 1]]}),
+    ):
+        old = instruction_sha(src)
+        src["physical_postpass"] = {"result_instruction_sha256": old}
+        result, report = rewrite(src)
+        assert "physical_postpass" not in result
+        assert report["parent_physical_postpass"] == src["physical_postpass"]
+        assert report["parent_instruction_sha256"] == old
+        assert report["result_instruction_sha256"] == instruction_sha(result) != old
