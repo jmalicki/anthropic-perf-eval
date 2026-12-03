@@ -59,3 +59,11 @@ def test_frozen_machine_sharing_and_dead_arithmetic(tmp_path):
     assert "Source arithmetic lanes 3" in result.stdout
     assert "1 samples: at least 0 arithmetic lanes" in result.stdout
     assert "4 samples: at least 1 arithmetic lanes, at most 2 removable" in result.stdout
+    # The VM constructs a complete tree from height. A conflicting node count
+    # would run a different memory layout from the one named by the tape.
+    for wrong_nodes in (1, 3.0, True):
+        tape["n_nodes"] = wrong_nodes
+        path.write_text(json.dumps(tape))
+        invalid = subprocess.run(result.args, cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+        assert invalid.returncode != 0
+        assert "n_nodes must match the complete benchmark tree" in invalid.stderr

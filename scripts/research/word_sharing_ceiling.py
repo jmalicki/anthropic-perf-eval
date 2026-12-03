@@ -89,11 +89,11 @@ def sharing_bound(words, roots, classes, constant):
 
 
 def measure(tape, samples, first_seed=0):
-    from verification.memory_alias import MemLayout
+    from scripts.research.constant_issue_repair import checked_layouts
 
     if samples < 1:
         raise ValueError("at least one sample is required")
-    layout = MemLayout.from_metadata(tape, require_complete=True)
+    layout, _ = checked_layouts(tape)
     words, roots, outputs = word_graph(tape)
     classes = [0] * len(words)
     constant = [True] * len(words)
