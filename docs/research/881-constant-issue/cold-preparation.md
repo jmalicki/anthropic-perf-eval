@@ -28,7 +28,7 @@ uv run python scripts/build_slot.py run --slot S --who cold-op-sharing \
     --deterministic-time 1 --out "$run/prepared.json" --report "$run/sharing-report.json"
 ```
 
-Use the compiler from #432 to search the generated physical graph. Its only comparison input is the same pinned 882 kernel.
+The cold search at #432 head `da0e2ad1` consumed 72.854602 deterministic units and emitted the same complete JSON as the [pinned 881-cycle kernel](kernel.json.gz). Its ordered instruction SHA-256 is `b7a87c948961d47829f6904c09d2f95417409a5ce4c93fc16314921af721996e`. The compiler's only comparison input was the original 882 kernel. The prepared archive and saved calendar were unnecessary for the search.
 
 ```sh
 uv run python scripts/build_slot.py run --slot S --who cold-contraction \
@@ -39,3 +39,6 @@ uv run python scripts/build_slot.py run --slot any-build --who cold-check \
   --purpose 'Replay the recovered tape' --minutes 4 -- \
   scripts/check_upstream.sh --strict --kernel "$run/recovered.json"
 ```
+
+
+The recovered output passed all eight strict frozen speed thresholds and held the frame-preserving contract on both the frozen seven-word header and the local eight-word header.
