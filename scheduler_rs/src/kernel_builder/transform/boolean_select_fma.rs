@@ -174,8 +174,10 @@ pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u3
     let resolve =
         |ops: &mut [SsaOp]| compute_ssa_dependencies(ops, &defs, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
     resolve(&mut setup_ops);
-    for group in &mut groups {
-        resolve(&mut group.implementations[1].ops);
+    let mut templates: Vec<_> = groups.iter_mut().flat_map(|g| g.implementations[1].ops.drain(..)).collect();
+    resolve(&mut templates);
+    for (group, fma) in groups.iter_mut().zip(templates) {
+        group.implementations[1].ops.push(fma);
     }
 
     let start = ctx.ops.len();

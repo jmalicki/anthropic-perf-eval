@@ -1,0 +1,23 @@
+# Native Boolean select FMA offers
+
+With `--cpsat-boolean-select-fma`, the full-kernel compiler offers a VALU FMA alongside an eligible FLOW VSELECT. The rewrite applies when the predicate is proved Boolean and the two broadcast scalars have the same affine base. For lane predicate \(p\) and arms \(x+a\) and \(x+b\), the FMA computes \(p(a-b)+(x+b)\) modulo \(2^{32}\).
+
+The matcher follows SSA definitions. It uses exact scalar constants and proves Boolean values from comparisons and bitwise masks. It needs no input samples, group identities, scratch addresses or actual schedule positions. The inline program and greedy schedule retain the VSELECTs. The compiler reuses a defined delta vector when possible. A new delta otherwise uses an existing scalar constant, a scalar subtraction from zero, or a load of the literal, followed by a broadcast. Choices with the same delta share the setup. The native model adds its issue and scratch intervals when an FMA uses it, then lowers the selected implementation.
+
+Shared SUBs from existing SelectChoice nodes can coexist when their full input lane definitions and consumers remain mandatory. A conflicting optional definition is rejected. Use `--cpsat-makespan-rows floor` to enable the existing projected makespan bound with implementation groups.
+
+## Full native reserve control
+
+The [883 reserve plan](../studies/stage1-graded-883-plan.json) generates 124 affine offers with a single shared two-issue setup. Physical parent operation 797 in the [882 affine repair](882-affine-flow/README.md) corresponds to an ordinary native VSELECT whose true-arm scalar subtracts six from the false-arm scalar. The compiler automatically offers that same \(-6\) FMA. The arm remains optional and the full model includes all original issue and scratch constraints.
+
+The native offer model with default shared SUBs has 72,396 variables, 124 exactly-one implementation rows and a complete feasible 883 hint. At 12 requested deterministic units, solver status was FEASIBLE after 12.0002 units with makespan 883 and lower bound 880. All 124 groups retained the inline VSELECT, and both setup producers were absent. The lowered tape matches the original instruction-list digest `4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b`. The independent kernel proof and replay on both supported headers passed. The model export has SHA-256 `befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0`.
+
+| Placed tape | ALU | VALU | LOAD | FLOW | STORE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native reserve hint and returned incumbent | 10,471 | 5,273 | 1,655 | 861 | 95 |
+
+A separate 882 decision used the same native model. It fixed the implementation choice for that affine site and supplied timing neighborhoods of ±2 ticks around verified physical lineage where available. The 23,277 hints included 7,280 lane timings and six synchronous shifts identified by matching original port lineage. The decision returned UNKNOWN at 4.001535 deterministic units with 11,972 branches, 46 conflicts and bound 880. This radius-limited solve left 882 unresolved. The published post-scheduling 882 uses further physical rewrites and remains a separate result.
+
+Reduced native regressions require the solver to select an FMA, resolve the shared optional setup, and replay the resulting SSA against the VSELECT program on wraparound words. Separate tests exercise a non-Boolean mask and reject shared SUBs with optional input definitions.
+
+To reproduce the production observation, follow the [native 883 driver](native-883-cpsat.md) with `cpsat_boolean_select_fma=True` and `cpsat_makespan_rows="floor"`. Use the exact reserve plan's recorded address encodings.
