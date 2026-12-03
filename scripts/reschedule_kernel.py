@@ -467,13 +467,20 @@ def cpsat(
 # =============================================================================
 
 
-def emit(g, start: list[int], shifted: set[int] | frozenset[int] = frozenset(), revectorized=()) -> list[dict]:
+def emit(
+    g,
+    start: list[int],
+    shifted: set[int] | frozenset[int] = frozenset(),
+    revectorized=(),
+    *,
+    preserve_empty_ticks: bool = False,
+) -> list[dict]:
     """Materialize issue cycles and any selected arithmetic encodings."""
     fusions = verified_octets(g.ops, start, revectorized)
     replaced = {lane for lanes in fusions.values() for lane in lanes[1:]}
     if fusions and any(start[b] < start[a] + lag for (a, b), lag in g.edges.items()):
         raise ValueError("re-encoded schedule violates original lane dependencies")
-    T = max(start) + 1
+    T = max(start, default=-1) + 1
     bundles: list[dict] = [collections.defaultdict(list) for _ in range(T)]
     for i, op in enumerate(g.ops):
         if i in replaced:
@@ -489,8 +496,8 @@ def emit(g, start: list[int], shifted: set[int] | frozenset[int] = frozenset(), 
             b[op.engine].append(list(op.slot))
     if fusions and any(len(slots) > CAP[engine] for bundle in bundles for engine, slots in bundle.items()):
         raise ValueError("re-encoded schedule exceeds physical issue capacity")
-    if not all(bundles) and any(lag > 1 for lag in g.edges.values()):
-        # Keep empty issue ticks when compressing the calendar could shorten a supplied lag.
+    if preserve_empty_ticks or (not all(bundles) and any(lag > 1 for lag in g.edges.values())):
+        # Charge empty ticks when exact clocks or non-unit lags matter.
         return [dict(b) if b else {"alu": []} for b in bundles]
     return [dict(b) for b in bundles if b]
 

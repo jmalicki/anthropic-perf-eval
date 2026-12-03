@@ -301,6 +301,20 @@ fn rewrite_and_check(before: &SsaProgram, spec: &ProblemSpec, label: &str) -> (S
 }
 
 #[test]
+fn test_select_bits_path_recovers_a_bits_flow_top_predicate() {
+    let spec = ProblemSpec { cached_select: CachedSelect::BitsFlow, ..spec5(IndexForm::Mirrored) };
+    let before = raw_program(&spec);
+    let (sites, _) = sites(&before, &rule());
+    let top = sites
+        .iter()
+        .find(|site| site.round == Some(3) && before.ops[site.op].opcode == Opcode::Lt)
+        .expect("the oldest index bit is a comparison for BitsFlow");
+    let (after, report) = rewrite_and_check(&before, &spec, "BitsFlow top predicate");
+    assert_eq!(report.n_sites(), 160);
+    assert!(!after.ops.iter().any(|op| op.dest == Some(top.output)));
+}
+
+#[test]
 fn test_select_bits_refuses_a_wrong_shift_amount() {
     let spec = spec5(IndexForm::Mirrored);
     let mut p = raw_program(&spec);
