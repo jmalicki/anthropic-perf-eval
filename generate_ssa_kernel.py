@@ -50,6 +50,7 @@ from kernel_build_args import (
     n_nodes_for_height,
     non_default_emission_options,
 )
+from scripts.output_paths import require_distinct_outputs
 from solver.memory_contract import MemoryContract, format_effects, precondition_refusals, run_and_check
 from solver.memory_contract.benchmark import observe_indices, shape as problem_shape
 
@@ -124,6 +125,20 @@ def main():
             parser.error("--physical-operand-sharing needs a new build with --execution-contract graded")
         if args.n_nodes is not None and args.n_nodes != n_nodes_for_height(args.forest_height):
             parser.error("--physical-operand-sharing requires the full benchmark tree")
+        schedule = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
+        if args.save_kernel is None:
+            args.save_kernel = "kernel_to_validate.json" if args.validate else f"{schedule}.operand-sharing.kernel.json"
+        parent, report = sharing_sidecars(schedule)
+        outputs = [schedule, args.save_kernel, parent, report]
+        base = os.path.splitext(schedule)[0]
+        if args.count_bounds:
+            outputs.extend((f"{base}.count_bounds_incumbent.json", f"{base}.count_bounds.json"))
+        if args.cpsat_bound_stage:
+            outputs.extend((f"{base}.bound_greedy.json", f"{base}.bound.json"))
+        try:
+            require_distinct_outputs(outputs, inputs=(p for p in (args.emission_plan, args.transform_plan) if p))
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
     # Validate-only: load kernel and run validation, then exit
     if args.validate_only:
         return run_validate_only(
@@ -297,8 +312,6 @@ def main():
     if args.physical_operand_sharing is not None:
         if stats.get("budget_exceeded"):
             parser.error("--physical-operand-sharing requires a valid native scratch assignment")
-        if kernel_path is None:
-            kernel_path = f"{output_json_path}.operand-sharing.kernel.json"
         try:
             instrs, postpass = share_allocated_kernel(
                 native_instrs, args, output_json_path, kernel_path, indices_unobserved, memory_contract
@@ -412,13 +425,17 @@ def main():
     return 0
 
 
+def sharing_sidecars(scheduler_path):
+    return (
+        Path(f"{scheduler_path}.operand-sharing-parent.kernel.json"),
+        Path(f"{scheduler_path}.operand-sharing.report.json"),
+    )
+
+
 def share_allocated_kernel(instrs, args, scheduler_path, kernel_path, values_only, memory_contract):
     """Keep the OR-Tools sharing process separate and preserve the native mapping as a parent artifact."""
-    parent = Path(f"{scheduler_path}.operand-sharing-parent.kernel.json")
-    report_path = Path(f"{scheduler_path}.operand-sharing.report.json")
-    paths = {Path(p).resolve() for p in (scheduler_path, kernel_path, parent, report_path)}
-    if len(paths) != 4:
-        raise ValueError("schedule, kernel, sharing parent and sharing report must be distinct files")
+    parent, report_path = sharing_sidecars(scheduler_path)
+    require_distinct_outputs((scheduler_path, kernel_path, parent, report_path))
     save_kernel_to_json(
         instrs, parent, args.forest_height, args.batch_size, args.rounds, args.seed,
         values_only=values_only, memory_contract=memory_contract,

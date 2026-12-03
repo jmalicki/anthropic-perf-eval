@@ -1,7 +1,11 @@
 """Audit joint support, physical lane offsets, and the forced no-search path."""
 
 from types import SimpleNamespace
+import sys
 
+import pytest
+
+from scripts.research import physical_operand_sharing
 from scripts.research.physical_operand_sharing import Choice, Operand, share, solve
 
 
@@ -64,3 +68,56 @@ def test_vector_rebinding_can_read_the_old_version_of_its_own_destination():
     assert result["instrs"][2] == {"store": [["vstore", 1, 16]]}
     assert result["instrs"][3] == {"valu": [["+", 16, 16, 16]]}
     assert all(row["writers"] == [2] for row in report["rebound"])
+
+
+@pytest.mark.parametrize(
+    ("alias", "target", "link"),
+    [
+        ("report", "out", "hard"),
+        ("report", "source", "hard"),
+        ("out", "source", "symbolic"),
+    ],
+)
+def test_standalone_aliases_are_refused_without_touching_files(tmp_path, monkeypatch, capsys, alias, target, link):
+    paths = {kind: tmp_path / f"{kind}.json" for kind in ("source", "out", "report")}
+    for kind, path in paths.items():
+        if kind != alias:
+            path.write_text(kind)
+    if link == "hard":
+        paths[alias].hardlink_to(paths[target])
+    else:
+        paths[alias].symlink_to(paths[target])
+    before = {name: path.read_bytes() for name, path in paths.items()}
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "physical_operand_sharing",
+            str(paths["source"]),
+            "--out",
+            str(paths["out"]),
+            "--report",
+            str(paths["report"]),
+        ],
+    )
+    monkeypatch.setattr(physical_operand_sharing, "share", lambda *a, **kw: pytest.fail("unexpected solver call"))
+    with pytest.raises(SystemExit) as error:
+        physical_operand_sharing.main()
+    assert error.value.code == 2
+    assert "aliases" in capsys.readouterr().err
+    assert before == {name: path.read_bytes() for name, path in paths.items()}
+
+
+def test_nonexistent_output_and_report_cannot_use_the_same_path(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "new.json"
+    source = tmp_path / "source.json"
+    source.write_text("source")
+    monkeypatch.setattr(
+        sys, "argv", ["physical_operand_sharing", str(source), "--out", str(path), "--report", str(path)]
+    )
+    with pytest.raises(SystemExit) as error:
+        physical_operand_sharing.main()
+    assert error.value.code == 2
+    assert "aliases" in capsys.readouterr().err
+    assert source.read_text() == "source"
+    assert not path.exists()

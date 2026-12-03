@@ -12,6 +12,7 @@ from pathlib import Path
 
 from problem import SCRATCH_SIZE, VLEN
 from scripts.kernel_lift import CAP
+from scripts.output_paths import require_distinct_outputs
 from scripts.research.affine_select_repack import issue, layouts, new_operation, read_json, verify_same_memory
 from scripts.research.frozen_region import straight_line_slot_effects
 from scripts.research.solver_budget import budget_stop
@@ -290,10 +291,12 @@ def main():
     parser.add_argument("--wall-backstop", type=float, default=300)
     args = parser.parse_args()
     try:
+        require_distinct_outputs((args.out, args.report), inputs=(args.tape,))
         tape, report = share(
             read_json(args.tape), deterministic_time=args.deterministic_time, wall_backstop=args.wall_backstop
         )
-    except ValueError as exc:
+        require_distinct_outputs((args.out, args.report), inputs=(args.tape,))
+    except (OSError, ValueError) as exc:
         parser.error(str(exc))
     args.out.write_text(json.dumps(tape, separators=(",", ":")) + "\n")
     args.report.write_text(json.dumps(report, indent=2) + "\n")

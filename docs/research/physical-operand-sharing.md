@@ -31,6 +31,8 @@ A separate native 3-round, batch-8 greedy integration run did have four residual
 
 Run the standalone pass on a pinned tape. The report includes the original and result instruction digests, retained objective and bound, solver limits and stop reason, every deleted slot, and each rebound argument and its original writer indices.
 
+The generator and standalone command reject paths that alias an input or another artifact, including symlinks and hard links. The check runs before any of the stage's files are written.
+
 ```sh
 uv run python -m scripts.research.physical_operand_sharing \
   docs/research/882-affine-flow/kernel.json.gz \
