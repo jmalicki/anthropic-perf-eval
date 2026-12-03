@@ -40,7 +40,9 @@ The optional scalar-use forwarding step finds the single surviving consumer of t
 | 882, FLOW-neutral startup with scalar forwarding | −16 | 0 | 52,573 | Excluded |
 | 882, two scalar copies issued on FLOW | −10 | +2 | 52,571 | Inconclusive |
 
-Each price check lifts the corresponding physical graph under both headers with synchronous shifts and prices it against capacity 52,572. The FMA removed by forwarding could already issue before the price starts charging arithmetic, so its lane saving does not lower the weighted minimum. The two-FLOW variant lowers that minimum below capacity and leaves 880 open. All three altered 882 calendars pass ordered proof, strict frozen grading and both frames.
+Each price check lifts the corresponding physical graph under both headers with synchronous shifts and prices it against capacity 52,572. The FMA removed by forwarding could already issue before the price starts charging arithmetic, so its lane saving does not lower the weighted minimum. The two-FLOW variant lowers that minimum below capacity. Conditional testing of the same price proves 89 of 148 tested clock cutoffs, tightens 421 physical operation domains, and fixes 13 clocks without contradiction.
+
+Four other compatible archived prices independently exclude 880 on the two-FLOW graph. The [mixed-port exchange price](mixed-port-881/target-880-after-exchange.json) gives 52,607 against 52,600 capacity. The [guided joint-packet price](joint-packet-bias/guided-target880.json), [mixed-port inverse price](mixed-port-881/inverse-target-880.json), and [shadow scratch price](shadow-scratch/gap3-target880.json) also give positive deficits in their own units. All three altered 882 calendars pass ordered proof, strict frozen grading and both frames. The H880 exclusions address fixed scratch-version dependencies under synchronous VALU shifts.
 
 ## Reproduction
 
