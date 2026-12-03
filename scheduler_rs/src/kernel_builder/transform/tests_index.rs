@@ -373,7 +373,8 @@ fn test_prune_index_refuses_an_index_it_cannot_show_is_zero() {
         let mut p = clone_program(&p2);
         let values_p = p.ops.iter().position(|o| o.opcode == Opcode::Load && o.srcs.first().and_then(|s| s.as_vreg()).map_or(false, |w| p.ops[def(&p2, w)].produces_constant == Some(6))).unwrap();
         let vp = p.ops[values_p].dest.unwrap();
-        p.ops[addr].srcs[0] = Operand::VReg(vp);
+        // The vload reads the values pointer itself (group 0's block starts at the pointer).
+        p.ops[vload].srcs[0] = Operand::VReg(vp);
         let (kinds, rejected) = prune_sites(&p, &rule);
         assert_eq!(kinds.get(&PruneKind::ZeroUpdate), Some(&31));
         assert_eq!(reason_count(&rejected, "factor is a load of mem[mem[6] + 0], not of the input indices"), 1, "{:?}", rejected);
@@ -603,30 +604,38 @@ fn test_values_only_delta_table() {
                         format_counts(&report.total_delta)
                     ));
                     // Each site's own delta is uniform over groups when every group uses one
-                    // encoding.
-                    assert_eq!(report.site_classes.len(), 1, "{} {:?}", name, report.site_classes);
+                    // encoding, except group 0, whose block starts at the pointer: it stores
+                    // through the pointer itself and has no address add to remove.
+                    let counts: Vec<usize> = report.site_classes.values().copied().collect();
+                    assert!(
+                        counts.len() == 1 || (counts.len() == 2 && counts.contains(&1)),
+                        "{} {:?}",
+                        name,
+                        report.site_classes
+                    );
                 }
             }
         }
+    }
+    // Print the measured table first, so a changed row can be read from a failing run.
+    eprintln!("| rounds | form | bit source | depths 1-4 | per site (alone) | shared | total |");
+    eprintln!("|---|---|---|---|---|---|---|");
+    for r in &rows {
+        eprintln!("{}", r);
     }
     // Pinned rows (the measured table, not a formula): the per-site, shared and total deltas.
     // Since #79 DCE drops alternatives that name a constant it removed: where values-only kills
     // the pointer load's address constant 5, 6 loses `1 + 5` and is no longer ALU-derivable,
     // so one more constant moves from const_alu to const (+1 / -2 instead of -1).
     for row in [
-        "| 2 | ZeroBased | Index | standard | 32 x [vec_fixed -1, vec_shiftable -2, alu -1, store -1] | 0 | vec_fixed -32, vec_shiftable -64, alu -32, store -32 |",
-        "| 2 | ZeroBased | Index | Bits | 32 x [vec_fixed -2, vec_shiftable -3, alu -2, load -1, store -1] | vec_fixed -1, load -1, const +1, const_alu -2 | vec_fixed -65, vec_shiftable -96, alu -64, load -33, store -32, const +1, const_alu -2 |",
-        "| 2 | Mirrored | Index | standard | 32 x [vec_fixed -1, vec_shiftable -2, alu -1, store -1] | vec_fixed -2, alu -1, load -1, const +1, const_alu -2 | vec_fixed -34, vec_shiftable -64, alu -33, load -1, store -32, const +1, const_alu -2 |",
-        "| 16 | ZeroBased | Index | Bits | 32 x [vec_fixed -2, vec_shiftable -3, alu -1, store -1] | 0 | vec_fixed -64, vec_shiftable -96, alu -32, store -32 |",
-        "| 16 | ZeroBased | Path | Bits | 32 x [vec_fixed -6, vec_shiftable -6, alu -1, store -1] | 0 | vec_fixed -192, vec_shiftable -192, alu -32, store -32 |",
-        "| 16 | Mirrored | Index | Bits | 32 x [vec_fixed -2, vec_shiftable -2, alu -1, store -1] | vec_fixed -1, load -1, const +1, const_alu -2 | vec_fixed -65, vec_shiftable -64, alu -32, load -1, store -32, const +1, const_alu -2 |",
+        "| 2 | ZeroBased | Index | standard | 31 x [vec_fixed -1, vec_shiftable -2, alu -1, store -1]; 1 x [vec_fixed -1, vec_shiftable -2, store -1] | 0 | vec_fixed -32, vec_shiftable -64, alu -31, store -32 |",
+        "| 2 | ZeroBased | Index | Bits | 31 x [vec_fixed -2, vec_shiftable -3, alu -2, load -1, store -1]; 1 x [vec_fixed -2, vec_shiftable -3, load -1, store -1] | vec_fixed -1, load -1, const +1, const_alu -2 | vec_fixed -65, vec_shiftable -96, alu -62, load -33, store -32, const +1, const_alu -2 |",
+        "| 2 | Mirrored | Index | standard | 31 x [vec_fixed -1, vec_shiftable -2, alu -1, store -1]; 1 x [vec_fixed -1, vec_shiftable -2, store -1] | vec_fixed -2, alu -1, load -1, const +1, const_alu -2 | vec_fixed -34, vec_shiftable -64, alu -32, load -1, store -32, const +1, const_alu -2 |",
+        "| 16 | ZeroBased | Index | Bits | 31 x [vec_fixed -2, vec_shiftable -3, alu -1, store -1]; 1 x [vec_fixed -2, vec_shiftable -3, store -1] | 0 | vec_fixed -64, vec_shiftable -96, alu -31, store -32 |",
+        "| 16 | ZeroBased | Path | Bits | 31 x [vec_fixed -6, vec_shiftable -6, alu -1, store -1]; 1 x [vec_fixed -6, vec_shiftable -6, store -1] | 0 | vec_fixed -192, vec_shiftable -192, alu -31, store -32 |",
+        "| 16 | Mirrored | Index | Bits | 31 x [vec_fixed -2, vec_shiftable -2, alu -1, store -1]; 1 x [vec_fixed -2, vec_shiftable -2, store -1] | vec_fixed -1, load -1, const +1, const_alu -2 | vec_fixed -65, vec_shiftable -64, alu -31, load -1, store -32, const +1, const_alu -2 |",
     ] {
         assert!(rows.iter().any(|r| r == row), "missing or changed row: {}", row);
-    }
-    eprintln!("| rounds | form | bit source | depths 1-4 | per site (alone) | shared | total |");
-    eprintln!("|---|---|---|---|---|---|---|");
-    for r in rows {
-        eprintln!("{}", r);
     }
 }
 

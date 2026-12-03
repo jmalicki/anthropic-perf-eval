@@ -52,8 +52,8 @@ def test_record_words_must_avoid_family_words():
 # Instruction sha256 of family-only and plain builds, equal to main at 14517535 (#291):
 # records beside the family must leave default emission unchanged.
 IDENTITY = {
-    "family": "12f277f2829e55a3b58363a050d903c28bec4902de16187226a374f686e3c428",
-    "plain": "e4a066acefd4a20731115f641849993ab96ad01658ff6a3b92c6cab1e1f7a6bc",
+    "family": "1ae852f75c8fd602dba69bcc88e0d0c63420bb3e13bb8e3cca7144ccdd82e065",
+    "plain": "875bdf59f1ab3a839401164a02e553aa885dc6c155866d06e103cb19b9b7fa0e",
 }
 
 

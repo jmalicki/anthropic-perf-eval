@@ -644,14 +644,27 @@ impl SsaTickTockKernelBuilder {
         // unchanged op for op.
         for g in 0..n_groups {
             let offset = (g * VLEN) as i64;
-            self.emit.set_next_var_type(VarType::Constant);
-            let off = self.emit.emit_const_choice(offset);
-            let idx_addr = load_idx.then(|| {
+            // Group 0's block starts at the pointer itself: `p + 0` would be an ALU copy of
+            // `p`, dominated by reading `p` (same value, visible no later, no slot, no word).
+            let (idx_addr, val_addr) = if offset == 0 {
+                // STOPGAP: keep VReg numbering as it was with the copies, so saved
+                // address-form maps (incumbent recipes, `address_forms`), which are keyed by
+                // VReg id, stay valid. Remove with the semantic re-key of saved recipes.
+                if load_idx {
+                    self.emit.fresh_scalar();
+                }
+                self.emit.fresh_scalar();
+                (load_idx.then_some(idx_p), val_p)
+            } else {
+                self.emit.set_next_var_type(VarType::Constant);
+                let off = self.emit.emit_const_choice(offset);
+                let idx_addr = load_idx.then(|| {
+                    self.emit.set_next_var_type(VarType::Address);
+                    self.emit.emit_alu(Opcode::Add, idx_p, off)
+                });
                 self.emit.set_next_var_type(VarType::Address);
-                self.emit.emit_alu(Opcode::Add, idx_p, off)
-            });
-            self.emit.set_next_var_type(VarType::Address);
-            let val_addr = self.emit.emit_alu(Opcode::Add, val_p, off);
+                (idx_addr, self.emit.emit_alu(Opcode::Add, val_p, off))
+            };
             if let Some(idx_addr) = idx_addr {
                 self.emit.set_next_var_type(VarType::BatchData);
                 self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Indices, offset, VLEN as u32));
@@ -694,14 +707,24 @@ impl SsaTickTockKernelBuilder {
 
         for g in 0..n_groups {
             let offset = (g * VLEN) as i64;
-            self.emit.set_next_var_type(VarType::Constant);
-            let off = self.emit.emit_const_choice(offset);
-            let idx_addr = store_data_idxs.map(|_| {
+            // As in emit_load_data: group 0 stores through the pointer itself.
+            let (idx_addr, val_addr) = if offset == 0 {
+                // STOPGAP (VReg numbering kept for id-keyed recipes), as in emit_load_data.
+                if store_data_idxs.is_some() {
+                    self.emit.fresh_scalar();
+                }
+                self.emit.fresh_scalar();
+                (store_data_idxs.map(|_| idx_p), val_p)
+            } else {
+                self.emit.set_next_var_type(VarType::Constant);
+                let off = self.emit.emit_const_choice(offset);
+                let idx_addr = store_data_idxs.map(|_| {
+                    self.emit.set_next_var_type(VarType::Address);
+                    self.emit.emit_alu(Opcode::Add, idx_p, off)
+                });
                 self.emit.set_next_var_type(VarType::Address);
-                self.emit.emit_alu(Opcode::Add, idx_p, off)
-            });
-            self.emit.set_next_var_type(VarType::Address);
-            let val_addr = self.emit.emit_alu(Opcode::Add, val_p, off);
+                (idx_addr, self.emit.emit_alu(Opcode::Add, val_p, off))
+            };
             if let (Some(idxs), Some(idx_addr)) = (store_data_idxs, idx_addr) {
                 self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Indices, offset, VLEN as u32));
                 self.emit.emit_vstore(idx_addr, idxs[g]);

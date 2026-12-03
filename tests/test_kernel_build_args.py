@@ -841,7 +841,7 @@ def test_default_kernel_digest_and_pause_accounting_in_an_empty_bundle():
         forest_height=10, n_nodes=2047, batch_size=16, rounds=2, verbose=False, use_cpsat=False)
     kernel = json.loads(json.dumps(list(instrs)))
     digest = hashlib.sha256(json.dumps(kernel, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    assert digest == "c7cb952c5a405e029034c060293c36409e749b09f840dd7de4dec5a50c7beefe"
+    assert digest == "924d5abbfd6ee0c38ad1a873b03bae99eca6367e596949d6b01ddbe142ffc067"
     assert stats["cycles"] == 42
 
     bare = kernel[1:-1]
