@@ -12,6 +12,7 @@ from pathlib import Path
 from ortools.sat.python import cp_model
 
 from problem import SCRATCH_SIZE, VLEN
+from scripts.research.scratch_version_layout import verify_versions
 from scripts.kernel_lift import CAP, NON_SHIFTABLE, KOp
 from scripts.research.affine_select_repack import issue, layouts, new_operation, read_json, verify_same_memory
 from scripts.research.core_guided_retiming import lift_tape
@@ -164,12 +165,50 @@ def recover(tape, times, deterministic_time=1.0):
     result = tape | {"instrs": out}
     actual = checked_ops(result)
     verify_same_memory(tape, actual, [op.cycle for op in actual], source)
-    return result, {
+    report = {
         "cycles": sum(bool(bundle) for bundle in out),
         "scheduled_ticks": len(out),
         "moves": moves,
         "deterministic_time": total,
         "sha256": instruction_digest(out),
+    }
+    if "physical_postpass" in result and instruction_digest(tape["instrs"]) != report["sha256"]:
+        report["parent_physical_postpass"] = result.pop("physical_postpass")
+    return result, report
+
+
+def transfer_clock(donor, target, calendar):
+    """Rebind a donor seed only when all physical issue positions and operand versions agree."""
+    donor_code = donor["instrs"]
+    target_code = target["instrs"]
+    if calendar["source_sha256"] != instruction_digest(donor_code):
+        raise ValueError("calendar digest differs from donor source")
+    if layouts(donor, require_complete=True) != layouts(target, require_complete=True):
+        raise ValueError("calendar transfer requires identical benchmark shapes")
+    donor_ops = checked_ops(donor)
+    checked_ops(target)
+    times = calendar["times"]
+    if len(times) != len(donor_ops) or any(type(t) is not int or t < 0 for t in times):
+        raise ValueError("expected one nonnegative integer tick per donor operation")
+
+    def canonical(code):
+        return [{engine: bundle[engine] for engine in sorted(bundle)} for bundle in code]
+
+    def coordinates(code):
+        return [
+            (tick, engine, i)
+            for tick, bundle in enumerate(code)
+            for engine, ops in bundle.items()
+            for i in range(len(ops))
+        ]
+
+    reads = verify_versions(canonical(donor_code), canonical(target_code), SCRATCH_SIZE, SCRATCH_SIZE)
+    clock_at = dict(zip(coordinates(donor_code), times, strict=True))
+    rebound = [clock_at[coord] for coord in coordinates(target_code)]
+    return rebound, {
+        "donor_instruction_sha256": instruction_digest(donor_code),
+        "target_instruction_sha256": instruction_digest(target_code),
+        "verified_operand_versions": reads,
     }
 
 
@@ -177,15 +216,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("calendar", type=Path, help="physical operation times and ordered source digest")
+    parser.add_argument(
+        "--calendar-parent",
+        type=Path,
+        help="prove a donor clock transfer across a scratch allocation or engine-key ordering change",
+    )
     parser.add_argument("--reference", type=Path, help="also prove memory equality against an earlier source tape")
     parser.add_argument("--deterministic-time", type=float, default=1.0, help="per overfull tick")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     source = read_json(args.source)
     plan = read_json(args.calendar)
-    if plan["source_sha256"] != instruction_digest(source["instrs"]):
-        parser.error("calendar digest differs from source")
-    result, report = recover(source, plan["times"], args.deterministic_time)
+    lineage = None
+    if args.calendar_parent:
+        times, lineage = transfer_clock(read_json(args.calendar_parent), source, plan)
+    else:
+        if plan["source_sha256"] != instruction_digest(source["instrs"]):
+            parser.error("calendar digest differs from source")
+        times = plan["times"]
+    result, report = recover(source, times, args.deterministic_time)
+    if lineage:
+        report["warm_clock"] = lineage
     if args.reference:
         ref = read_json(args.reference)
         if layouts(result) != layouts(ref):

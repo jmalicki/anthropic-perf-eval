@@ -38,3 +38,5 @@ scripts/check_upstream.sh --strict --kernel /tmp/constant-issue-881.json
 uv run python -m scripts.research.retiming_price_certificate \
   /tmp/constant-issue-881.json "$study/target-880.json"
 ```
+
+The [warm scratch-transfer control](warm-scratch-transfer.md) checks the archived issue clocks against the full maximum-forward-slack prepared graph and scores its own 881-cycle output.
