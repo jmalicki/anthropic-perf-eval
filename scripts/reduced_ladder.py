@@ -1324,6 +1324,14 @@ def _slice_bounds(row: dict, side: str) -> list[Bound]:
         Bound(row["graph_critical_path"], graph_scope, "longest latency path"),
     ]
     solved = row["cpsat"]
+    if witness := solved.get("capacity_floor"):
+        bounds.append(
+            Bound(
+                witness["bound"],
+                graph_scope,
+                f"{witness['engine']} capacity with {witness['side']} >= {witness['threshold']}",
+            )
+        )
     if solved["bound"] > 0:
         bounds.append(Bound(int(solved["bound"]), graph_scope, f"CP-SAT {solved['status']} lower bound"))
     return bounds

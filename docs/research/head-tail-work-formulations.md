@@ -52,3 +52,83 @@ python scripts/research/cpsat_plain.py floor.pb --preset prod --seed 1 --workers
 ```
 
 The expected SHA-256 digests are `855972f49cbca2f869a3305ef6c1a447899fcd34c5e2d23434d459ad39d12899` for the factored model and `826d7fb3391ffce664caf07a1d816400e69adcfae68d43c902b889d905e583c7` for the floor control.
+
+## Sparse capacity floor for fixed tapes
+
+The Python fixed-tape scheduler uses the same head and tail definitions on its
+condensed issue graph. A zero-lag strongly connected component gives every
+member the same issue window. Each member still consumes its own slots. A
+threshold of `t` counts work that cannot issue before cycle `t`, and a tail
+threshold of `q` counts work that needs at least `q` later cycles. For either
+threshold, work `w` on a resource of capacity `c` gives
+`makespan >= threshold + ceil(w / c)`. Separate sparse histograms and suffix
+sums evaluate these windows without a two-dimensional grid. Space is linear in
+the number of operations and the sort is over distinct observed thresholds.
+
+Fixed LOAD, STORE, FLOW, ALU and VALU slots retain their ordinary capacities.
+With optional shifts, write `V` for all vector issues in a window and `S` for
+its fixed scalar issues. Either form of a vector issue consumes eight
+arithmetic lanes, so `8V + S <= 60k` in a window of `k` cycles. Every shifted
+vector occupies all eight ALU lanes together. A twelve-slot ALU therefore
+allows at most one shifted vector per cycle, which also gives `V <= 7k`.
+The separate fixed VALU and ALU rows still apply. Equivalently, the window
+needs at least `max(0, V - 6k)` shifts and can fit at most
+`min(k, floor((12k - S) / 8))`. These rows allow every encoding in the solver.
+They relax precedence and co-issue within each counted window, so the bound
+can be weaker than the schedule optimum.
+
+The scheduler uses the strongest window and critical path to set the
+makespan domain. CP-SAT still reports the result status. The original
+critical-path domain is available through `--no-cpsat-capacity-floor`.
+The batch ladder can retain the computed window bound even when CP-SAT
+does not return a final bound.
+
+### Two fixed 884-cycle tapes
+
+The original tape is the [graded 884 plan](../studies/stage1-graded-884-plan.json).
+The smaller late-sharing tape appends `late-pure-cse` to that plan's
+transforms. Both original calendars replay at 884 with the strict frozen
+grader. Lifting all their issued operations with only scratch dependencies
+gives a bound of 884 in each case. Both witnesses count mandatory FLOW
+instructions, so allowing VALU shifts preserves the bound.
+
+| Tape | Kept operations | Scratch edges | FLOW work | Minimum later cycles | Bound |
+|---|---:|---:|---:|---:|---:|
+| Original 884 | 18,360 | 116,718 | 703 | 181 | 884 |
+| Late-sharing 884 | 18,320 | 125,703 | 711 | 173 | 884 |
+
+The original instruction-list SHA-256 is
+`03078db45b7f5412c0a939a90b565c7569274ed76017c6640ab56b09c34c875c`.
+The late-sharing digest is
+`ad4e2161b2a8d5bcfb9ec754ea5dae370cd82422ab3fcef24265abd02b44aebc`.
+
+A matched CP-SAT solve of all 18,320 late-sharing operations used the original
+884-cycle hint, scratch dependencies, optional VALU shifts, one worker, seed 0
+and a target of four deterministic units. The CP-SAT calendars are results
+on the scratch relaxation. The original tape provides the executable 884-cycle
+witness with memory dependencies.
+
+| Domain | Initial lower bound | Solver result | Reported lower bound | Deterministic time used |
+|---|---:|---|---:|---:|
+| Critical path | 874 | OPTIMAL 884 | 884 | 0.029477823 |
+| Critical path and capacity | 884 | OPTIMAL 884 | 884 | 0.029478762 |
+
+The sparse floor tightens the input domain by ten cycles. CP-SAT already
+proves the relaxed model at essentially the same deterministic cost.
+
+The same experiment with conservative original memory order used 3,324
+memory edges and 129,024 combined edges. Both domains again returned
+`OPTIMAL 884` at exactly 0.028014669 deterministic units. This control uses
+program order at potentially conflicting memory operations and forgoes
+symbolic alias relaxation. Use `public_batch_slice.conservative_graph(code)`
+in place of the scratch-only graph for this second comparison.
+
+To reproduce the scratch relaxation, decode the frozen JSON's `instrs` with
+`scripts.research.scratch_order_cut.decode(code, split_binary=False)`, use
+`kernel_lift.scratch_edges` to build its `Graph` with no memory edges, and
+pass `[op.cycle for op in graph.ops]` to `reschedule_kernel.cpsat`. Use
+`valu_shift=True`, `workers=1`, a deterministic budget of `4` and a
+wall backstop of `420` seconds for both arms. Switch only
+`use_capacity_floor`. This proof concerns schedules of the kept instructions
+and scratch dependencies. It gives no lower bound for different compiler
+emissions or scratch allocations.

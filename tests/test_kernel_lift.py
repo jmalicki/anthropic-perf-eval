@@ -578,7 +578,7 @@ def test_two_stores_to_one_word_may_share_a_cycle():
     assert out[1]["store"] == [["store", 3, 3], ["store", 3, 4]]
 
 
-def test_subprocess_reschedule_wall_backstop():
+def test_subprocess_rescheduler_controls():
     proc = subprocess.run(
         [sys.executable, "-m", "pytest", "tests/reschedule_kernel_cases.py", "-q", "-p", "no:cacheprovider"],
         cwd=REPO,
