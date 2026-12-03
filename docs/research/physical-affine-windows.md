@@ -2,7 +2,7 @@
 
 The [pinned 881-cycle tape](881-constant-issue/README.md) contains 512 pairs with the same two affine arms, `33*x + 3925396509` and `16896*x + 2899272192`, modulo 2³². Of their XOR joins, 428 issue on VALU and 84 issue as eight scalar XORs. Each arm pair reads the same eight reaching scratch definitions. Each arm result word has exactly one reader, its corresponding XOR lane. Swapping both coefficients between the arms on odd lanes preserves the joined vector by commutativity of XOR.
 
-The physical scan evaluates each candidate coefficient in both symbolic header layouts and requires uniform equality across all eight words. It uses per-word reaching versions to identify companion arms and scalar joins. A producer can retire only when none of its written versions have surviving readers. Three coefficient broadcasts and their three literal LOADs qualify on the pinned tape. The uniform 33 producer has other readers and stays live. The prepared 882 tape has the same census.
+The physical scan evaluates each candidate coefficient in both symbolic header layouts and requires uniform equality across all eight words. It uses per-word reaching versions to identify companion arms and scalar joins. A producer can retire only when none of its written versions have surviving readers. Three coefficient broadcasts and their three literal LOADs qualify on the pinned tape. The uniform 33 producer has other readers and stays live. The prepared 882 tape and the independently generated [cold 881 tape](881-constant-issue/native-cold-route.md) have the same census.
 
 The fixed layout has insufficient globally unused scratch for two nine-word windows. First-fit recoloring fits the source in a 1,518-word budget and preserves all 145,996 reaching reads. Compaction after operand replacement and setup removal leaves the new windows at words 1,510–1,527. The three-row literal prologue initializes those windows with four LOADs and 14 scalar copies.
 
@@ -11,7 +11,7 @@ The fixed layout has insufficient globally unused scratch for two nine-word wind
 | Pinned source | 10,505 | 5,266 | 1,651 | 856 | 95 | 881 |
 | Literal-prologue witness | 10,519 | 5,263 | 1,652 | 856 | 95 | 884 |
 
-The witness removes ten arithmetic lanes and costs one LOAD. The independent proof equates ordered memory addresses and the full memory update chain, with each benchmark header fixed and all other initial memory unconstrained. Scratch starts at zero, as on the frozen machine. Strict frozen grading and protected-frame replay on both headers pass. The first transformed FMA on the original calendar issues at tick 7. The last three setup ticks have no spare ALU issues, so the removed LOAD and VALU slots alone do not provide space for the scalar constructor.
+The witness removes ten arithmetic lanes and costs one LOAD. The independent proof equates ordered memory addresses and the full memory update chain, with each benchmark header fixed and all other initial memory unconstrained. Scratch starts at zero, as on the frozen machine. Both 881 sources produce 884-cycle prologue witnesses with these issue deltas. Both witnesses pass strict frozen grading and protected-frame replay on both headers. The first transformed FMA on the original calendar issues at tick 7. The last three setup ticks have no spare ALU issues, so the removed LOAD and VALU slots alone do not provide space for the scalar constructor.
 
 ## Reproduction
 
