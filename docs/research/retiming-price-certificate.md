@@ -1,0 +1,37 @@
+# Exact mixed-resource prices for fixed retiming
+
+A sparse three-interval integer certificate rules out all 883-cycle retimings of the guarded 884 tape in which each issue can move at most two ticks earlier or one tick later. The check minimizes priced work over the tape's fixed dependence graph and shift domains. The result is **5,273**, above the **5,270** priced issue slots available. The certificate applies to these movement bounds, exact instruction encodings, and fixed dependence edges.
+
+| Resource | Priced ticks, inclusive | Price per slot | Capacity contribution |
+|---|---:|---:|---:|
+| VALU | 4–880 | 1 | 5,262 |
+| LOAD | 0–2 | 1 | 6 |
+| STORE | 882 | 1 | 2 |
+
+The [certificate](../studies/retiming-price-883.json) was found with a continuous LP. Verification uses only integer capacities and integer arithmetic. It independently reproduced the same bound from the compact dependence export and from lifting the complete physical tape with the frozen and extended header memory edges. Both inputs had 18,320 issue groups. The optimization had 25 nonzero thresholds, 10 projected implications, and certified max-flow value 10. The prior matching CP-SAT run reached its six-unit deterministic-time limit without a conclusion. The proof does not cover wider retiming windows, different slot encodings, or different address assignments. [Guarded physical tape construction](https://github.com/jmalicki/anthropic-perf-eval/pull/398)
+
+## Checking a certificate
+
+```sh
+uv run python -m scripts.research.retiming_price_certificate \
+  guarded.kernel.json docs/studies/retiming-price-883.json
+```
+
+The checked tape's canonical instruction-list SHA-256 is `18897091f4f9b8635d88543d237dddd11188e4d1e6003ae65ddbd54d003953f9`. The independently checked compact graph JSON has file SHA-256 `d8691fbc622d9e1a7eb83541462c78777508b161825c63c68470c002ea422e11`. The checker accepts a tape or a graph export, and neither the tape rewrite implementation nor the LP is needed when verifying either supplied input.
+
+A certificate names the horizon and the maximum movement to each side of each original issue tick. Each price has a `resource`, positive integer `weight` (default 1), inclusive `start` and exclusive `stop`. Unpriced ticks have weight zero and overlapping intervals add. The checker accepts the JSON from `scripts.kernel_lift` or a compact JSON with `cycle` (original ticks), `cost` (one resource-to-demand object per operation), and `preds` (one list of `[source, minimum_lag]` edges per operation). An optional `capacity` object supplies fixed resource capacities. An optional `bounds` list gives inclusive additional `[low, high]` limits per operation, or null for no additional restriction. The checker reconstructs topology from edges, contracts zero-lag co-issue components, and propagates both bounds. Empty domains report `precedence_infeasible`. If the prices only establish a minimum at or below priced capacity, it reports `inconclusive` and exits 1. Other valid infeasibility results exit 0.
+
+## From prices to a sparse exact cut
+
+A tick's cost for one issue group is the sum, over resources, of its demand times the tick's price. Any schedule within resource capacity pays at most the total priced capacity. To prove a contradiction, it suffices to minimize this cost over only the movement bounds and dependence edges, then exceed priced capacity.
+
+Write `Y(j,t)` for whether job `j` issues at or before tick `t`. With closed time bounds `[lo, hi]` and group price function `p`, the job's cost equals `p(hi) + sum((p(t) - p(t+1)) * Y(j,t))` over `lo <= t < hi`. Only changes in the group price create nonzero coefficients. The full threshold implication graph has two kinds of arcs.
+
+- Monotonicity forces `Y(j,t+1)` whenever `Y(j,t)` holds.
+- A minimum-lag edge `i -> j` of lag `L` forces `Y(i,t-L)` whenever `Y(j,t)` holds.
+
+For each negative-coefficient threshold, walk its ancestors in reverse topological order and keep the tightest implied upper bound per ancestor. An ancestor bound within the closed domain forces all interested cutoffs at or above that bound. This includes later thresholds of the starting job. A bound at or above an ancestor's upper domain endpoint is already true and need not be searched further.
+
+Keep one hard arc for each reachable pair from a negative to a positive coefficient. Every original threshold assignment satisfies these arcs. In the other direction, take the full implication closure of the negative thresholds selected by a projected cut. It introduces only positive thresholds already forced by projected arcs. Any new negative thresholds lower the cost. This closure extends to a legal threshold assignment because the closed time domains prevent propagation to a false threshold. The two constructions establish equality of the full and projected minima.
+
+The min-cut charges a positive coefficient on the source side and the absolute value of a negative coefficient on the sink side. Adding the sum of negative coefficients and the fixed price terms recovers the exact minimum. The checker verifies capacities, node balances, and agreement of the integer flow and cut values. Exhaustive tests compare against all time assignments on each of the 64 four-operation DAGs with varied prices and fixed bounds. Separate tests cover zero-lag co-issue and a mixed-resource obstruction whose individual price intervals are inconclusive.
