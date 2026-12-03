@@ -384,6 +384,25 @@ def verdict(outcome: Outcome | dict | None, rung: Rung) -> str:
         elif program["solver_status"] not in ("", "OPTIMAL"):
             unproved.append(f"{side} CP-SAT {program['solver_status']}")
     if unproved:
+        if (
+            outcome is not None
+            and rung.family == "batch-slice"
+            and rung.reference_kind == "public-slice"
+            and rung.native_kind == "compiler"
+            and native.get("solver_status") is not None
+            and reference.get("solver_status") is not None
+        ):
+            lower = max(
+                (item["cycles"] for item in outcome.get("bounds", ()) if item["applies_to"] == REFERENCE_FIXED_SLICE),
+                default=0,
+            )
+            # An executed native upper bound below a scoped reference lower bound
+            # suffices even when neither search proved its incumbent optimal.
+            if native["cycles"] < lower <= reference["cycles"]:
+                return (
+                    f"SLICE-ONLY BEAT by at least {lower - native['cycles']} "
+                    f"(verified native calendar below fixed public slice bound {lower}; {'; '.join(unproved)})"
+                )
         return f"NOT PROVED ({'; '.join(unproved)})"
     delta = native["cycles"] - reference["cycles"]
     text = "MATCH" if delta == 0 else (f"BEAT by {-delta}" if delta < 0 else f"LOSE by {delta}")
@@ -1195,39 +1214,80 @@ def tape_sha(tape: dict) -> str:
 SLICE_SOURCES = ("scripts/research/public_batch_slice.py", "scripts/kernel_lift.py", "scripts/reschedule_kernel.py")
 SLICE_CHECK_SEEDS = tuple(range(10_000, 10_128))
 SLICE_MEMORY = "alias"
+SLICE_REFERENCE_DTIME = 10.0
+SLICE_REFERENCE_WORKERS = 1
+SLICE_FIXED_SOURCE = "scripts/research/fixed_instruction_control.py"
+REFERENCE_FIXED_SLICE = "reference fixed slice graph (kept instructions and addresses)"
 
 
 def slice_cache_key(tape: dict, groups: int) -> str:
-    """Tape digest, group count, slicer/lifter/rescheduler sources, check seeds and memory mode:
-    a cached slice is reused only if every input that produced it is unchanged."""
+    """Fingerprint the fixed slice's graph, replay and deterministic solver settings."""
     import hashlib
+    from importlib.metadata import version
 
     digest = hashlib.sha256()
-    for part in (tape_sha(tape), str(groups), SLICE_MEMORY, json.dumps(SLICE_CHECK_SEEDS)):
-        digest.update(part.encode() + b"\0")
-    for source in SLICE_SOURCES:
+    inputs = (
+        tape_sha(tape),
+        [tape.get(k) for k in ("forest_height", "batch_size", "rounds")],
+        groups,
+        SLICE_MEMORY,
+        SLICE_CHECK_SEEDS,
+        SLICE_REFERENCE_DTIME,
+        SLICE_REFERENCE_WORKERS,
+        version("ortools"),
+        version("z3-solver"),
+    )
+    digest.update(json.dumps(inputs).encode() + b"\0")
+    for source in (
+        *SLICE_SOURCES,
+        SLICE_FIXED_SOURCE,
+        "scripts/research/solver_budget.py",
+        "verification/memory_alias.py",
+        "upstream/tests/frozen_problem.py",
+    ):
         digest.update((ROOT / source).read_bytes() + b"\0")
     return digest.hexdigest()[:24]
 
 
-def cached_slice(tape: dict, groups: int, out: Path) -> dict:
-    """public_batch_slice.measure, cached by slice_cache_key. A cache hit is never trusted: both
-    stored programs are executed again with public_batch_slice.check on the check seeds."""
-    from scripts.research.public_batch_slice import check, measure
+def cached_slice(tape_path: Path, groups: int, out: Path) -> dict:
+    """Isolate the solver and replay every cached program before using its timing."""
+    from tempfile import NamedTemporaryFile
 
+    from scripts.research.fixed_instruction_control import check_identity
+    from scripts.research.public_batch_slice import check
+
+    tape = json.loads(tape_path.read_text())
     path = out / "slices" / f"{slice_cache_key(tape, groups)}.g{groups}.json"
     if path.exists():
         row = json.loads(path.read_text())
-        for kind in ("thinned", "rescheduled"):
-            bundles = [{e: [tuple(slot) for slot in slots] for e, slots in b.items()} for b in row[f"{kind}_bundles"]]
-            row[f"{kind}_bundles"] = bundles
+        thinned = row["thinned_bundles"]
+        programs = {
+            "thinned": thinned,
+            "rescheduled": row["rescheduled_bundles"],
+        }
+        if "bundles" in row["cpsat"]:
+            programs["cpsat"] = row["cpsat"]["bundles"]
+        for kind, bundles in programs.items():
+            check_identity(thinned, bundles)
             cycles = check(tape, bundles, groups, SLICE_CHECK_SEEDS)
             if cycles != row[kind]["cycles"]:
                 raise RuntimeError(f"cached {kind} slice ran {cycles} cycles, cache says {row[kind]['cycles']}: {path}")
         return row
-    row = measure(tape, groups, check_seeds=SLICE_CHECK_SEEDS, memory=SLICE_MEMORY)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(row) + "\n")
+    row = call_isolated(
+        "scripts.research.public_batch_slice:measure_path",
+        str(tape_path.resolve()),
+        groups,
+        SLICE_CHECK_SEEDS,
+        SLICE_MEMORY,
+        SLICE_REFERENCE_DTIME,
+        SLICE_REFERENCE_WORKERS,
+    )
+    if not row["cpsat"]["hit_wall_clock"]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            json.dump(row, tmp)
+        tmp_path.replace(path)
     return row
 
 
@@ -1237,38 +1297,48 @@ def _slice_program(row: dict, what: str, batch: int, ctx: Context) -> Program:
         f"{row['check_seeds'][2]} inputs; slice closure sampled ({row['traced_inputs']} traced inputs, "
         "stable for 16)"
     )
-    # The shorter of the two executed programs: the slice in its original bundle order (thinned) or
-    # the greedy reschedule, so a verdict never rests on the rescheduler doing worse than the tape.
-    kind = "thinned" if row["thinned"]["cycles"] <= row["rescheduled"]["cycles"] else "rescheduled"
+    from scripts.research.public_batch_slice import best_schedule
+
+    kind = best_schedule(row)
+    solved = row["cpsat"]
+    status = f"{solved['status']} (incomplete, wall-clock backstop)" if solved["hit_wall_clock"] else solved["status"]
+    bundles = solved["bundles"] if kind == "cpsat" else row[f"{kind}_bundles"]
     return Program.from_bundles(
-        row[f"{kind}_bundles"],
+        bundles,
         ctx,
         checked,
         cycles=row[kind]["cycles"],
-        note=f"{what} slice ({row['kept_slots']} slots), {kind} program (thinned original order "
-        f"{row['thinned']['cycles']} cycles, greedy-rescheduled with Z3 memory edges {row['rescheduled']['cycles']})",
+        solver_status=status,
+        note=f"{what} slice ({row['kept_slots']} slots), {kind} program (thinned {row['thinned']['cycles']}, "
+        f"greedy {row['rescheduled']['cycles']}, fixed CP-SAT {status}, "
+        f"incumbent {solved.get('cycles', 'none')}, bound {solved['bound']:g}, stop {solved['stop']}, "
+        f"used {solved['deterministic_time']:.5g} of {solved['budget']:g} deterministic units, "
+        f"{solved['workers']} worker(s))",
     )
 
 
 def _slice_bounds(row: dict, side: str) -> list[Bound]:
-    return [
-        Bound(capacity_floor(row["rescheduled"]["issues"]), f"{side} slice op multiset", "capacity floor"),
-        Bound(
-            row["graph_critical_path"], f"{side} slice graph (kept addresses, Z3 memory edges)", "longest latency path"
-        ),
+    graph_scope = REFERENCE_FIXED_SLICE if side == "reference" else f"{side} fixed slice graph"
+    bounds = [
+        Bound(capacity_floor(row["rescheduled"]["issues"]), graph_scope, "capacity floor"),
+        Bound(row["graph_critical_path"], graph_scope, "longest latency path"),
     ]
+    solved = row["cpsat"]
+    if solved["bound"] > 0:
+        bounds.append(Bound(int(solved["bound"]), graph_scope, f"CP-SAT {solved['status']} lower bound"))
+    return bounds
 
 
 def _batch_slice(public: int, batch: int, native_kind: str):
     groups = batch // 8
 
     def run(ctx: Context) -> Outcome:
-        ref_row = cached_slice(json.loads(public_tape(public).read_text()), groups, ctx.out)
+        ref_row = cached_slice(public_tape(public), groups, ctx.out)
         reference = _slice_program(ref_row, f"{public} tape", batch, ctx)
         bounds = _slice_bounds(ref_row, "reference")
         if native_kind == "895":
             tape = native_895_tape()
-            nat_row = cached_slice(tape, groups, ctx.out)
+            nat_row = cached_slice(NATIVE_895, groups, ctx.out)
             native = _slice_program(nat_row, f"native 895 tape (sha256 {tape_sha(tape)[:12]})", batch, ctx)
             bounds += _slice_bounds(nat_row, "native")
         else:
@@ -1356,7 +1426,7 @@ for _native in ("895", "generic"):
                     ),
                     reference_how=(
                         f"scripts/research/public_batch_slice.py: word-level slice of the {_public} tape for "
-                        f"groups 0..{_batch // 8 - 1}, greedy-rescheduled over kernel_lift's graph"
+                        f"groups 0..{_batch // 8 - 1}, retimed over kernel_lift's fixed graph with greedy and CP-SAT"
                     ),
                     reference_kind="public-slice",
                     # The 895 side is the compiler's b256 tape sliced and rescheduled by a research tool, not
@@ -2139,11 +2209,16 @@ FAMILY_NOTES = {
         "in a row add nothing. Vector ops shared with other groups stay whole; their other lanes compute "
         "garbage that nothing reads. The kept slots are rescheduled by `reschedule_kernel.greedy` over "
         "`kernel_lift.lift`'s graph of the kept program (exact scratch edges at the kept addresses, memory edges "
-        "where Z3 finds addresses can be equal, Assumption A) and checked on 128 fresh inputs. Each side is the "
-        "shorter of the thinned program (kept slots in their original bundles) and the reschedule. First runs take "
-        "up to ~8 min per 864/865 b128 slice (Z3); slices are cached under artifacts/reduced-ladder/slices/, keyed "
-        "by tape, groups, check seeds, memory mode and the slicer/lifter/rescheduler sources, and both cached programs "
-        "are executed and checked again on every hit. The slice closure is sampled, not proved. `895-vs-*` rungs slice the graded 895 "
+        "where Z3 finds addresses can be equal, Assumption A). Fixed-instruction CP-SAT schedules the same graph "
+        "with one worker and a budget of 10 deterministic units. Every incumbent retains the engine, opcode and "
+        "physical operands of every kept slot. All calendars are checked on 128 fresh inputs. Each side uses the "
+        "shortest checked calendar across thinned original order, greedy and CP-SAT. A solve without OPTIMAL "
+        "keeps its unproved status even when the best replayed calendar is the original or greedy one. A verified "
+        "compiler calendar below a lower bound for the fixed public graph establishes a slice-only timing win "
+        "even when the reference optimum remains open. First runs "
+        "can take several minutes. Slices are cached under artifacts/reduced-ladder/slices/ with their solver "
+        "settings and each stored calendar is replayed on every hit. The slice closure is sampled. "
+        "`895-vs-*` rungs slice the graded 895 "
         "tape with the same slicer and rescheduler (like for like: both are b256 emissions on fixed frozen "
         "addresses); `generic-vs-*` rungs compile natively at the reduced batch with generic flags (not the "
         "895 configuration). **Regime caveat:** at b8-b128 the slices sit near the longest path of their own "
@@ -2206,9 +2281,9 @@ CP-SAT solve), not the compiler; `HAND-WRITTEN ...`: a hand emitter (`hand-emitt
 exists, not that the compiler emits it.
 `CONTROL-ONLY ...`: the reference is a deliberately serial re-implementation (`serial-control`), so the result is
 not a native-vs-public measurement. `SLICE-ONLY ...`: the reference is a sampled slice of a public tape, run in the
-shorter of its original order and a research reschedule (`public-slice`), not the public program itself. `NOT PROVED (...)`: a side's timing comes from a CP-SAT solve that did not
-return OPTIMAL within its limit (load-dependent), or a saved result has no recorded solver status, so no
-comparison is made. `REFUSED`: the native builder refused
+shortest checked calendar (`public-slice`). Batch slices can report a scoped win when a replayed compiler
+calendar is below the fixed public graph's lower bound. `NOT PROVED (...)`: an incomplete solve or missing
+solver status leaves the comparison unresolved. `REFUSED`: the native builder refused
 the shape. Native kinds: `compiler`, `research-synth`, `hand-emitter`, `none`. Reference kinds: `public-tape` (ops
 taken from a public kernel), `public-slice`, `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
 (reference semantics only), `serial-control`, `none`.
