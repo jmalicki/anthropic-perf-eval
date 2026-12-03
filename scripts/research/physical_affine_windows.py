@@ -59,8 +59,10 @@ def physical_families(kernel):
                         a, b = sorted(zip(refs, words, strict=True))
                         left, right = (tape[pc][eng][ix][1] for pc, eng, ix in (a[0], b[0]))
                         lane_a, lane_b = a[1] - left, b[1] - right
-                        if lane_a == lane_b and 0 <= lane_a < VLEN and all(
-                            region.versions[word, producer] == [ref] for producer, word in (a, b)
+                        if (
+                            lane_a == lane_b
+                            and 0 <= lane_a < VLEN
+                            and all(region.versions[word, producer] == [ref] for producer, word in (a, b))
                         ):
                             joins[a[0], b[0]][lane_a] = ref
         for terms, memory, scratch in states:
@@ -78,11 +80,7 @@ def physical_families(kernel):
 
 def uniform(states, base):
     # Each layout has its own symbolic namespace. Compare evaluated word values.
-    values = {
-        terms.const_value(scratch[word])
-        for terms, _, scratch in states
-        for word in range(base, base + VLEN)
-    }
+    values = {terms.const_value(scratch[word]) for terms, _, scratch in states for word in range(base, base + VLEN)}
     if len(values) == 1:
         return next(iter(values))
     return None
@@ -118,9 +116,7 @@ def cut(tape, region, pairs):
         if not pure_setup(tape, ref):
             continue
         writes, reads = region.effects[ref]
-        if any(
-            set(region.versions[word, ref]) - replaced[word, ref] - removed for word in writes
-        ):
+        if any(set(region.versions[word, ref]) - replaced[word, ref] - removed for word in writes):
             continue
         removed.add(ref)
         sources = {region.source(word, pc) for word in reads}
@@ -135,13 +131,15 @@ def census(kernel):
     results = []
     for coefficients, pairs in sorted(families.items()):
         _, removed = cut(tape, region, pairs)
-        results.append({
-            "coefficient_pairs": coefficients,
-            "pairs": len(pairs),
-            "join_engines": dict(Counter(joins[0][1] for _, _, joins in pairs)),
-            "private_producers": dict(Counter(engine for _, engine, _ in removed)),
-            "earliest_arm": min(arm.ref[0] for a, b, _ in pairs for arm in (a, b)),
-        })
+        results.append(
+            {
+                "coefficient_pairs": coefficients,
+                "pairs": len(pairs),
+                "join_engines": dict(Counter(joins[0][1] for _, _, joins in pairs)),
+                "private_producers": dict(Counter(engine for _, engine, _ in removed)),
+                "earliest_arm": min(arm.ref[0] for a, b, _ in pairs for arm in (a, b)),
+            }
+        )
     return results
 
 
@@ -162,14 +160,16 @@ def literal_prologue(targets):
     copies = []
     rows = []
     while pending_seeds or copies:
-        seed_values = pending_seeds[:SLOT_LIMITS["load"]]
-        values_to_copy = copies[:SLOT_LIMITS["alu"]]
-        rows.append([
-            *(("load", ["const", targets[value][0], value]) for value in seed_values),
-            *(("alu", ["|", dest, src, src]) for dest, src in values_to_copy),
-        ])
-        del pending_seeds[:len(seed_values)]
-        del copies[:len(values_to_copy)]
+        seed_values = pending_seeds[: SLOT_LIMITS["load"]]
+        values_to_copy = copies[: SLOT_LIMITS["alu"]]
+        rows.append(
+            [
+                *(("load", ["const", targets[value][0], value]) for value in seed_values),
+                *(("alu", ["|", dest, src, src]) for dest, src in values_to_copy),
+            ]
+        )
+        del pending_seeds[: len(seed_values)]
+        del copies[: len(values_to_copy)]
         copies.extend((dest, targets[value][0]) for value in seed_values for dest in targets[value][1:])
     return rows
 
@@ -296,7 +296,9 @@ def main():
     parser.add_argument("--out", type=Path, help="emit the ordered-proof-checked literal-prologue witness")
     parser.add_argument("--reuse-gap", type=int, default=0)
     parser.add_argument(
-        "--forward-scalar-users", action="store_true", help="retire shared coefficient producers with only scalar reads",
+        "--forward-scalar-users",
+        action="store_true",
+        help="retire shared coefficient producers with only scalar reads",
     )
     args = parser.parse_args()
     if args.forward_scalar_users and args.out is None:
@@ -306,7 +308,9 @@ def main():
         if args.out.exists():
             parser.error("output must be a new path")
         transformed, report = materialize(
-            kernel, reuse_gap=args.reuse_gap, forward_scalar_users=args.forward_scalar_users,
+            kernel,
+            reuse_gap=args.reuse_gap,
+            forward_scalar_users=args.forward_scalar_users,
         )
         with args.out.open("x") as output:
             output.write(json.dumps(transformed, separators=(",", ":")) + "\n")

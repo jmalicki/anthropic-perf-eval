@@ -21,7 +21,7 @@ def kernel_with_split_join():
 
 def test_split_join_uses_exact_paired_versions():
     original = kernel_with_split_join()
-    report, = census(original)
+    (report,) = census(original)
     assert report["coefficient_pairs"] == ((2, 3), (4, 5))
     assert report["join_engines"] == {"alu": 1}
     assert report["private_producers"] == {"valu": 4, "load": 4}
@@ -82,7 +82,7 @@ def test_header_derived_coefficient_requires_consistent_tree_shape():
     original["n_nodes"] = 7
     original["instrs"][0]["load"][1] = ["const", 6, 1]
     original["instrs"].insert(1, {"load": [["load", 2, 6]]})
-    report, = census(original)
+    (report,) = census(original)
     assert report["coefficient_pairs"] == ((4, 5), (7, 3))
     assert materialize(original)[1]["ordered_memory_equivalence"] == "PROVED"
 
