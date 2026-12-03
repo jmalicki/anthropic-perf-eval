@@ -1,4 +1,4 @@
-"""Pin the graded 891-cycle packet plan and its 890-cycle shared-sink alternative.
+"""Pin the graded packet plans from 891 through 885 cycles and the one-bank 889 alternative.
 
 Each full-size build must reproduce its saved tape and pass the unmodified upstream harness.
 """
@@ -19,11 +19,13 @@ PLANS = ROOT / "docs/studies"
 
 
 @pytest.mark.ci_only
-@pytest.mark.parametrize("cycles", [891, 890, 885])
-def test_graded_plan_replays_proved_passed_and_strict(cycles):
+@pytest.mark.parametrize(
+    ("cycles", "suffix"), [(891, ""), (890, ""), (889, ""), (889, "-one-reload-bank"), (888, ""), (885, "")]
+)
+def test_graded_plan_replays_proved_passed_and_strict(cycles, suffix):
     from scripts.research.greedy_neighbourhood import build_one
 
-    plan = json.loads((PLANS / f"stage1-graded-{cycles}-plan.json").read_text())
+    plan = json.loads((PLANS / f"stage1-graded-{cycles}{suffix}-plan.json").read_text())
     want = plan["incumbent"]
     with tempfile.TemporaryDirectory() as out:
         row = build_one(plan, dict(plan["build_options"]), 16, Path(out), "pin", want["address_encoding"])
@@ -34,6 +36,10 @@ def test_graded_plan_replays_proved_passed_and_strict(cycles):
         listing = json.dumps(row["instrs"], separators=(",", ":"), ensure_ascii=True).encode()
         assert hashlib.sha256(listing).hexdigest() == want["instr_sha256"]
         assert hashlib.sha256(Path(row["kernel"]).read_bytes()).hexdigest() == want["kernel_sha256"]
+        if resources := want.get("resources"):
+            assert row["lanes"] == resources["arithmetic_lanes"]
+            assert sum(len(bundle.get("load", ())) for bundle in row["instrs"]) == resources["load_slots"]
+            assert row["peak_scratch"] == resources["peak_scratch_words"]
         strict = subprocess.run(
             ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", row["kernel"]],
             cwd=ROOT,

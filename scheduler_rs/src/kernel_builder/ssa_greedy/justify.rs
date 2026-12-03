@@ -228,6 +228,7 @@ fn is_two_cycle_select(op: &SsaOp, select_choice: &HashMap<usize, SelectChoiceEn
 ///   two-cycle select), where a shifted op's cycle is its last lane's and its first cycle
 ///   its first lane's;
 /// * every memory edge with its own latency (`check_memory_edges`);
+/// * an op's own earliest issue cycle (`SsaOp::earliest_issue`, on a cut sub-program);
 /// * shape of the shift records (only shiftable vector ops, VLEN lanes, last lane = cycle).
 ///
 /// # Arguments
@@ -370,6 +371,12 @@ pub(crate) fn verify_schedule(
                     op.id, first_cycle[idx], dep_id, result_cycle[dep_idx]
                 ));
             }
+        }
+        if let Some(release) = op.earliest_issue.filter(|&release| first_cycle[idx] < release) {
+            return Err(format!(
+                "op {} starts at cycle {} but reads a live-in readable from cycle {}",
+                op.id, first_cycle[idx], release
+            ));
         }
     }
     check_memory_edges(ops, |idx| ops[idx].cycle)?;

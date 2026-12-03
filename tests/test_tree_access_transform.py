@@ -90,7 +90,9 @@ def normalized_program(sched):
     for op in sched["ssa_ops"]:
         new = {k: v for k, v in op.items() if k != "cycle"}
         new["id"] = ids[op["id"]]
-        new["dep_ids"] = sorted(ids[d] for d in op["dep_ids"])
+        for field in ("dep_ids", "vselect_only_deps", "fma_only_deps"):
+            if field in op:
+                new[field] = sorted(ids[d] for d in op[field])
         if "const_encodings" in op:
             new["const_encodings"] = [
                 {**encoding, "producers": [ids[producer] for producer in encoding["producers"]]}
@@ -106,6 +108,14 @@ def normalized_program(sched):
             new["region"] = {k: v for k, v in op["region"].items() if k != "id"}
         out.append(new)
     return out
+
+
+def assert_same_program(actual, expected):
+    actual_ops = normalized_program(actual)
+    expected_ops = normalized_program(expected)
+    assert len(actual_ops) == len(expected_ops)
+    for i, (got, want) in enumerate(zip(actual_ops, expected_ops, strict=True)):
+        assert got == want, f"normalized SSA op {i}"
 
 
 def flag_plan(rounds=16):
@@ -168,8 +178,7 @@ def test_tree_access_transform_is_the_emission_plan_program(tmp_path, name, roun
     instrs, transformed, stats = build(
         tmp_path, "transformed", prove=rounds < 16, transform=["tree-access"], transform_plan=plan, **options
     )
-    assert len(transformed["ssa_ops"]) == len(emitted["ssa_ops"])
-    assert normalized_program(transformed) == normalized_program(emitted)
+    assert_same_program(transformed, emitted)
     # The same schedule: every op in the same cycle, every kernel slot the same opcode.
     assert [op["cycle"] for op in transformed["ssa_ops"]] == [op["cycle"] for op in emitted["ssa_ops"]]
     assert transformed["total_cycles"] == emitted["total_cycles"]
@@ -184,7 +193,7 @@ def test_tree_access_transform_is_the_emission_plan_program(tmp_path, name, roun
     if "flags-bits" in name:
         # ... which is also the program of the flags the plan spells out.
         _, by_flags, _ = build(tmp_path, "flags", cached_select="bits", **options)
-        assert normalized_program(transformed) == normalized_program(by_flags)
+        assert_same_program(transformed, by_flags)
     run_options = transformed["run_options"]
     assert run_options["transform"] == ["tree-access"] and run_options["transform_plan"] == rows
     assert run_options["emission_plan"] is None
@@ -209,7 +218,7 @@ def test_tree_access_transform_through_cpsat(tmp_path):
         tmp_path, "transformed", prove=True, transform=["tree-access"], transform_plan=plan, **options
     )
     assert [tuple(x) for x in stats["transform_sites"]] == [("tree-access", 1)]
-    assert normalized_program(transformed) == normalized_program(emitted)
+    assert_same_program(transformed, emitted)
 
 
 def test_tree_access_then_hash_merge_and_path_bits_is_proved_and_passes(tmp_path):

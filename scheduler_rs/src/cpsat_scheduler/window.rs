@@ -540,13 +540,19 @@ pub struct WindowSolveStats {
     pub wall_secs: f64,
     pub deterministic_time: f64,
     /// Why the solve ended: "proved" (optimal or infeasible), "deterministic budget",
-    /// "wall-clock backstop" (the wall limit fired before the deterministic budget: the
-    /// result depends on machine load) or "other".
+    /// "wall-clock backstop", "early stop", "invalid model", "fixed replay",
+    /// or "first solution". An unexplained unproved stop is incomplete.
     pub stop: String,
 }
 
 /// See [`WindowSolveStats`].
 pub(crate) static LAST_WINDOW_SOLVE: std::sync::Mutex<Option<WindowSolveStats>> = std::sync::Mutex::new(None);
+thread_local! {
+    /// The calling thread's last CP-SAT solve. The subprogram entry point reads it
+    /// after solving so parallel callers receive their own status and budget.
+    pub(crate) static LAST_SOLVE: std::cell::RefCell<Option<(WindowSolveStats, super::CpsatStatus)>> =
+        const { std::cell::RefCell::new(None) };
+}
 
 /// One window solve in the probe report.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -736,6 +742,23 @@ pub fn restrict_to_window(
             }
             if let Some((_, r)) = last_pruned {
                 keep[r] = true;
+            }
+        }
+    }
+    // The shared SUB has its own cycle and can be near the window even when
+    // its consumers are far away. Keep its complete dependency star in the
+    // reduced model, including every scalar scratch-lane producer.
+    if !cse_groups.is_empty() {
+        use crate::kernel_builder::round_budget::ScratchAliases;
+        let aliases = vector_group_lanes.map_or_else(ScratchAliases::default, |groups| {
+            ScratchAliases::new(groups, |value| vreg_def_op.contains_key(value))
+        });
+        for group in cse_groups {
+            for idx in group.input_producers(&vreg_def_op, &aliases) {
+                keep[idx] = true;
+            }
+            for &idx in &group.consumer_indices {
+                keep[idx] = true;
             }
         }
     }
