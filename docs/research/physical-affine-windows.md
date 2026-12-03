@@ -51,6 +51,14 @@ The packed 881 result of [the literal-port rewrite](https://github.com/jmalicki/
 
 All six archived prices are inconclusive on the packed affine graph. The inherited constant-issue price is 39 units under capacity, and the mixed-port exchange price is 28 under. The joint-packet full and guided prices are 32,392 and 1,211 under, the mixed-port inverse is 1,247 under, and the shadow-scratch price is 11,456 under. Each deficit is in the corresponding price's units.
 
+| Packed local startup model | 881 result | Consumed deterministic units | 882 result | Consumed deterministic units |
+|---|---|---:|---|---:|
+| Seven ticks, fixed memory issues | INFEASIBLE | 0.008373994 | Proved witness | 0.020825470 |
+| Ten ticks, fixed memory issues, 16896 synthesized as `33 << 9` | INFEASIBLE | 0.144757834 | Proved witness | 0.041502746 |
+| Ten ticks, memory reads may move in order | INFEASIBLE | 0.181937446 | Proved witness | 0.106908699 |
+
+Each model retains the tail. The scalar 882 witness saves 18 arithmetic lanes and trades one scalar copy to FLOW, with LOAD unchanged. The shift-synthesis 882 witness saves 17 lanes and one LOAD while adding one FLOW issue. Both preserve the ordered memory effects on both headers.
+
 ## Reproduction
 
 ```sh
