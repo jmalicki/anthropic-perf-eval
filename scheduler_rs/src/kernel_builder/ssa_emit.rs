@@ -1698,7 +1698,10 @@ impl SsaTickTockKernelBuilder {
         let k = depth - old.depth;
         let span = 1u32 << k;
         let old_stride = old.stride() as u32;
-        let multiplier = span.wrapping_mul(stride).wrapping_mul(inverse_odd_word(old_stride));
+        let shift = old_stride.trailing_zeros();
+        let numerator = span.wrapping_mul(stride);
+        debug_assert_eq!(numerator & ((1 << shift) - 1), 0);
+        let multiplier = (numerator >> shift).wrapping_mul(inverse_odd_word(old_stride >> shift));
         let bias = offset
             .wrapping_add(stride * (span - 1))
             .wrapping_sub(multiplier.wrapping_mul(old.start_offset() as u32));

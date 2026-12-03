@@ -778,7 +778,9 @@ impl ProblemSpec {
                     })
                 });
             (self.round_depth(prior) == old.depth && prior + levels == round
-                && old.stride() % 2 == 1 && prefix <= eligible && read_old && joint_digit_available
+                && ((1usize << (depth - old.depth)) * self.carry_visit(round)
+                    .map_or(1, |(next, _, _)| next.stride())) % (1usize << old.stride().trailing_zeros()) == 0
+                && prefix <= eligible && read_old && joint_digit_available
                 && old.tree_lease.is_none_or(|lease| lease.tree_first) && !old.is_tree_resident()
                 && old.bilinear.is_none())
                 .then_some((prior, old))
@@ -1506,7 +1508,13 @@ impl ProblemSpec {
         // checked groups. Shared layouts have a separate second lookup.
         let carry = self.packet_address_reuse_prefix.is_some() || self.deep_pointer_mode != DeepPointerMode::Off;
         let ordinary_records = self.packet_records.iter().all(|record| {
-            record.shared.is_none_or(|layout| layout.uses_signed_lookup()) && record.users.is_none()
+            record.shared.is_none_or(|layout| layout.uses_signed_lookup()) && (record.users.is_none()
+                || (record.shared.is_none() && self.packet_records.iter().any(|source| {
+                    source.anchor.is_some_and(|anchor| anchor.raw_tree && anchor.target_depth == record.depth)
+                        && source.users.is_none()
+                }) && (0..self.rounds).filter(|&r| self.round_depth(r) == record.depth)
+                    .all(|r| (0..self.packet_address_reuse_prefix.as_ref().map_or(0, |v| v[r]))
+                        .all(|g| record.uses_group(g)))))
         });
         if (carry && !ordinary_records && !self.family_active())
             || !matches!(self.deep_pointer_mode, DeepPointerMode::Off | DeepPointerMode::WindowFlow)
@@ -1594,7 +1602,7 @@ impl ProblemSpec {
                 use crate::types::VLEN;
                 if !record.lease_values || (!record.lookbehind && !lease.tree_first)
                     || record.shared.is_some()
-                    || record.lookup != RecordLookup::Anchor || record.anchor_users.is_some()
+                    || (!lease.tree_first && record.lookup != RecordLookup::Anchor) || record.anchor_users.is_some()
                     || lease.first_parent == 0 || lease.first_parent >= 1 << record.depth
                     || lease.first_parent % 4 != 0 || table.input_words() % VLEN != 0
                     || lease.offset >= self.n_nodes
@@ -1661,7 +1669,7 @@ impl ProblemSpec {
                         return Err("direct anchor words require one unbanked raw tree pointer".into());
                     }
                     if anchor.raw_tree && (anchor.target_depth > self.forest_height
-                        || self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
+                        || self.packet_records.iter().any(|r| r.depth == anchor.target_depth && r.users.is_none())
                         || !record.anchor_banks.is_empty()) {
                         return Err("raw tree anchors require reachable grandchildren and a direct record readout".into());
                     }
