@@ -10,6 +10,37 @@ from scripts.research.scratch_zero_uses import reads_writes
 from solver.control_dispatch.native_visit_domain import require, check_domains
 
 
+def scratch_writers(tape):
+    writes = defaultdict(list)
+    for cycle, bundle in enumerate(tape):
+        for engine, slots in bundle.items():
+            for slot in slots:
+                for word in reads_writes(engine, slot)[1]:
+                    writes[word].append(cycle)
+    return writes
+
+
+def packet_versions_reach(writes, region):
+    """Require all four replaced scratch ports to see their designated writer.
+
+    Reads within a bundle precede its writes. The allocated straight-line
+    program separately rules out simultaneous writers at the producer cycle.
+    """
+    packet = region["packet"]
+    load = region["vload"]
+    select = region["select"]
+    edges = [
+        (packet + 2, load, region["root"]),
+        (packet, load, select),
+        (packet + 1, load, select),
+        (region["selected"], select, region["child"]),
+    ]
+    return all(
+        producer < reader and producer in writes.get(word, ()) and not any(producer < c < reader for c in writes[word])
+        for word, producer, reader in edges
+    )
+
+
 def exclusive_packet_uses(tape, region):
     """Propagate a removed VLOAD's eight words, cutting the two replacement XOR ports.
 
@@ -50,6 +81,11 @@ def exclusive_packet_uses(tape, region):
 
 def lower_visit(original, ssa, region):
     """Relocate packet-table sources, validate both domains, then materialize the CFG."""
+    require(
+        packet_versions_reach(scratch_writers(original), region),
+        "packet field or select output has a different reaching writer",
+    )
+    require(region["guard"] < min(region["entry"], region["vload"]), "fallback must branch before packet load removal")
     require(exclusive_packet_uses(original, region), "unsupported region: taint(src, r)")
     layout = ScratchLayout(original, 1536)
     assign = {k: c.origin for k, c in layout.components.items()}
@@ -262,13 +298,7 @@ def matched_sites(ssa, tape):
     defs = {int(o["dest"][1:].split("_")[0]): o for o in ssa["ssa_ops"] if o.get("dest")}
     ls = {int(k): v for k, v in ssa["vector_group_lanes"].items()}
     owner = {v: k for k, words in ls.items() for v in words}
-    writes = defaultdict(list)
-    for c, b in enumerate(tape):
-        for e, slots in b.items():
-            for s in slots:
-                _, ww = reads_writes(e, s)
-                for w in ww:
-                    writes[w].append(c)
+    writes = scratch_writers(tape)
 
     def operands(o):
         return [s["VReg"]["id"] for s in o.get("srcs", []) if "VReg" in s]
@@ -360,7 +390,8 @@ def matched_sites(ssa, tape):
                 adjacent=stem,
                 childbranch=cb,
             )
-            rows.append(row)
+            if packet_versions_reach(writes, row):
+                rows.append(row)
     return rows
 
 
@@ -391,7 +422,7 @@ def select_and_lower(ssa, tape, *, load_price=0, deterministic_budget=1.0):
         if not exclusive_packet_uses(tape, r):
             continue
         for entry in r["adjacent"]:
-            guards = [z for z in holes if 7 < z < entry]
+            guards = [z for z in holes if 7 < z < min(entry, r["vload"])]
             returns = [z for z in holes if r["child"] <= z < len(tape) - 1]
             if not guards or not returns:
                 continue

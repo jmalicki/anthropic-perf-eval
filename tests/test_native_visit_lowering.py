@@ -1,7 +1,12 @@
 """Fail-closed checks at the native CFG postpass boundary."""
 
 import pytest
-from solver.control_dispatch.native_visit import exclusive_packet_uses, select_and_lower
+from solver.control_dispatch.native_visit import (
+    exclusive_packet_uses,
+    packet_versions_reach,
+    scratch_writers,
+    select_and_lower,
+)
 
 
 def test_leaked_packet_word_cannot_be_observed_by_a_store():
@@ -25,3 +30,20 @@ def test_unsupported_shape_returns_the_original():
     original = [{"flow": [["halt"]]}]
     result, receipt = select_and_lower({"run_options": {}}, original)
     assert result is original and not receipt["selected"]
+
+
+@pytest.mark.parametrize(("clobber", "cycle"), [(12, 3), (10, 4), (11, 4), (21, 7)])
+def test_opaque_write_to_any_replaced_port_rejects(clobber, cycle):
+    region = dict(vload=1, packet=10, root=4, select=6, selected=21, child=8)
+    tape = [{} for _ in range(9)]
+    tape[1] = {"load": [["vload", 10, 3]]}
+    tape[6] = {"flow": [["vselect", 21, 53, 10, 11]]}
+    assert packet_versions_reach(scratch_writers(tape), region)
+    tape[cycle].setdefault("load", []).append(["const", clobber, 12345])
+    assert not packet_versions_reach(scratch_writers(tape), region)
+
+
+def test_packet_reader_can_share_its_bundle_with_next_write():
+    region = dict(vload=1, packet=10, root=4, select=6, selected=21, child=8)
+    writes = {12: [1, 4], 10: [1, 6], 11: [1, 6], 21: [6, 8]}
+    assert packet_versions_reach(writes, region)

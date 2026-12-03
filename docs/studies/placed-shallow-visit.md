@@ -17,7 +17,7 @@ The program reuses the original scalar packet address as the indirect PC. In the
 
 The compiler extends the original scalar/vector scratch versions through their new uses. The 883 calendar has room to move the affected components above its original high-water mark. The 882 calendar needs a fresh allocation of the tied components within 1,531 words to leave five guard words. Every original reaching scratch read is verified after allocation.
 
-CP-SAT compares the original tape and the feasible issue placements, with a deterministic budget. An input price specifies how many scalar arithmetic or FLOW slots a saved mandatory LOAD is worth. The default price preserves the control. At price 15 the solver chose group 21, lane 4, on both inputs from 30 offers. The 883 layout uses a guard in cycle 748, indirect entry at 765, child decision at 811 and a return in cycle 854. The corresponding cycles on the 882 layout are 747, 764, 810 and 853. Both choices were OPTIMAL at 0.00000513 deterministic time. This is an optimal choice among this lowering's offers.
+CP-SAT compares the original tape and the feasible issue placements, with a deterministic budget. An input price specifies how many scalar arithmetic or FLOW slots a saved mandatory LOAD is worth. The default price preserves the control. At price 15 the solver chose group 21, lane 2, on both inputs from 30 offers. The 883 layout uses a guard in cycle 748, indirect entry at 765, child decision at 811 and a return in cycle 854. The corresponding cycles on the 882 layout are 747, 764, 810 and 853. Both choices were OPTIMAL at 0.00000513 deterministic time. This is an optimal choice among this lowering's offers.
 
 ## Scope and validation
 
