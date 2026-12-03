@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use crate::types::{Engine, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
-use super::super::SsaProgram;
+use super::super::{SsaProgram, packet_setup::TerminalTwoHop};
 use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, sub, RuleReport};
 use super::select_bits::{BitForm, BitPaths};
@@ -139,6 +139,12 @@ fn match_site(
 ) -> Option<Site> {
     let instruction = &graph.ops[address];
     let [path, stride, base] = fma(instruction)?;
+    let stride_value = values.value(graph, stride)? as u32;
+    // The height-ten two-hop layout keeps explicit address forms at R3.
+    // At R14 its identical field ports use the ordinary affine selector,
+    // now with an InputStorage footprint spanning both input arrays.
+    let terminal_second_visit = instruction.region.and_then(|r| r.round) == Some(14)
+        && stride_value == (-(TerminalTwoHop::PITCH as i64)) as u32;
     let dest = instruction.dest.filter(|v| v.is_vector())?;
     let lanes = graph.group_lanes(dest)?;
     let readers = graph.readers(address);
@@ -163,7 +169,8 @@ fn match_site(
         if reader.engine != Engine::Load
             || reader.opcode != Opcode::Vload
             || !reader.mem_loc.is_some_and(|mem| {
-                mem.region == MemRegion::Indices
+                (mem.region == MemRegion::Indices
+                    || terminal_second_visit && matches!(mem.region, MemRegion::InputStorage { .. }))
                     && mem.width == VLEN as u32
                     && matches!(mem.offset, MemOffset::Range { .. })
             })
@@ -174,7 +181,6 @@ fn match_site(
         remaining_lanes.swap_remove(position);
     }
 
-    let stride_value = values.value(graph, stride)? as u32;
     let base_op = graph.def_index(base)?;
     let broadcast = &graph.ops[base_op];
     let [Operand::VReg(base_scalar)] = broadcast.srcs.as_slice() else {
