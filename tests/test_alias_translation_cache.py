@@ -1,5 +1,3 @@
-import z3
-
 from verification.memory_alias import AliasTerms, MemLayout, ValueSets, Z3Encoder, overlap_rule, VALUE_BOUND, MASK
 
 
