@@ -60,7 +60,7 @@ def address_owners(program, seed):
         if op.engine in {"alu", "valu"}:
             if len(tags) != (VLEN if op.engine == "valu" else 1):
                 raise ValueError("incomplete arithmetic lane classification")
-            if len(set(tags)) == 1 and tags[0][0] == "index/address":
+            if len(set(tags)) == 1 and tags[0][0] == "index/address" and tags[0][1] is not None:
                 address_rounds[op.index] = tags[0][1]
             elif all(role in {"broadcast", "constant/setup"} for role, _ in tags):
                 setup_ops.add(op.index)
