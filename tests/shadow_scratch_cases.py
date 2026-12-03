@@ -4,6 +4,7 @@ from itertools import product
 import pytest
 
 from scripts.kernel_lift import scratch_edges
+from scripts.research.physical_operand_sharing import instruction_sha
 from scripts.research.retiming_price_certificate import Certificate, Graph, Price, minimum_price_clocks, verify
 from scripts.research.scratch_order_cut import decode
 from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
@@ -90,3 +91,20 @@ def test_reaching_word_replay_uses_operand_order_not_sorted_physical_addresses()
     old = [replace(op, reads=sorted(op.reads)) for op in decode(original, split_binary=False)]
     new = [replace(op, reads=sorted(op.reads)) for op in decode(recolored, split_binary=False)]
     assert _logical_operands(old, 3) == _logical_operands(new, 3)
+
+
+def test_recolored_tape_keeps_previous_postpass_only_as_parent_lineage():
+    source = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [{"load": [["const", 100, 17]]}, {"load": [["const", 100, 21]]}],
+    }
+    parent_sha = instruction_sha(source)
+    source["physical_postpass"] = {"result_instruction_sha256": parent_sha}
+    output, report = allocate_shadow(source, Certificate(2, 0, 0, ()), reuse_gap=2)
+    assert report["parent_physical_postpass"] == {"result_instruction_sha256": parent_sha}
+    assert "physical_postpass" not in output
+    assert source["physical_postpass"]["result_instruction_sha256"] == parent_sha
+    assert report["parent_instruction_sha256"] == parent_sha
+    assert report["result_instruction_sha256"] == instruction_sha(output) != parent_sha

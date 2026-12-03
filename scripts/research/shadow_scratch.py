@@ -14,6 +14,7 @@ from unicodedata import normalize
 
 from problem import SCRATCH_SIZE
 from scripts.kernel_lift import CAP, scratch_edges
+from scripts.research.physical_operand_sharing import instruction_sha
 from scripts.research.retiming_price_certificate import (
     Certificate,
     Graph,
@@ -171,7 +172,10 @@ def allocate_shadow(kernel, certificate, *, reuse_gap=0, compare=()):
     ]
     occupancies = Counter((tick, op.engine) for op, tick in zip(source.ops, clocks, strict=True))
     exceeded = sum(max(0, count - CAP[engine]) for (_, engine), count in occupancies.items())
-    return kernel | {"instrs": recolored}, dict(
+    output = kernel | {"instrs": recolored}
+    report = dict(
+        parent_instruction_sha256=instruction_sha(kernel),
+        result_instruction_sha256=instruction_sha(output),
         clock=clocks,
         changed_clock=sum(op.cycle != tick for op, tick in zip(source.ops, clocks, strict=True)),
         priced_relaxation=asdict(result),
@@ -184,6 +188,9 @@ def allocate_shadow(kernel, certificate, *, reuse_gap=0, compare=()):
         certificate=asdict(certificate),
         comparisons=controls,
     )
+    if "physical_postpass" in output:
+        report["parent_physical_postpass"] = output.pop("physical_postpass")
+    return output, report
 
 
 def main():

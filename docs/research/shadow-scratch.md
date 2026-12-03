@@ -8,7 +8,7 @@ The allocator lifts the source under both benchmark headers. Its clock search re
 
 Every scratch word version has a lifetime in the source calendar and in the selected clock vector. The allocator reserves the entire interval spanning those two lifetimes, using separate half-ticks for pre-issue reads and post-issue writes. It reuses the existing contiguous-operand allocator. The extra `--reuse-gap` applies to different physical components after their lifetime hulls are formed. A search can fail when mixed-lane contiguity forces two overlapping hulls into the same physical word.
 
-The pass emits the source calendar with recolored scratch addresses. It checks every reaching writer and lane on that calendar. It then lifts the new physical graph under both headers and checks every scratch and memory precedence row on the alternate clock. A separate physical scratch replay at those clocks checks the ordered operand words, including repeated operands. The price relaxation leaves issue slots unconstrained; the alternate clock is a layout target for later scheduling.
+The pass emits the source calendar with recolored scratch addresses. Its report records the before and after instruction hashes and retains any previous physical postpass receipt as parent lineage. It checks every reaching writer and lane on that calendar. It then lifts the new physical graph under both headers and checks every scratch and memory precedence row on the alternate clock. A separate physical scratch replay at those clocks checks the ordered operand words, including repeated operands. The price relaxation leaves issue slots unconstrained; the alternate clock is a layout target for later scheduling.
 
 ## Matched full-size experiment
 
