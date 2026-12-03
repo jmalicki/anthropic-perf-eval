@@ -124,6 +124,38 @@ def test_empty_domain_and_coarse_feasibility_without_a_legal_schedule():
     assert report["verdict"] == "feasible_coarse_assignment"
 
 
+def test_sparse_cutoff_arcs_preserve_full_reachability():
+    from scripts.research.retiming_calendar import build_bucket_calendar
+    from scripts.research.retiming_thresholds import projected_implications
+
+    # Mixed lags and missing cutoffs force the projection to cross some
+    # retained thresholds and stop at others. Check every cutoff partition.
+    graph = Graph(
+        [0, 1, 2, 3, 4],
+        [{"alu": 1}] * 5,
+        [[], [(0, 1)], [(0, 2)], [(1, 0), (2, 1)], [(1, 1), (3, 0)]],
+        {"alu": 4},
+    )
+    omitted = 0
+    for mask in range(1 << 6):
+        ends = [t for t in range(6) if mask & (1 << t)]
+        cal = build_bucket_calendar(graph, 7, ends)
+        full = set(projected_implications(cal.groups, cal.lower, cal.upper, cal.thresholds, cal.thresholds))
+        arcs = set(cal.implications())
+        assert arcs <= full
+        reached = {source: set() for source in cal.thresholds}
+        for source, target in arcs:
+            reached[source].add(target)
+        for job in cal.groups.order:
+            for t in reversed(cal.cuts_by_group[job]):
+                downstream = reached[job, t]
+                for target in tuple(downstream):
+                    downstream.update(reached[target])
+        assert {(source, target) for source, targets in reached.items() for target in targets} == full
+        omitted += len(full) - len(arcs)
+    assert omitted > 0
+
+
 def test_unit_bucket_can_shift_one_of_seven_vectors_to_scalar_alus():
     ops = [{"engine": "valu", "slot": ["vbroadcast", 8 * j, 100], "cycle": 0} for j in range(6)]
     ops.append({"engine": "valu", "slot": ["^", 48, 56, 64], "cycle": 1})
