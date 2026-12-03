@@ -536,7 +536,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--address-forms", dest="address_forms", type=_address_forms_arg, default=argparse.SUPPRESS,
                        help="Address form per three-bit packet address site: JSON object (or a path to one) "
-                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b or c "
+                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b, c or d "
                             "(count-bounds producer; "
                             "transform/address_forms.rs). Absent = the emitted program, byte-identical")
     group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
@@ -827,11 +827,11 @@ def emission_options(get) -> dict:
     if forms is None and isinstance(plan, dict):
         forms = plan.get("address_forms", plan.get("build_options", {}).get("address_forms"))
     if forms is not None and not isinstance(forms, dict):
-        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b' or 'c'")
+        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b', 'c' or 'd'")
     address_forms = {}
     for key, form in (forms or {}).items():
         norm = address_form_key(key)
-        if norm in address_forms or form not in ("a", "b", "c"):
+        if norm in address_forms or form not in ("a", "b", "c", "d"):
             raise ValueError(f"invalid or duplicate address_forms choice {key!r}: {form!r}")
         address_forms[norm] = form
     options["address_forms"] = address_forms or None
