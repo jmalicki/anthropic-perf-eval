@@ -23,6 +23,15 @@ def words(ranges):
     return [word for base, width in ranges for word in range(base, base + width)]
 
 
+def charged(bundle):
+    return any(engine != "debug" for engine in bundle)
+
+
+def flow_busy(code):
+    """Block occupied FLOW ticks and rows that do not advance the simulator."""
+    return {tick for tick, bundle in enumerate(code) if bundle.get("flow") or not charged(bundle)}
+
+
 def operations(code):
     ops = []
     for tick, bundle in enumerate(code):
@@ -132,6 +141,8 @@ def materialize(tape, ops, reads, offers, chosen, calendar):
         raise ValueError("calendar must issue each selected lane once")
     if any(not 0 <= tick < len(code) for _, _, tick in calendar):
         raise ValueError("calendar must fit the original issue horizon")
+    if any(not charged(code[tick]) for _, _, tick in calendar):
+        raise ValueError("calendar must use only charged source rows")
     original_layout = ScratchLayout(code, SCRATCH_SIZE)
     separated_bases = {}
     extent = SCRATCH_SIZE
@@ -162,7 +173,7 @@ def materialize(tape, ops, reads, offers, chosen, calendar):
     logical = []
     latest = {}
     for tick, row in enumerate(rows):
-        bundle = defaultdict(list)
+        bundle = defaultdict(list, {engine: [] for engine in code[tick]})
         pending = {}
         for i, first_lane, engine, slot, wanted in row:
             # Logical addresses temporarily exceed the physical scratch limit.
@@ -202,7 +213,7 @@ def main():
     tape = read_json(args.source)
     code = tape["instrs"]
     ops, reads, offers = analyze(code)
-    busy = {op.cycle for op in ops if op.engine == "flow"}
+    busy = flow_busy(code)
     formulations = ("time-indexed", "hall") if args.formulation == "both" else (args.formulation,)
     modes = ("pinned", "versions") if args.scratch == "both" else (args.scratch,)
     report = {

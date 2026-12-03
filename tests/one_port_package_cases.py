@@ -4,8 +4,9 @@ from itertools import combinations, permutations
 
 import pytest
 
+from scripts.kernel_lift import simulator_cycles
 from scripts.research.one_port_packages import OnePort, Package
-from scripts.research.scalar_select_calendar import analyze, materialize
+from scripts.research.scalar_select_calendar import analyze, flow_busy, materialize
 
 
 def brute_force(port, chosen):
@@ -79,10 +80,11 @@ def select_tape():
             {"alu": copies[12:]},
             {"flow": [["vselect", 64, 8, 48, 56]]},
             {},
-            {},
-            {},
-            {},
-            {},
+            {"alu": [], "flow": []},
+            {"alu": []},
+            {"alu": []},
+            {"alu": []},
+            {"alu": []},
             {"store": [["vstore", 100, 64]]},
         ],
     }
@@ -92,12 +94,26 @@ def test_real_client_requires_exclusive_arms_and_preserves_versions():
     tape = select_tape()
     ops, reads, offers = analyze(tape["instrs"])
     (offer_id,) = offers
-    port = OnePort(len(tape["instrs"]), {4}, {offer_id: offers[offer_id].versions})
+    code = tape["instrs"]
+    packages = {offer_id: offers[offer_id].versions}
+    sparse = [bundle if any(bundle.values()) else {} for bundle in code]
+    port = OnePort(len(sparse), flow_busy(sparse), packages)
+    for formulation in ("hall", "time-indexed"):
+        assert port.solve(0.1, formulation=formulation).chosen == ()
+
+    port = OnePort(len(code), flow_busy(code), packages)
     result = port.solve(0.1)
     assert result.chosen == (offer_id,)
     assert len(result.calendar) == 8
     output, checked = materialize(tape, ops, reads, offers, result.chosen, result.calendar)
     assert checked > 24
+    output_code = output["instrs"]
+    assert [bool(row) for row in output_code] == [bool(row) for row in code]
+    assert simulator_cycles(output_code) == simulator_cycles(code)
+    assert any(tick == 4 for _, _, tick in result.calendar)
+    uncharged = tuple((i, lane, 5 if tick == 4 else tick) for i, lane, tick in result.calendar)
+    with pytest.raises(ValueError, match="charged source rows"):
+        materialize(tape, ops, reads, offers, result.chosen, uncharged)
     assert sum(len(bundle.get("alu", ())) for bundle in output["instrs"]) == 0
     assert sum(len(bundle.get("flow", ())) for bundle in output["instrs"]) == 8
 
