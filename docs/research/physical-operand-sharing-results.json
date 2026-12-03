@@ -1,0 +1,924 @@
+{
+  "418": {
+    "forced": 18360,
+    "optional": 0,
+    "unreachable": 7,
+    "forced_cost": 55243,
+    "configured_deterministic_time": 2.0,
+    "configured_wall_backstop": 300,
+    "status": "OPTIMAL",
+    "stop": "forced",
+    "deterministic_time": 0.0,
+    "objective": 55243,
+    "bound": 55243,
+    "solver": null,
+    "shape": {
+      "forest_height": 10,
+      "batch_size": 256,
+      "rounds": 16
+    },
+    "parent_instruction_sha256": "0d2cf43ddb60e7bb25d4dcec57f9fc1ef4af12adfce743efdc2f68db6f5cab6e",
+    "result_instruction_sha256": "98442981e8fd5e1ed5c2effa9f760fff3117489d8fb38dcaff81aba37af88481",
+    "parent_nonempty_bundles": 882,
+    "result_nonempty_bundles": 882,
+    "removed_counts": {
+      "flow": 4,
+      "load": 2,
+      "alu": 1
+    },
+    "removed": [
+      {
+        "index": 3,
+        "cycle": 0,
+        "engine": "flow",
+        "slot": [
+          "add_imm",
+          214,
+          211,
+          16
+        ]
+      },
+      {
+        "index": 140,
+        "cycle": 8,
+        "engine": "flow",
+        "slot": [
+          "add_imm",
+          349,
+          211,
+          64
+        ]
+      },
+      {
+        "index": 161,
+        "cycle": 9,
+        "engine": "flow",
+        "slot": [
+          "add_imm",
+          329,
+          211,
+          9
+        ]
+      },
+      {
+        "index": 183,
+        "cycle": 11,
+        "engine": "load",
+        "slot": [
+          "const",
+          450,
+          3
+        ]
+      },
+      {
+        "index": 246,
+        "cycle": 14,
+        "engine": "flow",
+        "slot": [
+          "add_imm",
+          364,
+          211,
+          33
+        ]
+      },
+      {
+        "index": 323,
+        "cycle": 17,
+        "engine": "load",
+        "slot": [
+          "const",
+          5,
+          128
+        ]
+      },
+      {
+        "index": 1025,
+        "cycle": 50,
+        "engine": "alu",
+        "slot": [
+          "+",
+          303,
+          985,
+          980
+        ]
+      }
+    ],
+    "rebound": [
+      {
+        "index": 19,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 1,
+        "writers": [
+          0
+        ]
+      },
+      {
+        "index": 58,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 1,
+        "writers": [
+          0
+        ]
+      },
+      {
+        "index": 59,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 1,
+        "writers": [
+          0
+        ]
+      },
+      {
+        "index": 78,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          29
+        ]
+      },
+      {
+        "index": 79,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          29
+        ]
+      },
+      {
+        "index": 100,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          29
+        ]
+      },
+      {
+        "index": 128,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          29
+        ]
+      },
+      {
+        "index": 182,
+        "arg": 2,
+        "offset": 0,
+        "old_address": 329,
+        "new_address": 89,
+        "writers": [
+          80
+        ]
+      },
+      {
+        "index": 193,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          133
+        ]
+      },
+      {
+        "index": 194,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          133
+        ]
+      },
+      {
+        "index": 195,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          133
+        ]
+      },
+      {
+        "index": 196,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          133
+        ]
+      },
+      {
+        "index": 207,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 450,
+        "new_address": 57,
+        "writers": [
+          11
+        ]
+      },
+      {
+        "index": 213,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          133
+        ]
+      },
+      {
+        "index": 214,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          133
+        ]
+      },
+      {
+        "index": 215,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          133
+        ]
+      },
+      {
+        "index": 268,
+        "arg": 2,
+        "offset": 0,
+        "old_address": 364,
+        "new_address": 121,
+        "writers": [
+          81
+        ]
+      },
+      {
+        "index": 333,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 334,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 336,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 337,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 338,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 359,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 360,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 365,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 366,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 368,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 369,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 370,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 378,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 379,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 420,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          224
+        ]
+      },
+      {
+        "index": 489,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          29
+        ]
+      },
+      {
+        "index": 633,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          29
+        ]
+      },
+      {
+        "index": 1396,
+        "arg": 1,
+        "offset": 0,
+        "old_address": 303,
+        "new_address": 7,
+        "writers": [
+          0
+        ]
+      }
+    ],
+    "verified_headers": [
+      7,
+      8
+    ]
+  },
+  "419": {
+    "forced": 18366,
+    "optional": 0,
+    "unreachable": 7,
+    "forced_cost": 55235,
+    "configured_deterministic_time": 2.0,
+    "configured_wall_backstop": 300,
+    "status": "OPTIMAL",
+    "stop": "forced",
+    "deterministic_time": 0.0,
+    "objective": 55235,
+    "bound": 55235,
+    "solver": null,
+    "shape": {
+      "forest_height": 10,
+      "batch_size": 256,
+      "rounds": 16
+    },
+    "parent_instruction_sha256": "46db7878329fe29afcc94abff0f6283fc02bf3b7f2eca2dfcec8aba19ae89f6c",
+    "result_instruction_sha256": "5d595d842050e1912e8dd6ad1855953471e5d658af7c4ed5704d4d8d79e699ae",
+    "parent_nonempty_bundles": 882,
+    "result_nonempty_bundles": 882,
+    "removed_counts": {
+      "flow": 4,
+      "load": 2,
+      "alu": 1
+    },
+    "removed": [
+      {
+        "index": 3,
+        "cycle": 0,
+        "engine": "flow",
+        "slot": [
+          "add_imm",
+          214,
+          211,
+          16
+        ]
+      },
+      {
+        "index": 146,
+        "cycle": 8,
+        "engine": "flow",
+        "slot": [
+          "add_imm",
+          349,
+          211,
+          64
+        ]
+      },
+      {
+        "index": 167,
+        "cycle": 9,
+        "engine": "flow",
+        "slot": [
+          "add_imm",
+          329,
+          211,
+          9
+        ]
+      },
+      {
+        "index": 189,
+        "cycle": 11,
+        "engine": "load",
+        "slot": [
+          "const",
+          450,
+          3
+        ]
+      },
+      {
+        "index": 252,
+        "cycle": 14,
+        "engine": "flow",
+        "slot": [
+          "add_imm",
+          364,
+          211,
+          33
+        ]
+      },
+      {
+        "index": 329,
+        "cycle": 17,
+        "engine": "load",
+        "slot": [
+          "const",
+          5,
+          128
+        ]
+      },
+      {
+        "index": 1031,
+        "cycle": 50,
+        "engine": "alu",
+        "slot": [
+          "+",
+          303,
+          985,
+          980
+        ]
+      }
+    ],
+    "rebound": [
+      {
+        "index": 26,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 1,
+        "writers": [
+          0
+        ]
+      },
+      {
+        "index": 64,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 1,
+        "writers": [
+          0
+        ]
+      },
+      {
+        "index": 65,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 1,
+        "writers": [
+          0
+        ]
+      },
+      {
+        "index": 84,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          35
+        ]
+      },
+      {
+        "index": 85,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          35
+        ]
+      },
+      {
+        "index": 106,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          35
+        ]
+      },
+      {
+        "index": 134,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          35
+        ]
+      },
+      {
+        "index": 188,
+        "arg": 2,
+        "offset": 0,
+        "old_address": 329,
+        "new_address": 89,
+        "writers": [
+          86
+        ]
+      },
+      {
+        "index": 199,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          139
+        ]
+      },
+      {
+        "index": 200,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          139
+        ]
+      },
+      {
+        "index": 201,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          139
+        ]
+      },
+      {
+        "index": 202,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          139
+        ]
+      },
+      {
+        "index": 213,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 450,
+        "new_address": 57,
+        "writers": [
+          19
+        ]
+      },
+      {
+        "index": 219,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          139
+        ]
+      },
+      {
+        "index": 220,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          139
+        ]
+      },
+      {
+        "index": 221,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 349,
+        "new_address": 26,
+        "writers": [
+          139
+        ]
+      },
+      {
+        "index": 274,
+        "arg": 2,
+        "offset": 0,
+        "old_address": 364,
+        "new_address": 121,
+        "writers": [
+          87
+        ]
+      },
+      {
+        "index": 339,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 340,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 342,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 343,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 344,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 365,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 366,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 371,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 372,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 374,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 375,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 376,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 384,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 385,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 426,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 5,
+        "new_address": 979,
+        "writers": [
+          230
+        ]
+      },
+      {
+        "index": 495,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          35
+        ]
+      },
+      {
+        "index": 639,
+        "arg": 3,
+        "offset": 0,
+        "old_address": 214,
+        "new_address": 97,
+        "writers": [
+          35
+        ]
+      },
+      {
+        "index": 1402,
+        "arg": 1,
+        "offset": 0,
+        "old_address": 303,
+        "new_address": 7,
+        "writers": [
+          0
+        ]
+      }
+    ],
+    "verified_headers": [
+      7,
+      8
+    ]
+  }
+}
