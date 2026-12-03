@@ -7,9 +7,9 @@ The [pinned 881-cycle tape](README.md) has instruction-list SHA-256 `b7a87c94896
 | Scratch RAW | 52,565 | 52,572 |
 | Scratch RAW plus all STORE-to-LOAD flows in the pinned lift | 52,581 | 52,572 |
 | Scratch RAW plus eight edges into one VLOAD | 52,573 | 52,572 |
-| That single-VLOAD support with any one of its eight edges deleted | 52,572 | 52,572 |
+| Either tested single-VLOAD support with one of its eight edges deleted | 52,572 | 52,572 |
 
-Each eight-edge support is inclusion-minimal under its single-edge tests. The result leaves the global minimum over all supports and price vectors open.
+The two supports at ticks 102 and 767 are inclusion-minimal under their single-edge tests. The all-destinations check establishes sufficiency for the other 254 supports. The global minimum over all supports and price vectors remains open.
 
 | STORE issue tick | Physical op ID | Words written relative to `indices_p` |
 | ---: | ---: | --- |
