@@ -142,11 +142,20 @@ fn match_site(
     let dest = instruction.dest.filter(|v| v.is_vector())?;
     let lanes = graph.group_lanes(dest)?;
     let readers = graph.readers(address);
-    if !live[address] || readers.len() != VLEN || lanes.len() != VLEN {
+    if !live[address] || lanes.len() != VLEN {
+        return None;
+    }
+    // The rewrite keeps the address VReg and proves its value equal, so readers of the whole
+    // vector (e.g. a bilinear record address built on it) may stay; the lanes must be read
+    // by exactly the eight packet loads.
+    let lane_readers: Vec<usize> = readers.iter().copied()
+        .filter(|&r| graph.ops[r].srcs.iter().any(|s| s.as_vreg().is_some_and(|v| lanes.contains(&v))))
+        .collect();
+    if lane_readers.len() != VLEN {
         return None;
     }
     let mut remaining_lanes = lanes.to_vec();
-    for &reader in readers {
+    for &reader in &lane_readers {
         let reader = &graph.ops[reader];
         let [Operand::VReg(lane)] = reader.srcs.as_slice() else {
             return None;
@@ -222,6 +231,24 @@ fn match_site(
     })
 }
 
+/// The four offsets plus the shared delta `d = off1 - off0 = off3 - off2` (2 * stride), with
+/// `off1` and `off3` re-expressed as `off0 + d` and `off2 + d`, so the two inner selects are
+/// SelectChoices with a precomputed delta (one multiply_add each on the vector ALU).
+fn delta_offsets(surgery: &mut Surgery, site: &Site) -> [VReg; 5] {
+    let [off0, off1, off2, off3] = offsets(surgery, site);
+    let mut stamp = Stamp::of(&surgery.ops()[site.base_op]);
+    stamp.symmetry_hint = None;
+    let delta = surgery.fresh(true);
+    let one = surgery.fresh(true);
+    let three = surgery.fresh(true);
+    // Before the first site that uses them (after every offset op `offsets` placed).
+    surgery.insert_before(site.address, op(Engine::Valu, Opcode::Sub, delta, &[off1, off0]), &stamp);
+    surgery.insert_before(site.address, op(Engine::Valu, Opcode::Add, one, &[off0, delta]), &stamp);
+    surgery.insert_before(site.address, op(Engine::Valu, Opcode::Add, three, &[off2, delta]), &stamp);
+    let _ = off3;
+    [off0, one, off2, three, delta]
+}
+
 fn offsets(surgery: &mut Surgery, site: &Site) -> [VReg; 4] {
     let mut stamp = Stamp::of(&surgery.ops()[site.base_op]);
     stamp.symmetry_hint = None;
@@ -283,6 +310,7 @@ pub(crate) fn apply_affine_packet_address(
     program: SsaProgram,
     layout: MemoryLayout,
     limit: Option<usize>,
+    select_choices: bool,
 ) -> Result<(SsaProgram, RuleReport), String> {
     let mut report = RuleReport {
         rule: RULE,
@@ -317,16 +345,32 @@ pub(crate) fn apply_affine_packet_address(
         let dest = surgery.ops()[site.address].dest.unwrap();
         let mut select_stamp = stamp.clone();
         select_stamp.symmetry_hint = None;
-        let [off0, off1, off2, off3] = *shared
+        let [off0, off1, off2, off3, delta] = *shared
             .entry((site.base_op, site.stride_value))
-            .or_insert_with(|| offsets(&mut surgery, &site));
+            .or_insert_with(|| if select_choices {
+                delta_offsets(&mut surgery, &site)
+            } else {
+                let [a, b, c, d] = offsets(&mut surgery, &site);
+                [a, b, c, d, a]
+            });
         let [b0, b1, b2] = site.bits;
         let low = surgery.fresh(true);
         let high = surgery.fresh(true);
         let prefix = surgery.fresh(true);
+        // Inner selects: SelectChoices with the shared delta (flow VSELECT or one
+        // multiply_add, the scheduler's pick); the outer one stays a flow VSELECT.
+        let shared_delta = |dest, t, f| {
+            if !select_choices {
+                return op(Engine::Flow, Opcode::Vselect, dest, &[b1, t, f]);
+            }
+            let mut select = op(Engine::Flow, Opcode::SelectChoice, dest, &[b1, t, f]);
+            select.delta_vreg = Some(delta);
+            select.needs_subtraction = true;
+            select
+        };
         let replacement = [
-            op(Engine::Flow, Opcode::Vselect, low, &[b1, off1, off0]),
-            op(Engine::Flow, Opcode::Vselect, high, &[b1, off3, off2]),
+            shared_delta(low, off1, off0),
+            shared_delta(high, off3, off2),
             op(Engine::Flow, Opcode::Vselect, prefix, &[b0, high, low]),
             op(
                 Engine::Valu,
@@ -343,7 +387,7 @@ pub(crate) fn apply_affine_packet_address(
                 .or_default() += 1;
         }
         for op in replacement {
-            let op_stamp = if op.opcode == Opcode::Vselect {
+            let op_stamp = if matches!(op.opcode, Opcode::Vselect | Opcode::SelectChoice) {
                 &select_stamp
             } else {
                 &stamp
@@ -407,7 +451,7 @@ mod tests {
 
     fn assert_refused(program: SsaProgram, message: &str) {
         let before = canonical_ops(&program);
-        let (after, report) = apply_affine_packet_address(program, layout(), None).unwrap();
+        let (after, report) = apply_affine_packet_address(program, layout(), None, false).unwrap();
         assert_eq!(report.n_sites(), 0);
         assert!(
             report
@@ -486,7 +530,7 @@ mod tests {
         };
         edited.ops[load].mem_loc.as_mut().unwrap().region = MemRegion::Tree;
         let before = canonical_ops(&edited);
-        let (after, report) = apply_affine_packet_address(edited, layout(), None).unwrap();
+        let (after, report) = apply_affine_packet_address(edited, layout(), None, false).unwrap();
         assert_eq!(report.n_sites(), 0);
         assert!(report.refused.is_none(), "{report:?}");
         assert_eq!(canonical_ops(&after), before);

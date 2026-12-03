@@ -249,7 +249,7 @@ class ValueSets:
 
     def _children(self, t: int) -> list[int]:
         term = self.terms.defs[t]
-        if term[0] in ("const", "mem"):
+        if term[0] in ("const", "mem", "live_in"):
             return []
         return list(term[1:])
 
@@ -259,7 +259,7 @@ class ValueSets:
         op = term[0]
         if op == "const":
             return frozenset([term[1]])
-        if op == "mem":
+        if op in ("mem", "live_in"):  # an unknown word (a cut sub-program's live-in too)
             return None
         if op == "sel":
             c, a, b = (self.cache[k] for k in term[1:])
@@ -351,7 +351,7 @@ class Z3Encoder:
         term = self.terms.defs[t]
         if term[0] == "const":
             return False
-        if term[0] == "mem":
+        if term[0] in ("mem", "live_in"):
             return True
         return not top and self.vsets.get(t) is None
 

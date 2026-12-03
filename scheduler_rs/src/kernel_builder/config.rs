@@ -425,6 +425,10 @@ pub struct ProblemSpec {
     pub shallow_scratch_groups: Vec<usize>,
     /// Number of the twelve leaf muxes per user lowered to shared-delta FMAs.
     pub shallow_scratch_fma_leaves: usize,
+    /// Research, off by default: emit affine-packet-address's two inner selects and the
+    /// window-flow pointer addend as shared-delta SelectChoices (flow or one multiply_add)
+    /// instead of VSELECTs. Changes emission; they return under the alternative-group design.
+    pub select_choice_forms: bool,
     /// Prefix of groups reusing an earlier packet load address at each round.
     pub packet_address_reuse_prefix: Option<Vec<usize>>,
     /// Choose the wider flow-select bias at a three-bit tree-pointer entry.
@@ -496,6 +500,7 @@ impl Default for ProblemSpec {
             packet_family_exclude: Vec::new(),
             shallow_scratch_groups: Vec::new(),
             shallow_scratch_fma_leaves: 0,
+            select_choice_forms: false,
             packet_address_reuse_prefix: None,
             packet_address_flow_bias: false,
             packet_address_full_bias_sites: Vec::new(),
@@ -1454,6 +1459,18 @@ impl ProblemSpec {
             if record.bilinear.is_some() {
                 self.check_bilinear_record(record, table, capacity)?;
             }
+            if let Some(count) = record.anchor_bank_count {
+                let single = record.anchor.is_some_and(|a| a.width() == 1);
+                let values_observer = self.packet_records.iter().any(|r| r.lease_values || !r.anchor_banks.is_empty())
+                    || self.encoded_gather_depth.is_some();
+                if !single || count == 0 || count > self.n_groups() || values_observer {
+                    return Err(format!("anchor_bank_count needs a single anchor, 1..=groups banks and no other \
+                        value-block tenant, at depth {}", record.depth));
+                }
+            }
+            if record.digit_flow && record.lookup != RecordLookup::Anchor {
+                return Err(format!("digit_flow needs an anchor lookup at depth {}", record.depth));
+            }
             if record.continue_pointer_flow && !record.continue_pointer {
                 return Err(format!("continue_pointer_flow needs continue_pointer at depth {}", record.depth));
             }
@@ -1930,6 +1947,9 @@ pub struct CompilerConfig {
     pub early_branch_bit_groups: Option<Vec<usize>>,
     /// Maximum number of eligible affine packet address sites to rewrite.
     pub affine_packet_limit: Option<usize>,
+    /// Research, off by default: affine-packet-address emits its two inner selects as
+    /// shared-delta SelectChoices (mirrors `ProblemSpec::select_choice_forms`).
+    pub select_choice_forms: bool,
     /// Maximum eligible two-bit path sites by producer round.
     pub two_bit_path_prefix: Option<Vec<usize>>,
     /// Address form per three-bit packet address site (transform/address_forms.rs): 'a' (emitted
@@ -2219,6 +2239,7 @@ impl Default for CompilerConfig {
             transforms: Vec::new(),
             early_branch_bit_groups: None,
             affine_packet_limit: None,
+            select_choice_forms: false,
             two_bit_path_prefix: None,
             address_forms: std::collections::BTreeMap::new(),
             transform_batch_size: None,
