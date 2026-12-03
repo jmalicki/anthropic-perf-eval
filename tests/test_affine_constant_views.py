@@ -106,15 +106,30 @@ def test_computed_uniform_coefficient_retires_only_its_exclusive_producer():
 
 def test_demanded_select_binding_uses_original_slot_and_exact_relocation():
     from solver.count_bounds.affine_constant_views import relocated_select_bindings
+    from verification.kernel_dataflow import check
 
     select = ["vselect", 4, 8, 16, 24]
     old = {"id": 21, "engine": "flow", "opcode": "vselect", "cycle": 1, "slot": list(map(str, select))}
-    graph = {"ssa_ops": [{"id": 21, "opcode": "demanded_packet_select"}], "ops": [old]}
+    vector = {"VReg": {"id": 1, "width": "vector"}}
+    zero = {"id": 1, "engine": "valu", "opcode": "vbroadcast", "dest": "v1_v", "cycle": 0, "srcs": [{"Imm": 0}]}
+    demanded = {
+        "id": 21,
+        "engine": "flow",
+        "opcode": "demanded_packet_select",
+        "dest": "v21_v",
+        "cycle": 1,
+        "srcs": [vector] * 5 + [{"Imm": 0}],
+    }
+    graph = {"ssa_ops": [zero, demanded], "vector_group_lanes": {}, "ops": [old]}
     original = [{}, {"flow": [select]}]
     mapped = relocated_select_bindings(graph, original, {4: 2, 8: 6, 16: 14, 24: 22}, 3)
     assert mapped["ssa_ops"] is graph["ssa_ops"]
     assert mapped["ops"][0]["cycle"] == 4
     assert mapped["ops"][0]["slot"] == ["vselect", 2, 6, 14, 22]
     assert old["cycle"] == 1 and old["slot"][1:] == ["4", "8", "16", "24"]
+    relocated = [{}, {}, {}, {}, {"flow": [["vselect", 2, 6, 14, 22]]}]
+    assert check(relocated, mapped).ok
+    relocated[-1]["flow"][0][3:5] = [22, 14]
+    assert any(f.kind == "missing-select" for f in check(relocated, mapped).findings)
     with pytest.raises(ValueError, match="missing or ambiguous"):
         relocated_select_bindings(graph, [{}, {}], {}, 3)
