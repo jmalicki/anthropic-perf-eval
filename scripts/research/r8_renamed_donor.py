@@ -27,10 +27,10 @@ from verification.memory_alias import MemLayout, SymbolicKernel, trace_memory
 class ConservativeMemory(SymbolicKernel):
     """Keep unresolved aliases without running Z3."""
 
-    def _relation(self, first, second):
-        if first == second:
+    def _relation(self, a: int, b: int) -> str:
+        if a == b:
             return "must"
-        left, right = self.vsets.get(first), self.vsets.get(second)
+        left, right = self.vsets.get(a), self.vsets.get(b)
         if left is not None and right is not None and left.isdisjoint(right):
             return "never"
         return "may"

@@ -23,6 +23,8 @@ For the witness, the allocator uses scratch lifetimes at the new clocks. It keep
 
 The source adapter instruction SHA-256 is `182fdf7b12eb0d334e19d469f24b51110eebd4a16ba14fbad77217d9f7771225`. The 532-cycle tape has instruction SHA-256 `097fa89b238bd0967adb62148f7ba03d69cb5b060d8ed25193dbda68646d3666`.
 
+Holding that physical allocation fixed adds scratch reuse constraints. Under the conservative memory lift, 32 STORE instructions are released at tick 512 or later, so this allocation needs at least 528 cycles. That bound applies to the 532-cycle witness's scratch assignments.
+
 ## Replay
 
 Obtain the [public tape](public-kernels/README.md). The command rebuilds the adapter, replays the bound, and verifies the physical output before writing it.
@@ -31,3 +33,5 @@ Obtain the [public tape](public-kernels/README.md). The command rebuilds the ada
 python -m scripts.research.r8_renamed_donor artifacts/public-kernels/864.kernel.json \
   --out /tmp/renamed-r8.kernel.json
 ```
+
+The optional solver checks use one worker and report consumed deterministic time. For a paired comparison with two deterministic units per check, add `--deterministic-time 2 --fixed-deterministic-time 2` and run the command under solver slot S.
