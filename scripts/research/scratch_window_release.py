@@ -67,10 +67,12 @@ def scoped_windows(graph, seed, anchor, horizon, radius, cutoffs=()):
             else:
                 floors[issue] = max(floors[issue], row["tick"] + 1)
     ticks = [seed[members[0]] for members in problem.groups.members]
-    starts = [max(floors[i], anchor, tick - radius) if tick >= anchor else max(floors[i], tick)
-              for i, tick in enumerate(seed)]
-    stops = [min(ceilings[i], tick + radius) if tick >= anchor else min(ceilings[i], tick)
-             for i, tick in enumerate(seed)]
+    starts = [
+        max(floors[i], anchor, tick - radius) if tick >= anchor else max(floors[i], tick) for i, tick in enumerate(seed)
+    ]
+    stops = [
+        min(ceilings[i], tick + radius) if tick >= anchor else min(ceilings[i], tick) for i, tick in enumerate(seed)
+    ]
     low = [max(starts[i] for i in members) for members in problem.groups.members]
     high = [min(stops[i] for i in members) for members in problem.groups.members]
     problem.bounds(low, high)
@@ -81,7 +83,8 @@ def scoped_windows(graph, seed, anchor, horizon, radius, cutoffs=()):
 
 def mandatory_work(problem, low, high, start, stop, resource):
     return sum(
-        demand[resource] for demand, first, last in zip(problem.demand, low, high, strict=True)
+        demand[resource]
+        for demand, first, last in zip(problem.demand, low, high, strict=True)
         if start <= first and last < stop
     )
 
@@ -113,7 +116,9 @@ def release_window(kernel, seed, *, anchor, stop, horizon, radius, resource="lan
     layout = ScratchLayout(code, SCRATCH_SIZE)
     required = required_edges(original, layout)
     relaxed = replace(original, edges=required)
-    before, original_times, original_low, original_high = scoped_windows(original, seed, anchor, horizon, radius, cutoffs)
+    before, original_times, original_low, original_high = scoped_windows(
+        original, seed, anchor, horizon, radius, cutoffs
+    )
     if any(not lo <= tick <= hi for lo, tick, hi in zip(original_low, original_times, original_high, strict=True)):
         raise ValueError("seed is outside the requested issue scope")
     logical, times, relaxed_low, relaxed_high = scoped_windows(relaxed, seed, anchor, horizon, radius, cutoffs)
@@ -125,7 +130,8 @@ def release_window(kernel, seed, *, anchor, stop, horizon, radius, resource="lan
         for group, members in enumerate(logical.groups.members):
             original_group = before.groups.group[members[0]]
             if not (
-                logical.demand[group][resource] and original_low[original_group] >= anchor
+                logical.demand[group][resource]
+                and original_low[original_group] >= anchor
                 and original_high[original_group] < stop <= relaxed_high[group]
             ):
                 continue
@@ -162,7 +168,16 @@ def release_window(kernel, seed, *, anchor, stop, horizon, radius, resource="lan
         if work < best[0]:
             best = (work, clocks, targets, stats)
     return best[1], {
-        "original_work": initial, "required_edge_work": remaining, "recolored_work": best[0],
-        "capacity": capacity, "resource": resource, "anchor": anchor, "stop": stop,
-        "horizon": horizon, "radius": radius, "targets": best[2], "selected_targets": len(selected), **best[3],
+        "original_work": initial,
+        "required_edge_work": remaining,
+        "recolored_work": best[0],
+        "capacity": capacity,
+        "resource": resource,
+        "anchor": anchor,
+        "stop": stop,
+        "horizon": horizon,
+        "radius": radius,
+        "targets": best[2],
+        "selected_targets": len(selected),
+        **best[3],
     }

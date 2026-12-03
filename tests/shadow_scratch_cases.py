@@ -137,9 +137,7 @@ def test_window_release_finds_a_physical_renaming_for_an_artificial_waw():
     source["instrs"].append({"load": [["const", 20, 11]]})
     cutoffs.append({"operations": [4], "at_or_before": True, "tick": 2})
     with pytest.raises(ValueError, match="seed is outside the requested issue scope"):
-        release_window(
-            source, [0, 1, 1, 2, 3], anchor=1, stop=2, horizon=4, radius=3, resource="flow", cutoffs=cutoffs
-        )
+        release_window(source, [0, 1, 1, 2, 3], anchor=1, stop=2, horizon=4, radius=3, resource="flow", cutoffs=cutoffs)
 
 
 def test_preserves_temporal_memory_precedence_and_all_scratch_reads():

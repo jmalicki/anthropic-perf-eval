@@ -1,4 +1,5 @@
 """Rebuild the measured allocation and optionally replay the scoped CP-SAT controls."""
+
 import argparse
 from collections import defaultdict
 from dataclasses import replace
@@ -27,6 +28,7 @@ TARGET = "cf984ff508db1b4a59edc8b04289619d066de967ef49679cee535094f8cd4a00"
 def capacity_witness(problem, active, low, high, anchor):
     width = 880 - anchor
     best = None
+    best_deficit = None
     for engine, cap in CAPACITY.items():
         jobs = np.zeros((width, width), dtype=np.int64)
         for i in active:
@@ -36,9 +38,17 @@ def capacity_witness(problem, active, low, high, anchor):
             for b in range(a, width):
                 work = int(required[a, b])
                 available = cap * (b - a + 1)
-                if best is None or work - available > best["deficit"]:
-                    best = dict(engine=engine, start=anchor + a, stop=anchor + b + 1, work=work,
-                                capacity=available, deficit=work - available)
+                deficit = work - available
+                if best_deficit is None or deficit > best_deficit:
+                    best_deficit = deficit
+                    best = dict(
+                        engine=engine,
+                        start=anchor + a,
+                        stop=anchor + b + 1,
+                        work=work,
+                        capacity=available,
+                        deficit=deficit,
+                    )
     return best
 
 
@@ -70,8 +80,12 @@ def solve(graph, seed, cutoffs, anchor, radius, budget):
     solver.parameters.random_seed = 0
     solver, status, _ = solve_retiming_model(model, solver, True)
     response = solver.response_proto
-    return dict(status=solver.status_name(status), deterministic_time=response.deterministic_time, witness=bound,
-                wall_backstop=response.wall_time >= 180 and status in (cp_model.UNKNOWN, cp_model.FEASIBLE))
+    return dict(
+        status=solver.status_name(status),
+        deterministic_time=response.deterministic_time,
+        witness=bound,
+        wall_backstop=response.wall_time >= 180 and status in (cp_model.UNKNOWN, cp_model.FEASIBLE),
+    )
 
 
 def main():
@@ -104,8 +118,9 @@ def main():
             if name == "original":
                 layout = ScratchLayout(tape["instrs"], SCRATCH_SIZE)
                 hull = layout_for_clocks(layout, graph.ops, clocks, SCRATCH_SIZE)
-                print("hull moves", sum(base != layout.components[root].origin for root, base in hull.items()),
-                      flush=True)
+                print(
+                    "hull moves", sum(base != layout.components[root].origin for root, base in hull.items()), flush=True
+                )
                 required = replace(graph, edges=required_edges(graph, layout))
                 print("required edges", solve(required, seed, cutoffs, 832, 8, 4.0), flush=True)
             problem, _, _, _ = scoped_windows(graph, seed, 832, 880, 8, cutoffs)

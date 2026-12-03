@@ -152,7 +152,7 @@ def ordered_layout_for_clocks(layout, ops, clocks, size, *, reuse_gap=0):
     for word in words:
         word.sort()
         for i, (span, root) in enumerate(word):
-            for after, other in word[i + 1:]:
+            for after, other in word[i + 1 :]:
                 if _ordered(span, after):
                     continue
                 if root == other:
