@@ -209,3 +209,38 @@ def test_shift_mode_accepts_physical_division_spellings():
 def test_shift_mode_rejects_relaxed_scratch_tape():
     with pytest.raises(ValueError, match="machine-legal"):
         Graph.from_json({"instrs": [], "relaxed_scratch": True}, project_valu_shift=True)
+
+
+def test_independent_lane_clocks_keep_lane_dependencies_and_memory_order():
+    tape = {
+        "instrs": [
+            {"load": [["const", 24, 2], ["const", 25, 3]]},
+            {"valu": [["+", 0, 24, 32]]},
+            {"alu": [["^", 48, 0, 1]], "store": [["store", 40, 2]]},
+            {"load": [["load", 50, 40]], "alu": [["+", 0, 48, 3]]},
+            {"valu": [["vbroadcast", 56, 50]]},
+        ]
+    }
+    g = Graph.from_tape(tape, project_valu_shift=True, independent_lanes=True)
+    lanes = [j for j, d in enumerate(g.demand) if d == {"arithmetic lanes": 1}]
+    assert len(lanes) == 8
+    assert g.predecessors[lanes[0]] == [(0, 1)]
+    assert g.predecessors[lanes[1]] == [(1, 1)]
+    assert not g.predecessors[lanes[2]]
+    consumer = next(j for j, t in enumerate(g.cycles) if t == 2 and "alu" in g.demand[j])
+    store = next(j for j, d in enumerate(g.demand) if "store" in d)
+    load = next(j for j, t in enumerate(g.cycles) if t == 3 and "load" in g.demand[j])
+    assert set(g.predecessors[consumer]) == {(lanes[0], 1), (lanes[1], 1)}
+    assert (lanes[2], 1) in g.predecessors[store]
+    assert (store, 1) in g.predecessors[load]
+    assert g.demand[-1] == {"valu": 1, "arithmetic lanes": 8}
+    assert (load, 1) in g.predecessors[-1]
+
+
+def test_independent_lane_price_can_be_strictly_lower_than_whole_issue_price():
+    tape = {"instrs": [{"load": [["const", 31, 3]]}, {"valu": [["+", 0, 24, 32]]}]}
+    price = Certificate(2, 1, 1, (Price("arithmetic lanes", 1, 2),), project_valu_shift=True)
+    whole = Graph.from_tape(tape, project_valu_shift=True)
+    split = Graph.from_tape(tape, project_valu_shift=True, independent_lanes=True)
+    assert verify(whole, price).minimum_priced_work == 8
+    assert verify(split, price).minimum_priced_work == 1

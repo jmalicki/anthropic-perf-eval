@@ -65,7 +65,7 @@ def test_forms_validate_and_are_recognised(baseline, tmp_path):
     afp = _mod("afp", "scripts/address_forms_producer.py")
     _, d, digest = baseline
     sites = sorted(afp.match_sites(d), key=lambda s: s["region"]["group"])
-    choice = dict(zip([str(s["address"]) for s in sites], "aabc" + "b" * 28))
+    choice = dict(zip([str(s["address"]) for s in sites], "aabcd" + "b" * 27))
     forms = afp.materialise(choice, d)["address_forms"]
     instrs, d2, digest2 = _build(tmp_path, "mixed", forms)
     assert digest2 != digest
@@ -83,7 +83,7 @@ def test_refusals(baseline, tmp_path):
     afp = _mod("afp", "scripts/address_forms_producer.py")
     sites = afp.match_sites(baseline[1])
     with pytest.raises(ValueError):
-        _build(tmp_path, "badform", {sites[0]["dest"]: "d"})
+        _build(tmp_path, "badform", {sites[0]["dest"]: "unknown"})
 
 
 def test_address_form_map_without_other_transforms():

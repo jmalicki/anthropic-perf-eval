@@ -45,6 +45,12 @@ def main():
     # (c) one select + two multiply_adds (t = 2*b1 + b2 reuses the vector 2 and the stride)
     t = b1 * two + b2
     ok &= check("c/1sel+2fma", t * s + sel(b0, off(2), off(0)), canon, pre)
+    # Complete offset tree uses the oldest ready bit in four independent first-level choices.
+    left = [sel(b0, base + (4 + i) * s, base + i * s) for i in range(4)]
+    full = sel(b2, sel(b1, left[3], left[1]), sel(b1, left[2], left[0]))
+    for bits in range(8):
+        binding = [(bit, z3.BitVecVal((bits >> n) & 1, W)) for bit, n in ((b0, 2), (b1, 1), (b2, 0))]
+        ok &= check(f"d/7sel-bits-{bits}", z3.substitute(full, *binding), z3.substitute(canon, *binding), [])
     # offset materialisation: base - m == base + 2ks whenever m == -(2ks) mod 2^32
     m = z3.BitVec("m", W)
     ok &= check("offset base-m", base - m, off(k), [m == -(2 * k * s)])

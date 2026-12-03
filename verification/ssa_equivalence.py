@@ -85,6 +85,8 @@ With --temporal-memory, SSA ops run in listed program order. Loads see prior wri
 and scalar store addresses may be trees of selects over fixed words. The proof runs independently
 for the frozen upstream and local layouts. It checks all declared outputs and all words
 either program can write, except index words under --values-only.
+Selects between reads of the initial image normalize to reads at selected addresses. This keeps
+the same initial-memory function visible to Z3 when comparing a select tree with an indexed load.
 
 Exit status: 0 proved, 1 counterexample, 2 not proved, 3 input error or any checker error
 (an exception is never reported as a counterexample).
@@ -295,10 +297,11 @@ class NormTerms(Terms):
     samples, so a wrong normalisation fails loudly instead of proving something false.
     """
 
-    def __init__(self, layout: Layout, images: np.ndarray) -> None:
+    def __init__(self, layout: Layout, images: np.ndarray, *, temporal_memory: bool = False) -> None:
         super().__init__()
         self.layout = layout
         self.images = images
+        self.temporal_memory = temporal_memory
         self.rows = np.arange(images.shape[0])
         # Fixed words at or above the input bound (header words holding the shape, e.g. a
         # rounds count of 2^30): a load whose address may reach one can read it.
@@ -512,6 +515,12 @@ class NormTerms(Terms):
             return f
         if t == f:
             return t
+        yes, no = self.defs[t], self.defs[f]
+        if self.temporal_memory and yes[0] == no[0] == "mem":
+            # These terms read the same immutable initial image. Select the
+            # address so the prover can preserve memory congruence across a
+            # tree of field selects. The original reads have been audited.
+            return self.mem(self.sel(c, yes[1], no[1]), record=False)
         # R24: two selectors encode an affine two-bit path only when
         # both conditions are known to be 0 or 1.
         inner = self.defs[t]
@@ -1492,7 +1501,7 @@ def _check_in_layout(
 ):
     t0 = time.perf_counter()
     images = layout.sample_images(max(samples, 2), seed)
-    terms = NormTerms(layout, images)
+    terms = NormTerms(layout, images, temporal_memory=temporal_memory)
     terms.program = "A"
     if temporal_memory:
         memory_a, memory_b = _TemporalMemory(terms), _TemporalMemory(terms)

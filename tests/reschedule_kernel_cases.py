@@ -380,16 +380,30 @@ def test_verified_price_closes_target_before_building_cp_sat(monkeypatch):
     assert result["proof_source"] == "resource_price" and result["deterministic_time"] == 0
 
 
-def test_open_price_keeps_same_cp_sat_search():
+@pytest.mark.parametrize("retry_without_hint", [False, True])
+def test_open_price_keeps_same_cp_sat_search(monkeypatch, retry_without_hint):
+    from ortools.sat.python import cp_model
+
     from scripts.research.retiming_price_certificate import Certificate, Price
+
+    if retry_without_hint:
+        real_solve = cp_model.CpSolver.Solve
+
+        def failing_hinted_solve(self, model):
+            if model.proto.solution_hint.vars:
+                raise IndexError("absl::btree_map::at")
+            return real_solve(self, model)
+
+        monkeypatch.setattr(cp_model.CpSolver, "Solve", failing_hinted_solve)
 
     graph = _graph([("flow", ["add_imm", i + 2, 1, i]) for i in range(2)])
     open_price = Certificate(2, 1, 1, (Price("flow", 0, 2),))
-    old, _, control = reschedule_kernel.cpsat(graph, [0, 1], 0.1, 10, workers=1, log=False, use_capacity_floor=False)
-    new, _, result = reschedule_kernel.cpsat(
-        graph, [0, 1], 0.1, 10, workers=1, log=False, use_capacity_floor=False, price_certificates=(open_price,)
-    )
+    kwargs = dict(workers=1, log=False, use_capacity_floor=False, retry_without_hint=retry_without_hint)
+    old, _, control = reschedule_kernel.cpsat(graph, [0, 1], 0.1, 10, **kwargs)
+    new, _, result = reschedule_kernel.cpsat(graph, [0, 1], 0.1, 10, price_certificates=(open_price,), **kwargs)
     assert old == new
+    if retry_without_hint:
+        assert result["attempts"][0]["hinted"] is True and result["attempts"][1]["hinted"] is False
     assert result.pop("price_floor")["status"] == "inconclusive"
     assert {k: v for k, v in result.items() if k != "wall_seconds"} == {
         k: v for k, v in control.items() if k != "wall_seconds"
@@ -487,3 +501,65 @@ def test_same_price_is_checked_against_each_actual_dependence_graph():
     )
     assert result["price_floor"]["status"] == "inconclusive"
     assert result["status"] == "OPTIMAL" and no_edge == [1, 0, 0, 1, 1]
+
+
+def test_fixed_retry_changes_only_the_hint(monkeypatch):
+    from ortools.sat.python import cp_model
+
+    from scripts.research.fixed_instruction_control import solve_fixed
+
+    original = [{"load": [["const", 1, 0]]}, {"alu": [["+", 2, 1, 1]]}]
+    graph = kernel_lift.lift(original)
+    real_solve = cp_model.CpSolver.Solve
+    calls = []
+
+    def solve(self, model):
+        comparison = model.clone()
+        comparison.clear_hints()
+        calls.append((str(comparison.proto), str(self.parameters), list(model.proto.solution_hint.vars)))
+        if len(calls) == 1:
+            raise IndexError("absl::btree_map::at")
+        return real_solve(self, model)
+
+    monkeypatch.setattr(cp_model.CpSolver, "Solve", solve)
+    result = solve_fixed(graph, [0, 1], original, 0.1, workers=1)
+    assert len(calls) == 2
+    assert calls[0][:2] == calls[1][:2]
+    assert calls[0][2] and not calls[1][2]
+    assert result["status"] == "OPTIMAL" and result["bound"] == 2
+    warm, cold = result["attempts"]
+    assert warm == {
+        "status": "ERROR",
+        "stop": "backend error",
+        "error": "absl::btree_map::at",
+        "hinted": True,
+        "deterministic_time": None,
+    }
+    assert cold == {
+        "status": "OPTIMAL",
+        "stop": "proof",
+        "hinted": False,
+        "deterministic_time": result["deterministic_time"],
+    }
+    assert result["instruction_identity"] and result["graph_checked"]
+
+
+@pytest.mark.parametrize("retry_started", [False, True])
+def test_fixed_retry_does_not_swallow_other_index_errors(monkeypatch, retry_started):
+    from ortools.sat.python import cp_model
+
+    from scripts.research.fixed_instruction_control import solve_fixed
+
+    calls = []
+
+    def solve(self, model):
+        calls.append(model)
+        if retry_started and len(calls) == 1:
+            raise IndexError("absl::btree_map::at")
+        raise IndexError("unrelated bad index")
+
+    monkeypatch.setattr(cp_model.CpSolver, "Solve", solve)
+    original = [{"load": [["const", 1, 0]]}]
+    with pytest.raises(IndexError, match="unrelated bad index"):
+        solve_fixed(kernel_lift.lift(original), [0], original, 0.1, workers=1)
+    assert len(calls) == (2 if retry_started else 1)

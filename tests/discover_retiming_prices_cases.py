@@ -198,3 +198,10 @@ def test_discovery_cli_emits_shift_aware_certificate_for_lane_overload(tmp_path,
     assert proof.prices == (Price("arithmetic lanes", 0, 1),)
     graph = Graph.from_json(json.loads(source.read_text()), project_valu_shift=True)
     assert verify(graph, proof).deficit == 4
+
+
+def test_try_a_common_dual_denominator_before_generic_rounding():
+    assert discovery.price_scales([0.0, -1 / 24, -1 / 3 + 1e-13, -1.0])[:2] == (1, 24)
+    assert set(discovery.PRICE_SCALES) <= set(discovery.price_scales([-1 / 24]))
+    assert discovery.price_scales([-1 / 127, -1 / 113]) == discovery.PRICE_SCALES
+    assert discovery.price_scales([-0.0000111]) == discovery.PRICE_SCALES

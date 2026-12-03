@@ -1172,3 +1172,22 @@ def test_native_emit_only_declares_source_order_for_verification(tmp_path):
     assert source["ssa_placement"] == "unplaced"
     assert source["ssa_ops"] and all(op["cycle"] == -1 for op in source["ssa_ops"])
     assert len(se.well_formed(source, "native source")["ssa_ops"]) == len(source["ssa_ops"])
+
+
+def test_temporal_select_can_move_before_reads_of_the_same_initial_image():
+    layout = se.Layout.from_params(4, 32, 2)
+    terms = se.NormTerms(layout, layout.sample_images(8, 0), temporal_memory=True)
+    memory = se._TemporalMemory(terms)
+    src = layout.forest_p
+    bit = terms.binop("&", terms.mem(terms.const(layout.values_p)), terms.const(1))
+    a, b = terms.const(src), terms.const(src + 1)
+    address = terms.sel(bit, a, b)
+    expected = terms.mem(address, record=False)
+    assert terms.select(bit, memory.load(a), memory.load(b)) == expected
+
+    # An intervening write changes one arm's source. It must stay visible
+    # even when the other arm still reads the initial image.
+    memory.store(b, terms.const(97))
+    rewritten = terms.select(bit, memory.load(a), memory.load(b))
+    assert terms.defs[rewritten] == ("sel", bit, terms.mem(a), terms.const(97))
+    assert rewritten != expected

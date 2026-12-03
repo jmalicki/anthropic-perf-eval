@@ -46,3 +46,46 @@ The exact exported model SHA-256 values identify the three optimization inputs.
 | Stock lane split | `e5afab75e46b7edc52d3ecf5cf04934d578701aae0cb9b1ca74f5f79f247276c` |
 | Explicit synchronous | `110984fab4358ace92eeb82892592bed5ea8e70d20659cb66bc4974dc0d0a709` |
 | Projected synchronous | `08b79ca33fe55e6ef1f895823b2028581e8abaef1af0e4a344ce1ceb3a45e4b5` |
+
+## Independent lane timing on the verified 881-cycle kernel
+
+The exact 880-cycle capacity obstruction survives independent issue times for
+all 2,936 binary vector instructions in the 881-cycle tape. The verifier
+expands their lanes and rebuilds each scratch word's dependencies. A consumer
+can read an individual lane as soon as its producer completes. The original
+memory dependencies cover both header layouts. The two other vector
+instructions, broadcast and multiply-add, keep their existing encoding.
+
+Each expanded lane uses one unit of the combined arithmetic capacity of 60
+lanes per cycle. This relaxation even permits partial vectors to use that
+capacity without paying the separate scalar issue limit. It includes every
+legal scalarization and every original whole-vector issue. A positive deficit
+therefore rules out 880 for this instruction stream and physical scratch
+assignment under independent binary lane timing.
+
+| Model | Timed operations | Minimum priced work | Priced capacity at 880 | Deficit |
+| --- | ---: | ---: | ---: | ---: |
+| Whole binary vector issues | 18,373 | 52,583 | 52,572 | 11 |
+| Independent binary lanes | 38,925 | 52,583 | 52,572 | 11 |
+
+The certificate checker used 214 variable thresholds, 286 projected implications
+and an integer maximum flow of 167 for the independent-lane result. The small
+regression with one late operand demonstrates a case where independent timing
+does lower the minimum priced work, from eight units to one.
+
+The tape and prices are pinned in [the 881-cycle result](https://github.com/jmalicki/anthropic-perf-eval/tree/d2c12856b332c538704362e52758993624506305/docs/research/881-constant-issue).
+From a checkout containing those artifacts, run the following in a shell with
+the project dependencies installed.
+
+```sh
+study=docs/research/881-constant-issue
+scratch=$(mktemp -d)
+gzip -dc "$study/kernel.json.gz" > "$scratch/kernel.json"
+uv run python -m scripts.research.retiming_price_certificate \
+  "$scratch/kernel.json" "$study/target-880.json" --independent-lanes
+```
+
+The decompressed kernel JSON has SHA-256
+`50919114b3595ae3e9e85a9691ed3525fb01b7844ad2873b0dce9370e179a9a8`.
+Changing instruction selection, value dependencies, or physical allocation
+creates a new graph that requires its own check.

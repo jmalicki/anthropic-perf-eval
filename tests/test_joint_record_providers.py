@@ -151,8 +151,8 @@ def test_native_record_covers_through_materialization(tmp_path, depth, batch, or
     with pytest.raises(ReplayFailure, match="selected anchor field is absent"):
         verify_lookup_edges(json.loads(schedules["anchored/mirrored"][0].read_text()), schedules["anchored/anchor"][1])
     if depth == 3:
-        from verification.ssa_equivalence import check_temporal_equivalence
+        from verification.ssa_equivalence import check_temporal_equivalence, format_result
 
         native, anchored = (json.loads(schedules[name][0].read_text()) for name in ("native", "anchored/anchor"))
-        proofs = check_temporal_equivalence(native, anchored, values_only=True)
-        assert all(proof.ok and proof.proved_words == batch for proof in proofs)
+        for proof in check_temporal_equivalence(native, anchored, values_only=True):
+            assert proof.ok and proof.proved_words == batch, format_result(proof, "native", "anchored record")
