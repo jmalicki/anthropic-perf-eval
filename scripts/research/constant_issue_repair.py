@@ -159,7 +159,13 @@ def recover(tape, times, deterministic_time=1.0):
     result = tape | {"instrs": out}
     actual = checked_ops(result)
     verify_same_memory(tape, actual, [op.cycle for op in actual], source)
-    return result, {"cycles": len(out), "moves": moves, "deterministic_time": total, "sha256": instruction_digest(out)}
+    return result, {
+        "cycles": sum(bool(bundle) for bundle in out),
+        "scheduled_ticks": len(out),
+        "moves": moves,
+        "deterministic_time": total,
+        "sha256": instruction_digest(out),
+    }
 
 
 def main():

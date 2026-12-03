@@ -2,6 +2,9 @@
 
 import pytest
 
+import problem
+from upstream.tests import frozen_problem
+
 from scripts.research.constant_issue_repair import checked_ops, recover
 
 
@@ -19,7 +22,12 @@ def test_joint_literal_engine_change_preserves_inputs_and_gaps():
         ]
     )
     result, report = recover(source, [0, 0, 1, 1, 1, 1, 3])
-    assert report["cycles"] == 4
+    assert report["scheduled_ticks"] == 4
+    assert report["cycles"] == 3
+    for simulator in (problem, frozen_problem):
+        machine = simulator.Machine([0] * 64, result["instrs"], simulator.DebugInfo({}), n_cores=1)
+        machine.run()
+        assert machine.cycle == report["cycles"]
     assert result["instrs"][2] == {}
     assert sorted((m["from"], m["to"]) for m in report["moves"]) == [("flow", "alu"), ("load", "flow")]
     assert result["instrs"][1]["alu"] == [["+", 6, 1, 1]]
