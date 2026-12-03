@@ -4,7 +4,7 @@ The native #406 D7 table already packs both siblings and all four D8 children in
 
 The 883 native SSA computes a parent pointer Q and then P = Q − 3b6. The earlier sibling pointer is Q − 3. Using it in place of P deletes one vector FMA, worth eight arithmetic lanes per group. D9 also consumes P. Since three D7 words represent four D9 index steps, the carried address needs a correction of 0 or 4. Selecting its bias from b6 and b7 takes three vector selects in place of one. This comparison retains the original D9 suffix FMA and gives both additional selects free input operands.
 
-On matched native SSA and tape, six of 32 groups have both rebased R7 broadcast values available as contiguous eight-word uniforms at the original select on both headers. The remaining 26 have neither. At R9 no group has either new offset-four vector. This is a physical live-value screen at the incumbent ticks. The price below allows the ordinary compiler to materialize two additional vectors once for all promoted groups and grants all D7 setup for free. Each broadcast costs eight arithmetic lanes. A program producing uniform words through other ports has a different setup cost.
+On matched native SSA and tape, six of 32 groups have both rebased R7 broadcast values available as contiguous eight-word uniforms at the original select on both headers. The remaining 26 have neither. At R9 no group has either new offset-four vector. These live-value counts are sampled on seed 123 at the incumbent ticks. The price below allows the ordinary compiler to materialize two additional vectors once for all promoted groups and grants all D7 setup for free. Each broadcast costs eight arithmetic lanes. A program producing uniform words through other ports has a different setup cost.
 
 ## Branchless readouts
 
@@ -17,7 +17,7 @@ The fixed physical allocation is more restrictive for the first order. All 32 gr
 
 ## Partial promotion and mixed ports
 
-The #461 881-cycle physical tape has 858 FLOW issues. The envelope enumerates every number of promoted groups from zero to 32. It credits each group with eight retired arithmetic lanes, uses the cheaper synchronous readout at nine additional FLOW issues, charges shared setup only once, and permits arbitrarily many excess FLOW issues to move to arithmetic. The price of one or two arithmetic lanes per displaced issue is a sensitivity parameter. Ordinary scalar arithmetic selection from arbitrary raw arms generally needs both a difference and a multiply-add. Actual vector transfers may cost substantially more. The model grants free scratch, free time displacement and zero cost for the D7 bias setup and all field movement.
+The #461 881-cycle physical tape has 858 FLOW issues. The envelope enumerates every number of promoted groups from zero to 32. It credits each group with eight retired arithmetic lanes, uses the cheaper synchronous readout at nine additional FLOW issues, charges shared setup only once, and permits arbitrarily many excess FLOW issues to move to arithmetic. The price of one or two arithmetic lanes per displaced issue is a sensitivity parameter. Ordinary scalar arithmetic selection from arbitrary raw arms generally needs both a difference and a multiply-add. Actual vector transfers may cost substantially more. The model grants free scratch, free time displacement and zero cost for the D7 bias setup and assembly of already-selected outputs. Every selector that consumes raw fields reads directly from the original VLOAD slots; moving unselected fields can change the issue bounds.
 
 | Horizon | Free setup, one lane per FLOW | Two broadcasts, one lane per FLOW | Two broadcasts, two lanes per FLOW |
 | ---: | ---: | ---: | ---: |
@@ -26,7 +26,7 @@ The #461 881-cycle physical tape has 858 FLOW issues. The envelope enumerates ev
 | 880 | 19 | 3 | 0 |
 | 881 | 20 | 4 | 0 |
 
-Each entry is the largest modeled net saving in arithmetic lanes. At 880 the three-lane result promotes three groups. At two lanes per displaced issue retaining all original groups is optimal. The screen keeps the real 883 values and protected memory unchanged on both headers. It emits no new scored program. It covers these two synchronous readout trees with original raw payloads, natural predicates and the four-bias D9 correction. Duplicated predicates, a recomputed D9 producer, fused hash consumers, cross-group issue, or extra storage/loads change that search space.
+Each entry is the largest modeled net saving in arithmetic lanes. At 880 the three-lane result promotes three groups. At two lanes per displaced issue and two charged broadcasts, retaining all original groups is optimal. With free setup at the same two-lane price, promoting two groups saves 16 modeled arithmetic lanes at 880. The screen keeps the real 883 values and protected memory unchanged on both headers. It emits no new scored program. It covers these two synchronous readout trees with original raw payloads, natural predicates and the four-bias D9 correction. Duplicated predicates, a recomputed D9 producer, fused hash consumers, cross-group issue, or extra storage/loads change that search space.
 
 Run with the #406 scheduled SSA and its matching 883 tape, followed by the #461 inverse physical 881 tape. The contender supplies only whole-machine FLOW occupancy.
 
