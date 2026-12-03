@@ -102,15 +102,19 @@ The same exact and coarse scopes used OR-Tools 9.15.6755, one worker, and synchr
 | `91a10e39` | 880, unrestricted coarse 8 / 6 | 4 | Unknown, 4.000052 | Unknown, 4.000049 | Unknown, 4.000049 |
 | `91a10e39` | 880, unrestricted coarse 12 / 8 | 8 | Unknown, 8.000066 | Unknown, 8.000091 | Unknown, 8.000138 |
 | `91a10e39` | 880, exact, 1 earlier | 4 | Unknown, 4.000263 | Infeasible, 0.129431 | Infeasible, 0.129434 |
+| `91a10e39` | 880, exact, 1 earlier / 1 later | 4 | Infeasible, 2.339081 | Infeasible, 2.271311 | Infeasible, 1.346207 |
+| `91a10e39` | 880, exact, 2 earlier | 4 | Unknown, 4.012183 | Unknown, 4.000365 | Unknown, 4.000790 |
 | `91a10e39` | 880, exact, 2 earlier / 1 later | 4 | Unknown, 4.264706 | Unknown, 4.263295 | Unknown, 4.000734 |
 | `dbb19d41` | 881, exact, 1 earlier | 4 | Feasible, 1.767487 | Feasible, 0.180471 | Feasible, 0.180474 |
 | `b7a87c94` | 881, exact, 1 earlier | 4 | Feasible, 1.847667 | Feasible, 0.136922 | Feasible, 0.136925 |
 
 The coarse 8 / 6 model drops from 1,743 variables and 5,572 constraints to 1,543 variables and 4,698 constraints, including the indicators for nonempty classes. At 12 / 8, the change relative to individual cutoffs is 3,457 to 3,084 variables and 13,183 to 11,034 constraints. Both coarse decisions still exhaust the prescribed budgets.
 
-In the wider exact window, 54,681 variables and 92,524 constraints become 40,541 variables and 67,489 constraints. The individual and per-cut models exhaust their budgets during presolve, before any branches. Whole-chain counting reaches search but leaves the decision unresolved. In the narrow exact window the two count models finish essentially the same search. Per-cut counting stays the default for the narrow case.
+The symmetric exact window permits one tick of advance or delay. Whole-chain counts prove infeasibility using 40.7% less deterministic work than per-cut counts, with 25,375 variables and 37,156 constraints versus 36,489 and 51,123. The asymmetric two-tick-advance window remains unresolved in all three models.
 
-Use the preceding reproduction command with `--count-chains` in place of `--count-interchangeable`. The unrestricted rows omit both movement flags and use `--endpoints 8 6` or `--endpoints 12 8` without `--interior-width`. Use `--no-count-interchangeable` to select Boolean cutoffs.
+In the widest exact window, 54,681 variables and 92,524 constraints become 40,541 variables and 67,489 constraints. The individual and per-cut models exhaust their budgets during presolve, before any branches. Whole-chain counting reaches search but leaves the decision unresolved. In the narrow exact window the two count models finish essentially the same search. Per-cut counting stays the default for the narrow case.
+
+Use the preceding reproduction command with `--count-chains` in place of `--count-interchangeable`. Add `--delay 1` in place of `--delay 0` for the symmetric exact proof. The unrestricted rows omit both movement flags and use `--endpoints 8 6` or `--endpoints 12 8` without `--interior-width`. Use `--no-count-interchangeable` to select Boolean cutoffs.
 
 The `b7a87c94` public control can be decompressed from [the pinned 881 tape](881-constant-issue/kernel.json.gz) before running the CLI.
 
