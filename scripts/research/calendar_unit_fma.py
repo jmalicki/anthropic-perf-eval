@@ -6,9 +6,9 @@ from itertools import groupby
 import json
 from pathlib import Path
 
-from problem import SCRATCH_SIZE, VLEN
+from problem import VLEN
 from scripts.research.scratch_order_cut import decode
-from verification.packet_layout_frame import compare
+from verification.packet_layout_frame import compare, validate_straight_line_tape
 
 WORD_MASK = (1 << 32) - 1
 PURE_ARITHMETIC = {"+", "-", "*", "^", "&", "|", "<", "==", "vbroadcast", "multiply_add"}
@@ -50,6 +50,7 @@ def rewrite(tape, *, lower_fmas=True):
     Final scratch contents are internal. All potentially observable instructions
     and the issue cycles of all retained instructions are preserved.
     """
+    validate_straight_line_tape(tape)
     ops = decode(tape, split_binary=False)
     constants = {}
     previous_writers = {}
@@ -58,8 +59,6 @@ def rewrite(tape, *, lower_fmas=True):
     for _, bundle in groupby(ops, key=lambda op: op.cycle):
         pending = []
         for op in bundle:
-            if any(not 0 <= word < SCRATCH_SIZE for word in (*op.reads, *op.writes)):
-                raise ValueError("scratch operand out of bounds")
             slot, reads = op.slot, op.reads
             if lower_fmas and op.engine == "valu" and slot[0] == "multiply_add":
                 replacement = _unit_fma(slot, constants)
@@ -108,9 +107,12 @@ def main():
         parser.error("the rewritten tape needs its own output path")
     source = json.loads(args.kernel.read_text())
     original = source["instrs"]
-    result, report = rewrite(original, lower_fmas=not args.dce_only)
-    if compare(original, result) != "PROVED":
-        raise ValueError("the ordered physical memory effects could not be proved equal")
+    try:
+        result, report = rewrite(original, lower_fmas=not args.dce_only)
+        if compare(original, result) != "PROVED":
+            raise ValueError("the ordered physical memory effects could not be proved equal")
+    except ValueError as exc:
+        parser.error(str(exc))
     args.out.write_text(json.dumps(source | {"instrs": result}, separators=(",", ":")) + "\n")
     print(json.dumps(report | {"physical_memory_equivalence": "PROVED"}))
 
