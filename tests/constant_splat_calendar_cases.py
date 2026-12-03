@@ -62,3 +62,25 @@ def test_equal_cost_setup_coalesces_constant_lanes_without_crossing_older_reader
     assert kernel["physical_postpass"]["result_instruction_sha256"] == "parent"
     unchanged, extra = compact_earlier_broadcasts(prepared)
     assert unchanged == prepared and not extra
+
+
+def test_uniform_setup_hoists_scalar_arithmetic_and_replaces_vector_arithmetic():
+    # The -6 result is absent from scratch until the eight subtractions.
+    # The vector shift produces 16, already available as a scalar at tick 1.
+    kernel = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"load": [["const", 10, 16], ["const", 11, 10]], "valu": [["==", 64, 0, 0]]},
+            {"valu": [["+", 72, 64, 64]]},
+            {"valu": [["+", 80, 64, 72]], "alu": [["-", 32 + i, 11, 10] for i in range(8)]},
+            {"valu": [["<<", 88, 72, 80]]},
+            {"store": [["vstore", 10, 88], ["vstore", 0, 32]]},
+        ],
+    }
+    prepared, changes = compact_earlier_broadcasts(kernel, include_arithmetic=True)
+    assert prepared["instrs"][1]["alu"] == kernel["instrs"][2]["alu"]
+    assert ["vbroadcast", 88, 10] in prepared["instrs"][1]["valu"]
+    assert all(row["lanes_saved"] == 0 for row in changes)
+    assert compact_earlier_broadcasts(prepared, include_arithmetic=True) == (prepared, [])

@@ -88,7 +88,7 @@ impl Pass for CpSatSchedulePass {
         }
 
         let enable_cse = cpsat_pipeline_config.enable_cse_groups;
-        let cse_groups = if enable_cse { build_cse_groups(&ctx.ops) } else { vec![] };
+        let mut cse_groups = if enable_cse { build_cse_groups(&ctx.ops) } else { vec![] };
         let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
         let const_add_imm_hints: std::collections::HashSet<usize> = ctx
             .greedy_decisions
@@ -181,6 +181,7 @@ impl Pass for CpSatSchedulePass {
             &cpsat_result.cycle_assignments,
             cpsat_result.alt_resolution.as_ref(),
             &mut cpsat_result.schedule_constraints,
+            &mut cse_groups,
         )?;
 
         let cycles = cpsat_result.makespan;

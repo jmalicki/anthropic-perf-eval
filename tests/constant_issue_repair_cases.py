@@ -207,3 +207,52 @@ def test_standalone_legacy_tape_does_not_assume_header_shape(monkeypatch, tmp_pa
     assert json.loads(output_path.read_text()) == source
     assert report["status"] == "unchanged" and not report["verified"]
     assert "forest_height must be an integer" in report["reason"]
+
+
+def test_shift_provenance_for_an_overlapping_vector_operand():
+    source = kernel(
+        [
+            {"load": [["const", 16, 7]]},
+            {"valu": [["vbroadcast", 24, 16]]},
+            {"alu": [["+", 40, 16, 16]], "valu": [["vbroadcast", 64 + 8 * k, 16] for k in range(6)]},
+            {"valu": [["+", 25, 24, 24]]},
+            {"store": [["vstore", 16, 25]]},
+        ]
+    )
+    result, report = recover(source, [0, 1, *([2] * 8), 3])
+    (shift,) = report["moves"]
+    assert shift["operation"] == 9
+    assert shift["source_tick"] == 3
+    assert shift["source_slot"] == ["+", 25, 24, 24]
+    assert shift["output_slots"] == [{"engine": "alu", "slot_index": k} for k in range(1, 9)]
+    assert result["instrs"][2]["alu"][1:] == [["+", 25 + k, 24 + k, 24 + k] for k in range(8)]
+
+
+def test_retiming_moves_the_source_receipt_to_the_report():
+    receipt = {"kind": "earlier-pass", "source_sha256": "earlier-tape"}
+    source = kernel([{"load": [["const", 7, 24]]}, {"alu": [["+", 8, 7, 7]]}]) | {"physical_postpass": receipt}
+    unchanged, original_report = recover(source, [0, 1])
+    assert unchanged == source
+    assert "parent_physical_postpass" not in original_report
+
+    changed, report = recover(source, [0, 2])
+    assert "physical_postpass" not in changed
+    assert report["parent_physical_postpass"] == receipt
+    assert source["physical_postpass"] == receipt
+
+
+def test_shape_dependent_literals_require_explicit_consistent_metadata():
+    from scripts.research.constant_issue_repair import verify_reference
+    from scripts.research.constant_issue_search import discover
+
+    tape = kernel([{"load": [["load", 8, 0]]}, {"flow": [["add_imm", 9, 8, 1009]]}])
+    missing = {k: v for k, v in tape.items() if k != "rounds"}
+    for invalid, field in ((missing, "rounds"), (tape | {"n_nodes": 17}, "n_nodes")):
+        with pytest.raises(ValueError, match=field):
+            discover(invalid)
+        with pytest.raises(ValueError, match=field):
+            recover(invalid, [0, 1])
+        with pytest.raises(ValueError, match=field):
+            verify_reference(tape, invalid)
+    with pytest.raises(ValueError, match="identical benchmark shapes"):
+        verify_reference(tape, tape | {"rounds": 3})

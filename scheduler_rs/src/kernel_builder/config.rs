@@ -1120,6 +1120,27 @@ impl ProblemSpec {
     /// # Returns
     /// `Ok(())` when there is no plan or it is valid, else a message naming the first bad entry.
     pub fn check_access_plan(&self) -> Result<(), String> {
+        // Packet eligibility consults round/group access choices, so check the
+        // complete plan shape before any packet validation can read them.
+        if let Some(plan) = &self.access_plan {
+            if plan.len() != self.rounds {
+                return Err(format!(
+                    "emission plan has {} rounds, the kernel has {}",
+                    plan.len(),
+                    self.rounds
+                ));
+            }
+            for (rnd, row) in plan.iter().enumerate() {
+                if row.len() != self.n_groups() {
+                    return Err(format!(
+                        "emission plan round {} has {} groups, the kernel has {}",
+                        rnd,
+                        row.len(),
+                        self.n_groups()
+                    ));
+                }
+            }
+        }
         self.check_packet_records()?;
         if self.raw_root_groups > self.n_groups() || (self.rounds == 0 && self.raw_root_groups > 0) {
             return Err("raw_root_groups requires a round and must fit the batch group count".into());
@@ -1225,22 +1246,7 @@ impl ProblemSpec {
         let Some(plan) = &self.access_plan else {
             return Ok(());
         };
-        if plan.len() != self.rounds {
-            return Err(format!(
-                "emission plan has {} rounds, the kernel has {}",
-                plan.len(),
-                self.rounds
-            ));
-        }
         for (rnd, row) in plan.iter().enumerate() {
-            if row.len() != self.n_groups() {
-                return Err(format!(
-                    "emission plan round {} has {} groups, the kernel has {}",
-                    rnd,
-                    row.len(),
-                    self.n_groups()
-                ));
-            }
             let depth = self.round_depth(rnd);
             for (g, encoding) in row.iter().enumerate() {
                 encoding
@@ -2086,7 +2092,7 @@ pub struct CompilerConfig {
     /// options, because they read only the program, never emitter state (except
     /// `TransformKind::TreeAccess`, whose alternatives the emitter builds; see there).
     pub transforms: Vec<TransformKind>,
-    /// Group prefix by branch production round for EarlyBranchBit. None selects all matches.
+    /// Group prefix by branch production round for early-bit transforms. None selects all matches.
     pub early_branch_bit_groups: Option<Vec<usize>>,
     /// Maximum number of eligible affine packet address sites to rewrite.
     pub affine_packet_limit: Option<usize>,
@@ -2179,6 +2185,8 @@ pub enum TransformKind {
     SelectXorPushdownAll,
     /// Compute the branch bit feeding a nearby load independently of the last hash XOR.
     EarlyBranchBit,
+    /// Compute the predicate of a live cached select independently of the last hash XOR.
+    EarlySelectBit,
     /// `(e ^ u) ^ K` as `(e ^ K) ^ u` where `u` is computed from `e` and the lazy word `e ^ u`
     /// has no other reader (`transform::critical_path`, proof R28): the restore of the true
     /// hash no longer waits for the lazy tail XOR. Same op count.
@@ -2244,7 +2252,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 33] = [
+    pub const ALL: [TransformKind; 34] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2256,6 +2264,7 @@ impl TransformKind {
         TransformKind::SelectXorPushdownFirstPass,
         TransformKind::SelectXorPushdownAll,
         TransformKind::EarlyBranchBit,
+        TransformKind::EarlySelectBit,
         TransformKind::TreeAccess,
         TransformKind::MemoryForward,
         TransformKind::CoalesceLoads,
@@ -2309,6 +2318,7 @@ impl TransformKind {
             TransformKind::SelectXorPushdownFirstPass => "select-xor-pushdown-first-pass",
             TransformKind::SelectXorPushdownAll => "select-xor-pushdown-all",
             TransformKind::EarlyBranchBit => "early-branch-bit",
+            TransformKind::EarlySelectBit => "early-select-bit",
             TransformKind::TreeAccess => "tree-access",
             TransformKind::MemoryForward => "memory-forward",
             TransformKind::CoalesceLoads => "coalesce-loads",
@@ -2632,7 +2642,7 @@ impl KernelConfig {
                 TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::PointerIncrements
-                    | TransformKind::HashTailFold | TransformKind::VectorConstants));
+                    | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }
@@ -2659,8 +2669,8 @@ impl KernelConfig {
             }
         }
         if let Some(prefix) = &self.compiler.early_branch_bit_groups {
-            if !self.compiler.transforms.contains(&TransformKind::EarlyBranchBit) {
-                return Err("early_branch_bit_groups needs --transform early-branch-bit".into());
+            if !self.compiler.transforms.iter().any(|t| matches!(t, TransformKind::EarlyBranchBit | TransformKind::EarlySelectBit)) {
+                return Err("early_branch_bit_groups needs --transform early-branch-bit or early-select-bit".into());
             }
             if prefix.len() != self.spec.rounds || prefix.iter().any(|&n| n > self.spec.n_groups()) {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
@@ -3150,6 +3160,49 @@ mod tests {
         assert!(bad(&mut spec, 2, 3, AccessEncoding::Standard).unwrap_err().contains("standard"));
         spec.access_plan.as_mut().unwrap().pop();
         assert!(spec.check_access_plan().unwrap_err().contains("15 rounds"));
+    }
+
+    #[test]
+    fn test_full_two_hop_rejects_malformed_access_plan() {
+        let mut carry = vec![0; 16];
+        carry[9] = 32;
+        let records = [3, 5, 7].into_iter().map(|depth| {
+            serde_json::from_value(serde_json::json!({
+                "depth": depth,
+                "offset": 0,
+                "fields": [2, 0, 1],
+                "lease_values": true,
+                "terminal_two_hop": true
+            })).unwrap()
+        }).collect();
+        let mut spec = ProblemSpec {
+            forest_height: 10,
+            n_nodes: 2047,
+            batch_size: 256,
+            rounds: 16,
+            values_only: true,
+            index_form: IndexForm::Mirrored,
+            select_bit_source: SelectBitSource::Path,
+            deep_pointer_mode: DeepPointerMode::WindowFlow,
+            deep_pointer_prefix: Some(carry),
+            packet_records: records,
+            access_plan: Some(Vec::new()),
+            ..Default::default()
+        };
+        assert!(spec.check_access_plan().unwrap_err().contains("0 rounds"));
+
+        let mut plan: Vec<_> = (0..16).map(|round| {
+            let encoding = if round % 11 == 0 { AccessEncoding::Bits } else { AccessEncoding::Gather };
+            vec![encoding; 32]
+        }).collect();
+        spec.access_plan = Some(plan[..9].to_vec());
+        assert!(spec.check_access_plan().unwrap_err().contains("9 rounds"));
+
+        plan[9].pop();
+        spec.access_plan = Some(plan);
+        assert!(spec.check_access_plan().unwrap_err().contains("round 9 has 31 groups"));
+        spec.access_plan.as_mut().unwrap()[9].push(AccessEncoding::Gather);
+        assert_eq!(spec.check_access_plan(), Ok(()));
     }
 
     #[test]

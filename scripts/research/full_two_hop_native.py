@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from scripts.memory_contract_report import report as memory_frame_report
-from scripts.research.greedy_neighbourhood import ROOT, build_one
+from scripts.research.greedy_neighbourhood import ROOT, build_one, valid
 
 
 def main():
@@ -72,7 +72,7 @@ def main():
                 "ok"
             ]
         print(json.dumps({"variant": name, **row}), flush=True)
-        success &= bool(row.get("passed") and row.get("proved") and row.get("frames_preserved"))
+        success &= valid(row) and bool(row.get("frames_preserved"))
     matched_forms = len(address_evidence) == 2 and address_evidence[0] == address_evidence[1]
     matched_visit = len(second_visit) == 2 and second_visit[0] == second_visit[1]
     print(

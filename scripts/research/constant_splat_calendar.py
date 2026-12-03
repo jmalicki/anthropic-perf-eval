@@ -214,11 +214,11 @@ def proposals(tape, constants, versions):
         yield from plans.values()
 
 
-def broadcast_groups(versions):
+def broadcast_groups(versions, *, include_arithmetic=False):
     lanes = {}
     for slot in sorted(versions.slots):
         tick, engine, instruction = slot
-        if engine == "valu" and instruction[0] == "vbroadcast":
+        if engine == "valu" and (instruction[0] == "vbroadcast" or (include_arithmetic and instruction[0] in PURE)):
             yield (slot,)
         if engine == "alu" and instruction[0] in PURE:
             lanes[tick, instruction[1]] = slot
@@ -228,10 +228,10 @@ def broadcast_groups(versions):
             yield group
 
 
-def earlier_broadcasts(tape, constants, versions):
+def earlier_broadcasts(tape, constants, versions, *, include_arithmetic=False):
     """Get equal-lane-work broadcasts that complete earlier than the original writes."""
     horizon = len(tape["instrs"])
-    for goals in broadcast_groups(versions):
+    for goals in broadcast_groups(versions, include_arithmetic=include_arithmetic):
         tick, _, instruction = goals[0]
         dest = instruction[1]
         target = constants[tick + 1][dest]
@@ -239,17 +239,31 @@ def earlier_broadcasts(tape, constants, versions):
             continue
         removed = frozenset(goals)
         low, high = replacement_window(goals, removed, versions, horizon)
+        # Reissuing the scalar calculation requires identical operators/operands
+        # on all lanes. The broadcast alternative only requires equal results.
+        repeated_binary = (
+            include_arithmetic
+            and len(goals) == VLEN
+            and instruction[0] in BINARY
+            and all(s[2][0] == instruction[0] and s[2][2:] == instruction[2:] for s in goals)
+        )
         for cycle in range(low, min(high, tick - 1) + 1):
-            if len(tape["instrs"][cycle].get("valu", ())) >= CAP["valu"]:
-                continue
-            source = available_words(cycle, constants, versions, removed, dest).get(target)
-            if source is not None:
-                mode = "coalesced-broadcast" if len(goals) > 1 else "hoisted-broadcast"
-                yield Recipe(goals[0], mode, removed, ((cycle, "valu", ("vbroadcast", dest, source)),))
-                break
+            bundle = tape["instrs"][cycle]
+            if len(bundle.get("valu", ())) < CAP["valu"]:
+                source = available_words(cycle, constants, versions, removed, dest).get(target)
+                if source is not None:
+                    mode = "coalesced-broadcast" if len(goals) > 1 else "hoisted-broadcast"
+                    yield Recipe(goals[0], mode, removed, ((cycle, "valu", ("vbroadcast", dest, source)),))
+                    break
+            if repeated_binary and len(bundle.get("alu", ())) + VLEN <= CAP["alu"]:
+                left, right = (constants[cycle][address] for address in instruction[2:])
+                if left is not None and right is not None and compute(instruction[0], left, right) == target:
+                    inserted = tuple((cycle, engine, slot) for _, engine, slot in goals)
+                    yield Recipe(goals[0], "hoisted-scalar-lanes", removed, inserted)
+                    break
 
 
-def compact_earlier_broadcasts(tape):
+def compact_earlier_broadcasts(tape, *, include_arithmetic=False):
     """Compact equivalent setup at its earliest exact scratch-version placement."""
     shape = MemLayout.from_metadata(tape, require_complete=True)
     if "n_nodes" in tape and (type(tape["n_nodes"]) is not int or tape["n_nodes"] != shape.n_nodes):
@@ -258,7 +272,9 @@ def compact_earlier_broadcasts(tape):
     result, changes = tape, []
     while True:
         options = sorted(
-            earlier_broadcasts(result, paired_constants(result), Versions(result["instrs"])),
+            earlier_broadcasts(
+                result, paired_constants(result), Versions(result["instrs"]), include_arithmetic=include_arithmetic
+            ),
             key=lambda plan: (-len(plan.removed), plan.inserted[0][0], plan.goal),
         )
         for plan in options:
@@ -309,18 +325,18 @@ def main():
     parser.add_argument("--report", required=True, type=Path)
     parser.add_argument(
         "--mode",
-        choices=("auto", "scalar-lanes", "scalar-and-broadcast", "broadcast", "earlier-broadcasts"),
+        choices=("auto", "scalar-lanes", "scalar-and-broadcast", "broadcast", "earlier-broadcasts", "earlier-uniform"),
         default="auto",
     )
     args = parser.parse_args()
     tape = read_json(args.tape)
-    if args.mode == "earlier-broadcasts":
+    if args.mode in ("earlier-broadcasts", "earlier-uniform"):
         try:
             outputs = (args.out, args.report)
             require_distinct_outputs(outputs, inputs=(args.tape,))
             if any(path.exists() or path.is_symlink() for path in outputs):
                 raise ValueError("refusing to overwrite a setup output")
-            result, changes = compact_earlier_broadcasts(tape)
+            result, changes = compact_earlier_broadcasts(tape, include_arithmetic=args.mode == "earlier-uniform")
             report = {"parent_sha256": digest(tape), "result_sha256": digest(result), "chosen": changes}
             if changes and "physical_postpass" in tape:
                 report["parent_physical_postpass"] = tape["physical_postpass"]
