@@ -22,6 +22,7 @@ pub(super) struct PacketTable {
     /// Records placed relative to their grandparent's record (`PacketRecord::bilinear`).
     pub bilinear: Option<BilinearPlacement>,
     pub terminal_two_hop: bool,
+    pub two_hop_stored_prefix: bool,
 }
 
 /// Chain part C (docs/research/chain-layout-plan.md): the record of the level-d node below the
@@ -61,6 +62,15 @@ impl TerminalTwoHop {
     pub const CENTER: usize = 30;
     pub const CELLS: usize = 8 * Self::PITCH;
     pub const FIELDS: [usize; 3] = [2, 0, 1];
+    pub const PREFIX_PITCH: usize = 84;
+    pub const PREFIX_CENTER: usize = 36;
+    pub const PREFIX_FIELDS: [usize; 3] = [4, 6, 7];
+    pub const PREFIX_PORT: usize = 5;
+    pub const PREFIX_TREE_START: usize = 7;
+    pub const PREFIX_TREE_TILES: usize = 2;
+    pub const PREFIX_TREE_WORDS: usize = Self::PREFIX_TREE_TILES * Self::PREFIX_PITCH;
+    pub const PREFIX_INPUT_WORDS: usize = (8 - Self::PREFIX_TREE_TILES) * Self::PREFIX_PITCH;
+    pub const PREFIX_CELLS: usize = 8 * Self::PREFIX_PITCH;
 
     pub fn steps(depth: usize) -> [i64; 2] {
         match depth {
@@ -68,6 +78,24 @@ impl TerminalTwoHop {
             7 => [-3, 3],
             _ => unreachable!("validated terminal packet hop"),
         }
+    }
+
+    pub fn prefix_steps(depth: usize) -> [i64; 2] {
+        match depth {
+            5 => [12, 32],
+            7 => [-4, 4],
+            _ => unreachable!("validated prefix packet hop"),
+        }
+    }
+
+    fn prefix_start(depth: usize, ordinal: usize) -> i64 {
+        if depth == 3 {
+            return (ordinal * Self::PREFIX_PITCH + Self::PREFIX_CENTER) as i64;
+        }
+        let digit = 3 - (ordinal & 3);
+        let low = (digit & 1) as i64;
+        let factor = if depth == 5 { 2 * low - 1 } else { low - 2 };
+        Self::prefix_start(depth - 2, ordinal >> 2) + Self::prefix_steps(depth)[digit >> 1] * factor
     }
 
     fn start(depth: usize, ordinal: usize) -> i64 {
@@ -306,6 +334,12 @@ pub struct PacketRecord {
     /// Pack D3, D5 and D7 together, using their two FMA address hops.
     #[serde(default)]
     pub terminal_two_hop: bool,
+    /// Store the next raw rank in each D7 packet, with two restored shallow tiles.
+    #[serde(default)]
+    pub two_hop_stored_prefix: bool,
+    /// Use direct copies instead of the early bank for these D7 groups.
+    #[serde(default)]
+    pub two_hop_prefix_copy_groups: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -331,6 +365,7 @@ impl PacketRecord {
             pad_stride: self.stride,
             bilinear: self.bilinear,
             terminal_two_hop: self.terminal_two_hop,
+            two_hop_stored_prefix: self.two_hop_stored_prefix,
         }
     }
 
@@ -397,12 +432,19 @@ impl PacketTable {
     }
 
     pub(super) fn terminal_starts(self) -> impl Iterator<Item = i64> {
-        (0..self.parents()).map(move |ordinal| TerminalTwoHop::start(self.depth, ordinal))
+        (0..self.parents()).map(move |ordinal| {
+            if self.two_hop_stored_prefix {
+                TerminalTwoHop::prefix_start(self.depth, ordinal)
+            } else {
+                TerminalTwoHop::start(self.depth, ordinal)
+            }
+        })
     }
 
     pub fn read_end(self) -> usize {
         if self.terminal_two_hop {
-            return (self.terminal_starts().max().unwrap() + VLEN as i64) as usize;
+            let end = self.terminal_starts().max().unwrap() + VLEN as i64;
+            return end as usize - if self.two_hop_stored_prefix { TerminalTwoHop::PREFIX_TREE_WORDS } else { 0 };
         }
         if let Some(starts) = self.bilinear_starts() {
             return (starts.iter().max().unwrap() + VLEN as i64) as usize;
@@ -497,6 +539,19 @@ impl PacketTable {
                 offset: MemOffset::Range { lo, hi }, width,
             };
         }
+        if self.two_hop_stored_prefix {
+            let boundary = TerminalTwoHop::PREFIX_TREE_WORDS as i64;
+            let tree_start = TerminalTwoHop::PREFIX_TREE_START as i64 + self.terminal_starts().min().unwrap();
+            let tree_end = self.terminal_starts().filter(|&start| start < boundary - 4).max().unwrap()
+                + TerminalTwoHop::PREFIX_TREE_START as i64 + 1;
+            let lo = self.terminal_starts().filter(|&start| start >= boundary - 4).min().unwrap() - boundary;
+            let hi = self.read_end() as i64 - VLEN as i64 + 1;
+            let MemRegion::InputStorage { batch_size } = self.region else { unreachable!() };
+            return MemLocation {
+                region: MemRegion::SplitPacket { batch_size, tree_start, tree_end },
+                offset: MemOffset::Range { lo, hi }, width,
+            };
+        }
         if self.terminal_two_hop {
             let lo = self.terminal_starts().min().unwrap();
             let hi = self.read_end() as i64 - VLEN as i64 + 1;
@@ -559,12 +614,21 @@ impl PacketTable {
 impl SsaTickTockKernelBuilder {
     /// Audit the actual original observers, including setup loads and full windows.
     pub(super) fn check_tree_packet_observers(&self, ops: &[SsaOp]) -> Result<(), String> {
+        let mut borrows = Vec::new();
         for record in &self.config.spec.packet_records {
             let Some(lease) = record.tree_lease else { continue };
             let table = record.table(self.config.spec.batch_size);
-            let reader = table.read_location();
-            let memory_ops: Vec<_> = ops.iter().filter_map(|op| op.mem_loc.map(|loc| (op, loc))).collect();
-            for offset in (lease.offset..lease.offset + table.tree_words()).step_by(VLEN) {
+            borrows.push((vec![table.read_location()], lease.offset, lease.offset + table.tree_words()));
+        }
+        if self.config.spec.two_hop_stored_prefix() {
+            let readers = self.config.spec.packet_records.iter()
+                .map(|record| record.table(self.config.spec.batch_size).read_location()).collect();
+            let start = TerminalTwoHop::PREFIX_TREE_START;
+            borrows.push((readers, start, start + TerminalTwoHop::PREFIX_TREE_WORDS));
+        }
+        let memory_ops: Vec<_> = ops.iter().filter_map(|op| op.mem_loc.map(|loc| (op, loc))).collect();
+        for (readers, begin, end) in borrows {
+            for offset in (begin..end).step_by(VLEN) {
                 let block = MemLocation::block(MemRegion::Tree, offset as i64, VLEN as u32);
                 let accesses: Vec<_> = memory_ops.iter().filter(|(_, loc)| loc.may_alias(&block)).collect();
                 let exact_stores: Vec<_> = accesses.iter().filter(|(op, loc)| {
@@ -587,7 +651,7 @@ impl SsaTickTockKernelBuilder {
                 }
                 for &(op, loc) in &accesses {
                     let in_metadata = write.0.id < op.id && op.id < restore.0.id;
-                    let metadata_reader = *loc == reader && op.opcode == Opcode::Vload;
+                    let metadata_reader = readers.contains(loc) && op.opcode == Opcode::Vload;
                     if (metadata_reader && !in_metadata)
                         || (in_metadata && !metadata_reader)
                         || (save.id < op.id && op.id < write.0.id && op.writes_memory())
@@ -609,12 +673,13 @@ impl SsaTickTockKernelBuilder {
         }
     }
 
-    fn packet_heap_words(&mut self, table: PacketTable) -> Vec<VReg> {
+    fn read_packet_heap(
+        &mut self, table: PacketTable, mut capture: impl FnMut(&mut Self, usize, VReg, VReg),
+    ) {
         let parents = table.parents();
         let words = table.record_words() * parents;
         let forest = self.ctx.forest_p.unwrap();
         // Nodes at the packet depths form a contiguous band in heap order.
-        let mut heap_words = Vec::with_capacity(words);
         // Each batch vector already materializes its offset. Reuse those scalars
         // for the packet addresses so only the band origin needs a flow slot.
         let band = self.emit.emit_add_imm(forest, (parents - 1) as i64);
@@ -628,9 +693,96 @@ impl SsaTickTockKernelBuilder {
             };
             self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Tree, tree_offset, VLEN as u32));
             let block = self.emit.emit_vload(address);
-            heap_words.extend(self.emit.decompose_vector(block));
+            capture(self, tree_offset as usize, address, block);
         }
-        heap_words
+    }
+
+    fn packet_heap_words(&mut self, table: PacketTable) -> Vec<VReg> {
+        let mut words = Vec::with_capacity(table.record_words() * table.parents());
+        self.read_packet_heap(table, |builder, _, _, block| {
+            words.extend(builder.emit.decompose_vector(block));
+        });
+        words
+    }
+
+    pub(super) fn emit_stored_prefix_setup(&mut self, tables: &[PacketTable]) -> Vec<(usize, VReg, VReg)> {
+        enum Field {
+            Node(VReg),
+            Prefix(usize),
+        }
+        let mut fields = (0..TerminalTwoHop::PREFIX_CELLS).map(|_| None).collect::<Vec<_>>();
+        let mut saved = Vec::new();
+        for &table in tables {
+            let mut blocks = Vec::new();
+            self.read_packet_heap(table, |_, offset, address, block| {
+                blocks.push((offset, address, block));
+            });
+            let mut words = Vec::new();
+            for (offset, address, block) in blocks {
+                words.extend(self.emit.decompose_vector(block));
+                if (TerminalTwoHop::PREFIX_TREE_START
+                    ..TerminalTwoHop::PREFIX_TREE_START + TerminalTwoHop::PREFIX_TREE_WORDS).contains(&offset)
+                {
+                    saved.push((offset, address, block));
+                }
+            }
+
+            for (ordinal, start) in table.terminal_starts().enumerate() {
+                for role in 0..3 {
+                    let cell = (start + table.field(role) as i64) as usize;
+                    fields[cell] = Some(Field::Node(words[table.heap_offset(ordinal, role)]));
+                }
+                if table.depth == 7 {
+                    let cell = (start + TerminalTwoHop::PREFIX_PORT as i64) as usize;
+                    fields[cell] = Some(Field::Prefix(ordinal));
+                }
+            }
+        }
+
+        saved.sort_unstable_by_key(|(offset, _, _)| *offset);
+        debug_assert_eq!(saved.len(), TerminalTwoHop::PREFIX_TREE_WORDS / VLEN);
+        let forest = self.ctx.forest_p.unwrap();
+        let tile_base: Vec<_> = (0..8)
+            .map(|tile| {
+                let offset = self.emit.emit_const_choice(507 + 64 * tile);
+                self.emit.emit_alu(Opcode::Add, forest, offset)
+            })
+            .collect();
+        let local: Vec<_> = (0..16).map(|i| self.emit.emit_const_choice(4 * i)).collect();
+        let zero = self.zero_vreg.unwrap();
+        let mask = self.ctx.stage5_xor_s.unwrap();
+        let input_region = tables[0].region;
+        let input = self.packet_storage_base(input_region);
+        for (block, sources) in fields.chunks_exact(VLEN).enumerate() {
+            let (packet, lanes) = self.emit.fresh_vector_group();
+            for (source, lane) in sources.iter().zip(lanes) {
+                match source {
+                    Some(Field::Node(word)) => self.emit.emit_alu_into(Opcode::Xor, *word, mask, lane),
+                    Some(Field::Prefix(rank)) => {
+                        self.emit.emit_alu_into(Opcode::Add, tile_base[*rank / 16], local[*rank % 16], lane)
+                    }
+                    None => self.emit.emit_alu_into(Opcode::Add, zero, zero, lane),
+                }
+            }
+            let word = block * VLEN;
+            let (region, offset, address) = if word < TerminalTwoHop::PREFIX_TREE_WORDS {
+                let (offset, address, _) = saved[word / VLEN];
+                debug_assert_eq!(offset, TerminalTwoHop::PREFIX_TREE_START + word);
+                (MemRegion::Tree, offset, address)
+            } else {
+                let offset = word - TerminalTwoHop::PREFIX_TREE_WORDS;
+                let address = if offset == 0 {
+                    input
+                } else {
+                    let distance = self.emit.emit_const_choice(offset as i64);
+                    self.emit.emit_alu(Opcode::Add, input, distance)
+                };
+                (input_region, offset, address)
+            };
+            self.emit.set_next_mem_loc(MemLocation::block(region, offset as i64, VLEN as u32));
+            self.emit.emit_vstore(address, packet);
+        }
+        saved
     }
 
     /// Build each aligned input block exactly once even when its lanes belong
@@ -843,7 +995,7 @@ mod tree_span_tests {
     fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
         PacketTable {
             depth: 5, levels: 2, offset, aligned: false, fields: [0, 1, 2], region,
-            lookbehind: false, anchor: None, shared: None, tree_lease, pad_stride: None, bilinear: None, terminal_two_hop: false,
+            lookbehind: false, anchor: None, shared: None, tree_lease, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false,
         }
     }
 

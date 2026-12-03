@@ -78,7 +78,10 @@ impl SsaTickTockKernelBuilder {
         let record_tables: Vec<_> = self.config.spec.packet_records.iter()
             .map(|record| record.table(self.config.spec.batch_size)).collect();
         let mut tree_restores = std::collections::BTreeMap::<usize, Vec<_>>::new();
-        if record_tables.iter().any(|table| table.terminal_two_hop) {
+        if self.config.spec.two_hop_stored_prefix() {
+            let saved = self.emit_stored_prefix_setup(&record_tables);
+            tree_restores.insert(15, saved);
+        } else if record_tables.iter().any(|table| table.terminal_two_hop) {
             self.emit_terminal_two_hop_setup(&record_tables);
         } else {
             for table in record_tables {
@@ -1680,6 +1683,25 @@ impl SsaTickTockKernelBuilder {
         (stride, self.emit.emit_vbroadcast(base))
     }
 
+    /// Biases for mirrored D3 bit pairs before the final low-bit FMA.
+    fn stored_packet_d3_terms(&mut self) -> (VReg, [VReg; 4]) {
+        let forest = self.ctx.forest_p.unwrap();
+        let indices = self.ctx.idx_p.unwrap();
+        let biases = std::array::from_fn(|prefix| {
+            let ordinal = 7 - 2 * prefix;
+            let (storage, first, row) = if ordinal < TerminalTwoHop::PREFIX_TREE_TILES {
+                (forest, TerminalTwoHop::PREFIX_TREE_START, ordinal)
+            } else {
+                (indices, 0, ordinal - TerminalTwoHop::PREFIX_TREE_TILES)
+            };
+            let offset = first + TerminalTwoHop::PREFIX_CENTER + row * TerminalTwoHop::PREFIX_PITCH;
+            let offset = self.emit.emit_const_choice(offset as i64);
+            let pointer = self.emit.emit_alu(Opcode::Add, storage, offset);
+            self.emit.emit_vbroadcast(pointer)
+        });
+        (self.v_constant(-(TerminalTwoHop::PREFIX_PITCH as i64)), biases)
+    }
+
     /// Rebase A from an odd-stride packet into the next address space.
     ///
     /// A = I + O + old_stride*p, and p' = 2^k*p + 2^k - 1 - q for the
@@ -1891,11 +1913,21 @@ impl SsaTickTockKernelBuilder {
             self.config.spec.packet_strided_parity(round + 1, g).is_some()
         });
         let bank_anchors = self.config.spec.packet_anchor_bank(table.depth, g).is_some();
-        let single_bank = table.anchor.filter(|_| !bank_anchors).and_then(|anchor| {
+        let ordinary_bank = table.anchor.filter(|_| !bank_anchors).and_then(|anchor| {
             let count = self.config.spec.packet_records.iter()
                 .find(|r| r.depth == table.depth)?.anchor_bank_count?;
             Some((anchor.field, g % count))
         });
+        let stored_prefix = table.two_hop_stored_prefix && table.depth == 7;
+        let copy_prefix = stored_prefix && self.config.spec.packet_records.iter()
+            .find(|record| record.depth == 7).unwrap().two_hop_prefix_copy_groups.contains(&g);
+        let copied_prefix = copy_prefix.then(|| self.emit.fresh_vector_group());
+        let single_bank = if stored_prefix && !copy_prefix {
+            let bank = (TerminalTwoHop::PREFIX_INPUT_WORDS - self.config.spec.batch_size) / VLEN;
+            Some((TerminalTwoHop::PREFIX_PORT, bank))
+        } else {
+            ordinary_bank
+        };
         let bank_words = single_bank.map(|(_, bank)| self.single_anchor_bank(bank));
         let mut packets = Vec::new();
         let descendants: Vec<_> = if strided {
@@ -1922,6 +1954,9 @@ impl SsaTickTockKernelBuilder {
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
             }
+            if let Some((_, lanes)) = &copied_prefix {
+                self.emit.emit_alu_into(Opcode::Add, words[TerminalTwoHop::PREFIX_PORT], zero, lanes[lane]);
+            }
             if let (Some((field, bank)), Some(addresses)) = (single_bank, bank_words.as_ref()) {
                 // Right after the load, before the next overlapping one (packet_select).
                 self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, (VLEN * bank + lane) as i64));
@@ -1945,7 +1980,15 @@ impl SsaTickTockKernelBuilder {
             // Read the bank back at once, so a later group may reuse it (exact memory edges
             // order the next group's stores after this load).
             self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, (VLEN * bank) as i64, VLEN as u32));
-            self.ctx.packet_anchors[g] = vec![self.emit.emit_vload(addresses[0])];
+            let reloaded = self.emit.emit_vload(addresses[0]);
+            if stored_prefix {
+                self.ctx.two_hop_rank[g] = Some(reloaded);
+            } else {
+                self.ctx.packet_anchors[g] = vec![reloaded];
+            }
+        }
+        if let Some((vector, _)) = copied_prefix {
+            self.ctx.two_hop_rank[g] = Some(vector);
         }
         self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
         self.ctx.packet_mixed[g] = true;
@@ -2366,7 +2409,14 @@ impl SsaTickTockKernelBuilder {
         let v_stage5_xor = self.ctx.v_stage5_xor.unwrap();
         let mode = self.config.spec.deep_pointer_mode;
         let round = self.emit.current_round;
-        let two_hop_rank_terms = if round == Some(3) && self.config.spec.full_two_hop() {
+        let stored_d3 = if self.config.spec.two_hop_stored_prefix() && tree_depth == 3 {
+            Some(self.stored_packet_d3_terms())
+        } else {
+            None
+        };
+        let two_hop_rank_terms = if round == Some(3) && self.config.spec.full_two_hop()
+            && !self.config.spec.two_hop_stored_prefix()
+        {
             // For p3 = F + 2047 + 30 + 63*g, convert directly to the rank origin
             // F + 566 - 7 + 64*g in word arithmetic. Only p3 reads n3, so the
             // existing affine packet-address rewrite may remove its index chain.
@@ -2473,12 +2523,23 @@ impl SsaTickTockKernelBuilder {
                                 }
                                 _ => unreachable!("validated source record must supply its configured pointers"),
                             }
+                        } else if let Some((scale, [rr, rl, lr, ll])) = stored_d3.filter(|_| table.two_hop_stored_prefix) {
+                            let path = &self.ctx.path_bits[g];
+                            let (b0, b1, b2) = (path[0], path[1], path[2]);
+                            let right = self.emit.emit_vselect(b1, rl, rr);
+                            let left = self.emit.emit_vselect(b1, ll, lr);
+                            let base = self.emit.emit_vselect(b0, left, right);
+                            self.emit.emit_fma(b2, scale, base)
                         } else if table.terminal_two_hop && tree_depth > 3 {
                             let (visited, grandparent) = self.ctx.packet_address[g]
                                 .expect("terminal packet visits its base record two levels up");
                             debug_assert_eq!(visited + 2, round);
                             let first = self.ctx.path_bits[g][tree_depth - 2];
-                            let [right, left] = TerminalTwoHop::steps(tree_depth);
+                            let [right, left] = if table.two_hop_stored_prefix {
+                                TerminalTwoHop::prefix_steps(tree_depth)
+                            } else {
+                                TerminalTwoHop::steps(tree_depth)
+                            };
                             let step = self.select_constants(first, left, right);
                             let factor = if tree_depth == 5 {
                                 let low = self.ctx.path_bits[g][tree_depth - 1];
@@ -2488,7 +2549,7 @@ impl SsaTickTockKernelBuilder {
                                 let lazy = self.ctx.all_val[g].unwrap();
                                 self.emit.emit_valu(Opcode::Or, lazy, not_one)
                             };
-                            if self.config.spec.full_two_hop() {
+                            if self.config.spec.full_two_hop() && !table.two_hop_stored_prefix {
                                 // Prefix the raw D9 heap rank beside the physical packet address.
                                 // At D7 the low term is b6 - 2, paid above for the packet hop.
                                 let rank = self.ctx.two_hop_rank[g].expect("the first packet visit seeds the rank");
