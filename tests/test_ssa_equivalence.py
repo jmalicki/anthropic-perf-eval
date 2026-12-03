@@ -1060,3 +1060,26 @@ def test_temporal_affine_table_requires_every_possible_word():
     wraps = t.linear(0, [(bit, -1)])
     memory.store(t.const(0), t.const(1))
     assert memory.covered_affine_words(t.defs[wraps]) is None
+
+
+def test_strided_field_requires_complete_affine_immutable_sources():
+    layout = se.Layout.from_params(4, 32, 2)
+    t = se.NormTerms(layout, layout.sample_images(8, 0))
+    memory = se._TemporalMemory(t)
+    src, dest = layout.forest_p, layout.values_p
+    index = t.binop("&", t.mem(t.const(src)), t.const(3))
+    lookup = t.linear(dest, [(index, 3)])
+    expected = t.binop("^", t.mem(t.linear(src, [(index, 2)])), t.const(37))
+
+    def entry(i, source, mask=37):
+        memory.store(t.const(dest + 3 * i), t.binop("^", t.mem(t.const(source)), t.const(mask)))
+
+    for i in range(4):
+        entry(i, src + 2 * i)
+    assert memory.strided_source(lookup) == expected
+    entry(2, src + 5)
+    assert memory.strided_source(lookup) is None
+    entry(2, src + 4, mask=2)
+    assert memory.strided_source(lookup) is None
+    del memory.words[dest + 6]
+    assert memory.strided_source(lookup) is None
