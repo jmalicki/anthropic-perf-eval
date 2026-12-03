@@ -31,7 +31,7 @@ use crate::kernel_builder::transform::header_read::apply_header_read;
 use crate::kernel_builder::transform::pointer_increments::apply_pointer_increments;
 use crate::kernel_builder::transform::route_produced_lanes::{apply_selected, RouteSelection};
 use crate::kernel_builder::transform::{
-    apply_early_branch_bit, apply_gather_xor, apply_hash_tail_fold, HashTailFoldRule, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
+    apply_early_branch_bit, apply_early_select_bit, apply_gather_xor, apply_hash_tail_fold, HashTailFoldRule, apply_index_early, apply_select_xor, EarlyBranchBitSite, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
     SelectXorRule,
 };
 use crate::kernel_builder::transform::{
@@ -107,6 +107,7 @@ pub fn apply_transform_with(
         TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
+        TransformKind::EarlySelectBit => rule_outcome(apply_early_select_bit(program, |_| true)?),
         TransformKind::PacketGrandchildBank => packet_grandchild_bank::apply(
             program,
             n_nodes.ok_or("packet-grandchild-bank needs the tree size")?,
@@ -293,10 +294,10 @@ impl Pass for TransformPass {
             };
             let (program, outcome) = if t == TransformKind::TreeAccess {
                 apply_tree_access(program, ctx)?
-            } else if t == TransformKind::EarlyBranchBit {
+            } else if matches!(t, TransformKind::EarlyBranchBit | TransformKind::EarlySelectBit) {
                 let prefix = ctx.config.compiler.early_branch_bit_groups.as_deref();
                 let mut selected = Vec::new();
-                let (program, report) = apply_early_branch_bit(program, |site| {
+                let choose = |site: &EarlyBranchBitSite| {
                     let include = prefix.is_none_or(|prefix| {
                         site.round_group.is_some_and(|(round, group)| {
                             prefix.get(round as usize).is_some_and(|&n| (group as usize) < n)
@@ -306,7 +307,12 @@ impl Pass for TransformPass {
                         selected.extend(site.round_group);
                     }
                     include
-                })?;
+                };
+                let (program, report) = if t == TransformKind::EarlyBranchBit {
+                    apply_early_branch_bit(program, choose)?
+                } else {
+                    apply_early_select_bit(program, choose)?
+                };
                 let sites = if report.refused.is_some() { 0 } else { report.n_sites() };
                 if sites > 0 {
                     selected.sort_unstable();
@@ -430,6 +436,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::AffinePacketAddress) => " (no exclusive three-bit packet address)".into(),
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
+                        (None, TransformKind::EarlySelectBit) => " (no qualifying branch bit for a live cached select predicate)".into(),
                         (None, TransformKind::PacketGrandchildBank) => format!(" ({})", outcome.summary),
                         (None, TransformKind::PackXor) => " (no selected exclusive lane packs feeding vector XOR)".into(),
                         (None, TransformKind::SharedRoute) => String::new(),

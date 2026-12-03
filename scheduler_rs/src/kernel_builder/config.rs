@@ -1978,7 +1978,7 @@ pub struct CompilerConfig {
     /// options, because they read only the program, never emitter state (except
     /// `TransformKind::TreeAccess`, whose alternatives the emitter builds; see there).
     pub transforms: Vec<TransformKind>,
-    /// Group prefix by branch production round for EarlyBranchBit. None selects all matches.
+    /// Group prefix by branch production round for early-bit transforms. None selects all matches.
     pub early_branch_bit_groups: Option<Vec<usize>>,
     /// Maximum number of eligible affine packet address sites to rewrite.
     pub affine_packet_limit: Option<usize>,
@@ -2071,6 +2071,8 @@ pub enum TransformKind {
     SelectXorPushdownAll,
     /// Compute the branch bit feeding a nearby load independently of the last hash XOR.
     EarlyBranchBit,
+    /// Compute the predicate of a live cached select independently of the last hash XOR.
+    EarlySelectBit,
     /// `(e ^ u) ^ K` as `(e ^ K) ^ u` where `u` is computed from `e` and the lazy word `e ^ u`
     /// has no other reader (`transform::critical_path`, proof R28): the restore of the true
     /// hash no longer waits for the lazy tail XOR. Same op count.
@@ -2136,7 +2138,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 33] = [
+    pub const ALL: [TransformKind; 34] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2148,6 +2150,7 @@ impl TransformKind {
         TransformKind::SelectXorPushdownFirstPass,
         TransformKind::SelectXorPushdownAll,
         TransformKind::EarlyBranchBit,
+        TransformKind::EarlySelectBit,
         TransformKind::TreeAccess,
         TransformKind::MemoryForward,
         TransformKind::CoalesceLoads,
@@ -2201,6 +2204,7 @@ impl TransformKind {
             TransformKind::SelectXorPushdownFirstPass => "select-xor-pushdown-first-pass",
             TransformKind::SelectXorPushdownAll => "select-xor-pushdown-all",
             TransformKind::EarlyBranchBit => "early-branch-bit",
+            TransformKind::EarlySelectBit => "early-select-bit",
             TransformKind::TreeAccess => "tree-access",
             TransformKind::MemoryForward => "memory-forward",
             TransformKind::CoalesceLoads => "coalesce-loads",
@@ -2524,7 +2528,7 @@ impl KernelConfig {
                 TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::PointerIncrements
-                    | TransformKind::HashTailFold | TransformKind::VectorConstants));
+                    | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }
@@ -2551,8 +2555,8 @@ impl KernelConfig {
             }
         }
         if let Some(prefix) = &self.compiler.early_branch_bit_groups {
-            if !self.compiler.transforms.contains(&TransformKind::EarlyBranchBit) {
-                return Err("early_branch_bit_groups needs --transform early-branch-bit".into());
+            if !self.compiler.transforms.iter().any(|t| matches!(t, TransformKind::EarlyBranchBit | TransformKind::EarlySelectBit)) {
+                return Err("early_branch_bit_groups needs --transform early-branch-bit or early-select-bit".into());
             }
             if prefix.len() != self.spec.rounds || prefix.iter().any(|&n| n > self.spec.n_groups()) {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
