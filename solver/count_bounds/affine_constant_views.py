@@ -63,25 +63,35 @@ def fixed_slots(graph, program):
 def cut(facts, pairs, locate, program):
     new_operands, removed = {}, set()
     arms = {arm[2] for pair in pairs for arm in pair}
+    coefficients = set()
     for pair in pairs:
         for phase, (_, _, oid, pos, m, b) in enumerate(pair):
             new_operands[locate(oid)] = (pos, phase)
-            for v in (m, b):
-                broadcast = facts.def_of[v]
-                if (
-                    broadcast["opcode"] != "vbroadcast"
-                    or any(r["id"] not in arms for r in facts.readers[v])
-                    or any(facts.readers[lane] for lane in facts.lanes.get(v, ()))
-                ):
-                    raise ValueError("coefficient broadcast has other readers")
-                source = _vid(broadcast["srcs"][0])
-                if len(facts.readers[source]) != 1:
-                    raise ValueError("coefficient literal has another reader")
-                key = locate(facts.def_of[source]["id"])
-                pc, engine, i = key
-                if program[pc][engine][i][0] not in ("const", "add_imm"):
-                    raise ValueError("literal has no removable source encoding")
-                removed.update((key, locate(broadcast["id"])))
+            coefficients.update((m, b))
+    for v in sorted(coefficients):
+        producer = facts.def_of[v]
+        if any(r["id"] not in arms for r in facts.readers[v]) or any(
+            facts.readers[lane] for lane in facts.lanes.get(v, ())
+        ):
+            raise ValueError("coefficient has other readers")
+        key = locate(producer["id"])
+        pc, engine, i = key
+        opcode = producer["opcode"]
+        if (
+            engine != "valu"
+            or program[pc][engine][i][0] != opcode
+            or opcode not in ("vbroadcast", "multiply_add")
+            or facts.const(v) is None
+        ):
+            raise ValueError("coefficient has no removable uniform producer")
+        removed.add(key)
+        if opcode == "vbroadcast":
+            source = _vid(producer["srcs"][0])
+            if source in facts.def_of and len(facts.readers[source]) == 1:
+                literal = locate(facts.def_of[source]["id"])
+                pc, engine, i = literal
+                if program[pc][engine][i][0] in ("const", "add_imm"):
+                    removed.add(literal)
     return new_operands, removed
 
 
@@ -183,7 +193,7 @@ def scalar_forms(known, targets):
     }
 
 
-def initialize(prefix, targets, reserved, max_loads=None):
+def initialize(prefix, targets, reserved, max_loads=None, *, statistics=None):
     """Select the single shared constructor at a fixed prefix horizon with CP-SAT."""
     from ortools.sat.python import cp_model
 
@@ -228,6 +238,12 @@ def initialize(prefix, targets, reserved, max_loads=None):
     solver.parameters.num_workers = 1
     solver.parameters.max_deterministic_time = 2.0
     status = solver.Solve(model)
+    if statistics is not None:
+        statistics.update(
+            deterministic_time=solver.response_proto.deterministic_time,
+            deterministic_budget=solver.parameters.max_deterministic_time,
+            branches=solver.num_branches,
+        )
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return solver.StatusName(status), None
     remaining = deepcopy(targets)
@@ -242,6 +258,7 @@ def initialize(prefix, targets, reserved, max_loads=None):
             for _ in range(solver.Value(variable)):
                 addr = remaining[value].pop()
                 if engine == "alu":
+                    assert form is not None
                     op, a, b = form
                     slot = [op, addr, known[a], known[b]]
                 elif engine == "flow":
@@ -329,8 +346,9 @@ def materialize(kernel, graph, *, extra_cycles=0, max_loads=None, recipe=None):
         base_prefix = [{} for _ in range(gap)] + body[:first]
         prefix = deepcopy(base_prefix)
         if recipe is None:
-            status, inserted = initialize(prefix, targets, band, max_loads)
-            solves.append({"extra_bundles": gap, "status": status})
+            statistics = {}
+            status, inserted = initialize(prefix, targets, band, max_loads, statistics=statistics)
+            solves.append({"extra_bundles": gap, "status": status, **statistics})
         else:
             inserted = saved_constructor(prefix, targets, band, recipe["writes"])
             if max_loads is not None and inserted.get("load", 0) > max_loads:

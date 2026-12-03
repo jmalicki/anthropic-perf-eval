@@ -65,3 +65,40 @@ def test_existing_uniform_carrier_must_still_hold_all_lanes_at_the_reader():
 def test_fixed_count_provider_refuses_a_statically_unreachable_suffix():
     with pytest.raises(ValueError, match="every measured bundle"):
         compact([{"flow": [["halt"]]}, {"load": [["const", 1, 3]]}], {}, set())
+
+
+def test_computed_uniform_coefficient_retires_only_its_exclusive_producer():
+    from scripts.address_forms_producer import _G
+    from solver.count_bounds.affine_constant_views import cut
+
+    def source(v):
+        return {"VReg": {"id": v}}
+
+    def op(oid, engine, opcode, operands):
+        return {"id": oid, "dest": f"v{oid}_v", "engine": engine, "opcode": opcode, "srcs": operands}
+
+    ops = [
+        op(1, "load", "const", [{"Imm": 2}]),
+        op(2, "valu", "vbroadcast", [source(1)]),
+        op(3, "valu", "multiply_add", [source(2), source(2), source(2)]),
+        op(4, "load", "const", [{"Imm": 9}]),
+        op(5, "valu", "vbroadcast", [source(4)]),
+        op(6, "valu", "multiply_add", [source(100), source(3), source(5)]),
+        op(7, "valu", "multiply_add", [source(100), source(5), source(3)]),
+        op(8, "alu", "+", [source(4), source(0)]),
+    ]
+    program = [{obj["engine"]: [[obj["opcode"]]]} for obj in ops]
+    pairs = [[((6, 9), 100, 6, 3, 3, 5), ((9, 6), 100, 7, 3, 5, 3)]]
+
+    def locate(oid):
+        return oid - 1, ops[oid - 1]["engine"], 0
+
+    facts = _G({"ssa_ops": ops})
+    views, removed = cut(facts, pairs, locate, program)
+    assert set(views) == {locate(6), locate(7)}
+    assert removed == {locate(3), locate(5)}
+    # A separate use of a coefficient lane keeps its whole vector producer live.
+    facts.lanes[3] = (400,)
+    facts.readers[400].append(ops[-1])
+    with pytest.raises(ValueError, match="other readers"):
+        cut(facts, pairs, locate, program)
