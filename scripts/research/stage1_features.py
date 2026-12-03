@@ -397,6 +397,12 @@ def solve(
                 m.AddImplication(x[name], o[(r, gg)])
         for s in SITES:
             m.AddImplication(o[s], x["CF"])  # overlap needs child-first packets
+        # A reduced shape lists the sites that exist there (scripts/research/stage1_small.py).
+        if "allowed_sites" in table:
+            allowed = {tuple(x) for x in table["allowed_sites"]}
+            for s in SITES:
+                if s not in allowed:
+                    m.Add(o[s] == 0)
         # Records (v1 structure). A record user cannot also take the family strided select
         # (overlap) for that group: the forms cannot coexist (an exclusion, not a cut).
         rec = {k: m.NewBoolVar(f"record:d{k[0]}:{k[1]}") for k in RECORDS}
@@ -423,6 +429,11 @@ def solve(
             andv[name] = v
         for g, val in (fix or {}).items():
             m.Add(x[g] == int(val))
+        # A global without a calibrated coefficient (its probe did not build at this shape) would
+        # enter at zero cost: fix it off and report it.
+        missing = [g for g in GLOBALS if g not in table["coef"]]
+        for g in missing:
+            m.Add(x[g] == 0)
         T = m.NewIntVar(0, 100_000, "T")
 
         def row_expr(key):
@@ -464,9 +475,10 @@ def solve(
         solver.parameters.max_time_in_seconds = timeout
         solver.parameters.max_deterministic_time = deterministic_time
         status = solver.Solve(m)
-        used = solver.ResponseProto().deterministic_time
+        response = solver.ResponseProto()
+        used = response.deterministic_time
         status_name = solver.StatusName(status)
-        stop = budget_stop(status_name, used, deterministic_time, solver.WallTime(), timeout)
+        stop = budget_stop(status_name, used, deterministic_time, response.wall_time, timeout)
         cost = {
             "status": status_name,
             "stop": stop,
@@ -477,7 +489,7 @@ def solve(
         if status == cp_model.INFEASIBLE:
             break
         if status == cp_model.MODEL_INVALID:
-            raise ValueError(solver.ResponseStats() + "\n" + solver.ResponseProto().solution_info)
+            raise ValueError(solver.ResponseStats() + "\n" + response.solution_info)
         if status == cp_model.UNKNOWN:
             if results:
                 results[-1]["enumeration_stop"] = cost
@@ -494,6 +506,10 @@ def solve(
         jb, jx = joint_bound(pred)
         restricted = [RESTRICTIONS[n] for n in ("record:d3", "record:d5", "bank_off") if n not in table["coef"]]
         restricted.append(RESTRICTIONS["record-exclusions"])
+        restricted += [
+            f"H: {g} fixed off: its probe did not build at this shape (unavailable here, or a build defect)"
+            for g in missing
+        ]
         restricted += [RESTRICTIONS[n] for n in ("chain-all-or-nothing", "offer-additivity") if offers]
         results.append(
             {
@@ -711,6 +727,8 @@ def main() -> int:
         for spec in args.offer:
             name, ssa_path, *kernel = spec.split(",")
             add_offer(table, name, ssa_path, kernel[0] if kernel else None)
+        if not math.isfinite(args.deterministic_time) or args.deterministic_time <= 0:
+            ap.error("--deterministic-time must be finite and positive")
         for res in solve(
             table,
             args.top,

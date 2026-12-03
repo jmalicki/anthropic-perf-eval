@@ -12,7 +12,10 @@ A cut is a dict (the binding's `subprogram_json`)::
       "ops": [op ids, as the program's scheduler JSON lists them in ssa_ops],
       "live_ins": {"v12_v": {"ready": 3, "addr": 40}},   # optional, per live-in
       "live_outs": ["v99_v"],                             # optional, beyond those read outside
-      "scratch_budget": 1536                              # optional
+      "scratch_budget": 1536,                             # optional
+      "issue_calendar": {"horizon": 40, "reserved": [      # optional, local clock
+          {"engine": "Valu", "start": 4, "end": 10, "slots": 5}
+      ]}
     }
 
 Live-ins default to ready at cycle 0 with an address chosen by address assignment. The result's
@@ -20,10 +23,19 @@ stats carry `subprogram_live_ins` / `subprogram_live_outs` (name -> address) and
 scheduler JSON (output_json) carries the same boundary under `subprogram`, which
 `verification/kernel_dataflow.py` reads to seed live-ins and check live-outs.
 
-Restrictions (report them with any result): live-ins at declared addresses hold their words for
-the whole cut; no per-section repair; the benchmark machine only; the production tuning's
-heuristic restrictions apply unchanged (greedy cycle + 15 ALAP cap unless
-`cpsat_greedy_alap_slack` is `none` in the tuning, horizon from the greedy start).
+The issue calendar holds the exterior's per-engine slot demand at fixed local cycles.
+Intervals are half-open and disjoint per engine. Engine names are Alu, Valu, Load,
+Store and Flow. The cut issues within the declared horizon, including every shifted
+lane and select component. Caller-supplied live-in readiness and a separate boundary
+check still govern cross-cut dependencies, memory order and physical scratch reuse.
+
+Declared live-in addresses reserve their words for the whole cut. Scheduling uses the
+benchmark machine and runs CP-SAT directly after preparing the greedy start, skipping
+per-section repair. Ordinary cuts use the production tuning's greedy-derived horizon and
+ALAP cap when available. The cap defaults to the greedy cycle plus 15 and can be disabled
+with `cpsat_greedy_alap_slack="none"`. With an issue calendar, the greedy schedule only
+supplies hints. The declared horizon limits the cut, and the exterior reservations reduce
+the available slots.
 """
 
 from __future__ import annotations

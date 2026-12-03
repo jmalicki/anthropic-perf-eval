@@ -349,6 +349,9 @@ pub(crate) fn apply_address_forms(
     let mut surgery = Surgery::new(program)?;
     let mut counts: BTreeMap<char, usize> = BTreeMap::new();
     let mut created_offsets = 0usize;
+    // Discovery visits consumers in SSA order. A new bias is defined at the first
+    // consumer's base broadcast, so it dominates every subsequent use of the same sum.
+    let mut emitted_offsets = BTreeMap::new();
     for (si, (site, existing)) in sites.iter().zip(offsets_existing).enumerate() {
         let alt = *by_site.get(&si).unwrap_or(&'a');
         *counts.entry(alt).or_default() += 1;
@@ -362,12 +365,13 @@ pub(crate) fn apply_address_forms(
         let mut off = [site.base; 4];
         let needed: &[usize] = if alt == 'b' { &[1, 2, 3] } else { &[2] };
         for &k in needed {
-            off[k] = match existing[k] {
+            let word = site.stride_value.wrapping_mul(2 * k as u32);
+            let key = (site.base_scalar, word);
+            off[k] = match existing[k].or_else(|| emitted_offsets.get(&key).copied()) {
                 Some(v) => v,
                 None => {
-                    // base_scalar + 2ks (mod 2^32), placed right before the address op.
+                    // base_scalar + 2ks (mod 2^32), placed beside the base broadcast.
                     created_offsets += 1;
-                    let word = site.stride_value.wrapping_mul(2 * k as u32);
                     let distance = i64::from(word as i32);
                     let base_def = {
                         let graph = SsaGraph::new(surgery.ops(), surgery.lanes());
@@ -377,7 +381,9 @@ pub(crate) fn apply_address_forms(
                     let scalar = surgery.fresh(false);
                     let opcode = if distance < 0 { Opcode::Sub } else { Opcode::Add };
                     surgery.insert_after(base_def, mk(Engine::Alu, opcode, scalar, &[site.base_scalar, c]), &stamp);
-                    surgery.broadcast(scalar, base_def, &stamp)
+                    let vector = surgery.broadcast(scalar, base_def, &stamp);
+                    emitted_offsets.insert(key, vector);
+                    vector
                 }
             };
         }

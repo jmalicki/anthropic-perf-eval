@@ -80,3 +80,12 @@ def test_undecided_stage1_search_reports_consumed_deterministic_time():
     probes = {"base": base, **{g: base for g in sf.GLOBALS}}
     with pytest.raises(RuntimeError, match=r"UNKNOWN, incomplete at .* deterministic time"):
         sf.solve(sf.table_from_probes(probes), top=1, deterministic_time=1e-12)
+
+
+def test_allowed_sites_limit_the_model():
+    base = {"arith:0:0": 600}
+    probes = {"base": base, **{g: base for g in sf.GLOBALS}, "site:15": {"arith:0:0": 540}}
+    table = sf.table_from_probes(probes)
+    assert len(sf.solve(table, top=1)[0]["sites"]) == 32
+    table["allowed_sites"] = [[15, 0], [15, 1]]
+    assert sf.solve(table, top=1)[0]["sites"] == [(15, 0), (15, 1)]

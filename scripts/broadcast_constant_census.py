@@ -95,13 +95,14 @@ def census(kernel: Path, seed: int = 123, schedule: Path | None = None):
     for n, (role, rnd, op, engine, taint, label) in roles.items():
         if role not in SETUP_ROLES:
             continue
-        pc, eng, si, lane, _ = m.g.info[n]
-        key = (pc, eng, si)
+        pc, eng, si, lane, _, (cycle, _) = m.g.info[n]
+        key = (cycle, eng, si)
         s = slots.get(key)
         if s is None:
             slot = program[pc][eng][si]
             s = slots[key] = {
-                "cycle": pc,
+                "cycle": cycle,
+                "pc": pc,
                 "engine": eng,
                 "slot": slot,
                 "opcode": op,
@@ -142,7 +143,7 @@ def census(kernel: Path, seed: int = 123, schedule: Path | None = None):
     return {
         "kernel": str(kernel),
         "seed": seed,
-        "cycles": len(program),
+        "cycles": m.cycle,
         "rows": rows,
         "summary": summarize(rows),
     }
