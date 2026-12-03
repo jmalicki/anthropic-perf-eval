@@ -293,6 +293,7 @@ def study(tape, *, target, budget, fixed_budget):
     memory = concrete_edges(code, ops, layout, (123, 9241))
     necessary = renamed_graph(ops, layout, memory)
     report = {
+        "round_prefix": {"input_header_rounds": layout.rounds, "output_after_rounds": 8, "output_items": 256},
         "source_sha256": source_sha,
         "issues": counts(code),
         "raw_only": floor(renamed_graph(ops, layout, {})),
@@ -336,7 +337,7 @@ def main():
     parser.add_argument("--target", type=int, default=468)
     parser.add_argument("--deterministic-time", type=float, default=0)
     parser.add_argument("--fixed-deterministic-time", type=float, default=0)
-    parser.add_argument("--out", type=Path)
+    parser.add_argument("--out", type=Path, help="write an R8 prefix tape for the original R16 input header")
     args = parser.parse_args()
     if args.target < 1 or any(
         not math.isfinite(x) or x < 0 for x in (args.deterministic_time, args.fixed_deterministic_time)
@@ -348,7 +349,9 @@ def main():
     )
     if args.out:
         with args.out.open("x") as stream:
-            json.dump(tape | {"instrs": physical}, stream, separators=(",", ":"))
+            json.dump(
+                tape | {"instrs": physical, "round_prefix": report["round_prefix"]}, stream, separators=(",", ":")
+            )
     print(json.dumps(report, indent=2))
 
 

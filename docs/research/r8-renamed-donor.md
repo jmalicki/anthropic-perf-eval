@@ -1,6 +1,6 @@
 # Scratch renaming for the full-batch R8 donor
 
-The [864 donor closure with its output adapter](full-batch-donor-r8.md) produces all 256 values after eight rounds. This study keeps its 9,730 instructions, their engines, their scratch producer for each operand, and the donor's public memory contract. Scratch addresses and issue clocks can change.
+The [864 donor closure with its output adapter](full-batch-donor-r8.md) reads the original frozen 16-round header and produces all 256 values after eight rounds. This study keeps its 9,730 instructions, their engines, their scratch producer for each operand, and the donor's public memory contract. Scratch addresses and issue clocks can change.
 
 | Memory ordering and scratch model | Cycle result |
 | --- | ---: |
@@ -37,9 +37,13 @@ Both checks used OR-Tools 9.15.6755, one worker, and two requested deterministic
 
 The fixed-operand solver emitted a second 495-cycle tape which passed the same 64-input replay. Its instruction SHA-256 is `bde7ebd81e769c99fe4bc466d8b90287216f82d4191d20037dee8b8b37f3da43`. The 493 lower bound applies to that fixed-allocation solver model. The free-scratch check leaves the comparison with native 468 open.
 
+## Small-prefix comparison
+
+In the [published three- and four-round ladder](round-prefix-fixed-instruction.md), 32 of 36 native calendars run strictly below the reported donor relaxation bounds, two equal the bounds, and two are above. Those bounds allow scratch and memory renaming by dropping the corresponding reuse edges. The fixed-scratch comparison has 33 strictly faster native calendars, one match, and two slower calendars. The two counts cover the published 8- and 32-item prefixes.
+
 ## Replay
 
-Obtain the [public tape](public-kernels/README.md). The command rebuilds the adapter, replays the bound, and verifies the physical output before writing it.
+Obtain the [public tape](public-kernels/README.md). The command rebuilds the adapter, replays the bound, and verifies the physical output before writing it. The output JSON retains `rounds: 16` for the input header and records `round_prefix.output_after_rounds: 8`. Use the prefix replay in this command to verify it. The ordinary full-kernel grader would instead expect 16-round output.
 
 ```sh
 python -m scripts.research.r8_renamed_donor artifacts/public-kernels/864.kernel.json \
