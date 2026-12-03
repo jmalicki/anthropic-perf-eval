@@ -64,12 +64,16 @@ def retime_fixed(tape, budget):
     from ortools.sat.python import cp_model
 
     from scripts.kernel_lift import CAP, NON_SHIFTABLE, asap, condense, heights
-    from scripts.research.affine_select_repack import layouts
-    from scripts.research.core_guided_retiming import lift_tape
+    from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
     from scripts.research.retiming_price_certificate import issue_resources
     from scripts.reschedule_kernel import capacity_window_floor
+    from verification.memory_alias import MemLayout
 
-    graph = lift_tape(tape["instrs"], list(layouts(tape)))
+    frozen = MemLayout.from_metadata(tape, require_complete=True)
+    if "n_nodes" in tape and (type(tape["n_nodes"]) is not int or tape["n_nodes"] != frozen.n_nodes):
+        raise ValueError("n_nodes must agree with forest_height")
+    extended = ExtendedHeader(frozen.forest_height, frozen.batch_size, frozen.rounds)
+    graph = lift_tape(tape["instrs"], [frozen, extended])
     groups = condense(graph)
     head, tail = asap(graph, groups), heights(graph, groups)
     latest = max(op.cycle for op in graph.ops) + 1
