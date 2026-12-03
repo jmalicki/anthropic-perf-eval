@@ -13,7 +13,7 @@ from ortools.sat.python import cp_model
 def make_case(cycles, gaps, capacities):
     """Plant a feasible schedule that fills each issue resource in every cycle.
 
-    Precedences join independently permuted resource lanes at adjacent times.
+    A seeded draw assigns each operation one predecessor in the previous layer.
     The optimum is the issue-capacity floor; inserting gaps supplies a worse
     complete hint without changing the feasible graph.
     """
