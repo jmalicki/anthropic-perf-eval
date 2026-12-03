@@ -1068,7 +1068,7 @@ fn select_predicate_groups<'a>(
             && matches!(op.opcode, Opcode::Vselect | Opcode::SelectChoice)
             && dest.is_some()
             && op.srcs.first().and_then(Operand::as_vreg) == dest)
-        .then(|| op.region.and_then(|tag| tag.group))
+            .then(|| op.region.and_then(|tag| tag.group))
     })
 }
 
@@ -1088,15 +1088,18 @@ fn apply_early_bit(
             }
             EarlyBitConsumer::SelectPredicate => {
                 let live = graph.live();
-                sites.into_iter().filter_map(|mut site| {
-                    let mut groups = select_predicate_groups(&graph, site.bit, &live);
-                    let group = groups.next()?;
-                    if site.round_group.is_none() && groups.all(|other| other == group) {
-                        let round = graph.ops[site.bit].region.and_then(|tag| tag.round);
-                        site.round_group = round.zip(group);
-                    }
-                    select(&site).then_some(site)
-                }).collect::<Vec<_>>()
+                sites
+                    .into_iter()
+                    .filter_map(|mut site| {
+                        let mut groups = select_predicate_groups(&graph, site.bit, &live);
+                        let group = groups.next()?;
+                        if site.round_group.is_none() && groups.all(|other| other == group) {
+                            let round = graph.ops[site.bit].region.and_then(|tag| tag.round);
+                            site.round_group = round.zip(group);
+                        }
+                        select(&site).then_some(site)
+                    })
+                    .collect::<Vec<_>>()
             }
         };
         (sites, rejections)
