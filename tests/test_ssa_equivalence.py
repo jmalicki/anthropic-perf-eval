@@ -103,7 +103,6 @@ def test_two_round_combination_is_proved(tmp_path_factory):
 # ======================================================================
 
 
-
 def _run_machine(instrs, image):
     machine = Machine(list(image), list(instrs), DebugInfo(scratch_map={}), n_cores=N_CORES, trace=False)
     machine.enable_pause = False
@@ -214,7 +213,6 @@ def test_z3_unknown_is_never_a_pass(monkeypatch, default, bits):
 
 # Normaliser and memory model
 # ======================================================================
-
 
 
 def _terms():
@@ -690,7 +688,6 @@ def test_shape_must_match_recorded_run_options():
 # ======================================================================
 
 
-
 def _redefine(prog, vid, opcode, srcs, cycle=0):
     """Append an op that defines v`vid` again."""
     prog.ops.append(
@@ -795,7 +792,6 @@ def test_nothing_to_compare_is_an_error():
 # ======================================================================
 
 
-
 def _main(tmp_path, a, b, *extra):
     pa, pb = tmp_path / "a.json", tmp_path / "b.json"
     pa.write_text(json.dumps(a))
@@ -826,7 +822,6 @@ def test_main_exit_codes(tmp_path):
 # ======================================================================
 
 
-
 @pytest.mark.parametrize(
     "opcode,k_a,k_b", [("<", 1 << 29, 1 << 28), (">>", 3, 4), ("<<", 3, 4), ("//", 3, 5), ("%", 3, 5), ("cdiv", 3, 5)]
 )
@@ -844,7 +839,6 @@ def test_inequivalent_pairs_for_each_opcode(opcode, k_a, k_b):
 
 # Real-emission mutants: lanes of vector groups, multiply_add / Mobius coefficients
 # ======================================================================
-
 
 
 def _groups(sched, read):
@@ -899,7 +893,6 @@ def test_wrong_mobius_coefficient_is_rejected(tmp_path_factory):
 
 # Review threads on #70 (second round): each a reproduced wrong verdict or crash
 # ======================================================================
-
 
 
 class _TreeProg(_Prog):
