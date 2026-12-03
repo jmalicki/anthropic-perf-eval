@@ -45,6 +45,12 @@ Each price check lifts the corresponding physical graph under both headers with 
 
 Four other compatible archived prices independently exclude 880 on the two-FLOW graph. The [mixed-port exchange price](mixed-port-881/target-880-after-exchange.json) gives 52,607 against 52,600 capacity. The [guided joint-packet price](joint-packet-bias/guided-target880.json), [mixed-port inverse price](mixed-port-881/inverse-target-880.json), and [shadow scratch price](shadow-scratch/gap3-target880.json) also give positive deficits in their own units. On the ten-tick forwarding witness, the exchange price is inconclusive by one unit, while the other three still exclude 880. All four altered 882 calendars pass ordered proof, strict frozen grading and both frames. The H880 exclusions address fixed scratch-version dependencies under synchronous VALU shifts.
 
+## Packed literal-port source
+
+The packed 881 result of [the literal-port rewrite](https://github.com/jmalicki/anthropic-perf-eval/pull/491), instruction digest `490003c5b9a06c36f0c9ca9dd3e2f152fe778cf93a695a5a2d46b060c8eb40fb`, has the same 512 pairs and three private broadcast/LOAD pairs. Scalar forwarding retires the same uniform 33 FMA. The prologue witness checks 146,023 recolored reaching reads, saves 18 arithmetic lanes, and adds one LOAD. It grades at 884 cycles, preserves both frames and passes the ordered memory proof on both headers.
+
+All six archived prices are inconclusive on the packed affine graph. The inherited constant-issue price is 39 units under capacity, and the mixed-port exchange price is 28 under. The joint-packet full and guided prices are 32,392 and 1,211 under, the mixed-port inverse is 1,247 under, and the shadow-scratch price is 11,456 under. Each deficit is in the corresponding price's units.
+
 ## Reproduction
 
 ```sh
