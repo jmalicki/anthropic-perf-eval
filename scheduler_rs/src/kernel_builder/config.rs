@@ -2077,6 +2077,8 @@ pub enum TransformKind {
     RouteLanesBankSites,
     /// Reuse an earlier identical pure expression.
     PureCse,
+    /// Reuse equal expressions after deferred packet addresses become live.
+    LatePureCse,
     PackXor,
     PacketGrandchildBank,
     SharedRoute,
@@ -2097,7 +2099,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 31] = [
+    pub const ALL: [TransformKind; 32] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2121,6 +2123,7 @@ impl TransformKind {
         TransformKind::TwoBitPath,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
+        TransformKind::LatePureCse,
         TransformKind::PackXor,
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
@@ -2172,6 +2175,7 @@ impl TransformKind {
             TransformKind::TwoBitPath => "two-bit-path",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
+            TransformKind::LatePureCse => "late-pure-cse",
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
@@ -2478,7 +2482,7 @@ impl KernelConfig {
         // PackXor is scratch-only when no child-arm bank is requested.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
-                TransformKind::PureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
+                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants));
@@ -2498,9 +2502,8 @@ impl KernelConfig {
         }
 
         if let Some(sites) = &self.compiler.route_lane_sites {
-            if self.compiler.route_lane_site.is_some()
-                || self.compiler.transforms.last() != Some(&TransformKind::RouteLanesScratchOne)
-            {
+            let terminal = self.compiler.transforms.iter().rfind(|&&kind| kind != TransformKind::LatePureCse);
+            if self.compiler.route_lane_site.is_some() || terminal != Some(&TransformKind::RouteLanesScratchOne) {
                 return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
             }
             let unique: std::collections::HashSet<_> = sites.iter().collect();
@@ -2582,6 +2585,10 @@ impl KernelConfig {
         }
         if self.compiler.shared_route.is_some() && !self.compiler.transforms.contains(&TransformKind::SharedRoute) {
             return Err("shared_route needs --transform shared-route".into());
+        }
+        let late_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::LatePureCse).count();
+        if late_cse_count > 1 {
+            return Err("--transform late-pure-cse may be given only once".into());
         }
         let pure_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::PureCse).count();
         if pure_cse_count > 1 {
