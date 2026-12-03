@@ -1498,6 +1498,7 @@ def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
 
 PREFIX_SOURCES = SLICE_SOURCES + (
     "scripts/research/prefix_slice.py",
+    "scripts/research/solver_budget.py",
     "verification/memory_alias.py",
     "upstream/tests/frozen_problem.py",
 )
