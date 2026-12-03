@@ -122,12 +122,14 @@ def main():
         observed = memory_lineage(target, layout, terms)
         if original != observed:
             raise ValueError(f"changed memory lineage under {layout.forest_p}-word header")
-        report["symbolic_replay"].append({
-            "header_words": layout.forest_p,
-            "load_issues": len(observed[0]),
-            "words_read": sum(len(addresses) for _, _, _, addresses in observed[0]),
-            "written_words": len(observed[1]),
-        })
+        report["symbolic_replay"].append(
+            {
+                "header_words": layout.forest_p,
+                "load_issues": len(observed[0]),
+                "words_read": sum(len(addresses) for _, _, _, addresses in observed[0]),
+                "written_words": len(observed[1]),
+            }
+        )
         report["sampled_replay"].extend(check_frame(target["instrs"], layout, [123, 9241]))
     with args.output.open("x") as output, args.clocks.open("x") as clock_file:
         json.dump(target, output, separators=(",", ":"))
