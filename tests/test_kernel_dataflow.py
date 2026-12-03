@@ -195,6 +195,18 @@ def test_explain_cycle_names_ssa_values(greedy):
     assert any("(op " in line for line in lines), "operands should be named by SSA op"
 
 
+def test_fma_constant_delta_select_requires_a_boolean_condition():
+    terms = Terms()
+    arbitrary = terms.mem(terms.const(12))
+    base = terms.mem(terms.const(23))
+    cond = terms.binop("&", arbitrary, terms.const(1))
+    delta = terms.const(-1)
+    true_arm = terms.binop("+", base, delta)
+    assert terms.fma(cond, delta, base) == terms.select(cond, true_arm, base)
+    assert terms.fma(delta, cond, base) == terms.select(cond, true_arm, base)
+    assert terms.defs[terms.fma(arbitrary, delta, base)][0] == "fma"
+
+
 def test_fma_select_lowering_normalises_to_select():
     terms = Terms()
     c = terms.binop("==", terms.mem(terms.const(1)), terms.const(0))

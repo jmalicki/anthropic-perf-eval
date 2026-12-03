@@ -1,0 +1,763 @@
+{
+  "source_base": "4e3dc9b8aa9a2b8212aaafab03d4745707c62fcd",
+  "historical_native_revision": "df9f328e",
+  "ortools": "9.15.6755",
+  "references": [
+    {
+      "reference": "864-b32-r3",
+      "donor_tape_sha256": "3f4cc919d7c5b05d105b5e41ba2ea3502020a03ec1318388a1138718abf2d4f1",
+      "original_slice_sha256": "a9f1a0b6493f7e065f3e571df40655f4b72c65a6cd072488264c244a33475ab4",
+      "current_graph_sha256": "1f17dec60a364a323f0355bff3dc407cbc27d7052a292f87ac60e49df436bc2a",
+      "historical_graph_sha256": "1f17dec60a364a323f0355bff3dc407cbc27d7052a292f87ac60e49df436bc2a",
+      "original_cycles": 85,
+      "greedy_cycles": 48,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 48.0,
+        "bound": 48.0,
+        "deterministic_time": 0.0035214050000002195,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 48,
+        "shifted": 0
+      },
+      "renamed_relaxation": {
+        "critical_path": 37,
+        "status": "OPTIMAL",
+        "objective": 47.0,
+        "bound": 47.0,
+        "deterministic_time": 0.07277674306315031,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 48.0,
+        "bound": 48.0,
+        "deterministic_time": 0.0033570970000003355,
+        "hit_wall_clock": false,
+        "horizon": 48,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 48,
+        "issues": {
+          "alu": 68,
+          "valu": 155,
+          "load": 22,
+          "store": 44,
+          "flow": 25
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b32-r3/vs-864",
+      "historical_native_cycles": {
+        "base": 41,
+        "base-transforms": 39,
+        "recipe891": 37
+      },
+      "fixed_schedule_sha256": "76892819974ee220987f4aa90ccdd7d61c6a15f2295bcd7a9b7534b5c9d77de7"
+    },
+    {
+      "reference": "864-b32-r4",
+      "donor_tape_sha256": "3f4cc919d7c5b05d105b5e41ba2ea3502020a03ec1318388a1138718abf2d4f1",
+      "original_slice_sha256": "4dc70cc6f0a93d32bc5d1685156b004ee3b822d53cd2f308c0dfecad6bb01dc7",
+      "current_graph_sha256": "e3bfeb2ba69e144562a6711a3fba397fccffee6a219bac3218d8c42310b7f24c",
+      "historical_graph_sha256": "56b54a95f88cd16a9ced70a78edfadf42dba1cf6df4205688339d98864d5bca2",
+      "original_cycles": 103,
+      "greedy_cycles": 76,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 76.0,
+        "bound": 76.0,
+        "deterministic_time": 0.2211754062143425,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 76,
+        "shifted": 0
+      },
+      "renamed_relaxation": {
+        "critical_path": 49,
+        "status": "OPTIMAL",
+        "objective": 66.0,
+        "bound": 66.0,
+        "deterministic_time": 8.036631718354878,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 76.0,
+        "bound": 76.0,
+        "deterministic_time": 0.22370039208983197,
+        "hit_wall_clock": false,
+        "horizon": 76,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 76,
+        "issues": {
+          "alu": 154,
+          "valu": 202,
+          "load": 58,
+          "store": 76,
+          "flow": 34
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b32-r4/vs-864",
+      "historical_native_cycles": {
+        "base": 52,
+        "base-transforms": 50,
+        "recipe891": 55
+      },
+      "fixed_schedule_sha256": "cbfe99e50319a352ae6f75854ddddee820c8f3a873687f4bbb85c9db41f55fe3"
+    },
+    {
+      "reference": "864-b8-r3",
+      "donor_tape_sha256": "3f4cc919d7c5b05d105b5e41ba2ea3502020a03ec1318388a1138718abf2d4f1",
+      "original_slice_sha256": "9d31614be568e48f81226f0c7fdabcdf5c46ebf4d3f8df3c05f4100e22b6f264",
+      "current_graph_sha256": "03e1c37c4ba9f2299d96b2ffcebd7d74c0a3bc81bd086c84599a34c202126780",
+      "historical_graph_sha256": "03e1c37c4ba9f2299d96b2ffcebd7d74c0a3bc81bd086c84599a34c202126780",
+      "original_cycles": 45,
+      "greedy_cycles": 38,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 38.0,
+        "bound": 38.0,
+        "deterministic_time": 0.0005604149999999908,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 38,
+        "shifted": 0
+      },
+      "renamed_relaxation": {
+        "critical_path": 37,
+        "status": "OPTIMAL",
+        "objective": 38.0,
+        "bound": 38.0,
+        "deterministic_time": 0.0005847269999999964,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 38.0,
+        "bound": 38.0,
+        "deterministic_time": 0.0005418999999999903,
+        "hit_wall_clock": false,
+        "horizon": 38,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 38,
+        "issues": {
+          "alu": 41,
+          "valu": 50,
+          "load": 16,
+          "store": 41,
+          "flow": 13
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b8-r3/vs-864",
+      "historical_native_cycles": {
+        "base": 39,
+        "base-transforms": 37,
+        "recipe891": 35
+      },
+      "fixed_schedule_sha256": "36bf19aa67af63d0006a4f3833ffbfc4354326743c80c73119483f84eb91cc1a"
+    },
+    {
+      "reference": "864-b8-r4",
+      "donor_tape_sha256": "3f4cc919d7c5b05d105b5e41ba2ea3502020a03ec1318388a1138718abf2d4f1",
+      "original_slice_sha256": "59c5f0b2ebe8d526718424d44bbf36b791736fd0d138f512a64915d68481f239",
+      "current_graph_sha256": "6c81d8a51013932e1c21fe37a1ad58fcafa76b485020a16c3e20d63028f9f804",
+      "historical_graph_sha256": "9aa29a9c7264d118bf264efb2a3483721690db56ed56fc79828ff9ef60f9f754",
+      "original_cycles": 70,
+      "greedy_cycles": 55,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 55.0,
+        "bound": 55.0,
+        "deterministic_time": 0.08883765179746511,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 55,
+        "shifted": 0
+      },
+      "renamed_relaxation": {
+        "critical_path": 49,
+        "status": "OPTIMAL",
+        "objective": 54.0,
+        "bound": 54.0,
+        "deterministic_time": 3.072194687457201,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 55.0,
+        "bound": 55.0,
+        "deterministic_time": 0.08824701269275764,
+        "hit_wall_clock": false,
+        "horizon": 55,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 55,
+        "issues": {
+          "alu": 79,
+          "valu": 64,
+          "load": 28,
+          "store": 73,
+          "flow": 16
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b8-r4/vs-864",
+      "historical_native_cycles": {
+        "base": 50,
+        "base-transforms": 48,
+        "recipe891": 51
+      },
+      "fixed_schedule_sha256": "addf015c86d7c38ffacac44e6ca556b0f68fc4f795988b7cd96df298ffc7a5dd"
+    },
+    {
+      "reference": "865-b32-r3",
+      "donor_tape_sha256": "c7b31c595738d19b3e0e8ba1b91f7d226afcecd667f617615c807ab2c5401ea3",
+      "original_slice_sha256": "5e39eca31c6fabd7715ef74cdb53bafc495b1fb4be740ce93e6b932b568edd30",
+      "current_graph_sha256": "f310d7bca839864ea16b79892c8540ad8ddf5e949de36e69ce443d9e89b05931",
+      "historical_graph_sha256": "f310d7bca839864ea16b79892c8540ad8ddf5e949de36e69ce443d9e89b05931",
+      "original_cycles": 72,
+      "greedy_cycles": 54,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 54.0,
+        "bound": 54.0,
+        "deterministic_time": 0.1026402747010441,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 54,
+        "shifted": 0
+      },
+      "renamed_relaxation": {
+        "critical_path": 37,
+        "status": "OPTIMAL",
+        "objective": 48.0,
+        "bound": 48.0,
+        "deterministic_time": 0.4601221633042571,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 54.0,
+        "bound": 54.0,
+        "deterministic_time": 0.004494376999999861,
+        "hit_wall_clock": false,
+        "horizon": 54,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 54,
+        "issues": {
+          "alu": 82,
+          "valu": 171,
+          "load": 23,
+          "store": 44,
+          "flow": 30
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b32-r3/vs-865",
+      "historical_native_cycles": {
+        "base": 41,
+        "base-transforms": 39,
+        "recipe891": 37
+      },
+      "fixed_schedule_sha256": "dafba8d4cd83b2d5c45d1735b1e896a36617fe11c64486de4d0f6d9d43a0626f"
+    },
+    {
+      "reference": "865-b32-r4",
+      "donor_tape_sha256": "c7b31c595738d19b3e0e8ba1b91f7d226afcecd667f617615c807ab2c5401ea3",
+      "original_slice_sha256": "98ae88a3dbd0614fa2f2ace8437f45f4aa5846eeb2f75c6c217cd8e14b97ce93",
+      "current_graph_sha256": "bda3b04574f0f08be0b52d5a29dc6826025cfdd85806b2fe87849fbdd27742b3",
+      "historical_graph_sha256": "0a728e616a4bfd22e066c74df6ceaef91a2efe60a969e4e1753b0f6376b7d527",
+      "original_cycles": 91,
+      "greedy_cycles": 73,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 73.0,
+        "bound": 73.0,
+        "deterministic_time": 0.26863793785704715,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 73,
+        "shifted": 0
+      },
+      "renamed_relaxation": {
+        "critical_path": 49,
+        "status": "FEASIBLE",
+        "objective": 67.0,
+        "bound": 66.0,
+        "deterministic_time": 10.893558407070303,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 73.0,
+        "bound": 73.0,
+        "deterministic_time": 0.011337248999997909,
+        "hit_wall_clock": false,
+        "horizon": 73,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 73,
+        "issues": {
+          "alu": 171,
+          "valu": 215,
+          "load": 58,
+          "store": 68,
+          "flow": 40
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b32-r4/vs-865",
+      "historical_native_cycles": {
+        "base": 52,
+        "base-transforms": 50,
+        "recipe891": 55
+      },
+      "fixed_schedule_sha256": "d7ea4a7b9148a1246047d8a78191f1ef0b237c23c9967cf779d6eac3abbff3f3"
+    },
+    {
+      "reference": "865-b8-r3",
+      "donor_tape_sha256": "c7b31c595738d19b3e0e8ba1b91f7d226afcecd667f617615c807ab2c5401ea3",
+      "original_slice_sha256": "0a71730120770a331905dfcdb24bacce36e380a8a93e75434985ae2cbea32c86",
+      "current_graph_sha256": "276adfdd274ec63ebbde810e5690536a880c65fa44c6a29f139bbecca0c3eef5",
+      "historical_graph_sha256": "276adfdd274ec63ebbde810e5690536a880c65fa44c6a29f139bbecca0c3eef5",
+      "original_cycles": 48,
+      "greedy_cycles": 42,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 42.0,
+        "bound": 42.0,
+        "deterministic_time": 0.02811344387637427,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 42,
+        "shifted": 0
+      },
+      "renamed_relaxation": {
+        "critical_path": 36,
+        "status": "OPTIMAL",
+        "objective": 39.0,
+        "bound": 39.0,
+        "deterministic_time": 0.02621271159225575,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 42.0,
+        "bound": 42.0,
+        "deterministic_time": 0.02779229287637423,
+        "hit_wall_clock": false,
+        "horizon": 42,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 42,
+        "issues": {
+          "alu": 79,
+          "valu": 63,
+          "load": 17,
+          "store": 41,
+          "flow": 18
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b8-r3/vs-865",
+      "historical_native_cycles": {
+        "base": 39,
+        "base-transforms": 37,
+        "recipe891": 35
+      },
+      "fixed_schedule_sha256": "310d8d4dc42d1c8eb2be5893ac4daf62b741cfd98d4743699fe58e096d85c778"
+    },
+    {
+      "reference": "865-b8-r4",
+      "donor_tape_sha256": "c7b31c595738d19b3e0e8ba1b91f7d226afcecd667f617615c807ab2c5401ea3",
+      "original_slice_sha256": "fb676ea627340148dbbdf6c4b7542b509a818f5df9b6a51ed5823f248fcec1b9",
+      "current_graph_sha256": "1df7321a5e8f9042161e88fcfe5633b723800c6403b85f3a681542a1bb2b2bd3",
+      "historical_graph_sha256": "7bcc9fa711a88961217547f59803335fb69b54731beb32e8ba356bb4fa7b6932",
+      "original_cycles": 67,
+      "greedy_cycles": 61,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 61.0,
+        "bound": 61.0,
+        "deterministic_time": 0.08386244906845891,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 61,
+        "shifted": 0
+      },
+      "renamed_relaxation": {
+        "critical_path": 48,
+        "status": "OPTIMAL",
+        "objective": 54.0,
+        "bound": 54.0,
+        "deterministic_time": 0.18502125735645986,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 61.0,
+        "bound": 61.0,
+        "deterministic_time": 0.0834870450684591,
+        "hit_wall_clock": false,
+        "horizon": 61,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 61,
+        "issues": {
+          "alu": 120,
+          "valu": 74,
+          "load": 28,
+          "store": 65,
+          "flow": 22
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b8-r4/vs-865",
+      "historical_native_cycles": {
+        "base": 50,
+        "base-transforms": 48,
+        "recipe891": 51
+      },
+      "fixed_schedule_sha256": "e98a337453281164c16847add9019a3f6f9c5402738ae1f674c71e2f00cf8889"
+    },
+    {
+      "reference": "880-b32-r3",
+      "donor_tape_sha256": "40df13783044d0d9f41c58cf749978663383cef8e956a02171d736581c64cfb4",
+      "original_slice_sha256": "1387263a65a11c1ba2e092ec9a9c335c373b51ee32e93b6be2f11569b120e232",
+      "current_graph_sha256": "2eb792a8bf1ec1448041fe85d6a1e0053622033713925aa2ddbabe6d2d848d53",
+      "historical_graph_sha256": "2eb792a8bf1ec1448041fe85d6a1e0053622033713925aa2ddbabe6d2d848d53",
+      "original_cycles": 70,
+      "greedy_cycles": 51,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 51.0,
+        "bound": 51.0,
+        "deterministic_time": 0.0015582429999999726,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 51,
+        "shifted": 0
+      },
+      "renamed_relaxation": {
+        "critical_path": 39,
+        "status": "OPTIMAL",
+        "objective": 46.0,
+        "bound": 46.0,
+        "deterministic_time": 0.1848724099123843,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 51.0,
+        "bound": 51.0,
+        "deterministic_time": 0.0013799979999999737,
+        "hit_wall_clock": false,
+        "horizon": 51,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 51,
+        "issues": {
+          "alu": 73,
+          "valu": 155,
+          "load": 18,
+          "store": 12,
+          "flow": 27
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b32-r3/vs-880",
+      "historical_native_cycles": {
+        "base": 41,
+        "base-transforms": 39,
+        "recipe891": 37
+      },
+      "fixed_schedule_sha256": "65e4f365974e800665f81cc92f418c1c73ac3eb4c8cd0ba8c012a653440c84a7"
+    },
+    {
+      "reference": "880-b32-r4",
+      "donor_tape_sha256": "40df13783044d0d9f41c58cf749978663383cef8e956a02171d736581c64cfb4",
+      "original_slice_sha256": "6e79383454833679c5a32ef7d318cbbc3dc6483d8a52e696748ffa5c0ac6c28e",
+      "current_graph_sha256": "ffc58d3db570e0aece276edd3dadae7b2c2cd23d496dc5c7fd993838088e62b6",
+      "historical_graph_sha256": "ffc58d3db570e0aece276edd3dadae7b2c2cd23d496dc5c7fd993838088e62b6",
+      "original_cycles": 94,
+      "greedy_cycles": 74,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 74.0,
+        "bound": 74.0,
+        "deterministic_time": 0.0063048779999998915,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 74,
+        "shifted": 0
+      },
+      "renamed_relaxation": {
+        "critical_path": 51,
+        "status": "OPTIMAL",
+        "objective": 65.0,
+        "bound": 65.0,
+        "deterministic_time": 4.321843260267931,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 74.0,
+        "bound": 74.0,
+        "deterministic_time": 0.006030561999999922,
+        "hit_wall_clock": false,
+        "horizon": 74,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 74,
+        "issues": {
+          "alu": 140,
+          "valu": 202,
+          "load": 54,
+          "store": 31,
+          "flow": 39
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b32-r4/vs-880",
+      "historical_native_cycles": {
+        "base": 52,
+        "base-transforms": 50,
+        "recipe891": 55
+      },
+      "fixed_schedule_sha256": "e45f4e9282a24100e0c1bd0bbe34d54925491edbbabc16547dce08982898e9c0"
+    },
+    {
+      "reference": "880-b8-r3",
+      "donor_tape_sha256": "40df13783044d0d9f41c58cf749978663383cef8e956a02171d736581c64cfb4",
+      "original_slice_sha256": "499cdb9a90a4ef486927e0fcba155b0b7dfba847ea5ba81a0761651088ec5de7",
+      "current_graph_sha256": "e8c191ba99f509d75fce29276e3ba00346d1fee4f6dc658fc8786fb311738916",
+      "historical_graph_sha256": "e8c191ba99f509d75fce29276e3ba00346d1fee4f6dc658fc8786fb311738916",
+      "original_cycles": 43,
+      "greedy_cycles": 37,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 37.0,
+        "bound": 37.0,
+        "deterministic_time": 0.0007770720000000003,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 37,
+        "shifted": 1
+      },
+      "renamed_relaxation": {
+        "critical_path": 36,
+        "status": "OPTIMAL",
+        "objective": 37.0,
+        "bound": 37.0,
+        "deterministic_time": 0.0009491369999999966,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 37.0,
+        "bound": 37.0,
+        "deterministic_time": 0.0007579030000000001,
+        "hit_wall_clock": false,
+        "horizon": 37,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 37,
+        "issues": {
+          "alu": 35,
+          "valu": 51,
+          "load": 11,
+          "store": 9,
+          "flow": 15
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b8-r3/vs-880",
+      "historical_native_cycles": {
+        "base": 39,
+        "base-transforms": 37,
+        "recipe891": 35
+      },
+      "fixed_schedule_sha256": "bba15188c81aead52c33ae60c19976c319578df864d26624009f3c24e6276083"
+    },
+    {
+      "reference": "880-b8-r4",
+      "donor_tape_sha256": "40df13783044d0d9f41c58cf749978663383cef8e956a02171d736581c64cfb4",
+      "original_slice_sha256": "3567f71d77870b2ea5affad79e4232dd1d613cfd7c4d68d727009ee67d187b99",
+      "current_graph_sha256": "481bb9fa0dd1815ace979e6dea918bec775c252a26d164014cd5edcb31fa275b",
+      "historical_graph_sha256": "481bb9fa0dd1815ace979e6dea918bec775c252a26d164014cd5edcb31fa275b",
+      "original_cycles": 58,
+      "greedy_cycles": 52,
+      "optional_shift": {
+        "status": "OPTIMAL",
+        "objective": 52.0,
+        "bound": 52.0,
+        "deterministic_time": 0.0016072790000000018,
+        "budget": 10.0,
+        "workers": 4,
+        "cycles": 52,
+        "shifted": 1
+      },
+      "renamed_relaxation": {
+        "critical_path": 48,
+        "status": "OPTIMAL",
+        "objective": 52.0,
+        "bound": 52.0,
+        "deterministic_time": 0.010183287176371295,
+        "budget": 10.0
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 52.0,
+        "bound": 52.0,
+        "deterministic_time": 0.0015853050000000008,
+        "hit_wall_clock": false,
+        "horizon": 52,
+        "budget": 10.0,
+        "workers": 4,
+        "seed": 0,
+        "stop": "proof",
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 52,
+        "issues": {
+          "alu": 55,
+          "valu": 65,
+          "load": 23,
+          "store": 28,
+          "flow": 18
+        },
+        "replay_checked": true,
+        "check_seeds": [
+          20000,
+          20063,
+          64
+        ]
+      },
+      "pairing_prefix": "prefix/h10-b8-r4/vs-880",
+      "historical_native_cycles": {
+        "base": 50,
+        "base-transforms": 48,
+        "recipe891": 51
+      },
+      "fixed_schedule_sha256": "58f07772135251c7c4508432cd41e7d0951270181a94c439b53ae336da5923c5"
+    }
+  ]
+}

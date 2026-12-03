@@ -7,10 +7,11 @@ def budget_stop(status, used, budget, elapsed, backstop):
         return "proof"
     if status == "MODEL_INVALID":
         return "invalid model"
-    if used >= budget:
-        return "dtime"
+    # A worker batch can overshoot both limits before CP-SAT reports its work.
     if elapsed >= backstop:
         return "wall-clock backstop"
+    if used >= budget:
+        return "dtime"
     return "early stop"
 
 

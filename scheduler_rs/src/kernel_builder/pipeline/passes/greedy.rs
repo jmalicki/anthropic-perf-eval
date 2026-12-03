@@ -366,6 +366,16 @@ impl Pass for GreedyJustifyPass {
             allocator.fixed_vregs.insert(zero, 0);
             allocator.zero_vreg = Some(zero);
         }
+        // A cut sub-program's boundary, as `AssignAddressesPass` places it.
+        if let Some(boundary) = &ctx.subprogram {
+            for (vreg, live_in) in &boundary.live_ins {
+                allocator.live_in_vregs.insert(*vreg);
+                if let Some(addr) = live_in.addr {
+                    allocator.fixed_vregs.insert(*vreg, addr);
+                }
+            }
+            allocator.live_out_vregs = boundary.live_outs.iter().copied().collect();
+        }
         let config = JustifyConfig {
             max_iterations: compiler.greedy_justify_iterations,
             max_stalled_iterations: DEFAULT_MAX_STALLED_ITERATIONS,
