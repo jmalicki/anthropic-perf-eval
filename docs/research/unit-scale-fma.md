@@ -2,6 +2,22 @@
 
 On the [late-CSE native 884 tape](late-packet-setup-sharing.md), `unit-scale-fma` rewrites 32 round-9 address FMAs from `(-1) * digit + pointer` to `pointer - digit`. All 256 rewritten lanes become eligible for scalar ALU issue. Dead-code elimination removes the shared `-1` broadcast and its scalar constant load. The full compiler build saves eight arithmetic lanes and one LOAD. The best matched treatment takes 884 cycles, while the control takes 883 with the existing `reserve` shift policy.
 
+## Same-source comparison with physical lowering
+
+The archived reserve control has instruction-list SHA-256 `4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b`. That exact tape is the input to the current [cold 881 route](881-constant-issue/native-cold-route.md) and the reserve arm of the [fixed-calendar unit-FMA pass](calendar-unit-fma.md).
+
+| Reserve-plan arm | Executed cycles | Lowered FMAs | Arithmetic lanes | LOADs |
+|---|---:|---:|---:|---:|
+| Native control | 883 | 0 | 52,655 | 1,655 |
+| Native SSA lowering before greedy scheduling | 884 | 32 | 52,647 | 1,654 |
+| Physical lowering on the existing calendar | 883 | 32 | 52,647 | 1,654 |
+
+Both lowerings save the same work on this source. The native rewrite lets the scheduler choose issue engines and allocate scratch against the changed dependency graph. Its matched reserve result costs one cycle and raises peak scratch from 1,224 to 1,254 words. The physical rewrite preserves the 883 calendar and exposes 32 synchronous shifts for downstream retiming. The cold 881 route uses that physical pass together with store-pointer sharing, guarded scratch allocation, and retiming. These three reserve arms use no solver.
+
+Replaying the archived reserve pair reproduced 883 and 884, and temporal SSA equivalence proved equal final values and memory outside disposable indices on both headers with zero SMT queries. Applying the current physical pass to the archived reserve control reproduced the published digest `3e7d81a797533fdf71152960d156f77750eed54c9bbf23ed4f28a7c4fd54c729`, proved ordered physical memory equivalence, and replayed at 883.
+
+The native transform remains opt-in for compiling other graphs. The native measurements use archived builds. The branch has been reconciled with current main. Local disk exhaustion prevented a fresh native compile.
+
 ## Whole-kernel arithmetic attribution
 
 Dynamic dataflow on both frozen seeds 123 and 9241 assigns 40,960 lanes to hash arithmetic, 768 to repairs and 4,096 to node XOR in both the late-CSE native tape and the archived public 861. Native child selection before XOR already covers all 128 groups at rounds 4, 6, 8 and 15. The public tape spends 12 additional round-15 arithmetic lanes on routing. The native tape spends 240 lanes on 30 broadcasts and the public tape spends 48. All 30 native broadcasts have a real vector or FLOW consumer, so splitting scalar-only users cannot retire those producers by itself.

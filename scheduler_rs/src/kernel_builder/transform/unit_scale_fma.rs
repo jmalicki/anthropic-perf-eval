@@ -5,11 +5,12 @@ use std::collections::HashMap;
 use super::SsaGraph;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 
-fn unit_scale(graph: &SsaGraph<'_>, vector: VReg, zero: Option<VReg>) -> Option<i32> {
+fn unit_scale(graph: &SsaGraph<'_>, vector: VReg, before: usize, zero: Option<VReg>) -> Option<i32> {
     if !vector.is_vector() || graph.is_redefined(vector) {
         return None;
     }
-    let op = graph.def_op(vector)?;
+    let index = graph.def_index(vector).filter(|&index| index < before)?;
+    let op = &graph.ops[index];
     match (op.engine, op.opcode, op.srcs.as_slice()) {
         (Engine::Valu, Opcode::Eq, [Operand::VReg(a), Operand::VReg(b)])
             if a == b && (a.is_vector() || Some(*a) == zero) =>
@@ -20,7 +21,8 @@ fn unit_scale(graph: &SsaGraph<'_>, vector: VReg, zero: Option<VReg>) -> Option<
         (Engine::Valu, Opcode::Vbroadcast, [Operand::VReg(scalar)])
             if scalar.is_scalar() && !graph.is_redefined(*scalar) =>
         {
-            let constant = graph.def_op(*scalar)?;
+            let producer = graph.def_index(*scalar).filter(|&producer| producer < index)?;
+            let constant = &graph.ops[producer];
             match (constant.engine, constant.opcode, constant.srcs.as_slice()) {
                 (Engine::Load, Opcode::Const | Opcode::ConstChoice, [Operand::Imm(value)])
                     if constant.produces_constant == Some(*value) =>
@@ -61,7 +63,7 @@ pub(crate) fn lower(ops: &mut [SsaOp], vector_group_lanes: &HashMap<VReg, Vec<VR
                 return None;
             }
             for (scale, input) in [(*a, *b), (*b, *a)] {
-                let opcode = match unit_scale(&graph, scale, zero) {
+                let opcode = match unit_scale(&graph, scale, index, zero) {
                     Some(1) => Opcode::Add,
                     Some(-1) => Opcode::Sub,
                     _ => continue,
