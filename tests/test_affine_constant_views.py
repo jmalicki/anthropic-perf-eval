@@ -102,3 +102,19 @@ def test_computed_uniform_coefficient_retires_only_its_exclusive_producer():
     facts.readers[400].append(ops[-1])
     with pytest.raises(ValueError, match="other readers"):
         cut(facts, pairs, locate, program)
+
+
+def test_demanded_select_binding_uses_original_slot_and_exact_relocation():
+    from solver.count_bounds.affine_constant_views import relocated_select_bindings
+
+    select = ["vselect", 4, 8, 16, 24]
+    old = {"id": 21, "engine": "flow", "opcode": "vselect", "cycle": 1, "slot": list(map(str, select))}
+    graph = {"ssa_ops": [{"id": 21, "opcode": "demanded_packet_select"}], "ops": [old]}
+    original = [{}, {"flow": [select]}]
+    mapped = relocated_select_bindings(graph, original, {4: 2, 8: 6, 16: 14, 24: 22}, 3)
+    assert mapped["ssa_ops"] is graph["ssa_ops"]
+    assert mapped["ops"][0]["cycle"] == 4
+    assert mapped["ops"][0]["slot"] == ["vselect", 2, 6, 14, 22]
+    assert old["cycle"] == 1 and old["slot"][1:] == ["4", "8", "16", "24"]
+    with pytest.raises(ValueError, match="missing or ambiguous"):
+        relocated_select_bindings(graph, [{}, {}], {}, 3)
