@@ -23,6 +23,24 @@ All shapes use height 10, batch 256, the same half-anchor D3 record and the same
 
 The full continuation variant trades 723 arithmetic lanes for 11 LOAD, 84 FLOW and four STORE issues. The mixed-record recipe's original non-carry control runs at 970. On that recipe the transposed single and direct single arms both run at 976, with 57,584 and 57,328 arithmetic lanes. The 974-cycle direct carry arm passed the strict upstream suite and the frozen protected-frame check. The native 883 recipe still reproduces its checked digest and strict frozen score. The reduced result does not improve the full native-derived 881 score.
 
+## Composing the existing overlapping child readout
+
+The `--overlap` experiment preserves the native overlapping VLOAD/child selector at D4, D6 or both. The D4 arm places the two D3 child fields in adjacent ports 0 and 1. At D6, the source compiler saves the D5 anchor early for groups using the overlapped readout. No extra packet fields or copies of tree payloads are introduced.
+
+| Readout depths, eight rounds | Matched control | Raw anchor | Arithmetic lanes, control → raw | FLOW, control → raw |
+| --- | ---: | ---: | ---: | ---: |
+| D4 | 489 | 473 | 28,850 → 27,861 | 275 → 351 |
+| D6 | 489 | 476 | 28,850 → 28,117 | 275 → 359 |
+| D4 and D6 | 481 | **468** | 28,338 → 27,605 | 307 → 383 |
+
+All six machine programs passed the same dataflow and protected-frame checks. For the D4+D6 matched control, 2,843 fixed VALU issues require at least 474 cycles on six VALU slots. The 468-cycle candidate therefore beats every fixed-instruction retiming of the matched control by at least six cycles. Its own 2,767 fixed VALU issues require at least 462 cycles. Reproduce the last comparison by appending `--overlap 4 6` to both eight-round calls.
+
+With the same D4+D6 overlap and a continuing heap pointer, the raw arm runs in 583 cycles at nine rounds against a 574-cycle control. At 16 rounds it runs in 978 against 969. It saves 467 arithmetic lanes (55,491 to 55,024), adds 19 LOAD issues (1,893 to 1,912), 76 FLOW (563 to 639) and four STORE (49 to 53). D4-only also takes 978 against 969. The native defaults retain their existing lookup policy.
+
+## Full-batch fixed-instruction controls
+
+At H10/B256/R8 with D4 and D6 overlap enabled, CP-SAT proved the two original native tapes optimal at **481 and 468 cycles**, respectively. Both runs preserved all instructions, their scratch allocation, and the original engine for each instruction. They used one worker, seed zero, and a budget of two deterministic units. The proofs consumed 0.023718 and 0.050110 units. Both returned schedules passed instruction identity, dependency and replay checks. The independent greedy schedules took 497 and 483 cycles. The 13-cycle native improvement therefore persists after optimizing both fixed tapes. [Machine-readable controls](raw-tree-anchor-fixed-controls.json)
+
 ## Fixed-instruction donor comparison
 
 The existing deep-cone reducer traces the first eight items on frozen seeds 123 and 9241, retains both select arms, closes accidental physical register dependencies, and checks every retained write against the corresponding full run after rescheduling. CP-SAT uses one worker and two deterministic units per fixed graph. The boundary supplies each tape's actual incoming packet and scratch words. The two full tapes' memory layouts differ. Setup and work outside the selected cone are represented in the whole-machine table above. [Reducer and execution checks](../../scripts/research/deep_cone_rung.py)
