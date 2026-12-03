@@ -6,6 +6,7 @@ Presets (all with the model's own hint; budgets are deterministic time):
   task replaying the hint at 16 rounds (docs/CPSAT_FEATURE_SURVEY.md item 1);
 - ``lns-only``: interleave_search, every full-problem worker ignored except the violation local
   search, so the batches are LNS calls (item 2 of the survey, the flag form);
+- ``direct-fixed``: single-worker fixed search with zero probing budgets.
 - ``portfolio``: non-interleaved parallel portfolio (NOT reproducible; report spread).
 
 ``--drop-prefix sym_ord,sym_lex`` removes the declared symmetry rows (heuristic, BUGS.md).
@@ -34,6 +35,12 @@ PRESETS = {
     "prod": dict(interleave_search=True),
     "no-lp": dict(interleave_search=True, ignore_subsolvers=LP_WORKERS),
     "lns-only": dict(interleave_search=True, ignore_subsolvers=FULL_WORKERS),
+    "direct-fixed": dict(
+        interleave_search=False,
+        cp_model_probing_level=0,
+        probing_deterministic_time_limit=0.0,
+        inprocessing_probing_dtime=0.0,
+    ),
     "portfolio": dict(interleave_search=False),
 }
 
@@ -61,6 +68,8 @@ def main() -> int:
     ap.add_argument("--report")
     ap.add_argument("--save-solution")
     a = ap.parse_args()
+    if a.preset == "direct-fixed" and a.workers != 1:
+        ap.error("direct-fixed requires one worker")
 
     from ortools.sat.python import cp_model
 
@@ -103,7 +112,8 @@ def main() -> int:
     p.random_seed = a.seed
     if a.probing_level is not None:
         p.cp_model_probing_level = a.probing_level
-    if a.fixed_search:
+    fixed_search = a.fixed_search or a.preset == "direct-fixed"
+    if fixed_search:
         p.search_branching = cp_model.FIXED_SEARCH
     p.log_search_progress = a.log
     for k, v in PRESETS[a.preset].items():
@@ -153,7 +163,7 @@ def main() -> int:
         complete=stop in ("proof", "dtime"),
         trajectory=traj,
     )
-    if a.fixed_search:
+    if fixed_search:
         out["search_branching"] = "fixed"
     print(json.dumps({k: v for k, v in out.items() if k != "trajectory"}))
     print("incumbents:", [(t["makespan"], t["dtime"]) for t in traj])
