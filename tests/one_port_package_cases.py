@@ -101,6 +101,12 @@ def test_real_client_requires_exclusive_arms_and_preserves_versions():
     assert sum(len(bundle.get("alu", ())) for bundle in output["instrs"]) == 0
     assert sum(len(bundle.get("flow", ())) for bundle in output["instrs"]) == 8
 
+    incomplete = {field: value for field, value in tape.items() if field != "rounds"}
+    with pytest.raises(ValueError, match="rounds"):
+        materialize(incomplete, ops, reads, offers, result.chosen, result.calendar)
+    with pytest.raises(ValueError, match="n_nodes"):
+        materialize(tape | {"n_nodes": 1023}, ops, reads, offers, result.chosen, result.calendar)
+
     wrong = ((offer_id, 0, 1), *result.calendar[1:])
     with pytest.raises(ValueError, match="reaching scratch value"):
         materialize(tape, ops, reads, offers, result.chosen, wrong)

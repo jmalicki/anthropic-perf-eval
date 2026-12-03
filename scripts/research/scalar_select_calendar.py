@@ -11,6 +11,7 @@ from pathlib import Path
 from problem import SCRATCH_SIZE, VLEN
 from scripts.kernel_lift import CAP, KOp, simulator_cycles
 from scripts.research.affine_select_repack import read_json, verify_same_memory
+from scripts.research.constant_issue_repair import checked_layouts
 from scripts.research.frozen_region import straight_line_slot_effects as logical_slot_effects
 from scripts.research.one_port_packages import OnePort, Package
 from scripts.research.scratch_order_cut import straight_line_slot_effects
@@ -124,6 +125,7 @@ def materialize(tape, ops, reads, offers, chosen, calendar):
     """Verify reaching producers after rebuilding the arms and reallocating scratch."""
     if not chosen:
         return tape, 0
+    checked_layouts(tape)
     code = tape["instrs"]
     required = {(i, lane) for i in chosen for lane in range(VLEN)}
     if len(calendar) != len(required) or {(i, lane) for i, lane, _ in calendar} != required:
@@ -181,7 +183,7 @@ def materialize(tape, ops, reads, offers, chosen, calendar):
     physical = layout.lower(allocate(layout, SCRATCH_SIZE, repack_one=True))
     checked = verify_versions(logical, physical, extent, SCRATCH_SIZE)
     result_ops = operations(physical)
-    verify_same_memory(tape, result_ops, [op.cycle for op in result_ops], ops, terms_factory=IdentityTerms)
+    verify_same_memory(tape, result_ops, [op.cycle for op in result_ops], ops, terms_type=IdentityTerms)
     return tape | {"instrs": physical}, checked
 
 

@@ -318,7 +318,7 @@ def dataflow_critical_path(lk) -> int:
     return max(depth, default=0)
 
 
-def check_schedule(lk: LiftedKernel, cycles: list[int]) -> list[str]:
+def check_schedule(lk: LiftedKernel | Graph, cycles: list[int]) -> list[str]:
     """Violated edges and slot overflows of a schedule (empty list = valid)."""
     bad = [
         f"edge {s}->{d} needs +{lat}, got {cycles[d] - cycles[s]}"
