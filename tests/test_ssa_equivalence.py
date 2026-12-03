@@ -1083,3 +1083,53 @@ def test_strided_field_requires_complete_affine_immutable_sources():
     assert memory.strided_source(lookup) is None
     del memory.words[dest + 6]
     assert memory.strided_source(lookup) is None
+
+
+def test_unplaced_output_stores_cannot_disappear_from_the_proof():
+    def program(value):
+        ops = [_op(0, "load", "v1_s", [6]), _op(1, "store", None, [(1,), value])]
+        for op in ops:
+            op["cycle"] = -1
+        return {"ssa_ops": ops, "vector_group_lanes": {}}
+
+    a, b = program(11), program(12)
+    for check in (se.check_equivalence, se.check_temporal_equivalence):
+        with pytest.raises(se.EquivalenceError, match="placement is ambiguous"):
+            check(a, b, shape=(2, 8, 2))
+    with pytest.raises(ValueError, match="placement is ambiguous"):
+        dataflow_check([], a)
+    for sched in (a, b):
+        sched["ssa_ops"][0]["cycle"] = None
+    for check in (se.check_equivalence, se.check_temporal_equivalence):
+        with pytest.raises(se.EquivalenceError, match="placement is ambiguous"):
+            check(a, b, shape=(2, 8, 2))
+    with pytest.raises(ValueError, match="placement is ambiguous"):
+        dataflow_check([], a)
+    a["ssa_placement"] = b["ssa_placement"] = "unplaced"
+    options = {"shape": (2, 8, 2), "samples": 2, "node_budget": 0}
+    assert se.check_equivalence(a, b, **options).verdict == "counterexample"
+    assert [result.verdict for result in se.check_temporal_equivalence(a, b, **options)] == ["counterexample"] * 2
+    assert [result.verdict for result in se.check_temporal_equivalence(a, a, **options)] == ["proved"] * 2
+    assert [op["cycle"] for op in a["ssa_ops"]] == [None, -1]
+    a["ssa_ops"][0]["cycle"] = 0
+    with pytest.raises(se.EquivalenceError, match="assigned or invalid cycle"):
+        se.well_formed(a, "mixed")
+
+
+def test_native_emit_only_declares_source_order_for_verification(tmp_path):
+    from scheduler_rs import build_tick_tock_kernel_ssa
+
+    path = tmp_path / "unplaced.json"
+    build_tick_tock_kernel_ssa(
+        forest_height=4,
+        n_nodes=31,
+        batch_size=8,
+        rounds=2,
+        greedy_barriers="none",
+        emit_only=True,
+        output_json=str(path),
+    )
+    source = json.loads(path.read_text())
+    assert source["ssa_placement"] == "unplaced"
+    assert source["ssa_ops"] and all(op["cycle"] == -1 for op in source["ssa_ops"])
+    assert len(se.well_formed(source, "native source")["ssa_ops"]) == len(source["ssa_ops"])
