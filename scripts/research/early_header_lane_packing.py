@@ -35,7 +35,10 @@ def reconstruct(source, receipt):
         row[engine] = change["after"]
     if digest(code) != receipt["result_instruction_sha256"]:
         raise ValueError("reconstructed instruction digest differs from receipt")
-    return source | {"instrs": code}
+    target = source | {"instrs": code}
+    if receipt["source_instruction_sha256"] != receipt["result_instruction_sha256"]:
+        target.pop("physical_postpass", None)
+    return target
 
 
 def memory_lineage(tape, layout, terms):
@@ -96,13 +99,21 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--clocks", type=Path, required=True)
     args = parser.parse_args()
-    require_distinct_outputs((args.output, args.clocks), inputs=(args.source, RECEIPT))
+    outputs = (args.output, args.clocks)
+    require_distinct_outputs(outputs, inputs=(args.source, RECEIPT))
+    for path in outputs:
+        if path.exists() or path.is_symlink():
+            raise FileExistsError(f"output already exists: {path}")
     source = json.loads(args.source.read_text())
     receipt = json.loads(RECEIPT.read_text())
     target = reconstruct(source, receipt)
     abis = layouts(target, require_complete=True)
     graph = lift_tape(target["instrs"], list(abis))
     clocks, report = verify_projection(graph, receipt)
+    report["source_instruction_sha256"] = receipt["source_instruction_sha256"]
+    report["result_instruction_sha256"] = receipt["result_instruction_sha256"]
+    if "physical_postpass" in source and "physical_postpass" not in target:
+        report["parent_physical_postpass"] = source["physical_postpass"]
     report["symbolic_replay"] = []
     report["sampled_replay"] = []
     for layout in abis:
@@ -118,8 +129,11 @@ def main():
             "written_words": len(observed[1]),
         })
         report["sampled_replay"].extend(check_frame(target["instrs"], layout, [123, 9241]))
-    args.output.write_text(json.dumps(target, separators=(",", ":")) + "\n")
-    args.clocks.write_text(json.dumps(clocks, separators=(",", ":")) + "\n")
+    with args.output.open("x") as output, args.clocks.open("x") as clock_file:
+        json.dump(target, output, separators=(",", ":"))
+        output.write("\n")
+        json.dump(clocks, clock_file, separators=(",", ":"))
+        clock_file.write("\n")
     print(json.dumps(report, indent=2))
 
 
