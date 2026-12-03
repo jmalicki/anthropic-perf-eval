@@ -39,12 +39,39 @@ def interval_data(model, values):
     return active
 
 
+def makespan_objective(model):
+    """Return the makespan variable index for the export dialect used by the study."""
+    objective = model.objective
+    makespans = [i for i, var in enumerate(model.variables) if var.name == "makespan"]
+    if (
+        len(makespans) != 1
+        or not model.HasField("objective")
+        or model.HasField("floating_point_objective")
+        or list(objective.vars) != makespans
+        or list(objective.coeffs) != [1]
+        or objective.scaling_factor != 1
+        or objective.offset != 0
+    ):
+        raise ValueError("expected a single unscaled integer makespan minimization objective")
+    domain = objective.domain
+    if (
+        len(domain) % 2
+        or any(lo > hi for lo, hi in zip(domain[::2], domain[1::2], strict=True))
+        or any(hi >= lo for hi, lo in zip(domain[1::2], domain[2::2], strict=False))
+    ):
+        raise ValueError("invalid makespan objective domain")
+    return makespans[0]
+
+
 def verify_assignment(model, values):
     """Verify a complete assignment for the native scheduling constraint dialect."""
     if len(values) != len(model.variables) or any(
         val is None or not in_domain(v.domain, val) for v, val in zip(model.variables, values, strict=True)
     ):
         raise ValueError("assignment is incomplete or violates a variable domain")
+    goal = makespan_objective(model)
+    if model.objective.domain and not in_domain(model.objective.domain, values[goal]):
+        raise ValueError("assignment violates the original makespan objective domain")
     if not enabled(model.assumptions, values):
         raise ValueError("assignment violates an original assumption")
     intervals = interval_data(model, values)
@@ -278,7 +305,10 @@ def main():
     path = args.out / "report.json"
     if path.exists():
         p.error("use a new output directory")
-    source, index, ((left, hash_left), (right, hash_right)) = parent_pair(args.parents)
+    try:
+        source, index, ((left, hash_left), (right, hash_right)) = parent_pair(args.parents)
+    except ValueError as exc:
+        p.error(str(exc))
     goal = index.names["makespan"]
     target = right[goal] - 1
     report = {

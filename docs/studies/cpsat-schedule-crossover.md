@@ -3,9 +3,10 @@
 The experiment uses complete 886- and 885-cycle assignments on the same
 exported model. The two protobufs are byte-identical after clearing only their
 solution hints. The input has 71,148 variables and covers the original
-operation, memory, resource and scratch constraints. The independent assignment
-check evaluates every original domain and every enforced constraint. The
-known 884 schedule was reserved from the solver inputs.
+operation, memory, resource and scratch constraints. The driver requires one
+unscaled integer makespan minimization objective. The independent assignment
+check evaluates the original variable and objective domains and every enforced
+constraint. The known 884 schedule was reserved from the solver inputs.
 
 The target is one cycle below the faster parent. The unrestricted arm retains
 the full graph and cuts only the makespan domain. Three proposal arms reuse

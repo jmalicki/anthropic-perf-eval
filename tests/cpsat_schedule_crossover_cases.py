@@ -7,6 +7,7 @@ import pytest
 from ortools.sat import cp_model_pb2
 
 from scripts.research.cpsat_incumbent_cases import make_case
+from scripts.research.cpsat_incumbent_neighborhood import hint_values
 from scripts.research.cpsat_schedule_crossover import parent_pair, restrict, verify_assignment
 
 
@@ -45,6 +46,43 @@ def test_parent_audit_fails_for_different_graph_or_invalid_hint(tmp_path: Path):
     other.solution_hint.values[-1] = 1
     paths[1].write_bytes(other.SerializeToString())
     with pytest.raises(ValueError, match="violates"):
+        parent_pair(paths)
+
+
+def test_parent_and_witness_audits_enforce_the_objective_domain(tmp_path: Path):
+    paths = parents(tmp_path, (4, 7), (6,))
+    for path in paths:
+        model = cp_model_pb2.CpModelProto.FromString(path.read_bytes())
+        # Both makespans are in the variable domain, but 14 falls in the objective-domain hole.
+        model.objective.domain[:] = [1, 13, 15, 24]
+        path.write_bytes(model.SerializeToString())
+    verify_assignment(model, hint_values(model))
+    with pytest.raises(ValueError, match="violates the original makespan objective domain"):
+        parent_pair(paths)
+
+    model.objective.domain[:] = [1, 12, 14, 24]
+    with pytest.raises(ValueError, match="violates the original makespan objective domain"):
+        verify_assignment(model, hint_values(model))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"vars": [0]},
+        {"coeffs": [-1]},
+        {"offset": 1},
+        {"scaling_factor": -1},
+        {"vars": [0, 1], "coeffs": [1, 1]},
+    ],
+)
+def test_non_makespan_objectives_are_rejected(tmp_path: Path, change):
+    paths = parents(tmp_path, (4, 7), (6,))
+    for path in paths:
+        model = cp_model_pb2.CpModelProto.FromString(path.read_bytes())
+        objective = {"vars": list(model.objective.vars), "coeffs": [1], "scaling_factor": 1} | change
+        model.objective.CopyFrom(cp_model_pb2.CpObjectiveProto(**objective))
+        path.write_bytes(model.SerializeToString())
+    with pytest.raises(ValueError, match="integer makespan minimization objective"):
         parent_pair(paths)
 
 
