@@ -48,3 +48,107 @@ def test_prefix_native_row_uses_the_selected_solver_settings(tmp_path, monkeypat
     solver = reduced_ladder.NativeCpsat(10, symmetry_rows="none", disable="capacity_load", time_limit=300)
     row = reduced_ladder.prefix_native_row(1, 3, "recipe891", str(tmp_path), asdict(solver))
     assert row == {"proved": True, "instrs": []}
+
+
+def test_fixed_instruction_control_checks_exact_identity_and_replay(monkeypatch):
+    import pytest
+
+    from scripts.research import fixed_instruction_control as fixed, prefix_fixed_reference as prefix_fixed
+
+    tape = {"forest_height": 1, "batch_size": 8, "rounds": 2}
+    original = [{"load": [["const", 1, 0]]}, {"load": [["const", 2, 0]]}]
+
+    def solve(graph, hint, budget, time_limit, **kwargs):
+        assert (hint, budget, kwargs["workers"], kwargs["seed"], kwargs["valu_shift"]) == ([0, 0], 10.0, 4, 0, False)
+        return hint, set(), dict(status="OPTIMAL", objective=1, bound=1, deterministic_time=0.01, hit_wall_clock=False)
+
+    replayed = []
+
+    def replay(replay_tape, bundles, groups, rounds, seeds):
+        assert (replay_tape, groups, rounds, seeds) == (tape, 1, 1, tuple(range(20_000, 20_064)))
+        replayed.append(bundles)
+        return 1
+
+    monkeypatch.setattr(fixed, "cpsat", solve)
+    monkeypatch.setattr(prefix_fixed, "check", replay)
+    result = prefix_fixed.measure(tape, original, 1, 1, 10.0)
+    assert (result["instruction_identity"], result["graph_checked"], result["replay_checked"]) == (True, True, True)
+    assert replayed == [[{"load": [["const", 1, 0], ["const", 2, 0]]}]]
+    for changed in (
+        [{"load": [["const", 1, 0], ["const", 1, 0]]}],
+        [{"load": [["const", 1, 0]]}, {"valu": [["const", 2, 0]]}],
+        [{"load": [["const", 1, 0]]}, {"load": [["const", 2, 1]]}],
+    ):
+        with pytest.raises(ValueError, match="changed the tape"):
+            prefix_fixed.verify(tape, original, result | {"bundles": changed}, 1, 1)
+    assert len(replayed) == 1
+
+
+def test_fixed_prefix_replay_rejects_same_instructions_with_changed_behavior():
+    import pytest
+
+    from scripts.research import prefix_fixed_reference as prefix_fixed
+
+    tape = {"forest_height": 1, "batch_size": 8, "rounds": 2}
+    original = [
+        {"load": [["const", 1, 6]]},
+        {"load": [["load", 2, 1]]},
+        {"load": [["vload", 16, 2]]},
+        {"store": [["vstore", 2, 16]]},
+    ]
+    result = dict(bundles=original, objective=4, bound=4)
+    assert prefix_fixed.verify(tape, original, result, 1, 0) == 4
+    changed = original[:2] + original[2:][::-1]
+    with pytest.raises(ValueError, match="stored values .* differ"):
+        prefix_fixed.verify(tape, original, result | {"bundles": changed}, 1, 0)
+
+
+def test_cached_prefix_keeps_and_rechecks_both_executable_solve_arms(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+
+    from scripts import reduced_ladder
+    from scripts.research import prefix_fixed_reference as fixed
+
+    tape = tmp_path / "donor.json"
+    tape.write_text(json.dumps(dict(forest_height=10, batch_size=256, rounds=16, instrs=[])))
+    bundles = [{"load": [["const", 1, 0]]}]
+    shifted_row = dict(
+        original=dict(cycles=1),
+        rescheduled=dict(cycles=1),
+        original_bundles=bundles,
+        rescheduled_bundles=bundles,
+        cpsat=dict(status="OPTIMAL", bundles=bundles, cycles=1),
+        renamed=dict(status="OPTIMAL", bound=1),
+    )
+    fixed_row = dict(status="OPTIMAL", bundles=bundles, cycles=1, instruction_identity=True, replay_checked=True)
+    calls = []
+    replays = []
+
+    def isolated(target, *args):
+        calls.append(target)
+        if target.endswith("prefix_slice:measure_path"):
+            return shifted_row
+        assert target.endswith("prefix_fixed_reference:measure_path")
+        assert json.loads(Path(args[1]).read_text()) == shifted_row
+        assert args[2:] == (1, 3, 10.0, 4, 0)
+        return fixed_row
+
+    def verify(_tape, original, result, groups, rounds):
+        replays.append(result)
+        assert (original, groups, rounds) == (bundles, 1, 3)
+        return 1
+
+    monkeypatch.setattr(reduced_ladder, "public_tape", lambda _donor: tape)
+    monkeypatch.setattr(reduced_ladder, "call_isolated", isolated)
+    monkeypatch.setattr(ps, "check", lambda *_: 1)
+    monkeypatch.setattr(fixed, "verify", verify)
+
+    expected = shifted_row | {"fixed_cpsat": fixed_row}
+    assert reduced_ladder.cached_prefix_slice(880, 1, 3, tmp_path) == expected
+    assert reduced_ladder.cached_prefix_slice(880, 1, 3, tmp_path) == expected
+    assert calls == [
+        "scripts.research.prefix_slice:measure_path",
+        "scripts.research.prefix_fixed_reference:measure_path",
+    ]
+    assert replays == [fixed_row]

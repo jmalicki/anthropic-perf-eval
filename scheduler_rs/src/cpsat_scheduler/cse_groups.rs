@@ -77,6 +77,27 @@ pub struct CseGroup {
     pub sub_temp_vreg: VReg,
 }
 
+#[cfg(feature = "cpsat")]
+impl CseGroup {
+    /// Resolve both vector operands to all local definitions of their scratch words.
+    /// An assembled vector has one scalar definition per lane, and a segment live-in
+    /// may have no local definition.
+    pub(crate) fn input_producers(
+        &self,
+        definitions: &HashMap<VReg, usize>,
+        aliases: &crate::kernel_builder::round_budget::ScratchAliases,
+    ) -> Vec<usize> {
+        let mut producers: Vec<_> = [&self.true_val, &self.false_val]
+            .into_iter()
+            .flat_map(|value| aliases.resolve(value))
+            .filter_map(|owner| definitions.get(owner).copied())
+            .collect();
+        producers.sort_unstable();
+        producers.dedup();
+        producers
+    }
+}
+
 /// Result from CP-SAT for one CSE group (Phase A: no sub_shift).
 #[derive(Debug, Clone, Default)]
 pub struct CseGroupResult {
@@ -139,7 +160,7 @@ pub fn build_cse_groups(ops: &[SsaOp]) -> Vec<CseGroup> {
         if complex_phi {
             eprintln!(
                 "CSE group (true_val={:?}, false_val={:?}): operands have multiple producers or no single def (multi-def/phi); \
-                 tagging as complex-phi, using conservative dependency handling",
+                 resolving their scratch-lane producers in the model",
                 true_val, false_val
             );
         }

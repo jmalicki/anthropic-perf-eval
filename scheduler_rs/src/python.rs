@@ -297,9 +297,9 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 /// it to choose the first candidate. Candidate ordinals are relative to the pre-route SSA.
 #[pyfunction]
 #[pyo3(signature = (forest_height, n_nodes, batch_size, rounds, enable_valu_shift=true, verbose=true, use_cpsat=false, cpsat_time_limit=600.0, per_section_optimize_secs=None, output_json=None, tree_reduce_max_depth=3, const_choice="optimize", select_choice="optimize", valu_shift="optimize", *,
-    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_records=None, emit_only=false, packet_third_level_groups=None, packet_layout="packed", packet_strided_select=None, packet_strided_selects=None, raw_root_groups=0, shallow_packet_groups=None, packet_family_exclude=None, _shallow_scratch_groups=None, _shallow_scratch_fma_leaves=0, transform=None, transform_plan=None, early_branch_bit_groups=None, affine_packet_limit=None, two_bit_path_prefix=None, route_lane_site=None, pack_xor_prefix=None, packet_grandchild_bank_limit=None, packet_grandchild_bank_sites=None, packet_grandchild_shared_sink=false, packet_child_shared_bank_sites=None, packet_child_dedicated_bank=false, relax_dead_sink_waw=false, shared_route=None, deep_pointer_mode="off", deep_pointer_prefix=None, deep_pointer_scalar_payload=None, packet_address_reuse_prefix=None, packet_address_flow_bias=false, packet_address_full_bias_sites=None, _deep_pointer_research_header=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, cached_pair_high="sum", index_early_terms="none", select_xor_pushdown="none",
+    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_records=None, emit_only=false, packet_third_level_groups=None, packet_layout="packed", packet_strided_select=None, packet_strided_selects=None, raw_root_groups=0, shallow_packet_groups=None, packet_family_exclude=None, _shallow_scratch_groups=None, _shallow_scratch_fma_leaves=0, _select_choice_forms=false, transform=None, transform_plan=None, early_branch_bit_groups=None, affine_packet_limit=None, two_bit_path_prefix=None, route_lane_site=None, pack_xor_prefix=None, packet_grandchild_bank_limit=None, packet_grandchild_bank_sites=None, packet_grandchild_shared_sink=false, packet_child_shared_bank_sites=None, packet_child_dedicated_bank=false, relax_dead_sink_waw=false, shared_route=None, deep_pointer_mode="off", deep_pointer_prefix=None, deep_pointer_scalar_payload=None, packet_address_reuse_prefix=None, packet_address_flow_bias=false, packet_address_full_bias_sites=None, _deep_pointer_research_header=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, cached_pair_high="sum", index_early_terms="none", select_xor_pushdown="none",
     cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None, route_lane_sites=None, address_forms=None, emit_pauses=true, execution_contract=None, memory_contract=None, encoded_gather_depth=None, encoded_gather_in_place=false, child_arm_banks=None, greedy_store_fanout_first=false,
-    packet_grandchild_reload_banks=None))]
+    packet_grandchild_reload_banks=None, subprogram_json=None))]
 pub fn build_tick_tock_kernel_ssa<'py>(
     py: Python<'py>,
     forest_height: usize,
@@ -338,6 +338,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     packet_family_exclude: Option<Vec<usize>>,
     _shallow_scratch_groups: Option<Vec<usize>>,
     _shallow_scratch_fma_leaves: usize,
+    _select_choice_forms: bool,
     transform: Option<Vec<String>>,
     transform_plan: Option<Vec<Vec<String>>>,
     early_branch_bit_groups: Option<Vec<usize>>,
@@ -426,6 +427,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     child_arm_banks: Option<Vec<(usize, usize, u8)>>,
     greedy_store_fanout_first: bool,
     packet_grandchild_reload_banks: Option<usize>,
+    subprogram_json: Option<&str>,
 ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyDict>)> {
     use crate::kernel_builder::transform::address_forms::AddressFormKey;
 
@@ -676,6 +678,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             packet_family_exclude: packet_family_exclude.unwrap_or_default(),
             shallow_scratch_groups: _shallow_scratch_groups.unwrap_or_default(),
             shallow_scratch_fma_leaves: _shallow_scratch_fma_leaves,
+            select_choice_forms: _select_choice_forms,
             reassociate_gather_xor,
             cached_pair_high_broadcast: match cached_pair_high {
                 "sum" => false,
@@ -725,6 +728,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             transform_n_nodes: Some(n_nodes),
             early_branch_bit_groups,
             affine_packet_limit,
+            select_choice_forms: _select_choice_forms,
             two_bit_path_prefix,
             address_forms: address_forms_map,
             transform_access_plan,
@@ -879,6 +883,17 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     }
 
     let mut builder = SsaTickTockKernelBuilder::new(config);
+    // Sub-program entry point: schedule only this cut of the program (CP-SAT only).
+    if let Some(cut) = subprogram_json {
+        if !use_cpsat || emit_only {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "subprogram_json schedules a cut with CP-SAT: it needs use_cpsat=True and not emit_only",
+            ));
+        }
+        let spec: crate::kernel_builder::subprogram::SubprogramSpec = serde_json::from_str(cut)
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("subprogram_json: {}", e)))?;
+        builder.subprogram = Some(spec);
+    }
     builder.cpsat_deterministic_time = cpsat_deterministic_time;
     builder.cpsat_tuning = cpsat_tuning;
     builder.cpsat_scratch_time = cpsat_scratch_time
@@ -924,6 +939,14 @@ pub fn build_tick_tock_kernel_ssa<'py>(
                 }
             }
         }
+        let full_bias_sites: Vec<_> = (0..spec.rounds)
+            .flat_map(|round| {
+                (0..spec.n_groups())
+                    .filter(move |&group| spec.packet_address_full_bias_eligible(round, group))
+                    .map(move |group| (round, group))
+            })
+            .collect();
+        graph["packet_address_full_bias_candidates"] = serde_json::json!(full_bias_sites);
         graph["raw_gather_consumers"] = serde_json::json!(consumers);
         std::fs::write(output, graph.to_string())
             .map_err(|err| pyo3::exceptions::PyIOError::new_err(err.to_string()))?;
@@ -1233,6 +1256,36 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     }
     if let Some(md) = result.makespan_driven_by_capacity {
         stats.set_item("makespan_driven_by_capacity", md)?;
+    }
+    // The solver's lower bound on cycles for these ops (CP-SAT only; equal to `cycles` when the
+    // solve was proved optimal for this model).
+    stats.set_item("lb_cycles", result.lb_cycles)?;
+    if let Some(boundary) = &result.subprogram {
+        use crate::kernel_builder::subprogram::vreg_name;
+        let addr = |v: &crate::types::VReg| result.address_result.vreg_to_addr.get(v).copied();
+        let live_ins = PyDict::new(py);
+        for (vreg, live_in) in &boundary.live_ins {
+            let d = PyDict::new(py);
+            d.set_item("ready", live_in.ready)?;
+            d.set_item("addr", addr(vreg))?;
+            live_ins.set_item(vreg_name(*vreg), d)?;
+        }
+        let live_outs = PyDict::new(py);
+        for vreg in &boundary.live_outs {
+            live_outs.set_item(vreg_name(*vreg), addr(vreg))?;
+        }
+        stats.set_item("subprogram_live_ins", live_ins)?;
+        stats.set_item("subprogram_live_outs", live_outs)?;
+        // The cut's CP-SAT solve (the last solve of this build: a cut has no per-section ones).
+        #[cfg(feature = "cpsat")]
+        if let Some((solve, status)) = crate::cpsat_scheduler::window::LAST_SOLVE.take() {
+            stats.set_item("cpsat_status", format!("{status:?}"))?;
+            stats.set_item("cpsat_stop", solve.stop)?;
+            stats.set_item("cpsat_deterministic_time", solve.deterministic_time)?;
+            stats.set_item("cpsat_wall_secs", solve.wall_secs)?;
+            stats.set_item("cpsat_variables", solve.num_variables)?;
+            stats.set_item("cpsat_constraints", solve.num_constraints)?;
+        }
     }
 
     // Add usage accounting as JSON

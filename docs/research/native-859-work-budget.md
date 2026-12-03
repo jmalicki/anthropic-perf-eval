@@ -38,3 +38,51 @@ python -m scripts.lane_role_attribution "$NATIVE_890" "$NATIVE_891" "$PUBLIC_861
 ```
 
 The reference differs between seeds by up to four lanes among setup, preprocessing and dead work. Its two address rows, routing row and total above match on both seeds. The tracer's classification and dependence rules are described in the [earlier role attribution](lane-attribution-895-vs-public.md).
+
+## Repricing the merged 884 kernel
+
+The pinned [884 compiler plan](../studies/stage1-graded-884-plan.json) issues 52,674 arithmetic lanes. A cycle supplies 60. Even with perfect packing, the emitted work must fall by **1,014 lanes for 861 cycles** or **1,134 for 859**. The public 861 execution issues 51,499 lanes and leaves 161 unused on both sampled inputs. The native 884 execution leaves 366 unused. These counts measure issued scalar lanes, with each vector arithmetic issue contributing eight.
+
+| First round reached by the address calculation | Native 884 arithmetic lanes | Public 861 arithmetic lanes | Difference |
+| --- | ---: | ---: | ---: |
+| 3 | 272 | 256 | 16 |
+| 5 | 448 | 256 | 192 |
+| 7 | 512 | 0 | 512 |
+| 9 | 512 | 256 | 256 |
+| 10 | 256 | 256 | 0 |
+| 14 | 256 | 224 | 32 |
+| **All index/address arithmetic** | **2,256** | **1,248** | **1,008** |
+
+The tracer obtained the same address counts on frozen seeds 123 and 9241. Both kernels execute 40,960 primary hash lanes, 768 hash-constant repairs and 4,096 node XORs. Native broadcasts cost 256 lanes and public broadcasts cost 48. The public tape has a different memory contract and uses indirect dispatch. Its address counts give a target for compiler design.
+
+### When a rewrite can claim shared setup
+
+For each whole address instruction on the straight-line native tape, the [ownership tool](../../scripts/research/address_setup_ownership.py) traces scratch read-after-write edges backwards. It follows both data arms and the condition of every select. It credits a constant, broadcast, scalar or vector setup operation, or FLOW operation only when every immediate reader is already owned by the selected address instructions. It keeps memory accesses other than literal loads as boundaries. The tool emits the exact address slots that must be replaced before each original setup can retire. A replacement that still consumes any old input must charge that input again. The slot lists matched exactly across both seeds.
+
+| Original address operations replaced | Address FMAs | Associated scalar setup | Associated vector setup | FLOW | Literal LOAD |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Round 5 | 56 | 5 | 4 | 48 | 2 |
+| Round 7 | 64 | 3 | 2 | 32 | 0 |
+| Round 9 | 64 | 5 | 4 | 32 | 4 |
+| All three | 184 | 13 | 11 | 115 | 7 |
+
+The three rounds share setup. For example, one broadcast feeds 64 address FMAs across rounds 5 and 7. Replacing either round alone leaves readers in the other. All 11 vector setups in the joint row are broadcasts.
+
+CP-SAT priced the maximum existing arithmetic setup that could retire when replacing up to a given number of the 184 FMAs. For this objective, issues reaching exactly the same priced setups can be grouped. Taking part of a group earns zero additional credit, and the budget is an upper limit. The 128 issues reaching a priced setup form just five groups of 8, 24, 32, 32 and 32. The other 56 earn no arithmetic setup credit. Each selected group pays its full issue count. A setup earns its weight only if all its groups are selected. Enumerating all 32 combinations independently reproduced the CP-SAT optima.
+
+| Maximum original address issues replaced | 7 | 8 | 16 | 31 | 32 | 48 | 64 | 96 | 128 | 184 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Maximum removable arithmetic setup lanes | 0 | 18 | 18 | 18 | 37 | 47 | 66 | 93 | 101 | 101 |
+
+Each solve proved optimal within 0.000038 deterministic units, with one worker, seed 1 and a one-unit budget. The eight-issue choice in round 5 feeds from two private broadcasts and two scalar subtracts. This explains the measured [885 to 884 change](../studies/connected-three-word-packets.md). Eight fewer address FMAs remove 64 lanes, and their new private setup adds 18, for a net saving of 46.
+
+**Implication for a joint lowering.** If it matched the public address counts in rounds 5, 7 and 9, retired all 101 eligible setup lanes, and needed no new arithmetic setup, the native workload would be 51,613 lanes. That leaves just 47 idle lanes at 861 cycles. It exceeds the entire 860-cycle capacity by 13 lanes and the 859-cycle capacity by 73. A full compiler candidate must also price its replacement FLOW and LOAD instructions, preserve the native frame, and produce a legal schedule.
+
+Reproduce with the graded 884 kernel emitted by the plan and the pinned public 861 tape. The native kernel file SHA-256 is `5d9b6e2024e9709d41ba3da023974bf81dad6bacbaf9121f34feff1fe542d8ef`. The pricing run used OR-Tools 9.15.6755.
+
+```sh
+python -m scripts.lane_role_attribution "$NATIVE_884" "$PUBLIC_861" --seeds 123 9241 --markdown
+python -m scripts.research.address_setup_ownership "$NATIVE_884" --issues
+python -m scripts.research.address_setup_ownership "$NATIVE_884" --rounds 5 7 9 \
+  --limits 0 7 8 16 31 32 48 64 96 128 184 --dtime 1
+```

@@ -2364,7 +2364,8 @@ fn schedule_ssa_greedy_core(
         }
         if let Some(dest) = op.dest {
             let user_count = vreg_users.get(&dest).map_or(0, |s| s.len());
-            if user_count == 0 {
+            // A live-out of a cut sub-program is read after the program: not dead.
+            if user_count == 0 && !op.live_out {
                 dead_store_indices.insert(idx);
                 // Dead store warnings disabled by default - enable with SCHEDULER_DEBUG=1
                 if std::env::var("SCHEDULER_DEBUG").is_ok() {
@@ -2486,7 +2487,9 @@ fn schedule_ssa_greedy_core(
 
     // Track the earliest cycle each consumer can execute, accounting for
     // per-predecessor precedence offsets. Updated when each predecessor is scheduled.
-    let mut max_ready_cycle: Vec<i32> = vec![0; ops.len()];
+    // An op's own earliest issue cycle (a cut sub-program's live-in readers) is the start.
+    let mut max_ready_cycle: Vec<i32> =
+        ops.iter().map(|op| op.earliest_issue.unwrap_or(0).max(0)).collect();
 
     // Track scheduling state
     // =========================================================================
@@ -2534,7 +2537,8 @@ fn schedule_ssa_greedy_core(
             let priority = bounds_usage
                 .core_bounds()
                 .and_then(|(a, _)| a.get(&op.id).copied())
-                .unwrap_or(0);
+                .unwrap_or(0)
+                .max(op.earliest_issue.unwrap_or(0));
             ready_heap.push(Reverse((priority, idx)));
         }
     }
@@ -2689,7 +2693,7 @@ fn schedule_ssa_greedy_core(
             }) && mem_predecessors[idx].iter().all(|&(src, latency)| {
                 dead_store_indices.contains(&src)
                     || (ops[src].cycle >= 0 && ops[src].cycle + latency <= cycle as i32)
-            });
+            }) && ops[idx].earliest_issue.map_or(true, |release| release <= cycle as i32);
 
             // Wavefront window: a chain beyond the in-flight window waits for an earlier chain
             // to finish.
