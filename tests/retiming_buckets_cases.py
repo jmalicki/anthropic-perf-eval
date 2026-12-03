@@ -7,7 +7,13 @@ from itertools import combinations, product
 from ortools.sat.python import cp_model
 import pytest
 
-from scripts.research.retiming_buckets import BucketModel, build_bucket_model, interval_ends, solve_buckets
+from scripts.research.retiming_buckets import (
+    BucketModel,
+    build_bucket_model,
+    interval_ends,
+    solve_buckets,
+    use_counted_cutoffs,
+)
 from scripts.research.retiming_price_certificate import Graph
 
 
@@ -216,3 +222,12 @@ def test_counted_projection_recovers_every_feasible_count_on_four_job_graphs():
             expanded = assignments(counted)
             assert expanded <= original
             assert {class_counts(row) for row in original} == {class_counts(row) for row in expanded}
+
+
+def test_counted_default_and_explicit_overrides():
+    unit = dict(advance=1, delay=0, bucket_count=8, horizon=8)
+    assert use_counted_cutoffs(None, **unit)
+    assert not use_counted_cutoffs(False, **unit)
+    for broader in (unit | {"bucket_count": 7}, unit | {"advance": None}, unit | {"delay": 1}):
+        assert not use_counted_cutoffs(None, **broader)
+        assert use_counted_cutoffs(True, **broader)

@@ -143,6 +143,13 @@ def solve_buckets(model: BucketModel, deterministic_time: float, wall_backstop: 
     return report
 
 
+def use_counted_cutoffs(override: bool | None, *, advance, delay, bucket_count, horizon) -> bool:
+    """Default to counts for exact decisions within one tick of advance."""
+    if override is not None:
+        return override
+    return advance == 1 and delay == 0 and bucket_count == horizon
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel", type=Path)
@@ -150,7 +157,9 @@ def main() -> int:
         "--project-valu-shift", action="store_true", help="allow eligible VALUs to issue on eight simultaneous ALUs"
     )
     parser.add_argument(
-        "--count-interchangeable", action="store_true", help="use one integer count per interchangeable set of cutoffs"
+        "--count-interchangeable",
+        action=argparse.BooleanOptionalAction,
+        help="count interchangeable cutoffs (default for unit buckets with --advance 1 --delay 0)",
     )
     parser.add_argument("--horizon", type=int, required=True)
     parser.add_argument("--advance", type=int, help="maximum ticks earlier than the original issue")
@@ -165,13 +174,11 @@ def main() -> int:
     kernel = json.loads(raw)
     graph = Graph.from_tape(kernel, project_valu_shift=args.project_valu_shift)
     ends = interval_ends(args.horizon, *args.endpoints, args.interior_width)
+    counted = use_counted_cutoffs(
+        args.count_interchangeable, advance=args.advance, delay=args.delay, bucket_count=len(ends), horizon=args.horizon
+    )
     model = build_bucket_model(
-        graph,
-        args.horizon,
-        ends,
-        advance=args.advance,
-        delay=args.delay,
-        count_interchangeable=args.count_interchangeable,
+        graph, args.horizon, ends, advance=args.advance, delay=args.delay, count_interchangeable=counted
     )
     report = {
         "tape_sha256": tape_key(kernel["instrs"]),
@@ -181,7 +188,7 @@ def main() -> int:
         "coissue_groups": len(model.groups.members),
         "horizon": args.horizon,
         "project_valu_shift": args.project_valu_shift,
-        "count_interchangeable": args.count_interchangeable,
+        "count_interchangeable": counted,
         "advance": args.advance,
         "delay": args.delay,
         "endpoints": args.endpoints,
