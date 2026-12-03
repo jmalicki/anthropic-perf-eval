@@ -68,20 +68,23 @@ def build_bucket_model(
     advance: int | None = None,
     delay: int | None = None,
     count_interchangeable: bool = False,
+    count_chains: bool = False,
 ) -> BucketModel:
     """Project fixed precedence edges to inclusive cuts and pool capacity within buckets.
 
     Every legal retiming induces a model assignment. A model assignment can
     group too much work at the same exact tick inside a multi-cycle bucket.
     """
+    if count_interchangeable and count_chains:
+        raise ValueError("choose either cutoff or whole-chain counting")
     calendar = build_bucket_calendar(graph, horizon, cuts, advance=advance, delay=delay)
     model = cp_model.CpModel()
     if calendar.empty_domains:
         model.add_bool_or([])
     counted = None
     thresholds = {}
-    if count_interchangeable:
-        counted = encode_counts(model, calendar)
+    if count_interchangeable or count_chains:
+        counted = encode_counts(model, calendar, whole_chains=count_chains)
     else:
         thresholds = {key: model.new_bool_var(f"by_{key[0]}_{key[1]}") for key in calendar.thresholds}
         for source, target in calendar.implications():
@@ -156,10 +159,14 @@ def main() -> int:
     parser.add_argument(
         "--project-valu-shift", action="store_true", help="allow eligible VALUs to issue on eight simultaneous ALUs"
     )
-    parser.add_argument(
+    counting = parser.add_mutually_exclusive_group()
+    counting.add_argument(
         "--count-interchangeable",
         action=argparse.BooleanOptionalAction,
         help="count interchangeable cutoffs (default for unit buckets with --advance 1 --delay 0)",
+    )
+    counting.add_argument(
+        "--count-chains", action="store_true", help="use nondecreasing counts across interchangeable job chains"
     )
     parser.add_argument("--horizon", type=int, required=True)
     parser.add_argument("--advance", type=int, help="maximum ticks earlier than the original issue")
@@ -174,11 +181,17 @@ def main() -> int:
     kernel = json.loads(raw)
     graph = Graph.from_tape(kernel, project_valu_shift=args.project_valu_shift)
     ends = interval_ends(args.horizon, *args.endpoints, args.interior_width)
-    counted = use_counted_cutoffs(
+    counted = not args.count_chains and use_counted_cutoffs(
         args.count_interchangeable, advance=args.advance, delay=args.delay, bucket_count=len(ends), horizon=args.horizon
     )
     model = build_bucket_model(
-        graph, args.horizon, ends, advance=args.advance, delay=args.delay, count_interchangeable=counted
+        graph,
+        args.horizon,
+        ends,
+        advance=args.advance,
+        delay=args.delay,
+        count_interchangeable=counted,
+        count_chains=args.count_chains,
     )
     report = {
         "tape_sha256": tape_key(kernel["instrs"]),
@@ -189,6 +202,7 @@ def main() -> int:
         "horizon": args.horizon,
         "project_valu_shift": args.project_valu_shift,
         "count_interchangeable": counted,
+        "count_chains": args.count_chains,
         "advance": args.advance,
         "delay": args.delay,
         "endpoints": args.endpoints,

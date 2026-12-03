@@ -201,7 +201,8 @@ def test_counted_cutoffs_preserve_resource_columns_and_implications():
     }
 
 
-def test_counted_projection_recovers_every_feasible_count_on_four_job_graphs():
+@pytest.mark.parametrize("count_chains", [False, True])
+def test_counted_projection_recovers_every_feasible_count_on_four_job_graphs(count_chains):
     edges = list(combinations(range(4), 2))
     for active_edges in product((False, True), repeat=len(edges)):
         preds: list[list[tuple[int, int]]] = [[], [], [], []]
@@ -211,7 +212,9 @@ def test_counted_projection_recovers_every_feasible_count_on_four_job_graphs():
         graph = Graph([0, 1, 1, 2], [{"alu": 1}, {"alu": 1}, {"alu": 1}, {"flow": 1}], preds, {"alu": 2, "flow": 1})
         for cuts in ((0, 1, 2), (0, 2)):
             control = build_bucket_model(graph, 3, cuts)
-            counted = build_bucket_model(graph, 3, cuts, count_interchangeable=True)
+            counted = build_bucket_model(
+                graph, 3, cuts, count_interchangeable=not count_chains, count_chains=count_chains
+            )
             assert counted.counted is not None
             members = counted.counted.members
 
@@ -231,3 +234,82 @@ def test_counted_default_and_explicit_overrides():
     for broader in (unit | {"bucket_count": 7}, unit | {"advance": None}, unit | {"delay": 1}):
         assert not use_counted_cutoffs(None, **broader)
         assert use_counted_cutoffs(True, **broader)
+
+
+def test_counted_chains_expand_monotone_nested_sets():
+    graph = Graph([0, 1], [{"alu": 1}] * 2, [[], []], {"alu": 1})
+    individual = build_bucket_model(graph, 3, range(3))
+    counted = build_bucket_model(graph, 3, range(3), count_chains=True)
+    assert counted.counted is not None
+    assert counted.counted.members == [[(0, 0), (1, 0)], [(0, 1), (1, 1)]]
+    expected = exhaustive(graph, individual)
+    assert len(expected) == 6
+    assert assignments(counted) == {tuple(sorted(row)) for row in expected}
+
+
+def test_counted_chains_do_not_merge_distinct_named_neighbors():
+    graph = Graph([0, 0, 1, 1], [{"alu": 1}] * 4, [[], [], [(0, 1)], [(1, 1)]], {"alu": 2})
+    individual = build_bucket_model(graph, 4, range(4))
+    counted = build_bucket_model(graph, 4, range(4), count_chains=True)
+    assert counted.counted is not None
+    assert all(len(members) == 1 for members in counted.counted.members)
+    assert assignments(counted) == assignments(individual)
+
+
+def test_counted_chains_keep_complete_external_implications_and_empty_domains():
+    graph = Graph([0, 0, 1, 1], [{"alu": 1}] * 4, [[], [], [(0, 1), (1, 1)], [(0, 1), (1, 1)]], {"alu": 2})
+    counted = build_bucket_model(graph, 4, range(4), count_chains=True)
+    original = exhaustive(graph, counted)
+    assert len(original) > 1
+    assert counted.counted is not None
+    assert len(counted.counted.members) == 4
+    assert all(len(group) == 2 for group in counted.counted.members)
+    assert assignments(counted) == {tuple(sorted(row[:2]) + sorted(row[2:])) for row in original}
+    empty = build_bucket_model(graph, 1, [], count_chains=True)
+    assert not assignments(empty)
+
+
+@pytest.mark.parametrize(
+    ("flags", "cutoffs", "chains"),
+    [((), True, False), (("--no-count-interchangeable",), False, False), (("--count-chains",), False, True)],
+)
+def test_cli_whole_chain_opt_in_keeps_the_per_cutoff_default(tmp_path, monkeypatch, capsys, flags, cutoffs, chains):
+    import json
+    import sys
+
+    from scripts.research.retiming_buckets import main
+
+    path = tmp_path / "unit.json"
+    path.write_text(
+        json.dumps(
+            {
+                "forest_height": 3,
+                "batch_size": 8,
+                "rounds": 1,
+                "instrs": [{"load": [["const", 1, 2]]}],
+            }
+        )
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "retiming_buckets",
+            str(path),
+            "--horizon",
+            "1",
+            "--advance",
+            "1",
+            "--delay",
+            "0",
+            "--interior-width",
+            "1",
+            "--deterministic-time",
+            "0.1",
+            *flags,
+        ],
+    )
+    assert main() == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["count_interchangeable"] is cutoffs
+    assert report["count_chains"] is chains
