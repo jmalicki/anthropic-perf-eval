@@ -597,7 +597,7 @@ def test_saved_contract_replay_uses_metadata_or_explicit_override(tmp_path, monk
 def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(monkeypatch, tmp_path):
     import generate_ssa_kernel
 
-    def export(name, mode, ordinal=None, ordinals=None):
+    def export(name, mode, ordinal=None, ordinals=None, late_cse=False):
         output = tmp_path / f"{name}.json"
         argv = [
             "generate_ssa_kernel.py", "--use-greedy", "-q",
@@ -607,6 +607,8 @@ def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(mo
         ]
         if mode:
             argv.extend(["--transform", mode])
+        if late_cse:
+            argv.extend(["--transform", "late-pure-cse"])
         if ordinal is not None:
             argv.extend(["--route-lane-site", str(ordinal)])
         if ordinals is not None:
@@ -653,6 +655,11 @@ def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(mo
     assert applied["selected_sites"] == [0, 2]
     assert applied["selected_sources"] == [catalog["candidates"][i] for i in (0, 2)]
     assert applied["refused"] is None
+
+    late_single = export("late_single", "route-lanes-bank-one", 2, late_cse=True)
+    assert late_single["route_lane_report"] == selected
+    late_subset = export("late_subset", "route-lanes-scratch-one", ordinals=[2, 0], late_cse=True)
+    assert late_subset["route_lane_report"] == applied
 
     invalid = export("scratch_invalid", "route-lanes-scratch-one", ordinals=[0, 8])
     assert invalid["route_lane_report"]["refused"] == "site 8 is unavailable"

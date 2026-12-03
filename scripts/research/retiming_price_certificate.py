@@ -1,0 +1,298 @@
+"""Verify sparse integer resource prices for a fixed-dependence physical retiming."""
+
+from __future__ import annotations
+
+import argparse
+from bisect import bisect_right
+from collections import Counter, defaultdict
+from dataclasses import asdict, dataclass
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from scripts.kernel_lift import CAP, condense
+from scripts.research.retiming_thresholds import projected_implications
+
+
+def integer(value, description, minimum=0):
+    if type(value) is not int or value < minimum:
+        raise ValueError(f"{description} must be an integer >= {minimum}")
+    return value
+
+
+@dataclass(frozen=True)
+class Price:
+    resource: str
+    start: int
+    stop: int
+    weight: int = 1
+
+
+@dataclass(frozen=True)
+class Certificate:
+    horizon: int
+    earlier: int
+    later: int
+    prices: tuple[Price, ...]
+
+    @classmethod
+    def from_json(cls, data):
+        return cls(data["horizon"], data["earlier"], data["later"], tuple(Price(**row) for row in data["prices"]))
+
+
+@dataclass(frozen=True)
+class Graph:
+    """Original issue ticks, fixed multi-resource issue demands and minimum-lag edges."""
+
+    cycles: list[int]
+    demand: list[dict[str, int]]
+    predecessors: list[list[tuple[int, int]]]
+    capacities: dict[str, int]
+    domains: list[tuple[int, int] | None] | None = None
+
+    def __post_init__(self):
+        n = len(self.cycles)
+        if n == 0 or len(self.demand) != n or len(self.predecessors) != n:
+            raise ValueError("cycle, cost and preds must cover the same nonempty operation list")
+        if self.domains is not None and len(self.domains) != n:
+            raise ValueError("bounds must cover every operation")
+        if not self.capacities:
+            raise ValueError("at least one resource is required")
+        for name, capacity in self.capacities.items():
+            if not isinstance(name, str) or not name:
+                raise ValueError("resource names must be nonempty strings")
+            integer(capacity, f"capacity of {name}")
+        for job, (tick, resources, preds) in enumerate(zip(self.cycles, self.demand, self.predecessors, strict=True)):
+            integer(tick, f"source tick of operation {job}")
+            for name, amount in resources.items():
+                if name not in self.capacities:
+                    raise ValueError(f"unknown resource {name!r} at operation {job}")
+                integer(amount, f"resource demand at operation {job}")
+            for pred, lag in preds:
+                if integer(pred, f"predecessor of operation {job}") >= n:
+                    raise ValueError(f"unknown predecessor {pred} at operation {job}")
+                integer(lag, f"latency into operation {job}")
+            if self.domains is not None and (bound := self.domains[job]) is not None:
+                low, high = bound
+                if integer(low, f"lower bound of operation {job}") > integer(high, f"upper bound of operation {job}"):
+                    raise ValueError(f"reversed bounds for operation {job}")
+
+    @classmethod
+    def from_json(cls, data):
+        if "instrs" in data:
+            return cls.from_tape(data)
+        capacities = data.get("capacity", CAP)
+        if "ops" in data and "edges" in data:
+            # The checked graph export from scripts.kernel_lift.
+            ops = data["ops"]
+            preds = [[] for _ in ops]
+            for source, dest, lag in data["edges"]:
+                if integer(dest, "edge destination") >= len(ops):
+                    raise ValueError(f"unknown edge destination {dest}")
+                preds[dest].append((source, lag))
+            return cls(
+                [op["cycle"] for op in ops], [{op["engine"]: 1} for op in ops], preds, capacities, data.get("bounds")
+            )
+        return cls(data["cycle"], data["cost"], data["preds"], capacities, data.get("bounds"))
+
+    @classmethod
+    def from_tape(cls, data):
+        from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
+        from verification.memory_alias import MemLayout
+
+        frozen = MemLayout.from_metadata(data)
+        extended = ExtendedHeader(frozen.forest_height, frozen.batch_size, frozen.rounds)
+        graph = lift_tape(data["instrs"], [frozen, extended])
+        preds = [[] for _ in graph.ops]
+        for (source, dest), lag in graph.edges.items():
+            preds[dest].append((source, lag))
+        return cls([op.cycle for op in graph.ops], [{op.engine: 1} for op in graph.ops], preds, CAP)
+
+
+@dataclass(frozen=True)
+class Result:
+    status: str
+    priced_capacity: int
+    minimum_priced_work: int | None
+    deficit: int | None
+    operations: int
+    coissue_groups: int
+    varying_thresholds: int
+    projected_implications: int
+    maximum_flow: int | None
+
+
+def price_curves(capacities, certificate):
+    changes = defaultdict(Counter)
+    supply = 0
+    for price in certificate.prices:
+        if price.resource not in capacities:
+            raise ValueError(f"unknown priced resource {price.resource!r}")
+        start, stop = integer(price.start, "price start"), integer(price.stop, "price stop")
+        if not start < stop <= certificate.horizon:
+            raise ValueError(f"price interval {start}..{stop} lies outside the horizon or is empty")
+        weight = integer(price.weight, "price weight", 1)
+        changes[price.resource][start] += weight
+        changes[price.resource][stop] -= weight
+        supply += (stop - start) * weight * capacities[price.resource]
+    curves = {}
+    for resource, deltas in changes.items():
+        ticks, values, steps = [], [], []
+        current = 0
+        for tick, step in sorted(deltas.items()):
+            if step:
+                current += step
+                ticks.append(tick)
+                values.append(current)
+                steps.append(step)
+        curves[resource] = ticks, values, steps
+    return supply, curves
+
+
+def collapse(graph, certificate):
+    # Reuse the physical graph lifter's zero-lag SCC handling, reconstructing
+    # the topology from actual precedence rows rather than trusting exported orders.
+    edges = {}
+    for job, preds in enumerate(graph.predecessors):
+        for pred, lag in preds:
+            edge = pred, job
+            edges[edge] = max(lag, edges.get(edge, 0))
+    groups = condense(SimpleNamespace(n=len(graph.cycles), edges=edges))
+    lower, upper, demand = [], [], []
+    for members in groups.members:
+        candidates = [
+            (
+                max(0, graph.cycles[i] - certificate.earlier),
+                min(certificate.horizon - 1, graph.cycles[i] + certificate.later),
+            )
+            for i in members
+        ]
+        lo, hi = max(a for a, _ in candidates), min(b for _, b in candidates)
+        if graph.domains is not None:
+            for i in members:
+                bound = graph.domains[i]
+                if bound is not None:
+                    lo, hi = max(lo, bound[0]), min(hi, bound[1])
+        lower.append(lo)
+        upper.append(hi)
+        grouped = Counter()
+        for i in members:
+            grouped.update(graph.demand[i])
+        demand.append(grouped)
+    for job in groups.order:
+        for pred, lag in groups.preds[job]:
+            lower[job] = max(lower[job], lower[pred] + lag)
+    for job in reversed(groups.order):
+        for child, lag in groups.succs[job]:
+            upper[job] = min(upper[job], upper[child] - lag)
+    return groups, lower, upper, demand
+
+
+def threshold_costs(lower, upper, demand, curves):
+    base = 0
+    coefficients = Counter()
+    for job, (lo, hi, resources) in enumerate(zip(lower, upper, demand, strict=True)):
+        for resource, amount in resources.items():
+            if resource not in curves or not amount:
+                continue
+            ticks, prices, steps = curves[resource]
+            end = bisect_right(ticks, hi)
+            if end:
+                base += amount * prices[end - 1]
+            for i in range(bisect_right(ticks, lo), end):
+                coefficients[job, ticks[i] - 1] -= amount * steps[i]
+    return base, {key: value for key, value in coefficients.items() if value}
+
+
+def verified_flow(coefficients, edges):
+    """Check a feasible integer flow and its equal-capacity cut by explicit arithmetic."""
+    from ortools.graph.python.max_flow import SimpleMaxFlow
+
+    nodes = {key: i for i, key in enumerate(sorted(coefficients))}
+    source, sink = len(nodes), len(nodes) + 1
+    infinity = 1 + sum(abs(weight) for weight in coefficients.values())
+    if infinity >= (1 << 63) or sink >= (1 << 31):
+        raise ValueError("projected flow exceeds backend integer limits")
+    f = SimpleMaxFlow()
+    f.add_arc_with_capacity(source, sink, 0)
+    for key, weight in sorted(coefficients.items()):
+        if weight < 0:
+            f.add_arc_with_capacity(source, nodes[key], -weight)
+        else:
+            f.add_arc_with_capacity(nodes[key], sink, weight)
+    count = 0
+    for a, b in edges:
+        f.add_arc_with_capacity(nodes[a], nodes[b], infinity)
+        count += 1
+    status = f.solve(source, sink)
+    if status != f.OPTIMAL:
+        raise RuntimeError(f"max-flow failed with {status}")
+    balance = [0] * (sink + 1)
+    side = set(f.get_source_side_min_cut())
+    cut = 0
+    for arc in range(f.num_arcs()):
+        tail, head, flow, cap = f.tail(arc), f.head(arc), f.flow(arc), f.capacity(arc)
+        if not 0 <= flow <= cap:
+            raise RuntimeError("invalid flow witness capacity")
+        balance[tail] -= flow
+        balance[head] += flow
+        if tail in side and head not in side:
+            cut += cap
+    value = f.optimal_flow()
+    if (
+        source not in side
+        or sink in side
+        or any(balance[:source])
+        or balance[source:] != [-value, value]
+        or cut != value
+    ):
+        raise RuntimeError("flow witness and cut did not certify the same value")
+    return value, count
+
+
+def verify(graph: Graph, certificate: Certificate) -> Result:
+    integer(certificate.horizon, "horizon", 1)
+    integer(certificate.earlier, "earlier shift")
+    integer(certificate.later, "later shift")
+    supply, curves = price_curves(graph.capacities, certificate)
+    groups, lower, upper, demand = collapse(graph, certificate)
+    if any(lo > hi for lo, hi in zip(lower, upper, strict=True)):
+        return Result("precedence_infeasible", supply, None, None, len(graph.cycles), len(groups.members), 0, 0, None)
+    base, coefficients = threshold_costs(lower, upper, demand, curves)
+    negative = (key for key, weight in coefficients.items() if weight < 0)
+    positive = (key for key, weight in coefficients.items() if weight > 0)
+    maximum, edge_count = verified_flow(coefficients, projected_implications(groups, lower, upper, negative, positive))
+    minimum = base + sum(min(0, weight) for weight in coefficients.values()) + maximum
+    status = "capacity_infeasible" if minimum > supply else "inconclusive"
+    return Result(
+        status,
+        supply,
+        minimum,
+        minimum - supply,
+        len(graph.cycles),
+        len(groups.members),
+        len(coefficients),
+        edge_count,
+        maximum,
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("graph", type=Path, help="compact graph, kernel_lift graph or native tape JSON")
+    parser.add_argument("certificate", type=Path, help="integer resource price intervals and retiming limits")
+    args = parser.parse_args()
+    try:
+        source = args.graph.read_bytes()
+        graph = Graph.from_json(json.loads(source))
+        certificate = Certificate.from_json(json.loads(args.certificate.read_text()))
+        result = verify(graph, certificate)
+    except (OSError, AttributeError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(asdict(result) | {"input_sha256": hashlib.sha256(source).hexdigest()}, indent=2))
+    return 1 if result.status == "inconclusive" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

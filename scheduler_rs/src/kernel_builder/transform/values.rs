@@ -86,6 +86,19 @@ impl MemoryLayout {
         }
     }
 
+    /// A signed offset from the indices origin, using the entry array layout.
+    pub(super) fn relative_to_indices(&self, address: Address) -> Option<i64> {
+        if address.word == self.indices_word {
+            Some(address.offset)
+        } else if address.word == self.values_word {
+            address.offset.checked_add(self.batch_size)
+        } else if address.word == self.tree_word {
+            address.offset.checked_sub(self.n_nodes?)
+        } else {
+            None
+        }
+    }
+
     /// Whether `width` words at `a` lie inside the array `a.word` points to.
     pub fn located(&self, a: Address, width: i64) -> bool {
         self.extent(a.word).map_or(false, |n| a.offset >= 0 && a.offset + width <= n)

@@ -23,7 +23,9 @@ use super::config::{
     OptionalConstraintGroup, ScratchTime, SelectChoiceMode, SymmetryRows, ValuShiftMode,
 };
 #[cfg(feature = "cpsat")]
-use super::makespan_rows::{add_makespan_rows, static_paths, OpClasses, RowCaps, WorkContext};
+use super::makespan_rows::{
+    add_makespan_rows, projected_bound, projected_paths, static_paths, OpClasses, RowCaps, WorkContext,
+};
 #[cfg(feature = "cpsat")]
 use super::validation::{
     build_flow_audit, summarise_ssa_solution_engines_and_choices,
@@ -139,6 +141,46 @@ pub(crate) fn makespan_lower_bound(best_objective_bound: f64, objective_scale: O
         return 0;
     }
     ((objective_at_least as i64).div_euclid(scale)) as usize
+}
+
+#[cfg(feature = "cpsat")]
+const WALL_BACKSTOP: &str = "wall-clock backstop";
+#[cfg(feature = "cpsat")]
+const EARLY_STOP: &str = "early stop";
+
+#[cfg(feature = "cpsat")]
+fn solve_stop(status: CpsatStatus, used: f64, budget: Option<f64>, elapsed: f64, backstop: f64) -> &'static str {
+    match status {
+        CpsatStatus::Optimal | CpsatStatus::Infeasible => "proved",
+        CpsatStatus::ModelInvalid => "invalid model",
+        // Interleaved search can account for a whole batch past both limits. In that
+        // case the response cannot establish a completed deterministic-budget run.
+        _ if elapsed >= backstop => WALL_BACKSTOP,
+        _ if budget.is_some_and(|budget| used >= budget) => "deterministic budget",
+        // The solver can stop below the configured wall limit. Without an explicit
+        // stop reason, an unexplained unproved response is still incomplete.
+        _ => EARLY_STOP,
+    }
+}
+
+#[cfg(all(test, feature = "cpsat"))]
+mod stop_tests {
+    use super::{solve_stop, CpsatStatus, EARLY_STOP, WALL_BACKSTOP};
+
+    #[test]
+    fn simultaneous_batch_overshoot_is_an_incomplete_wall_stop() {
+        let classify = |status, elapsed, used| solve_stop(status, used, Some(20.0), elapsed, 900.0);
+        assert_eq!(classify(CpsatStatus::Feasible, 950.59, 99.7733), WALL_BACKSTOP);
+        assert_eq!(classify(CpsatStatus::Unknown, 900.0, 19.0), WALL_BACKSTOP);
+        assert_eq!(classify(CpsatStatus::Feasible, 899.9, 21.0), "deterministic budget");
+        assert_eq!(classify(CpsatStatus::Unknown, 899.9, 19.0), EARLY_STOP);
+        assert_eq!(
+            solve_stop(CpsatStatus::Unknown, 0.143989887, Some(100.0), 0.098901, 0.1),
+            EARLY_STOP
+        );
+        assert_eq!(solve_stop(CpsatStatus::Feasible, 1.0, None, 0.09, 0.1), EARLY_STOP);
+        assert_eq!(classify(CpsatStatus::Infeasible, 950.59, 99.7733), "proved");
+    }
 }
 
 /// Solver parameters for one CP-SAT solve.
@@ -567,6 +609,7 @@ pub fn schedule_ssa_cpsat(
     let cse_groups = hints.cse_groups;
     let alu_lane_hints = hints.alu_lane_hints;
     let window = hints.window;
+    let issue_calendar = hints.issue_calendar;
     let start_time = std::time::Instant::now();
 
     // Alternative groups (alt_groups.rs): the model sees the program ops followed by every
@@ -604,8 +647,8 @@ pub fn schedule_ssa_cpsat(
         }
         None => ops,
     };
-    if alt_exp.is_some() && tuning.makespan_rows != MakespanRows::None {
-        return Err("alternative groups: --cpsat-makespan-rows does not model optional ops yet".to_string());
+    if alt_exp.is_some() && !matches!(tuning.makespan_rows, MakespanRows::None | MakespanRows::Floor) {
+        return Err("alternative groups: use --cpsat-makespan-rows floor".to_string());
     }
     let n = ops.len();
 
@@ -667,7 +710,8 @@ pub fn schedule_ssa_cpsat(
             "  Greedy schedule uses encodings that the forced modes exclude; not using it to bound domains or horizon"
         );
     }
-    let bound_hints = greedy_hints.filter(|_| greedy_matches_forced_modes);
+    // Greedy has no exterior reservation calendar, so its cycles are warm-start values only.
+    let bound_hints = greedy_hints.filter(|_| greedy_matches_forced_modes && issue_calendar.is_none());
 
     // 1. Compute ASAP/ALAP bounds using RAW-only dependencies (with precedence offsets)
     let asap = compute_ssa_asap(bounds_ops, &shiftable_set);
@@ -750,6 +794,12 @@ pub fn schedule_ssa_cpsat(
             select_single_op_count,
         );
         horizon = horizon.max(cap_result.capacity_lower_bound);
+    }
+
+    if let Some(calendar) = issue_calendar {
+        // Domain construction can use a larger horizon when a requested window is infeasible.
+        // The hard window upper bound is imposed explicitly on makespan below.
+        horizon = horizon.max(i64::from(calendar.horizon));
     }
 
     let alap = compute_ssa_alap(bounds_ops, horizon as i32, &shiftable_set);
@@ -1009,6 +1059,8 @@ pub fn schedule_ssa_cpsat(
         && !live_out_vregs.is_some_and(|vregs| !vregs.is_empty())
         && !live_through_vregs.is_some_and(|vregs| !vregs.is_empty())
         && !greedy_hints.is_some_and(|cycles| cycles.iter().any(|&cycle| cycle < 0))
+        // Release cycles of a cut sub-program's live-in readers distinguish groups too.
+        && !ops.iter().any(|op| op.earliest_issue.is_some())
     {
         let orbits = super::group_symmetry::group_orbits(bounds_ops, hints.vector_group_lanes, cse_groups.unwrap_or(&[]));
         super::group_symmetry::symmetric_domains(bounds_ops, &orbits, &mut [&mut final_asap, &mut final_alap]);
@@ -1153,6 +1205,21 @@ pub fn schedule_ssa_cpsat(
             v.enforce(model, c, idxs);
         }
     };
+    // Releases are semantic even when the fixed reference widens the ASAP domain.
+    for (idx, op) in ops.iter().enumerate() {
+        let Some(release) = op.earliest_issue else { continue };
+        let c = model.add_ge(times[idx].issue(), i64::from(release));
+        alt_enforce(&mut model, c, &[idx]);
+        model.set_constraint_name(c, &format!("live_in_release_{}", idx));
+        if let Some(shift) = times[idx].shift() {
+            for (lane, &issue) in times[idx].lanes().iter().enumerate() {
+                let c = model.add_ge(issue, i64::from(release));
+                model.only_enforce_if(c, [shift]);
+                alt_enforce(&mut model, c, &[idx]);
+                model.set_constraint_name(c, &format!("live_in_release_{}_lane_{}", idx, lane));
+            }
+        }
+    }
     // Decision literals by op index (shift, SelectChoice FMA path chosen).
     let shift_vars: HashMap<usize, BoolVar> =
         times.iter().enumerate().filter_map(|(idx, t)| t.shift().map(|b| (idx, b))).collect();
@@ -1872,6 +1939,29 @@ pub fn schedule_ssa_cpsat(
         }
     }
 
+    // A shared SUB reads both full vectors at its own issue cycle. Reuse the
+    // scratch alias map so every scalar lane of an assembled vector contributes
+    // the readiness of its defining op, just as a single vector definer does.
+    use crate::kernel_builder::round_budget::ScratchAliases;
+    let (cse_producers, cse_live_in_ready): (Vec<Vec<usize>>, Vec<i32>) =
+        cse_groups.map_or_else(Default::default, |groups| {
+        let definitions: HashMap<_, _> =
+            ops.iter().enumerate().filter_map(|(idx, op)| Some((op.dest?, idx))).collect();
+        let aliases = hints.vector_group_lanes.map_or_else(
+            ScratchAliases::default,
+            |lanes| ScratchAliases::new(lanes, |value| definitions.contains_key(value)),
+        );
+        groups.iter().map(|group| {
+            let ready = hints.live_in_ready.map_or(0, |live_ins| {
+                [&group.true_val, &group.false_val].into_iter()
+                    .flat_map(|value| std::iter::once(value).chain(aliases.resolve(value)))
+                    .filter_map(|value| live_ins.get(value).copied())
+                    .max().unwrap_or(0)
+            });
+            (group.input_producers(&definitions, &aliases), ready)
+        }).unzip()
+    });
+
     // 6c-bis. CSE shared SUB: constraints per group (Phase A: SUB on VALU only); its
     // variables were created in section 4
     let mut cse_shared_sub_valu_intervals: Vec<IntervalVar> = Vec::new();
@@ -1880,19 +1970,18 @@ pub fn schedule_ssa_cpsat(
             let sub_active_var = cse_subs[g].active();
             let sub_cycle_var = cse_subs[g].cycle();
 
-            // Producer precedence: when sub is active, sub_cycle >= producer result visible cycle
-            // (completion + 1 for a shiftable producer, + 1 more for a select on the
-            // multiply-add path).
-            // For complex_phi, one or both producers are None; we only add precedence for present producers.
-            if let Some(pt) = group.producer_true_idx {
-                let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[pt].visible());
-                model.set_constraint_name(c, &format!("cse_sub_after_producer_true_g{}", g));
+            for &producer in &cse_producers[g] {
+                let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[producer].visible());
+                model.set_constraint_name(c, &format!("cse_sub_after_producer_{}_g{}", producer, g));
                 model.only_enforce_if(c, [sub_active_var]);
             }
-            if let Some(pf) = group.producer_false_idx {
-                let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[pf].visible());
-                model.set_constraint_name(c, &format!("cse_sub_after_producer_false_g{}", g));
+
+            // Only the two subtract operands are read here. The condition may
+            // become ready later, at each consumer's multiply_add.
+            if cse_live_in_ready[g] > 0 {
+                let c = model.add_ge(sub_cycle_var, i64::from(cse_live_in_ready[g]));
                 model.only_enforce_if(c, [sub_active_var]);
+                model.set_constraint_name(c, &format!("cse_sub_live_in_release_g{}", g));
             }
 
             // Activity: sub_active <=> (sum choice[c] >= 1)
@@ -2073,6 +2162,20 @@ pub fn schedule_ssa_cpsat(
         eprintln!("  Window: {} ops left out of the cumulatives", window_pruned.len());
     }
 
+    // One constant interval per occupied segment. Adding its exact demand is equivalent to
+    // reducing the engine's available capacity by that amount in every covered cycle.
+    let add_reservations = |model: &mut CpModelBuilder,
+                            engine: Engine,
+                            intervals: &mut Vec<IntervalVar>,
+                            demands: &mut Vec<i64>| {
+        if let Some(calendar) = issue_calendar {
+            for r in calendar.reserved.iter().filter(|r| r.engine == engine) {
+                intervals.push(model.new_fixed_size_interval_var(i64::from(r.start), i64::from(r.end - r.start)));
+                demands.push(r.slots as i64);
+            }
+        }
+    };
+
     // VALU cumulative: non-shiftable VALU (always present except eliminable vb) + optional vb + shiftable + SelectChoice
     {
         let eliminable_vb_set: HashSet<usize> =
@@ -2129,6 +2232,7 @@ pub fn schedule_ssa_cpsat(
             valu_demands.push(1);
         }
 
+        add_reservations(&mut model, Engine::Valu, &mut valu_intervals, &mut valu_demands);
         if !valu_intervals.is_empty() {
             let max_demand = *valu_demands.iter().max().unwrap_or(&0);
             debug_assert!(
@@ -2173,6 +2277,7 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
+        add_reservations(&mut model, Engine::Alu, &mut alu_intervals, &mut alu_demands);
         if !alu_intervals.is_empty() {
             let max_demand = *alu_demands.iter().max().unwrap_or(&0);
             debug_assert!(
@@ -2212,6 +2317,7 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
+        add_reservations(&mut model, Engine::Load, &mut load_intervals, &mut load_demands);
         if !load_intervals.is_empty() {
             let max_demand = *load_demands.iter().max().unwrap_or(&0);
             debug_assert!(
@@ -2234,12 +2340,11 @@ pub fn schedule_ssa_cpsat(
             .map(|(idx, _)| idx)
             .collect();
 
-        if !store_ops.is_empty() {
-            let intervals: Vec<IntervalVar> = store_ops
-                .iter()
-                .map(|&idx| alt_interval(&mut model, idx))
-                .collect();
-            let demands: Vec<i64> = vec![1; intervals.len()];
+        let mut intervals: Vec<IntervalVar> =
+            store_ops.iter().map(|&idx| alt_interval(&mut model, idx)).collect();
+        let mut demands: Vec<i64> = vec![1; intervals.len()];
+        add_reservations(&mut model, Engine::Store, &mut intervals, &mut demands);
+        if !intervals.is_empty() {
             let max_demand = *demands.iter().max().unwrap_or(&0);
             debug_assert!(
                 max_demand <= store_cap,
@@ -2329,6 +2434,7 @@ pub fn schedule_ssa_cpsat(
             );
         }
 
+        add_reservations(&mut model, Engine::Flow, &mut flow_intervals, &mut flow_demands);
         if !flow_intervals.is_empty() {
             let max_demand = *flow_demands.iter().max().unwrap_or(&0);
             debug_assert!(
@@ -3942,6 +4048,10 @@ pub fn schedule_ssa_cpsat(
         model.new_int_var_with_name([(max_cycle_lb, (horizon - 1) as i64)], "max_cycle".to_string());
     let makespan =
         model.new_int_var_with_name([(makespan_lb, horizon)], "makespan".to_string());
+    if let Some(calendar) = issue_calendar {
+        let row = model.add_le(makespan, i64::from(calendar.horizon));
+        model.set_constraint_name(row, "cut_issue_horizon");
+    }
     let c = model.add_eq(LinearExpr::from(makespan), LinearExpr::from(max_cycle) + 1);
     model.set_constraint_name(c, "makespan_eq_max_cycle");
     for (cv_idx, t) in times.iter().enumerate() {
@@ -3988,7 +4098,9 @@ pub fn schedule_ssa_cpsat(
     // at a cycle <= max_cycle, so it ends by makespan); it lets CP-SAT's linear relaxation find
     // the makespan of each cumulative and tie the energy rows and cuts to it. The scratch
     // cumulative is left alone: live intervals may end after the makespan.
-    let makespan_tail_size: Option<IntVar> = if tuning.makespan_interval {
+    // Exterior reservations can continue after the cut finishes. The local makespan
+    // interval is redundant and must not claim their capacity.
+    let makespan_tail_size: Option<IntVar> = if tuning.makespan_interval && issue_calendar.is_none() {
         let tail_size = model.new_int_var_with_name(
             [(0, horizon - capacity_lower_bound)],
             "makespan_tail_size".to_string(),
@@ -4579,11 +4691,7 @@ pub fn schedule_ssa_cpsat(
         }
         let horizon_i64 = horizon as i64;
         for (g, group) in groups.iter().enumerate() {
-            // sub_cycle hint: first cycle at which both producers' results are visible: producer
-            // cycle + 1, + 1 more for a producer that is itself a select on the multiply-add path
-            // (the same delay as the cse_sub_after_producer constraints). Do not unwrap
-            // producer_true_idx/producer_false_idx; for complex_phi groups we use only present
-            // producer hints and fall back to 0 when none exist.
+            // Use the same operand definitions in the hint and the precedence rows.
             let producer_on_fma_path = |idx: usize| -> bool {
                 select_choice_with_fma_delay.contains(&idx)
                     && match select_choice_mode {
@@ -4595,13 +4703,11 @@ pub fn schedule_ssa_cpsat(
                     }
             };
             let sub_cycle_hint = greedy_hints.map_or(0, |hints| {
-                let visible_cycles = [group.producer_true_idx, group.producer_false_idx]
-                    .into_iter()
-                    .flatten()
+                let visible_cycles = cse_producers[g].iter().copied()
                     .filter_map(|idx| hints.get(idx).copied().map(|t| (idx, t)))
                     .filter(|&(_, t)| t >= 0)
                     .map(|(idx, t)| t + 1 + i32::from(producer_on_fma_path(idx)));
-                let after_producers = visible_cycles.max().unwrap_or(0);
+                let after_producers = visible_cycles.max().unwrap_or(0).max(cse_live_in_ready[g]);
                 // When the greedy put consumers on the multiply-add path, it reserved a vector
                 // slot for each one's subtract at the consumer's own cycle. The shared subtract
                 // takes the earliest of those slots: it is free in the hint, it is after the
@@ -4643,7 +4749,22 @@ pub fn schedule_ssa_cpsat(
     // 11b. Makespan rows (tuning.makespan_rows, makespan_rows.rs): head/tail rows from static
     // longest-path heads and tails, and with Bucketed prefix/suffix variables that follow the
     // solution. Added after the hints so their auxiliaries are hinted from them.
-    if tuning.makespan_rows != MakespanRows::None {
+    if tuning.makespan_rows == MakespanRows::Floor && alt_exp.is_some() {
+        let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
+        let caps = RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap };
+        let classes = OpClasses { shiftable: &shiftable_set, eliminable_vbs: &eliminable_set };
+        let omitted = HashSet::new();
+        if let Some(sb) = projected_paths(ops, alt_exp.as_ref(), &omitted, &eliminable_set)
+            .and_then(|paths| projected_bound(ops, &paths, &classes, &caps, alt_exp.as_ref(), &omitted))
+        {
+            let row = model.add_ge(makespan, sb.bound);
+            model.set_constraint_name(row, "makespan_ge_projected_headtail");
+            eprintln!(
+                "  Projected head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {})",
+                sb.bound, sb.engine.name(), sb.t, sb.q, capacity_lower_bound
+            );
+        }
+    } else if tuning.makespan_rows != MakespanRows::None {
         let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
         let paths = static_paths(ops, &eliminable_set);
         let hint_map: HashMap<i32, i64> = model
@@ -4668,7 +4789,7 @@ pub fn schedule_ssa_cpsat(
             &caps,
             makespan,
             horizon,
-            tuning.makespan_rows == MakespanRows::Bucketed,
+            tuning.makespan_rows,
             &hint,
         );
         for &(var, value) in &added.hints {
@@ -4691,6 +4812,12 @@ pub fn schedule_ssa_cpsat(
                 added.literal_rows,
                 added.buckets,
                 added.new_vars
+            );
+        }
+        if verbose && tuning.makespan_rows == MakespanRows::FactoredStatic {
+            eprintln!(
+                "  Factored static work: {} shared counts, {} nonzeros saved",
+                added.new_vars, added.factored_nonzeros_saved,
             );
         }
         // Every row holds in every schedule (verification/makespan_rows.py), so a greedy
@@ -4938,7 +5065,8 @@ pub fn schedule_ssa_cpsat(
         );
     }
     let (num_variables, num_constraints) = (model.proto().variables.len(), model.proto().constraints.len());
-    let response = if let Some(path) = std::env::var_os("CPSAT_REPLAY_DIR") {
+    let replay_dir = std::env::var_os("CPSAT_REPLAY_DIR");
+    let response = if let Some(path) = replay_dir.as_ref() {
         let path = std::path::Path::new(&path);
         let exported = std::fs::read(path.join("model.pb")).map_err(|e| format!("CP-SAT replay model: {e}"))?;
         if exported != prost::Message::encode_to_vec(model.proto()) {
@@ -4977,47 +5105,40 @@ pub fn schedule_ssa_cpsat(
     } else {
         model.solve_with_parameters(&params)
     };
+    let status: CpsatStatus = response.status().into();
+    let reported_stop = solve_stop(
+        status,
+        response.deterministic_time,
+        deterministic_budget,
+        response.wall_time,
+        time_limit_secs,
+    );
+    let stop = if replay_dir.is_some() {
+        "fixed replay"
+    } else if reported_stop == EARLY_STOP && stop_after_first_solution && status == CpsatStatus::Feasible {
+        "first solution"
+    } else {
+        reported_stop
+    };
+    let solve_stats = super::window::WindowSolveStats {
+        num_variables,
+        num_constraints,
+        wall_secs: response.wall_time,
+        deterministic_time: response.deterministic_time,
+        stop: stop.to_string(),
+    };
+    super::window::LAST_SOLVE.set(Some((solve_stats.clone(), status)));
     if window.is_some() {
-        eprintln!(
-            "[window probe]   solve: {:.1}s wall, {:.1} deterministic time",
-            response.wall_time, response.deterministic_time
-        );
-        let optimal = response.status() == cp_sat::proto::CpSolverStatus::Optimal
-            || response.status() == cp_sat::proto::CpSolverStatus::Infeasible;
-        let stop = if optimal {
-            "proved"
-        } else if response.wall_time >= time_limit_secs * 0.999
-            && deterministic_budget.map_or(true, |d| response.deterministic_time < d)
-        {
-            "wall-clock backstop"
-        } else if deterministic_budget.is_some_and(|d| response.deterministic_time >= d) {
-            "deterministic budget"
-        } else {
-            "other"
-        };
-        *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(super::window::WindowSolveStats {
-            num_variables,
-            num_constraints,
-            wall_secs: response.wall_time,
-            deterministic_time: response.deterministic_time,
-            stop: stop.to_string(),
-        });
+        eprintln!("[window probe]   solve: {} at {} deterministic time", stop, response.deterministic_time);
+        *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(solve_stats);
     }
     let solve_time = start_time.elapsed().as_secs_f64();
-    // A deterministic budget only makes the run reproducible if the solve ended on it (or on
-    // optimality). If the wall-clock backstop fired first, how far the search got depended on
-    // machine load, so say so.
-    if let Some(dtime) = deterministic_budget {
-        if response.wall_time >= time_limit_secs * 0.999 && response.deterministic_time < dtime {
-            eprintln!(
-                "  WARNING: CP-SAT stopped on the wall-clock limit ({:.0}s) after {:.1} of {} deterministic time; \
-                 this result is not reproducible. Raise --cpsat-time-limit.",
-                time_limit_secs, response.deterministic_time, dtime
-            );
-        }
+    if matches!(stop, WALL_BACKSTOP | EARLY_STOP) {
+        eprintln!(
+            "  WARNING: CP-SAT {status}, incomplete at {} deterministic time ({stop}).",
+            response.deterministic_time
+        );
     }
-
-    let status: CpsatStatus = response.status().into();
 
     match status {
         CpsatStatus::Optimal | CpsatStatus::Feasible => {
@@ -5652,10 +5773,11 @@ pub fn schedule_ssa_cpsat(
                 );
             }
             // Shared CSE subs read true_val/false_val at sub_cycle; those must be visible by then.
-            if let Some(groups) = cse_groups {
+            if !cse_producers.is_empty() {
                 verify_cse_sub_precedence(
                     check_ops,
-                    groups,
+                    &cse_producers,
+                    &cse_live_in_ready,
                     &cse_group_results,
                     check_cycles,
                     &shifted_ops,
