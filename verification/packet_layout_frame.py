@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from upstream.tests.frozen_problem import SLOT_LIMITS
-from verification.kernel_dataflow import Terms, VLEN, _execute
+from verification.kernel_dataflow import MASK, Terms, VLEN, _execute
 
 
 class PacketTerms(Terms):
@@ -13,7 +13,13 @@ class PacketTerms(Terms):
         return base if lane == 0 else self._intern(("word-address", base, lane))
 
     def fma(self, a, b, c):
-        # FMA is opaque so normalization never assumes a selector is Boolean.
+        for multiplier, source in ((a, b), (b, a)):
+            value = self.const_value(multiplier)
+            if value == 1:
+                return self.binop("+", c, source)
+            if value == MASK - 1:
+                return self.binop("-", c, source)
+        # Variable FMAs remain opaque, without an assumed Boolean selector.
         return self._intern(("fma", a, b, c))
 
     def select(self, cond, yes, no):
