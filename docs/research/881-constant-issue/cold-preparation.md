@@ -42,3 +42,22 @@ uv run python scripts/build_slot.py run --slot any-build --who cold-check \
 
 
 The recovered output passed all eight strict frozen speed thresholds and held the frame-preserving contract on both the frozen seven-word header and the local eight-word header.
+
+## Starting from a compiler-generated 882
+
+The `earlier-uniform` mode can issue an earlier broadcast for a vector arithmetic result when all eight lanes equal a live scalar on both headers. It can also move eight identical scalar binary operations together when their inputs at the earlier tick compute the same result. Earlier destination readers, other writes and engine capacity constrain the placement.
+
+On the 882 produced by the maximum-reuse-slack temporary allocator in [#445](https://github.com/jmalicki/anthropic-perf-eval/pull/445), the pass replaced a tick-3 vector left shift with a tick-1 broadcast and advanced a separate broadcast from tick 3 to tick 2. Equal-operand sharing removed seven operations. The resulting instruction SHA-256 was `8bd136cb48e96fe5d0712a2455fe705401a9ef68f746e2496a406911197c0420`.
+
+Starting from this generated schedule, cold contraction found 881 cycles after 152 window solves and one encoding attempt in 72.854602 deterministic units. It read no archived 881 schedule. The emitted instructions have SHA-256 `a7c4d095e843e93476879451eab80ddef3f61ac51f533675aea724a5e299f4a2`. The file matched the independently replayed warm result byte for byte and passed the eight strict frozen speed tests. The choice of temporary matters here. With the first legal temporary, the same normalization and contraction still had no 881 result after 95.000040 deterministic units.
+
+To reproduce from the maximum-slack 882, run the three commands below in the same build slots as above. Use the search implementation from [#432](https://github.com/jmalicki/anthropic-perf-eval/pull/432).
+
+```sh
+uv run python -m scripts.research.constant_splat_calendar "$margin882" \
+  --mode earlier-uniform --out "$run/early.json" --report "$run/early-report.json"
+uv run python -m scripts.research.physical_operand_sharing "$run/early.json" \
+  --deterministic-time 1 --out "$run/prepared.json" --report "$run/sharing-report.json"
+uv run python -m scripts.research.constant_issue_search "$run/prepared.json" \
+  --reference "$margin882" --deterministic-time 95 --out "$run/recovered.json"
+```
