@@ -24,7 +24,7 @@ A controller holds each instruction, engine and scratch address fixed, and moves
 
 In the carried graph, 3,781 VALU issues are released at or after cycle 265. Six VALU slots require at least 631 cycles from there, for a floor of 896. In the direct graph, 4,215 VALU issues must run before the last 216 cycles, giving a 919-cycle floor. The direct tape has at most three cycles of scheduling headroom under these fixed decisions and the compiler's memory order. Its pooled arithmetic floor of 877 applies before those decisions are fixed.
 
-An independent fixed carried-rank run used the union of the conservative physical memory-alias constraints for both benchmark headers. CP-SAT accepted the original 898-cycle calendar as a complete hint, kept it at bound 896, and consumed 6.777983801 deterministic units at a configured budget of six. The rescheduled output passed eight upstream input replays.
+An independent fixed carried-rank run used the union of the conservative physical memory-alias constraints for both benchmark headers. CP-SAT accepted the original 898-cycle calendar as a complete hint, kept it at bound 896, and consumed 6.777983801 deterministic units at a configured budget of six. The rescheduled output passed eight upstream input replays. The corresponding generic direct-copy lift was canceled during alias preprocessing before CP-SAT started, with zero deterministic CP-SAT time consumed. The direct-copy floor in the table comes from the projected compiler memory rows.
 
 ## Reproduction
 
