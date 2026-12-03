@@ -1,0 +1,196 @@
+"""Recover a physical calendar using equivalent literal and arithmetic issue encodings."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+import hashlib
+import json
+import math
+from pathlib import Path
+
+from ortools.sat.python import cp_model
+
+from problem import SCRATCH_SIZE, VLEN
+from scripts.kernel_lift import CAP, NON_SHIFTABLE, KOp
+from scripts.research.affine_select_repack import issue, layouts, new_operation, read_json, verify_same_memory
+from scripts.research.core_guided_retiming import lift_tape
+from scripts.research.frozen_region import straight_line_slot_effects
+from solver.finite_jump_domains import validate_slot
+from verification.kernel_dataflow import _WrittenMemory
+from verification.memory_alias import AliasTerms
+
+MASK = (1 << 32) - 1
+
+
+def instruction_digest(code):
+    # Physical op IDs follow the input engine iteration order within each bundle.
+    return hashlib.sha256(json.dumps(code, separators=(",", ":")).encode()).hexdigest()
+
+
+def checked_ops(tape):
+    ops = []
+    for tick, bundle in enumerate(tape["instrs"]):
+        for engine, slots in bundle.items():
+            if engine not in CAP or len(slots) > CAP[engine]:
+                raise ValueError(f"invalid issue width at tick {tick}")
+            for slot in slots:
+                validate_slot(engine, tuple(slot))
+                straight_line_slot_effects(engine, slot)
+                ops.append(new_operation(len(ops), tick, engine, slot))
+    return ops
+
+
+def common_constants(states):
+    """One live register for each scalar with the same proved value on both layouts."""
+    known = {}
+    for addr in range(SCRATCH_SIZE):
+        a, b = (terms.const_value(scratch[addr]) for terms, _, scratch in states)
+        if a is not None and a == b:
+            known.setdefault(a, addr)
+    return known
+
+
+def alternatives(op, known, states):
+    slots = [[(op.engine, op.slot)]]
+    name, dest, *args = op.slot
+    if op.engine == "valu" and name not in NON_SHIFTABLE:
+        a, b = args
+        slots.append([("alu", [name, dest + k, a + k, b + k]) for k in range(VLEN)])
+    if known is None or name not in ("const", "add_imm"):
+        return slots
+
+    if name == "add_imm":
+        base, immediate = args
+        a, b = (terms.const_value(scratch[base]) for terms, _, scratch in states)
+        if a is None or a != b:
+            return slots
+        value = (a + immediate) & MASK
+    else:
+        value = args[0] & MASK
+
+    forms = {"load": ["const", dest, value]}
+    if known:
+        first, addr = next(iter(known.items()))
+        forms["flow"] = ["add_imm", dest, addr, (value - first) & MASK]
+    for x, a in known.items():
+        for opcode, y in [("+", (value - x) & MASK), ("-", (x - value) & MASK), ("^", x ^ value)]:
+            if y in known:
+                forms["alu"] = [opcode, dest, a, known[y]]
+                break
+        if "alu" in forms:
+            break
+    slots.extend([[(engine, slot)] for engine, slot in forms.items() if engine != op.engine])
+    return slots
+
+
+def repair_tick(ops, states, budget):
+    counts = Counter(op.engine for op in ops)
+    original = [[(op.engine, op.slot)] for op in ops]
+    if all(n <= CAP[e] for e, n in counts.items()):
+        return original, 0.0
+    known = common_constants(states) if any(op.slot[0] in ("const", "add_imm") for op in ops) else None
+    alts = [alternatives(op, known, states) for op in ops]
+    model = cp_model.CpModel()
+    flags = []
+    usage = defaultdict(list)
+    cost = []
+    for op, choices in zip(ops, alts, strict=True):
+        selected = [model.new_bool_var("") for _ in choices]
+        flags.append(selected)
+        model.add_exactly_one(selected)
+        for index, (flag, slots) in enumerate(zip(selected, choices, strict=True)):
+            for engine, count in Counter(e for e, _ in slots).items():
+                usage[engine].append(count * flag)
+            if index:
+                cost.append((1 if op.engine == "valu" else 2) * flag)
+    for engine, terms in usage.items():
+        model.add(sum(terms) <= CAP[engine])
+    model.minimize(sum(cost))
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    solver.parameters.max_deterministic_time = budget
+    result = solver.solve(model)
+    if result not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
+        raise ValueError(f"fixed tick has no recovered encoding: {solver.status_name(result)}")
+    chosen = [
+        choices[next(i for i, f in enumerate(row) if solver.value(f))] for choices, row in zip(alts, flags, strict=True)
+    ]
+    return chosen, solver.response_proto.deterministic_time
+
+
+def recover(tape, times, deterministic_time=1.0):
+    if not math.isfinite(deterministic_time) or deterministic_time <= 0:
+        raise ValueError("per-tick deterministic budget must be finite and positive")
+    source = checked_ops(tape)
+    if not source or len(times) != len(source) or any(type(t) is not int or t < 0 for t in times):
+        raise ValueError("expected one nonnegative integer tick per source operation")
+    graph = lift_tape(tape["instrs"], list(layouts(tape)))
+    if any(times[a] + lag > times[b] for (a, b), lag in graph.edges.items()):
+        raise ValueError("seed violates source dependencies")
+    groups = defaultdict(list)
+    for op, tick in zip(source, times, strict=True):
+        groups[tick].append(op)
+    states = []
+    for layout in layouts(tape):
+        terms = AliasTerms()
+        states.append((terms, _WrittenMemory(terms, layout.header()), [terms.const(0)] * SCRATCH_SIZE))
+
+    out = []
+    moves = []
+    total = 0.0
+    for tick in range(max(times) + 1):
+        ops = groups[tick]
+        encodings, consumed = repair_tick(ops, states, deterministic_time)
+        total += consumed
+        bundle = defaultdict(list)
+        emitted = []
+        for op, slots in zip(ops, encodings, strict=True):
+            if slots != [(op.engine, op.slot)]:
+                moves.append({"tick": tick, "operation": op.index, "from": op.engine, "to": slots[0][0]})
+            for engine, slot in slots:
+                emitted.append(new_operation(len(emitted), tick, engine, slot))
+                bundle[engine].append(slot)
+        if any(len(slots) > CAP[e] for e, slots in bundle.items()):
+            raise ValueError("emitted bundle exceeds issue capacity")
+        for state in states:
+            issue(*state, emitted)
+        out.append(dict(bundle))
+    result = tape | {"instrs": out}
+    actual = checked_ops(result)
+    verify_same_memory(tape, actual, [op.cycle for op in actual], source)
+    return result, {
+        "cycles": sum(bool(bundle) for bundle in out),
+        "scheduled_ticks": len(out),
+        "moves": moves,
+        "deterministic_time": total,
+        "sha256": instruction_digest(out),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("calendar", type=Path, help="physical operation times and ordered source digest")
+    parser.add_argument("--reference", type=Path, help="also prove memory equality against an earlier source tape")
+    parser.add_argument("--deterministic-time", type=float, default=1.0, help="per overfull tick")
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    source = read_json(args.source)
+    plan = read_json(args.calendar)
+    if plan["source_sha256"] != instruction_digest(source["instrs"]):
+        parser.error("calendar digest differs from source")
+    result, report = recover(source, plan["times"], args.deterministic_time)
+    if args.reference:
+        ref = read_json(args.reference)
+        if layouts(result) != layouts(ref):
+            parser.error("reference and result must use identical benchmark shapes")
+        ops = checked_ops(result)
+        verify_same_memory(result, ops, [op.cycle for op in ops], checked_ops(ref))
+    with args.out.open("x") as stream:
+        stream.write(json.dumps(result, separators=(",", ":")) + "\n")
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
