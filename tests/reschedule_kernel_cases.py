@@ -381,7 +381,7 @@ def test_verified_price_closes_target_before_building_cp_sat(monkeypatch):
 
 
 @pytest.mark.parametrize("retry_without_hint", [False, True])
-def test_open_price_keeps_same_cp_sat_search(monkeypatch, retry_without_hint):
+def test_open_price_keeps_same_cp_sat_search(monkeypatch, retry_without_hint: bool):
     from ortools.sat.python import cp_model
 
     from scripts.research.retiming_price_certificate import Certificate, Price
@@ -398,9 +398,20 @@ def test_open_price_keeps_same_cp_sat_search(monkeypatch, retry_without_hint):
 
     graph = _graph([("flow", ["add_imm", i + 2, 1, i]) for i in range(2)])
     open_price = Certificate(2, 1, 1, (Price("flow", 0, 2),))
-    kwargs = dict(workers=1, log=False, use_capacity_floor=False, retry_without_hint=retry_without_hint)
-    old, _, control = reschedule_kernel.cpsat(graph, [0, 1], 0.1, 10, **kwargs)
-    new, _, result = reschedule_kernel.cpsat(graph, [0, 1], 0.1, 10, price_certificates=(open_price,), **kwargs)
+    old, _, control = reschedule_kernel.cpsat(
+        graph, [0, 1], 0.1, 10, workers=1, log=False, use_capacity_floor=False, retry_without_hint=retry_without_hint
+    )
+    new, _, result = reschedule_kernel.cpsat(
+        graph,
+        [0, 1],
+        0.1,
+        10,
+        workers=1,
+        log=False,
+        use_capacity_floor=False,
+        price_certificates=(open_price,),
+        retry_without_hint=retry_without_hint,
+    )
     assert old == new
     if retry_without_hint:
         assert result["attempts"][0]["hinted"] is True and result["attempts"][1]["hinted"] is False
