@@ -1098,12 +1098,19 @@ def test_unplaced_output_stores_cannot_disappear_from_the_proof():
             check(a, b, shape=(2, 8, 2))
     with pytest.raises(ValueError, match="placement is ambiguous"):
         dataflow_check([], a)
+    for sched in (a, b):
+        sched["ssa_ops"][0]["cycle"] = None
+    for check in (se.check_equivalence, se.check_temporal_equivalence):
+        with pytest.raises(se.EquivalenceError, match="placement is ambiguous"):
+            check(a, b, shape=(2, 8, 2))
+    with pytest.raises(ValueError, match="placement is ambiguous"):
+        dataflow_check([], a)
     a["ssa_placement"] = b["ssa_placement"] = "unplaced"
     options = {"shape": (2, 8, 2), "samples": 2, "node_budget": 0}
     assert se.check_equivalence(a, b, **options).verdict == "counterexample"
     assert [result.verdict for result in se.check_temporal_equivalence(a, b, **options)] == ["counterexample"] * 2
     assert [result.verdict for result in se.check_temporal_equivalence(a, a, **options)] == ["proved"] * 2
-    assert all(op["cycle"] == -1 for op in a["ssa_ops"] + b["ssa_ops"])
+    assert [op["cycle"] for op in a["ssa_ops"]] == [None, -1]
     a["ssa_ops"][0]["cycle"] = 0
     with pytest.raises(se.EquivalenceError, match="assigned or invalid cycle"):
         se.well_formed(a, "mixed")

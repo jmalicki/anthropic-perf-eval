@@ -234,8 +234,10 @@ def normalize_ssa_placement(sched: dict) -> dict:
             return {**sched, "ssa_ops": [{**op, "cycle": None} for op in ops]}
     elif placement is not None:
         raise ValueError(f"unknown SSA placement {placement!r}")
-    elif ops and all(op.get("cycle") is not None and op["cycle"] < 0 for op in ops):
-        raise ValueError("all SSA cycles are negative and placement is ambiguous. Re-export the source or schedule")
+    elif any(op.get("cycle") is not None and op["cycle"] < 0 for op in ops) and not any(
+        op.get("cycle") is not None and op["cycle"] >= 0 for op in ops
+    ):
+        raise ValueError("SSA has negative cycles without any assigned cycle and placement is ambiguous. Re-export the source or schedule")
     return sched
 
 
