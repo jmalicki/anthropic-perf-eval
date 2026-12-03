@@ -80,7 +80,7 @@ def materialize(kernel, deterministic_time=2.0):
             earliest, latest = min(earliest, lo), max(latest, hi)
             alternatives = []
             for t in range(lo, hi + 1):
-                if not program[t]:  # empty bundles do not advance the machine cycle
+                if not any(name != "debug" for name in program[t]):  # frozen machine cycle accounting
                     continue
                 for engine in ("load", "flow"):
                     if engine == "flow" and zero is None:
