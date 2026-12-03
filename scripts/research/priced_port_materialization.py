@@ -89,7 +89,7 @@ def collect(tape):
     slots = source_slots(tape)
     ops = operations(slots)
     versions = Versions(tape["instrs"])
-    free = {e: [i for i, b in enumerate(tape["instrs"]) if len(b.get(e, ())) < CAP[e]] for e in ("flow", "load")}
+    free = {e: [i for i, b in enumerate(tape["instrs"]) if b and len(b.get(e, ())) < CAP[e]] for e in ("flow", "load")}
     (left, ls), (right, rs) = symbolic_rows(tape, ops, free["flow"])
     banks = {}
     for tick in ls:
@@ -265,7 +265,9 @@ def early_uniform(tape, prices):
         for start in range(min(cutoff - 1, tick - 1)):
             finish = start + 1
             if (
-                len(tape["instrs"][start].get("alu", ())) >= CAP["alu"]
+                not tape["instrs"][start]
+                or not tape["instrs"][finish]
+                or len(tape["instrs"][start].get("alu", ())) >= CAP["alu"]
                 or len(tape["instrs"][finish].get("valu", ())) >= CAP["valu"]
             ):
                 continue

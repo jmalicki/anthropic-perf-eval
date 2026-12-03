@@ -87,3 +87,9 @@ def test_shape_requires_complete_consistent_header():
         checked_layouts({"forest_height": 2, "batch_size": 8})
     with pytest.raises(ValueError, match="n_nodes"):
         checked_layouts(tape() | {"n_nodes": 14})
+
+
+def test_rematerialization_does_not_activate_an_empty_clock():
+    src = tape({}, {"alu": [["+", 5, 0, 0]]}, {"store": [["store", 5, 5]]})
+    out, _ = select(src, [Price("arithmetic lanes", 1, 2)], 1)
+    assert [bool(b) for b in out["instrs"]] == [False, True, True]
