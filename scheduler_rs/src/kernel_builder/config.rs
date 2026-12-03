@@ -766,8 +766,19 @@ impl ProblemSpec {
                 t.depth == old.depth && t.offset == old.offset && t.region == old.region
                     && self.packet_group_reads(t, t.depth, g)
             }));
+            // The joint four-level readout saves its digit at the intermediate
+            // lookup. A per-group level cap or shared-user filter can suppress it.
+            let joint_digit_available = old.shared.is_none_or(|layout| layout.joint_digit_stride.is_none())
+                || (0..prefix).filter(|&g| self.in_family(g)).all(|g| {
+                    self.packet_visit_for(prior + 2, g).is_some_and(|(t, count, used)| {
+                        t.depth == old.depth && t.offset == old.offset && t.region == old.region
+                            && g < count && self.packet_levels_for_group(used, g) > 2
+                            && self.packet_group_reads(t, t.depth + 2, g)
+                            && self.shared_record_user(t.depth, g)
+                    })
+                });
             (self.round_depth(prior) == old.depth && prior + levels == round
-                && old.stride() % 2 == 1 && prefix <= eligible && read_old
+                && old.stride() % 2 == 1 && prefix <= eligible && read_old && joint_digit_available
                 && old.tree_lease.is_none_or(|lease| lease.tree_first) && !old.is_tree_resident()
                 && old.bilinear.is_none())
                 .then_some((prior, old))

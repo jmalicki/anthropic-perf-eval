@@ -390,6 +390,13 @@ def test_joint_digit_feeds_four_level_tree_pointer(displacement, tmp_path):
         packet_address_full_bias_sites=[[7, 1], [7, 7]],
         packet_records=[dict(depth=3, offset=0, fields=parent, shared=shared, lease_values=True)],
     )
+    if displacement == 0:
+        for full_bias in ([], options["packet_address_full_bias_sites"]):
+            capped = options | dict(
+                packet_levels=3, packet_third_level_groups=1, packet_address_full_bias_sites=full_bias
+            )
+            with pytest.raises(ValueError, match="packet_address_reuse_prefix"):
+                build_tick_tock_kernel_ssa(**args_to_build_kwargs(**capped))
     graph = tmp_path / "joint.json"
     tape, stats = build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options, output_json=str(graph)))
     assert not stats["budget_exceeded"]
