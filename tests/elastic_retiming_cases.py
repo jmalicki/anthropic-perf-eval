@@ -86,3 +86,52 @@ def test_saturation_replay_rejects_unproved_steps_and_reproduces_overload():
         verify_saturation(graph, 2, (1, 0), [[Window("flow", 0, 1)]], overload)
     with pytest.raises(ValueError, match="final window"):
         verify_saturation(graph, 2, (1, 0), [], overload)
+
+
+def test_cli_verifies_output_and_never_replaces_existing_tape(tmp_path, monkeypatch, capsys):
+    import json
+    import sys
+
+    from scripts.research.elastic_retiming import main
+
+    source, output = tmp_path / "input.json", tmp_path / "output.json"
+    source.write_text(
+        json.dumps(
+            {
+                "forest_height": 3,
+                "batch_size": 8,
+                "rounds": 1,
+                "instrs": [{"load": [["const", 1, 2]]}, {"load": [["const", 2, 3]]}],
+            }
+        )
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "elastic_retiming",
+            str(source),
+            "--horizon",
+            "1",
+            "--outer",
+            "1",
+            "0",
+            "--inner",
+            "0",
+            "0",
+            "--release-limit",
+            "1",
+            "--deterministic-time",
+            "0.1",
+            "--write-kernel",
+            str(output),
+        ],
+    )
+    assert main() == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["ticks"] == report["early_departures"] == 1
+    assert report["output_sha256"]
+    original_output = output.read_bytes()
+    with pytest.raises(FileExistsError):
+        main()
+    assert output.read_bytes() == original_output

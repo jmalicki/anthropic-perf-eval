@@ -41,3 +41,15 @@ uv run --locked python scripts/build_slot.py run --slot S --who elastic-recolor 
 Omit `--inner` for the matched feasibility control. Use `--outer 1 1` for the narrow exact decision.
 
 For the H881 positive control, the existing recolored clocks satisfy the same 3-earlier, 2-later outer domain and the 1-earlier, 1-later inner domain with zero departures. Materializing those checked clocks preserves the tape digest and its dual-header memory behavior. A separate H881 solve from the overloaded alternate hint was unresolved at 4.016591 deterministic units with 304,766 branches. Replaying the known clocks is a control for scope and encoding, while the solve measures recovery from that alternate hint.
+
+### Unit-cutoff comparison
+
+The same tape and clipped hint were also tested using individual Boolean cutoffs at every tick. At a group's source tick `s`, the cost of leaving inner advance `a` and delay `b` is `by(s−a−1) + 1−by(s+b)`. Earlier and later comparisons outside the hard domain are constants. The unit model retains every original resource limit, and the optional objective adds only signed weights to those exact cutoff variables.
+
+| H880 movement | Inner envelope | Budget | Status | Deterministic units | Branches |
+| --- | --- | ---: | --- | ---: | ---: |
+| 2 earlier / 1 later | — | 8 | Unknown | 8.000366 | 108,815 |
+| 3 earlier / 2 later | — | 12 | Unknown | 12.000341 | 182,049 |
+| 3 earlier / 2 later | 1 earlier / 1 later | 12 | Unknown | 12.000557 | 182,110 |
+
+At the wider scope, both models have 91,031 cutoff variables and 194,040 constraints. The extra objective returned a lower bound of zero at timeout. The checked saturation proof independently raises the bound on the number of departures to one. None of the wider arms produced a checked H880 assignment.
