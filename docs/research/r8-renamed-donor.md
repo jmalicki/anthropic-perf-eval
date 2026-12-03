@@ -26,6 +26,17 @@ The source adapter instruction SHA-256 is `182fdf7b12eb0d334e19d469f24b51110eebd
 
 Holding the 495-cycle tape's physical allocation fixed adds scratch reuse constraints. A dependency path in that graph gives a 490-cycle floor. The interval between the 459 floor and the 495 witness still contains the native 468-cycle control.
 
+## Deterministic retiming controls
+
+Both checks used OR-Tools 9.15.6755, one worker, and two requested deterministic units. The backend can exceed the requested budget before it checks for a stop.
+
+| Solver model | Consumed deterministic time | Result |
+| --- | ---: | --- |
+| Fixed physical allocation, starting at 495 cycles | 2.9748693547 | Feasible at 495, lower bound 493 |
+| Free scratch with finite memory order, target 468 | 2.0000665955 | Unknown, no calendar |
+
+The fixed-operand solver emitted a second 495-cycle tape which passed the same 64-input replay. Its instruction SHA-256 is `bde7ebd81e769c99fe4bc466d8b90287216f82d4191d20037dee8b8b37f3da43`. The 493 lower bound applies to that fixed-allocation solver model. The free-scratch check leaves the comparison with native 468 open.
+
 ## Replay
 
 Obtain the [public tape](public-kernels/README.md). The command rebuilds the adapter, replays the bound, and verifies the physical output before writing it.
