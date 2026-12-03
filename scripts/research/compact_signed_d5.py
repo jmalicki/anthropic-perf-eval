@@ -1,6 +1,7 @@
 """Check a compact D3/D5/D7 tile while keeping native direct child readout ports."""
 
 import argparse
+import ast
 from itertools import product
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ TILE_WORDS = 64
 PACKET_WIDTH = 8
 ROOT_VIEWS = (-6, -5, -4)
 ALL_ROWS = (1 << 16) - 1
+MODES = ("fixed", "predicate", "lookup", "shifted", "shifted-two")
 
 
 def available_predicates(max_ops):
@@ -32,6 +34,33 @@ def available_predicates(max_ops):
         if reverse not in best or best[reverse][0] > cost:
             best[reverse] = cost, f"!({form})"
     return best
+
+
+def check_predicate(proof, mask, max_ops):
+    if not isinstance(proof, (list, tuple)) or len(proof) != 2:
+        raise ValueError("predicate mode requires a Boolean recipe")
+    cost, expression = proof
+    if type(cost) is not int or not 0 <= cost <= max_ops or not isinstance(expression, str):
+        raise ValueError("predicate recipe exceeds its gate budget")
+    complement = expression.startswith("!")
+    formula = ast.parse(expression.removeprefix("!"), mode="eval").body
+    atoms = {name: out for out, (_, name) in available_predicates(0).items() if not name.startswith("!")}
+    ops = {ast.BitAnd: int.__and__, ast.BitOr: int.__or__, ast.BitXor: int.__xor__}
+
+    def evaluate(node):
+        if isinstance(node, ast.Name) and node.id in atoms:
+            return atoms[node.id], 0
+        if isinstance(node, ast.Constant) and type(node.value) is int and node.value in (0, 1):
+            return atoms[str(node.value)], 0
+        if isinstance(node, ast.BinOp) and type(node.op) in ops:
+            left, left_cost = evaluate(node.left)
+            right, right_cost = evaluate(node.right)
+            return ops[type(node.op)](left, right), 1 + left_cost + right_cost
+        raise ValueError("predicate recipe uses an unsupported Boolean gate")
+
+    value, gates = evaluate(formula)
+    if gates != cost or value ^ (ALL_ROWS if complement else 0) != mask:
+        raise ValueError("predicate recipe disagrees with the reported gate cost or selector")
 
 
 def solve(mode, budget, *, root_gates=0, adjacent_roots=False):
@@ -122,14 +151,14 @@ def solve(mode, budget, *, root_gates=0, adjacent_roots=False):
 
 def verify_layout(report):
     """Check independent expected node/child words on both full benchmark headers."""
-    from scripts.research.core_guided_retiming import ExtendedHeader
-    from verification.memory_alias import MemLayout
-
     if report.get("status") not in {"OPTIMAL", "FEASIBLE"}:
         raise ValueError("expected a complete layout witness")
     words = report["payload_words"]
-    if len(words) != 63 or len(set(words)) != len(words) or not all(0 <= w < TILE_WORDS for w in words):
+    if len(words) != 63 or not all(type(w) is int and 0 <= w < TILE_WORDS for w in words) or len(set(words)) != 63:
         raise ValueError("layout aliases distinct tree payloads")
+    mode = report["mode"]
+    adjacent = report.get("adjacent_roots", False)
+    root_gates = report["root_gates"]
     d3 = report["d3_origin"]
     steps = report["signed_steps"]
     d7 = report["d7_origin"]
@@ -137,16 +166,42 @@ def verify_layout(report):
     mask = int(report["selector"], 16)
     odd = report["d7_odd_shift"]
     high = report.get("d7_high_shift", 0)
+    if mode not in MODES or type(adjacent) is not bool or type(root_gates) is not int or root_gates < 0:
+        raise ValueError("invalid compact layout mode")
+    if len(steps) != 2 or len(roots) != 2 or any(type(x) is not int for x in (d3, d7, odd, high, *steps, *roots)):
+        raise ValueError("expected integer layout coordinates")
+    if any(not -30 <= x <= 30 for x in steps) or d7 not in ROOT_VIEWS or any(not 0 <= x <= 5 for x in roots):
+        raise ValueError("layout parameters exceed the modeled domains")
+    if not 0 <= mask <= ALL_ROWS or adjacent and roots[1] != roots[0] + 1:
+        raise ValueError("selector mask or adjacent root ports violate the requested mode")
+    if mode in {"fixed", "shifted", "shifted-two"} and mask:
+        raise ValueError("fixed-root mode requires one root port for all rows")
+    if mode in {"shifted", "shifted-two"}:
+        if (odd, high) == (0, 0) or not (-4 <= odd <= 4 and -4 <= high <= 4) or (mode == "shifted" and high):
+            raise ValueError("address shifts violate the requested mode")
+    elif odd or high:
+        raise ValueError("address shifts require a shifted mode")
+    if mode == "predicate":
+        check_predicate(report.get("predicate"), mask, root_gates)
 
     starts = [d3, *(d3 + steps[h] * (l - 2) for h, l in product(range(2), repeat=2))]
     starts.extend(4 * q + d7 + (q & 1) * odd + ((q >> 1) & 1) * high for q in range(16))
+    if any(not -4 <= start <= 56 for start in starts[:5]) or any(not -6 <= start <= 56 for start in starts[5:]):
+        raise ValueError("packet read address exceeds the modeled domains")
     fields = [tuple(w - start for w in words[3 * i : 3 * i + 3]) for i, start in enumerate(starts)]
     if not all(
         all(0 <= offset < PACKET_WIDTH for offset in field) and field[1:] in ((0, 1), (6, 7)) for field in fields
     ):
         raise ValueError("payload violates the native demanded child port")
+    if len(set(fields[1:5])) != 1:
+        raise ValueError("D5 rows require common payload ports")
+    if any(field[1:] != (6, 7) for field in fields[5:]):
+        raise ValueError("D7 rows require child ports 6 and 7")
     if any(root != roots[(mask >> q) & 1] for q, (root, _, _) in enumerate(fields[-16:])):
         raise ValueError("D7 selector or root port disagrees with the actual payload")
+
+    from scripts.research.core_guided_retiming import ExtendedHeader
+    from verification.memory_alias import MemLayout
 
     checked = 0
     for layout in (MemLayout(), ExtendedHeader(10, 256, 16)):
@@ -180,7 +235,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dtime", type=float, default=1.0)
     parser.add_argument("--root-gates", type=int, default=2)
-    parser.add_argument("--mode", choices=("fixed", "predicate", "lookup", "shifted", "shifted-two"), nargs="+")
+    parser.add_argument("--mode", choices=MODES, nargs="+")
     parser.add_argument("--adjacent-roots", action="store_true")
     parser.add_argument("--check", type=Path, help="verify a stored layout witness, without invoking CP-SAT")
     args = parser.parse_args()

@@ -19,6 +19,8 @@ The native compiler replays both headers and passes dataflow for the following a
 | D3 at late output positions, with digit FLOW | 974 | 52,503 | 1,730 | 115 | 877 |
 | D3 in Indices and D5 in Values, with digit FLOW | 936 | 52,503 | 1,742 | 121 | 878 |
 | Both D3 and D5 in Indices, with digit FLOW | 1,026 | 52,503 | 1,771 | 139 | 878 |
+| Solver-selected layout, unrestricted zone | 924 | 52,512 | 1,716 | 107 | 876 |
+| Solver-selected layout, D3 and D5 in Indices | 1,030 | 52,503 | 1,773 | 139 | 878 |
 
 The 934 arm's D5 arithmetic is 256 lanes and its D9 arithmetic remains 512. It adds 272 lanes at D7, primarily from transferring the eight loaded anchors to a contiguous vector. It adds 512 at R14 because relocating D3 changes which provider applies at the second visit. Restoring named R14 forms and choosing FLOW to construct the D7 digit remove those two major charges. The lower-area 923 build still waits on the borrowed tree epoch. In the shadow tape the first and median D10 hash heads issue at 166 and 533.5. In the 923 tape they issue at 597 and 675.5. The D10 heads occur after a burst of D9 work and restoration of the borrowed tail. Moving D3 away from Values does not remove this fence. Keeping both shallow tables in Indices also pushes LOAD beyond 880 capacity before scheduling.
 
@@ -52,3 +54,5 @@ uv run python -m scripts.research.compact_signed_d5 --check docs/studies/signed-
 ```
 
 The matched 920/923 descriptors both use `source_offset=408`, `steps=[32,-32]`, and `tree_prefix=16`. Toggle `digit_flow` to compare the two D7 producers. The other placement controls use `(offset, steps, prefix)` values `(472,[32,96],40)`, `(216,[-32,-96],56)`, and `(152,[32,-32],104)` respectively. Use a build slot for native measurements. The layout search scores the measured R14 fence and a calibrated issue-count estimate. Replay supplies full timing and proof.
+
+The search consumed 0.00644 deterministic units for the unrestricted proposal `408/[-32,36]/16` and 0.000543 for the all-Indices proposal `136/[32,-32]/104` with `--zone all-indices`. Both solves returned `OPTIMAL` on the layout objective and chose digit FLOW. The native replays reached 924 and 1,030 cycles. Use the radius-20 shadow tape as `$SHADOW`.
