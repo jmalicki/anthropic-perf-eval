@@ -31,7 +31,7 @@ class Tile:
 
 
 def dense_tiles(width: int = VLEN):
-    """Enumerate distinct fields with one contiguous child output per vector fold."""
+    """Enumerate dense tiles and allow unused VLOAD lanes to cross either edge."""
     if width < 2 or width % 2:
         raise ValueError("an even vector width is required")
     rows = width // 2
@@ -42,7 +42,7 @@ def dense_tiles(width: int = VLEN):
             windows = []
             for row, parent in enumerate(parents):
                 left = child_base + 2 * row
-                minimum = max(0, max(left + 1, parent) - width + 1)
+                minimum = max(left + 1, parent) - width + 1
                 windows.append(range(minimum, min(left, parent) + 1))
             for starts in product(*windows):
                 ports = tuple(
@@ -59,7 +59,7 @@ def port_counts(tile: Tile):
 def choose_tile():
     choices = list(dense_tiles())
     child_fixed = [tile for tile in choices if port_counts(tile)[:2] == (1, 1)]
-    tile = min(child_fixed, key=lambda tile: port_counts(tile)[2])
+    tile = min(child_fixed, key=lambda tile: (port_counts(tile)[2], max(0, -min(tile.starts))))
     return tile, {
         "dense_layouts": len(choices),
         "fixed_roles": sum(port_counts(tile) == (1, 1, 1) for tile in choices),
@@ -371,7 +371,9 @@ def main() -> int:
         source = constructors[0]
         tile, geometry = choose_tile()
         end_of_footprint = 3 * table.records - 3 * len(tile.parents) + max(tile.starts) + VLEN
-        if table.first_index_offset + end_of_footprint > layouts[0].size - layouts[0].idx_p:
+        if table.first_index_offset + min(tile.starts) < 0 or (
+            table.first_index_offset + end_of_footprint > layouts[0].size - layouts[0].idx_p
+        ):
             raise ValueError("selected tile exceeds the available indices/values backing")
         reports = []
         for mode, projected, move_loads in (

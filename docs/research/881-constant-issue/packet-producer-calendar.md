@@ -8,7 +8,7 @@ The existing table has 128 three-word packets. Its 48 aligned VSTOREs deliver tw
 
 A 12-word tile can place the eight child words next to one another in source-tree order. One tree VLOAD and one vector XOR then provide that entire span. The four parent XORs produce the remaining four words. A store can read across tile boundaries when several tiles are staged in consecutive scratch, so 48 existing aligned write addresses suffice.
 
-There are 372 geometries in this family. Each consists of a child span, a permutation of the four parent positions and a single eight-word read window per row. Every geometry changes at least one read port across rows. With fixed child ports, the best geometry uses three parent ports.
+There are 2,564 geometries in this family. Each consists of a child span, a permutation of the four parent positions and a single eight-word read window per row. Unused read lanes may cross either tile edge. Every geometry changes at least one read port across rows. With fixed child ports, the best geometry uses three parent ports.
 
 | Row | VLOAD start in tile | Left child lane | Right child lane | Parent lane |
 |---:|---:|---:|---:|---:|
