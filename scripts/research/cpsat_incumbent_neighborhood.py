@@ -15,6 +15,8 @@ import re
 from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
+from scripts.research.solver_budget import budget_stop
+
 _OPERATION = re.compile(
     r"(?:c(\d+)|alu_c(\d+)_\d+|fma_cycle_(\d+)|shift_(\d+)|select_choice_(\d+)|const_choice_(\d+)|const_choice_enc_(\d+)_\d+)"
 )
@@ -308,14 +310,8 @@ def solve(proto, goal, budget, wall, seed, incumbent, anchors):
     status = solver.status_name(solver.solve(model, callback))
     r = solver.response_proto
     consumed = r.deterministic_time
-    proof = status in ("INFEASIBLE", "OPTIMAL")
-    stop = (
-        "proof"
-        if proof
-        else "deterministic budget"
-        if consumed >= budget
-        else ("wall-clock backstop" if r.wall_time >= wall * 0.999 else "other")
-    )
+    stop = budget_stop(status, consumed, p.max_deterministic_time, r.wall_time, p.max_time_in_seconds)
+    stop = {"dtime": "deterministic budget", "early stop": "other", "invalid model": "other"}.get(stop, stop)
     values = list(r.solution) if r.solution else None
     return (
         {
