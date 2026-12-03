@@ -146,6 +146,7 @@ class Outcome:
     reference: Program | None = None
     bounds: list[Bound] = field(default_factory=list)
     note: str = ""
+    reference_controls: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -1425,41 +1426,91 @@ def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
 # Round-prefix rungs: k-round kernels vs public prefix slices with the state stored back
 # ============================================================================
 
-PREFIX_SOURCES = SLICE_SOURCES + ("scripts/research/prefix_slice.py", "scripts/reschedule_kernel.py")
+PREFIX_SOURCES = SLICE_SOURCES + (
+    "scripts/research/prefix_slice.py",
+    "verification/memory_alias.py",
+    "upstream/tests/frozen_problem.py",
+)
 PREFIX_REFERENCE_DTIME = 10.0  # CP-SAT budget for the reference slice's own graph (floor 10: dtime accounting)
+PREFIX_REFERENCE_WORKERS = 4
+PREFIX_REFERENCE_SEED = 0
+PREFIX_FIXED_SOURCES = (
+    "scripts/research/prefix_fixed_reference.py",
+    "scripts/research/fixed_instruction_control.py",
+)
 
 
 def cached_prefix_slice(public: int, groups: int, rounds: int, out: Path) -> dict:
-    """prefix_slice.measure (with the CP-SAT schedule of the slice graph), run in a fresh interpreter
-    (Python OR-Tools) and cached like cached_slice (tape, groups, rounds, budget, sources); a hit is
-    executed and checked again."""
+    """Read or solve one prefix reference shared across compiler variants.
+
+    Keep the fixed-instruction arm in its own cache so an existing optional-shift or renamed run
+    can supply the original slice without solving those arms again. Replay cached tapes on a hit.
+    """
     import hashlib
 
+    from scripts.research.prefix_fixed_reference import verify
     from scripts.research.prefix_slice import check
 
     tape_path = public_tape(public)
     tape = json.loads(tape_path.read_text())
-    key = f"{tape_sha(tape)}\0{groups}\0{rounds}\0{PREFIX_REFERENCE_DTIME}\0"
-    digest = hashlib.sha256(key.encode())
+    key = (
+        tape_sha(tape),
+        tape["forest_height"],
+        tape["batch_size"],
+        tape["rounds"],
+        groups,
+        rounds,
+        PREFIX_REFERENCE_DTIME,
+        PREFIX_REFERENCE_WORKERS,
+        PREFIX_REFERENCE_SEED,
+    )
+    digest = hashlib.sha256(json.dumps(key).encode())
     for source in PREFIX_SOURCES:
         digest.update((ROOT / source).read_bytes() + b"\0")
     path = out / "prefix-slices" / f"{digest.hexdigest()[:24]}.g{groups}.r{rounds}.json"
     if path.exists():
         row = json.loads(path.read_text())
         programs = [("original", row["original"]), ("rescheduled", row["rescheduled"])]
-        programs += [("cpsat", row["cpsat"])] if row.get("cpsat", {}).get("bundles") else []
+        programs += [("cpsat", row["cpsat"])] if (row.get("cpsat") or {}).get("bundles") else []
         for kind, entry in programs:
             bundles = entry["bundles"] if kind == "cpsat" else row[f"{kind}_bundles"]
             cycles = check(tape, bundles, groups, rounds, tuple(range(20_000, 20_064)))
             if cycles != entry["cycles"]:
                 raise RuntimeError(f"cached {kind} prefix slice ran {cycles} cycles, cache says {entry['cycles']}")
-        return row
-    row = call_isolated(
-        "scripts.research.prefix_slice:measure_path", str(tape_path), groups, rounds, PREFIX_REFERENCE_DTIME
-    )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(row) + "\n")
-    return row
+    else:
+        row = call_isolated(
+            "scripts.research.prefix_slice:measure_path",
+            str(tape_path),
+            groups,
+            rounds,
+            PREFIX_REFERENCE_DTIME,
+            PREFIX_REFERENCE_WORKERS,
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(row) + "\n")
+
+    digest.update(json.dumps(row["original_bundles"]).encode())
+    for source in PREFIX_FIXED_SOURCES:
+        digest.update((ROOT / source).read_bytes() + b"\0")
+    fixed_path = out / "prefix-fixed-slices" / f"{digest.hexdigest()[:24]}.g{groups}.r{rounds}.json"
+    if fixed_path.exists():
+        fixed = json.loads(fixed_path.read_text())
+        if "bundles" in fixed and verify(tape, row["original_bundles"], fixed, groups, rounds) != fixed["cycles"]:
+            raise RuntimeError("cached fixed-instruction prefix slice has inconsistent cycle counts")
+    else:
+        fixed = call_isolated(
+            "scripts.research.prefix_fixed_reference:measure_path",
+            str(tape_path),
+            str(path),
+            groups,
+            rounds,
+            PREFIX_REFERENCE_DTIME,
+            PREFIX_REFERENCE_WORKERS,
+            PREFIX_REFERENCE_SEED,
+        )
+        fixed_path.parent.mkdir(parents=True, exist_ok=True)
+        fixed_path.write_text(json.dumps(fixed) + "\n")
+    return row | {"fixed_cpsat": fixed}
 
 
 def prefix_native_row(groups: int, rounds: int, variant: str, out: str, solver_options: dict) -> dict:
@@ -1485,14 +1536,18 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
         cycles = {"original": row["original"]["cycles"], "rescheduled": row["rescheduled"]["cycles"]}
         if solved_ref.get("bundles"):
             programs["cpsat"], cycles["cpsat"] = solved_ref["bundles"], solved_ref["cycles"]
+        fixed_ref = row["fixed_cpsat"]
+        if "bundles" in fixed_ref:
+            programs["fixed_cpsat"], cycles["fixed_cpsat"] = fixed_ref["bundles"], fixed_ref["cycles"]
         kind = min(cycles, key=lambda k: (cycles[k], k != "original"))
+        chosen_solve = {"cpsat": solved_ref, "fixed_cpsat": fixed_ref}.get(kind, {})
         reference = Program.from_bundles(
             programs[kind],
             ctx,
             f"values[0:{batch}] after {rounds} rounds vs the frozen reference on the full b256 image, "
             f"{row['check_seeds'][2]} inputs; slice closure sampled ({row['traced_inputs']} traced inputs)",
             cycles=cycles[kind],
-            solver_status=solved_ref.get("status", "") if kind == "cpsat" else "",
+            solver_status=chosen_solve.get("status", ""),
             note=f"{public} slice ({row['kept_slots']} slots) + stores, {kind} program (original order "
             f"{cycles['original']}, greedy reschedule {cycles['rescheduled']}"
             + (
@@ -1501,7 +1556,9 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
                 if solved_ref
                 else ""
             )
-            + f"); restore constant {row['restore_constant']:#x}",
+            + f", fixed-instruction CP-SAT {fixed_ref['status']} {fixed_ref.get('cycles')} "
+            f"(bound {fixed_ref['bound']:.0f}, {fixed_ref['deterministic_time']:.2f} dtime of {fixed_ref['budget']}, "
+            f"{fixed_ref['workers']} workers); restore constant {row['restore_constant']:#x}",
         )
         bounds = [Bound(row["graph_critical_path"], "reference slice graph (kept addresses)", "longest latency path")]
         renamed = row.get("renamed") or {}
@@ -1521,6 +1578,10 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
             )
         if solved_ref.get("status") == "OPTIMAL":
             bounds.append(Bound(int(solved_ref["bound"]), "reference slice graph (kept addresses)", "CP-SAT OPTIMAL"))
+        if fixed_ref["status"] == "OPTIMAL":
+            bounds.append(
+                Bound(int(fixed_ref["bound"]), "reference slice exact instructions and addresses", "CP-SAT OPTIMAL")
+            )
         solver = ctx.native_cpsat
         if variant == "base":
             native_row = call_isolated(
@@ -1562,7 +1623,12 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
             solver_status=status,
             note=f"{how}, " + (solver.describe() if solver else "greedy") + (f"; {cost}" if cost else ""),
         )
-        return Outcome(native=native, reference=reference, bounds=bounds + solved)
+        return Outcome(
+            native=native,
+            reference=reference,
+            bounds=bounds + solved,
+            reference_controls={"fixed_cpsat": {k: v for k, v in fixed_ref.items() if k != "bundles"}},
+        )
 
     return run
 
@@ -2155,7 +2221,9 @@ FAMILY_NOTES = {
         "Reproduce the full-model CP-SAT comparison with "
         "`uv run python -m scripts.reduced_ladder --family round-prefix --native-cpsat 10`. "
         "The native and reference solves each have a budget of 10 deterministic time units and use four workers. "
-        "The native builds use the makespan objective, checked symmetry rows and every capacity constraint group."
+        "The native builds use the makespan objective, checked symmetry rows and every capacity constraint group. "
+        "The [fixed-instruction control](round-prefix-fixed-instruction.md) retimes each donor's exact slice "
+        "alongside the optional VALU-to-ALU shift solve and the renamed relaxation."
     ),
     "public-fragment": (
         "Retained slices of public tapes replayed in their original bundles. Their spans are not compacted "
