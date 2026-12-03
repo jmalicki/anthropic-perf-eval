@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from scripts.memory_contract_report import report as memory_frame_report
-from scripts.research.greedy_neighbourhood import ROOT, build_one
+from scripts.research.greedy_neighbourhood import ROOT, build_one, valid
 
 PROFILES = {
     "bank": list(range(32)),
@@ -71,7 +71,7 @@ def main():
                 if op["source_info"]["round"] in (14, 15) and op["source_info"]["phase"] == "tree_access"
             )
             row["last_packet_visits"] = {f"{round}.{op}": count for (round, op), count in sorted(tail_reads.items())}
-        success &= bool(row.get("passed") and row.get("proved") and row.get("frames_preserved"))
+        success &= valid(row) and bool(row.get("frames_preserved"))
         print(json.dumps({"profile": profile, "banked": banked, **row}), flush=True)
     return 0 if success else 1
 
