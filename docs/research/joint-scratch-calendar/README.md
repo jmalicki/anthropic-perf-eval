@@ -12,8 +12,9 @@ Bases must fit the source-clock lifetimes against fixed components. CP-SAT enfor
 scratch WAR and WAW order for the selected bases and rules out source-clock
 collisions between movable components. Issue capacities are exact at each tick,
 including synchronous scalar encoding of eligible vector instructions. A solution
-is reallocated and checked at both clock vectors, then the emitted program is
-compared against the original on both header layouts.
+is reallocated and checked at both clock vectors. Emission preserves the solved
+clocks, including charged gaps, and compares the program against the original
+on both header layouts.
 
 The candidate lists were ranked by their ability to avoid scratch reuse arcs that
 block individual pressure-reducing moves in the proposed clock vector. These are
@@ -85,14 +86,19 @@ specific input tape.
 ```sh
 study=docs/research/joint-scratch-calendar
 run=$(mktemp -d)
-uv run --locked python -m scripts.research.joint_scratch_calendar "$recolored" \
+joint_scratch() {
+    uv run --locked python scripts/build_slot.py run --slot S \
+        --who joint-scratch --purpose 'Exact retiming and scratch placement comparison' --minutes 6 -- \
+        uv run --locked python -m scripts.research.joint_scratch_calendar "$recolored" "$@"
+}
+joint_scratch \
     --horizon 880 --advance 2 --delay 1 --hint "$study/hint-2-1.json.gz" \
     --dtime 8 --out "$run/fixed.json"
-uv run --locked python -m scripts.research.joint_scratch_calendar "$recolored" \
+joint_scratch \
     --horizon 880 --advance 2 --delay 1 --hint "$study/hint-2-1.json.gz" \
     --component 72766 72932 72934 2761 2430 70338 72926 73586 \
     --dtime 8 --out "$run/joint-2-1.json"
-uv run --locked python -m scripts.research.joint_scratch_calendar "$recolored" \
+joint_scratch \
     --horizon 880 --advance 3 --delay 2 --hint "$study/hint-3-2.json.gz" \
     --component 72766 73634 73114 2761 2430 2600 2828 72932 \
     --dtime 12 --out "$run/joint-3-2.json"

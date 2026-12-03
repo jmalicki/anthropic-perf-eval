@@ -261,7 +261,10 @@ def materialize(tape, source: PhysicalGraph, model: JointModel, bases: dict[int,
         raise ValueError("scratch choices changed the original memory dependency graph")
     shiftable = {i for i, op in enumerate(physical.ops) if op.engine == "valu" and op.slot[0] not in NON_SHIFTABLE}
     shifted = _recover_shifted(physical, clocks, shiftable)
-    output = tape | {"instrs": emit(physical, clocks, shifted)}
+    emitted = emit(physical, clocks, shifted, preserve_empty_ticks=True)
+    if len(emitted) != max(clocks, default=-1) + 1:
+        raise ValueError("emission changed the solved calendar length")
+    output = tape | {"instrs": emitted}
     if "physical_postpass" in output:
         output["parent_physical_postpass"] = output.pop("physical_postpass")
     verify_reference(output, tape)

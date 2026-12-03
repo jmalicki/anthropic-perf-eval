@@ -60,3 +60,37 @@ def test_shared_candidate_words_preserve_same_cycle_source_reads():
     assert pair_edges([left], 0, {0: [conflicting]}, 0) is None
     assert against_fixed([left], 0, [[right]], [[right.born]]) == ((0, 2, 1), (1, 2, 0))
     assert against_fixed([left], 0, [[conflicting]], [[conflicting.born]]) is None
+
+
+def test_materialization_preserves_empty_issue_ticks():
+    code = [{"load": [["const", 0, 1]]}, {"alu": []}, {"alu": [["+", 1, 0, 0]]}]
+    tape = {"forest_height": 3, "batch_size": 8, "rounds": 1, "instrs": code}
+    _, physical = lift_source(tape)
+    layout = ScratchLayout(code, SCRATCH_SIZE)
+    joint = build_joint(physical, layout, [], 3, advance=0, delay=0, max_bases=1, hint=[0, 2])
+    solver, status = run(joint)
+    assert status == cp_model.OPTIMAL
+    bases, clocks = joint.assignment(solver)
+    assert clocks == [0, 2]
+    output, _ = materialize(tape, physical, joint, bases, clocks)
+    assert output["instrs"] == code
+
+    # The gap also survives when a vector issues as eight scalar lanes.
+    code = [
+        {"load": [["const", 0, 1]]},
+        {"alu": []},
+        {"valu": [["+", 8 + 8 * i, 0, 0] for i in range(6)]},
+        {"valu": [["+", 56, 0, 0]]},
+    ]
+    tape = tape | {"instrs": code}
+    _, physical = lift_source(tape)
+    layout = ScratchLayout(code, SCRATCH_SIZE)
+    clocks = [0, *([2] * 7)]
+    joint = build_joint(physical, layout, [], 3, advance=1, delay=0, max_bases=1, hint=clocks)
+    bases = {root: component.origin for root, component in layout.components.items()}
+    output, evidence = materialize(tape, physical, joint, bases, clocks)
+    assert len(output["instrs"]) == 3
+    assert output["instrs"][1] == {"alu": []}
+    assert len(output["instrs"][2]["valu"]) == 6
+    assert len(output["instrs"][2]["alu"]) == 8
+    assert evidence["shifted_vectors"] == 1
