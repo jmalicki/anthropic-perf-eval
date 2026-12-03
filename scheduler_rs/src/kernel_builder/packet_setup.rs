@@ -1003,6 +1003,10 @@ mod tree_span_tests {
 
     #[test]
     fn stored_prefix_read_includes_tree_tail_and_excludes_value_bank() {
+        use crate::kernel_builder::memory_contract::test_ops::op;
+        use crate::kernel_builder::memory_deps::compute_memory_dependencies;
+        use crate::types::{MemEdgeKind, Operand, VReg};
+
         let table = PacketTable {
             depth: 7,
             fields: TerminalTwoHop::PREFIX_FIELDS,
@@ -1012,11 +1016,21 @@ mod tree_span_tests {
         };
         let read = table.read_location();
         assert_eq!(TerminalTwoHop::prefix_start(7, 37), TerminalTwoHop::PREFIX_TREE_WORDS as i64 - 4);
-        for word in 2043..2047 {
-            assert!(read.may_alias(&MemLocation::word(MemRegion::Tree, word)));
-        }
+        let address = Operand::VReg(VReg::scalar(1));
+        let scalar = Operand::VReg(VReg::scalar(2));
+        let value_bank = MemLocation::block(MemRegion::Values, 248, VLEN as u32);
         assert!(read.may_alias(&MemLocation::word(MemRegion::Tree, 7)));
-        assert!(!read.may_alias(&MemLocation::block(MemRegion::Values, 248, VLEN as u32)));
+        assert!(!read.may_alias(&value_bank));
+        for word in 2043..2047 {
+            let tail = MemLocation::word(MemRegion::Tree, word);
+            let mut ops = [
+                op(0, Opcode::Store, None, vec![address.clone(), scalar.clone()], tail),
+                op(1, Opcode::Vstore, None, vec![address.clone(), Operand::VReg(VReg::vector(3))], value_bank),
+                op(2, Opcode::Vload, Some(VReg::vector(4)), vec![address.clone()], read),
+            ];
+            compute_memory_dependencies(&mut ops).unwrap();
+            assert_eq!(ops[2].mem_deps, vec![(0, MemEdgeKind::Raw)], "tree word {word}");
+        }
     }
 
     fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
