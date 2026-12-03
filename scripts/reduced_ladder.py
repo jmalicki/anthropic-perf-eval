@@ -1241,6 +1241,7 @@ def slice_cache_key(tape: dict, groups: int) -> str:
     for source in (
         *SLICE_SOURCES,
         SLICE_FIXED_SOURCE,
+        "scripts/research/solver_budget.py",
         "verification/memory_alias.py",
         "upstream/tests/frozen_problem.py",
     ):

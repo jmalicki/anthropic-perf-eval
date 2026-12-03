@@ -32,15 +32,7 @@ def solve_fixed(graph, hint, original_bundles, deterministic_time, *, workers=4,
     schedule, shifted, info = cpsat(
         graph, hint, deterministic_time, time_limit, workers=workers, valu_shift=False, log=False, seed=seed
     )
-    if info["status"] in ("OPTIMAL", "INFEASIBLE"):
-        stop = "proof"
-    elif info["hit_wall_clock"]:
-        stop = "wall-clock backstop"
-    elif info["deterministic_time"] >= deterministic_time:
-        stop = "deterministic budget"
-    else:
-        stop = "other"
-    result = info | dict(budget=deterministic_time, workers=workers, seed=seed, stop=stop, valu_shift=False)
+    result = info | dict(budget=deterministic_time, workers=workers, seed=seed, valu_shift=False)
     if schedule is None:
         return result
     if shifted:

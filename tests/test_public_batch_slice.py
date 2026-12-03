@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from scripts.research.public_batch_slice import best_schedule, check, measure, slice_tape, thinned_program, word_effects
@@ -38,10 +40,15 @@ def test_measure_reschedules_and_checks():
 
 
 @pytest.mark.deep
-def test_fixed_instructions_are_solved_and_replayed():
+def test_fixed_instructions_are_solved_and_replayed(tmp_path):
+    from scripts.reduced_ladder import call_isolated
     from scripts.research.fixed_instruction_control import check_identity
 
-    row = measure(_tape(), 1, check_seeds=tuple(range(650, 658)), cpsat_dtime=1.0)
+    path = tmp_path / "tape.json"
+    path.write_text(json.dumps(_tape()))
+    row = call_isolated(
+        "scripts.research.public_batch_slice:measure_path", str(path), 1, tuple(range(650, 658)), "alias", 1.0, 1
+    )
     solved = row["cpsat"]
     assert solved["status"] == "OPTIMAL"
     assert solved["bound"] == solved["cycles"]

@@ -144,6 +144,8 @@ def cpsat(
     """Minimise makespan over the graph; returns (start, shifted op set, info dict)."""
     from ortools.sat.python import cp_model
 
+    from scripts.research.solver_budget import budget_stop
+
     c = condense(g)
     lo = asap(g, c)
     h = heights(g, c)
@@ -191,18 +193,18 @@ def cpsat(
     p.linearization_level = 2
     p.cp_model_probing_level = 2
     p.randomize_search = True
-    t0 = time.perf_counter()
     status = solver.Solve(m)
-    elapsed = time.perf_counter() - t0
+    response = solver.ResponseProto()
+    name = solver.StatusName(status)
+    stop = budget_stop(name, response.deterministic_time, deterministic_time, response.wall_time, time_limit)
     info = {
-        "status": solver.StatusName(status),
+        "status": name,
         "objective": solver.ObjectiveValue() if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else None,
         "bound": solver.BestObjectiveBound(),
-        "deterministic_time": solver.deterministic_time,
-        "wall_seconds": round(elapsed, 1),
-        # A partial response near the wall deadline is load-sensitive even
-        # when one presolve/search batch also crosses its deterministic limit.
-        "hit_wall_clock": elapsed >= time_limit * 0.98 and status in (cp_model.FEASIBLE, cp_model.UNKNOWN),
+        "deterministic_time": response.deterministic_time,
+        "wall_seconds": round(response.wall_time, 1),
+        "hit_wall_clock": stop == "wall-clock backstop",
+        "stop": stop,
         "horizon": horizon,
     }
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):

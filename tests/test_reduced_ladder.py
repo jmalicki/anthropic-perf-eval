@@ -153,7 +153,7 @@ def test_slice_program_retains_unknown_even_with_a_checked_fallback(tmp_path):
         "rescheduled": {"cycles": 1},
         "cpsat": {
             "status": "UNKNOWN",
-            "stop": "deterministic budget",
+            "stop": "dtime",
             "bound": 0.0,
             "hit_wall_clock": False,
             "deterministic_time": 1.0,
