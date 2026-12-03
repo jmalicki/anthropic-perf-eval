@@ -11,6 +11,10 @@ The initial build at `7a285575294a471f9da9031d98119a4e8e4cd4b4` and the clean re
 
 The reserve tape passes symbolic machine dataflow, strict vendored correctness and speed tests, and frame-preserving checks on both the frozen seven-word and local eight-word headers. Both layouts replay at 883 cycles for seeds 123 and 9241. Temporal SSA equivalence against the late-CSE control proves the final values and protected memory on both layouts with zero SMT queries. Arithmetic work remains 995 lanes above the raw issue capacity of an 861-cycle schedule.
 
+## Fixed physical graph bound
+
+The union of physical scratch and memory dependencies for the two headers has an 882-cycle critical path. Within that graph, 703 FLOW instructions each have at least 180 cycles of dependent work after their issue cycle. All 703 therefore need slots in the first `makespan - 180` cycles. With one FLOW slot per cycle, `makespan >= 703 + 180 = 883`. This certifies optimality for the lifted graph even with synchronous VALU-to-ALU shifts. Changing scratch assignments, dependencies or the set of FLOW instructions changes the graph to which the bound applies.
+
 The CI pin checks the instruction and saved-kernel digests, resource counts, symbolic machine dataflow, strict frozen grading and both memory frames. To reproduce it locally after installing the project environment, run the release build and pinned test in a build slot.
 
 ```sh
@@ -29,4 +33,33 @@ uv run python scripts/build_slot.py run --slot any-build --who reserve-replay \
     uv run python -m scripts.research.greedy_neighbourhood \
     --plan docs/studies/stage1-graded-883-plan.json --control-only \
     --only plan/justify10 --out artifacts/native-883
+```
+
+Compute the fixed-graph certificate from the exported tape in a fresh process.
+
+```sh
+uv run python scripts/build_slot.py run --slot any-build --who reserve-floor \
+    --purpose 'check the fixed-graph FLOW tail' --minutes 2 -- \
+    uv run python - artifacts/native-883/control.plan.justify10.kernel.json <<'PY'
+import json
+import sys
+from pathlib import Path
+
+from scripts.kernel_lift import NON_SHIFTABLE, asap, condense, heights
+from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
+from scripts.reschedule_kernel import capacity_window_floor
+from verification.memory_alias import MemLayout
+
+code = json.loads(Path(sys.argv[1]).read_bytes())["instrs"]
+graph = lift_tape(code, [MemLayout(10, 256, 16), ExtendedHeader(10, 256, 16)])
+components = condense(graph)
+heads, tails = asap(graph, components), heights(graph, components)
+shiftable = {i for i, op in enumerate(graph.ops)
+             if op.engine == "valu" and op.slot[0] not in NON_SHIFTABLE}
+assert max(a + h for a, h in zip(heads, tails)) == 882
+assert sum(op.engine == "flow" and tails[i] >= 181 for i, op in enumerate(graph.ops)) == 703
+assert capacity_window_floor(graph, heads, tails, shiftable) == dict(
+    bound=883, side="tail", threshold=180, engine="flow", work=703, capacity=1,
+)
+PY
 ```
