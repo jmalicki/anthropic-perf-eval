@@ -293,6 +293,33 @@ impl Expansion {
         Ok(Expansion { ops: out, program_len: n, optional, output_reads, groups: groups.to_vec() })
     }
 
+    /// Shared SUB timing and scratch model reads fixed SSA definitions. Those
+    /// definitions must remain present under every group choice.
+    #[cfg(feature = "cpsat")]
+    pub(crate) fn check_shared_subtractions(
+        &self,
+        groups: &[super::cse_groups::CseGroup],
+        vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
+    ) -> Result<(), String> {
+        let defs: HashMap<_, _> = self.ops.iter().enumerate().filter_map(|(i, op)| Some((op.dest?, i))).collect();
+        let aliases = vector_group_lanes
+            .map_or_else(ScratchAliases::default, |lanes| ScratchAliases::new(lanes, |v| defs.contains_key(v)));
+        for group in groups {
+            if defs.contains_key(&group.sub_temp_vreg) {
+                return Err("alternative groups and shared CSE groups use the same temporary VReg".into());
+            }
+            if group
+                .input_producers(&defs, &aliases)
+                .iter()
+                .chain(&group.consumer_indices)
+                .any(|&i| self.optional.get(i).is_none_or(Option::is_some))
+            {
+                return Err("alternative groups overlap the mandatory definitions of shared CSE groups".into());
+            }
+        }
+        Ok(())
+    }
+
     /// True when some op is optional.
     pub fn any(&self) -> bool {
         self.optional.iter().any(Option::is_some)
@@ -517,8 +544,16 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
             order.extend(t.iter().copied());
         }
     }
-    let mut out: Vec<SsaOp> = Vec::with_capacity(exp.ops.len());
+    // A compiler may reserve shared pure setup at the end of the inline
+    // program to keep original hint indices. Once a chosen template reads
+    // that setup, restore its def-before-use order without moving memory ops.
+    let mut seen = vec![None; exp.ops.len()];
+    let mut ordered = Vec::with_capacity(order.len());
     for i in order {
+        place_optional_setup(i, exp, &idx_of, &present, &mut seen, &mut ordered)?;
+    }
+    let mut out: Vec<SsaOp> = Vec::with_capacity(exp.ops.len());
+    for i in ordered {
         let op = &exp.ops[i];
         if !present[i] {
             continue;
@@ -562,6 +597,44 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
     Ok(out)
 }
 
+fn place_optional_setup(
+    i: usize,
+    exp: &Expansion,
+    idx_of: &HashMap<usize, usize>,
+    present: &[bool],
+    seen: &mut [Option<bool>],
+    order: &mut Vec<usize>,
+) -> Result<(), String> {
+    if !present[i] || seen[i] == Some(true) {
+        return Ok(());
+    }
+    if seen[i] == Some(false) {
+        return Err(format!("cycle through optional setup at op {}", exp.ops[i].id));
+    }
+    seen[i] = Some(false);
+    let op = &exp.ops[i];
+    for &d in &op.dep_ids {
+        let Some(&j) = idx_of.get(&d) else { continue };
+        if !present[j] || seen[j] == Some(true) || !matches!(exp.optional[j], Some(Optional::Producer { .. })) {
+            continue;
+        }
+        let setup = &exp.ops[j];
+        if !setup.mem_deps.is_empty()
+            || !matches!(
+                (setup.engine, setup.opcode),
+                (crate::types::Engine::Alu | crate::types::Engine::Valu, _)
+                    | (crate::types::Engine::Load, crate::types::Opcode::Const)
+            )
+        {
+            continue;
+        }
+        place_optional_setup(j, exp, idx_of, present, seen, order)?;
+    }
+    order.push(i);
+    seen[i] = Some(true);
+    Ok(())
+}
+
 /// Apply a whole-kernel solve's alternative-group choice to the builder's program: rebuild the
 /// expansion the solve used, resolve it with the solve's cycles (program ops then template ops)
 /// and rebuild `vreg_def`. Move the exported constraint rows to the same index space as
@@ -574,6 +647,7 @@ pub fn apply_resolution(
     cycles: &[i32],
     resolution: Option<&AltResolution>,
     schedule_constraints: &mut Vec<ScheduleConstraint>,
+    cse_groups: &mut Vec<super::cse_groups::CseGroup>,
 ) -> Result<(), String> {
     let Some(res) = resolution else { return Ok(()) };
     if groups.is_empty() {
@@ -589,7 +663,13 @@ pub fn apply_resolution(
         res.absent_producers.len()
     );
     let resolved = resolve(&exp, cycles, res)?;
-    *schedule_constraints = remap_resolved_constraints(schedule_constraints, &exp.ops, &resolved)?;
+    let constraints = remap_resolved_constraints(schedule_constraints, &exp.ops, &resolved)?;
+    if !cse_groups.is_empty() {
+        let positions: HashMap<_, _> = resolved.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
+        let old_to_new: Vec<_> = ops.iter().map(|op| positions.get(&op.id).copied()).collect();
+        super::cse_groups::remap_cse_indices(cse_groups, &old_to_new)?;
+    }
+    *schedule_constraints = constraints;
     *ops = resolved;
     // Definers follow the choice; entries of absent ops go (vector-group aliases of present
     // definers stay).
@@ -853,7 +933,17 @@ mod tests {
             Ordering { before_idx: 1, after_idx: 7 },
         ];
 
-        apply_resolution(&mut ops, &mut vreg_def, &[group], None, &cycles, Some(&resolution), &mut rows).unwrap();
+        apply_resolution(
+            &mut ops,
+            &mut vreg_def,
+            &[group],
+            None,
+            &cycles,
+            Some(&resolution),
+            &mut rows,
+            &mut Vec::new(),
+        )
+        .unwrap();
 
         assert_eq!(ops.iter().map(|op| op.id).collect::<Vec<_>>(), [1, 2, 3, 101, 102, 5]);
         assert_eq!(
@@ -1179,7 +1269,38 @@ mod cpsat_tests {
     }
 
     #[test]
-    fn whole_kernel_solve_refuses_nonempty_cse_with_alternatives() {
+    fn whole_kernel_solve_keeps_an_independent_shared_subtract_with_alternatives() {
+        use crate::cpsat_scheduler::SelectChoiceMode;
+
+        let (mut ops, groups) = selects(1);
+        let v = VReg::vector;
+        for id in [20, 21] {
+            let mut select =
+                op(id, Engine::Flow, Opcode::SelectChoice, Some(v(id as u32)), &[v(1), v(2), v(3)], &[1, 2, 3]);
+            select.sub_temp_vreg = Some(v(200 + id as u32));
+            ops.push(select);
+            ops.push(op(id + 10, Engine::Store, Opcode::Vstore, None, &[v(id as u32)], &[id]));
+        }
+        let cse = crate::cpsat_scheduler::build_cse_groups(&ops);
+        assert_eq!(cse.len(), 1);
+        let result = schedule_ssa_cpsat(
+            &ops,
+            SsaCpsatConfig {
+                select_choice_mode: SelectChoiceMode::ForceFma,
+                deterministic_time_limit: Some(1.0),
+                ..Default::default()
+            },
+            SsaCpsatHints { alt_groups: Some(&groups), cse_groups: Some(&cse), ..Default::default() },
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(result.alt_resolution.is_some());
+        assert!(result.cse_group_results[0].sub_active);
+    }
+
+    #[test]
+    fn whole_kernel_solve_refuses_shared_subtract_of_an_alternative_output() {
         let (mut ops, groups) = selects(1);
         let v = VReg::vector;
         for id in [20, 21] {

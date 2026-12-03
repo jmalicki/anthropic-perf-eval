@@ -1,0 +1,164 @@
+{
+  "horizon": 880,
+  "earlier": 880,
+  "later": 879,
+  "prices": [
+    {
+      "resource": "alu",
+      "start": 2,
+      "stop": 3,
+      "weight": 227
+    },
+    {
+      "resource": "alu",
+      "start": 5,
+      "stop": 6,
+      "weight": 58
+    },
+    {
+      "resource": "alu",
+      "start": 6,
+      "stop": 7,
+      "weight": 40
+    },
+    {
+      "resource": "alu",
+      "start": 7,
+      "stop": 8,
+      "weight": 10
+    },
+    {
+      "resource": "alu",
+      "start": 8,
+      "stop": 9,
+      "weight": 5
+    },
+    {
+      "resource": "flow",
+      "start": 0,
+      "stop": 1,
+      "weight": 3063
+    },
+    {
+      "resource": "flow",
+      "start": 1,
+      "stop": 2,
+      "weight": 2029
+    },
+    {
+      "resource": "flow",
+      "start": 2,
+      "stop": 4,
+      "weight": 213
+    },
+    {
+      "resource": "flow",
+      "start": 4,
+      "stop": 5,
+      "weight": 193
+    },
+    {
+      "resource": "arithmetic lanes",
+      "start": 2,
+      "stop": 3,
+      "weight": 129
+    },
+    {
+      "resource": "arithmetic lanes",
+      "start": 3,
+      "stop": 5,
+      "weight": 356
+    },
+    {
+      "resource": "arithmetic lanes",
+      "start": 5,
+      "stop": 6,
+      "weight": 359
+    },
+    {
+      "resource": "arithmetic lanes",
+      "start": 6,
+      "stop": 7,
+      "weight": 383
+    },
+    {
+      "resource": "arithmetic lanes",
+      "start": 7,
+      "stop": 8,
+      "weight": 406
+    },
+    {
+      "resource": "arithmetic lanes",
+      "start": 8,
+      "stop": 9,
+      "weight": 411
+    },
+    {
+      "resource": "arithmetic lanes",
+      "start": 9,
+      "stop": 877,
+      "weight": 417
+    },
+    {
+      "resource": "load",
+      "start": 0,
+      "stop": 1,
+      "weight": 3375
+    },
+    {
+      "resource": "load",
+      "start": 1,
+      "stop": 2,
+      "weight": 2340
+    },
+    {
+      "resource": "load",
+      "start": 2,
+      "stop": 3,
+      "weight": 1162
+    },
+    {
+      "resource": "load",
+      "start": 3,
+      "stop": 4,
+      "weight": 675
+    },
+    {
+      "resource": "load",
+      "start": 4,
+      "stop": 5,
+      "weight": 422
+    },
+    {
+      "resource": "load",
+      "start": 5,
+      "stop": 6,
+      "weight": 229
+    },
+    {
+      "resource": "load",
+      "start": 6,
+      "stop": 7,
+      "weight": 42
+    },
+    {
+      "resource": "load",
+      "start": 7,
+      "stop": 8,
+      "weight": 1
+    },
+    {
+      "resource": "store",
+      "start": 878,
+      "stop": 879,
+      "weight": 3333
+    },
+    {
+      "resource": "store",
+      "start": 879,
+      "stop": 880,
+      "weight": 10000
+    }
+  ],
+  "project_valu_shift": true
+}

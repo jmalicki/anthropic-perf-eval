@@ -31,7 +31,7 @@ use crate::kernel_builder::transform::header_read::apply_header_read;
 use crate::kernel_builder::transform::pointer_increments::apply_pointer_increments;
 use crate::kernel_builder::transform::route_produced_lanes::{apply_selected, RouteSelection};
 use crate::kernel_builder::transform::{
-    apply_early_branch_bit, apply_gather_xor, apply_hash_tail_fold, HashTailFoldRule, apply_index_early, apply_select_xor, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
+    apply_early_branch_bit, apply_early_select_bit, apply_gather_xor, apply_hash_tail_fold, HashTailFoldRule, apply_index_early, apply_select_xor, EarlyBranchBitSite, GatherXorRule, IndexEarlyRule, IndexEarlySites, SelectXorRounds,
     SelectXorRule,
 };
 use crate::kernel_builder::transform::{
@@ -43,6 +43,7 @@ use crate::kernel_builder::transform::{memory_forward::apply_memory_forward, Mem
 use crate::kernel_builder::transform::fused_load_window::apply_fused_load_window;
 use crate::kernel_builder::transform::pack_xor::{apply_pack_xor, apply_pack_xor_banks};
 use crate::kernel_builder::transform::packet_grandchild_bank;
+use crate::kernel_builder::transform::address_cse::apply_address_cse;
 use crate::kernel_builder::transform::pure_cse::apply_pure_cse;
 use crate::kernel_builder::transform::vector_constants::{apply_vector_constant_offers, apply_vector_constants};
 use crate::kernel_builder::SsaProgram;
@@ -106,6 +107,7 @@ pub fn apply_transform_with(
         TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
+        TransformKind::EarlySelectBit => rule_outcome(apply_early_select_bit(program, |_| true)?),
         TransformKind::PacketGrandchildBank => packet_grandchild_bank::apply(
             program,
             n_nodes.ok_or("packet-grandchild-bank needs the tree size")?,
@@ -119,8 +121,9 @@ pub fn apply_transform_with(
         )?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
-        TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
         TransformKind::UnitScaleFma => return Err("unit-scale-fma requires the transform pipeline".into()),
+        TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
+        TransformKind::AddressCse => rule_outcome(apply_address_cse(program, layout()?)?),
         TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
         TransformKind::VectorConstantsChoice => rule_outcome(apply_vector_constant_offers(program)?),
         TransformKind::PureCse => {
@@ -252,6 +255,7 @@ impl Pass for TransformPass {
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
         let mut transforms = ctx.config.compiler.transforms.clone();
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
+        let address_cse = transforms.contains(&TransformKind::AddressCse);
         let unit_fma = transforms.contains(&TransformKind::UnitScaleFma);
         transforms.retain(|&transform| !transform.is_late());
         let ordinal = ctx.config.compiler.route_lane_site;
@@ -260,7 +264,7 @@ impl Pass for TransformPass {
         ) {
             return Err("route_lane_site requires a terminal one-site lane routing transform".into());
         }
-        if transforms.is_empty() && !late_cse && !unit_fma && ctx.config.compiler.address_forms.is_empty() {
+        if transforms.is_empty() && !late_cse && !address_cse && !unit_fma && ctx.config.compiler.address_forms.is_empty() {
             return Ok("none".into());
         }
         if transforms.iter().rev().skip(1).any(|t| {
@@ -292,10 +296,10 @@ impl Pass for TransformPass {
             };
             let (program, outcome) = if t == TransformKind::TreeAccess {
                 apply_tree_access(program, ctx)?
-            } else if t == TransformKind::EarlyBranchBit {
+            } else if matches!(t, TransformKind::EarlyBranchBit | TransformKind::EarlySelectBit) {
                 let prefix = ctx.config.compiler.early_branch_bit_groups.as_deref();
                 let mut selected = Vec::new();
-                let (program, report) = apply_early_branch_bit(program, |site| {
+                let choose = |site: &EarlyBranchBitSite| {
                     let include = prefix.is_none_or(|prefix| {
                         site.round_group.is_some_and(|(round, group)| {
                             prefix.get(round as usize).is_some_and(|&n| (group as usize) < n)
@@ -305,7 +309,12 @@ impl Pass for TransformPass {
                         selected.extend(site.round_group);
                     }
                     include
-                })?;
+                };
+                let (program, report) = if t == TransformKind::EarlyBranchBit {
+                    apply_early_branch_bit(program, choose)?
+                } else {
+                    apply_early_select_bit(program, choose)?
+                };
                 let sites = if report.refused.is_some() { 0 } else { report.n_sites() };
                 if sites > 0 {
                     selected.sort_unstable();
@@ -429,13 +438,13 @@ impl Pass for TransformPass {
                         (None, TransformKind::AffinePacketAddress) => " (no exclusive three-bit packet address)".into(),
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
+                        (None, TransformKind::EarlySelectBit) => " (no qualifying branch bit for a live cached select predicate)".into(),
                         (None, TransformKind::PacketGrandchildBank) => format!(" ({})", outcome.summary),
                         (None, TransformKind::PackXor) => " (no selected exclusive lane packs feeding vector XOR)".into(),
                         (None, TransformKind::SharedRoute) => String::new(),
                         (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
                         (None, TransformKind::VectorConstantsChoice) => " (no live broadcast of a derivable constant)".into(),
-                        (None, TransformKind::PureCse | TransformKind::LatePureCse) => " (no eligible duplicate pure expressions)".into(),
-                        (None, TransformKind::UnitScaleFma) => " (no proven uniform unit multiplier)".into(),
+                        (None, TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse) => " (no eligible duplicate pure expressions)".into(),
                         (None, TransformKind::HashTailFold) => {
                             " (every restore's lazy word has another reader, e.g. the branch bit; values-only output?)".into()
                         }
@@ -537,6 +546,28 @@ impl Pass for TransformPass {
                 eprintln!("[transform] {summary}");
             }
             summaries.push(summary);
+        }
+        if address_cse {
+            let program = SsaProgram {
+                ops: std::mem::take(&mut ctx.ops),
+                vreg_def: std::mem::take(&mut ctx.vreg_def),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: std::mem::take(&mut ctx.const_alternatives),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: std::mem::take(&mut ctx.vector_group_lanes),
+            };
+            let (p, outcome) = apply_transform_with(program, TransformKind::AddressCse, batch_size, n_nodes)?;
+            if let Some(reason) = outcome.refused {
+                return Err(format!("address-cse refused: {reason}"));
+            }
+            ctx.ops = p.ops;
+            ctx.vreg_def = p.vreg_def;
+            ctx.vreg_count = p.vreg_count;
+            ctx.const_alternatives = p.const_alternatives;
+            ctx.zero_vreg = p.zero_vreg;
+            ctx.vector_group_lanes = p.vector_group_lanes;
+            ctx.transform_sites.push(("address-cse".into(), outcome.sites));
+            summaries.push(outcome.summary);
         }
         if unit_fma {
             let sites = crate::kernel_builder::transform::unit_scale_fma::lower(

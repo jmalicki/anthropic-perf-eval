@@ -444,8 +444,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
                 "a" => 'a',
                 "b" => 'b',
                 "c" => 'c',
+                "d" => 'd',
                 _ => return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "address_forms[{key}] = {form:?}: expected 'a', 'b' or 'c'"
+                    "address_forms[{key}] = {form:?}: expected 'a', 'b', 'c' or 'd'"
                 ))),
             };
             if address_forms_map.insert(key, value).is_some() {
@@ -1276,16 +1277,14 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         }
         stats.set_item("subprogram_live_ins", live_ins)?;
         stats.set_item("subprogram_live_outs", live_outs)?;
-        // The cut's CP-SAT solve (the last solve of this build: a cut has no per-section ones).
-        #[cfg(feature = "cpsat")]
-        if let Some((solve, status)) = crate::cpsat_scheduler::window::LAST_SOLVE.take() {
-            stats.set_item("cpsat_status", format!("{status:?}"))?;
-            stats.set_item("cpsat_stop", solve.stop)?;
-            stats.set_item("cpsat_deterministic_time", solve.deterministic_time)?;
-            stats.set_item("cpsat_wall_secs", solve.wall_secs)?;
-            stats.set_item("cpsat_variables", solve.num_variables)?;
-            stats.set_item("cpsat_constraints", solve.num_constraints)?;
-        }
+    }
+    if let Some((solve, status)) = &result.cpsat_solve {
+        stats.set_item("cpsat_status", format!("{status:?}"))?;
+        stats.set_item("cpsat_stop", &solve.stop)?;
+        stats.set_item("cpsat_deterministic_time", solve.deterministic_time)?;
+        stats.set_item("cpsat_wall_secs", solve.wall_secs)?;
+        stats.set_item("cpsat_variables", solve.num_variables)?;
+        stats.set_item("cpsat_constraints", solve.num_constraints)?;
     }
 
     // Add usage accounting as JSON

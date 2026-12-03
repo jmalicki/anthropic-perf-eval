@@ -147,6 +147,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_linearization_level", "linearization_level"),
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
+    ("cpsat_boolean_select_fma", "boolean_select_fma"),
     ("cpsat_symmetry_rows", "symmetry_rows"),
     ("cpsat_random_seed", "random_seed"),
     ("choice_restrictions", "choice_restrictions"),
@@ -330,9 +331,9 @@ EMISSION_DEFAULTS = {
 # Names --transform accepts (scheduler_rs TransformKind::as_str, in declaration order).
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
-                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
+                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
                    "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "unit-scale-fma", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "unit-scale-fma", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
                    "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
@@ -450,7 +451,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "always emits the delta; broadcast builds high = vbroadcast(node) and emits the "
                             "delta only for bits leaves (9 lanes, 2 ops fewer per pair; R5)")
     group.add_argument("--early-branch-bit-groups", type=int, nargs="+",
-                       help="With --transform early-branch-bit, choose one group prefix per branch round")
+                       help="With --transform early-branch-bit or early-select-bit, choose one group prefix per branch round")
     group.add_argument("--index-early-terms", choices=["none", "final", "first-gather"],
                        default=EMISSION_DEFAULTS["index_early_terms"],
                        help="Mirrored index only: write consumers of n' = 2n + bit as madd(n, -2, V) - bit, so "
@@ -512,10 +513,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "round XOR of the value with a SelectChoice only it reads becomes a SelectChoice of two "
                             "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
-                            "standard, where the flag is an error). These five assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail (proof: R19). "
-                            "pure-cse reuses earlier equal pure computations. late-pure-cse repeats discovery after deferred packet "
-                            "addresses are installed. unit-scale-fma lowers vector FMAs with uniform unit multipliers to add/sub "
-                            "after address placement. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
+                            "standard, where the flag is an error). These rules assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail and early-select-bit applies the same identity to cached select predicates (proof: R19). "
+                            "pure-cse reuses earlier equal pure computations. address-cse shares equal scalar addresses after "
+                            "memory lowering. unit-scale-fma lowers proven unit vector multipliers after address placement. late-pure-cse repeats discovery after deferred packet "
+                            "addresses are installed. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
                             "with the stored SSA value. coalesce-loads: group adjacent scalar reads into an "
                             "in-bounds vector load when the memory version is unchanged. header-read: read the header pointers with one "
                             "vector load from the zero word (store-address readers keep a scalar re-load) and drop p + 0 address copies. pointer-increments: rebase B + 8k addresses on an earlier address of B by a power-of-two step. tree-access: choose the tree access of every round and group as "
@@ -536,7 +537,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--address-forms", dest="address_forms", type=_address_forms_arg, default=argparse.SUPPRESS,
                        help="Address form per three-bit packet address site: JSON object (or a path to one) "
-                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b or c "
+                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b, c or d "
                             "(count-bounds producer; "
                             "transform/address_forms.rs). Absent = the emitted program, byte-identical")
     group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
@@ -648,7 +649,7 @@ def emission_options(get) -> dict:
     if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
         options["values_only"] = False
     terminal_transform = next(
-        (name for name in reversed(options["transform"] or ()) if name not in {"late-pure-cse", "unit-scale-fma"}), None
+        (name for name in reversed(options["transform"] or ()) if name not in ("late-pure-cse", "address-cse", "unit-scale-fma")), None
     )
     missing = object()
     route_site = get("route_lane_site", missing)
@@ -827,11 +828,11 @@ def emission_options(get) -> dict:
     if forms is None and isinstance(plan, dict):
         forms = plan.get("address_forms", plan.get("build_options", {}).get("address_forms"))
     if forms is not None and not isinstance(forms, dict):
-        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b' or 'c'")
+        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b', 'c' or 'd'")
     address_forms = {}
     for key, form in (forms or {}).items():
         norm = address_form_key(key)
-        if norm in address_forms or form not in ("a", "b", "c"):
+        if norm in address_forms or form not in ("a", "b", "c", "d"):
             raise ValueError(f"invalid or duplicate address_forms choice {key!r}: {form!r}")
         address_forms[norm] = form
     options["address_forms"] = address_forms or None
@@ -871,10 +872,10 @@ def emission_options(get) -> dict:
     if early is None and isinstance(plan, dict):
         early = plan.get("early_branch_bit_groups")
     if early is not None:
-        if ("early-branch-bit" not in (options["transform"] or [])
+        if (not {"early-branch-bit", "early-select-bit"}.intersection(options["transform"] or ())
                 or not isinstance(early, (list, tuple)) or len(early) != get("rounds", 16)
                 or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in early)):
-            raise ValueError("early_branch_bit_groups requires early-branch-bit and one group prefix per round")
+            raise ValueError("early_branch_bit_groups requires early-branch-bit or early-select-bit and one group prefix per round")
         options["early_branch_bit_groups"] = list(early)
     options["emission_plan"] = resolve_emission_plan(
         plan, get("rounds", 16), get("batch_size", 256), get("forest_height", 10),
@@ -1014,6 +1015,9 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "LP relaxations and cuts of cumulatives; see docs/CPSAT_CONFIG_ABLATION.md.")
     group.add_argument("--cpsat-probing-level", type=int, choices=[0, 1, 2, 3], default=None,
                        help="CP-SAT cp_model_probing_level (default: 2)")
+    group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer exact affine FMA alternatives for Boolean selects of scalar broadcasts "
+                            "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
     group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed"], default=None,
                        help="Extra makespan lower-bound rows (default: none). floor: one proved constant head/tail bound. "
                             "static: the floor plus per-engine head/tail "
@@ -1228,7 +1232,7 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="ConstChoice hint pass: set add_imm where Flow has slack and Load is tight.")
     group.add_argument("--select-choice-hint-pass", action="store_true", dest="enable_select_choice_hint_pass",
                        default=False,
-                       help="SelectChoice hint pass: prefer FMA over vselect when VALU saturated.")
+                       help="SelectChoice hint pass: free Flow slots where VALU has room for the multiply-add form.")
     group.add_argument("--valu-shift-hint-pass", action="store_true", dest="enable_valu_shift_hint_pass",
                        default=False,
                        help="VALU shift hint pass: add ops to shifted_ops where ALU has slack.")

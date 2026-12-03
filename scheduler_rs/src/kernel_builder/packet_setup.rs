@@ -21,6 +21,7 @@ pub(super) struct PacketTable {
     pub pad_stride: Option<usize>,
     /// Records placed relative to their grandparent's record (`PacketRecord::bilinear`).
     pub bilinear: Option<BilinearPlacement>,
+    pub terminal_two_hop: bool,
 }
 
 /// Chain part C (docs/research/chain-layout-plan.md): the record of the level-d node below the
@@ -47,6 +48,38 @@ impl BilinearPlacement {
         let source = grand - ((1usize << (depth - 2)) - 1);
         (self.source_offset + self.source_stride * source) as i64
             + self.strides[left(child) as usize] * (left(node) - 2)
+    }
+}
+
+/// Eight packed tiles with D3, D5 and D7 records at fixed root/child ports.
+/// The ordinary node ordinal selects the tile; its complemented path bits
+/// select the offsets inside the tile.
+pub(super) struct TerminalTwoHop;
+
+impl TerminalTwoHop {
+    pub const PITCH: usize = 63;
+    pub const CENTER: usize = 30;
+    pub const CELLS: usize = 8 * Self::PITCH;
+    pub const FIELDS: [usize; 3] = [2, 0, 1];
+
+    pub fn steps(depth: usize) -> [i64; 2] {
+        match depth {
+            5 => [9, 24],
+            7 => [-3, 3],
+            _ => unreachable!("validated terminal packet hop"),
+        }
+    }
+
+    fn start(depth: usize, ordinal: usize) -> i64 {
+        if depth == 3 {
+            return (ordinal * Self::PITCH + Self::CENTER) as i64;
+        }
+        // Heap order is LL, LR, RL, RR. The mirrored bits are 1 on left.
+        let steps = Self::steps(depth);
+        let digit = 3 - (ordinal & 3);
+        let low = (digit & 1) as i64;
+        let factor = if depth == 5 { 2 * low - 1 } else { low - 2 };
+        Self::start(depth - 2, ordinal >> 2) + steps[digit >> 1] * factor
     }
 }
 
@@ -105,7 +138,12 @@ pub struct SharedRecord {
     pub row_words: usize,
     pub legacy_start: usize,
     pub starts: [usize; 4],
+    #[serde(default)]
     pub digit_stride: [usize; 2],
+    /// Indexed by the complemented first bit (0 = right, 1 = left).
+    pub signed_steps: Option<[i64; 2]>,
+    /// Affine displacement per mirrored two-bit digit, shared with the next pointer.
+    pub joint_digit_stride: Option<i64>,
     pub parent_fields: [usize; 3],
     pub descendant_fields: [[usize; 3]; 4],
 }
@@ -123,7 +161,60 @@ impl SharedRecord {
         })
     }
 
+    pub(super) fn uses_signed_lookup(self) -> bool {
+        self.signed_steps.is_some() || self.joint_digit_stride.is_some()
+    }
+
+    pub(super) fn child_fields(self, descendant: bool) -> [usize; 3] {
+        if descendant {
+            self.descendant_fields[0].map(|field| field - self.starts[0])
+        } else {
+            self.parent_fields.map(|field| field - self.legacy_start)
+        }
+    }
+
+    fn valid_windows(self) -> bool {
+        let in_window = |start, fields: [usize; 3]| {
+            start < self.row_words && fields.iter().all(|field| (start..start + VLEN).contains(field))
+        };
+        if !(15..=32).contains(&self.row_words)
+            || self.digit_stride != [0, 0]
+            || !in_window(self.legacy_start, self.parent_fields)
+        {
+            return false;
+        }
+        let mut words = self.field_map();
+        words.sort_unstable();
+        if words[14] >= self.row_words || words.windows(2).any(|pair| pair[0] == pair[1]) {
+            return false;
+        }
+        for (case, &start) in self.starts.iter().enumerate() {
+            // Enumerate LL, LR, RL, RR. Each address is the existing parent
+            // window plus the first selector's signed step times (second_left - 2).
+            let expected = match (self.signed_steps, self.joint_digit_stride) {
+                (Some(steps), None) => {
+                    let step = steps[usize::from(case < 2)];
+                    let factor = i64::from(case % 2 == 0) - 2;
+                    step.checked_mul(factor).and_then(|delta| delta.checked_add(self.legacy_start as i64))
+                }
+                (None, Some(step)) if step % 2 != 0 && (-31..=31).contains(&step) => {
+                    step.checked_mul(3 - case as i64).and_then(|delta| delta.checked_add(self.starts[3] as i64))
+                }
+                _ => None,
+            }
+                .and_then(|address| usize::try_from(address).ok());
+            if expected != Some(start) || !in_window(start, self.descendant_fields[case]) {
+                return false;
+            }
+        }
+        // The same physical lanes must implement each role on every path.
+        (0..3).all(|role| self.lanes(role).windows(2).all(|pair| pair[0] == pair[1]))
+    }
+
     pub(super) fn validate(self) -> bool {
+        if self.uses_signed_lookup() {
+            return self.valid_windows();
+        }
         if !(15..=32).contains(&self.row_words)
             || self.legacy_start > self.row_words - VLEN
             || self.starts.iter().any(|&start| start > self.row_words - VLEN)
@@ -212,6 +303,9 @@ pub struct PacketRecord {
     /// are SelectChoices (flow VSELECT or the multiply_add form), so the scheduler places them.
     #[serde(default)]
     pub digit_flow: bool,
+    /// Pack D3, D5 and D7 together, using their two FMA address hops.
+    #[serde(default)]
+    pub terminal_two_hop: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -236,6 +330,7 @@ impl PacketRecord {
             tree_lease: self.tree_lease,
             pad_stride: self.stride,
             bilinear: self.bilinear,
+            terminal_two_hop: self.terminal_two_hop,
         }
     }
 
@@ -301,11 +396,22 @@ impl PacketTable {
         Some((0..self.parents()).map(|parent| placement.start(self.depth, parent)).collect())
     }
 
+    pub(super) fn terminal_starts(self) -> impl Iterator<Item = i64> {
+        (0..self.parents()).map(move |ordinal| TerminalTwoHop::start(self.depth, ordinal))
+    }
+
     pub fn read_end(self) -> usize {
+        if self.terminal_two_hop {
+            return (self.terminal_starts().max().unwrap() + VLEN as i64) as usize;
+        }
         if let Some(starts) = self.bilinear_starts() {
             return (starts.iter().max().unwrap() + VLEN as i64) as usize;
         }
-        if self.shared.is_some() {
+        if let Some(layout) = self.shared.filter(|layout| layout.uses_signed_lookup()) {
+            let last_window = layout.legacy_start.max(*layout.starts.iter().max().unwrap());
+            let read_end = self.offset + (self.parents() - 1) * self.stride() + last_window + VLEN;
+            read_end.max(self.offset + self.stored_words())
+        } else if self.shared.is_some() {
             self.offset + self.stored_words()
         } else {
             self.offset + self.input_words() - self.stride() + VLEN - self.read_prefix()
@@ -391,6 +497,11 @@ impl PacketTable {
                 offset: MemOffset::Range { lo, hi }, width,
             };
         }
+        if self.terminal_two_hop {
+            let lo = self.terminal_starts().min().unwrap();
+            let hi = self.read_end() as i64 - VLEN as i64 + 1;
+            return MemLocation { region: self.region, offset: MemOffset::Range { lo, hi }, width };
+        }
         if let Some(starts) = self.bilinear_starts() {
             return MemLocation {
                 region: self.region,
@@ -420,8 +531,8 @@ impl PacketTable {
     }
 
     pub(super) fn shared_read_location(self, layout: SharedRecord) -> MemLocation {
-        let lo = self.offset + layout.starts[0];
-        let hi = self.offset + (self.parents() - 1) * self.stride() + layout.starts[3] + 1;
+        let lo = self.offset + *layout.starts.iter().min().unwrap();
+        let hi = self.offset + (self.parents() - 1) * self.stride() + *layout.starts.iter().max().unwrap() + 1;
         MemLocation {
             region: self.region,
             offset: MemOffset::Range { lo: lo as i64, hi: hi as i64 },
@@ -498,17 +609,10 @@ impl SsaTickTockKernelBuilder {
         }
     }
 
-    /// Emit after the input index loads. Fixed index-region stores acquire the
-    /// necessary WAR/RAW/WAW edges against input reads, packet reads and final stores.
-    pub(super) fn emit_packet_setup(&mut self, table: PacketTable) -> Vec<(usize, VReg, VReg)> {
+    fn packet_heap_words(&mut self, table: PacketTable) -> Vec<VReg> {
         let parents = table.parents();
         let words = table.record_words() * parents;
         let forest = self.ctx.forest_p.unwrap();
-        let mask = self.ctx.stage5_xor_s.unwrap();
-        let target = table.anchor.map(|anchor| {
-            self.config.spec.packet_record_at(anchor.target_depth).unwrap()
-        });
-
         // Nodes at the packet depths form a contiguous band in heap order.
         let mut heap_words = Vec::with_capacity(words);
         // Each batch vector already materializes its offset. Reuse those scalars
@@ -526,6 +630,51 @@ impl SsaTickTockKernelBuilder {
             let block = self.emit.emit_vload(address);
             heap_words.extend(self.emit.decompose_vector(block));
         }
+        heap_words
+    }
+
+    /// Build each aligned input block exactly once even when its lanes belong
+    /// to different packet depths. InputStorage aliases both output arrays.
+    pub(super) fn emit_terminal_two_hop_setup(&mut self, tables: &[PacketTable]) {
+        let mut fields = vec![None; TerminalTwoHop::CELLS];
+        for &table in tables {
+            let heap = self.packet_heap_words(table);
+            for (parent, start) in table.terminal_starts().enumerate() {
+                for role in 0..3 {
+                    fields[start as usize + table.field(role)] = Some(heap[table.heap_offset(parent, role)]);
+                }
+            }
+        }
+        let region = tables[0].region;
+        let base = self.packet_storage_base(region);
+        let mask = self.ctx.stage5_xor_s.unwrap();
+        for (block, sources) in fields.chunks_exact(VLEN).enumerate() {
+            let (packet, lanes) = self.emit.fresh_vector_group();
+            for (source, lane) in sources.iter().zip(lanes) {
+                self.emit.emit_alu_into(Opcode::Xor, source.expect("validated dense tile"), mask, lane);
+            }
+            let offset = (block * VLEN) as i64;
+            let address = if offset == 0 {
+                base
+            } else {
+                let off = self.emit.emit_const_choice(offset);
+                self.emit.emit_alu(Opcode::Add, base, off)
+            };
+            self.emit.set_next_mem_loc(MemLocation::block(region, offset, VLEN as u32));
+            self.emit.emit_vstore(address, packet);
+        }
+    }
+
+    /// Emit after the input index loads. Fixed index-region stores acquire the
+    /// necessary WAR/RAW/WAW edges against input reads, packet reads and final stores.
+    pub(super) fn emit_packet_setup(&mut self, table: PacketTable) -> Vec<(usize, VReg, VReg)> {
+        let forest = self.ctx.forest_p.unwrap();
+        let mask = self.ctx.stage5_xor_s.unwrap();
+        let target = table.anchor.map(|anchor| {
+            self.config.spec.packet_record_at(anchor.target_depth).unwrap()
+        });
+
+        let heap_words = self.packet_heap_words(table);
 
         let shared_fields = table.shared.map(SharedRecord::field_map);
         let mut saved = Vec::with_capacity(table.tree_words() / VLEN);
@@ -669,10 +818,32 @@ impl SsaTickTockKernelBuilder {
 mod tree_span_tests {
     use super::*;
 
+    #[test]
+    fn terminal_two_hop_keeps_fixed_ports_and_covers_the_input_tile() {
+        let mut cells = Vec::new();
+        for tile in 0..8 {
+            let root = (tile * 63 + 30) as i64;
+            assert_eq!(TerminalTwoHop::start(3, tile), root);
+            cells.extend(root..root + 3);
+            for (parent, hop) in [24, -24, 9, -9].into_iter().enumerate() {
+                let first = root + hop;
+                assert_eq!(TerminalTwoHop::start(5, tile * 4 + parent), first);
+                cells.extend(first..first + 3);
+                for (child, hop) in [-3, -6, 3, 6].into_iter().enumerate() {
+                    let second = first + hop;
+                    assert_eq!(TerminalTwoHop::start(7, tile * 16 + parent * 4 + child), second);
+                    cells.extend(second..second + 3);
+                }
+            }
+        }
+        cells.sort_unstable();
+        assert_eq!(cells, (0..504).collect::<Vec<_>>());
+    }
+
     fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
         PacketTable {
             depth: 5, levels: 2, offset, aligned: false, fields: [0, 1, 2], region,
-            lookbehind: false, anchor: None, shared: None, tree_lease, pad_stride: None, bilinear: None,
+            lookbehind: false, anchor: None, shared: None, tree_lease, pad_stride: None, bilinear: None, terminal_two_hop: false,
         }
     }
 

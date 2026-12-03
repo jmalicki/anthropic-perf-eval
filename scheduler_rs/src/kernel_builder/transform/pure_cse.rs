@@ -28,7 +28,7 @@ struct Expression {
 
 /// Validate the instruction shape independently of the expression key. Loads,
 /// stores, scheduler choices and potentially trapping division are excluded.
-fn supported(op: &SsaOp, dest: VReg) -> bool {
+pub(super) fn supported(op: &SsaOp, dest: VReg) -> bool {
     if op.mem_loc.is_some()
         || op.trace_id.is_some()
         || op.keep_live.is_some()
@@ -85,18 +85,22 @@ struct Class {
     members: Vec<(usize, VReg)>,
 }
 
-fn expression_classes(program: &SsaProgram) -> Vec<Class> {
-    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-    let live = graph.live();
+pub(super) fn protected_registers(program: &SsaProgram) -> HashSet<VReg> {
     // Removing one of these definitions would leave an implicit alias reader or
     // scheduler temporary pointing to a value the explicit-use rename cannot fix.
-    let protected: HashSet<_> = program
+    program
         .vector_group_lanes
         .iter()
         .flat_map(|(key, lanes)| std::iter::once(*key).chain(lanes.iter().copied()))
         .chain(program.ops.iter().filter_map(|op| op.sub_temp_vreg))
         .chain(program.zero_vreg)
-        .collect();
+        .collect()
+}
+
+fn expression_classes(program: &SsaProgram) -> Vec<Class> {
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let live = graph.live();
+    let protected = protected_registers(program);
     let mut representatives = HashMap::new();
     let mut aliases = HashMap::new();
     let mut classes: Vec<Class> = Vec::new();

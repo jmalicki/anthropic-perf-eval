@@ -96,6 +96,31 @@ def test_every_tuning_option_has_a_cli_flag_and_a_rust_key():
         assert getattr(args, dest) is None, f"--{dest.replace('_', '-')} must default to None (Rust owns the default)"
 
 
+@pytest.mark.deep
+def test_native_solver_result_reports_full_kernel_outcome():
+    options = {
+        "rounds": 2,
+        "batch_size": 16,
+        "cpsat_workers": 1,
+        "cpsat_time_limit": 100,
+        "cpsat_deterministic_time": 0.3,
+    }
+    _, stats = kernel_build_args.build_kernel_with_args(**options)
+    assert stats["cpsat_status"] in {"Feasible", "Optimal"}
+    assert stats["cpsat_stop"] in {"deterministic budget", "proved"}
+    assert stats["cpsat_deterministic_time"] >= 0
+    assert stats["cpsat_variables"] > 0
+    assert stats["cpsat_constraints"] > 0
+
+    # A subsequent greedy build must not inherit a previous solver response.
+    _, greedy_stats = kernel_build_args.build_kernel_with_args(**options, use_greedy=True)
+    assert "cpsat_status" not in greedy_stats
+
+    options["cpsat_deterministic_time"] = 0.000001
+    with pytest.raises(RuntimeError, match=r"Unknown, deterministic budget, .* deterministic time consumed"):
+        kernel_build_args.build_kernel_with_args(**options)
+
+
 def test_search_flags_travel_in_kwargs_and_run_options():
     args = _parse(
         [

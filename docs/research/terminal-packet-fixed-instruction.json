@@ -1,0 +1,729 @@
+{
+  "source_revision": "7c28563071b3de87d157da22460d64fd45de5e2d",
+  "rescheduler_revision": "905b210b",
+  "control_helper_revision": "c9758c8e",
+  "solver_version": "9.15.6755",
+  "rows": [
+    {
+      "forest_height": 8,
+      "batch_size": 256,
+      "rounds": 8,
+      "variant": "gather",
+      "source_sha256": "778a9320020724afcca9f2444ca3fa27f5450ee266b08994c172081a65800828",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 688,
+      "greedy_cycles": 690,
+      "greedy_schedule_sha256": "bcca30e2a47c023d26bba8f59609d76a2ca648c1c6d35bbb91c58c228c1267ce",
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 688.0,
+        "bound": 688.0,
+        "deterministic_time": 0.005845455999999738,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 688,
+        "encoding": "fixed",
+        "model_variables": 7047,
+        "model_constraints": 44471,
+        "branches": 0,
+        "critical_path": 688,
+        "capacity_floor": {
+          "bound": 688,
+          "side": "head",
+          "threshold": 687,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 688,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "7e0ce4df1b3eca823c819e9695376b4dd21299f40251167f310560f86d4bd09b"
+      },
+      "best_verified_cycles": 688,
+      "initial_fixed_lower_bound": 688.0
+    },
+    {
+      "forest_height": 8,
+      "batch_size": 256,
+      "rounds": 8,
+      "variant": "linear",
+      "source_sha256": "178b077fcd4bae7c6c3be8b29428fed3bc0b248793d4ed691bccf22703ca48df",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 582,
+      "greedy_cycles": 583,
+      "greedy_schedule_sha256": "d1aaf46766fdca6a55df1e723a87534cc796c56a8c6bdcd7cfcc8a5c2cd20a52",
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 582.0,
+        "bound": 582.0,
+        "deterministic_time": 0.02455747200000097,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 582,
+        "encoding": "fixed",
+        "model_variables": 8005,
+        "model_constraints": 60598,
+        "branches": 0,
+        "critical_path": 582,
+        "capacity_floor": {
+          "bound": 582,
+          "side": "head",
+          "threshold": 581,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 582,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "ad3b7ae9d73dd6cd9ab1394a56ce0e4b990103a632ae0cb2e848ed260ad65b73"
+      },
+      "best_verified_cycles": 582,
+      "initial_fixed_lower_bound": 582.0
+    },
+    {
+      "forest_height": 8,
+      "batch_size": 256,
+      "rounds": 8,
+      "variant": "two-hop",
+      "source_sha256": "4289d05a4bf2d4f630aef17e5cf6610b198c9a333609727741f2b528cb9feda0",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 609,
+      "greedy_cycles": 608,
+      "greedy_schedule_sha256": "d55b6f83369016b3c8eba5c154171ab3abdc2cfa8c8fc813d0eebbb8fb914f17",
+      "fixed_cpsat": {
+        "status": "UNKNOWN",
+        "objective": null,
+        "bound": 0.0,
+        "deterministic_time": 2.0236392565719403,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 608,
+        "encoding": "fixed",
+        "model_variables": 7987,
+        "model_constraints": 107096,
+        "branches": 0,
+        "critical_path": 603,
+        "capacity_floor": {
+          "bound": 608,
+          "side": "head",
+          "threshold": 592,
+          "engine": "store",
+          "work": 32,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "hint": "greedy"
+      },
+      "best_verified_cycles": 608,
+      "initial_fixed_lower_bound": 608
+    },
+    {
+      "forest_height": 8,
+      "batch_size": 256,
+      "rounds": 9,
+      "variant": "gather",
+      "source_sha256": "bef2db0e9ae03fc57dcca0b20a0dee50b1669fa2907eb79c7331271c6616a2c2",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 816,
+      "greedy_cycles": 824,
+      "greedy_schedule_sha256": "97879684dc0e4a951800c62940144f89cb61ab49ade4ef3494d206f5eb4b4108",
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 816.0,
+        "bound": 816.0,
+        "deterministic_time": 0.0011286629999999718,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 816,
+        "encoding": "fixed",
+        "model_variables": 6708,
+        "model_constraints": 41699,
+        "branches": 0,
+        "critical_path": 816,
+        "capacity_floor": {
+          "bound": 816,
+          "side": "head",
+          "threshold": 815,
+          "engine": "store",
+          "work": 2,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 816,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "e13ba523cacf3739bbb2790936030e0aeb51d5a65c947d2bb836183eb13c54e9"
+      },
+      "best_verified_cycles": 816,
+      "initial_fixed_lower_bound": 816.0
+    },
+    {
+      "forest_height": 8,
+      "batch_size": 256,
+      "rounds": 9,
+      "variant": "linear",
+      "source_sha256": "af16e26594fdb63d87f6d400143091cd61670a083b599cf230b91dde297ac89b",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 779,
+      "greedy_cycles": 676,
+      "greedy_schedule_sha256": "416d46abffd95f0e920b8ac67c9a19b52501ba0e77d45271956a968c5c1d7a72",
+      "fixed_cpsat": {
+        "status": "UNKNOWN",
+        "objective": null,
+        "bound": 0.0,
+        "deterministic_time": 2.0508717552042466,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 676,
+        "encoding": "fixed",
+        "model_variables": 9469,
+        "model_constraints": 89661,
+        "branches": 0,
+        "critical_path": 674,
+        "capacity_floor": {
+          "bound": 674,
+          "side": "head",
+          "threshold": 673,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "hint": "greedy"
+      },
+      "best_verified_cycles": 676,
+      "initial_fixed_lower_bound": 674
+    },
+    {
+      "forest_height": 8,
+      "batch_size": 256,
+      "rounds": 9,
+      "variant": "two-hop",
+      "source_sha256": "51699d7f9ea51c98c64854a4fa5ef344c2f0329f7a29e689c68dc34a27cb428d",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 617,
+      "greedy_cycles": 618,
+      "greedy_schedule_sha256": "d01d263bfaa1d4e249502edf5a996fd1af207073c2298c2a8a2035c91465c2e1",
+      "fixed_cpsat": {
+        "status": "UNKNOWN",
+        "objective": null,
+        "bound": 0.0,
+        "deterministic_time": 2.0027257310595523,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 617,
+        "encoding": "fixed",
+        "model_variables": 9051,
+        "model_constraints": 116602,
+        "branches": 0,
+        "critical_path": 616,
+        "capacity_floor": {
+          "bound": 616,
+          "side": "head",
+          "threshold": 615,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "hint": "original"
+      },
+      "best_verified_cycles": 617,
+      "initial_fixed_lower_bound": 616
+    },
+    {
+      "forest_height": 10,
+      "batch_size": 256,
+      "rounds": 8,
+      "variant": "gather",
+      "source_sha256": "778a9320020724afcca9f2444ca3fa27f5450ee266b08994c172081a65800828",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 688,
+      "greedy_cycles": 690,
+      "greedy_schedule_sha256": "bcca30e2a47c023d26bba8f59609d76a2ca648c1c6d35bbb91c58c228c1267ce",
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 688.0,
+        "bound": 688.0,
+        "deterministic_time": 0.005845455999999738,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 688,
+        "encoding": "fixed",
+        "model_variables": 7047,
+        "model_constraints": 44471,
+        "branches": 0,
+        "critical_path": 688,
+        "capacity_floor": {
+          "bound": 688,
+          "side": "head",
+          "threshold": 687,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 688,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "7e0ce4df1b3eca823c819e9695376b4dd21299f40251167f310560f86d4bd09b"
+      },
+      "best_verified_cycles": 688,
+      "initial_fixed_lower_bound": 688.0
+    },
+    {
+      "forest_height": 10,
+      "batch_size": 256,
+      "rounds": 8,
+      "variant": "linear",
+      "source_sha256": "178b077fcd4bae7c6c3be8b29428fed3bc0b248793d4ed691bccf22703ca48df",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 582,
+      "greedy_cycles": 583,
+      "greedy_schedule_sha256": "d1aaf46766fdca6a55df1e723a87534cc796c56a8c6bdcd7cfcc8a5c2cd20a52",
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 582.0,
+        "bound": 582.0,
+        "deterministic_time": 0.02455747200000097,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 582,
+        "encoding": "fixed",
+        "model_variables": 8005,
+        "model_constraints": 60598,
+        "branches": 0,
+        "critical_path": 582,
+        "capacity_floor": {
+          "bound": 582,
+          "side": "head",
+          "threshold": 581,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 582,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "ad3b7ae9d73dd6cd9ab1394a56ce0e4b990103a632ae0cb2e848ed260ad65b73"
+      },
+      "best_verified_cycles": 582,
+      "initial_fixed_lower_bound": 582.0
+    },
+    {
+      "forest_height": 10,
+      "batch_size": 256,
+      "rounds": 8,
+      "variant": "two-hop",
+      "source_sha256": "4289d05a4bf2d4f630aef17e5cf6610b198c9a333609727741f2b528cb9feda0",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 609,
+      "greedy_cycles": 608,
+      "greedy_schedule_sha256": "d55b6f83369016b3c8eba5c154171ab3abdc2cfa8c8fc813d0eebbb8fb914f17",
+      "fixed_cpsat": {
+        "status": "UNKNOWN",
+        "objective": null,
+        "bound": 0.0,
+        "deterministic_time": 2.0236392565719403,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 608,
+        "encoding": "fixed",
+        "model_variables": 7987,
+        "model_constraints": 107096,
+        "branches": 0,
+        "critical_path": 603,
+        "capacity_floor": {
+          "bound": 608,
+          "side": "head",
+          "threshold": 592,
+          "engine": "store",
+          "work": 32,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "hint": "greedy"
+      },
+      "best_verified_cycles": 608,
+      "initial_fixed_lower_bound": 608
+    },
+    {
+      "forest_height": 10,
+      "batch_size": 256,
+      "rounds": 9,
+      "variant": "gather",
+      "source_sha256": "bef2db0e9ae03fc57dcca0b20a0dee50b1669fa2907eb79c7331271c6616a2c2",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 816,
+      "greedy_cycles": 824,
+      "greedy_schedule_sha256": "97879684dc0e4a951800c62940144f89cb61ab49ade4ef3494d206f5eb4b4108",
+      "fixed_cpsat": {
+        "status": "OPTIMAL",
+        "objective": 816.0,
+        "bound": 816.0,
+        "deterministic_time": 0.0011286629999999718,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 816,
+        "encoding": "fixed",
+        "model_variables": 6708,
+        "model_constraints": 41699,
+        "branches": 0,
+        "critical_path": 816,
+        "capacity_floor": {
+          "bound": 816,
+          "side": "head",
+          "threshold": 815,
+          "engine": "store",
+          "work": 2,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 816,
+        "replay_checked": true,
+        "hint": "original",
+        "schedule_sha256": "e13ba523cacf3739bbb2790936030e0aeb51d5a65c947d2bb836183eb13c54e9"
+      },
+      "best_verified_cycles": 816,
+      "initial_fixed_lower_bound": 816.0
+    },
+    {
+      "forest_height": 10,
+      "batch_size": 256,
+      "rounds": 9,
+      "variant": "linear",
+      "source_sha256": "af16e26594fdb63d87f6d400143091cd61670a083b599cf230b91dde297ac89b",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 779,
+      "greedy_cycles": 676,
+      "greedy_schedule_sha256": "416d46abffd95f0e920b8ac67c9a19b52501ba0e77d45271956a968c5c1d7a72",
+      "fixed_cpsat": {
+        "status": "UNKNOWN",
+        "objective": null,
+        "bound": 0.0,
+        "deterministic_time": 2.0508717552042466,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 676,
+        "encoding": "fixed",
+        "model_variables": 9469,
+        "model_constraints": 89661,
+        "branches": 0,
+        "critical_path": 674,
+        "capacity_floor": {
+          "bound": 674,
+          "side": "head",
+          "threshold": 673,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "hint": "greedy"
+      },
+      "best_verified_cycles": 676,
+      "initial_fixed_lower_bound": 674
+    },
+    {
+      "forest_height": 10,
+      "batch_size": 256,
+      "rounds": 9,
+      "variant": "two-hop",
+      "source_sha256": "51699d7f9ea51c98c64854a4fa5ef344c2f0329f7a29e689c68dc34a27cb428d",
+      "layouts": [
+        "frozen7",
+        "local8"
+      ],
+      "emitted_cycles": 617,
+      "greedy_cycles": 618,
+      "greedy_schedule_sha256": "d01d263bfaa1d4e249502edf5a996fd1af207073c2298c2a8a2035c91465c2e1",
+      "fixed_cpsat": {
+        "status": "UNKNOWN",
+        "objective": null,
+        "bound": 0.0,
+        "deterministic_time": 2.0027257310595523,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 617,
+        "encoding": "fixed",
+        "model_variables": 9051,
+        "model_constraints": 116602,
+        "branches": 0,
+        "critical_path": 616,
+        "capacity_floor": {
+          "bound": 616,
+          "side": "head",
+          "threshold": 615,
+          "engine": "store",
+          "work": 1,
+          "capacity": 2
+        },
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "hint": "original"
+      },
+      "best_verified_cycles": 617,
+      "initial_fixed_lower_bound": 616
+    }
+  ],
+  "r9_exact_targets": {
+    "model_revision": "250b752a",
+    "advance": null,
+    "delay": null,
+    "workers": 1,
+    "seed": 0,
+    "bucket_width": 1,
+    "decisions": [
+      {
+        "horizon": 674,
+        "solver_status": "INFEASIBLE",
+        "verdict": "infeasible_in_scoped_window",
+        "stop": "proof",
+        "deterministic_budget": 2.0,
+        "deterministic_time": 0.0,
+        "wall_backstop": 120.0,
+        "branches": 0,
+        "variables": 45870,
+        "constraints": 80848,
+        "pooled_capacity_rows": 2090,
+        "empty_domains": 0,
+        "variant": "linear",
+        "source_sha256": "af16e26594fdb63d87f6d400143091cd61670a083b599cf230b91dde297ac89b",
+        "project_valu_shift": false
+      },
+      {
+        "horizon": 675,
+        "solver_status": "UNKNOWN",
+        "verdict": "incomplete",
+        "stop": "dtime",
+        "deterministic_budget": 2.0,
+        "deterministic_time": 2.001207603000063,
+        "wall_backstop": 120.0,
+        "branches": 0,
+        "variables": 54799,
+        "constraints": 110341,
+        "pooled_capacity_rows": 2303,
+        "empty_domains": 0,
+        "variant": "linear",
+        "source_sha256": "af16e26594fdb63d87f6d400143091cd61670a083b599cf230b91dde297ac89b",
+        "project_valu_shift": false
+      },
+      {
+        "horizon": 616,
+        "solver_status": "INFEASIBLE",
+        "verdict": "infeasible_in_scoped_window",
+        "stop": "proof",
+        "deterministic_budget": 2.0,
+        "deterministic_time": 0.0,
+        "wall_backstop": 120.0,
+        "branches": 0,
+        "variables": 43969,
+        "constraints": 87881,
+        "pooled_capacity_rows": 1879,
+        "empty_domains": 0,
+        "variant": "two-hop",
+        "source_sha256": "51699d7f9ea51c98c64854a4fa5ef344c2f0329f7a29e689c68dc34a27cb428d",
+        "project_valu_shift": false
+      }
+    ],
+    "forced_issue_certificates": [
+      {
+        "variant": "linear",
+        "horizon": 674,
+        "equal_edges_and_demands": true,
+        "operations": 9468,
+        "edges": 80164,
+        "forced_overflows": [
+          {
+            "tick": 217,
+            "engine": "flow",
+            "ops": [
+              [
+                3688,
+                293,
+                [
+                  "vselect",
+                  185,
+                  673,
+                  1201,
+                  1202
+                ]
+              ],
+              [
+                3690,
+                294,
+                [
+                  "vselect",
+                  673,
+                  673,
+                  1215,
+                  1216
+                ]
+              ]
+            ],
+            "capacity": 1
+          }
+        ]
+      },
+      {
+        "variant": "two-hop",
+        "horizon": 616,
+        "equal_edges_and_demands": true,
+        "operations": 9050,
+        "edges": 107522,
+        "forced_overflows": [
+          {
+            "tick": 605,
+            "engine": "flow",
+            "ops": [
+              [
+                9017,
+                605,
+                [
+                  "vselect",
+                  513,
+                  1,
+                  209,
+                  210
+                ]
+              ],
+              [
+                9024,
+                606,
+                [
+                  "vselect",
+                  1,
+                  1,
+                  241,
+                  242
+                ]
+              ]
+            ],
+            "capacity": 1
+          }
+        ]
+      }
+    ],
+    "hinted_linear_675_retries": [
+      {
+        "status": "UNKNOWN",
+        "deterministic_time": 4.0000721960846155,
+        "deterministic_budget": 4.0,
+        "stop": "dtime",
+        "horizon": 675,
+        "presolve": false,
+        "branches": 290256,
+        "conflicts": 1131,
+        "source_sha256": "af16e26594fdb63d87f6d400143091cd61670a083b599cf230b91dde297ac89b",
+        "valu_shift": false
+      },
+      {
+        "status": "UNKNOWN",
+        "deterministic_time": 4.143945333000158,
+        "deterministic_budget": 4.0,
+        "stop": "dtime",
+        "horizon": 675,
+        "presolve": true,
+        "branches": 0,
+        "conflicts": 0,
+        "source_sha256": "af16e26594fdb63d87f6d400143091cd61670a083b599cf230b91dde297ac89b",
+        "valu_shift": false
+      }
+    ],
+    "fixed_optimum_intervals": {
+      "linear": [
+        675,
+        676
+      ],
+      "two-hop": [
+        617,
+        617
+      ]
+    }
+  }
+}

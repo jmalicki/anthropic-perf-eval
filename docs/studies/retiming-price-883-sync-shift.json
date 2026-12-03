@@ -1,0 +1,104 @@
+{
+  "horizon": 883,
+  "earlier": 2,
+  "later": 1,
+  "prices": [
+    {
+      "resource": "alu",
+      "start": 337,
+      "stop": 338,
+      "weight": 2
+    },
+    {
+      "resource": "alu",
+      "start": 338,
+      "stop": 339,
+      "weight": 1
+    },
+    {
+      "resource": "load",
+      "start": 0,
+      "stop": 328,
+      "weight": 24
+    },
+    {
+      "resource": "load",
+      "start": 328,
+      "stop": 330,
+      "weight": 20
+    },
+    {
+      "resource": "load",
+      "start": 330,
+      "stop": 334,
+      "weight": 12
+    },
+    {
+      "resource": "load",
+      "start": 334,
+      "stop": 335,
+      "weight": 8
+    },
+    {
+      "resource": "load",
+      "start": 335,
+      "stop": 336,
+      "weight": 2
+    },
+    {
+      "resource": "store",
+      "start": 881,
+      "stop": 882,
+      "weight": 16
+    },
+    {
+      "resource": "store",
+      "start": 882,
+      "stop": 883,
+      "weight": 48
+    },
+    {
+      "resource": "flow",
+      "start": 24,
+      "stop": 333,
+      "weight": 68
+    },
+    {
+      "resource": "flow",
+      "start": 333,
+      "stop": 335,
+      "weight": 48
+    },
+    {
+      "resource": "flow",
+      "start": 335,
+      "stop": 336,
+      "weight": 36
+    },
+    {
+      "resource": "flow",
+      "start": 336,
+      "stop": 337,
+      "weight": 16
+    },
+    {
+      "resource": "flow",
+      "start": 337,
+      "stop": 338,
+      "weight": 8
+    },
+    {
+      "resource": "arithmetic lanes",
+      "start": 338,
+      "stop": 339,
+      "weight": 1
+    },
+    {
+      "resource": "arithmetic lanes",
+      "start": 339,
+      "stop": 880,
+      "weight": 2
+    }
+  ],
+  "project_valu_shift": true
+}

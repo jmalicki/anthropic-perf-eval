@@ -103,6 +103,8 @@ pub struct SsaScheduleResult {
     /// scratch constraint, `--no-scratch-constraint`). The allocator's limit is
     /// `address_result.budget`.
     pub cpsat_scratch_budget: Option<usize>,
+    /// Status and timing from the solve that produced this schedule.
+    pub(crate) cpsat_solve: Option<(crate::cpsat_scheduler::window::WindowSolveStats, crate::cpsat_scheduler::CpsatStatus)>,
     /// Whether the build was configured for relaxed scratch analysis.
     pub scratch_relaxed: bool,
     /// Vector group key/alias → lane VRegs (read groups from `decompose_vector`, write groups
@@ -709,6 +711,7 @@ pub fn export_partial_result_on_error(
         eliminated_vbroadcast_ops: ctx.final_decisions.eliminated_vbroadcast_ops.iter().copied().collect(),
         lb_cycles: ctx.cpsat_extra.as_ref().and_then(|e| e.lb_cycles),
         cpsat_scratch_budget: ctx.cpsat_extra.as_ref().and_then(|e| e.cpsat_scratch_budget),
+        cpsat_solve: ctx.cpsat_extra.as_ref().and_then(|e| e.solve.clone()),
         scratch_relaxed: ctx.config.compiler.is_relaxed_scratch(),
         vector_group_lanes: ctx.vector_group_lanes.clone(),
         greedy_justify_summary: None,
@@ -1879,15 +1882,12 @@ impl SsaTickTockKernelBuilder {
             .as_ref()
             .map(|c| c.enable_cse_groups)
             .unwrap_or(true);
-        let cse_groups = if enable_cse {
+        let mut cse_groups = if enable_cse {
             crate::cpsat_scheduler::build_cse_groups(&ctx.ops)
         } else {
             vec![]
         };
         let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
-        // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
-        let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
-            .filter(|lanes| !lanes.is_empty());
 
         // Window optimality probe (analysis only; CPSAT_WINDOW_PROBE=spec.json): instead of the
         // whole-program solve, re-optimise windows of the warm start with everything outside
@@ -1901,6 +1901,24 @@ impl SsaTickTockKernelBuilder {
                 return Err(error);
             }
         };
+        if cpsat_config.tuning.boolean_select_fma {
+            if window_probe_spec.is_some() {
+                return Err(KernelBuilderError::Other(
+                    "Boolean select FMA offers require a whole-kernel solve without a window probe".into(),
+                ));
+            }
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = crate::kernel_builder::transform::boolean_select_fma::offer_boolean_select_fma(
+                &mut ctx, first_vreg,
+            ).map_err(KernelBuilderError::Other)?;
+            if verbose {
+                eprintln!("  Boolean select FMA: {count} alternative sites");
+            }
+            ctx.transform_sites.push(("boolean-select-fma".into(), count));
+        }
+        // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
+        let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
+            .filter(|lanes| !lanes.is_empty());
         let probe_result = if let Some(spec) = &window_probe_spec {
             let base = crate::cpsat_scheduler::WindowReference {
                 cycles: greedy_hints.clone(),
@@ -1942,6 +1960,7 @@ impl SsaTickTockKernelBuilder {
         let mut cpsat_result = if let Some(result) = probe_result {
             result
         } else {
+            crate::cpsat_scheduler::window::LAST_SOLVE.set(None);
             match schedule_ssa_cpsat(
             &ctx.ops,
             cpsat_config,
@@ -1966,7 +1985,14 @@ impl SsaTickTockKernelBuilder {
         ) {
             Ok(Some(r)) => r,
             Ok(None) => {
-                let error = KernelBuilderError::Other("CP-SAT scheduling failed".to_string());
+                let message = crate::cpsat_scheduler::window::LAST_SOLVE.take().map_or_else(
+                    || "CP-SAT scheduling failed".to_string(),
+                    |(stats, status)| format!(
+                        "CP-SAT scheduling failed ({status:?}, {}, {} deterministic time consumed)",
+                        stats.stop, stats.deterministic_time
+                    ),
+                );
+                let error = KernelBuilderError::Other(message);
                 export_partial_result_on_error_safe(&ctx, &error);
                 return Err(error);
             }
@@ -1994,6 +2020,7 @@ impl SsaTickTockKernelBuilder {
             &cpsat_result.cycle_assignments,
             cpsat_result.alt_resolution.as_ref(),
             &mut cpsat_result.schedule_constraints,
+            &mut cse_groups,
         ) {
             let error = KernelBuilderError::Other(e);
             export_partial_result_on_error_safe(&ctx, &error);
@@ -2132,6 +2159,9 @@ impl SsaTickTockKernelBuilder {
             ssa_ops_bulk_move,
             lb_cycles: cpsat_result.lb_cycles,
             cpsat_scratch_budget: Some(full_kernel_scratch_budget),
+            solve: cpsat_result.solve_stats.clone()
+                .filter(|_| window_probe_spec.is_none())
+                .map(|stats| (stats, cpsat_result.status)),
         });
 
         // Final passes: Filter → Assign → Lower

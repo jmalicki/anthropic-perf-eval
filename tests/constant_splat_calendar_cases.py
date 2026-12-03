@@ -1,0 +1,86 @@
+"""Check constant setup synthesis through physical def-use and paired-header replay."""
+
+from scripts.research.constant_splat_calendar import (
+    Versions,
+    apply,
+    compact_earlier_broadcasts,
+    paired_constants,
+    proposals,
+)
+
+
+def test_constant_chain_is_recreated_around_an_older_live_destination_read():
+    tape = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"load": [["const", 40, 10], ["const", 41, 16]], "valu": [["==", 64, 0, 0]]},
+            {"valu": [["+", 72, 64, 64]], "alu": [["+", 43, 80, 0]]},
+            {"valu": [["+", 88, 64, 72], ["-", 80, 104, 72]], "store": [["store", 40, 43]]},
+            {"valu": [["multiply_add", 80, 80, 88, 104]]},
+            {"store": [["vstore", 40, 80]]},
+        ],
+    }
+    plans = {
+        plan.mode: plan
+        for plan in proposals(tape, paired_constants(tape), Versions(tape["instrs"]))
+        if plan.goal[0] == 3
+    }
+    lanes = plans["scalar-lanes"]
+    splat = plans["scalar-and-broadcast"]
+    assert lanes.lanes_saved > splat.lanes_saved > 0
+    assert all(cycle >= 1 for cycle, _, _ in lanes.inserted)
+    replacement = apply(tape, lanes)
+    assert replacement["instrs"][1]["alu"][0] == ["+", 43, 80, 0]
+    apply(tape, splat)
+
+
+def test_equal_cost_setup_coalesces_constant_lanes_without_crossing_older_readers():
+    kernel = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"load": [["const", 10, 16], ["const", 12, 11]]},
+            {"load": [["const", 11, 6]]},
+            {"store": [["store", 12, 32]]},
+            {"alu": [["+", 32 + lane, 10, 0] for lane in range(8)], "valu": [["vbroadcast", 80, 11]]},
+            {"store": [["vstore", 12, 32]]},
+            {"store": [["vstore", 12, 80]]},
+        ],
+        "physical_postpass": {"result_instruction_sha256": "parent"},
+    }
+    prepared, changes = compact_earlier_broadcasts(kernel)
+    assert [row["mode"] for row in changes] == ["coalesced-broadcast", "hoisted-broadcast"]
+    assert [row["lanes_saved"] for row in changes] == [0, 0]
+    # Both definitions can issue in tick 2. Its store still reads the old s32.
+    assert prepared["instrs"][2]["valu"] == [["vbroadcast", 32, 10], ["vbroadcast", 80, 11]]
+    assert prepared["instrs"][2]["store"] == kernel["instrs"][2]["store"]
+    assert prepared["instrs"][3] == {}
+    assert "physical_postpass" not in prepared
+    assert kernel["physical_postpass"]["result_instruction_sha256"] == "parent"
+    unchanged, extra = compact_earlier_broadcasts(prepared)
+    assert unchanged == prepared and not extra
+
+
+def test_uniform_setup_hoists_scalar_arithmetic_and_replaces_vector_arithmetic():
+    # The -6 result is absent from scratch until the eight subtractions.
+    # The vector shift produces 16, already available as a scalar at tick 1.
+    kernel = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"load": [["const", 10, 16], ["const", 11, 10]], "valu": [["==", 64, 0, 0]]},
+            {"valu": [["+", 72, 64, 64]]},
+            {"valu": [["+", 80, 64, 72]], "alu": [["-", 32 + i, 11, 10] for i in range(8)]},
+            {"valu": [["<<", 88, 72, 80]]},
+            {"store": [["vstore", 10, 88], ["vstore", 0, 32]]},
+        ],
+    }
+    prepared, changes = compact_earlier_broadcasts(kernel, include_arithmetic=True)
+    assert prepared["instrs"][1]["alu"] == kernel["instrs"][2]["alu"]
+    assert ["vbroadcast", 88, 10] in prepared["instrs"][1]["valu"]
+    assert all(row["lanes_saved"] == 0 for row in changes)
+    assert compact_earlier_broadcasts(prepared, include_arithmetic=True) == (prepared, [])

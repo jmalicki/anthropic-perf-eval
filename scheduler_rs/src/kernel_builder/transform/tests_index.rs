@@ -99,9 +99,9 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             | TransformKind::SharedRoute
             | TransformKind::HeaderRead
             | TransformKind::PointerIncrements => panic!("memory rewrite has no equivalent emission flag"),
-            TransformKind::TwoBitPath | TransformKind::AffinePacketAddress | TransformKind::FusedLoadWindow | TransformKind::EarlyBranchBit => {}
+            TransformKind::TwoBitPath | TransformKind::AffinePacketAddress | TransformKind::FusedLoadWindow | TransformKind::EarlyBranchBit | TransformKind::EarlySelectBit => {}
             TransformKind::HashTailFold => {}
-            TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::UnitScaleFma
+            TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::UnitScaleFma
             | TransformKind::PackXor | TransformKind::PacketGrandchildBank => {}
             TransformKind::VectorConstants | TransformKind::VectorConstantsChoice => {}
         }

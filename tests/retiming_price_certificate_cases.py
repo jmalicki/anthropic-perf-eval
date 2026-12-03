@@ -138,3 +138,109 @@ def test_certificate_validation_and_cli(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["retiming_price_certificate", str(source), str(prices)])
     assert main() == 0
     assert json.loads(capsys.readouterr().out)["deficit"] == 1
+
+
+def test_synchronous_issue_projection_matches_explicit_engine_assignments():
+    from collections import Counter
+
+    from scripts.research.retiming_price_certificate import issue_resources
+
+    for scalar, mandatory, eligible in product(range(16), range(9), range(10)):
+        issues = [("alu", ["+", 0, 1, 2])] * scalar + [("valu", ["multiply_add", 0, 8, 16, 24])] * mandatory
+        issues.extend([("valu", ["^", 0, 8, 16])] * eligible)
+        demand, capacities = issue_resources(issues, {"alu": 12, "valu": 6}, True)
+        used = Counter()
+        for job in demand:
+            used.update(job)
+        pooled = all(used[name] <= cap for name, cap in capacities.items())
+        assert pooled == any(scalar + 8 * n <= 12 and mandatory + eligible - n <= 6 for n in range(eligible + 1))
+
+
+def test_certificate_binds_opcode_bearing_graph_to_its_encoding():
+    from dataclasses import replace
+
+    # All seven vector instructions are simultaneous. The seventh can use eight
+    # scalar slots. Under fixed encodings the VALU price alone rules this out.
+    ops = [{"engine": "valu", "slot": ["vbroadcast", 8 * i, 96], "cycle": 0} for i in range(6)]
+    ops.append({"engine": "valu", "slot": ["^", 48, 56, 64], "cycle": 0})
+    data = {"ops": ops, "edges": []}
+    fixed = Graph.from_json(data)
+    projected = Graph.from_json(data, project_valu_shift=True)
+    fixed_cert = Certificate(1, 0, 0, (Price("valu", 0, 1),))
+    flex_cert = replace(fixed_cert, project_valu_shift=True)
+    assert verify(fixed, fixed_cert).minimum_priced_work == 7
+    assert verify(projected, flex_cert).status == "inconclusive"
+    assert verify(projected, flex_cert).minimum_priced_work == 6
+    with pytest.raises(ValueError, match="agree"):
+        verify(fixed, flex_cert)
+    with pytest.raises(ValueError, match="opcode"):
+        Graph.from_json({"ops": [{"engine": "valu", "cycle": 0}], "edges": []}, project_valu_shift=True)
+    with pytest.raises(ValueError, match="original tape"):
+        Graph.from_json({"cycle": [0], "cost": [{"valu": 1}], "preds": [[]]}, project_valu_shift=True)
+    with pytest.raises(ValueError, match="boolean"):
+        Certificate.from_json({"horizon": 1, "earlier": 0, "later": 0, "prices": [], "project_valu_shift": "false"})
+
+
+@pytest.mark.parametrize(
+    ("engine", "slot", "message"),
+    [
+        ("valu", ["unknown", 0, 8, 16], "unsupported instruction"),
+        ("valu", ["/", 0, 8, 16], "unsupported instruction"),
+        ("flow", ["jump", 0], "unsupported straight-line FLOW instruction"),
+        ("alu", ["+", 0, "1", 2], "non-integer instruction operand"),
+        ("alu", ["+", 0, [1], 2], "non-integer instruction operand"),
+        ("valu", ["^", 0, 8], "unsupported instruction"),
+        ("valu", ["multiply_add", 0, 8, 16], "unsupported instruction"),
+        ("store", ["vstore", 0, 1535], "invalid scratch operand"),
+    ],
+)
+def test_shift_mode_rejects_invalid_physical_graph_slots(engine, slot, message):
+    graph = {"ops": [{"engine": engine, "slot": slot, "cycle": 0}], "edges": []}
+    with pytest.raises(ValueError, match=message):
+        Graph.from_json(graph, project_valu_shift=True)
+
+
+def test_shift_mode_accepts_physical_division_spellings():
+    ops = [{"engine": "valu", "slot": [opcode, 0, 8, 16], "cycle": 0} for opcode in ("//", "cdiv")]
+    graph = Graph.from_json({"ops": ops, "edges": []}, project_valu_shift=True)
+    assert graph.demand == [{"arithmetic lanes": 8}] * 2
+
+
+def test_shift_mode_rejects_relaxed_scratch_tape():
+    with pytest.raises(ValueError, match="machine-legal"):
+        Graph.from_json({"instrs": [], "relaxed_scratch": True}, project_valu_shift=True)
+
+
+def test_independent_lane_clocks_keep_lane_dependencies_and_memory_order():
+    tape = {
+        "instrs": [
+            {"load": [["const", 24, 2], ["const", 25, 3]]},
+            {"valu": [["+", 0, 24, 32]]},
+            {"alu": [["^", 48, 0, 1]], "store": [["store", 40, 2]]},
+            {"load": [["load", 50, 40]], "alu": [["+", 0, 48, 3]]},
+            {"valu": [["vbroadcast", 56, 50]]},
+        ]
+    }
+    g = Graph.from_tape(tape, project_valu_shift=True, independent_lanes=True)
+    lanes = [j for j, d in enumerate(g.demand) if d == {"arithmetic lanes": 1}]
+    assert len(lanes) == 8
+    assert g.predecessors[lanes[0]] == [(0, 1)]
+    assert g.predecessors[lanes[1]] == [(1, 1)]
+    assert not g.predecessors[lanes[2]]
+    consumer = next(j for j, t in enumerate(g.cycles) if t == 2 and "alu" in g.demand[j])
+    store = next(j for j, d in enumerate(g.demand) if "store" in d)
+    load = next(j for j, t in enumerate(g.cycles) if t == 3 and "load" in g.demand[j])
+    assert set(g.predecessors[consumer]) == {(lanes[0], 1), (lanes[1], 1)}
+    assert (lanes[2], 1) in g.predecessors[store]
+    assert (store, 1) in g.predecessors[load]
+    assert g.demand[-1] == {"valu": 1, "arithmetic lanes": 8}
+    assert (load, 1) in g.predecessors[-1]
+
+
+def test_independent_lane_price_can_be_strictly_lower_than_whole_issue_price():
+    tape = {"instrs": [{"load": [["const", 31, 3]]}, {"valu": [["+", 0, 24, 32]]}]}
+    price = Certificate(2, 1, 1, (Price("arithmetic lanes", 1, 2),), project_valu_shift=True)
+    whole = Graph.from_tape(tape, project_valu_shift=True)
+    split = Graph.from_tape(tape, project_valu_shift=True, independent_lanes=True)
+    assert verify(whole, price).minimum_priced_work == 8
+    assert verify(split, price).minimum_priced_work == 1

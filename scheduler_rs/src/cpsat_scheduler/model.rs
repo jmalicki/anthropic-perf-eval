@@ -618,11 +618,12 @@ pub fn schedule_ssa_cpsat(
     // edge touching an optional op removed, so they hold for every choice.
     let alt_exp: Option<super::alt_groups::Expansion> = match hints.alt_groups {
         Some(groups) if !groups.is_empty() && hints.initial_live.is_none() && window.is_none() => {
-            if cse_groups.is_some_and(|groups| !groups.is_empty()) {
-                return Err("alternative groups cannot be combined with shared CSE groups".to_string());
-            }
             let roots = |op: &SsaOp| matches!(op.engine, Engine::Store) || op.trace_id.is_some();
-            Some(super::alt_groups::Expansion::build(ops, groups, &roots, hints.vector_group_lanes)?)
+            let expansion = super::alt_groups::Expansion::build(ops, groups, &roots, hints.vector_group_lanes)?;
+            if let Some(shared) = cse_groups.filter(|groups| !groups.is_empty()) {
+                expansion.check_shared_subtractions(shared, hints.vector_group_lanes)?;
+            }
+            Some(expansion)
         }
         _ => None,
     };
@@ -658,6 +659,7 @@ pub fn schedule_ssa_cpsat(
             makespan: 0,
             status: CpsatStatus::Optimal,
             solve_time_secs: 0.0,
+            solve_stats: None,
             gap: 0.0,
             shifted_ops: HashSet::new(),
             shifted_alu_cycles: HashMap::new(),
@@ -5130,7 +5132,7 @@ pub fn schedule_ssa_cpsat(
     super::window::LAST_SOLVE.set(Some((solve_stats.clone(), status)));
     if window.is_some() {
         eprintln!("[window probe]   solve: {} at {} deterministic time", stop, response.deterministic_time);
-        *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(solve_stats);
+        *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(solve_stats.clone());
     }
     let solve_time = start_time.elapsed().as_secs_f64();
     if matches!(stop, WALL_BACKSTOP | EARLY_STOP) {
@@ -5378,6 +5380,11 @@ pub fn schedule_ssa_cpsat(
                 let max_cycle_val = max_cycle.solution_value(&response) as i32;
                 let mut binding_ops: Vec<(usize, usize, &str)> = Vec::new(); // (idx, op_id, reason)
                 for (idx, _) in ops.iter().enumerate() {
+                    if alt_vars.as_ref().is_some_and(|a| {
+                        a.presence[idx].is_some_and(|p| !p.solution_value(&response))
+                    }) {
+                        continue;
+                    }
                     let (effective_last, finish) = times[idx].finish_value(&response);
                     if effective_last == max_cycle_val {
                         let reason = match finish {
@@ -5803,8 +5810,8 @@ pub fn schedule_ssa_cpsat(
                     );
                 }
                 let summary = summarise_ssa_solution_engines_and_choices(
-                    ops,
-                    &cycle_assignments,
+                    check_ops,
+                    check_cycles,
                     &shifted_ops,
                     &const_choice_encoding,
                     &select_choice_encoding,
@@ -5817,7 +5824,10 @@ pub fn schedule_ssa_cpsat(
                 {
                     let max_cycle_val = max_cycle.solution_value(&response) as i32;
                     let mut n_binding_ops = 0usize;
-                    for (idx, _) in ops.iter().enumerate() {
+                    for (idx, cycle) in check_cycles.iter().enumerate() {
+                        if *cycle < 0 {
+                            continue;
+                        }
                         let (effective_last, _) = times[idx].finish_value(&response);
                         if effective_last == max_cycle_val {
                             n_binding_ops += 1;
@@ -5914,6 +5924,7 @@ pub fn schedule_ssa_cpsat(
                 makespan: out_makespan,
                 status,
                 solve_time_secs: solve_time,
+                solve_stats: Some(solve_stats),
                 gap,
                 shifted_ops,
                 shifted_alu_cycles: out_shifted_alu_cycles,

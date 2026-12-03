@@ -1,0 +1,160 @@
+{
+  "records": [
+    {
+      "record": {
+        "depth": 5,
+        "offset": 24,
+        "fields": [
+          14,
+          12,
+          13
+        ],
+        "lease_values": true,
+        "shared": {
+          "row_words": 15,
+          "legacy_start": 12,
+          "joint_digit_stride": 3,
+          "starts": [
+            9,
+            6,
+            3,
+            0
+          ],
+          "parent_fields": [
+            14,
+            12,
+            13
+          ],
+          "descendant_fields": [
+            [
+              11,
+              9,
+              10
+            ],
+            [
+              8,
+              6,
+              7
+            ],
+            [
+              5,
+              3,
+              4
+            ],
+            [
+              2,
+              0,
+              1
+            ]
+          ]
+        }
+      },
+      "pair_groups": 0
+    },
+    {
+      "record": {
+        "depth": 5,
+        "offset": 24,
+        "lease_values": true,
+        "fields": [
+          2,
+          0,
+          1
+        ],
+        "shared": {
+          "row_words": 15,
+          "legacy_start": 0,
+          "starts": [
+            12,
+            9,
+            6,
+            3
+          ],
+          "parent_fields": [
+            2,
+            0,
+            1
+          ],
+          "descendant_fields": [
+            [
+              14,
+              12,
+              13
+            ],
+            [
+              11,
+              9,
+              10
+            ],
+            [
+              8,
+              6,
+              7
+            ],
+            [
+              5,
+              3,
+              4
+            ]
+          ],
+          "joint_digit_stride": 3
+        }
+      },
+      "pair_groups": 8
+    },
+    {
+      "record": {
+        "depth": 5,
+        "offset": 24,
+        "lease_values": true,
+        "fields": [
+          14,
+          12,
+          13
+        ],
+        "shared": {
+          "row_words": 15,
+          "legacy_start": 12,
+          "starts": [
+            9,
+            6,
+            3,
+            0
+          ],
+          "parent_fields": [
+            14,
+            12,
+            13
+          ],
+          "descendant_fields": [
+            [
+              11,
+              9,
+              10
+            ],
+            [
+              8,
+              6,
+              7
+            ],
+            [
+              5,
+              3,
+              4
+            ],
+            [
+              2,
+              0,
+              1
+            ]
+          ],
+          "joint_digit_stride": 3
+        }
+      },
+      "pair_groups": 1,
+      "pair_sites": [
+        4
+      ]
+    }
+  ]
+}
