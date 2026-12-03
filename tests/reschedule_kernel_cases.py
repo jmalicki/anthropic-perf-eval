@@ -627,3 +627,46 @@ def test_fixed_retry_does_not_swallow_other_index_errors(monkeypatch, retry_star
     with pytest.raises(IndexError, match="unrelated bad index"):
         solve_fixed(kernel_lift.lift(original), [0], original, 0.1, workers=1)
     assert len(calls) == (2 if retry_started else 1)
+
+
+def test_independent_vector_lanes_can_cross_a_tick_boundary():
+    from scripts.research.retiming_independent_lanes import measure
+
+    tape = {
+        "forest_height": 10,
+        "batch_size": 256,
+        "rounds": 16,
+        "instrs": [
+            {"load": [["const", 31, 42]]},
+            {"valu": [["+", 64, 16, 24]]},
+            {"store": [["store", 128, 64]]},
+        ],
+    }
+    report, result = measure(tape, 0.1)
+    assert report["synchronous"]["cycles"] == 3
+    assert report["independent"]["cycles"] == 2
+    assert report["independent"]["scalarized_vectors"] == 1
+    assert report["independent"]["asynchronous_vectors"] == 1
+    assert ["+", 64, 16, 24] in result["instrs"][0]["alu"]
+    assert ["+", 71, 23, 31] in result["instrs"][1]["alu"]
+
+
+def test_independent_vector_warm_calendar_fits_saturated_engines():
+    from scripts.research.retiming_independent_lanes import measure
+
+    tape = {
+        "forest_height": 10,
+        "batch_size": 256,
+        "rounds": 16,
+        "instrs": [
+            {
+                "valu": [["+", 64 + i * 8, 8, 16] for i in range(6)],
+                "alu": [["+", 128 + i, 8, 16] for i in range(12)],
+            },
+        ],
+    }
+    report, _ = measure(tape, 0.1)
+    assert report["independent"]["status"] == "OPTIMAL"
+    assert report["independent"]["cycles"] == 1
+    assert report["optional_vectors"] == 6
+    assert report["independent"]["scalarized_vectors"] == 0

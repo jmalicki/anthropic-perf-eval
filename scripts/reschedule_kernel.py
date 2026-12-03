@@ -283,7 +283,7 @@ class RetimingBackendError(IndexError):
         self.attempts = attempts
 
 
-def solve_retiming_model(model, solver, retry_without_hint):
+def solve_retiming_model(model, solver, retry_without_hint, *, callback=None):
     """Retry this exact model after the 9.15 hinted presolve failure."""
     from ortools.sat.python import cp_model
 
@@ -296,8 +296,11 @@ def solve_retiming_model(model, solver, retry_without_hint):
             "deterministic_time": None,
         }
 
+    def solve(backend):
+        return backend.Solve(model) if callback is None else backend.Solve(model, callback)
+
     try:
-        return solver, solver.Solve(model), []
+        return solver, solve(solver), []
     except IndexError as error:
         if not retry_without_hint or not model.proto.solution_hint.vars or str(error) != "absl::btree_map::at":
             raise
@@ -307,7 +310,7 @@ def solve_retiming_model(model, solver, retry_without_hint):
     cold = cp_model.CpSolver()
     cold.parameters.copy_from(solver.parameters)
     try:
-        return cold, cold.Solve(model), attempts
+        return cold, solve(cold), attempts
     except IndexError as error:
         if str(error) != "absl::btree_map::at":
             raise
@@ -327,11 +330,13 @@ def cpsat(
     use_capacity_floor: bool = True,
     project_valu_shift: bool = False,
     revectorize_alu: bool = False,
+    source_octets: tuple[tuple[int, ...], ...] | None = None,
     target_horizon: int | None = None,
     price_certificates=(),
     price_cutoff_budget: int = 0,
     use_hint: bool = True,
     retry_without_hint: bool = False,
+    record_first_incumbent: bool = False,
 ):
     """Minimise makespan over the graph; returns (start, shifted op set, info dict)."""
     from ortools.sat.python import cp_model
@@ -346,7 +351,12 @@ def cpsat(
         for i, op in enumerate(g.ops)
         if (valu_shift or revectorize_alu) and op.engine == "valu" and op.slot[0] not in NON_SHIFTABLE
     }
-    octets = alu_octets(g.ops) if revectorize_alu else ()
+    if source_octets is not None and revectorize_alu:
+        raise ValueError("source octets and discovered ALU octets are alternative modes")
+    octets = alu_octets(g.ops) if revectorize_alu else (source_octets or ())
+    warm_fusions = set(source_octets or ())
+    if warm_fusions:
+        verified_octets(g.ops, hint, octets)
     flexible_alu = {lane for lanes in octets for lane in lanes}
     critical_path = max(lo[i] + h[i] for i in range(g.n))
     floor = capacity_window_floor(g, lo, h, shiftable, flexible_alu=flexible_alu) if use_capacity_floor else None
@@ -422,7 +432,7 @@ def cpsat(
         if not successors:
             m.Add(makespan >= start[c.members[group][0]] + 1)
     capacities = {engine: CAP[engine] for engine in ENGINES}
-    project = bool(octets) or (bool(shiftable) and (project_valu_shift or revectorize_alu))
+    project = (bool(octets) and source_octets is None) or (bool(shiftable) and (project_valu_shift or revectorize_alu))
     if project:
         capacities["arithmetic lanes"] = CAP["alu"] + VLEN * CAP["valu"]
     by_engine: dict[str, list] = collections.defaultdict(list)
@@ -438,7 +448,7 @@ def cpsat(
         for lane in lanes:
             vector_choices[lane].append(fused)
         if use_hint:
-            m.add_hint(fused, 0)
+            m.add_hint(fused, int(lanes in warm_fusions))
     scalar_guards = {}
     for lane, options in vector_choices.items():
         if len(options) == 1:
@@ -451,7 +461,10 @@ def cpsat(
             scalar_guards[lane] = scalar
     for i, op in enumerate(g.ops):
         e = op.engine
-        if project and e in ("alu", "valu"):
+        if i in scalar_guards and not project:
+            interval = m.new_optional_fixed_size_interval_var(start[i], 1, scalar_guards[i], "")
+            by_engine["alu"].append((interval, 1))
+        elif project and e in ("alu", "valu"):
             # For a fixed tick, A scalar and V vector issues need at least
             # max(0, V - VALU capacity) vector issues to shift. The mandatory
             # VALU row guarantees enough eligible issues, and the lane row
@@ -494,7 +507,15 @@ def cpsat(
     p.linearization_level = 2
     p.cp_model_probing_level = 2
     p.randomize_search = True
-    solver, status, attempts = solve_retiming_model(m, solver, retry_without_hint)
+    first_incumbent = {}
+
+    class FirstIncumbent(cp_model.CpSolverSolutionCallback):
+        def on_solution_callback(self):
+            if not first_incumbent:
+                first_incumbent.update(objective=int(self.objective_value), deterministic_time=self.deterministic_time)
+
+    callback = FirstIncumbent() if record_first_incumbent else None
+    solver, status, attempts = solve_retiming_model(m, solver, retry_without_hint, callback=callback)
     response = solver.ResponseProto()
     name = solver.StatusName(status)
     stop = budget_stop(name, response.deterministic_time, deterministic_time, response.wall_time, time_limit)
@@ -520,13 +541,17 @@ def cpsat(
             *attempts,
             {"status": name, "stop": stop, "hinted": False, "deterministic_time": response.deterministic_time},
         ]
-    if revectorize_alu:
+    if record_first_incumbent:
+        info["first_incumbent"] = first_incumbent or None
+    if source_octets is not None:
+        info["encoding"] = "independent"
+    if revectorize_alu or source_octets is not None:
         info["octet_candidates"] = len(octets)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None, set(), info
     sched = [solver.Value(v) for v in start]
     fused = tuple(lanes for lanes, literal in fusions.items() if solver.value(literal))
-    if revectorize_alu:
+    if revectorize_alu or source_octets is not None:
         info["revectorized"] = fused
     shifted = (
         _recover_shifted(g, sched, shiftable, fused)
