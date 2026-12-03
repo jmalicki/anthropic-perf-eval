@@ -983,7 +983,7 @@ impl SsaTickTockKernelBuilder {
         let bit0 = self.emit.emit_valu(Opcode::And, idx_adj, v_1);
         let idx_adj_shr1 = self.emit.emit_valu(Opcode::Shr, idx_adj, v_1);
         let bit1 = self.emit.emit_valu(Opcode::And, idx_adj_shr1, v_1);
-        let bit2 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr1, v_1);
+        let bit2 = self.emit.emit_valu(Opcode::Lt, v_1, idx_adj_shr1);
         self.emit.set_next_var_type(VarType::Temporary);
         self.emit.set_symmetry_hint(0);
         let p01 = self.select_2way(bit0, values[1], values[0]);
@@ -1140,8 +1140,8 @@ impl SsaTickTockKernelBuilder {
     /// `SelectBitSource::Path` returns the recorded bits. `SelectBitSource::Index` returns
     /// the newest recorded bit and extracts the older `d - 1` from the index before the last
     /// update, `n = b_0 .. b_(d-2)` in binary (`R15-bits-from-index`): AND and shift per bit,
-    /// the top bit needing no AND because `n < 2^(d-1)` (`R11`). A zero-based index is first
-    /// mirrored with one SUB. For `d <= 2` nothing is extracted: the one older bit is `b_0`,
+    /// with a final unsigned comparison for a BitsFlow predicate. A zero-based index is
+    /// first mirrored with one SUB. For `d <= 2` nothing is extracted: the one older bit is `b_0`,
     /// which is what the mirrored index holds at depth 1.
     ///
     /// # Arguments
@@ -1150,11 +1150,16 @@ impl SsaTickTockKernelBuilder {
     ///
     /// # Returns
     /// `tree_depth` 0/1 vectors, oldest first.
-    fn emit_select_bits(&mut self, g: usize, tree_depth: usize) -> Vec<crate::types::VReg> {
+    fn emit_select_bits(
+        &mut self,
+        g: usize,
+        tree_depth: usize,
+        mode: CachedSelect,
+    ) -> Vec<crate::types::VReg> {
         let path = self.ctx.path_bits[g].clone();
         let prev = self.ctx.prev_idx[g];
         let v_1 = self.ctx.v_1.unwrap();
-        self.emit_select_bits_from(&path, prev, v_1, tree_depth)
+        self.emit_select_bits_from(&path, prev, v_1, tree_depth, mode)
     }
 
     /// `emit_select_bits` on explicit operands: what one group's bit-driven tree access
@@ -1166,6 +1171,7 @@ impl SsaTickTockKernelBuilder {
     ///   extracted (`SelectBitSource::Index` at depth 3 or more).
     /// * `v_1` - Vector of ones.
     /// * `tree_depth` - Depth the indices are at.
+    /// * `mode` - BitsFlow needs a Boolean predicate. Bits and Mobius use the numeric fragment.
     ///
     /// # Returns
     /// `tree_depth` 0/1 vectors, oldest first (as `emit_select_bits`).
@@ -1175,6 +1181,7 @@ impl SsaTickTockKernelBuilder {
         prev: Option<crate::types::VReg>,
         v_1: crate::types::VReg,
         tree_depth: usize,
+        mode: CachedSelect,
     ) -> Vec<crate::types::VReg> {
         let path = path.to_vec();
         if self.config.spec.select_bit_source == SelectBitSource::Path || tree_depth <= 2 {
@@ -1195,7 +1202,13 @@ impl SsaTickTockKernelBuilder {
             self.emit.set_next_var_type(VarType::Temporary);
             bits[k] = self.emit.emit_valu(Opcode::And, cur, v_1);
             self.emit.set_next_var_type(VarType::Temporary);
-            cur = self.emit.emit_valu(Opcode::Shr, cur, v_1);
+            cur = if k == 1 && mode == CachedSelect::BitsFlow {
+                // Convert the final shift to a Boolean predicate. For any unsigned word,
+                // 1 < cur is exactly the nonzero test of cur >> 1.
+                self.emit.emit_valu(Opcode::Lt, v_1, cur)
+            } else {
+                self.emit.emit_valu(Opcode::Shr, cur, v_1)
+            };
         }
         bits[0] = cur;
         bits[older] = path[older];
@@ -1240,7 +1253,7 @@ impl SsaTickTockKernelBuilder {
                     self.ctx.v_nv[it][i] = Some(self.emit.emit_vbroadcast(self.ctx.tc[0].unwrap()));
                     continue;
                 }
-                let bits = self.emit_select_bits(g, tree_depth);
+                let bits = self.emit_select_bits(g, tree_depth, mode);
                 // Push the round XOR below the top select (R18) when the top is a SelectChoice.
                 let pushdown = self.config.spec.select_xor_pushdown_applies(
                     self.emit.current_round.map(|r| r as usize),
@@ -1491,7 +1504,9 @@ impl SsaTickTockKernelBuilder {
                     let bit0 = self.emit.emit_valu(Opcode::And, idx_adj, v_1);
                     let idx_adj_shr = self.emit.emit_valu(Opcode::Shr, idx_adj, v_1);
                     let bit1 = self.emit.emit_valu(Opcode::And, idx_adj_shr, v_1);
-                    let bit2 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr, v_1);
+                    // The top select tests the final shift for nonzero. Make that
+                    // predicate explicitly Boolean for its optional multiply-add form.
+                    let bit2 = self.emit.emit_valu(Opcode::Lt, v_1, idx_adj_shr);
 
                     // Level 0: 4 direct FMA with precomputed deltas (8→4)
                     // multiply_add(bit0, delta, base) = bit0 * delta + base
@@ -1607,7 +1622,7 @@ impl SsaTickTockKernelBuilder {
                 let bit1 = self.emit.emit_valu(Opcode::And, idx_adj_shr1, v_1);
                 let idx_adj_shr2 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr1, v_1);
                 let bit2 = self.emit.emit_valu(Opcode::And, idx_adj_shr2, v_1);
-                let bit3 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr2, v_1);
+                let bit3 = self.emit.emit_valu(Opcode::Lt, v_1, idx_adj_shr2);
 
                 // Level 0: 8 direct FMA with precomputed deltas (16→8)
                 // multiply_add(bit0, delta, base) = bit0 * delta + base
@@ -1896,6 +1911,56 @@ impl SsaTickTockKernelBuilder {
         self.ctx.packet_mixed[group] = true;
     }
 
+    /// If the matching source record was visited, take its physical heap anchor.
+    /// All pointers are input-header relative, including on the extended ABI.
+    fn raw_tree_anchor(&mut self, depth: usize, group: usize, lane: usize) -> Option<VReg> {
+        let round = self.emit.current_round?;
+        let (visited, _) = self.ctx.packet_address[group]?;
+        if visited + 2 != round || depth < 2 { return None; }
+        let source = self.config.spec.packet_records.iter().find(|r| {
+            r.depth + 2 == depth && r.uses_group(group)
+                && r.anchor.is_some_and(|a| a.raw_tree && a.target_depth == depth)
+        })?;
+        let anchor = source.anchor?;
+        let bits = &self.ctx.path_bits[group];
+        let (first, second) = (*bits.get(depth - 2)?, *bits.get(depth - 1)?);
+        let anchors = &self.ctx.packet_anchors[group];
+        let direct = anchor.direct_words && anchors.len() == VLEN;
+        if !direct && anchors.len() != anchor.width() { return None; }
+        let anchors = std::mem::take(&mut self.ctx.packet_anchors[group]);
+        let address = match anchors.as_slice() {
+            sources if direct => {
+                let high = self.select_constants(second, 3, 2);
+                let digit = self.select_2way(first, high, second);
+                let digits = self.emit.decompose_vector(digit);
+                let (pointer, result) = self.emit.fresh_vector_group();
+                for ((&source, digit), dest) in sources.iter().zip(digits).zip(result) {
+                    self.emit.emit_alu_into(Opcode::Sub, source, digit, dest);
+                }
+                pointer
+            }
+            [rightmost] => {
+                let high = self.select_constants(second, 3, 2);
+                let digit = self.select_2way(first, high, second);
+                self.emit.emit_valu(Opcode::Sub, *rightmost, digit)
+            }
+            [left, right] => {
+                let half = self.select_2way(first, *left, *right);
+                self.emit.emit_valu(Opcode::Sub, half, second)
+            }
+            [ll, lr, rl, rr] => {
+                let a = self.select_2way(first, *ll, *rl);
+                let b = self.select_2way(first, *lr, *rr);
+                self.select_2way(second, a, b)
+            }
+            _ => unreachable!("validated anchor width"),
+        };
+        if lane == 0 { Some(address) } else {
+            let displacement = self.v_constant(lane as i64);
+            Some(self.emit.emit_valu(Opcode::Sub, address, displacement))
+        }
+    }
+
     /// Transpose only the demanded words, even if the full vector load
     /// also touches the next record or the next table.
     fn emit_packet_parent(
@@ -1935,7 +2000,12 @@ impl SsaTickTockKernelBuilder {
         } else {
             (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect()
         };
-        let pointers: Vec<_> = table.anchor.filter(|_| !bank_anchors && single_bank.is_none())
+        // An overlapping child readout can overwrite the loaded anchor
+        // before the grandchild hash. Save that word immediately there.
+        let direct_field = table.anchor.filter(|a| a.direct_words && !strided)
+            .map(|a| table.read_prefix() + a.field);
+        let mut direct_words = [self.zero_vreg.unwrap(); VLEN];
+        let pointers: Vec<_> = table.anchor.filter(|_| direct_field.is_none() && !bank_anchors && single_bank.is_none())
             .into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
@@ -1950,6 +2020,9 @@ impl SsaTickTockKernelBuilder {
             self.emit.emit_alu_into(Opcode::Xor, words[table.read_prefix() + table.field(0)], incoming[lane], values[lane]);
             for (role, (_, lanes)) in descendants.iter().enumerate() {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + table.field(role + 1)], zero, lanes[lane]);
+            }
+            if let Some(field) = direct_field {
+                direct_words[lane] = words[field];
             }
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
@@ -1975,7 +2048,11 @@ impl SsaTickTockKernelBuilder {
             }
             self.ctx.packet_select_inputs[g] = packets;
         }
-        self.ctx.packet_anchors[g] = pointers.into_iter().map(|(_, (vector, _))| vector).collect();
+        self.ctx.packet_anchors[g] = if direct_field.is_some() {
+            direct_words.to_vec()
+        } else {
+            pointers.into_iter().map(|(_, (vector, _))| vector).collect()
+        };
         if let (Some((_, bank)), Some(addresses)) = (single_bank, bank_words) {
             // Read the bank back at once, so a later group may reuse it (exact memory edges
             // order the next group's stores after this load).
@@ -2644,6 +2721,8 @@ impl SsaTickTockKernelBuilder {
                     let penultimate = self.emit.emit_fma(b7, minus_two, rank);
                     self.emit.set_next_var_type(VarType::Address);
                     self.emit.emit_valu(Opcode::Sub, penultimate, b8)
+                } else if let Some(pointer) = self.raw_tree_anchor(tree_depth, g, if carried { mode.window_lane().unwrap_or(0) } else { 0 }) {
+                    pointer
                 } else if let Some(table) = round.and_then(|r| self.config.spec.record_pointer_source(r, g)) {
                     // Chain part B: heap-ordered 4-word records at heap h put node m at
                     // forest_p + h + 4 (m - first_d); its grandchild 4m + 6 - 2b - b' is then

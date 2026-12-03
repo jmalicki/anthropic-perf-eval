@@ -287,49 +287,12 @@ def threshold_costs(lower, upper, demand, curves):
 
 def _verified_cut(coefficients, edges, *, recover_clocks=False):
     """Check a feasible integer flow and its equal-capacity cut by explicit arithmetic."""
-    from ortools.graph.python.max_flow import SimpleMaxFlow
+    from scripts.research.retiming_price_flow import PriceFlow
 
-    nodes = {key: i for i, key in enumerate(sorted(coefficients))}
-    source, sink = len(nodes), len(nodes) + 1
-    infinity = 1 + sum(abs(weight) for weight in coefficients.values())
-    if infinity >= (1 << 63) or sink >= (1 << 31):
-        raise ValueError("projected flow exceeds backend integer limits")
-    f = SimpleMaxFlow()
-    f.add_arc_with_capacity(source, sink, 0)
-    for key, weight in sorted(coefficients.items()):
-        if weight < 0:
-            f.add_arc_with_capacity(source, nodes[key], -weight)
-        else:
-            f.add_arc_with_capacity(nodes[key], sink, weight)
-    count = 0
-    for a, b in edges:
-        f.add_arc_with_capacity(nodes[a], nodes[b], infinity)
-        count += 1
-    status = f.solve(source, sink)
-    if status != f.OPTIMAL:
-        raise RuntimeError(f"max-flow failed with {status}")
-    balance = [0] * (sink + 1)
-    side = set(f.get_source_side_min_cut())
-    cut = 0
-    for arc in range(f.num_arcs()):
-        tail, head, flow, cap = f.tail(arc), f.head(arc), f.flow(arc), f.capacity(arc)
-        if not 0 <= flow <= cap:
-            raise RuntimeError("invalid flow witness capacity")
-        balance[tail] -= flow
-        balance[head] += flow
-        if tail in side and head not in side:
-            cut += cap
-    value = f.optimal_flow()
-    if (
-        source not in side
-        or sink in side
-        or any(balance[:source])
-        or balance[source:] != [-value, value]
-        or cut != value
-    ):
-        raise RuntimeError("flow witness and cut did not certify the same value")
-    thresholds = {key for key, node in nodes.items() if node in side} if recover_clocks else set()
-    return value, count, thresholds
+    network = PriceFlow(coefficients, edges)
+    network.solve()
+    value, thresholds = network.checked_solution(recover_thresholds=recover_clocks)
+    return value, network.implications, thresholds
 
 
 def verified_flow(coefficients, edges):

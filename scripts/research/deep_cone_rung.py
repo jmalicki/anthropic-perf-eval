@@ -22,6 +22,7 @@ same items), with each side's CP-SAT bound for its own fixed op graph.
 
     uv run python -m scripts.research.deep_cone_rung TAPE.json --cycles N --window 5-7 --groups 4
 """
+
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -115,8 +116,13 @@ def conflicts(instrs, tokens, outside_reads):
         seen.setdefault(key, (v, writer))
         if kind == "s" and a in first_write and first_write[a] < tok and writer is not None:
             bad.add(writer)
-        if kind == "m" and writer is not None and any(
-                st < tok and st[1] == "store" and a in getattr(full_run, "touched", {}).get(st, ()) for st in tokens):
+        if (
+            kind == "m"
+            and writer is not None
+            and any(
+                st < tok and st[1] == "store" and a in getattr(full_run, "touched", {}).get(st, ()) for st in tokens
+            )
+        ):
             bad.add(writer)  # an outside store lands after a fragment store to the same word
     return bad
 
@@ -150,7 +156,7 @@ def build_fragment(instrs, tokens, seed):
     return scratch, memory, written
 
 
-def schedule(instrs, ops, limit=10.0, touched=None):
+def schedule(instrs, ops, limit=10.0, touched=None, deterministic_time=None, *, solver_work=None):
     n = len(ops)
     edges = {}
     last_w, readers = {}, defaultdict(list)
@@ -203,8 +209,13 @@ def schedule(instrs, ops, limit=10.0, touched=None):
     m.Minimize(span)
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
-    solver.parameters.max_time_in_seconds = limit
+    if deterministic_time is None:
+        solver.parameters.max_time_in_seconds = limit
+    else:
+        solver.parameters.max_deterministic_time = deterministic_time
     status = solver.Solve(m)
+    if solver_work is not None:
+        solver_work["deterministic_time"] = solver.response_proto.deterministic_time
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise RuntimeError(solver.StatusName(status))
     return [solver.Value(x) for x in c], solver.Value(span), int(solver.BestObjectiveBound()), solver.StatusName(status)
@@ -240,7 +251,7 @@ def execute(instrs, ops, cycles, scratch, memory, mem_size):
     return m.cycle, got, bundles
 
 
-def run(tape_path, cycles_expected, window, groups, seeds=(123, 9241), limit=10.0):
+def run(tape_path, cycles_expected, window, groups, seeds=(123, 9241), limit=10.0, deterministic_time=None):
     data = json.load(open(tape_path))
     instrs = data["instrs"] if isinstance(data, dict) else data
     lo, hi = window
@@ -264,7 +275,8 @@ def run(tape_path, cycles_expected, window, groups, seeds=(123, 9241), limit=10.
         full_run(instrs, seed, tokens)
         for tok, ws in full_run.touched.items():
             touched[tok] |= ws
-    cyc, span, bound, status = schedule(instrs, ops, limit, touched)
+    solver_work = {}
+    cyc, span, bound, status = schedule(instrs, ops, limit, touched, deterministic_time, solver_work=solver_work)
     checked = 0
     for seed in seeds:
         scratch, memory, written = build_fragment(instrs, tokens, seed)
@@ -276,11 +288,20 @@ def run(tape_path, cycles_expected, window, groups, seeds=(123, 9241), limit=10.
     counts = Counter(t[1] for t in ops if t not in foreign)
     fcounts = Counter(t[1] for t in foreign)
     arith = counts["alu"] + 8 * counts["valu"]
-    return {"window": f"D{lo}-D{hi}", "groups": groups, "issues": dict(counts), "arith_lanes": arith,
-            "foreign_issues": dict(fcounts),
-            "original_span": ops[-1][0] - ops[0][0] + 1, "cpsat": status, "cycles": executed,
-            "bound": bound, "checked": f"{len(ops)} ops, every write equal to the full run, seeds {list(seeds)}; "
-                       "memory edges only between ops whose words overlap on a sampled seed"}
+    return {
+        **solver_work,
+        "window": f"D{lo}-D{hi}",
+        "groups": groups,
+        "issues": dict(counts),
+        "arith_lanes": arith,
+        "foreign_issues": dict(fcounts),
+        "original_span": ops[-1][0] - ops[0][0] + 1,
+        "cpsat": status,
+        "cycles": executed,
+        "bound": bound,
+        "checked": f"{len(ops)} ops, every write equal to the full run, seeds {list(seeds)}; "
+        "memory edges only between ops whose words overlap on a sampled seed",
+    }
 
 
 def main():
@@ -290,9 +311,10 @@ def main():
     ap.add_argument("--window", default="5-7")
     ap.add_argument("--groups", type=int, default=1)
     ap.add_argument("--limit", type=float, default=10.0)
+    ap.add_argument("--deterministic-time", type=float, help="use this deterministic solver budget instead of --limit")
     a = ap.parse_args()
     lo, hi = map(int, a.window.split("-"))
-    print(json.dumps(run(a.tape, a.cycles, (lo, hi), a.groups, limit=a.limit)))
+    print(json.dumps(run(a.tape, a.cycles, (lo, hi), a.groups, limit=a.limit, deterministic_time=a.deterministic_time)))
 
 
 if __name__ == "__main__":

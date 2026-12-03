@@ -506,3 +506,18 @@ def test_unobserved_workspace_allows_only_unspecified_writes():
     wrong_value = {terms.const(address): terms.const(value + 1)}
     report = verify(code, Spec({}, wrong_value, unobserved=workspace), terms=terms, scratch_constants=constants)
     assert report.status == "REFUTED"
+
+
+def test_fma_select_equivalence_requires_boolean_predicate():
+    arithmetic = [{"valu": [["-", 40, 16, 24]]}, {"valu": [["multiply_add", 32, 8, 40, 24]]}]
+    reference = [{"flow": [["vselect", 32, 8, 16, 24]]}]
+
+    def check_under(premises):
+        return verify(
+            arithmetic, lambda m: spec_from_program(m, reference, [32]), live_ins=range(8, 32), premises=premises
+        )
+
+    assert check_under([]).status == "REFUTED"
+    # The CFG prover can discharge the equality when the caller really has
+    # a Boolean input contract, even though the live-in term is arbitrary.
+    assert check_under([z3.ULE(z3.BitVec("s8", 32), 1)]).status == "PROVED"
