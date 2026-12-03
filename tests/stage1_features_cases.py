@@ -50,6 +50,38 @@ def test_cert_rows_do_not_bind_the_model():
     assert best["predicted_objective"] == 10 and best["cert_estimate"] == 100
 
 
+def test_top_k_distinguishes_and_prices_record_and_bank_decisions(monkeypatch):
+    # The same global assignment admits three implementations. The record uses the
+    # bank's leased words and can only be selected after that bank is disabled.
+    monkeypatch.setattr(sf, "GLOBALS", ["CF"])
+    monkeypatch.setattr(sf, "SITES", [(4, 0), (15, 0)])
+    monkeypatch.setattr(sf, "RECORDS", [(3, 0)])
+    monkeypatch.setattr(sf, "BANKS", [0])
+    table = {
+        "base": {"arith:0:0": 600},
+        "coef": {"bank_off": {"arith:0:0": -60}, "record:d3": {"arith:0:0": -60}},
+        "interactions": {},
+    }
+    solutions = sf.solve(table, top=4, fix={"CF": False})
+    assert len(solutions) == 3
+    assert [(x["records"], x["banks_off"]) for x in solutions] == [
+        ([(3, 0)], [0]),
+        ([], [0]),
+        ([], []),
+    ]
+    assert [x["predicted_objective"] for x in solutions] == [8, 9, 10]
+    for x in solutions:
+        assert x["optimal_for_restricted_model"]
+        assert x["predicted_rows_bound"] == x["predicted_joint_bound"] == x["predicted_objective"]
+
+
+def test_undecided_stage1_search_reports_consumed_deterministic_time():
+    base = {"arith:0:0": 600}
+    probes = {"base": base, **{g: base for g in sf.GLOBALS}}
+    with pytest.raises(RuntimeError, match=r"UNKNOWN, incomplete at .* deterministic time"):
+        sf.solve(sf.table_from_probes(probes), top=1, deterministic_time=1e-12)
+
+
 def test_allowed_sites_limit_the_model():
     base = {"arith:0:0": 600}
     probes = {"base": base, **{g: base for g in sf.GLOBALS}, "site:15": {"arith:0:0": 540}}
