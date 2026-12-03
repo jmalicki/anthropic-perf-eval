@@ -607,6 +607,7 @@ pub fn schedule_ssa_cpsat(
     let cse_groups = hints.cse_groups;
     let alu_lane_hints = hints.alu_lane_hints;
     let window = hints.window;
+    let issue_calendar = hints.issue_calendar;
     let start_time = std::time::Instant::now();
 
     // Alternative groups (alt_groups.rs): the model sees the program ops followed by every
@@ -707,7 +708,8 @@ pub fn schedule_ssa_cpsat(
             "  Greedy schedule uses encodings that the forced modes exclude; not using it to bound domains or horizon"
         );
     }
-    let bound_hints = greedy_hints.filter(|_| greedy_matches_forced_modes);
+    // Greedy has no exterior reservation calendar, so its cycles are warm-start values only.
+    let bound_hints = greedy_hints.filter(|_| greedy_matches_forced_modes && issue_calendar.is_none());
 
     // 1. Compute ASAP/ALAP bounds using RAW-only dependencies (with precedence offsets)
     let asap = compute_ssa_asap(bounds_ops, &shiftable_set);
@@ -790,6 +792,12 @@ pub fn schedule_ssa_cpsat(
             select_single_op_count,
         );
         horizon = horizon.max(cap_result.capacity_lower_bound);
+    }
+
+    if let Some(calendar) = issue_calendar {
+        // Domain construction can use a larger horizon when a requested window is infeasible.
+        // The hard window upper bound is imposed explicitly on makespan below.
+        horizon = horizon.max(i64::from(calendar.horizon));
     }
 
     let alap = compute_ssa_alap(bounds_ops, horizon as i32, &shiftable_set);
@@ -2152,6 +2160,20 @@ pub fn schedule_ssa_cpsat(
         eprintln!("  Window: {} ops left out of the cumulatives", window_pruned.len());
     }
 
+    // One constant interval per occupied segment. Adding its exact demand is equivalent to
+    // reducing the engine's available capacity by that amount in every covered cycle.
+    let add_reservations = |model: &mut CpModelBuilder,
+                            engine: Engine,
+                            intervals: &mut Vec<IntervalVar>,
+                            demands: &mut Vec<i64>| {
+        if let Some(calendar) = issue_calendar {
+            for r in calendar.reserved.iter().filter(|r| r.engine == engine) {
+                intervals.push(model.new_fixed_size_interval_var(i64::from(r.start), i64::from(r.end - r.start)));
+                demands.push(r.slots as i64);
+            }
+        }
+    };
+
     // VALU cumulative: non-shiftable VALU (always present except eliminable vb) + optional vb + shiftable + SelectChoice
     {
         let eliminable_vb_set: HashSet<usize> =
@@ -2208,6 +2230,7 @@ pub fn schedule_ssa_cpsat(
             valu_demands.push(1);
         }
 
+        add_reservations(&mut model, Engine::Valu, &mut valu_intervals, &mut valu_demands);
         if !valu_intervals.is_empty() {
             let max_demand = *valu_demands.iter().max().unwrap_or(&0);
             debug_assert!(
@@ -2252,6 +2275,7 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
+        add_reservations(&mut model, Engine::Alu, &mut alu_intervals, &mut alu_demands);
         if !alu_intervals.is_empty() {
             let max_demand = *alu_demands.iter().max().unwrap_or(&0);
             debug_assert!(
@@ -2291,6 +2315,7 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
+        add_reservations(&mut model, Engine::Load, &mut load_intervals, &mut load_demands);
         if !load_intervals.is_empty() {
             let max_demand = *load_demands.iter().max().unwrap_or(&0);
             debug_assert!(
@@ -2313,12 +2338,11 @@ pub fn schedule_ssa_cpsat(
             .map(|(idx, _)| idx)
             .collect();
 
-        if !store_ops.is_empty() {
-            let intervals: Vec<IntervalVar> = store_ops
-                .iter()
-                .map(|&idx| alt_interval(&mut model, idx))
-                .collect();
-            let demands: Vec<i64> = vec![1; intervals.len()];
+        let mut intervals: Vec<IntervalVar> =
+            store_ops.iter().map(|&idx| alt_interval(&mut model, idx)).collect();
+        let mut demands: Vec<i64> = vec![1; intervals.len()];
+        add_reservations(&mut model, Engine::Store, &mut intervals, &mut demands);
+        if !intervals.is_empty() {
             let max_demand = *demands.iter().max().unwrap_or(&0);
             debug_assert!(
                 max_demand <= store_cap,
@@ -2408,6 +2432,7 @@ pub fn schedule_ssa_cpsat(
             );
         }
 
+        add_reservations(&mut model, Engine::Flow, &mut flow_intervals, &mut flow_demands);
         if !flow_intervals.is_empty() {
             let max_demand = *flow_demands.iter().max().unwrap_or(&0);
             debug_assert!(
@@ -4021,6 +4046,10 @@ pub fn schedule_ssa_cpsat(
         model.new_int_var_with_name([(max_cycle_lb, (horizon - 1) as i64)], "max_cycle".to_string());
     let makespan =
         model.new_int_var_with_name([(makespan_lb, horizon)], "makespan".to_string());
+    if let Some(calendar) = issue_calendar {
+        let row = model.add_le(makespan, i64::from(calendar.horizon));
+        model.set_constraint_name(row, "cut_issue_horizon");
+    }
     let c = model.add_eq(LinearExpr::from(makespan), LinearExpr::from(max_cycle) + 1);
     model.set_constraint_name(c, "makespan_eq_max_cycle");
     for (cv_idx, t) in times.iter().enumerate() {
@@ -4067,7 +4096,9 @@ pub fn schedule_ssa_cpsat(
     // at a cycle <= max_cycle, so it ends by makespan); it lets CP-SAT's linear relaxation find
     // the makespan of each cumulative and tie the energy rows and cuts to it. The scratch
     // cumulative is left alone: live intervals may end after the makespan.
-    let makespan_tail_size: Option<IntVar> = if tuning.makespan_interval {
+    // Exterior reservations can continue after the cut finishes. The local makespan
+    // interval is redundant and must not claim their capacity.
+    let makespan_tail_size: Option<IntVar> = if tuning.makespan_interval && issue_calendar.is_none() {
         let tail_size = model.new_int_var_with_name(
             [(0, horizon - capacity_lower_bound)],
             "makespan_tail_size".to_string(),

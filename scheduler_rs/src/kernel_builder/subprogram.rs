@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::Deserialize;
 
-use crate::types::{Opcode, SsaOp, VReg, VRegWidth};
+use crate::types::{Engine, Opcode, SsaOp, VReg, VRegWidth};
 
 // ============================================================================
 // Specification
@@ -65,11 +65,59 @@ pub struct SubprogramSpec {
     /// Scratch words (addresses `0..scratch_budget`); default: the build's scratch size.
     #[serde(default)]
     pub scratch_budget: Option<usize>,
+    /// Fixed exterior issue demands in a local clock of known length.
+    pub issue_calendar: Option<IssueCalendar>,
     /// A complete schedule to check instead of optimising (the window probe's all-fixed
     /// check): every op is pinned to it, encodings included. The superset test: a control
     /// solution fixed in a model with more alternatives must be feasible at its makespan.
     #[serde(default)]
     pub fixed: Option<FixedSchedule>,
+}
+
+/// Fixed exterior issue demand in an exclusive local cycle window.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IssueCalendar {
+    /// All slots emitted by the cut must be in `[0, horizon)`.
+    pub horizon: i32,
+    /// Disjoint, constant-demand ranges per engine.
+    #[serde(default)]
+    pub reserved: Vec<IssueReservation>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IssueReservation {
+    /// Native Engine enum name, for example "Valu" or "Alu".
+    pub engine: Engine,
+    pub start: i32,
+    pub end: i32,
+    pub slots: usize,
+}
+
+impl IssueCalendar {
+    fn validate(&self) -> Result<(), String> {
+        if self.horizon <= 0 {
+            return Err("cut issue calendar: horizon must be positive".into());
+        }
+        let mut spans = self.reserved.clone();
+        spans.sort_by_key(|r| (r.engine as u8, r.start));
+        for r in &spans {
+            if !matches!(r.engine, Engine::Alu | Engine::Valu | Engine::Load | Engine::Store | Engine::Flow)
+                || r.start < 0
+                || r.start >= r.end
+                || r.end > self.horizon
+                || r.slots == 0
+                || r.slots > r.engine.slot_limit()
+            {
+                return Err(format!("cut issue calendar: invalid reservation {r:?}"));
+            }
+        }
+        if spans.windows(2).any(|w| w[0].engine == w[1].engine && w[0].end > w[1].start) {
+            return Err("cut issue calendar: overlapping reservations on the same engine".into());
+        }
+        Ok(())
+    }
 }
 
 /// A complete reference schedule of a cut (`SubprogramSpec::fixed`), by op id.
@@ -122,6 +170,7 @@ pub struct SubprogramBoundary {
     pub live_ins: BTreeMap<VReg, LiveIn>,
     /// Values written by the cut and read after it.
     pub live_outs: BTreeSet<VReg>,
+    pub issue_calendar: Option<IssueCalendar>,
     /// The reference to check instead of optimising (`SubprogramSpec::fixed`), indexed by the
     /// cut's op positions; None = optimise.
     #[cfg(feature = "cpsat")]
@@ -221,6 +270,9 @@ pub fn cut_program(
     spec: &SubprogramSpec,
     scratch_size: usize,
 ) -> Result<Cut, String> {
+    if let Some(calendar) = &spec.issue_calendar {
+        calendar.validate()?;
+    }
     let program_ids: HashSet<usize> = ops.iter().map(|op| op.id).collect();
     if let Some(missing) = spec.ops.iter().find(|id| !program_ids.contains(id)) {
         return Err(format!("cut: op {} is not in the program", missing));
@@ -350,6 +402,7 @@ pub fn cut_program(
         boundary: SubprogramBoundary {
             live_ins,
             live_outs,
+            issue_calendar: spec.issue_calendar.clone(),
             #[cfg(feature = "cpsat")]
             fixed,
         },
@@ -507,6 +560,29 @@ pub fn run_subprogram_cpsat(ctx: &mut PipelineContext) -> Result<(), String> {
     ctx.compute_accounting();
     ctx.run_pass(&AssignAddressesPass)?;
     ctx.run_pass(&LowerToOpsPass)?;
+    if let Some(calendar) = ctx.subprogram.as_ref().and_then(|b| b.issue_calendar.as_ref()) {
+        let mut counts = HashMap::new();
+        for op in ctx.lowered_ops.iter().flatten() {
+            if !matches!(op.engine, Engine::Alu | Engine::Valu | Engine::Load | Engine::Store | Engine::Flow) {
+                continue;
+            }
+            if !(0..calendar.horizon).contains(&op.cycle) {
+                return Err(format!("cut issue calendar: lowered slot at cycle {} outside horizon", op.cycle));
+            }
+            *counts.entry((op.engine, op.cycle)).or_insert(0usize) += 1;
+        }
+        for r in &calendar.reserved {
+            for cycle in r.start..r.end {
+                let local = counts.get(&(r.engine, cycle)).copied().unwrap_or_default();
+                if local + r.slots > r.engine.slot_limit() {
+                    return Err(format!(
+                        "cut issue calendar: lowered {:?} capacity exceeded at cycle {}",
+                        r.engine, cycle
+                    ));
+                }
+            }
+        }
+    }
     Ok(())
 }
 
