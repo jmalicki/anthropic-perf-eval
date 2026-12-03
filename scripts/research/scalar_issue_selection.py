@@ -179,9 +179,12 @@ def select(
     # Empty engine rows carry no instruction and some generator paths retain them.
     clean = [{engine: slots for engine, slots in bundle.items() if slots} for bundle in code]
     checked_ops(tape | {"instrs": clean})
-    header_layouts = layouts(tape)
-    graph = lift_tape(clean, list(header_layouts))
-    forms = offer_forms(graph.ops, header_layouts)
+    try:
+        header_layouts = layouts(tape)
+        graph = lift_tape(clean, list(header_layouts))
+        forms = offer_forms(graph.ops, header_layouts)
+    except ValueError as exc:
+        return tape, report | {"reason": f"source proof unavailable: {exc}"}
     times = [op.cycle for op in graph.ops]
     selected = [0] * len(graph.ops)
     indices, edges, occupied = defaultdict(list), defaultdict(list), defaultdict(set)

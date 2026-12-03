@@ -152,3 +152,27 @@ def test_subtraction_from_runtime_value_proves_wrapped_immediate():
     result, report = select(source, 0.05, radius=0)
     assert report["verified"]
     assert result["instrs"][2]["flow"] == [["add_imm", 5, 3, (1 << 32) - 3]]
+
+
+def test_dynamic_store_beyond_symbolic_model_keeps_valid_input():
+    from types import SimpleNamespace
+
+    from generate_ssa_kernel import select_scalar_issues
+    from scripts.research.scalar_issue_selection import select
+
+    source = kernel(
+        [
+            {"load": [["vload", 8, 0], ["const", 33, 9]]},
+            {"load": [["load", 34, 33], ["const", 35, 1]]},
+            {"alu": [["&", 36, 34, 35]]},
+            {"alu": [["+", 37, 14, 36]]},
+            {"store": [["store", 37, 35]]},
+        ]
+    )
+    settings = SimpleNamespace(
+        forest_height=10, batch_size=256, rounds=16, scalar_issue_dtime=0.05, scalar_issue_radius=0
+    )
+    result, report = select(source, 0.05, radius=0)
+    assert result is source and report["status"] == "unchanged"
+    assert "symbolic stores require a select between fixed addresses" in report["reason"]
+    assert select_scalar_issues(source["instrs"], settings) is source["instrs"]
