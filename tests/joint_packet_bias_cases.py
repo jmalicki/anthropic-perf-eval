@@ -1,5 +1,9 @@
 from collections import Counter
 
+import json
+import subprocess
+import sys
+
 import pytest
 
 from scripts.research.joint_packet_bias import _recipe_overwrites, discover, solve
@@ -77,3 +81,39 @@ def test_mixed_predicate_reuse_bounds_new_read_tick():
     assert choice["selected"] == [final]
     assert choice["added_flow"][final][0] <= ops[writer].tick
     materialize(kernel, offers, literals, choice)
+
+
+def test_requires_explicit_consistent_benchmark_layout():
+    kernel = packet()
+    kernel["instrs"][0]["load"][0] = ["load", 0, 0]
+    kernel.pop("rounds")
+    with pytest.raises(ValueError, match="rounds must be an integer"):
+        discover(kernel)
+    kernel.update(rounds=12, n_nodes=999)
+    with pytest.raises(ValueError, match="n_nodes must agree"):
+        discover(kernel)
+
+
+def test_cli_refuses_hardlinks_and_case_aliases(tmp_path):
+    source = tmp_path / "source.json"
+    original = json.dumps(packet())
+    source.write_text(original)
+    link = tmp_path / "link.json"
+    link.hardlink_to(source)
+    for report, out in ((link, tmp_path / "out.json"), (tmp_path / "Out.json", tmp_path / "out.json")):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "scripts.research.joint_packet_bias",
+                str(source),
+                "--report",
+                str(report),
+                "--out",
+                str(out),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 2
+        assert source.read_text() == original and not out.exists()

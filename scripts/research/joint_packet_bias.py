@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from itertools import groupby
 import json
 from pathlib import Path
+from unicodedata import normalize
 
 from problem import SCRATCH_SIZE, VLEN
 from scripts.inspect_schedule import slot_effects
@@ -18,7 +19,7 @@ from scripts.research.scratch_reuse_distance import trace
 from scripts.research.scratch_version_layout import ScratchLayout, verify_versions
 from scripts.research.solver_budget import budget_stop
 from verification.kernel_dataflow import _WrittenMemory
-from verification.memory_alias import AliasTerms
+from verification.memory_alias import AliasTerms, MemLayout
 from verification.packet_layout_frame import validate_straight_line_tape
 
 
@@ -52,6 +53,9 @@ def full_vector(refs):
 
 def discover(kernel):
     """Prove same-lane predicates and compensate exact palette values in each header."""
+    metadata = MemLayout.from_metadata(kernel, require_complete=True)
+    if "n_nodes" in kernel and (type(kernel["n_nodes"]) is not int or kernel["n_nodes"] != metadata.n_nodes):
+        raise ValueError("n_nodes must agree with forest_height")
     code = kernel["instrs"]
     validate_straight_line_tape(code)
     ops, inputs = trace_inputs(code)
@@ -329,6 +333,22 @@ def solve(ops, offers, literals, horizon, *, budget, radius=0, count_only=False)
     return result
 
 
+def _check_paths(source, destinations):
+    paths = (source, *destinations)
+    keys = {normalize("NFC", str(path.resolve())).casefold() for path in paths}
+    if len(keys) != len(paths):
+        raise ValueError("source, report and output must be distinct files")
+    for path in destinations:
+        if path.exists() or path.is_symlink():
+            raise ValueError(f"refusing to overwrite {path}")
+
+
+def _create_json(path, data, **options):
+    with path.open("x") as handle:
+        json.dump(data, handle, **options)
+        handle.write("\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
@@ -340,15 +360,20 @@ def main():
     parser.add_argument("--deterministic-time", type=float, default=3.0)
     parser.add_argument("--full-recolor", action="store_true")
     args = parser.parse_args()
-    paths = (args.source, args.report) if args.out is None else (args.source, args.report, args.out)
-    if len(set(path.resolve() for path in paths)) != len(paths):
-        parser.error("source, report and output must be distinct files")
+    destinations = (args.report,) if args.out is None else (args.report, args.out)
+    try:
+        _check_paths(args.source, destinations)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.count_only == (args.out is not None):
         parser.error("provide --out for calendar solves and omit it with --count-only")
     if not 0 < args.deterministic_time < float("inf"):
         parser.error("--deterministic-time must be positive and finite")
-    kernel = json.loads(args.source.read_bytes())
-    ops, offers, literals, screened = discover(kernel)
+    try:
+        kernel = json.loads(args.source.read_bytes())
+        ops, offers, literals, screened = discover(kernel)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     if args.no_literals:
         literals = {}
     result = solve(
@@ -372,8 +397,8 @@ def main():
                 result.update(materialized=True, emitted_arithmetic_credit=result["arithmetic_credit"], **receipt)
             except ValueError as exc:
                 result["refusal"] = str(exc)
-        args.out.write_text(json.dumps(compiled, separators=(",", ":")) + "\n")
-    args.report.write_text(json.dumps(result, indent=2) + "\n")
+        _create_json(args.out, compiled, separators=(",", ":"))
+    _create_json(args.report, result, indent=2)
     print({key: value for key, value in result.items() if key not in ("calendar", "added_flow")})
 
 
