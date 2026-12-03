@@ -180,12 +180,16 @@ def fixed_graph(args: argparse.Namespace):
 
 
 def fixed_bound(args: argparse.Namespace) -> None:
-    from scripts.kernel_lift import asap, check_schedule, condense, heights
+    from scripts.kernel_lift import NON_SHIFTABLE, asap, check_schedule, condense, heights, value_dependency_graph
     from scripts.reschedule_kernel import capacity_window_floor, greedy
 
     _, graph = fixed_graph(args)
     groups = condense(graph)
     head, height = asap(graph, groups), heights(graph, groups)
+    eligible = {op.index for op in graph.ops if op.engine == "valu" and op.slot[0] not in NON_SHIFTABLE}
+    virtual = value_dependency_graph(graph)
+    virtual_groups = condense(virtual)
+    virtual_head, virtual_height = asap(virtual, virtual_groups), heights(virtual, virtual_groups)
     list_schedules = {}
     for priority in ("original", "height"):
         clocks = greedy(graph, priority)
@@ -198,6 +202,11 @@ def fixed_bound(args: argparse.Namespace) -> None:
                 "memory_rows": len(graph.memory),
                 "precedence_floor": max(head) + 1,
                 "capacity_window": capacity_window_floor(graph, head, height, set()),
+                "synchronous_shift_window": capacity_window_floor(graph, head, height, eligible),
+                "without_scratch_reuse": {
+                    "precedence_floor": max(virtual_head) + 1,
+                    "capacity_window": capacity_window_floor(virtual, virtual_head, virtual_height, set()),
+                },
                 "list_schedules": list_schedules,
             }
         )
