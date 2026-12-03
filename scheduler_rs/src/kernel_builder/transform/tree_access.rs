@@ -369,7 +369,7 @@ impl SsaTickTockKernelBuilder {
         if !usable {
             return Err(Rejection(format!("the level-{} table has no {:?} constants", site.depth, mode)));
         }
-        let bits = self.emit_select_bits_from(&chain.bits, chain.prev, chain.ones, site.depth);
+        let bits = self.emit_select_bits_from(&chain.bits, chain.prev, chain.ones, site.depth, mode);
         Ok(self.emit_select_from_table(mode, &bits, &table, site.depth))
     }
 

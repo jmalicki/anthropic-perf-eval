@@ -81,7 +81,6 @@ def run(args: argparse.Namespace) -> None:
         if encoding:
             baseline = scratch / "address-materialization.json"
             forms, _ = resolve_address_encoding(emission, options, baseline, encoding, len(encoding))
-            baseline.unlink()
             options.update(forms)
         options["use_greedy"] = args.greedy
         if not args.greedy:

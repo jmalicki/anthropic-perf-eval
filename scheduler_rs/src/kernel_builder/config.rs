@@ -594,7 +594,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, terminal_two_hop: false }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -605,7 +605,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, terminal_two_hop: false }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -1235,7 +1235,9 @@ impl ProblemSpec {
                         // an anchor bank reads the whole packet vector and cannot overlap.
                         && (table.anchor.is_none() || self.packet_anchor_bank(table.depth, group).is_none())
                         && table.read_prefix() == 0
-                        && [table.field(0), table.field(1), table.field(2)] == [2, 0, 1]
+                        && ([table.field(0), table.field(1), table.field(2)] == TerminalTwoHop::FIELDS
+                            || table.two_hop_stored_prefix
+                                && [table.field(0), table.field(1), table.field(2)] == TerminalTwoHop::PREFIX_FIELDS)
                 });
             if !eligible {
                 return Err(format!("packet_strided_select needs a two-level child-first packet at {round}/{group} and parity 0, 1 or 2"));
@@ -1438,6 +1440,10 @@ impl ProblemSpec {
         self.rounds == 16 && self.packet_records.iter().any(|record| record.terminal_two_hop)
     }
 
+    pub(super) fn two_hop_stored_prefix(&self) -> bool {
+        self.packet_records.iter().any(|record| record.two_hop_stored_prefix)
+    }
+
     fn check_terminal_two_hop(&self) -> Result<(), String> {
         let fail = |why: &str| Err(format!("terminal two-hop packet needs {why}"));
         if self.select_bit_source != SelectBitSource::Path || self.family_active()
@@ -1461,10 +1467,24 @@ impl ProblemSpec {
         {
             return fail("8 or 9 rounds, height >= 8, and a 256+ input lease");
         }
+        let stored_prefix = self.two_hop_stored_prefix();
+        if stored_prefix && !self.full_two_hop() {
+            return fail("the full-depth native suffix for stored prefixes");
+        }
+        if self.packet_records.iter().any(|record| {
+            let groups = &record.two_hop_prefix_copy_groups;
+            !groups.is_empty() && (!stored_prefix || record.depth != 7
+                || groups.iter().any(|&g| g >= self.n_groups())
+                || groups.iter().collect::<std::collections::BTreeSet<_>>().len() != groups.len())
+        }) {
+            return fail("distinct direct-copy groups on the stored D7 prefix");
+        }
+        let expected_fields = if stored_prefix { TerminalTwoHop::PREFIX_FIELDS } else { TerminalTwoHop::FIELDS };
         let mut depths = self.packet_records.iter().map(|r| r.depth).collect::<Vec<_>>();
         depths.sort_unstable();
         if depths != [3, 5, 7] || self.packet_records.iter().any(|r| {
-            !r.terminal_two_hop || r.fields != TerminalTwoHop::FIELDS || r.offset != 0
+            !r.terminal_two_hop || r.two_hop_stored_prefix != stored_prefix
+                || r.fields != expected_fields || r.offset != 0
                 || !r.lease_values || r.lookup != RecordLookup::Mirrored
                 || r.users.is_some() || r.anchor_users.is_some() || r.shared_users.is_some()
                 || r.lookbehind || r.anchor.is_some() || r.shared.is_some()
@@ -1474,17 +1494,34 @@ impl ProblemSpec {
         }) {
             return fail("three child-first D3/D5/D7 records sharing the full input slab");
         }
+        if stored_prefix {
+            use crate::types::{MemLocation, MemRegion};
+            let bank_offset = TerminalTwoHop::PREFIX_INPUT_WORDS - self.batch_size;
+            let bank = MemLocation::block(MemRegion::Values, bank_offset as i64, VLEN as u32);
+            if self.packet_records.iter().any(|record|
+                record.table(self.batch_size).read_location().may_alias(&bank)
+            ) {
+                return fail("the early prefix transfer bank to be outside all packet reads");
+            }
+        }
         let capacity = self.batch_size.checked_mul(2).ok_or("terminal packet input lease overflows")?;
-        let mut fields = [false; TerminalTwoHop::CELLS];
+        let cells = if stored_prefix { TerminalTwoHop::PREFIX_CELLS } else { TerminalTwoHop::CELLS };
+        let mut fields = vec![false; cells];
         for record in &self.packet_records {
             let table = record.table(self.batch_size);
             for start in table.terminal_starts() {
-                if start < 0 || start as usize + VLEN > capacity {
-                    return fail("every full VLOAD to fit in the input lease");
+                let in_bounds = if stored_prefix {
+                    -4 <= start && start + VLEN as i64 <= cells as i64
+                } else {
+                    0 <= start && start as usize + VLEN <= capacity
+                };
+                if !in_bounds {
+                    return fail("every full VLOAD to fit in its restored backing");
                 }
-                for field in record.fields {
-                    let Some(occupied) = fields.get_mut(start as usize + field) else {
-                        return fail("all payload fields to fit in 504 words");
+                let prefix = (stored_prefix && record.depth == 7).then_some(TerminalTwoHop::PREFIX_PORT);
+                for field in record.fields.into_iter().chain(prefix) {
+                    let Some(occupied) = fields.get_mut((start + field as i64) as usize) else {
+                        return fail("all payload fields to fit in the staged words");
                     };
                     if std::mem::replace(occupied, true) {
                         return fail("distinct physical payload fields");
@@ -1492,8 +1529,10 @@ impl ProblemSpec {
                 }
             }
         }
-        if !fields.into_iter().all(|occupied| occupied) {
-            return fail("a dense payload without unused fields");
+        let initialized = fields.into_iter().filter(|&occupied| occupied).count();
+        let required = TerminalTwoHop::CELLS + if stored_prefix { 128 } else { 0 };
+        if initialized != required {
+            return fail("one initialized cell for each declared packet field");
         }
         Ok(())
     }
@@ -1516,7 +1555,8 @@ impl ProblemSpec {
         {
             return Err("packet records need a complete values-only mirrored tree and a vector-aligned batch".into());
         }
-        if self.packet_records.iter().any(|record| record.terminal_two_hop) {
+        if self.packet_records.iter().any(|record| record.terminal_two_hop || record.two_hop_stored_prefix
+                || !record.two_hop_prefix_copy_groups.is_empty()) {
             self.check_terminal_two_hop()?;
         }
         if self.family_active() {
@@ -1653,9 +1693,17 @@ impl ProblemSpec {
                 let mut fields = record.fields.to_vec();
                 if let Some(anchor) = record.anchor {
                     if anchor.target_depth != record.depth + 2
-                        || !self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
+                        || (!anchor.raw_tree && !self.packet_records.iter().any(|r| r.depth == anchor.target_depth))
                     {
                         return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
+                    }
+                    if anchor.direct_words && (!anchor.raw_tree || anchor.width() != 1 || record.anchor_bank_count.is_some()) {
+                        return Err("direct anchor words require one unbanked raw tree pointer".into());
+                    }
+                    if anchor.raw_tree && (anchor.target_depth > self.forest_height
+                        || self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
+                        || !record.anchor_banks.is_empty()) {
+                        return Err("raw tree anchors require reachable grandchildren and a direct record readout".into());
                     }
                     if anchor.per_descendant && anchor.half_anchors {
                         return Err(format!("packet record at depth {} mixes two anchor layouts", record.depth));
@@ -1677,7 +1725,7 @@ impl ProblemSpec {
                 }
                 fields.sort_unstable();
                 let width = fields.len();
-                if fields != (0..width).collect::<Vec<_>>() {
+                if !record.two_hop_stored_prefix && fields != (0..width).collect::<Vec<_>>() {
                     return Err(format!("packet record fields must cover the record exactly: {record:?}"));
                 }
                 // A padded stride only appends unread words after the record.

@@ -78,7 +78,10 @@ impl SsaTickTockKernelBuilder {
         let record_tables: Vec<_> = self.config.spec.packet_records.iter()
             .map(|record| record.table(self.config.spec.batch_size)).collect();
         let mut tree_restores = std::collections::BTreeMap::<usize, Vec<_>>::new();
-        if record_tables.iter().any(|table| table.terminal_two_hop) {
+        if self.config.spec.two_hop_stored_prefix() {
+            let saved = self.emit_stored_prefix_setup(&record_tables);
+            tree_restores.insert(15, saved);
+        } else if record_tables.iter().any(|table| table.terminal_two_hop) {
             self.emit_terminal_two_hop_setup(&record_tables);
         } else {
             for table in record_tables {
@@ -980,7 +983,7 @@ impl SsaTickTockKernelBuilder {
         let bit0 = self.emit.emit_valu(Opcode::And, idx_adj, v_1);
         let idx_adj_shr1 = self.emit.emit_valu(Opcode::Shr, idx_adj, v_1);
         let bit1 = self.emit.emit_valu(Opcode::And, idx_adj_shr1, v_1);
-        let bit2 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr1, v_1);
+        let bit2 = self.emit.emit_valu(Opcode::Lt, v_1, idx_adj_shr1);
         self.emit.set_next_var_type(VarType::Temporary);
         self.emit.set_symmetry_hint(0);
         let p01 = self.select_2way(bit0, values[1], values[0]);
@@ -1137,8 +1140,8 @@ impl SsaTickTockKernelBuilder {
     /// `SelectBitSource::Path` returns the recorded bits. `SelectBitSource::Index` returns
     /// the newest recorded bit and extracts the older `d - 1` from the index before the last
     /// update, `n = b_0 .. b_(d-2)` in binary (`R15-bits-from-index`): AND and shift per bit,
-    /// the top bit needing no AND because `n < 2^(d-1)` (`R11`). A zero-based index is first
-    /// mirrored with one SUB. For `d <= 2` nothing is extracted: the one older bit is `b_0`,
+    /// with a final unsigned comparison for a BitsFlow predicate. A zero-based index is
+    /// first mirrored with one SUB. For `d <= 2` nothing is extracted: the one older bit is `b_0`,
     /// which is what the mirrored index holds at depth 1.
     ///
     /// # Arguments
@@ -1147,11 +1150,16 @@ impl SsaTickTockKernelBuilder {
     ///
     /// # Returns
     /// `tree_depth` 0/1 vectors, oldest first.
-    fn emit_select_bits(&mut self, g: usize, tree_depth: usize) -> Vec<crate::types::VReg> {
+    fn emit_select_bits(
+        &mut self,
+        g: usize,
+        tree_depth: usize,
+        mode: CachedSelect,
+    ) -> Vec<crate::types::VReg> {
         let path = self.ctx.path_bits[g].clone();
         let prev = self.ctx.prev_idx[g];
         let v_1 = self.ctx.v_1.unwrap();
-        self.emit_select_bits_from(&path, prev, v_1, tree_depth)
+        self.emit_select_bits_from(&path, prev, v_1, tree_depth, mode)
     }
 
     /// `emit_select_bits` on explicit operands: what one group's bit-driven tree access
@@ -1163,6 +1171,7 @@ impl SsaTickTockKernelBuilder {
     ///   extracted (`SelectBitSource::Index` at depth 3 or more).
     /// * `v_1` - Vector of ones.
     /// * `tree_depth` - Depth the indices are at.
+    /// * `mode` - BitsFlow needs a Boolean predicate. Bits and Mobius use the numeric fragment.
     ///
     /// # Returns
     /// `tree_depth` 0/1 vectors, oldest first (as `emit_select_bits`).
@@ -1172,6 +1181,7 @@ impl SsaTickTockKernelBuilder {
         prev: Option<crate::types::VReg>,
         v_1: crate::types::VReg,
         tree_depth: usize,
+        mode: CachedSelect,
     ) -> Vec<crate::types::VReg> {
         let path = path.to_vec();
         if self.config.spec.select_bit_source == SelectBitSource::Path || tree_depth <= 2 {
@@ -1192,7 +1202,13 @@ impl SsaTickTockKernelBuilder {
             self.emit.set_next_var_type(VarType::Temporary);
             bits[k] = self.emit.emit_valu(Opcode::And, cur, v_1);
             self.emit.set_next_var_type(VarType::Temporary);
-            cur = self.emit.emit_valu(Opcode::Shr, cur, v_1);
+            cur = if k == 1 && mode == CachedSelect::BitsFlow {
+                // Convert the final shift to a Boolean predicate. For any unsigned word,
+                // 1 < cur is exactly the nonzero test of cur >> 1.
+                self.emit.emit_valu(Opcode::Lt, v_1, cur)
+            } else {
+                self.emit.emit_valu(Opcode::Shr, cur, v_1)
+            };
         }
         bits[0] = cur;
         bits[older] = path[older];
@@ -1237,7 +1253,7 @@ impl SsaTickTockKernelBuilder {
                     self.ctx.v_nv[it][i] = Some(self.emit.emit_vbroadcast(self.ctx.tc[0].unwrap()));
                     continue;
                 }
-                let bits = self.emit_select_bits(g, tree_depth);
+                let bits = self.emit_select_bits(g, tree_depth, mode);
                 // Push the round XOR below the top select (R18) when the top is a SelectChoice.
                 let pushdown = self.config.spec.select_xor_pushdown_applies(
                     self.emit.current_round.map(|r| r as usize),
@@ -1488,7 +1504,9 @@ impl SsaTickTockKernelBuilder {
                     let bit0 = self.emit.emit_valu(Opcode::And, idx_adj, v_1);
                     let idx_adj_shr = self.emit.emit_valu(Opcode::Shr, idx_adj, v_1);
                     let bit1 = self.emit.emit_valu(Opcode::And, idx_adj_shr, v_1);
-                    let bit2 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr, v_1);
+                    // The top select tests the final shift for nonzero. Make that
+                    // predicate explicitly Boolean for its optional multiply-add form.
+                    let bit2 = self.emit.emit_valu(Opcode::Lt, v_1, idx_adj_shr);
 
                     // Level 0: 4 direct FMA with precomputed deltas (8→4)
                     // multiply_add(bit0, delta, base) = bit0 * delta + base
@@ -1604,7 +1622,7 @@ impl SsaTickTockKernelBuilder {
                 let bit1 = self.emit.emit_valu(Opcode::And, idx_adj_shr1, v_1);
                 let idx_adj_shr2 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr1, v_1);
                 let bit2 = self.emit.emit_valu(Opcode::And, idx_adj_shr2, v_1);
-                let bit3 = self.emit.emit_valu(Opcode::Shr, idx_adj_shr2, v_1);
+                let bit3 = self.emit.emit_valu(Opcode::Lt, v_1, idx_adj_shr2);
 
                 // Level 0: 8 direct FMA with precomputed deltas (16→8)
                 // multiply_add(bit0, delta, base) = bit0 * delta + base
@@ -1678,6 +1696,25 @@ impl SsaTickTockKernelBuilder {
         let storage = self.packet_storage_base(table.region);
         let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, storage, offset);
         (stride, self.emit.emit_vbroadcast(base))
+    }
+
+    /// Biases for mirrored D3 bit pairs before the final low-bit FMA.
+    fn stored_packet_d3_terms(&mut self) -> (VReg, [VReg; 4]) {
+        let forest = self.ctx.forest_p.unwrap();
+        let indices = self.ctx.idx_p.unwrap();
+        let biases = std::array::from_fn(|prefix| {
+            let ordinal = 7 - 2 * prefix;
+            let (storage, first, row) = if ordinal < TerminalTwoHop::PREFIX_TREE_TILES {
+                (forest, TerminalTwoHop::PREFIX_TREE_START, ordinal)
+            } else {
+                (indices, 0, ordinal - TerminalTwoHop::PREFIX_TREE_TILES)
+            };
+            let offset = first + TerminalTwoHop::PREFIX_CENTER + row * TerminalTwoHop::PREFIX_PITCH;
+            let offset = self.emit.emit_const_choice(offset as i64);
+            let pointer = self.emit.emit_alu(Opcode::Add, storage, offset);
+            self.emit.emit_vbroadcast(pointer)
+        });
+        (self.v_constant(-(TerminalTwoHop::PREFIX_PITCH as i64)), biases)
     }
 
     /// Rebase A from an odd-stride packet into the next address space.
@@ -1874,6 +1911,56 @@ impl SsaTickTockKernelBuilder {
         self.ctx.packet_mixed[group] = true;
     }
 
+    /// If the matching source record was visited, take its physical heap anchor.
+    /// All pointers are input-header relative, including on the extended ABI.
+    fn raw_tree_anchor(&mut self, depth: usize, group: usize, lane: usize) -> Option<VReg> {
+        let round = self.emit.current_round?;
+        let (visited, _) = self.ctx.packet_address[group]?;
+        if visited + 2 != round || depth < 2 { return None; }
+        let source = self.config.spec.packet_records.iter().find(|r| {
+            r.depth + 2 == depth && r.uses_group(group)
+                && r.anchor.is_some_and(|a| a.raw_tree && a.target_depth == depth)
+        })?;
+        let anchor = source.anchor?;
+        let bits = &self.ctx.path_bits[group];
+        let (first, second) = (*bits.get(depth - 2)?, *bits.get(depth - 1)?);
+        let anchors = &self.ctx.packet_anchors[group];
+        let direct = anchor.direct_words && anchors.len() == VLEN;
+        if !direct && anchors.len() != anchor.width() { return None; }
+        let anchors = std::mem::take(&mut self.ctx.packet_anchors[group]);
+        let address = match anchors.as_slice() {
+            sources if direct => {
+                let high = self.select_constants(second, 3, 2);
+                let digit = self.select_2way(first, high, second);
+                let digits = self.emit.decompose_vector(digit);
+                let (pointer, result) = self.emit.fresh_vector_group();
+                for ((&source, digit), dest) in sources.iter().zip(digits).zip(result) {
+                    self.emit.emit_alu_into(Opcode::Sub, source, digit, dest);
+                }
+                pointer
+            }
+            [rightmost] => {
+                let high = self.select_constants(second, 3, 2);
+                let digit = self.select_2way(first, high, second);
+                self.emit.emit_valu(Opcode::Sub, *rightmost, digit)
+            }
+            [left, right] => {
+                let half = self.select_2way(first, *left, *right);
+                self.emit.emit_valu(Opcode::Sub, half, second)
+            }
+            [ll, lr, rl, rr] => {
+                let a = self.select_2way(first, *ll, *rl);
+                let b = self.select_2way(first, *lr, *rr);
+                self.select_2way(second, a, b)
+            }
+            _ => unreachable!("validated anchor width"),
+        };
+        if lane == 0 { Some(address) } else {
+            let displacement = self.v_constant(lane as i64);
+            Some(self.emit.emit_valu(Opcode::Sub, address, displacement))
+        }
+    }
+
     /// Transpose only the demanded words, even if the full vector load
     /// also touches the next record or the next table.
     fn emit_packet_parent(
@@ -1891,11 +1978,21 @@ impl SsaTickTockKernelBuilder {
             self.config.spec.packet_strided_parity(round + 1, g).is_some()
         });
         let bank_anchors = self.config.spec.packet_anchor_bank(table.depth, g).is_some();
-        let single_bank = table.anchor.filter(|_| !bank_anchors).and_then(|anchor| {
+        let ordinary_bank = table.anchor.filter(|_| !bank_anchors).and_then(|anchor| {
             let count = self.config.spec.packet_records.iter()
                 .find(|r| r.depth == table.depth)?.anchor_bank_count?;
             Some((anchor.field, g % count))
         });
+        let stored_prefix = table.two_hop_stored_prefix && table.depth == 7;
+        let copy_prefix = stored_prefix && self.config.spec.packet_records.iter()
+            .find(|record| record.depth == 7).unwrap().two_hop_prefix_copy_groups.contains(&g);
+        let copied_prefix = copy_prefix.then(|| self.emit.fresh_vector_group());
+        let single_bank = if stored_prefix && !copy_prefix {
+            let bank = (TerminalTwoHop::PREFIX_INPUT_WORDS - self.config.spec.batch_size) / VLEN;
+            Some((TerminalTwoHop::PREFIX_PORT, bank))
+        } else {
+            ordinary_bank
+        };
         let bank_words = single_bank.map(|(_, bank)| self.single_anchor_bank(bank));
         let mut packets = Vec::new();
         let descendants: Vec<_> = if strided {
@@ -1903,7 +2000,12 @@ impl SsaTickTockKernelBuilder {
         } else {
             (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect()
         };
-        let pointers: Vec<_> = table.anchor.filter(|_| !bank_anchors && single_bank.is_none())
+        // An overlapping child readout can overwrite the loaded anchor
+        // before the grandchild hash. Save that word immediately there.
+        let direct_field = table.anchor.filter(|a| a.direct_words && !strided)
+            .map(|a| table.read_prefix() + a.field);
+        let mut direct_words = [self.zero_vreg.unwrap(); VLEN];
+        let pointers: Vec<_> = table.anchor.filter(|_| direct_field.is_none() && !bank_anchors && single_bank.is_none())
             .into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
@@ -1919,8 +2021,14 @@ impl SsaTickTockKernelBuilder {
             for (role, (_, lanes)) in descendants.iter().enumerate() {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + table.field(role + 1)], zero, lanes[lane]);
             }
+            if let Some(field) = direct_field {
+                direct_words[lane] = words[field];
+            }
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
+            }
+            if let Some((_, lanes)) = &copied_prefix {
+                self.emit.emit_alu_into(Opcode::Add, words[TerminalTwoHop::PREFIX_PORT], zero, lanes[lane]);
             }
             if let (Some((field, bank)), Some(addresses)) = (single_bank, bank_words.as_ref()) {
                 // Right after the load, before the next overlapping one (packet_select).
@@ -1940,12 +2048,24 @@ impl SsaTickTockKernelBuilder {
             }
             self.ctx.packet_select_inputs[g] = packets;
         }
-        self.ctx.packet_anchors[g] = pointers.into_iter().map(|(_, (vector, _))| vector).collect();
+        self.ctx.packet_anchors[g] = if direct_field.is_some() {
+            direct_words.to_vec()
+        } else {
+            pointers.into_iter().map(|(_, (vector, _))| vector).collect()
+        };
         if let (Some((_, bank)), Some(addresses)) = (single_bank, bank_words) {
             // Read the bank back at once, so a later group may reuse it (exact memory edges
             // order the next group's stores after this load).
             self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, (VLEN * bank) as i64, VLEN as u32));
-            self.ctx.packet_anchors[g] = vec![self.emit.emit_vload(addresses[0])];
+            let reloaded = self.emit.emit_vload(addresses[0]);
+            if stored_prefix {
+                self.ctx.two_hop_rank[g] = Some(reloaded);
+            } else {
+                self.ctx.packet_anchors[g] = vec![reloaded];
+            }
+        }
+        if let Some((vector, _)) = copied_prefix {
+            self.ctx.two_hop_rank[g] = Some(vector);
         }
         self.ctx.packet_children[g] = descendants.into_iter().map(|(vector, _)| vector).collect();
         self.ctx.packet_mixed[g] = true;
@@ -2366,7 +2486,14 @@ impl SsaTickTockKernelBuilder {
         let v_stage5_xor = self.ctx.v_stage5_xor.unwrap();
         let mode = self.config.spec.deep_pointer_mode;
         let round = self.emit.current_round;
-        let two_hop_rank_terms = if round == Some(3) && self.config.spec.full_two_hop() {
+        let stored_d3 = if self.config.spec.two_hop_stored_prefix() && tree_depth == 3 {
+            Some(self.stored_packet_d3_terms())
+        } else {
+            None
+        };
+        let two_hop_rank_terms = if round == Some(3) && self.config.spec.full_two_hop()
+            && !self.config.spec.two_hop_stored_prefix()
+        {
             // For p3 = F + 2047 + 30 + 63*g, convert directly to the rank origin
             // F + 566 - 7 + 64*g in word arithmetic. Only p3 reads n3, so the
             // existing affine packet-address rewrite may remove its index chain.
@@ -2473,12 +2600,23 @@ impl SsaTickTockKernelBuilder {
                                 }
                                 _ => unreachable!("validated source record must supply its configured pointers"),
                             }
+                        } else if let Some((scale, [rr, rl, lr, ll])) = stored_d3.filter(|_| table.two_hop_stored_prefix) {
+                            let path = &self.ctx.path_bits[g];
+                            let (b0, b1, b2) = (path[0], path[1], path[2]);
+                            let right = self.emit.emit_vselect(b1, rl, rr);
+                            let left = self.emit.emit_vselect(b1, ll, lr);
+                            let base = self.emit.emit_vselect(b0, left, right);
+                            self.emit.emit_fma(b2, scale, base)
                         } else if table.terminal_two_hop && tree_depth > 3 {
                             let (visited, grandparent) = self.ctx.packet_address[g]
                                 .expect("terminal packet visits its base record two levels up");
                             debug_assert_eq!(visited + 2, round);
                             let first = self.ctx.path_bits[g][tree_depth - 2];
-                            let [right, left] = TerminalTwoHop::steps(tree_depth);
+                            let [right, left] = if table.two_hop_stored_prefix {
+                                TerminalTwoHop::prefix_steps(tree_depth)
+                            } else {
+                                TerminalTwoHop::steps(tree_depth)
+                            };
                             let step = self.select_constants(first, left, right);
                             let factor = if tree_depth == 5 {
                                 let low = self.ctx.path_bits[g][tree_depth - 1];
@@ -2488,7 +2626,7 @@ impl SsaTickTockKernelBuilder {
                                 let lazy = self.ctx.all_val[g].unwrap();
                                 self.emit.emit_valu(Opcode::Or, lazy, not_one)
                             };
-                            if self.config.spec.full_two_hop() {
+                            if self.config.spec.full_two_hop() && !table.two_hop_stored_prefix {
                                 // Prefix the raw D9 heap rank beside the physical packet address.
                                 // At D7 the low term is b6 - 2, paid above for the packet hop.
                                 let rank = self.ctx.two_hop_rank[g].expect("the first packet visit seeds the rank");
@@ -2583,6 +2721,8 @@ impl SsaTickTockKernelBuilder {
                     let penultimate = self.emit.emit_fma(b7, minus_two, rank);
                     self.emit.set_next_var_type(VarType::Address);
                     self.emit.emit_valu(Opcode::Sub, penultimate, b8)
+                } else if let Some(pointer) = self.raw_tree_anchor(tree_depth, g, if carried { mode.window_lane().unwrap_or(0) } else { 0 }) {
+                    pointer
                 } else if let Some(table) = round.and_then(|r| self.config.spec.record_pointer_source(r, g)) {
                     // Chain part B: heap-ordered 4-word records at heap h put node m at
                     // forest_p + h + 4 (m - first_d); its grandchild 4m + 6 - 2b - b' is then

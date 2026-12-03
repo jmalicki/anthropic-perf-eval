@@ -154,12 +154,6 @@ class MemLayout:
 class AliasTerms(Terms):
     """`Terms` whose multiply_add only becomes a select when the condition is provably 0/1."""
 
-    def is_bool(self, tid: int) -> bool:
-        term = self.defs[tid]
-        if term[0] == "%" and self.const_value(term[2]) == 2:
-            return True
-        return super().is_bool(tid)
-
     def fma(self, a: int, b: int, c: int) -> int:
         ca, cb, cc = self.const_value(a), self.const_value(b), self.const_value(c)
         if ca is not None and cb is not None and cc is not None:

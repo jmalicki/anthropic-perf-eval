@@ -64,18 +64,42 @@ def options(variant):
     return seed, opts
 
 
-def measure(variant, out):
+def measure(variant, out, *, rounds=16, raw_tree=None, carry=False, overlap=()):
     seed, opts = options(variant)
-    rows = expand_plan(seed, 16, GROUPS, HEIGHT)
+    if rounds != 16:
+        from scripts.research.nwa_small import reduce_plan
+
+        seed = reduce_plan(seed | {"build_options": opts}, rounds)
+        opts = seed["build_options"]
+    if raw_tree:
+        anchor = {"field": 3, "target_depth": 7, "raw_tree": True}
+        if raw_tree == "direct":
+            anchor["direct_words"] = True
+        if raw_tree == "half":
+            anchor["half_anchors"] = True
+        if raw_tree == "four":
+            anchor["per_descendant"] = True
+        opts["packet_records"][1]["anchor"] = anchor
+    if overlap:
+        if 4 in overlap:
+            opts["packet_records"][0]["fields"] = [2, 0, 1]
+        opts["packet_strided_selects"] = [
+            [depth, group, 2] for depth in sorted(set(overlap)) for group in range(GROUPS)
+        ]
+    if carry:
+        opts.update(
+            deep_pointer_mode="window-flow", deep_pointer_prefix=[32 if 7 <= r <= 10 else 0 for r in range(rounds)]
+        )
+    rows = expand_plan(seed, rounds, GROUPS, HEIGHT)
     ssa = out / f"{variant}.ssa.json"
     instrs, stats = build_kernel_with_args(
         output_json=str(ssa), forest_height=HEIGHT, batch_size=BATCH, emission_plan=rows, verbose=False, **opts
     )
     if stats["budget_exceeded"] or stats.get("relaxed_scratch"):
         raise AssertionError(f"{variant}: not a legal schedule")
-    samples = check_frame(instrs, 16)
+    samples = check_frame(instrs, rounds)
     kernel = out / f"{variant}.kernel.json"
-    save_kernel_to_json(instrs, kernel, HEIGHT, BATCH, 16, 1, values_only=True)
+    save_kernel_to_json(instrs, kernel, HEIGHT, BATCH, rounds, 1, values_only=True)
     report = check(json.loads(kernel.read_text()), json.loads(ssa.read_text()))
     if not report.ok:
         raise AssertionError(format_report(report))
@@ -95,11 +119,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--variants", default="anchor,half")
+    ap.add_argument("--raw-tree", choices=("single", "half", "four", "direct"))
+    ap.add_argument("--overlap", type=int, nargs="+", choices=(4, 6), default=[])
+    ap.add_argument("--carry", action="store_true", help="continue the native heap pointer through D10")
+    ap.add_argument("--rounds", type=int, choices=(8, 9, 10, 16), default=16)
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     results = []
     for v in a.variants.split(","):
-        r = measure(v, a.out)
+        r = measure(v, a.out, rounds=a.rounds, raw_tree=a.raw_tree, carry=a.carry, overlap=a.overlap)
         results.append(r)
         print(json.dumps(r), flush=True)
     (a.out / "results.json").write_text(json.dumps(results, indent=1) + "\n")

@@ -49,11 +49,12 @@ def test_record_words_must_avoid_family_words():
         _build(_family(packet_records=[_record(offset=0)]))
 
 
-# Instruction sha256 of family-only and plain builds, equal to main at 14517535 (#291):
-# records beside the family must leave default emission unchanged.
+# Instruction SHA-256 of the family-only and plain builds. The pins from #291
+# changed in #474 only where the top cached select now uses an explicit Boolean
+# predicate. Reversing those opcode and operand swaps reproduces the old pins.
 IDENTITY = {
-    "family": "12f277f2829e55a3b58363a050d903c28bec4902de16187226a374f686e3c428",
-    "plain": "e4a066acefd4a20731115f641849993ab96ad01658ff6a3b92c6cab1e1f7a6bc",
+    "family": "94e96891a103cdf1c3e0fefa489aef472edc3e6a3b2b50e0cb1369bd6a629a01",
+    "plain": "df8f408a78a8a0d05eda6f397a3cb8b287255d04bb3dd80094298e0d3ba18a6c",
 }
 
 
