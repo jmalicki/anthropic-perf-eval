@@ -311,6 +311,7 @@ pub(crate) fn apply(
     limit: Option<usize>,
     explicit: Option<&[(usize, usize)]>,
     share_sink: bool,
+    reload_banks: Option<usize>,
     child_sites: &[(usize, usize)],
     dedicated: bool,
 ) -> Result<(SsaProgram, TransformOutcome), String> {
@@ -362,6 +363,7 @@ pub(crate) fn apply(
         .collect();
     let matching = matched.len();
     let mut first_refusal = None;
+    let max_reload_banks = reload_banks.unwrap_or(4);
     let mut pairs = Vec::<BankPair>::new();
     let mut uses = Vec::<usize>::new();
     let mut selected = Vec::new();
@@ -379,10 +381,9 @@ pub(crate) fn apply(
             })
             .collect();
         let available = |window: Window| windows.iter().any(|w| w.location == window.location && w.base == window.base);
-        // Use at most four concurrent banks, avoiding a fixed pointer vector
-        // pair per producer group. Only reuse a bank when both point leases
-        // are valid again on the original graph.
-        if pairs.len() < 4 {
+        // Cap distinct reload banks so fixed pointer vectors amortize across
+        // producer groups. Reused banks still need valid leases at each site.
+        if pairs.len() < max_reload_banks {
             // Every reused window still needs an independent lease at this site.
             let common = pairs.first().map(|p| p.sink).filter(|&sink| share_sink && available(sink));
             let shared_pair = common.and_then(|sink| {
@@ -604,26 +605,29 @@ mod tests {
             ..Default::default()
         };
         let original = raw_program(&spec);
-        let (edited, report) =
-            apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(4), None, true, &[], false).unwrap();
-        assert_eq!(report.sites, 4, "{}", report.summary);
-        let mut banks = HashSet::new();
-        let mut sinks = HashSet::new();
-        for op in &edited.ops {
-            if let Some(MemLocation { offset: MemOffset::Pair { first, second }, width: 1, .. }) = op.mem_loc {
-                banks.insert(first);
-                sinks.insert(second);
+        for (cap, expected_banks) in [(None, 4), (Some(1), 1)] {
+            let (edited, report) =
+                apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(4), None, true, cap, &[], false)
+                    .unwrap();
+            assert_eq!(report.sites, 4, "{}", report.summary);
+            let mut banks = HashSet::new();
+            let mut sinks = HashSet::new();
+            for op in &edited.ops {
+                if let Some(MemLocation { offset: MemOffset::Pair { first, second }, width: 1, .. }) = op.mem_loc {
+                    banks.insert(first);
+                    sinks.insert(second);
+                }
             }
-        }
-        assert_eq!(banks.len(), 4 * VLEN);
-        assert_eq!(sinks.len(), VLEN);
-        assert!(banks.is_disjoint(&sinks));
-        for seed in [1, 7, 12345] {
-            let (mut expected, _, _) = memory(&spec, seed);
-            let mut got = expected.clone();
-            run(&original, &mut expected);
-            run(&edited, &mut got);
-            assert_eq!(got, expected, "seed {seed}");
+            assert_eq!(banks.len(), expected_banks * VLEN);
+            assert_eq!(sinks.len(), VLEN);
+            assert!(banks.is_disjoint(&sinks));
+            for seed in [1, 7, 12345] {
+                let (mut expected, _, _) = memory(&spec, seed);
+                let mut got = expected.clone();
+                run(&original, &mut expected);
+                run(&edited, &mut got);
+                assert_eq!(got, expected, "seed {seed}");
+            }
         }
     }
 
@@ -641,7 +645,8 @@ mod tests {
         };
         let original = raw_program(&spec);
         let (edited, report) =
-            apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(2), None, false, &[], false).unwrap();
+            apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(2), None, false, None, &[], false)
+                .unwrap();
         assert_eq!(report.sites, 2, "{}", report.summary);
         for seed in [1, 7, 12345] {
             let (mut expected, _, _) = memory(&spec, seed);
@@ -660,7 +665,7 @@ mod tests {
             .unwrap()
             .root;
         pinned.ops.last_mut().unwrap().keep_live = Some(vec![root.when_true]);
-        let (_, report) = apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, &[], false).unwrap();
+        let (_, report) = apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false).unwrap();
         assert_eq!(report.sites, 1, "{}", report.summary);
     }
 }

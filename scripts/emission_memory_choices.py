@@ -49,6 +49,7 @@ PLAN_KEYS = (
     PACKET_BANK_LIMIT,
     PACKET_BANK_SITES,
     "packet_grandchild_shared_sink",
+    "packet_grandchild_reload_banks",
     "packet_child_shared_bank_sites",
     "packet_child_dedicated_bank",
     "relax_dead_sink_waw",
