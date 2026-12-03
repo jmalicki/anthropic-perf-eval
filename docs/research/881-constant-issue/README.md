@@ -22,6 +22,8 @@ In cycle 1 the encoder recovers the hash constant 3,042,594,569 by adding 914,68
 
 A separate [integer capacity certificate](target-880.json) rules out 880 cycles on this emitted tape's physical graph. The independent checker lifts dependencies under both headers, allows every operation to move anywhere in the 880-cycle horizon, and allows eligible vector issues to use eight synchronous ALU slots. The minimum priced work is **52,583**, against **52,572** available. The check uses 144 varying cutoffs, 237 implications and a max-flow value of 167. Together with the witness, this establishes **881 as the optimum for that graph and encoding family**. Different instructions, scratch addresses, lane grouping and memory dependencies can change the result.
 
+The [memory-flow cut](memory-flow.md) isolates the producer versions behind this bound and checks an immutable-tree forwarding alternative.
+
 ## Reproduction
 
 Run each solver invocation using the repository's build slot workflow. The command refuses to overwrite an existing output. For the price checker, supply the decompressed JSON produced by the encoder.
