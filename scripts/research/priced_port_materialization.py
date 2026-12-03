@@ -25,7 +25,7 @@ from scripts.research.affine_select_repack import (
 from scripts.research.constant_splat_calendar import operations, paired_constants, scalar_op, source_slots
 from scripts.research.physical_operand_sharing import instruction_sha
 from scripts.research.pinned_native_hash_rebinding import Versions
-from scripts.research.retiming_price_certificate import Certificate, Price
+from scripts.research.retiming_price_certificate import Certificate, Price, issue_resources
 from verification.kernel_dataflow import _WrittenMemory
 from verification.memory_alias import AliasTerms
 from verification.packet_layout_frame import validate_straight_line_tape
@@ -137,10 +137,13 @@ def verified_rewrite(source, bundles, original):
     return result
 
 
-def select(tape, prices, budget):
+def select(tape, prices, budget, *, project_valu_shift=True):
     if not math.isfinite(budget) or budget <= 0:
         raise ValueError("expected positive deterministic budget")
     ops, slots, versions, packages = collect(tape)
+    demands, capacities = issue_resources([(op.engine, op.slot) for op in ops], CAP, project_valu_shift)
+    if any(price.resource not in capacities for price in prices):
+        raise ValueError("price references a resource outside this issue projection")
     index = {site: i for i, site in enumerate(slots)}
     model = cp_model.CpModel()
     use = {}
@@ -154,7 +157,8 @@ def select(tape, prices, budget):
     for i, lanes in packages.items():
         op = ops[i]
         use[i] = model.new_bool_var(f"replace_{i}")
-        value.append(len(lanes) * (scale * rate(prices, op.cycle, "arithmetic lanes") + 1) * use[i])
+        removed_price = sum(count * rate(prices, op.cycle, resource) for resource, count in demands[i].items())
+        value.append((scale * removed_price + len(lanes)) * use[i])
         for w, offers in zip(op.writes, lanes, strict=True):
             times = []
             for n, offer in enumerate(offers):
@@ -282,7 +286,7 @@ def main():
         tuple(Price(**p) for p in raw["prices"]),
         raw.get("project_valu_shift", False),
     )
-    result, report = select(tape, cert.prices, args.deterministic_time)
+    result, report = select(tape, cert.prices, args.deterministic_time, project_valu_shift=cert.project_valu_shift)
     if args.early_uniform:
         result, report["early_uniform"] = early_uniform(result, cert.prices)
     report["parent_instruction_sha256"] = instruction_sha(tape)

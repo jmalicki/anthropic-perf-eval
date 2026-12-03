@@ -58,3 +58,11 @@ def test_rewritten_tape_separates_source_receipt():
     assert report["saved_arithmetic_lanes"] == 1
     assert "physical_postpass" not in out
     assert src["physical_postpass"] == {"result_instruction_sha256": "earlier"}
+
+
+def test_scalar_alu_engine_prices_are_charged_with_either_projection():
+    src = tape({"alu": [["+", 5, 0, 0]]}, {"store": [["store", 5, 5]]})
+    prices = [Price("alu", 0, 1, 3), Price("load", 0, 2, 1), Price("flow", 0, 2, 1)]
+    for projected in (True, False):
+        _, report = select(src, prices, 1, project_valu_shift=projected)
+        assert report["saved_arithmetic_lanes"] == 1
