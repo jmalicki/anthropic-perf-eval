@@ -84,7 +84,7 @@ def test_two_layout_replay_reports_frozen_sampled_max_for_different_paths(monkey
 
     # The local optimized reference has a special rounds=0 finalization.
     monkeypatch.setattr(problem, "reference_kernel2", lambda mem: iter([mem]))
-    from solver.count_bounds.replay import simulate_samples
+    from solver.count_bounds.replay import ReplayFailure, simulate_samples
 
     parities = {}
     for seed in range(30):
@@ -107,13 +107,15 @@ def test_two_layout_replay_reports_frozen_sampled_max_for_different_paths(monkey
         {"alu": [["+", 7, 0, 0]]},
         {"flow": [["halt"]]},
     ]
-    result = simulate_samples(
-        {"instrs": instrs, "forest_height": 1, "batch_size": 16, "rounds": 0, "values_only": True},
-        seeds=tuple(parities.values()),
-    )
+    kernel = {"instrs": instrs, "forest_height": 1, "batch_size": 16, "rounds": 0, "values_only": True}
+    seeds = tuple(parities.values())
+    result = simulate_samples(kernel, seeds=seeds)
     frozen = [s["cycles"] for s in result["samples"] if s["layout"].endswith("frozen_problem")]
     assert len(set(frozen)) == 2 and result["cycles"] == max(frozen)
     assert result["score_kind"] == "sampled_frozen_max_not_proven_worst"
+    assert simulate_samples({**kernel, "n_nodes": 3}, seeds=seeds) == result
+    with pytest.raises(ReplayFailure, match="kernel n_nodes=2 conflicts with benchmark header n_nodes=3"):
+        simulate_samples({**kernel, "n_nodes": 2}, seeds=seeds)
 
 
 def test_straight_line_lifter_refuses_branch_image():
@@ -121,3 +123,12 @@ def test_straight_line_lifter_refuses_branch_image():
 
     with pytest.raises(ValueError, match="execution-path graph"):
         simulator_cycles(diamond())
+
+
+def test_saved_kernel_records_only_nonstandard_node_counts(tmp_path):
+    path = tmp_path / "kernel.json"
+    accounting.save_kernel_to_json([], path, 1, 16, 2, 123, n_nodes=3)
+    standard = json.loads(path.read_text())
+    assert "n_nodes" not in standard
+    accounting.save_kernel_to_json([], path, 1, 16, 2, 123, n_nodes=2)
+    assert json.loads(path.read_text()) == {**standard, "n_nodes": 2}

@@ -429,6 +429,7 @@ def main():
             relaxed_scratch_size=simulator_scratch_size(scratch_size, stats.get("max_addr")) if relaxed else None,
             memory_contract=memory_contract,
             physical_postpass=postpass,
+            n_nodes=n_nodes_val,
         )
         marked = " [RELAXED SCRATCH: not valid on the machine]" if relaxed else ""
         print(f"\n  Kernel saved to {kernel_path}{marked} (rerun with --validate-only {kernel_path})")
@@ -985,13 +986,14 @@ def simulator_scratch_size(scratch_size, max_addr):
 
 
 def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, values_only=True,
-                        relaxed_scratch_size=None, memory_contract=None, physical_postpass=None):
+                        relaxed_scratch_size=None, memory_contract=None, physical_postpass=None, *, n_nodes=None):
     """Save instruction list and problem params to JSON so --validate-only uses same params.
 
     relaxed_scratch_size: for a relaxed-scratch build, the scratch words the simulator needs;
     the file is then marked as not valid on the machine and --validate-only uses that size.
     memory_contract: the build's MemoryContract or spec (None: frame-preserving, as for legacy files);
-    written only when it is not frame-preserving."""
+    written only when it is not frame-preserving. Nonstandard node counts are explicit so replay
+    does not mistake a custom build for a perfect tree."""
     serializable = []
     for bundle in instrs:
         sb = {}
@@ -1006,6 +1008,8 @@ def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, v
         "values_only": bool(values_only),
         "instrs": serializable,
     }
+    if n_nodes is not None and n_nodes != n_nodes_for_height(forest_height):
+        payload["n_nodes"] = n_nodes
     # Only a non-default contract is written: a file without the field reads as frame-preserving,
     # so every default kernel stays byte-identical to the files saved before the field existed.
     # The observation field duplicates execution_contract here and is not what decides it.

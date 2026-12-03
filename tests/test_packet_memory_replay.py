@@ -1,5 +1,7 @@
 """Symbolic memory replay must observe setup stores before dependent loads."""
 
+import pytest
+
 from verification.kernel_dataflow import check
 
 
@@ -44,6 +46,49 @@ def test_packet_read_in_setup_bundle_reads_old_word():
     sched, bundles = _fixture()
     bundles[2].update(bundles.pop(3))
     assert not check(bundles, sched).ok
+
+
+@pytest.mark.parametrize(
+    ("source", "field", "value"),
+    [
+        ("kernel", "n_nodes", 2),
+        ("kernel", "forest_height", 2),
+        ("kernel", "batch_size", 16),
+        ("kernel", "rounds", 2),
+        ("scheduler", "n_nodes", 2),
+        ("scheduler run_options", "n_nodes", 2),
+    ],
+)
+def test_header_specialization_rejects_conflicting_metadata(source, field, value):
+    # In the full tree, loading header word 1 and baking the value 3 agree.
+    # For a declared two-node tree the same tape would store the wrong word.
+    shape = dict(forest_height=1, batch_size=8, rounds=1)
+    opts = {**shape, "n_nodes": 3}
+    addr = {"VReg": {"id": 3, "width": "scalar"}}
+    val = {"VReg": {"id": 2, "width": "scalar"}}
+    sched = dict(
+        run_options=opts,
+        vector_group_lanes={},
+        ssa_ops=[
+            dict(id=0, opcode="const", dest="v1", srcs=[{"Imm": 1}], cycle=0),
+            dict(id=1, opcode="load", dest="v2", srcs=[{"VReg": {"id": 1, "width": "scalar"}}], cycle=1),
+            dict(id=2, opcode="const", dest="v3", srcs=[{"Imm": 10}], cycle=2),
+            dict(id=3, opcode="store", dest=None, srcs=[addr, val], cycle=3),
+        ],
+    )
+    bundles = [
+        {"load": [["const", 2, 3], ["const", 3, 10]]},
+        {"store": [["store", 3, 2]]},
+    ]
+    kernel = dict(instrs=bundles, n_nodes=3, **shape)
+    assert check(bundles, sched).ok
+    assert check(kernel, sched).ok
+
+    {"kernel": kernel, "scheduler": sched, "scheduler run_options": opts}[source][field] = value
+    report = check(kernel, sched)
+    assert not report.ok
+    assert report.findings[0].kind == "benchmark-shape"
+    assert f"{source} {field}={value} conflicts" in report.findings[0].message
 
 
 def test_symbolic_address_sees_previous_packet_store():
