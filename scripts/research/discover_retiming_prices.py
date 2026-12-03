@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, dataclass, replace
+from fractions import Fraction
 import hashlib
 import json
 import math
@@ -31,6 +32,21 @@ class Discovery:
     scale: int | None
     certificate: Certificate | None
     verification: Result | None
+
+
+def price_scales(duals: list[float]) -> tuple[int, ...]:
+    """Try small integer ratios suggested by the LP before generic rounding."""
+    scale = 1
+    for dual in set(duals):
+        weight = max(0.0, -dual)
+        ratio = Fraction(weight).limit_denominator(128)
+        if abs(float(ratio) - weight) > 1e-7:
+            return PRICE_SCALES
+        scale = math.lcm(scale, ratio.denominator)
+        if scale > max(PRICE_SCALES):
+            return PRICE_SCALES
+    # Every candidate, including this one, goes through exact verification.
+    return tuple(dict.fromkeys((1, scale, *PRICE_SCALES)))
 
 
 def rounded_prices(rows: list[CapacityRow], duals: list[float], scale: int) -> tuple[Price, ...]:
@@ -110,7 +126,7 @@ def discover(graph: Graph, calendar: BucketCalendar, deterministic_time: float) 
         return Discovery(status_name, iterations, total_slack, *stats, 0, None, None, None)
 
     checked = set()
-    for scale in PRICE_SCALES:
+    for scale in price_scales(duals):
         prices = rounded_prices(calendar.capacities, duals, scale)
         if not prices or prices in checked:
             continue
