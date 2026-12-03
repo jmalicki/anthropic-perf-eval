@@ -23,3 +23,10 @@ python scripts/build_slot.py run --slot any-build --who native-885-replay --purp
 ```
 
 The temporal memory checker also proves all final outputs and protected memory against the pinned 888 kernel on both layouts. For an encoded strided field, it enumerates every reachable read address, checks the current stored word against the immutable source word and common XOR mask, and verifies the modular affine address map on the entire set. With a 65-node query limit and deterministic Z3 resource limit of 25,000, each layout needs two solver queries. Neither layout had an unknown or a counterexample.
+
+
+## One-FMA depth-5 addresses at 884 cycles
+
+The [884 recipe](stage1-graded-884-plan.json) changes only round 5 in groups 0 through 7. Each group selects one of the four constant path offsets on FLOW before a single physical-address FMA. The shared new constants are included in the totals. The tape uses 52,674 arithmetic lanes, 1,656 loads, 95 stores, 860 flow issues and 1,235 peak scratch words. It passes the strict frozen suite and frame check. Full temporal equivalence against the pinned 885 kernel proves all final values and protected memory on both headers with zero SMT queries.
+
+The same lowering on the first 16 groups uses 52,610 lanes and takes 892 cycles. With 20 groups it uses 52,578 lanes and takes 899. These settings trade too much FLOW capacity for the arithmetic saved.
