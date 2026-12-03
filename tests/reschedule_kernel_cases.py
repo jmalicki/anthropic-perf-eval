@@ -350,3 +350,140 @@ def test_scalar_choice_emission_preserves_a_supplied_longer_lag():
         {"alu": []},
         {"store": [store[1]]},
     ]
+
+
+def test_verified_price_closes_target_before_building_cp_sat(monkeypatch):
+    from ortools.sat.python import cp_model
+
+    from scripts.research.retiming_price_certificate import Certificate, Price
+
+    graph = _graph([("flow", ["add_imm", i + 2, 1, i]) for i in range(2)])
+    certificate = Certificate(1, 1, 0, (Price("flow", 0, 1),))
+
+    def unexpected_model():
+        pytest.fail("the verified certificate should close the target before model construction")
+
+    monkeypatch.setattr(cp_model, "CpModel", unexpected_model)
+    schedule, _, result = reschedule_kernel.cpsat(
+        graph,
+        [0, 1],
+        0.1,
+        10,
+        workers=1,
+        log=False,
+        use_capacity_floor=False,
+        target_horizon=1,
+        price_certificates=(certificate,),
+    )
+    assert schedule is None and result["status"] == "INFEASIBLE"
+    assert result["bound"] == 2 and result["price_floor"]["deficit"] == 1
+    assert result["proof_source"] == "resource_price" and result["deterministic_time"] == 0
+
+
+def test_open_price_keeps_same_cp_sat_search():
+    from scripts.research.retiming_price_certificate import Certificate, Price
+
+    graph = _graph([("flow", ["add_imm", i + 2, 1, i]) for i in range(2)])
+    open_price = Certificate(2, 1, 1, (Price("flow", 0, 2),))
+    old, _, control = reschedule_kernel.cpsat(graph, [0, 1], 0.1, 10, workers=1, log=False, use_capacity_floor=False)
+    new, _, result = reschedule_kernel.cpsat(
+        graph, [0, 1], 0.1, 10, workers=1, log=False, use_capacity_floor=False, price_certificates=(open_price,)
+    )
+    assert old == new
+    assert result.pop("price_floor")["status"] == "inconclusive"
+    assert {k: v for k, v in result.items() if k != "wall_seconds"} == {
+        k: v for k, v in control.items() if k != "wall_seconds"
+    }
+
+
+def test_rejects_a_radius_proof_that_excludes_a_legal_move():
+    from scripts.research.retiming_price_certificate import Certificate, Price
+
+    graph = kernel_lift.lift([{"flow": [["add_imm", 2, 0, 0]]}, {}, {"flow": [["add_imm", 3, 0, 0]]}])
+    price = Certificate(2, 0, 0, (Price("flow", 0, 2),))
+    schedule, _, result = reschedule_kernel.cpsat(
+        graph,
+        [0, 2],
+        0.1,
+        10,
+        workers=1,
+        log=False,
+        target_horizon=2,
+        price_certificates=(price,),
+    )
+    assert schedule is not None and result["status"] == "OPTIMAL"
+    assert result["price_floor"]["status"] == "incompatible radius"
+
+
+@pytest.mark.parametrize("project", [False, True])
+def test_fixed_valu_prices_cannot_remove_synchronous_shift_choices(project):
+    from scripts.research.retiming_price_certificate import Certificate, Price
+
+    graph = _graph([("valu", ["+", i * 8, 80, 88]) for i in range(7)])
+    price = Certificate(1, 6, 0, (Price("valu", 0, 1),))
+    schedule, shifted, result = reschedule_kernel.cpsat(
+        graph,
+        [0] * 6 + [1],
+        0.1,
+        10,
+        workers=1,
+        log=False,
+        valu_shift=True,
+        project_valu_shift=project,
+        target_horizon=1,
+        price_certificates=(price,),
+    )
+    assert schedule is not None and result["status"] == "OPTIMAL"
+    assert len(shifted) == 1
+    assert result["price_floor"]["status"] == "incompatible encoding"
+
+
+def test_price_certificate_does_not_remove_optional_alu_fusion():
+    from scripts.research.retiming_price_certificate import Certificate, Price
+
+    graph = _octet_graph([("alu", ["+", 80 + i, 60, 61]) for i in range(5)])
+    price = Certificate(1, 1, 0, (Price("alu", 0, 1),), project_valu_shift=True)
+    schedule, _, result = reschedule_kernel.cpsat(
+        graph,
+        [0] * 8 + [1] * 5,
+        0.1,
+        10,
+        workers=1,
+        log=False,
+        revectorize_alu=True,
+        target_horizon=1,
+        price_certificates=(price,),
+    )
+    assert schedule is not None and result["status"] == "OPTIMAL"
+    assert result["price_floor"]["status"] == "inconclusive"
+    assert result["price_floor"]["minimum_priced_work"] == 5
+
+
+def test_same_price_is_checked_against_each_actual_dependence_graph():
+    from scripts.research.retiming_price_certificate import Certificate, Price
+
+    graph = _graph(
+        [
+            ("flow", ["add_imm", 0, 6, 0]),
+            ("load", ["const", 1, 99]),
+            ("flow", ["add_imm", 2, 6, 0]),
+            ("load", ["const", 3, 100]),
+            ("load", ["const", 4, 101]),
+        ],
+        {(0, 1): 0, (2, 3): 1, (2, 4): 1},
+    )
+    price = Certificate(2, 4, 1, (Price("flow", 0, 1), Price("load", 1, 2)))
+    smaller = Certificate(1, 4, 0, (Price("flow", 0, 1),))
+    with_edge, _, result = reschedule_kernel.cpsat(
+        graph, [1, 2, 0, 1, 1], 0.1, 10, workers=1, log=False, target_horizon=2, price_certificates=(smaller, price)
+    )
+    assert with_edge is None and result["proof_source"] == "resource_price"
+    assert [row["target"] for row in result["price_checks"]] == [2]
+    assert result["capacity_floor"]["bound"] == 2
+    removed = {(a, b): lag for (a, b), lag in graph.edges.items() if (a, b) != (0, 1)}
+    weaker = kernel_lift.Graph(graph.ops, removed, 0, set(), {})
+    no_edge, _, result = reschedule_kernel.cpsat(
+        weaker, [1, 2, 0, 1, 1], 0.1, 10, workers=1, log=False, target_horizon=2, price_certificates=(price,)
+    )
+    assert result["price_floor"]["status"] == "inconclusive"
+    assert result["status"] == "OPTIMAL" and no_edge == [1, 0, 0, 1, 1]
