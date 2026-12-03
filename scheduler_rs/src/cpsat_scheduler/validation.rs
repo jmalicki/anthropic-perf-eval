@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use super::cse_groups::{CseGroup, CseGroupResult};
+use super::cse_groups::CseGroupResult;
 use super::op_times::ScheduledTimes;
 use crate::types::{ConstChoiceEncoding, Engine, MachineConfig, Opcode, SelectChoiceEncoding, SsaOp, VLEN};
 
@@ -609,7 +609,7 @@ pub(crate) fn verify_all_raw_precedence(
     let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(idx, op)| (op.id, idx)).collect();
     for (consumer_idx, op) in ops.iter().enumerate() {
         let consumer_cycle = times.cycle(consumer_idx);
-        for &dep_id in &op.dep_ids {
+        for dep_id in op.deps_of_chosen_form(times.on_fma_path(consumer_idx)) {
             let Some(&producer_idx) = id_to_idx.get(&dep_id) else {
                 continue;
             };
@@ -678,7 +678,8 @@ pub(crate) fn verify_memory_precedence(ops: &[SsaOp], cycle_assignments: &[i32])
 #[cfg(feature = "cpsat")]
 pub(crate) fn verify_cse_sub_precedence(
     ops: &[SsaOp],
-    groups: &[CseGroup],
+    producers: &[Vec<usize>],
+    live_in_ready: &[i32],
     results: &[CseGroupResult],
     cycle_assignments: &[i32],
     shifted_ops: &HashSet<usize>,
@@ -686,21 +687,24 @@ pub(crate) fn verify_cse_sub_precedence(
     select_choice_encoding: &HashMap<usize, SelectChoiceEncoding>,
 ) {
     let times = ScheduledTimes::new(ops, cycle_assignments, shifted_ops, shifted_alu_cycles, select_choice_encoding);
-    for (g, (group, res)) in groups.iter().zip(results.iter()).enumerate() {
+    for (g, (inputs, res)) in producers.iter().zip(results).enumerate() {
         if !res.sub_active {
             continue;
         }
-        for (name, producer_idx) in [("true_val", group.producer_true_idx), ("false_val", group.producer_false_idx)] {
-            let Some(idx) = producer_idx else {
-                continue;
-            };
+        assert!(
+            res.sub_cycle >= live_in_ready[g],
+            "BUG: CSE group {} shared SUB at cycle {} reads a live-in first ready at cycle {}",
+            g,
+            res.sub_cycle,
+            live_in_ready[g],
+        );
+        for &idx in inputs {
             let visible = times.visible(idx);
             assert!(
                 res.sub_cycle >= visible,
-                "BUG: CSE group {} shared SUB at cycle {} reads {} from op id={}, result visible at cycle {}",
+                "BUG: CSE group {} shared SUB at cycle {} reads op id={}, result visible at cycle {}",
                 g,
                 res.sub_cycle,
-                name,
                 ops[idx].id,
                 visible
             );
@@ -725,7 +729,7 @@ pub(crate) fn verify_cse_sub_precedence(
 #[cfg(feature = "cpsat")]
 pub(crate) fn verify_scratch_budget_all_readers(
     ops: &[SsaOp],
-    values: &[(crate::types::VReg, usize, Vec<usize>, Vec<usize>)],
+    values: &[(crate::types::VReg, usize, Vec<usize>, Vec<(usize, bool)>)],
     cycle_assignments: &[i32],
     shifted_ops: &HashSet<usize>,
     shifted_alu_cycles: &HashMap<usize, Vec<i32>>,
@@ -737,13 +741,16 @@ pub(crate) fn verify_scratch_budget_all_readers(
     let mut events: Vec<(i32, i64)> = Vec::new();
     for (vreg, def_idx, readers, delta_only) in values {
         let start = times.first_write(*def_idx);
-        // A select reading the value only as its delta reads it only on the multiply-add path.
+        // A select reading the value on one form only (its delta on the multiply-add form, its
+        // true arm on the vselect form) reads it only when it takes that form.
         let end = readers
             .iter()
-            .filter(|&&r| !delta_only.contains(&r) || times.on_fma_path(r))
+            .filter(|&&r| {
+                delta_only.iter().find(|(x, _)| *x == r).map_or(true, |&(_, on_fma)| times.on_fma_path(r) == on_fma)
+            })
             .map(|&r| times.last_read_end(r))
             .max()
-            // Every reader dropped (vselect deltas only): a dead value held in the write slot
+            // Every reader dropped (one-form reads of forms not taken): a dead value held in the write slot
             // of its last write, as in the model.
             .or_else(|| (!readers.is_empty()).then(|| times.exec_end(*def_idx) + 2));
         let Some(end) = end else {
@@ -797,7 +804,7 @@ pub(crate) fn verify_select_choice_fma_consumer_precedence(
     let id_to_idx: HashMap<usize, usize> = ops.iter().enumerate().map(|(idx, op)| (op.id, idx)).collect();
     for (consumer_idx, op) in ops.iter().enumerate() {
         let consumer_cycle = times.cycle(consumer_idx);
-        for &dep_id in &op.dep_ids {
+        for dep_id in op.deps_of_chosen_form(times.on_fma_path(consumer_idx)) {
             let Some(&producer_idx) = id_to_idx.get(&dep_id) else {
                 continue;
             };

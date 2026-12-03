@@ -1,7 +1,7 @@
 """Recolor a fixed straight-line schedule while preserving scratch versions."""
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from scripts.research.frozen_region import straight_line_slot_effects
 from scripts.research.scratch_reuse_distance import trace
@@ -112,8 +112,88 @@ class ScratchLayout:
         return tape
 
 
-def allocate(layout, scratch_size):
-    """Place long live ranges first, then first-fit the remaining components."""
+def _guard_span(span, half_ticks):
+    """Extend every occupied bit through the following half_ticks positions."""
+    width = 1
+    while half_ticks:
+        shift = min(width, half_ticks)
+        span |= span << shift
+        width += shift
+        half_ticks -= shift
+    return span
+
+
+def _candidate_bases(component, size):
+    latest = size - component.width
+    if latest < 0:
+        return
+    preferred = min(component.origin, latest)
+    yield preferred
+    yield from (base for base in range(latest + 1) if base != preferred)
+
+
+def _first_fit(component, occupied):
+    spans = sorted(component.spans.items(), key=lambda item: -item[1].bit_count())
+    return next(
+        (
+            base
+            for base in _candidate_bases(component, len(occupied))
+            if not any(occupied[base + offset] & span for offset, span in spans)
+        ),
+        None,
+    )
+
+
+def _place(occupied, component, base):
+    for offset, span in component.spans.items():
+        occupied[base + offset] |= span
+
+
+def _remove(occupied, component, base):
+    for offset, span in component.spans.items():
+        occupied[base + offset] &= ~span
+
+
+def _repack_one(component, components, assignment, occupied):
+    """Find a placement that relocates just one previously placed component."""
+    owners = [[] for _ in occupied]
+    for root, base in assignment.items():
+        for offset, span in components[root].spans.items():
+            owners[base + offset].append((root, span))
+    for base in _candidate_bases(component, len(occupied)):
+        blockers = {
+            root for offset, span in component.spans.items() for root, other in owners[base + offset] if span & other
+        }
+        if len(blockers) != 1:
+            continue
+        blocker = next(iter(blockers))
+        previous, old_base = components[blocker], assignment[blocker]
+        _remove(occupied, previous, old_base)
+        _place(occupied, component, base)
+        new_base = _first_fit(previous, occupied)
+        if new_base is not None:
+            assignment[blocker] = new_base
+            _place(occupied, previous, new_base)
+            return base
+        _remove(occupied, component, base)
+        _place(occupied, previous, old_base)
+    return None
+
+
+def allocate(layout, scratch_size, *, reuse_gap=0, repack_one=False):
+    """First-fit version components, optionally leaving gaps and relocating one blocker."""
+    if reuse_gap < 0:
+        raise ValueError("scratch reuse gap must be nonnegative")
+    components = layout.components
+    if reuse_gap:
+        # Reads precede writes within a bundle, so each cycle has two bits.
+        # A gap longer than the whole tape cannot exclude additional placements.
+        half_ticks = 2 * min(reuse_gap, len(layout.tape))
+        components = {
+            root: replace(component, spans={offset: _guard_span(span, half_ticks)
+                                            for offset, span in component.spans.items()})
+            for root, component in components.items()
+        }
     occupied = [0] * scratch_size
     assignment = {}
 
@@ -124,21 +204,14 @@ def allocate(layout, scratch_size):
         start = min((span & -span).bit_length() for span in spans)
         return -volume, -component.width, start, root
 
-    for root, component in sorted(layout.components.items(), key=priority):
-        latest = scratch_size - component.width
-        preferred = component.origin if component.origin <= latest else latest
-        spans = sorted(component.spans.items(), key=lambda item: -item[1].bit_count())
-
-        def available(base):
-            return not any(occupied[base + offset] & span for offset, span in spans)
-
-        base = preferred if preferred >= 0 and available(preferred) else next(
-            (base for base in range(latest + 1) if available(base)), None,
-        )
+    for root, component in sorted(components.items(), key=priority):
+        base = _first_fit(component, occupied)
+        if base is not None:
+            _place(occupied, component, base)
+        elif repack_one:
+            base = _repack_one(component, components, assignment, occupied)
         if base is None:
             raise ValueError(f"no physical scratch placement for component at {component.origin}")
-        for offset, span in spans:
-            occupied[base + offset] |= span
         assignment[root] = base
     return assignment
 

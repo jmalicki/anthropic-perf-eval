@@ -5027,10 +5027,121 @@ fn test_select_overflow_keeps_slot_limits() {
                     SelectOverflow::Never => assert!(fma.is_empty(), "{}", label),
                     SelectOverflow::Valu { limit: None } => assert!(fma.len() > 3, "{}: {}", label, fma.len()),
                     SelectOverflow::Valu { limit: Some(l) } => assert_eq!(fma.len(), l, "{}", label),
+                    SelectOverflow::Valu2 { .. } => unreachable!(),
                 }
             }
         }
     }
+}
+
+/// Selects without a precomputed delta (two-op multiply_add form). `Valu` never moves them;
+/// `Valu2` moves some when the flow slot is taken. A moved select takes a vector slot at its
+/// cycle (subtract) and one at the next (multiply_add); its readers run two cycles later.
+#[test]
+fn test_two_op_select_overflow() {
+    fn chains(n: usize) -> (SsaEmitContext, HashSet<usize>) {
+        let mut emit = SsaEmitContext::new();
+        let c1 = emit.emit_const(1);
+        let one = emit.emit_vbroadcast(c1);
+        let c5 = emit.emit_const(5);
+        let five = emit.emit_vbroadcast(c5);
+        let c9 = emit.emit_const(9);
+        let nine = emit.emit_vbroadcast(c9);
+        let addr = emit.emit_const(100);
+        let mut selects = HashSet::new();
+        for chain in 0..n {
+            let cv = emit.emit_const(chain as i64);
+            let v = emit.emit_vbroadcast(cv);
+            let cond = emit.emit_valu(Opcode::And, v, one);
+            let sel = emit.emit_select_choice(cond, nine, five);
+            selects.insert(emit.ops.last().unwrap().id);
+            let out = emit.emit_valu(Opcode::Add, sel, one);
+            emit.emit_vstore(addr, out);
+        }
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+        (emit, selects)
+    }
+    for (select_overflow, expect_moved) in [
+        (SelectOverflow::Valu { limit: None }, false),
+        (SelectOverflow::Valu2 { limit: None }, true),
+        (SelectOverflow::Valu2 { limit: Some(2) }, true),
+    ] {
+        let shape = GreedyShape {
+            priority: GreedyPriority::Wavefront { stagger_cycles: 2, groups_in_flight: None },
+            select_overflow,
+            ..Default::default()
+        };
+        let (mut emit, selects) = chains(24);
+        let (_, shifted, fma, lanes) =
+            schedule_collecting_fma(&mut emit.ops, &shape, 1536, &GreedyPolicy, true).unwrap();
+        let label = format!("{:?}", select_overflow);
+        assert!(fma.is_subset(&selects), "{}", label);
+        assert_eq!(!fma.is_empty(), expect_moved, "{}: {}", label, fma.len());
+        if let SelectOverflow::Valu2 { limit: Some(l) } = select_overflow {
+            assert_eq!(fma.len(), l, "{}", label);
+        }
+        // Slot limits with the two-op form: a vector slot at the cycle and at cycle + 1.
+        let (mut valu, _) = vector_and_scalar_use(&emit.ops, &shifted, &lanes);
+        let mut flow: HashMap<i32, usize> = HashMap::new();
+        let cycle_of: HashMap<usize, i32> = emit.ops.iter().map(|o| (o.id, o.cycle)).collect();
+        for op in &emit.ops {
+            if op.engine == Engine::Flow {
+                if fma.contains(&op.id) {
+                    *valu.entry(op.cycle).or_default() += 1;
+                    *valu.entry(op.cycle + 1).or_default() += 1;
+                } else {
+                    *flow.entry(op.cycle).or_default() += 1;
+                }
+            }
+        }
+        assert!(valu.values().all(|&n| n <= 6), "{}: vector ALU {:?}", label, valu);
+        assert!(flow.values().all(|&n| n <= 1), "{}: flow {:?}", label, flow);
+        // Readers of a moved select see its result two cycles after it.
+        for op in &emit.ops {
+            for dep in &op.dep_ids {
+                if fma.contains(dep) {
+                    assert!(op.cycle >= cycle_of[dep] + 2, "{}: op {} reads select {} too early", label, op.id, dep);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn test_two_op_select_overflow_counts_terminal_write() {
+    let mut emit = SsaEmitContext::new();
+    let cond_scalar = emit.emit_const(1);
+    let true_scalar = emit.emit_const(9);
+    let false_scalar = emit.emit_const(5);
+    let cond = emit.emit_vbroadcast(cond_scalar);
+    let true_value = emit.emit_vbroadcast(true_scalar);
+    let false_value = emit.emit_vbroadcast(false_scalar);
+    for _ in 0..2 {
+        let selected = emit.emit_select_choice(cond, true_value, false_value);
+        // Dependency discovery keeps the select. The greedy skips its only consumer,
+        // so the select's result still has no scheduled reader.
+        emit.emit_valu(Opcode::Add, selected, cond);
+    }
+    compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+
+    let shape = GreedyShape { select_overflow: SelectOverflow::Valu2 { limit: None }, ..Default::default() };
+    let mut fma = HashSet::new();
+    let mut shifted = HashSet::new();
+    let (outcome, agreement) = schedule_ssa_greedy_shaped(
+        &mut emit.ops,
+        GreedyRunConfig::default(),
+        GreedyRecords { select_choice_fma_ops: Some(&mut fma), ..GreedyRecords::shifts_only(&mut shifted) },
+        GreedyFixedChoices::default(),
+        &mut GreedyDiagnostics::new(false),
+        &shape,
+        &mut HashMap::new(),
+    ).unwrap();
+    assert_eq!(fma.len(), 1);
+    let moved = emit.ops.iter().find(|op| fma.contains(&op.id)).unwrap();
+    assert_eq!(outcome.cycles, moved.cycle as usize + 2);
+    assert_eq!(agreement.mismatched_cycles, 0, "{agreement:?}");
+    let (curve, _, _) = interval_liveness_curve(&emit.ops, None, &HashMap::new(), &fma, &HashMap::new()).unwrap();
+    assert_eq!(curve.last(), Some(&VLEN), "only the terminal destination lives after its write");
 }
 
 /// Force-schedule path (tight budget, adaptive policy): select overflow keeps the slot

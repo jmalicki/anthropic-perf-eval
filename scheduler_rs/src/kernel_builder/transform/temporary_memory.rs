@@ -97,14 +97,14 @@ impl TemporaryMemory {
                     // LoadOffset selects one source lane. The full union is safe.
                     let bound = bounds.reg(reg)?;
                     if let Some((address, span)) = bound.array_access(&layout, width) {
-                        let start = relative_to_indices(&layout, address)?;
+                        let start = layout.relative_to_indices(address)?;
                         return Some(start..start.checked_add(span)?);
                     }
                     bound.physical_access(&layout, width, &[7, 8])
                 })
                 .or_else(|| {
                     let address = address.filter(|address| layout.located(*address, width))?;
-                    let start = relative_to_indices(&layout, address)?;
+                    let start = layout.relative_to_indices(address)?;
                     Some(start..start.checked_add(width)?)
                 });
             accesses.push(Access {
@@ -184,7 +184,7 @@ impl TemporaryMemory {
             return Err(Rejection("temporary backing exceeds the array or is empty".into()));
         }
 
-        let start = relative_to_indices(&self.layout, address).unwrap();
+        let start = self.layout.relative_to_indices(address).unwrap();
         let bank = start..start + width;
         if self.infer_bounds {
             if let Some(access) = self.accesses.iter().find(|a| !self.checked_footprint(a, backing, &bank)) {
@@ -234,18 +234,6 @@ impl TemporaryMemory {
             return Err(Rejection(format!("op {} may access the temporary before a covering overwrite", access.index)));
         }
         Err(Rejection("temporary may survive to final memory".into()))
-    }
-}
-
-fn relative_to_indices(layout: &MemoryLayout, address: Address) -> Option<i64> {
-    if address.word == layout.indices_word {
-        Some(address.offset)
-    } else if address.word == layout.values_word {
-        address.offset.checked_add(layout.batch_size)
-    } else if address.word == layout.tree_word {
-        address.offset.checked_sub(layout.n_nodes?)
-    } else {
-        None
     }
 }
 
