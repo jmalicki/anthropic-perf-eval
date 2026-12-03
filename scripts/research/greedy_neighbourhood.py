@@ -130,8 +130,10 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
     from solver.count_bounds.replay import simulate_samples
     from solver.emission_plan import expand_plan
 
-    emission = expand_plan(plan, rounds, 32, 10)
-    options = dict(options, rounds=rounds)
+    batch = options.get("batch_size", 8 * plan.get("groups", 32))
+    height = options.get("forest_height", plan.get("forest_height", 10))
+    emission = expand_plan(plan, rounds, batch // 8, height)
+    options = dict(options, rounds=rounds, batch_size=batch, forest_height=height)
     t0 = time.time()
     requested_forms = None
     try:
@@ -145,15 +147,15 @@ def build_one(plan: dict, options: dict, rounds: int, out: Path, tag: str, encod
     except (scheduler_rs.ScratchBudgetExceeded, ValueError, RuntimeError) as err:
         return {"error": f"build: {err}"}
     kernel = out / f"{tag}.kernel.json"
-    save_kernel_to_json(instrs, str(kernel), 10, 256, rounds, 123)
+    save_kernel_to_json(instrs, str(kernel), height, batch, rounds, 123)
     row = {"peak_scratch": stats.get("peak_live"), "lanes": lanes(instrs),
            "transform_sites": dict(stats.get("transform_sites") or {}), "build_s": round(time.time() - t0, 1)}
     applied = row["transform_sites"].get("address-forms", 0)
     if requested_forms and applied != requested_forms:
         row["invalid"] = f"address-forms applied {applied} of {requested_forms} requested"
     try:
-        measured = simulate_samples({"instrs": instrs, "forest_height": 10, "batch_size": 256,
-                                     "rounds": rounds, "values_only": True})
+        measured = simulate_samples({"instrs": instrs, "forest_height": height, "batch_size": batch,
+                                     "rounds": rounds, "values_only": options.get("values_only", True)})
         row["cycles"] = measured["cycles"]
         row["passed"] = True
     except (AssertionError, IndexError, ValueError) as err:
