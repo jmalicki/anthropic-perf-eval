@@ -164,7 +164,7 @@ def probe_start(model, clock, horizon, closed, ordinary, pairs, guarded, issues)
     return record | max(reports, key=lambda row: row["deficit"])
 
 
-def drain_bound(model, horizon, bounds, ordinary, guarded, conditional):
+def drain_bound(model, horizon, bounds, ordinary, guarded, conditional, *, include_owner_credits=False):
     arithmetic = []
     stores = []
     issues = resource_issues(model, bounds, conditional)
@@ -227,6 +227,10 @@ def drain_bound(model, horizon, bounds, ordinary, guarded, conditional):
             "store_capacity": CAPACITY["cumul_store"],
             "arithmetic_upper": sum(values[: CAPACITY["cumul_store"]]),
         }
+        if include_owner_credits:
+            limits[str(tick)]["owner_credits"] = {
+                owner: max_credit(bucket, switches) for owner, bucket in credits.items()
+            }
     return {
         "balanced_boolean_switches": len(switches),
         "potential_core_intervals": len(core),
