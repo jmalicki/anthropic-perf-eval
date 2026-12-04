@@ -22,7 +22,7 @@ Run these commands from the repository root under solver slot S, with Python OR-
 export PYTHONPATH=packages/cpsat_lab:.
 study=docs/research/native-proof-strength
 source=docs/research/cpsat-lab-reduced/native-model.pb.gz
-python "$study/test_threshold_objective.py"
+python "$study/threshold_objective_cases.py"
 python "$study/threshold_objective.py" "$source" --budget 4
 python "$study/threshold_objective.py" "$source" --budget 4 --core
 python "$study/threshold_objective.py" "$source" --budget 4 --band 95 98
