@@ -49,3 +49,32 @@ PYTHONPATH=. uv run python "$study/study.py" "$study/native-control.pb.gz" --sol
 ```
 
 The certified solve arms recompute the capacity argument before inserting the implied lower bound. The tools check their expected native interval, capacity and guard structure and report unsupported inputs. The study changes no production defaults.
+
+## Expressing the endpoint proof in the unrestricted optimizer
+
+We left the original minimization objective, all instruction choices and the 883-cycle hint in the model. The added variables record whether a particular mandatory store occupies a particular tick. Each equivalence defines the new Boolean uniquely from an original clock. Actual store capacity bounds their total at each tick even in schedules longer than the horizon used to derive the cut.
+
+For a horizon `h`, the prefix certificate bounds compulsory arithmetic in the first three ticks by 84 lanes. The middle has `60 × (h − 6)` lanes. The drain checker supplies an upper bound on the final three ticks of compulsory arithmetic for each possible issue time of each store owner. It derives these coefficients from precedence paths in the original model and includes the original alternatives. The sum of the coefficients for the occupied store ticks is the drain credit. At each tick at most two stores issue, so selecting the two largest coefficients at each tick gives a valid upper bound of 64 on this auxiliary variable. Store credit bounds the compulsory drain work only under its horizon condition.
+
+The same certificate identifies 128 optional vector issues that must use eight lanes in the middle if selected. They are outside the 52,655 lanes already charged to mandatory intervals and balanced alternatives. Let `E` count the selected issues in that subset. Every schedule of length at most `h` must satisfy
+
+```text
+drain_credit >= 52655 + 8 × E − 84 − 60 × (h − 6).
+```
+
+The driver enforces this row only when `makespan <= h`. At 881 cycles it requires at least 71 lanes from a drain with credit at most 64. At 882 it requires at least `11 + 8 × E` and links store timing to which optional encodings can be used. The default horizons are one and two below the hinted makespan. The proof is recomputed for each horizon from the input model. The strengthener adds 96 distinct store-event Booleans across both horizons. Schedules outside those horizons still extend uniquely to the new definitions.
+
+| Full optimization, 16 deterministic units per arm | Incumbent | Solver lower bound | Branches | Conflicts | Deterministic time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 883 | 880 | 20,200 | 0 | 16.000393 |
+| With guarded credit rows | 883 | 882 | 15,311 | 0 | 16.002302 |
+
+Both runs returned `FEASIBLE`. These rows let the full optimizer recover the independently known bound of 882. A feasible 882 assignment or a proof ruling it out would settle the remaining cycle. Building the cuts also runs the three prefix projections at each horizon, using 0.071217 deterministic solver units per horizon in this experiment. [Paired receipt](optimizer-receipt.json)
+
+```sh
+PYTHONPATH=packages/cpsat_lab:. python -m scripts.build_slot run --slot S --who store-credit --minutes 12 \
+  --purpose 'Compare guarded store credit on the original makespan objective' -- \
+  python docs/research/native-proof-strength/optimizer.py docs/research/native-proof-strength/native-control.pb.gz
+```
+
+The [engine-count study](../native-resource-mix/README.md) identifies a remaining obstacle. The hint's encoding mix fits all five engines' individual scheduling windows even at the independently excluded 881 cutoff. The [suffix study](../native-suffix-projection/README.md) proves a final store is necessary at 882, but a translated assignment satisfies every row of the tested suffix-only projections through width 32. The [coordinate experiment](../native-clock-coordinates/README.md) measures the effect of a bijective change of clock coordinates on the same export.
