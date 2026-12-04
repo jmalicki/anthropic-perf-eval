@@ -8,6 +8,7 @@
     "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
     "makespan_cap": 12027,
     "width": 4,
+    "vector_price": 4,
     "status": "OPTIMAL",
     "budget": 8,
     "deterministic_time": 0.2228649123042736,

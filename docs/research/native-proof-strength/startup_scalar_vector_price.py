@@ -82,8 +82,9 @@ def main():
     p.add_argument("--vector-price", type=int, default=4)
     args = p.parse_args()
     require(0 < args.budget < float("inf"), "expected a finite positive deterministic budget")
+    result = startup(read_model(args.source), args.budget, args.vector_price)
     with args.output.open("x") as f:
-        json.dump(startup(read_model(args.source), args.budget, args.vector_price), f, indent=2)
+        json.dump(result, f, indent=2)
         f.write("\n")
 
 

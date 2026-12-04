@@ -40,3 +40,18 @@ def test_rounded_price_inequality():
     solver.add(3239 + 8 * s + 4 * (6177 - s + k) <= a + 36 * (m - 7) + v)
     solver.add(9 * m - s - k < 7019)
     assert solver.check() == z3.unsat
+
+
+def test_startup_failure_leaves_receipt_path_available(monkeypatch, tmp_path):
+    import sys
+    import pytest
+
+    root = Path(__file__).resolve().parents[1] / "docs/research/native-proof-strength"
+    monkeypatch.syspath_prepend(str(root))
+    from startup_scalar_vector_price import main
+
+    output = tmp_path / "receipt.json"
+    monkeypatch.setattr(sys, "argv", ["startup", str(tmp_path / "missing.pb.gz"), str(output)])
+    with pytest.raises(FileNotFoundError):
+        main()
+    assert not output.exists()
