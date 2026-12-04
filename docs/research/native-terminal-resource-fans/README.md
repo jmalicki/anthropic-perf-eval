@@ -20,3 +20,5 @@ PYTHONPATH=packages/cpsat_lab:. python "$study/study.py" \
   docs/research/native-proof-strength/native-control.pb.gz \
   --scanner "$out/scan" --clock c11002
 ```
+
+The [compulsory calendar replay](mandatory-calendar.md) constructs integer potentials for the primary and reserve models and checks the terminal bound on the reserve export.

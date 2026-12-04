@@ -20,10 +20,12 @@ from scripts.research.cpsat_schedule_crossover import (
 )
 
 SOURCE_SHA = "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+RESERVE_SHA = "c1914ff723e6f5fee4d7458cd0f09577a02e7b16927b4e0cc3b05238b8fcb78a"
 
 
 def analyze(raw, scanner, clocks=()):
-    require(sha256(raw).hexdigest() == SOURCE_SHA, "wrong native source protobuf")
+    source_sha = sha256(raw).hexdigest()
+    require(source_sha in (SOURCE_SHA, RESERVE_SHA), "wrong native source protobuf")
     model = cp_model_pb2.CpModelProto.FromString(raw)
     hint = hint_values(model)
     verify_assignment(model, hint)
@@ -86,7 +88,7 @@ def analyze(raw, scanner, clocks=()):
                               for job, dj, tj in triples]
         cuts.append(record)
 
-    return dict(source_sha256=SOURCE_SHA, source_constraints=len(model.constraints),
+    return dict(source_sha256=source_sha, source_constraints=len(model.constraints),
                 unconditional_edges=len(edges), horizon=hint[goal], selected_clocks=len(selected),
                 clocks_with_path=len(path_lags),
                 mandatory_jobs={e: len(ids) for e, ids in jobs.items()},

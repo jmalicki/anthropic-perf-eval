@@ -1,0 +1,58 @@
+{
+  "source_sha256": "c1914ff723e6f5fee4d7458cd0f09577a02e7b16927b4e0cc3b05238b8fcb78a",
+  "source_constraints": 345125,
+  "unconditional_edges": 179086,
+  "horizon": 884,
+  "selected_clocks": 1,
+  "clocks_with_path": 1,
+  "mandatory_jobs": {
+    "cumul_alu": 3239,
+    "cumul_valu": 2360,
+    "cumul_flow": 594,
+    "cumul_load": 1634,
+    "cumul_store": 95
+  },
+  "tail_proven_jobs": {
+    "cumul_alu": 3239,
+    "cumul_valu": 2360,
+    "cumul_flow": 594,
+    "cumul_load": 1634,
+    "cumul_store": 95
+  },
+  "improved_by_engine": {
+    "cumul_flow": 1
+  },
+  "greatest_gain": 1,
+  "requested_path_lags": {
+    "c11002": 20
+  },
+  "cuts": [
+    {
+      "clock": "c11002",
+      "index": 11002,
+      "path_lag": 20,
+      "lag": 21,
+      "engine": "cumul_flow",
+      "delay": 9,
+      "tail": 11,
+      "count": 2,
+      "capacity": 1,
+      "incumbent_latest": 863,
+      "incumbent_start": 862,
+      "jobs": [
+        {
+          "clock": "c11633",
+          "index": 11633,
+          "delay": 9,
+          "tail": 11
+        },
+        {
+          "clock": "c11638",
+          "index": 11638,
+          "delay": 9,
+          "tail": 11
+        }
+      ]
+    }
+  ]
+}

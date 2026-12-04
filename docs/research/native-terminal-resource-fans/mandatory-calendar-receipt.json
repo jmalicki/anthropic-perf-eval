@@ -1,0 +1,157 @@
+{
+  "primary": {
+    "engines": {
+      "cumul_alu": {
+        "jobs": 3239,
+        "last_tick": 857,
+        "omitted_active_guarded_jobs": 7232,
+        "order_edges": 3227,
+        "peak": 12
+      },
+      "cumul_flow": {
+        "jobs": 593,
+        "last_tick": 856,
+        "omitted_active_guarded_jobs": 268,
+        "order_edges": 592,
+        "peak": 1
+      },
+      "cumul_load": {
+        "jobs": 1634,
+        "last_tick": 843,
+        "omitted_active_guarded_jobs": 21,
+        "order_edges": 1632,
+        "peak": 2
+      },
+      "cumul_store": {
+        "jobs": 95,
+        "last_tick": 866,
+        "omitted_active_guarded_jobs": 0,
+        "order_edges": 93,
+        "peak": 2
+      },
+      "cumul_valu": {
+        "jobs": 2361,
+        "last_tick": 863,
+        "omitted_active_guarded_jobs": 2912,
+        "order_edges": 2355,
+        "peak": 6
+      }
+    },
+    "fixed_binary_variables": 4435,
+    "incumbent_makespan": 883,
+    "last_compulsory_tick": 866,
+    "makespan": 880,
+    "name": "primary",
+    "potential_sha256": "473f8a7e1a1ca38ac778302363a73dc90bfcaad5be93b18526e36bbe0a677985",
+    "retained_rows": {
+      "boolean_clauses": 256,
+      "boolean_linear": 326,
+      "fixed_source_difference_or_unary": 204945,
+      "source_max_rows_offered_as_lags": 3985
+    },
+    "signed_edges": 470344,
+    "source_guard_variables": 4178,
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+  },
+  "reduced": {
+    "engines": {
+      "cumul_alu": {
+        "jobs": 57,
+        "last_tick": 12,
+        "omitted_active_guarded_jobs": 16,
+        "order_edges": 45,
+        "peak": 12
+      },
+      "cumul_load": {
+        "jobs": 53,
+        "last_tick": 72,
+        "omitted_active_guarded_jobs": 6,
+        "order_edges": 51,
+        "peak": 2
+      },
+      "cumul_store": {
+        "jobs": 4,
+        "last_tick": 84,
+        "omitted_active_guarded_jobs": 0,
+        "order_edges": 2,
+        "peak": 1
+      },
+      "cumul_valu": {
+        "jobs": 122,
+        "last_tick": 80,
+        "omitted_active_guarded_jobs": 177,
+        "order_edges": 116,
+        "peak": 6
+      }
+    },
+    "fixed_binary_variables": 285,
+    "incumbent_makespan": 134,
+    "last_compulsory_tick": 84,
+    "makespan": 85,
+    "name": "reduced",
+    "potential_sha256": "f9ed62ce2daeaac3ac9a70d438fa51f20949beb73114f4fa20254a9ca13c65fc",
+    "retained_rows": {
+      "boolean_clauses": 16,
+      "boolean_linear": 36,
+      "fixed_source_difference_or_unary": 8637,
+      "source_max_rows_offered_as_lags": 150
+    },
+    "signed_edges": 19294,
+    "source_guard_variables": 268,
+    "source_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608"
+  },
+  "reserve": {
+    "engines": {
+      "cumul_alu": {
+        "jobs": 3239,
+        "last_tick": 855,
+        "omitted_active_guarded_jobs": 7216,
+        "order_edges": 3227,
+        "peak": 12
+      },
+      "cumul_flow": {
+        "jobs": 594,
+        "last_tick": 854,
+        "omitted_active_guarded_jobs": 269,
+        "order_edges": 593,
+        "peak": 1
+      },
+      "cumul_load": {
+        "jobs": 1634,
+        "last_tick": 842,
+        "omitted_active_guarded_jobs": 20,
+        "order_edges": 1632,
+        "peak": 2
+      },
+      "cumul_store": {
+        "jobs": 95,
+        "last_tick": 864,
+        "omitted_active_guarded_jobs": 0,
+        "order_edges": 93,
+        "peak": 2
+      },
+      "cumul_valu": {
+        "jobs": 2360,
+        "last_tick": 861,
+        "omitted_active_guarded_jobs": 2914,
+        "order_edges": 2354,
+        "peak": 6
+      }
+    },
+    "fixed_binary_variables": 4435,
+    "incumbent_makespan": 884,
+    "last_compulsory_tick": 864,
+    "makespan": 878,
+    "name": "reserve",
+    "potential_sha256": "0d6ae39ba4a15c6ee121cc494cc7df7c84439f4225f0704bddae6d5d57b667c7",
+    "retained_rows": {
+      "boolean_clauses": 256,
+      "boolean_linear": 326,
+      "fixed_source_difference_or_unary": 204915,
+      "source_max_rows_offered_as_lags": 3985
+    },
+    "signed_edges": 470252,
+    "source_guard_variables": 4178,
+    "source_sha256": "c1914ff723e6f5fee4d7458cd0f09577a02e7b16927b4e0cc3b05238b8fcb78a"
+  }
+}
