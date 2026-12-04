@@ -1,5 +1,6 @@
 {
   "primary": {
+    "derived_choice_lag_rows": 3968,
     "engines": {
       "cumul_alu": {
         "jobs": 3239,
@@ -54,6 +55,7 @@
     "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
   },
   "reduced": {
+    "derived_choice_lag_rows": 248,
     "engines": {
       "cumul_alu": {
         "jobs": 57,
@@ -101,6 +103,7 @@
     "source_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608"
   },
   "reserve": {
+    "derived_choice_lag_rows": 3968,
     "engines": {
       "cumul_alu": {
         "jobs": 3239,

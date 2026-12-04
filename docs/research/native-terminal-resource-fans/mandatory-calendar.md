@@ -14,6 +14,8 @@ The verifier checks the full original donor assignment, including all source row
 
 For each engine, sort the compulsory issues by donor date then by source clock ID. Add a one-tick precedence from each issue to the issue one engine-capacity group later in that order. If more than capacity issues occupied one tick, two of those issues would be separated by one of the added precedences. The donor verifies each added edge. Closing the signed graph gives the integer potential, and the verifier independently recounts each compulsory engine calendar.
 
+The potential also replays every activated inequality from the native choice-lag extraction used by the bidirectional scan.
+
 The primary and reduced sources are in the repository. The reserve source comes from the normal compiler build with address form `b` at `r3.g0`. The reserve export instructions are in the [compiler transfer study](../native-proof-strength/transfer-service.md). The checker accepts only the pinned uncompressed SHA-256 values of these three models.
 
 ```sh

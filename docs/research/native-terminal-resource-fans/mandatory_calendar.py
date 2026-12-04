@@ -9,11 +9,15 @@ import sys
 
 from ortools.sat import cp_model_pb2
 
-from study import RESERVE_SHA, SOURCE_SHA
+from closure import RESERVE as RESERVE_SHA, SOURCE_SHA, add_choice_lags
 from endpoint import close_bounds, read_model, require, signed_precedences
 from prefix import CAPACITY, task_list
 from scripts.research.cpsat_schedule_crossover import (
-    enabled, hint_values, in_domain, makespan_objective, verify_assignment,
+    enabled,
+    hint_values,
+    in_domain,
+    makespan_objective,
+    verify_assignment,
 )
 
 REDUCED_SHA = "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608"
@@ -101,28 +105,55 @@ def calendar(raw):
     signed = values + [-x for x in values]
     require(all(type(x) is int for x in values), "noninteger potential")
     require(all(x >= bound for x, bound in zip(signed, bounds, strict=True)), "potential violates closed hull")
-    require(all(signed[q] >= signed[p] + lag for q, edges in ordinary.items() for p, lag in edges),
-            "potential violates signed edge")
+    require(
+        all(signed[q] >= signed[p] + lag for q, edges in ordinary.items() for p, lag in edges),
+        "potential violates signed edge",
+    )
     require(all(value == hint[i] for i, value in enumerate(values) if i in bits), "changed donor bits")
-    require(all(in_domain(var.domain, v) for var, v in zip(source.variables, values, strict=True)),
-            "potential violates original variable domain")
-    require(not source.objective.domain or in_domain(source.objective.domain, values[goal]),
-            "potential violates original objective domain")
+    require(
+        all(in_domain(var.domain, v) for var, v in zip(source.variables, values, strict=True)),
+        "potential violates original variable domain",
+    )
+    require(
+        not source.objective.domain or in_domain(source.objective.domain, values[goal]),
+        "potential violates original objective domain",
+    )
     require(enabled(source.assumptions, values), "potential violates original assumptions")
+    before = len(source.constraints)
+    add_choice_lags(source, {i for i, v in enumerate(source.variables) if list(v.domain) == [0, 1]})
+    for row in source.constraints[before:]:
+        if enabled(row.enforcement_literal, values):
+            require(row.HasField("linear"), "expected derived linear clock lag")
+            expr = sum(k * values[i] for i, k in zip(row.linear.vars, row.linear.coeffs, strict=True))
+            require(in_domain(row.linear.domain, expr), "compulsory potential violates a derived choice lag")
     occupancy = Counter((engine, values[clock]) for engine, jobs in groups.items() for clock in jobs)
-    require(all(units <= CAPACITY[engine] for (engine, _), units in occupancy.items()),
-            "potential exceeds compulsory engine capacity")
+    require(
+        all(units <= CAPACITY[engine] for (engine, _), units in occupancy.items()),
+        "potential exceeds compulsory engine capacity",
+    )
     stats = {}
     for engine, jobs in groups.items():
-        stats[engine] = dict(jobs=len(jobs), order_edges=order_edges[engine],
-                             last_tick=max(values[i] for i in jobs),
-                             peak=max(units for (e, _), units in occupancy.items() if e == engine),
-                             omitted_active_guarded_jobs=guarded_resources[engine])
-    report = dict(source_sha256=source_sha, name=KNOWN[source_sha], incumbent_makespan=hint[goal],
-                  makespan=values[goal], last_compulsory_tick=max(t for _, t in occupancy),
-                  fixed_binary_variables=len(bits), source_guard_variables=len(guarded),
-                  retained_rows=dict(checked), signed_edges=sum(map(len, ordinary.values())),
-                  engines=stats, potential_sha256=sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest())
+        stats[engine] = dict(
+            jobs=len(jobs),
+            order_edges=order_edges[engine],
+            last_tick=max(values[i] for i in jobs),
+            peak=max(units for (e, _), units in occupancy.items() if e == engine),
+            omitted_active_guarded_jobs=guarded_resources[engine],
+        )
+    report = dict(
+        source_sha256=source_sha,
+        name=KNOWN[source_sha],
+        incumbent_makespan=hint[goal],
+        makespan=values[goal],
+        last_compulsory_tick=max(t for _, t in occupancy),
+        fixed_binary_variables=len(bits),
+        source_guard_variables=len(guarded),
+        retained_rows=dict(checked),
+        derived_choice_lag_rows=len(source.constraints) - before,
+        signed_edges=sum(map(len, ordinary.values())),
+        engines=stats,
+        potential_sha256=sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest(),
+    )
     return report
 
 
