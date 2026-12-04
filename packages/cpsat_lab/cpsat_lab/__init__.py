@@ -18,6 +18,7 @@ from .profile import Comparison, compare_models
 from .proof import compare_proof_effort
 from .suites import Probe, SuiteResult, run_suite
 from .window_cover import WindowCover, add_unit_window_cover
+from .window_screen import OptionalWindowScreen, screen_optional_windows
 from .witness import probe_value
 
 __all__ = [
@@ -28,6 +29,7 @@ __all__ = [
     "LinearAggregation",
     "LinearRowSide",
     "OptionalWindow",
+    "OptionalWindowScreen",
     "Probe",
     "SuiteResult",
     "WindowCover",
@@ -46,4 +48,5 @@ __all__ = [
     "probe_value",
     "project_bounded_lags",
     "run_suite",
+    "screen_optional_windows",
 ]

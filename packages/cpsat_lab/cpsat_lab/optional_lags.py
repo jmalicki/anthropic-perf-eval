@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from collections.abc import Iterator
 from dataclasses import dataclass
+from hashlib import sha256
 from itertools import combinations
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -87,6 +88,7 @@ class OptionalWindow:
     after: int
     capacity: int
     groups: tuple[tuple[int, tuple[LanePath, ...]], ...]
+    source_sha256: str
 
     def pairs(self) -> Iterator[OptionalPairLag]:
         """Pairs whose joint selection requires after >= before + 3."""
@@ -107,7 +109,9 @@ def find_optional_windows(
     """
     from ortools.sat import cp_model_pb2
 
-    model = cp_model_pb2.CpModelProto.FromString(snapshot(source))
+    data = snapshot(source)
+    source_hash = sha256(data).hexdigest()
+    model = cp_model_pb2.CpModelProto.FromString(data)
     if type(cumulative) is not int or not 0 <= cumulative < len(model.constraints):
         raise ValueError("cumulative must be an original constraint index")
     row = model.constraints[cumulative]
@@ -167,7 +171,7 @@ def find_optional_windows(
             if any(other not in (lit, ~lit) and len(proofs[lit]) + len(proofs[other]) > capacity for other in largest)
         )
         if groups:
-            result.append(OptionalWindow(before, after, capacity, groups))
+            result.append(OptionalWindow(before, after, capacity, groups, source_hash))
     return result
 
 
