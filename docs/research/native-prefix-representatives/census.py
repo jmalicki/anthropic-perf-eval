@@ -165,19 +165,23 @@ def add_earliest_work(model, source, issues, width):
     }
 
 
-def add_direct_work(model, issues, width):
-    """Count exact guarded issues with one indicator each, without a separate clock Boolean."""
+def add_direct_work(model, issues, width, *, ports=None):
+    """Count exact guarded issues and optionally expose their original per-engine terms."""
     weights = Counter()
     for item in issues:
         if item.resource in WEIGHT and item.guard is not None:
             weights[item.guard] += WEIGHT[item.resource]
     grouped = Counter()
+    engine_counts = defaultdict(Counter)
     for item in issues:
         if item.resource not in WEIGHT or item.release >= width:
             continue
         guard = item.guard
         if guard is None or weights[guard] == weights[~guard]:
-            grouped[item.start, guard] += WEIGHT[item.resource]
+            key = item.start, guard
+            grouped[key] += WEIGHT[item.resource]
+            if ports is not None:
+                engine_counts[key][item.resource] += 1
 
     hint = dict(zip(model.solution_hint.vars, model.solution_hint.values, strict=True))
     terms = []
@@ -200,6 +204,9 @@ def add_direct_work(model, issues, width):
             row.coeffs.append(1)
             row.domain.extend((width, MAX))
         terms.append((e, -weight))
+        if ports is not None:
+            for engine, issues in engine_counts[clock, guard].items():
+                ports.setdefault(engine, []).append((e, issues))
         complete &= known
         if early:
             hinted += weight
@@ -214,7 +221,7 @@ def add_direct_work(model, issues, width):
     }
 
 
-def prefix_form(model, raw, width, *, form):
+def prefix_form(model, raw, width, *, form, ports=None):
     source = pb.CpModelProto.FromString(raw)
     n, rows = len(source.variables), len(source.constraints)
     require(
@@ -232,11 +239,13 @@ def prefix_form(model, raw, width, *, form):
         issues, grouping = replace_groups(source, issues, width, bounds, ordinary, guarded)
     elif form not in ("exact", "earliest", "direct"):
         raise ValueError(f"invalid prefix form {form}")
+    if ports is not None and form != "direct":
+        raise ValueError("only direct exact accounting exposes per-engine terms")
     old_variables, old_rows = len(model.variables), len(model.constraints)
     if form == "earliest":
         prefix, stats = add_earliest_work(model, source, issues, width)
     elif form == "direct":
-        prefix, stats = add_direct_work(model, issues, width)
+        prefix, stats = add_direct_work(model, issues, width, ports=ports)
     else:
         prefix, stats = add_prefix_work(model, issues, width)
     return prefix, stats | grouping | {

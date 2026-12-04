@@ -20,7 +20,7 @@ def digest(model):
     return sha256(model.SerializeToString(deterministic=True)).hexdigest()
 
 
-def make_compact(raw, exact_wire, receipt, *, form="earliest"):
+def make_compact(raw, exact_wire, receipt, *, form="earliest", ports=None):
     construction = receipt["construction"]
     require(sha256(raw).hexdigest() == construction["source_sha256"], "source archive differs")
     require(
@@ -56,7 +56,7 @@ def make_compact(raw, exact_wire, receipt, *, form="earliest"):
     model.solution_hint.values.extend(v for _, v in hint)
     require(digest(model) == construction["baseline_sha256"], "recovered base differs from the archived optimizer")
     require(form in ("first-write", "earliest", "direct"), "expected a compact prefix form")
-    new_prefix, stats = prefix_form(model, raw, width, form=form)
+    new_prefix, stats = prefix_form(model, raw, width, form=form, ports=ports)
     if form == "first-write":
         model.variables[new_prefix].name = f"optimistic_prefix_core_work_{width}"
     copy = model.constraints.add()

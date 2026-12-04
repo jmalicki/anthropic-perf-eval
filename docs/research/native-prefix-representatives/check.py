@@ -57,9 +57,12 @@ def check_earliest_straddles():
         assert values[count] == estimated >= actual
         assert stats["hint_straddle_overcount_lanes"] == estimated - actual
         verify_assignment(model, values)
-        direct, _ = add_direct_work(model, issues, 14)
+        ports = {}
+        direct, _ = add_direct_work(model, issues, 14, ports=ports)
         values = list(model.solution_hint.values)
         assert values[direct] == actual
+        assert sum(values[i] * k for i, k in ports["cumul_alu"]) == (before if mode else 0)
+        assert sum(values[i] * k for i, k in ports["cumul_valu"]) == int(not mode and vector < 14)
         verify_assignment(model, values)
 
 

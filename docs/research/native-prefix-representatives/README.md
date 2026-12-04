@@ -25,7 +25,7 @@ Both compact forms replace all 2,169 potentially early guarded intervals in the 
 
 ## Exact direct counting
 
-A smaller exact formulation avoids a separate clock Boolean for each optional issue. Its single indicator implies presence and `clock < 14`. Conversely, an active original presence with the indicator false implies `clock >= 14`. These three rows define an exact conjunction and leave the inactive clock free. Mandatory issue indicators use only the two clock bounds. This encoding adds 3,008 variables and 8,185 rows, preserving the exact early lane count for any assignment, including actual partial straddles. The complete 883 hint also replays in this variant. [Exact direct construction](direct-receipt.json)
+A smaller exact formulation avoids a separate clock Boolean for each optional issue. Its single indicator implies presence and `clock < 14`. Conversely, an active original presence with the indicator false implies `clock >= 14`. These three rows define an exact conjunction and leave the inactive clock free. Mandatory issue indicators use only the two clock bounds. This encoding adds 3,008 variables and 8,185 rows, preserving the exact early lane count for any assignment, including actual partial straddles. The complete 883 hint also replays in this variant. Call `make_compact(..., form="direct", ports=counts)` with an initially empty dictionary to populate exact per-engine `(indicator, issue multiplicity)` lists. Their sums reuse the same indicators and add no rows. [Exact direct construction](direct-receipt.json)
 
 ## Reproduce
 
