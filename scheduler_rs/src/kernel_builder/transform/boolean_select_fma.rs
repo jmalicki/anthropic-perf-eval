@@ -1,11 +1,11 @@
-//! Offer a one-issue affine FMA for a Boolean select of scalar broadcasts.
+//! Offer affine FMAs for Boolean selectors over shared scalar-broadcast arms.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::pipeline::PipelineContext;
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
+use crate::types::{Engine, Opcode, Operand, RegionKind, SsaOp, VReg};
 
 use super::graph::SsaGraph;
 use super::values::{MemoryLayout, ValueFacts};
@@ -52,7 +52,12 @@ fn boolean_definition(op: &SsaOp, is_bit: impl Fn(VReg) -> bool) -> bool {
 /// The inline program and its greedy schedule are already complete. Keep its
 /// VSELECTs as the baseline. New setup producers are read only by alternative
 /// FMAs, so the model charges their issues and lifetimes only when needed.
-pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize, String> {
+pub(crate) fn offer_boolean_select_fma(
+    ctx: &mut PipelineContext,
+    first_vreg: u32,
+    individual: bool,
+    factored_shallow: bool,
+) -> Result<usize, String> {
     if ctx.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
         return Ok(0);
     }
@@ -75,14 +80,26 @@ pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u3
     let mut next_reg = ctx.vreg_count.max(first_vreg);
     let mut next_op = ctx.ops.iter().map(|op| op.id).max().map_or(0, |id| id + 1);
     let mut make_op = |engine, opcode, operands: Vec<Operand>| {
-        let reg = if engine == Engine::Valu { VReg::vector(next_reg) } else { VReg::scalar(next_reg) };
+        let reg = if engine == Engine::Valu || opcode == Opcode::Vselect {
+            VReg::vector(next_reg)
+        } else {
+            VReg::scalar(next_reg)
+        };
         let op = SsaOp::new(next_op, engine, opcode, Some(reg), operands);
         next_reg += 1;
         next_op += 1;
         (reg, op)
     };
     let known = |v| facts.value(&graph, v).map(|word| word as u32);
-    for op in &ctx.ops {
+    let may_replace = |op: &SsaOp, dest: VReg| {
+        !aliases.contains(&dest)
+            && !keep_readers.contains(&dest)
+            && op.trace_id.is_none()
+            && op.keep_live.is_none()
+            && !op.live_out
+            && op.earliest_issue.is_none()
+    };
+    for (index, op) in ctx.ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
         if let Some(word) = known(dest) {
             if dest.is_scalar() {
@@ -110,26 +127,65 @@ pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u3
         else {
             continue;
         };
-        if !pred.is_vector()
-            || !(bits.contains(pred) || known(*pred).is_some_and(|v| v <= 1))
-            || aliases.contains(&dest)
-            || keep_readers.contains(&dest)
-            || op.trace_id.is_some()
-            || op.keep_live.is_some()
-            || op.live_out
-            || op.earliest_issue.is_some()
-        {
+        let is_bit = |v: VReg| bits.contains(&v) || known(v).is_some_and(|word| word <= 1);
+        if !pred.is_vector() || !is_bit(*pred) || !may_replace(op, dest) {
             continue;
         }
-        let (Some(a), Some(b)) =
-            (broadcasts.get(yes).and_then(|v| affine.get(v)), broadcasts.get(no).and_then(|v| affine.get(v)))
-        else {
+        let form = |v| broadcasts.get(&v).and_then(|source| affine.get(source));
+        let difference = |a, b| {
+            let (a, b) = (form(a)?, form(b)?);
+            (a.base == b.base && a.offset != b.offset).then_some(a.offset.wrapping_sub(b.offset))
+        };
+        let nested = || {
+            if !factored_shallow
+                || !op.region.is_some_and(|region| {
+                    matches!(region.kind, RegionKind::TreeAccess(_)) && matches!(region.round, Some(3 | 14))
+                })
+            {
+                return None;
+            }
+            let inner = |value| {
+                let def = graph.def_index(value)?;
+                let producer = &ctx.ops[def];
+                if producer.engine != Engine::Flow
+                    || producer.opcode != Opcode::Vselect
+                    || !may_replace(producer, value)
+                    || graph.readers(def) != [index]
+                {
+                    return None;
+                }
+                let [Operand::VReg(pred), Operand::VReg(yes), Operand::VReg(no)] = producer.srcs.as_slice() else {
+                    return None;
+                };
+                Some((producer.id, *pred, *yes, *no))
+            };
+            let (high, first_bit, high_yes, high_no) = inner(*yes)?;
+            let (low, second_bit, low_yes, low_no) = inner(*no)?;
+            let delta = difference(high_yes, high_no)?;
+            (high != low && first_bit == second_bit && is_bit(first_bit) && difference(low_yes, low_no) == Some(delta))
+                .then_some((high, low, first_bit, high_no, low_no, delta))
+        };
+        let mut inline_ops = vec![op.id];
+        let mut alternative = Vec::new();
+        let (predicate, addend, delta, name) = if let Some((high, low, bit, high_no, low_no, delta)) = nested() {
+            inline_ops.extend([high, low]);
+            groups.retain(|group: &AltGroup| group.inline_ops != [high] && group.inline_ops != [low]);
+            let (base, mut select) = make_op(
+                Engine::Flow,
+                Opcode::Vselect,
+                [*pred, high_no, low_no].into_iter().map(Operand::VReg).collect(),
+            );
+            select.source = op.source;
+            select.source_info = op.source_info.clone();
+            select.region = op.region;
+            select.var_type = op.var_type;
+            alternative.push(select);
+            (bit, base, delta, "factored-affine-fma")
+        } else if let Some(delta) = individual.then(|| difference(*yes, *no)).flatten() {
+            (*pred, *no, delta, "affine-fma")
+        } else {
             continue;
         };
-        if a.base != b.base || a.offset == b.offset {
-            continue;
-        }
-        let delta = a.offset.wrapping_sub(b.offset);
         let delta_vec = *known_vector.entry(delta).or_insert_with(|| {
             let scalar = known_scalar.get(&delta).copied().unwrap_or_else(|| {
                 let (reg, compute) =
@@ -148,18 +204,19 @@ pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u3
         let (out, mut fma) = make_op(
             Engine::Valu,
             Opcode::MultiplyAdd,
-            [*pred, delta_vec, *no].into_iter().map(Operand::VReg).collect(),
+            [predicate, delta_vec, addend].into_iter().map(Operand::VReg).collect(),
         );
         fma.source = op.source;
         fma.source_info = op.source_info.clone();
         fma.region = op.region;
         fma.var_type = op.var_type;
+        alternative.push(fma);
         groups.push(AltGroup {
-            inline_ops: vec![op.id],
+            inline_ops,
             outputs: vec![dest],
             implementations: vec![
                 AltImpl { name: "vselect".into(), ops: Vec::new(), outputs: vec![dest] },
-                AltImpl { name: "affine-fma".into(), ops: vec![fma], outputs: vec![out] },
+                AltImpl { name: name.into(), ops: alternative, outputs: vec![out] },
             ],
         });
     }
@@ -174,10 +231,19 @@ pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u3
     let resolve =
         |ops: &mut [SsaOp]| compute_ssa_dependencies(ops, &defs, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
     resolve(&mut setup_ops);
-    let mut templates: Vec<_> = groups.iter_mut().flat_map(|g| g.implementations[1].ops.drain(..)).collect();
-    resolve(&mut templates);
-    for (group, fma) in groups.iter_mut().zip(templates) {
-        group.implementations[1].ops.push(fma);
+    let mut template_defs = defs.clone();
+    for group in &groups {
+        for op in &group.implementations[1].ops {
+            template_defs.insert(op.dest.expect("affine template defines a value"), op.id);
+        }
+    }
+    for group in &mut groups {
+        compute_ssa_dependencies(
+            &mut group.implementations[1].ops,
+            &template_defs,
+            ctx.zero_vreg,
+            Some(&ctx.vector_group_lanes),
+        );
     }
 
     let start = ctx.ops.len();
@@ -249,7 +315,7 @@ mod tests {
     fn two_boolean_selects_share_their_conditional_delta_setup() {
         let mut ctx = fixture(1, 2, 0);
         let inline = ctx.ops.len();
-        assert_eq!(offer_boolean_select_fma(&mut ctx, 0).unwrap(), 2);
+        assert_eq!(offer_boolean_select_fma(&mut ctx, 0, true, false).unwrap(), 2);
         assert_eq!(ctx.ops.len(), inline + 2);
         assert_eq!(ctx.ops[inline].opcode, Opcode::Sub);
         assert_eq!(ctx.ops[inline + 1].opcode, Opcode::Vbroadcast);
@@ -288,7 +354,7 @@ mod tests {
         let consumer_ids: Vec<_> = old_consumers.iter().map(|&i| ctx.ops[i].id).collect();
         let true_id = ctx.ops[cse_groups[0].producer_true_idx.unwrap()].id;
         let false_id = ctx.ops[cse_groups[0].producer_false_idx.unwrap()].id;
-        assert_eq!(offer_boolean_select_fma(&mut ctx, synthetic.id + 1).unwrap(), 10);
+        assert_eq!(offer_boolean_select_fma(&mut ctx, synthetic.id + 1, true, false).unwrap(), 10);
 
         let mut result = schedule_ssa_cpsat(
             &ctx.ops,
@@ -424,10 +490,140 @@ mod tests {
         }
     }
 
+    fn shallow_fixture(groups: usize) -> (PipelineContext, [VReg; 4]) {
+        use crate::kernel_builder::config::AccessEncoding;
+        use crate::types::{RegionKind, RegionTag};
+        let mut ctx = fixture(1, 0, 0);
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let base = emit.emit_load(zero);
+        let a = emit.emit_vload(zero);
+        let eight = emit.emit_const_choice(8);
+        let b = emit.emit_vload(eight);
+        let one = emit.emit_const_choice(1);
+        let one = emit.emit_vbroadcast(one);
+        let p0 = emit.emit_valu(Opcode::And, a, one);
+        let p1 = emit.emit_valu(Opcode::And, b, one);
+        let off0 = emit.emit_vbroadcast(base);
+        let mut shifted = |amount| {
+            let delta = emit.emit_const_choice(amount);
+            let scalar = emit.emit_alu(Opcode::Sub, base, delta);
+            emit.emit_vbroadcast(scalar)
+        };
+        let [off1, off2, off3] = [shifted(6), shifted(12), shifted(18)];
+        for g in 0..groups {
+            let low = emit.emit_vselect(p1, off1, off0);
+            let high = emit.emit_vselect(p1, off3, off2);
+            let prefix = emit.emit_vselect(p0, high, low);
+            emit.ops.last_mut().unwrap().region = Some(RegionTag {
+                id: g as u32,
+                kind: RegionKind::TreeAccess(AccessEncoding::Gather),
+                round: Some(14),
+                group: Some(g as u32),
+                depth: Some(3),
+            });
+            let output = emit.emit_const_choice((32 + 8 * g) as i64);
+            emit.emit_vstore(output, prefix);
+        }
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, Some(&emit.vector_group_lanes));
+        ctx.ops = emit.ops;
+        ctx.vreg_def = emit.vreg_def;
+        ctx.vreg_count = emit.next_vreg_id;
+        (ctx, [p0, p1, off0, off2])
+    }
+
+    #[test]
+    fn three_shallow_selects_offer_one_flow_and_one_fma() {
+        let (mut ctx, [p0, p1, off0, off2]) = shallow_fixture(1);
+        assert_eq!(offer_boolean_select_fma(&mut ctx, 0, false, true).unwrap(), 1);
+        let group = &ctx.alt_groups[0];
+        assert_eq!(group.inline_ops.len(), 3);
+        let [select, fma] = group.implementations[1].ops.as_slice() else {
+            panic!("expected a select and an FMA");
+        };
+        assert_eq!(select.opcode, Opcode::Vselect);
+        assert_eq!(select.srcs, [p0, off2, off0].map(Operand::VReg));
+        assert_eq!(fma.opcode, Opcode::MultiplyAdd);
+        assert_eq!(fma.srcs[0], Operand::VReg(p1));
+        assert_eq!(fma.srcs[2].as_vreg(), select.dest);
+        assert!(fma.dep_ids.contains(&select.id));
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn selected_shallow_factoring_lowers_and_replays() {
+        use crate::cpsat_scheduler::alt_groups::apply_resolution;
+        use crate::cpsat_scheduler::{
+            schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatTuning, SsaCpsatConfig, SsaCpsatHints,
+        };
+        use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, FilterDeadStoresPass, LowerToOpsPass};
+        use crate::kernel_builder::pipeline::SchedulingDecisions;
+        use crate::kernel_builder::transform::interp;
+
+        let (mut ctx, _) = shallow_fixture(12);
+        let baseline = ctx.ops.clone();
+        assert_eq!(offer_boolean_select_fma(&mut ctx, 0, false, true).unwrap(), 12);
+        let mut result = schedule_ssa_cpsat(
+            &ctx.ops,
+            SsaCpsatConfig {
+                const_choice_mode: ConstChoiceMode::ForceLoad,
+                enable_valu_shift: false,
+                deterministic_time_limit: Some(1.0),
+                tuning: CpsatTuning {
+                    workers: 1,
+                    random_seed: Some(0),
+                    objective: CpsatObjective::Makespan,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            SsaCpsatHints { alt_groups: Some(&ctx.alt_groups), zero_reserved: true, ..Default::default() },
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        let resolution = result.alt_resolution.as_ref().unwrap();
+        assert!(resolution.chosen.contains(&1));
+        apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &ctx.alt_groups,
+            None,
+            &result.cycle_assignments,
+            Some(resolution),
+            &mut result.schedule_constraints,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        ctx.final_decisions = SchedulingDecisions {
+            const_choice_encoding: result.const_choice_encoding,
+            select_choice_encoding: result.select_choice_encoding,
+            ..Default::default()
+        };
+        ctx.final_metrics.cycles = result.makespan;
+        ctx.run_pass(&FilterDeadStoresPass).unwrap();
+        ctx.run_pass(&AssignAddressesPass).unwrap();
+        ctx.run_pass(&LowerToOpsPass).unwrap();
+
+        let program = SsaProgram {
+            ops: baseline,
+            vreg_def: HashMap::new(),
+            vreg_count: ctx.vreg_count,
+            const_alternatives: Vec::new(),
+            zero_vreg: ctx.zero_vreg,
+            vector_group_lanes: ctx.vector_group_lanes,
+        };
+        let mut expected: Vec<u32> = (0..128u32).map(|x| x.wrapping_add(u32::MAX - 2).wrapping_add(x / 8)).collect();
+        let mut actual = expected.clone();
+        interp::run(&program, &mut expected).unwrap();
+        replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut actual);
+        assert_eq!(actual, expected);
+    }
+
     #[test]
     fn wider_predicate_is_not_proved_boolean() {
         let mut ctx = fixture(3, 2, 0);
-        assert_eq!(offer_boolean_select_fma(&mut ctx, 0).unwrap(), 0);
+        assert_eq!(offer_boolean_select_fma(&mut ctx, 0, true, false).unwrap(), 0);
         assert!(ctx.alt_groups.is_empty());
     }
 }
