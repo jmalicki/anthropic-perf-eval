@@ -1,13 +1,15 @@
 """Certify short-window vector service and compile its short-horizon shift floor."""
 
 import argparse
+from collections import Counter
 from hashlib import sha256
 import json
 from pathlib import Path
 
 from ortools.sat import cp_model_pb2
 
-from endpoint import read_model, require
+from choice_lags import strengthened_middle_issues
+from endpoint import WEIGHT, read_model, require
 from joint_flow import hint_values, replay
 from optimizer import MAX, linear
 from startup_compare import unique_variable
@@ -36,9 +38,34 @@ def build(raw, wire, width, budget):
     terms = dict(zip(row.linear.vars, row.linear.coeffs, strict=True))
     require(terms.pop(prefix) == terms.pop(shifts) == 8 and terms.pop(credit) == 1, "unexpected service terms")
     require(all(k == -8 for k in terms.values()), "unexpected optional vector coefficient")
+    # The source guard-specific deadlines allow charges over the wider
+    # [width, horizon - 3) middle, including optional issues before tick 14.
+    _, issues, _ = strengthened_middle_issues(raw, horizon)
+    charges = Counter()
+    for issue in issues:
+        if issue.guard is not None:
+            charges[issue.guard] += WEIGHT.get(issue.resource, 0)
+    optional = [
+        issue
+        for issue in issues
+        if issue.resource == "cumul_valu" and issue.guard is not None and charges[issue.guard] != charges[~issue.guard]
+    ]
+    middle_terms = {issue.guard for issue in optional if width <= issue.release and issue.deadline < horizon - 3}
+    require(
+        all(issue.guard >= 0 for issue in optional) and len({issue.guard for issue in optional}) == len(optional),
+        "expected one positive guard per optional vector issue",
+    )
+    require(terms.keys() <= middle_terms, "lost a previously certified middle vector")
     numerator = row.linear.domain[0] - facts["credit_upper"] - 8 * startup_limit
     floor = -(-numerator // 8)
-    linear(model, "short_startup_requires_shifts", [(shifts, 1), *((g, -1) for g in sorted(terms))], floor, MAX, guard)
+    linear(
+        model,
+        "short_startup_requires_shifts",
+        [(shifts, 1), *((g, -1) for g in sorted(middle_terms))],
+        floor,
+        MAX,
+        guard,
+    )
     values = hint_values(model)
     require(not replay(model, values)["violations"], "extended reference schedule failed native replay")
     return model, {
@@ -49,7 +76,10 @@ def build(raw, wire, width, budget):
         "short_vector_upper": bound["bound"],
         "proof_deterministic_time": bound["deterministic_time"],
         "width14_vector_upper": startup_limit,
-        "charged_middle_vectors": len(terms),
+        "charged_middle_vectors": len(middle_terms),
+        "total_optional_vectors": len(optional),
+        "earliest_optional_vector": min(issue.release for issue in optional),
+        "latest_optional_vector": max(issue.deadline for issue in optional),
         "minimum_shifts": floor,
         "guarded_by": model.variables[guard].name,
         "replayed_makespan": values[unique_variable(model, "makespan")],
