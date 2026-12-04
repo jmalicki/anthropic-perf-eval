@@ -363,16 +363,12 @@ def retime_with_encodings(source, incumbent, goal, target, hint, windows, args):
                     open_operations.add(index.owner[i])
         resource_controls[name] = sorted(source.variables[i].name for i in controls)
     if not open_operations:
-        raise ValueError(
-            "the temporary window certificate exposes no known encoding controls"
-        )
+        raise ValueError("the temporary window certificate exposes no known encoding controls")
 
     model = cp_model_pb2.CpModelProto()
     model.CopyFrom(source)
     model.ClearField("solution_hint")
-    model.variables[goal].domain[:] = intersect(
-        source.variables[goal].domain, target, target
-    )
+    model.variables[goal].domain[:] = intersect(source.variables[goal].domain, target, target)
     resources, _ = pressure_graph(source, incumbent)
     arithmetic = set(resources["cumul_alu"]) | set(resources["cumul_valu"])
     fixed_modes = fixed_arithmetic = narrowed_clocks = 0
@@ -390,9 +386,7 @@ def retime_with_encodings(source, incumbent, goal, target, hint, windows, args):
             var.domain[:] = [value, value]
             fixed_arithmetic += 1
         elif i != goal:
-            domain = intersect(
-                var.domain, value - args.radius, min(value + args.radius, target - 1)
-            )
+            domain = intersect(var.domain, value - args.radius, min(value + args.radius, target - 1))
             if not domain:
                 raise ValueError(f"empty alternate-encoding envelope for {var.name}")
             var.domain[:] = domain
@@ -404,11 +398,7 @@ def retime_with_encodings(source, incumbent, goal, target, hint, windows, args):
     result.update(
         open_operations=sorted(open_operations),
         resource_controls=resource_controls,
-        open_controls=sum(
-            is_mode(source.variables[i].name)
-            for op in open_operations
-            for i in index.members[op]
-        ),
+        open_controls=sum(is_mode(source.variables[i].name) for op in open_operations for i in index.members[op]),
         fixed_modes=fixed_modes,
         fixed_arithmetic_clocks=fixed_arithmetic,
         narrowed_clocks=narrowed_clocks,
@@ -447,14 +437,8 @@ def main():
     if args.proposal_only and args.arm in ("complete", "lns"):
         parser.error("a proposal requires either the hint or repair arm")
     if args.open_window_encodings:
-        if (
-            args.arm in ("complete", "lns")
-            or args.focus_before is None
-            or args.proposal_only
-        ):
-            parser.error(
-                "the alternate-encoding proposal requires a focused hint or repair arm"
-            )
+        if args.arm in ("complete", "lns") or args.focus_before is None or args.proposal_only:
+            parser.error("the alternate-encoding proposal requires a focused hint or repair arm")
         args.window_audit = True
     raw = decompress(args.model.read_bytes())
     digest = sha256(raw).hexdigest()
