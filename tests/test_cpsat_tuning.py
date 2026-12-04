@@ -810,3 +810,144 @@ def test_select_precedence_pairs_zero_selects(tmp_path):
     enabled = cp_model_pb2.CpModelProto.FromString(enabled_path.read_bytes())
     assert not any(ct.name.startswith(("select_pair_", "cse_select_pair_")) for ct in enabled.constraints)
     assert baseline == enabled
+
+
+def test_flow_pair_bound_opt_in():
+    defaults = json.loads(scheduler_rs.resolve_cpsat_tuning())
+    assert defaults["flow_pair_bound"] is False
+    for flag, value in (("--cpsat-flow-pair-bound", True), ("--no-cpsat-flow-pair-bound", False)):
+        kwargs = kernel_build_args.args_to_build_kwargs(_parse([flag]), use_git_sha=False)
+        assert json.loads(kwargs["cpsat_tuning_json"])["flow_pair_bound"] is value
+        assert json.loads(kwargs["run_options_json"])["cpsat_tuning"]["flow_pair_bound"] is value
+
+
+def _check_flow_pair_bound_in_z3(proto, proof):
+    from itertools import combinations
+
+    import z3
+
+    clocks = {}
+
+    def var(index):
+        if index not in clocks:
+            clocks[index] = z3.Int(f"x{index}")
+        return clocks[index]
+
+    solver = z3.Solver()
+    solver.set(rlimit=100_000)
+    premises = set()
+    intervals = []
+    for member in proof["members"]:
+        premises.update(member["mode_rows"])
+        premises.update(i for i in member["mode_channel_rows"] if i is not None)
+        premises.update(member["tail_rows"])
+        intervals.extend(member["interval_rows"])
+    for index in premises:
+        row = proto.constraints[index]
+        assert not row.enforcement_literal and row.HasField("linear")
+        linear = row.linear
+        total = sum(coeff * var(i) for i, coeff in zip(linear.vars, linear.coeffs, strict=True))
+        solver.add(
+            z3.Or(
+                [
+                    z3.And(total >= lo, total <= hi)
+                    for lo, hi in zip(linear.domain[::2], linear.domain[1::2], strict=True)
+                ]
+            )
+        )
+    flow = proto.constraints[proof["flow_cumulative_row"]]
+    capacity = flow.cumulative.capacity
+    assert not flow.enforcement_literal and not capacity.vars and not capacity.coeffs and capacity.offset == 1
+    demands = dict(zip(flow.cumulative.intervals, flow.cumulative.demands, strict=True))
+    assert len(set(intervals)) == len(intervals)
+    active_events = []
+    for index in intervals:
+        row = proto.constraints[index]
+        demand = demands[index]
+        assert not demand.vars and not demand.coeffs and demand.offset == 1
+        size = row.interval.size
+        assert not size.vars and not size.coeffs and size.offset == 1
+        (start,) = row.interval.start.vars
+        (guard,) = row.enforcement_literal
+        assert guard < 0 and row.interval.start.offset == 0 and list(row.interval.start.coeffs) == [1]
+        assert list(row.interval.end.vars) == [start]
+        assert list(row.interval.end.coeffs) == [1] and row.interval.end.offset == 1
+        active_events.append((var(start), var(~guard) == 0))
+    for (start_a, active_a), (start_b, active_b) in combinations(active_events, 2):
+        solver.add(z3.Implies(z3.And(active_a, active_b), start_a != start_b))
+
+    makespan = var(proto.objective.vars[0])
+    solver.add(makespan < proof["bound"])
+    for index, clock in clocks.items():
+        domain = proto.variables[index].domain
+        solver.add(z3.Or([z3.And(clock >= lo, clock <= hi) for lo, hi in zip(domain[::2], domain[1::2], strict=True)]))
+    assert solver.check() == z3.unsat
+
+
+@pytest.mark.deep
+@pytest.mark.parametrize("shape", ["three_round", "five_round", "no_select"])
+def test_flow_pair_bound_export(tmp_path, shape):
+    import runpy
+    from pathlib import Path
+
+    from ortools.sat import cp_model_pb2
+
+    discover = runpy.run_path(str(Path(ROOT) / "docs/research/discover-flow-pairs/discover.py"))["discover"]
+    common = [
+        "--forest-height",
+        "4",
+        "--cpsat-workers",
+        "1",
+        "--cpsat-objective",
+        "makespan",
+        "--cpsat-random-seed",
+        "0",
+        "--cpsat-deterministic-time",
+        "1",
+    ]
+    shapes = {
+        "three_round": ["--rounds", "3", "--batch-size", "32", "--cpsat-lane-model", "sorted"],
+        "five_round": [
+            "--rounds",
+            "5",
+            "--batch-size",
+            "32",
+            "--n-nodes",
+            "31",
+            "--execution-contract",
+            "graded",
+            "--values-only",
+            "--merge-hash-stages",
+            "--index-form",
+            "mirrored",
+            "--cached-select",
+            "bits-flow",
+            "--select-bit-source",
+            "path",
+            "--cpsat-greedy-alap-slack",
+            "none",
+            "--cpsat-symmetry-rows",
+            "none",
+        ],
+        "no_select": ["--rounds", "1", "--batch-size", "16"],
+    }
+    flags = [*common, *shapes[shape]]
+    _, original_path, _, _ = _run(tmp_path, "flow_pair_original", flags)
+    _, candidate_path, _, _ = _run(tmp_path, "flow_pair_candidate", [*flags, "--cpsat-flow-pair-bound"])
+    baseline = cp_model_pb2.CpModelProto.FromString(original_path.read_bytes())
+    candidate = cp_model_pb2.CpModelProto.FromString(candidate_path.read_bytes())
+    report = discover(baseline)
+    proof = report["best"]
+    if shape == "three_round":
+        assert proof is not None and proof["bound"] == 54
+        row = candidate.constraints.pop()
+        assert row.name == "flow_pair_makespan_lower_bound" and not row.enforcement_literal
+        assert list(row.linear.vars) == list(baseline.objective.vars)
+        assert list(row.linear.coeffs) == [1]
+        assert list(row.linear.domain) == [proof["bound"], (1 << 63) - 1]
+        _check_flow_pair_bound_in_z3(baseline, proof)
+    elif shape == "five_round":
+        assert proof is not None and proof["bound"] <= report["ordinary_longest_path_bound"]
+    else:
+        assert proof is None
+    assert candidate == baseline

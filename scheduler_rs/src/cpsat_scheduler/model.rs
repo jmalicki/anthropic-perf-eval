@@ -5146,6 +5146,19 @@ pub fn schedule_ssa_cpsat(
         model.set_constraint_name(c, &name);
     }
 
+    if tuning.flow_pair_bound && window.is_none() {
+        if let Some(bound) = super::flow_pair_bound::discover(model.proto(), makespan.index()) {
+            let row = model.add_ge(makespan, bound.lower);
+            model.set_constraint_name(row, "flow_pair_makespan_lower_bound");
+            if verbose {
+                eprintln!(
+                    "  FLOW pair bound: makespan >= {} ({} pairs, difference-path floor {})",
+                    bound.lower, bound.pairs, bound.path_floor
+                );
+            }
+        }
+    }
+
     // Optional export of the exact model handed to the solver (CPSAT_EXPORT_MODEL=path), e.g.
     // to diff two builds with scripts/diff_cpsat_models.py. Later solves in the same process
     // (per-section runs come first) overwrite the file, so it holds the last model built.
