@@ -33,9 +33,7 @@ RESOURCES = {
     "cumul_flow": 1,
     "cumul_store": 2,
 }
-RECEIPT = (
-    Path(__file__).resolve().parent.parent / "native-proof-strength" / "receipt.json"
-)
+RECEIPT = Path(__file__).resolve().parent.parent / "native-proof-strength" / "receipt.json"
 
 
 def pressure_graph(source, hint):
@@ -46,9 +44,7 @@ def pressure_graph(source, hint):
             continue
         if row.name in RESOURCES:
             clocks = []
-            for j, demand in zip(
-                row.cumulative.intervals, row.cumulative.demands, strict=True
-            ):
+            for j, demand in zip(row.cumulative.intervals, row.cumulative.demands, strict=True):
                 issue = source.constraints[j]
                 if not enabled(issue.enforcement_literal, hint):
                     continue
@@ -90,15 +86,9 @@ def pressure_graph(source, hint):
             if len(target.vars) == 1 and list(target.coeffs) == [1]:
                 terms = predecessors[target.vars[0]]
                 for expr in row.lin_max.exprs:
-                    if (
-                        len(expr.vars) == 1
-                        and list(expr.coeffs) == [1]
-                        and expr.vars[0] != target.vars[0]
-                    ):
+                    if len(expr.vars) == 1 and list(expr.coeffs) == [1] and expr.vars[0] != target.vars[0]:
                         distance = expr.offset - target.offset
-                        terms[expr.vars[0]] = max(
-                            distance, terms.get(expr.vars[0], distance)
-                        )
+                        terms[expr.vars[0]] = max(distance, terms.get(expr.vars[0], distance))
     if resources.keys() != RESOURCES.keys():
         raise ValueError("expected all five native issue resources")
     return resources, predecessors
@@ -106,11 +96,7 @@ def pressure_graph(source, hint):
 
 def compress_hint(source, hint, goal, target, predecessors, active, seam):
     """Remove a tick and pull predecessors backward to reduce ordering conflicts."""
-    shifted = {
-        i: hint[i] - 1
-        for i in active
-        if hint[i] >= seam and hint[i] > source.variables[i].domain[0]
-    }
+    shifted = {i: hint[i] - 1 for i in active if hint[i] >= seam and hint[i] > source.variables[i].domain[0]}
     shifted[goal] = target
     queue = deque(shifted)
     while queue:
@@ -129,9 +115,7 @@ def calendar_overflow(resources, values):
         counts = defaultdict(int)
         for i in clocks:
             counts[values[i]] += 1
-        overflow[name] = sum(
-            max(0, count - RESOURCES[name]) for count in counts.values()
-        )
+        overflow[name] = sum(max(0, count - RESOURCES[name]) for count in counts.values())
     return overflow
 
 
@@ -152,9 +136,7 @@ def window_exclusions(source, incumbent, resources, predecessors, domains, horiz
                 if sign * bound > sign * limits[j]:
                     limits[j] = bound
                     if lower[j] > upper[j]:
-                        raise ValueError(
-                            f"inconsistent proposal clock bounds at index {j}"
-                        )
+                        raise ValueError(f"inconsistent proposal clock bounds at index {j}")
                     queue.append(j)
 
     exclusions = {}
@@ -233,9 +215,7 @@ def solve(model, budget, wall, *, repair=False, lns=False):
     response = solver.response_proto
     if status == "MODEL_INVALID":
         raise ValueError(response.solution_info)
-    stop = budget_stop(
-        status, response.deterministic_time, budget, response.wall_time, wall
-    )
+    stop = budget_stop(status, response.deterministic_time, budget, response.wall_time, wall)
     return {
         "status": status,
         "stop": stop,
@@ -255,9 +235,7 @@ def propose(source, hint, goal, target, args):
     active = {i for clocks in resources.values() for i in clocks}
     proposals = []
     for seam in args.seam or (1, 4, 8, 16, 32, 64, target):
-        compressed = compress_hint(
-            source, hint, goal, target, predecessors, active, seam
-        )
+        compressed = compress_hint(source, hint, goal, target, predecessors, active, seam)
         issue = {i: compressed.get(i, hint[i]) for i in active}
         overflow = calendar_overflow(resources, issue)
         proposals.append((sum(overflow.values()), seam, overflow, compressed, issue))
@@ -294,48 +272,30 @@ def propose(source, hint, goal, target, args):
         center = compressed.get(i, hint[i])
         if i == goal:
             domain = [target, target]
-        elif (
-            i in arithmetic
-            and args.focus_before is not None
-            and center >= args.focus_before
-        ):
+        elif i in arithmetic and args.focus_before is not None and center >= args.focus_before:
             domain = [center, center]
         elif args.around_parent:
-            top = (
-                min(hint[i] + args.radius - 1, target - 1)
-                if i in active
-                else hint[i] + args.radius - 1
-            )
+            top = min(hint[i] + args.radius - 1, target - 1) if i in active else hint[i] + args.radius - 1
             domain = intersect(var.domain, hint[i] - args.radius, top)
         else:
-            top = (
-                min(center + args.radius, target - 1)
-                if i in active
-                else center + args.radius
-            )
+            top = min(center + args.radius, target - 1) if i in active else center + args.radius
             domain = intersect(var.domain, center - args.radius, top)
         if not domain:
             raise ValueError(f"empty proposal domain at {i} ({var.name})")
         domains[i] = domain
-        variables[i] = model.new_int_var_from_domain(
-            cp_model.Domain.from_flat_intervals(domain), var.name
-        )
+        variables[i] = model.new_int_var_from_domain(cp_model.Domain.from_flat_intervals(domain), var.name)
         value = compressed.get(i, hint[i])
         if in_domain(domain, value):
             model.add_hint(variables[i], value)
     if args.window_audit:
-        summary["excluded_resource_windows"] = window_exclusions(
-            source, hint, resources, predecessors, domains, target
-        )
+        summary["excluded_resource_windows"] = window_exclusions(source, hint, resources, predecessors, domains, target)
     if not args.proposal_budget:
         return partial, summary
     for x in sorted(clocks):
         for y, lag in predecessors[x].items():
             model.add(variables[x] >= variables[y] + lag)
     for name, members in resources.items():
-        intervals = [
-            model.new_fixed_size_interval_var(variables[i], 1, "") for i in members
-        ]
+        intervals = [model.new_fixed_size_interval_var(variables[i], 1, "") for i in members]
         if RESOURCES[name] == 1:
             model.add_no_overlap(intervals)
         else:
@@ -406,9 +366,7 @@ def main():
         help="keep later arithmetic issue clocks at their compressed values in the proposal",
     )
     parser.add_argument("--backstop", type=int, default=300)
-    parser.add_argument(
-        "--arm", choices=["complete", "hint", "repair", "lns"], default="repair"
-    )
+    parser.add_argument("--arm", choices=["complete", "hint", "repair", "lns"], default="repair")
     args = parser.parse_args()
     if args.proposal_only and args.arm in ("complete", "lns"):
         parser.error("a proposal requires either the hint or repair arm")
@@ -416,9 +374,7 @@ def main():
     digest = sha256(raw).hexdigest()
     receipt = json.loads(RECEIPT.read_text())
     if receipt["source_sha256"] != digest or receipt["h881"]["deficit"] <= 0:
-        raise ValueError(
-            "expected the exact archived native model and its verified 882 floor"
-        )
+        raise ValueError("expected the exact archived native model and its verified 882 floor")
     source = cp_model_pb2.CpModelProto.FromString(raw)
     goal = makespan_objective(source)
     target = 882
@@ -441,13 +397,8 @@ def main():
         print(json.dumps(report, sort_keys=True), flush=True)
         if args.proposal_only:
             return
-        if (
-            report["proposal"]["hint_origin"] == "retiming proposal"
-            and args.completion_budget
-        ):
-            report["hint_completion"], completed = complete_hint(
-                source, hint, args.completion_budget, args.backstop
-            )
+        if report["proposal"]["hint_origin"] == "retiming proposal" and args.completion_budget:
+            report["hint_completion"], completed = complete_hint(source, hint, args.completion_budget, args.backstop)
             if completed:
                 verify_assignment(source, completed)
                 write(args.out / "proposal-solution.json", completed)
