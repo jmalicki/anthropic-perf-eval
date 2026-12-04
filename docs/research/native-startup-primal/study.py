@@ -40,7 +40,7 @@ def references(row):
     return tuple(sorted(allrefs)) if len(allrefs) <= 40 else ()
 
 
-def build(raw, boundary=34, width=14):
+def build(raw, boundary=34, width=14, release_ops=(7132, 7133)):
     source = cp_model_pb2.CpModelProto.FromString(raw)
     hint = hint_values(source)
     verify_assignment(source, hint)
@@ -49,6 +49,9 @@ def build(raw, boundary=34, width=14):
     if hint[goal] != 883 or boundary < width:
         raise ValueError("expected the 883 hint and boundary outside prefix")
     early_ops = {op for op, var in index.anchors.items() if hint[var] < boundary}
+    if not set(release_ops) <= index.anchors.keys():
+        raise ValueError("unknown explicitly released operation")
+    early_ops.update(release_ops)
     free = {var for op in early_ops for var in index.members[op]}
     # Global summaries must be free to reflect changes to early encoding choices.
     free.update(i for i, var in enumerate(source.variables) if var.name == "total_shifted_ops")
@@ -92,6 +95,7 @@ def build(raw, boundary=34, width=14):
             "boundary": boundary,
             "width": width,
             "early_ops": len(early_ops),
+            "extra_released_ops": list(release_ops),
             "free_original_variables": len(free),
             "source_variables": len(hint),
             "prefix": core_stats,
@@ -100,8 +104,8 @@ def build(raw, boundary=34, width=14):
     )
 
 
-def run(raw, boundary, width, budget, output):
-    source, model, hint, work, meta = build(raw, boundary, width)
+def run(raw, boundary, width, budget, output, release_ops):
+    source, model, hint, work, meta = build(raw, boundary, width, release_ops)
     solver = cp_model.CpSolver()
     p = solver.parameters
     p.num_workers = 1
@@ -171,6 +175,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--boundary", type=int, default=34)
+    parser.add_argument(
+        "--release-op", type=int, action="append", help="release this additional operation; default 7132 and 7133"
+    )
     parser.add_argument("--width", type=int, default=14)
     parser.add_argument("--budget", type=float, default=8)
     parser.add_argument("--output", type=Path, required=True)
@@ -179,11 +186,12 @@ def main():
     raw = read_model(args.source)
     if args.output.exists():
         parser.error("output path must be new")
+    release_ops = tuple(args.release_op) if args.release_op is not None else (7132, 7133)
     if args.build_only:
-        _, model, _, _, meta = build(raw, args.boundary, args.width)
+        _, model, _, _, meta = build(raw, args.boundary, args.width, release_ops)
         print(json.dumps({"meta": meta, "variables": len(model.variables), "constraints": len(model.constraints)}))
     else:
-        print(json.dumps(run(raw, args.boundary, args.width, args.budget, args.output)), flush=True)
+        print(json.dumps(run(raw, args.boundary, args.width, args.budget, args.output, release_ops)), flush=True)
 
 
 if __name__ == "__main__":
