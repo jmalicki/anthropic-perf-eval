@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter, defaultdict
 from hashlib import sha256
+from itertools import islice
 import json
 import math
 from pathlib import Path
@@ -30,13 +31,13 @@ WALL_BACKSTOP_SECONDS = 300
 ARMS = ("native", "clauses", "local", "shared")
 
 
-def shared_families(source, tasks, issue_slots):
+def shared_families(source, source_rows, tasks, issue_slots):
     """Authenticate all resource modes at each physical clock before conserving its date mass."""
     by_clock = defaultdict(list)
     for task, (_, clock, _) in enumerate(tasks):
         by_clock[clock].append(task)
     one_hot = {}
-    for index, row in enumerate(source.constraints):
+    for index, row in enumerate(islice(source.constraints, source_rows)):
         if row.enforcement_literal:
             continue
         if row.HasField("exactly_one"):
@@ -130,36 +131,23 @@ def build(raw, arm):
         mapped[event.index] = new_var(model, f"startup_issue_{task}_at_{tick}", 0, 1, hint[clock] == tick and present)
         issue_slots[task][tick] = event
 
-    audit = []
-    if arm in ("local", "shared"):
-        add_local(projection, issue_slots, tasks, date, terms["guards"])
-    if arm == "shared":
-        for clock, family, guards, dates, row in shared_families(model, tasks, issue_slots):
-            for tick in dates:
-                mass = date(clock, tick) - date(clock, tick - 1)
-                projection.add(sum(issue_slots[task][tick] for task in family) == mass).with_name("startup_clock_mass")
-            audit.append(
-                {
-                    "clock": source.variables[clock].name,
-                    "index": clock,
-                    "guards": guards,
-                    "source_row": row,
-                    "dates": dates,
-                }
-            )
-
     def lift(literal):
         return mapped[literal] if literal >= 0 else ~mapped[~literal]
 
     require(len(mapped) == len(projection.proto.variables), "unexpected projection variable")
-    for row in projection.proto.constraints:
-        require(not row.enforcement_literal, "unexpected projected enforcement")
-        if row.has_bool_or():
-            model.constraints.add(name="startup_clause").bool_or.literals.extend(map(lift, row.bool_or.literals))
-        else:
-            require(row.has_linear() and len(row.linear.domain) == 2, "unexpected projected row")
-            name = row.name or "startup_resource_capacity"
-            linear(model, name, zip(map(lift, row.linear.vars), row.linear.coeffs, strict=True), *row.linear.domain)
+
+    def append_rows(rows):
+        for row in rows:
+            require(not row.enforcement_literal, "unexpected projected enforcement")
+            if row.has_bool_or():
+                model.constraints.add(name="startup_clause").bool_or.literals.extend(map(lift, row.bool_or.literals))
+            else:
+                require(row.has_linear() and len(row.linear.domain) == 2, "unexpected projected row")
+                name = row.name or "startup_resource_capacity"
+                linear(model, name, zip(map(lift, row.linear.vars), row.linear.coeffs, strict=True), *row.linear.domain)
+
+    clause_rows = len(projection.proto.constraints)
+    append_rows(projection.proto.constraints)
 
     # A selected extra vector is either in the prefix or also charged to the
     # middle. Geometry proves that none is in the last three ticks.
@@ -183,6 +171,26 @@ def build(raw, arm):
             work[mapped[event.index]] += 8
     work.subtract({guard: 8 for guard in optional})
     linear(model, "startup_net_arithmetic_service", sorted(work.items()), residual, MAX)
+
+    audit = []
+    if arm in ("local", "shared"):
+        add_local(projection, issue_slots, tasks, date, terms["guards"])
+    if arm == "shared":
+        for clock, family, guards, dates, row in shared_families(model, original_rows, tasks, issue_slots):
+            for tick in dates:
+                mass = date(clock, tick) - date(clock, tick - 1)
+                projection.add(sum(issue_slots[task][tick] for task in family) == mass).with_name("startup_clock_mass")
+            audit.append(
+                {
+                    "clock": source.variables[clock].name,
+                    "index": clock,
+                    "guards": guards,
+                    "source_row": row,
+                    "dates": dates,
+                }
+            )
+
+    append_rows(islice(projection.proto.constraints, clause_rows, None))
 
     counts = Counter(row.name for row in model.constraints[original_rows:])
     verify_incumbent(model, stats)
@@ -209,7 +217,7 @@ def verify_incumbent(model, stats):
     }
 
 
-def run(model, budget, conditional):
+def run(model, budget, conditional, probing_level):
     if conditional:
         goal, anchor = (unique_variable(model, name) for name in ("makespan", "c1"))
         linear(model, "probe_horizon", [(goal, 1)], HORIZON, HORIZON)
@@ -220,6 +228,8 @@ def run(model, budget, conditional):
     p.random_seed = 0
     p.linearization_level = 2
     p.stop_after_root_propagation = True
+    if probing_level is not None:
+        p.cp_model_probing_level = probing_level
     p.fill_tightened_domains_in_response = True
     p.max_deterministic_time = budget
     p.max_time_in_seconds = WALL_BACKSTOP_SECONDS
@@ -248,6 +258,7 @@ def main():
     parser.add_argument("--source", type=Path, default=HERE / "native-control.pb.gz")
     parser.add_argument("--arm", action="append", choices=ARMS)
     parser.add_argument("--budget", type=float)
+    parser.add_argument("--probing-level", type=int, choices=range(4), help="override CP-SAT presolve probing")
     parser.add_argument("--unconditioned", action="store_true")
     parser.add_argument("--export", type=Path, help="save one unconditioned binary model")
     args = parser.parse_args()
@@ -265,7 +276,7 @@ def main():
             print(
                 json.dumps(
                     {"arm": arm, "conditional": not args.unconditioned}
-                    | run(model, args.budget, not args.unconditioned)
+                    | run(model, args.budget, not args.unconditioned, args.probing_level)
                 ),
                 flush=True,
             )
