@@ -6,6 +6,8 @@ The archived model came from the control arm of the factored shallow-address stu
 
 A pair of unconditional resource constraints now exposes the 882 lower bound directly on the original optimization variables. At the same 16-deterministic-unit budget, the source returned 883 with a lower bound of 880, and the two-row model returned 883 with a lower bound of 882. At 882 the incumbent must change its instruction mix, because every 882-cycle solution requires at least 905 vector-to-scalar shifts and the incumbent uses 904. [Derivation and matched full-model measurements](global-service.md)
 
+The same conservation argument raises the reported bound from 878 to 882 on a separately emitted 16-round reserve variant. The three-round control already has a stronger lower bound than these short windows can certify. [Transfer checker and matched measurements](transfer-service.md)
+
 The total shift count also connects decisions at opposite ends of this schedule. In an 882-cycle root probe with the same four terminal stores as the reference, missing one vector opportunity at startup can spend the last available slot. Accounting for that vacancy fixes eight named terminal instruction modes before branching. Separate queries leave every store date and mode free to test whether the stronger deductions help decide the zero-slack case. [Native choices, proof and paired probes](saturated-drain.md)
 
 ## What the model already implies
@@ -182,6 +184,8 @@ With five optional vector issues, at least 71 compulsory lanes must issue in the
 python "$study/startup_signatures.py" "$study/native-control.pb.gz" --horizon 882 --width 3 --budget 1
 python "$study/startup_clipped.py" "$study/native-control.pb.gz" --horizon 882 --width 3 --target 75 --without-choices --budget 3
 ```
+
+The [middle vacancy and terminal-store study](middle-vacancies.md) combines the startup and drain proofs to derive a rounded store-count inequality and whole-middle ALU and VALU occupancy requirements.
 
 ## Which full native calendars coexist at 882
 
