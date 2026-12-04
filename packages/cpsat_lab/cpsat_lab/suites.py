@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import gzip
-import json
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -12,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ._model import snapshot
-from .profile import compare_models
+from .profile import Comparison, compare_models
 
 if TYPE_CHECKING:
     from ortools.sat import cp_model_pb2
@@ -33,21 +31,8 @@ class Probe:
     deterministic_budget: float | None = None
 
 
-@dataclass
-class SuiteResult:
-    """JSON-compatible suite report and optional complete domains by probe name."""
-
-    report: dict
-    domains: dict | None = None
-
-    def write_details(self, path: str | Path) -> None:
-        """Write the report and full domains to a fresh JSON or .json.gz file."""
-        if self.domains is None:
-            raise ValueError("request retain_domains=True to write full details")
-        path = Path(path)
-        opener = gzip.open if path.suffix == ".gz" else open
-        with opener(path, "xt", encoding="utf-8") as stream:
-            json.dump({"report": self.report, "domains": self.domains}, stream, separators=(",", ":"))
+class SuiteResult(Comparison):
+    """Suite report and optional per-probe domains in the standard details format."""
 
 
 def _probe_outcome(report: dict) -> tuple[str, str | None]:
