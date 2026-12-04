@@ -55,7 +55,7 @@ def select_overloads(p, vals):
     return result
 
 
-def transform(p, vals, selected):
+def transform(p, vals, selected, *, served=False):
     n = len(p.variables)
     if len(vals) != n:
         raise ValueError("incomplete original assignment")
@@ -64,6 +64,7 @@ def transform(p, vals, selected):
         raise ValueError("missing arithmetic resources")
     seen = set()
     drops = []
+    added_hints = []
     for item in selected:
         name, pos, idx = item["resource"], item["position"], item["interval"]
         if (name, pos) in seen or resources[name].intervals[pos] != idx:
@@ -74,14 +75,35 @@ def transform(p, vals, selected):
             raise ValueError("selected interval not active in witness")
         drop = len(p.variables)
         p.variables.add(name=f"capacity_drop_{name}_{pos}").domain.extend([0, 1])
+        added_hints.append(1)
         clone = p.constraints.add()
         clone.CopyFrom(original)
         clone.name = f"capacity_clone_{name}_{pos}"
-        clone.enforcement_literal.append(~drop)
-        resources[name].intervals[pos] = len(p.constraints) - 1
-        for literal in original.enforcement_literal:
-            implication = p.constraints.add(name="drop_requires_original_presence")
-            implication.bool_or.literals.extend([~drop, literal])
+        if served and original.enforcement_literal:
+            if len(original.enforcement_literal) != 1:
+                raise ValueError("served encoding requires a single original literal")
+            literal = original.enforcement_literal[0]
+            var = literal if literal >= 0 else ~literal
+            if list(p.variables[var].domain) != [0, 1]:
+                raise ValueError("presence literal is not Boolean")
+            served_var = len(p.variables)
+            p.variables.add(name=f"capacity_served_{name}_{pos}").domain.extend([0, 1])
+            added_hints.append(0)
+            del clone.enforcement_literal[:]
+            clone.enforcement_literal.append(served_var)
+            resources[name].intervals[pos] = len(p.constraints) - 1
+            # served + drop = literal; for a negative literal use 1 - base.
+            equality = p.constraints.add(name="served_plus_drop_equals_presence")
+            equality.linear.vars.extend([served_var, drop, var])
+            equality.linear.coeffs.extend([1, 1, -1 if literal >= 0 else 1])
+            value = 0 if literal >= 0 else 1
+            equality.linear.domain.extend([value, value])
+        else:
+            clone.enforcement_literal.append(~drop)
+            resources[name].intervals[pos] = len(p.constraints) - 1
+            for literal in original.enforcement_literal:
+                implication = p.constraints.add(name="drop_requires_original_presence")
+                implication.bool_or.literals.extend([~drop, literal])
         drops.append(drop)
     obj = p.objective
     if len(obj.vars) != 1 or list(obj.coeffs) != [1] or obj.scaling_factor != 1 or obj.offset != 0:
@@ -98,8 +120,8 @@ def transform(p, vals, selected):
     p.objective.coeffs.extend([1] * len(drops))
     p.objective.scaling_factor = 1
     p.ClearField("solution_hint")
-    p.solution_hint.vars.extend(range(n + len(drops)))
-    p.solution_hint.values.extend([*vals, *([1] * len(drops))])
+    p.solution_hint.vars.extend(range(len(p.variables)))
+    p.solution_hint.values.extend([*vals, *added_hints])
     return drops
 
 
@@ -109,6 +131,7 @@ def main():
     ap.add_argument("witness", type=Path)
     ap.add_argument("output", type=Path)
     ap.add_argument("--verify", action="store_true")
+    ap.add_argument("--served", action="store_true")
     ap.add_argument("--budget", type=float, default=8)
     args = ap.parse_args()
     raw = gzip.decompress(args.model.read_bytes())
@@ -124,7 +147,7 @@ def main():
     selected = select_overloads(source, vals)
     if len(selected) != 20:
         raise ValueError("unexpected witness overload count")
-    drops = transform(source, vals, selected)
+    drops = transform(source, vals, selected, served=args.served)
     args.output.mkdir()
     (args.output / "selected.json").write_text(json.dumps(selected, indent=2) + "\n")
     serialized = source.SerializeToString(deterministic=True)
@@ -140,6 +163,8 @@ def main():
     solver.parameters.max_time_in_seconds = 600
     solver.parameters.fix_variables_to_their_hinted_value = args.verify
     solver.parameters.log_search_progress = True
+    observed = []
+    solver.log_callback = observed.append
     status = solver.solve(model)
     r = solver.response_proto
     report = dict(
@@ -150,10 +175,18 @@ def main():
         wall_backstop_seconds=600,
         model_sha256=hashlib.sha256(serialized).hexdigest(),
         mode="fixed_hint_check" if args.verify else "optimization",
+        encoding="served" if args.served else "multi_guard",
         budget=args.budget,
         status=solver.status_name(status),
         objective=solver.objective_value if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else None,
-        bound=solver.best_objective_bound,
+        bound=(
+            solver.best_objective_bound
+            if status in (cp_model.FEASIBLE, cp_model.OPTIMAL) or any(line.startswith("#Bound") for line in observed)
+            else None
+        ),
+        initial_bound_observed=any(line.startswith("#Bound") for line in observed),
+        complete_hint_accepted=any("hint is complete and is feasible" in line for line in observed),
+        presolved_hint_incomplete=any("hint is incomplete" in line for line in observed),
         deterministic_time=r.deterministic_time,
         branches=r.num_branches,
         conflicts=r.num_conflicts,

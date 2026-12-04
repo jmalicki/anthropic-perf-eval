@@ -60,3 +60,64 @@ def test_optional_presence_polarities_exhaustively():
         assert implication == (not drop or original_present)
         if not drop:
             assert clone_present == original_present and implication
+
+
+def test_served_encoding_exact_for_both_presence_polarities():
+    raw = gzip.decompress((ROOT / "docs/research/native-proof-strength/native-control.pb.gz").read_bytes())
+    archive = json.loads(gzip.decompress((ROOT / "docs/research/native-overload-drops/witness.json.gz").read_bytes()))
+    values = next(w["assignment"] for w in archive["witnesses"] if w["label"] == "advance-542")
+    for negative in (False, True):
+        model = cp_model_pb2.CpModelProto.FromString(raw)
+        vals = values[: len(model.variables)]
+        selected = STUDY["select_overloads"](model, vals)
+        item = next(x for x in selected if model.constraints[x["interval"]].enforcement_literal)
+        original = model.constraints[item["interval"]]
+        base = original.enforcement_literal[0]
+        if negative:
+            original.enforcement_literal[0] = ~base
+            vals[base] = 0
+        drop = STUDY["transform"](model, vals, [item], served=True)[0]
+        clone = next(c for c in model.constraints if c.name == f"capacity_clone_{item['resource']}_{item['position']}")
+        assert len(clone.enforcement_literal) == 1
+        served = clone.enforcement_literal[0]
+        row = next(c.linear for c in model.constraints if c.name == "served_plus_drop_equals_presence")
+        assert model.solution_hint.values[drop] == 1 and model.solution_hint.values[served] == 0
+        for present_base, drop_value, served_value in itertools.product((0, 1), repeat=3):
+            assignment = {base: present_base, drop: drop_value, served: served_value}
+            total = sum(assignment[i] * k for i, k in zip(row.vars, row.coeffs, strict=True))
+            original_present = 1 - present_base if negative else present_base
+            assert (row.domain[0] <= total <= row.domain[-1]) == (served_value + drop_value == original_present)
+            if drop_value == 0:
+                assert (served_value == original_present) == (total == row.domain[0])
+
+
+def test_served_source_preserves_rows_and_hints():
+    raw = gzip.decompress((ROOT / "docs/research/native-proof-strength/native-control.pb.gz").read_bytes())
+    p = cp_model_pb2.CpModelProto.FromString(raw)
+    source = cp_model_pb2.CpModelProto.FromString(raw)
+    archive = json.loads(gzip.decompress((ROOT / "docs/research/native-overload-drops/witness.json.gz").read_bytes()))
+    vals = next(w["assignment"] for w in archive["witnesses"] if w["label"] == "advance-542")[: len(p.variables)]
+    selected = STUDY["select_overloads"](p, vals)
+    drops = STUDY["transform"](p, vals, selected, served=True)
+    assert len(drops) == 20
+    assert len(p.variables) == len(source.variables) + 26
+    assert len(p.solution_hint.vars) == len(p.variables) == len(p.solution_hint.values)
+    served_rows = [c for c in p.constraints if c.name == "served_plus_drop_equals_presence"]
+    assert len(served_rows) == 6
+    for a, b in zip(source.constraints, p.constraints, strict=False):
+        if a.name not in STUDY["RESOURCES"]:
+            assert a == b
+        else:
+            assert a.cumulative.capacity == b.cumulative.capacity
+            assert list(a.cumulative.demands) == list(b.cumulative.demands)
+            selected_positions = {r["position"] for r in selected if r["resource"] == a.name}
+            for i, (old, new) in enumerate(zip(a.cumulative.intervals, b.cumulative.intervals, strict=True)):
+                assert (old != new) == (i in selected_positions)
+                if i in selected_positions:
+                    original, clone = source.constraints[old], p.constraints[new]
+                    assert clone.interval == original.interval
+                    assert len(clone.enforcement_literal) == 1
+                    if original.enforcement_literal:
+                        assert p.variables[clone.enforcement_literal[0]].name.startswith("capacity_served_")
+                    else:
+                        assert clone.enforcement_literal[0] < 0
