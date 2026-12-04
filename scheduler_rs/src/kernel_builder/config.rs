@@ -2296,6 +2296,8 @@ pub enum TransformKind {
     LatePureCse,
     /// Canonicalize equal scalar addresses after all memory lowering.
     AddressCse,
+    /// Lower vector FMAs with uniform unit multipliers after address materialization.
+    UnitScaleFma,
     PackXor,
     PacketGrandchildBank,
     SharedRoute,
@@ -2315,8 +2317,12 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 }
 
 impl TransformKind {
+    pub(crate) fn is_late(self) -> bool {
+        matches!(self, Self::LatePureCse | Self::AddressCse | Self::UnitScaleFma)
+    }
+
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 34] = [
+    pub const ALL: [TransformKind; 35] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2343,6 +2349,7 @@ impl TransformKind {
         TransformKind::PureCse,
         TransformKind::LatePureCse,
         TransformKind::AddressCse,
+        TransformKind::UnitScaleFma,
         TransformKind::PackXor,
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
@@ -2397,6 +2404,7 @@ impl TransformKind {
             TransformKind::PureCse => "pure-cse",
             TransformKind::LatePureCse => "late-pure-cse",
             TransformKind::AddressCse => "address-cse",
+            TransformKind::UnitScaleFma => "unit-scale-fma",
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
@@ -2703,7 +2711,7 @@ impl KernelConfig {
         // PackXor is scratch-only when no child-arm bank is requested.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
-                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
+                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::UnitScaleFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
@@ -2723,7 +2731,7 @@ impl KernelConfig {
         }
 
         if let Some(sites) = &self.compiler.route_lane_sites {
-            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse));
+            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !kind.is_late());
             if self.compiler.route_lane_site.is_some() || terminal != Some(&TransformKind::RouteLanesScratchOne) {
                 return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
             }
@@ -2806,6 +2814,9 @@ impl KernelConfig {
         }
         if self.compiler.shared_route.is_some() && !self.compiler.transforms.contains(&TransformKind::SharedRoute) {
             return Err("shared_route needs --transform shared-route".into());
+        }
+        if self.compiler.transforms.iter().filter(|&&t| t == TransformKind::UnitScaleFma).count() > 1 {
+            return Err("--transform unit-scale-fma may be given only once".into());
         }
         let late_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::LatePureCse).count();
         if late_cse_count > 1 {
