@@ -1,0 +1,176 @@
+{
+  "construction": {
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "source_served_sha256": "de4aa8736ff46dd6423d43dbe56840d9977c2d1dcaa31a1e5c859dd4bbe9c0dc",
+    "audited_drops": [
+      [
+        243333,
+        "cumul_valu",
+        171,
+        32
+      ],
+      [
+        243335,
+        "cumul_valu",
+        171,
+        32
+      ],
+      [
+        243621,
+        "cumul_valu",
+        185,
+        17
+      ],
+      [
+        243399,
+        "cumul_valu",
+        173,
+        30
+      ],
+      [
+        243461,
+        "cumul_valu",
+        176,
+        26
+      ],
+      [
+        243463,
+        "cumul_valu",
+        177,
+        26
+      ],
+      [
+        124621,
+        "cumul_alu",
+        183,
+        19
+      ],
+      [
+        124623,
+        "cumul_alu",
+        183,
+        19
+      ],
+      [
+        249900,
+        "cumul_alu",
+        179,
+        23
+      ],
+      [
+        249902,
+        "cumul_alu",
+        179,
+        23
+      ],
+      [
+        124783,
+        "cumul_alu",
+        182,
+        19
+      ],
+      [
+        124785,
+        "cumul_alu",
+        182,
+        19
+      ],
+      [
+        249904,
+        "cumul_alu",
+        180,
+        22
+      ],
+      [
+        249906,
+        "cumul_alu",
+        180,
+        22
+      ],
+      [
+        124810,
+        "cumul_alu",
+        183,
+        18
+      ],
+      [
+        124812,
+        "cumul_alu",
+        183,
+        18
+      ],
+      [
+        249908,
+        "cumul_alu",
+        181,
+        21
+      ],
+      [
+        249910,
+        "cumul_alu",
+        181,
+        21
+      ],
+      [
+        249940,
+        "cumul_alu",
+        182,
+        21
+      ],
+      [
+        249942,
+        "cumul_alu",
+        182,
+        21
+      ]
+    ],
+    "hint_mix": {
+      "total_shifted_ops": 904,
+      "grade_optional_vectors": 0,
+      "prefix_core_work_14": 638,
+      "grade_prefix_vectors": 69
+    },
+    "hint_drop_counts": [
+      14,
+      6,
+      20
+    ],
+    "hint_terminal_opportunities": 8,
+    "hint_terminal_shifts": 0,
+    "baseline_sha256": "bb1ebb183f1800573736e9192e0e6859959c45eab09ef14a3cb320285f85d6c0",
+    "candidate_sha256": "5c8d90fc19532734ea578c5b8ee87b892e34535f0f34c984c635be5593082c2d",
+    "ortools_version": "9.15.6755"
+  },
+  "optimization": {
+    "baseline": {
+      "status": "FEASIBLE",
+      "stop": "dtime",
+      "deterministic_time": 4.000836484807981,
+      "budget": 4.0,
+      "objective": 20.0,
+      "bound": -6.0,
+      "branches": 8654,
+      "conflicts": 0,
+      "lp_iterations": 0,
+      "complete_hint_accepted": true,
+      "presolved_hint_incomplete": false,
+      "original_variables_changed_from_seed": 0,
+      "solution_sha256": "72d1b78dc378e402e15c2254afdeea261d99df0221a7aabaaa050bfb3f58bcc4"
+    },
+    "candidate": {
+      "status": "FEASIBLE",
+      "stop": "dtime",
+      "deterministic_time": 4.000628223844181,
+      "budget": 4.0,
+      "objective": 20.0,
+      "bound": 0.0,
+      "branches": 8594,
+      "conflicts": 0,
+      "lp_iterations": 0,
+      "complete_hint_accepted": true,
+      "presolved_hint_incomplete": false,
+      "original_variables_changed_from_seed": 0,
+      "solution_sha256": "72d1b78dc378e402e15c2254afdeea261d99df0221a7aabaaa050bfb3f58bcc4"
+    }
+  }
+}

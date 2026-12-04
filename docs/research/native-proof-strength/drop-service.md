@@ -35,6 +35,10 @@ Both models use the same served drop encoding, exact counters, source witness, s
 
 The seed-mix candidate fixed all six VALU drop bits and reported at least five ALU drops. Fixing only the shift total left each drop bit individually free. The free-mix root raised the reported makespan lower bound from 880 to 881, the shift lower bound from 885 to 899, and the startup lower bounds from zero to 629 weighted lanes and 55 compulsory vectors. The upper bound on optional vector choices moved from 33 to 13. The unrestricted drop lower bound remained zero.
 
+## Unrestricted optimization
+
+At four deterministic units per arm, both models returned `FEASIBLE` at cost 20. Both returned the same complete assignment as the original 20-drop seed, and each independently replayed against its augmented model. The reference consumed 4.000836 deterministic units with 8,654 branches. The service model consumed 4.000628 with 8,594 branches. Neither recorded conflicts or LP iterations in these runs. The reported solver bound moved from −6 to zero, which agrees with the trivial nonnegative objective bound. The service rows tightened the conditional root bounds and the free-mix schedule domains. The observed best assignment and unrestricted lower bound stayed at 20 and zero. [Paired optimization receipt](drop-service-optimization.json)
+
 ## Reproduce
 
 The root diagnostics compare the archived seed mix, the 904-shift tier, and the completely free mix. The optimization comparison leaves the mix free, keeps the complete seed hint, and uses equal deterministic budgets. Any solver incumbent is replayed against every augmented row before it is saved.
