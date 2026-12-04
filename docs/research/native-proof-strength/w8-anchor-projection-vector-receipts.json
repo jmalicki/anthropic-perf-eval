@@ -1,0 +1,1337 @@
+{
+  "2": {
+    "maximum_early_optional_modes": 2,
+    "construction": {
+      "vars": 3848,
+      "rows": 12621,
+      "sha": "0a2dc86c328ad7348eebfbac890f7ae18a2338c1fb751357a36fa2f74060abba"
+    },
+    "decision": {
+      "status": "OPTIMAL",
+      "det": 1.468930908902014,
+      "branches": 41824,
+      "conflicts": 1048
+    },
+    "full_projected_rows_checked": true,
+    "calendar": [
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 9,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 16,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 19,
+        "presence": null,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 23,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 26,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 32,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 36,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 39,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 40,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 45,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 46,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 47,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 48,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 875,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 908,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 2164,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 2166,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 2169,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7120,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7124,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7125,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7127,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7132,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 10,
+        "presence": -12028,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 11,
+        "presence": -12038,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 12,
+        "presence": -12048,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 13,
+        "presence": -12058,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 14,
+        "presence": -12068,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 15,
+        "presence": -12078,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 17,
+        "presence": -12088,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 876,
+        "presence": -12098,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 940,
+        "presence": -12418,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 941,
+        "presence": -12428,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 942,
+        "presence": -12438,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7133,
+        "presence": -33218,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 50739,
+        "presence": 50738,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 50743,
+        "presence": 50742,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 35,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 37,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 38,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 41,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 42,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 43,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 44,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 2163,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 2165,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 2168,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7116,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7118,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7119,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7122,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7123,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7131,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 1,
+        "presence": null,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 24,
+        "presence": null,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 49,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 18,
+        "presence": -50194,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 22,
+        "presence": -50196,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 25,
+        "presence": -50197,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 28,
+        "presence": 50198,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 31,
+        "presence": -50203,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 2167,
+        "presence": 50215,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 7115,
+        "presence": -50223,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 7126,
+        "presence": -50226,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 4,
+        "presence": 50189,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 6,
+        "presence": 50191,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 8,
+        "presence": 50192,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 2162,
+        "presence": 50214,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 7117,
+        "presence": 50223,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 7121,
+        "presence": 50224,
+        "tick": 3
+      }
+    ]
+  },
+  "1": {
+    "maximum_early_optional_modes": 1,
+    "construction": {
+      "vars": 3848,
+      "rows": 12621,
+      "sha": "255e402edd11c2b51ae403c3f21ee9198cff8acc0a536da4869bd3107932bc3a"
+    },
+    "decision": {
+      "status": "OPTIMAL",
+      "det": 0.8829245950728348,
+      "branches": 32637,
+      "conflicts": 723
+    },
+    "full_projected_rows_checked": true,
+    "calendar": [
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7,
+        "presence": null,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 9,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 16,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 19,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 23,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 26,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 32,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 36,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 39,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 40,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 45,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 46,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 47,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 48,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 875,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 908,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 2164,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 2166,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 2169,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 2172,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7120,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7124,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7125,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7127,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7132,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 10,
+        "presence": -12028,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 11,
+        "presence": -12038,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 12,
+        "presence": -12048,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 13,
+        "presence": -12058,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 14,
+        "presence": -12068,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 15,
+        "presence": -12078,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 17,
+        "presence": -12088,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 876,
+        "presence": -12098,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 940,
+        "presence": -12418,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 941,
+        "presence": -12428,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 942,
+        "presence": -12438,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7133,
+        "presence": -33218,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 50743,
+        "presence": 50742,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 35,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 37,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 38,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 41,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 42,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 43,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 44,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 2163,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 2165,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 2168,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 2171,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7116,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7118,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7119,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7122,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7123,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7131,
+        "presence": null,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 1,
+        "presence": null,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 24,
+        "presence": null,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 49,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 4,
+        "presence": -50190,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 6,
+        "presence": -50192,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 22,
+        "presence": -50196,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 25,
+        "presence": -50197,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 31,
+        "presence": -50203,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 2162,
+        "presence": -50215,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 2167,
+        "presence": 50215,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 2170,
+        "presence": -50219,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 7117,
+        "presence": -50224,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 8,
+        "presence": 50192,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 18,
+        "presence": 50193,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 28,
+        "presence": 50199,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 7115,
+        "presence": 50222,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 7121,
+        "presence": 50224,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 7126,
+        "presence": 50225,
+        "tick": 1
+      }
+    ]
+  },
+  "3": {
+    "maximum_early_optional_modes": 3,
+    "construction": {
+      "vars": 3848,
+      "rows": 12620,
+      "sha": "6109b621562afb7f4992ece57887ceefde3ad93de29050ef1f18eebfdc10d710"
+    },
+    "decision": {
+      "status": "OPTIMAL",
+      "det": 0.978506377793244,
+      "branches": 31609,
+      "conflicts": 1276
+    },
+    "full_projected_rows_checked": true,
+    "calendar": [
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7,
+        "presence": null,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 9,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 16,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 19,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 23,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 26,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 32,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 36,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 39,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 40,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 45,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 46,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 47,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 48,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 875,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 908,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 2164,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 2166,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 2169,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 2172,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7120,
+        "presence": null,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7125,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7127,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7132,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 10,
+        "presence": -12028,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 11,
+        "presence": -12038,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 12,
+        "presence": -12048,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 14,
+        "presence": -12068,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 15,
+        "presence": -12078,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 17,
+        "presence": -12088,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 876,
+        "presence": -12098,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 940,
+        "presence": -12418,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 941,
+        "presence": -12428,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 942,
+        "presence": -12438,
+        "tick": 7
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 7133,
+        "presence": -33218,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 50739,
+        "presence": 50738,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 50741,
+        "presence": 50740,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_valu",
+        "source_clock": 50743,
+        "presence": 50742,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 35,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 37,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 38,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 41,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 42,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 43,
+        "presence": null,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 44,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 2163,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 2165,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 2168,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 2171,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7116,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7118,
+        "presence": null,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7119,
+        "presence": null,
+        "tick": 6
+      },
+      {
+        "resource": "cumul_alu",
+        "source_clock": 7131,
+        "presence": null,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 1,
+        "presence": null,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 24,
+        "presence": null,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 49,
+        "presence": null,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 4,
+        "presence": -50190,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 8,
+        "presence": -50193,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 22,
+        "presence": -50196,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 25,
+        "presence": -50197,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 28,
+        "presence": 50198,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 2162,
+        "presence": -50215,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 2170,
+        "presence": -50219,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_load",
+        "source_clock": 7115,
+        "presence": -50223,
+        "tick": 2
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 6,
+        "presence": 50191,
+        "tick": 0
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 18,
+        "presence": 50193,
+        "tick": 3
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 31,
+        "presence": 50202,
+        "tick": 1
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 2167,
+        "presence": 50216,
+        "tick": 5
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 7117,
+        "presence": 50223,
+        "tick": 4
+      },
+      {
+        "resource": "cumul_flow",
+        "source_clock": 7126,
+        "presence": 50225,
+        "tick": 2
+      }
+    ]
+  }
+}
