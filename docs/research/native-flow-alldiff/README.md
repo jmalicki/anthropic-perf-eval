@@ -30,6 +30,19 @@ All nine runs proved the original optimum of 54 cycles. The table reports consum
 Adding AllDifferent reduced the proof effort for seeds 0 and 1 and increased it for seed 2. Replacement improved on the original for seed 0 and took more deterministic effort for seeds 1 and 2. [Raw reduced results](reduced.jsonl)
 
 
+## Full native root
+
+The seed-zero root comparison used a three-unit deterministic budget per arm. All arms reported the 883-cycle incumbent, lower bound 880, and makespan domain [880, 12027]. The table sums reported marginal domain sizes over the same 882 original FLOW clocks. Auxiliary projection variables are excluded from the count.
+
+| Arm | Original FLOW clock values reported | Consumed deterministic units |
+| --- | ---: | ---: |
+| Original | 1,351,279 | 3.000452 |
+| Add AllDifferent | 606,344 | 3.000290 |
+| Replace FLOW rows | 608,709 | 3.000963 |
+
+The two AllDifferent arms reported about 55% fewer FLOW clock values in aggregate. The root observations leave the makespan bound at 880. [Raw full-root results](full-root.jsonl)
+
+
 ## Reproduce
 
 Run from the repository root with OR-Tools 9.15.6755 under solver slot S. The three arms in each run use one worker, randomized search with matched seeds, and zero gap limits.
