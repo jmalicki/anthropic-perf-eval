@@ -80,21 +80,25 @@ def compare_models(raw, archived):
     require((unit, count_budget) == (8, 5), "expected at most five charged options")
     add_group_budgets(candidate, groups, count_budget, guard)
 
-    return baseline, candidate, {
-        "source_sha256": digest,
-        "baseline_sha256": baseline_digest,
-        "guard": {"name": candidate.variables[guard].name, "index": guard},
-        "prefix_work": {"name": candidate.variables[prefix].name, "index": prefix},
-        "startup": rows,
-        "optional_lane_unit": unit,
-        "optional_lane_budget": lane_budget,
-        "optional_count_upper": count_budget,
-        "charged_literals": len(refined["optional"]),
-        "groups": group_summary(source, groups, count_budget),
-        "baseline_rows": baseline_rows,
-        "candidate_rows": len(candidate.constraints),
-        "variables": len(candidate.variables),
-    }
+    return (
+        baseline,
+        candidate,
+        {
+            "source_sha256": digest,
+            "baseline_sha256": baseline_digest,
+            "guard": {"name": candidate.variables[guard].name, "index": guard},
+            "prefix_work": {"name": candidate.variables[prefix].name, "index": prefix},
+            "startup": rows,
+            "optional_lane_unit": unit,
+            "optional_lane_budget": lane_budget,
+            "optional_count_upper": count_budget,
+            "charged_literals": len(refined["optional"]),
+            "groups": group_summary(source, groups, count_budget),
+            "baseline_rows": baseline_rows,
+            "candidate_rows": len(candidate.constraints),
+            "variables": len(candidate.variables),
+        },
+    )
 
 
 def main():
