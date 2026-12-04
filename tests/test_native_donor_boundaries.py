@@ -13,7 +13,12 @@ def test_compressed_active_path_and_integer_startup_replay():
     program = """
 import sys
 sys.path[:0] = sys.argv[1:]
-from study import active_edges
+import importlib.util
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("boundary_replay", Path(sys.argv[-1]) / "study.py")
+boundary = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(boundary)
+active_edges = boundary.active_edges
 from fixed_donor_startup import check
 from ortools.sat.python import cp_model
 # 0 -> 1 -> 2 traverses an intermediary; reaching active 2 stops that path.

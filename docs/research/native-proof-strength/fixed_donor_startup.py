@@ -17,8 +17,7 @@ from choice_lags import add_choice_lags
 from drain import store_paths
 from endpoint import Issue, WEIGHT, close_bounds, objective_cap, read_model, require, tighten
 from prefix import CAPACITY, project, task_list
-from joint_flow import hint_values
-from scripts.research.cpsat_schedule_crossover import verify_assignment
+from scripts.research.cpsat_schedule_crossover import hint_values, verify_assignment
 
 DONOR = {12117: 1, 71128: 905}
 SOURCE = "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
