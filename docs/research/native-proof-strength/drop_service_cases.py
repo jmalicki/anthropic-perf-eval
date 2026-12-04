@@ -1,10 +1,15 @@
 """Check the source preservation assumptions in the drop-aware endpoint proof."""
 
+import gzip
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from ortools.sat import cp_model_pb2
 
-from drop_service import ALU, check_replacements
+import drop_service
+from drop_service import ALU, check_replacements, middle_optional_terms
 
 
 class DropService(unittest.TestCase):
@@ -35,6 +40,32 @@ class DropService(unittest.TestCase):
         relaxed.constraints[0].interval.size.offset = 2
         with self.assertRaisesRegex(ValueError, "changed a native row"):
             check_replacements(source, relaxed, selection)
+
+    def test_middle_optional_terms_use_both_endpoints_of_each_window(self):
+        optional = {1: (3, 20), 2: (4, 20), 3: (13, 20), 4: (14, 4), 5: (14, 3)}
+        self.assertEqual(middle_optional_terms(optional, 4), [(2, 1), (3, 1), (4, 1)])
+        self.assertEqual(middle_optional_terms(optional, 14), [(4, 1)])
+
+    def test_build_failure_leaves_the_output_available_for_retry(self):
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            witness = folder / "witness.json.gz"
+            witness.write_bytes(gzip.compress(b"{}"))
+            output = folder / "new-output"
+            args = ["drop_service.py", str(folder / "source.pb"), str(witness), str(output)]
+            with (
+                patch("sys.argv", args),
+                patch("builtins.print"),
+                patch.object(drop_service, "read_model", return_value=b"test"),
+                patch.object(
+                    drop_service, "build", side_effect=[ValueError("unexpected native source"), (None, None, {}, {})]
+                ),
+            ):
+                with self.assertRaisesRegex(ValueError, "unexpected native source"):
+                    drop_service.main()
+                self.assertFalse(output.exists())
+                drop_service.main()
+            self.assertTrue((output / "construction.json").is_file())
 
     def test_seed_mix_forces_six_vector_and_at_least_five_alu_drops(self):
         cost = []

@@ -110,6 +110,11 @@ def exact_prefix(model, issues, weights):
     return weighted, vector
 
 
+def middle_optional_terms(optional, width):
+    """Charge only issues whose active window lies inside [width, M-3)."""
+    return [(bit, 1) for bit, (release, distance) in sorted(optional.items()) if release >= width and distance >= 4]
+
+
 def count_terms(model, name, terms, capacity):
     hint = hint_values(model)
     counter = new_var(model, name, 0, capacity, sum(hint[i] * k for i, k in terms))
@@ -154,7 +159,12 @@ def build(raw, archive):
     terminal = count_terms(
         model, "grade_terminal_opportunities", [(v, 3 if d == 1 else 1) for (_, d), v in date_events.items()], 8
     )
-    optional_count = count_terms(model, "grade_optional_vectors", [(b, 1) for b in sorted(optional)], len(optional))
+    short_terms = middle_optional_terms(optional, 4)
+    require(len(short_terms) == len(optional), "an optional issue may reach a short endpoint")
+    optional_count = count_terms(model, "grade_optional_vectors", short_terms, len(short_terms))
+    middle_terms = middle_optional_terms(optional, WIDTH)
+    middle_optional_count = count_terms(model, "grade_middle_optional_vectors_14", middle_terms, len(middle_terms))
+    excluded_middle_bits = dict(short_terms).keys() - dict(middle_terms).keys()
     prefix, vector_prefix = exact_prefix(model, issues, weights)
     drop_by_resource = {
         resource: [bit for bit, item in zip(drops, selected, strict=True) if item["resource"] == resource]
@@ -180,26 +190,34 @@ def build(raw, archive):
     ]
     vector_terms = [
         (goal, 6),
-        (vector_prefix, 1),
         (shifts, 1),
-        (optional_count, -1),
         (terminal, 1),
         (terminal_shifts, -1),
         (vector_drops, 1),
     ]
     linear(model, "grade_width14_alu_service", alu_terms, fixed_alu + 12 * (WIDTH + 3), MAX)
-    linear(model, "grade_width14_vector_service", vector_terms, vectors + 6 * (WIDTH + 3), MAX)
-    weighted_demand = drain["required_arithmetic_lanes"]
-    weighted_terms = [(goal, 60), (optional_count, -lanes), (terminal, lanes), (alu_drops, 1), (vector_drops, lanes)]
     linear(
-        model, "grade_width14_weighted_service", [*weighted_terms, (prefix, 1)], weighted_demand + 60 * (WIDTH + 3), MAX
+        model,
+        "grade_width14_vector_service",
+        [*vector_terms, (vector_prefix, 1), (middle_optional_count, -1)],
+        vectors + 6 * (WIDTH + 3),
+        MAX,
+    )
+    weighted_demand = drain["required_arithmetic_lanes"]
+    weighted_terms = [(goal, 60), (terminal, lanes), (alu_drops, 1), (vector_drops, lanes)]
+    linear(
+        model,
+        "grade_width14_weighted_service",
+        [*weighted_terms, (prefix, 1), (middle_optional_count, -lanes)],
+        weighted_demand + 60 * (WIDTH + 3),
+        MAX,
     )
     # Bound the literal objective directly. The six vector drops can each
     # contribute at most seven extra weighted lanes beyond their unit cost.
     linear(
         model,
         "grade_width14_unit_drop_lower",
-        [(goal, 60), (optional_count, -lanes), (terminal, lanes), (prefix, 1), (total, 1)],
+        [(goal, 60), (middle_optional_count, -lanes), (terminal, lanes), (prefix, 1), (total, 1)],
         weighted_demand + 60 * (WIDTH + 3) - (lanes - 1) * len(drop_by_resource[VALU]),
         MAX,
     )
@@ -214,14 +232,14 @@ def build(raw, archive):
     linear(
         model,
         "grade_width3_weighted_service",
-        weighted_terms,
+        [*weighted_terms, (optional_count, -lanes)],
         weighted_demand + 6 * 60 - launch["weighted_prefix"]["upper"],
         MAX,
     )
     linear(
         model,
         "grade_width4_vector_service",
-        [(i, a) for i, a in vector_terms if i != vector_prefix],
+        [*vector_terms, (optional_count, -1)],
         vectors + 7 * 6 - launch["vector_prefix"]["bound"],
         MAX,
     )
@@ -234,6 +252,12 @@ def build(raw, archive):
         "source_served_sha256": SERVED_SHA,
         "audited_drops": audit_rows,
         "hint_mix": mix,
+        "width4_optional_issue_count": len(short_terms),
+        "width14_middle_optional_issue_count": len(middle_terms),
+        "width14_excluded_optional_guards": [
+            [native.variables[b].name, *optional[b]] for b in sorted(excluded_middle_bits)
+        ],
+        "hint_width14_middle_optional_count": hint[middle_optional_count],
         "hint_drop_counts": [hint[alu_drops], hint[vector_drops], hint[total]],
         "hint_terminal_opportunities": hint[terminal],
         "hint_terminal_shifts": hint[terminal_shifts],
@@ -297,10 +321,11 @@ def main():
     parser.add_argument("--budget", type=float, default=4)
     args = parser.parse_args()
     require(0 < args.budget < float("inf"), "expected positive finite deterministic budget")
-    args.output.mkdir()
+    require(not args.output.exists(), "output directory already exists")
     raw = read_model(args.source)
     archive = json.loads(gzip.decompress(args.witness.read_bytes()))
     baseline, candidate, mix, summary = build(raw, archive)
+    args.output.mkdir()
     summary["ortools_version"] = ortools.__version__
     (args.output / "construction.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary), flush=True)
@@ -311,7 +336,7 @@ def main():
             r"grade_terminal_.*",
             r"capacity_drop_.*",
             r"makespan|total_shifted_ops",
-            r"prefix_core_work_14|grade_prefix_vectors|grade_optional_vectors",
+            r"prefix_core_work_14|grade_prefix_vectors|grade_optional_vectors|grade_middle_optional_vectors_14",
         ]
         for label, fix in (
             ("seed-mix", mix),

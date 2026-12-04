@@ -10,34 +10,22 @@ All 14 selected ALUs and six selected VALUs belong to the compulsory workload. T
 
 ## Service with explicit drop credit
 
-Let `M` be makespan, `S` the original shift count, `K` the 323 optional vector choices already charged in the middle, `P₁₄` the weighted compulsory work issuing before tick 14, and `V₁₄` its compulsory vector count. Let `C` be the number of opportunities linked to actual terminal STORE dates, and `X` the number shifted among those opportunities. Terminal compulsory ALUs are at most `8X` and terminal compulsory VALUs are at most `C−X`. Let `Dₐ` and `Dᵥ` count dropped ALU and VALU issues. The model keeps the original Boolean sum as the objective, `Dₐ + Dᵥ`.
+Let `M` be makespan, `S` the original shift count, `K` the count of the 323 original optional vector choices, `K₁₄` the count among choices whose issues have a proved release of at least 14 and a deadline before the terminal window, `P₁₄` the weighted compulsory work issuing before tick 14, and `V₁₄` its compulsory vector count. Let `C` be the number of opportunities linked to actual terminal STORE dates, and `X` the number shifted among those opportunities. Terminal compulsory ALUs are at most `8X` and terminal compulsory VALUs are at most `C−X`. Let `Dₐ` and `Dᵥ` count dropped ALU and VALU issues. The model keeps the original Boolean sum as the objective, `Dₐ + Dᵥ`.
 
-The total original compulsory ALU and VALU demands are `3239 + 8S` and `6177 − S + K`, respectively. With the drops all in the middle, the separate capacities give
+The compulsory ALU and VALU demands are `3239 + 8S` and `6177 − S`. The width-14 rows also count the `K₁₄` optional VALUs certified to lie entirely in that middle. Three optional guards have proved release 4 and so are omitted from `K₁₄`. The shorter width-three and width-four rows can charge all 323 options because their issues are certified to lie in `[4,M−3)`. With the drops all in the middle, the width-14 capacities give
 
 ```text
 3239 + 8S ≤ (P₁₄ − 8V₁₄) + 12(M − 17) + 8X + Dₐ
-6177 − S + K ≤ V₁₄ + 6(M − 17) + C − X + Dᵥ.
+6177 − S + K₁₄ ≤ V₁₄ + 6(M − 17) + C − X + Dᵥ.
 ```
 
 Their weighted sum gives the width-14 weighted row, with one lane of credit for an ALU drop and eight lanes for a VALU drop. At most six VALU drops can contribute those seven extra lanes each, so a separate row exposes the lower bound directly on the unit-cost drop counter. The two additional rows use the certified startup ceilings of 74 compulsory lanes in ticks 0–2 and 14 compulsory vectors in ticks 0–3. Every drop contributes only the missing middle service of its own engine.
 
-The archived seed uses `S=904, K=0, P₁₄=638, V₁₄=69`. At this mix the weighted width-14 row requires at least 53 dropped lanes because `C ≤ 8`. The separate vector row requires `Dᵥ ≥ 14−C+X`. Only six vector intervals can be dropped, so the seed mix forces all six, `C=8`, and `X=0`. The scalar row then requires at least five ALU drops. The resulting lower bound of 11 applies to the fixed seed mix with all actual store dates and individual modes free. The four-tick vector row also gives `Dᵥ ≥ 905 + K − S` for any schedule with `M ≤ 882`, so the 904-shift tier needs at least one drop even without fixing the startup counts. The six available VALU drops also force the 904-shift tier to use all 882 cycles. The width-three weighted row gives `Dₐ + 8Dᵥ ≥ 8K − 43` at H882, so choosing six or more optional VALUs also requires some dropped work.
+The archived seed uses `S=904, K=0, P₁₄=638, V₁₄=69`. This fixes `K₁₄=0` as well. At this mix the weighted width-14 row requires at least 53 dropped lanes because `C ≤ 8`. The separate vector row requires `Dᵥ ≥ 14−C+X`. Only six vector intervals can be dropped, so the seed mix forces all six, `C=8`, and `X=0`. The scalar row then requires at least five ALU drops. The resulting lower bound of 11 applies to the fixed seed mix with all actual store dates and individual modes free. The four-tick vector row also gives `Dᵥ ≥ 905 + K − S` for any schedule with `M ≤ 882`, so the 904-shift tier needs at least one drop even without fixing the startup counts. The six available VALU drops also force the 904-shift tier to use all 882 cycles. The width-three weighted row gives `Dₐ + 8Dᵥ ≥ 8K − 43` at H882, so choosing six or more optional VALUs also requires some dropped work.
 
-## Matched root results
+## Matched measurements
 
-Both models use the same served drop encoding, exact counters, source witness, seed zero, and four deterministic units per root arm. Every root run returned `UNKNOWN` with zero branches at the requested stop. [Construction and domain reports](drop-service-roots.json.gz)
-
-| Fixed aggregates | Reported cost range, reference → candidate | Reference deterministic units | Candidate deterministic units |
-| --- | --- | ---: | ---: |
-| Seed mix `S=904, K=0, P₁₄=638, V₁₄=69` | 0–20 → 11–20 | 0.583739 | 0.403978 |
-| Only `S=904` | 0–20 → 1–20 | 0.666835 | 0.451100 |
-| Free mix | 0–20 → 0–20 | 0.666973 | 0.667632 |
-
-The seed-mix candidate fixed all six VALU drop bits and reported at least five ALU drops. Fixing only the shift total left each drop bit individually free. The free-mix root raised the reported makespan lower bound from 880 to 881, the shift lower bound from 885 to 899, and the startup lower bounds from zero to 629 weighted lanes and 55 compulsory vectors. The upper bound on optional vector choices moved from 33 to 13. The unrestricted drop lower bound remained zero.
-
-## Unrestricted optimization
-
-At four deterministic units per arm, both models returned `FEASIBLE` at cost 20. Both returned the same complete assignment as the original 20-drop seed, and each independently replayed against its augmented model. The reference consumed 4.000836 deterministic units with 8,654 branches. The service model consumed 4.000628 with 8,594 branches. Neither recorded conflicts or LP iterations in these runs. The reported solver bound moved from −6 to zero, which agrees with the trivial nonnegative objective bound. The service rows tightened the conditional root bounds and the free-mix schedule domains. The observed best assignment and unrestricted lower bound stayed at 20 and zero. [Paired optimization receipt](drop-service-optimization.json)
+The corrected width-14 rows use the certified middle subset. The paired root and unrestricted optimization comparisons are being rerun at four deterministic units per arm.
 
 ## Reproduce
 
