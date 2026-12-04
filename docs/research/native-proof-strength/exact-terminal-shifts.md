@@ -35,7 +35,7 @@ The vector demand also gives `S − X + V₄ ≥ 924 + (8 − C)`. Thus every H8
 
 ## Reproduce
 
-Both arms of the root probe set `M = 882`, `S = 915`, `K = 5`, and translate the four actual terminal store owners from the 883 hint to their equivalent relative dates. The original shift bits for those owners remain free. Both arms contain the exact date/shift channels and the vector row. The candidate adds one scalar row. A root result concerns reported marginal domains under these branch conditions.
+Both arms of the root probe set `M = 882`, `S = 915`, `K = 5`, and translate the four actual terminal store owners from the 883 hint to their equivalent relative dates. The original shift bits for those owners remain free. Both arms contain the exact date/shift channels and the vector row. The candidate adds one scalar row. The control reported `X` in `[0, 5]` and the scalar row narrowed it to `[2, 5]`. All eight original shift bits individually retained domain `[0, 1]`. OR-Tools 9.15.6755 used one worker and seed zero. Both arms returned `UNKNOWN` at the requested root stop with zero branches and consumed 0.286033 deterministic units each out of four. These are marginal domains under the fixed branch conditions. [Matched root receipt](exact-terminal-shifts-root.json)
 
 ```sh
 study=docs/research/native-proof-strength
