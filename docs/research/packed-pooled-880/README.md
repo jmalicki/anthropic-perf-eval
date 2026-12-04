@@ -19,6 +19,8 @@ The matched fixed-engine constructor retained 881 on this source. The paired str
 
 The [879-cycle certificate](target-879.json) allows unrestricted issue clocks throughout the shorter horizon and synchronous scalar encodings of eligible binary vector issues. It keeps the emitted scratch layout and the conservative physical dependencies under both headers. It requires 52,534 priced units against 52,512 available. The executable witness and certificate establish 880 as the optimum for that fixed graph and encoding family.
 
+A separate certificate still requires 52,517 priced units against 52,512 available when scratch words may be reassigned, memory ordering is dropped and eligible vector lanes may issue independently. It retains the selected instruction stream's reaching scratch producers. [Scratch-dataflow proof](https://github.com/jmalicki/anthropic-perf-eval/pull/508)
+
 ## Reproduction
 
 The [memory edges](memory.json.gz) and [calendar](clocks.json.gz) index the ordered physical operations in the [source](source.json.gz). The [executable](kernel.json.gz) contains the resulting re-encoded operations and scratch assignments. The [receipt](receipt.json) records the clock, scratch, symbolic and sampled checks. The constructor uses deterministic list scheduling and first-fit scratch allocation. When the instructions change, the report records any input postpass receipt as parent provenance.
