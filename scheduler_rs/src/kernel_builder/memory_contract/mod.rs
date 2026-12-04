@@ -176,21 +176,16 @@ struct WordHistory<'a> {
     ops: &'a [SsaOp],
     definitions: &'a Definitions,
     word: MemLocation,
-    stores: Vec<(usize, u32)>,
+    stores: Vec<(usize, VReg, u32)>,
 }
 
 impl WordHistory<'_> {
     fn before(&self, position: usize, depth: usize) -> Option<Content> {
-        let stores = self.stores.partition_point(|(store, _)| *store < position);
+        let stores = self.stores.partition_point(|(store, _, _)| *store < position);
         if stores == 0 {
             return Some(BTreeSet::from([None]));
         }
-        let (store, lane) = self.stores[stores - 1];
-        let op = &self.ops[store];
-        let value = op.srcs.get(1)?.as_vreg()?;
-        if access_width(op.opcode, value) != op.mem_loc.map(|loc| loc.width) {
-            return None;
-        }
+        let (store, value, lane) = self.stores[stores - 1];
         self.value(value, lane, store, depth)
     }
 
@@ -246,7 +241,11 @@ fn restores_entry(ops: &[SsaOp], definitions: &Definitions, loc: MemLocation) ->
         for (index, op) in ops.iter().enumerate().filter(|(_, op)| op.writes_memory()) {
             let Some(access) = op.mem_loc.filter(|loc| loc.may_alias(&word)) else { continue };
             let Some(lane) = fixed_lane(access, word) else { return false };
-            history.stores.push((index, lane));
+            let Some(value) = op.srcs.get(1).and_then(Operand::as_vreg) else { return false };
+            if access_width(op.opcode, value) != Some(access.width) {
+                return false;
+            }
+            history.stores.push((index, value, lane));
         }
         history.before(ops.len(), 0) == Some(BTreeSet::from([None]))
     })
@@ -439,6 +438,11 @@ mod tests {
         let mut shifted = ops.clone();
         shifted[0].mem_loc = Some(MemLocation::block(MemRegion::Indices, 1, VLEN as u32));
         assert!(check_store_legality(&shifted, &toy(BORROW), &Toy).is_err());
+
+        let mut mislabeled_width = ops.clone();
+        mislabeled_width[1].opcode = Opcode::Vstore;
+        mislabeled_width[1].srcs[1] = Operand::VReg(VReg::vector(9));
+        assert!(check_store_legality(&mislabeled_width, &toy(BORROW), &Toy).is_err());
 
         let mut escaped = ops.clone();
         escaped[1].mem_loc = Some(MemLocation::word(MemRegion::Indices, 8));
