@@ -113,11 +113,14 @@ def main():
     p.add_argument("--budget", type=float, default=4)
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--probe", type=float, help="paired full-model root budget for each initial mode")
+    mode.add_argument("--compare", type=float, help="paired deterministic budget with the native objective and hint")
     mode.add_argument("--model-only", action="store_true", help="export the strengthened optimizer as binary protobuf")
     args = p.parse_args()
     require(math.isfinite(args.budget) and args.budget > 0, "expected a positive deterministic budget")
     if args.probe is not None:
         require(math.isfinite(args.probe) and args.probe > 0, "expected a positive root budget")
+    if args.compare is not None:
+        require(math.isfinite(args.compare) and args.compare > 0, "expected a positive objective budget")
     left, right, r = build(read_model(args.source), read_model(args.joint), read_model(args.scalar), args.budget)
     if args.model_only:
         with args.output.open("xb") as stream:
@@ -138,6 +141,10 @@ def main():
                 retain_domains=True,
             )
             r["root"].append(comparison.report | {"domains": comparison.domains})
+    if args.compare is not None:
+        from cpsat_lab import compare_proof_effort
+
+        r = compare_proof_effort(left, right, deterministic_budget=args.compare)
     opener = gzip.open if args.output.suffix == ".gz" else open
     with opener(args.output, "xt") as f:
         json.dump(r, f, indent=2)

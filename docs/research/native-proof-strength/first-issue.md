@@ -34,6 +34,10 @@ The six pairs of prices below were specified before the experiment. The table gi
 
 To select rows, enumerate the counts allowed by the four control rows at M = 882 and keep the smallest set of tested prices excluding the same triples (S, K, B) as all six prices. The three selected prices are (1,0), (1,4) and (0,1). They exclude 12 triples from that arithmetic relaxation, including two with K = 1, which the original Boolean encoding already rules out. The remaining ten count triples also violate the new inequalities. This is a comparison of necessary conditions. None of the triples was established to have a complete source schedule.
 
+## Matched optimization
+
+With the original objective and complete 883-cycle hint, both full models finished FEASIBLE at an incumbent of 883 and a lower bound of 882 after a requested 16 deterministic units each. The control took 16.001145 units and explored 19,097 branches. The candidate took 16.000266 units and explored 20,050 branches. Both reported zero conflicts. The added constraints exposed an inference at the root. This budget showed no improvement in the objective bound or incumbent. [Original-objective receipt](first-issue-optimization.json)
+
 ## Deriving constraints on the original variables
 
 For nonnegative integer prices a and v, maximize a times the number of compulsory scalar issues plus v times the number of compulsory vector issues over ticks 0–3. Use the [four-tick projection](startup_scalar_vector_price.py) at the original makespan upper endpoint 12,027. Solve once for each value of B and denote the two proven upper bounds by H(0) and H(1). Each projection keeps the original Boolean encoding, resource limits and relevant guarded precedence implications. Every original schedule restricts to an assignment in its own branch. The [measurement](first_issue_service.py) checks each maximizing assignment against the projected constraints.
@@ -48,7 +52,7 @@ For each branch, divide by the common divisor of the coefficients of M, S and K 
 
 ## Reproduce
 
-Use the two original-objective binary models produced by the joint and scalar-only commands in the [priced service study](priced-service.md). The script checks their hashes. It puts both previously certified constraints on the same baseline. Each root comparison then fixes only M and B. To export the resulting optimizer, replace `--probe 2` with `--model-only` and use a fresh binary output path.
+Use the two original-objective binary models produced by the joint and scalar-only commands in the [priced service study](priced-service.md). The script checks their hashes. It puts both previously certified constraints on the same baseline. Each root comparison then fixes only M and B. To export the resulting optimizer, replace `--probe 2` with `--model-only` and use a fresh binary output path. Use `--compare 16` with a fresh JSON output to repeat the original-objective run.
 
 ```sh
 study=docs/research/native-proof-strength
