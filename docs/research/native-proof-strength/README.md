@@ -178,3 +178,28 @@ With five optional vector issues, at least 71 compulsory lanes must issue in the
 python "$study/startup_signatures.py" "$study/native-control.pb.gz" --horizon 882 --width 3 --budget 1
 python "$study/startup_clipped.py" "$study/native-control.pb.gz" --horizon 882 --width 3 --target 75 --without-choices --budget 3
 ```
+
+## Which full native calendars coexist at 882
+
+Two complete variable assignments at 882 satisfy every original row except the full ALU and VALU cumulatives. They satisfy the original FLOW calendar, FLOW no-overlap, STORE, LOAD and scratch cumulatives, all precedence and encoding constraints, and both endpoint arithmetic capacities. The projected model also retains the certified startup, drain and optional-mode inequalities. Scratch peaks at 1,469 of 1,535 in both assignments. Each assignment fails the original ALU and VALU capacities in the middle, so feasibility of the full native model remains open. [Archived assignments](joint-flow-witness.json.gz) · [Completion and row-replay receipts](joint-flow-receipt.json)
+
+| Changed active issue clocks from the 883 hint | Completion deterministic units | ALU excess issue slots | VALU excess issue slots | Excess in weighted lanes |
+| ---: | ---: | ---: | ---: | ---: |
+| 177 | 0.000055 | 24 | 17 | 160 |
+| 542 | 0.000420 | 14 | 6 | 62 |
+
+The open projection keeps every original choice. During witness construction only, the two completions fix the original Boolean values and the proposed active issue clocks and leave the other variables free. The replay rechecks each full assignment against the open projection and all original constraint rows. The 542-clock assignment concentrates its arithmetic overloads at ticks 846–860; it has no vector vacancy anywhere in the middle. Its nine unused scalar slots occur at ticks 150, 853 and 878. [Per-engine occupancy](joint-flow-energy.json)
+
+Both calendars keep the 883 hint's first 14 ticks, with 86 scalar issues and 69 vector issues for 638 compulsory lanes. The middle has 865 ticks with 51,900 weighted lanes of capacity. The source-certified last three ticks allow at most 64 compulsory lanes. Consequently every 882 calendar with that first-14 core tally must exceed middle arithmetic capacity by at least **53 weighted lanes**. The 542-clock assignment exceeds this floor by nine. In the incumbent mode mix alone, 5,273 total vector issues, a middle capacity of 5,190 and at most eight vector issues in the drain require at least 75 startup vector issues. [Fixed-startup accounting](joint-flow-energy.json)
+
+The seed generator first fixes the source binary variables to the verified hint and extracts clock differences from the active linear and maximum rows. It assigns each engine's active intervals, ordered by incumbent tick and clock ID, cyclically to its issue lanes. If an original edge or selected lane-order edge has zero slack, advancing its successor one tick forces its predecessor to advance as well. Closing these implications from makespan while keeping FLOW, STORE and LOAD lane orders produces the 177 changes. A minimum cut keeping those same hard edges and charging one per broken arithmetic lane-order pair produces the 542 changes. Its cost of 25 measures those lane-order pairs; the actual resource overflows are counted separately from the resulting calendars.
+
+These orders also explain why a larger departure from the incumbent can be necessary. In the extracted fixed-Boolean graph, three inclusion-minimal sets of resource orders have a tight path from a native lower bound to makespan 883. Preserving the VALU lane order alone gives lag 871 from clock `c1228`, whose minimum is 12. Preserving ALU and FLOW order gives lag 882 from `c120`, whose minimum is 1. Preserving ALU and LOAD order gives lag 882 from `c49`, also with minimum 1. These paths apply to the specified lane orders. Any original schedule can choose a different order or a different mode assignment. [Verified order paths and seed regeneration](joint-flow-order.json)
+
+```sh
+study=docs/research/native-proof-strength
+export PYTHONPATH=packages/cpsat_lab:.
+python "$study/joint_flow_order.py" "$study/native-control.pb.gz" --verify-calendars "$study"
+python "$study/joint_flow.py" "$study/native-control.pb.gz" --replay "$study/joint-flow-witness.json.gz"
+python "$study/joint_flow.py" "$study/native-control.pb.gz" --keep-memory --calendar "$study/joint-flow-calendar-542.json" --budget 4
+```

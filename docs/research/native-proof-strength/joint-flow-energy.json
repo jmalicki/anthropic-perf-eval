@@ -1,0 +1,126 @@
+{
+  "horizon": 882,
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "witnesses": {
+    "advance-177": {
+      "actual_core_drain": 64,
+      "actual_core_startup": 638,
+      "actual_middle_weighted_excess": 160,
+      "compulsory_lanes": 52655,
+      "engines": {
+        "cumul_alu": {
+          "drain": 0,
+          "issues": 10471,
+          "middle_overloads": {
+            "848": 2,
+            "851": 4,
+            "858": 2,
+            "872": 6,
+            "874": 4,
+            "877": 2,
+            "878": 4
+          },
+          "middle_vacancies": {
+            "150": 1,
+            "849": 2,
+            "852": 2,
+            "853": 2,
+            "859": 2,
+            "873": 4,
+            "875": 6
+          },
+          "minimum_middle_excess_for_these_endpoint_counts": 5,
+          "startup": 86
+        },
+        "cumul_valu": {
+          "drain": 8,
+          "issues": 5273,
+          "middle_overloads": {
+            "848": 2,
+            "850": 1,
+            "852": 2,
+            "853": 1,
+            "854": 1,
+            "856": 1,
+            "858": 1,
+            "860": 1,
+            "862": 1,
+            "873": 2,
+            "874": 2,
+            "876": 1,
+            "877": 1
+          },
+          "middle_vacancies": {
+            "851": 1,
+            "855": 1,
+            "857": 1,
+            "859": 1,
+            "861": 1,
+            "863": 2,
+            "865": 1,
+            "866": 1,
+            "868": 1,
+            "870": 1
+          },
+          "minimum_middle_excess_for_these_endpoint_counts": 6,
+          "startup": 69
+        }
+      },
+      "middle_ticks": [
+        14,
+        879
+      ],
+      "middle_weighted_capacity": 51900,
+      "minimum_weighted_excess_for_this_startup_tally": 53,
+      "universal_core_drain_upper": 64,
+      "width": 14
+    },
+    "advance-542": {
+      "actual_core_drain": 64,
+      "actual_core_startup": 638,
+      "actual_middle_weighted_excess": 62,
+      "compulsory_lanes": 52655,
+      "engines": {
+        "cumul_alu": {
+          "drain": 0,
+          "issues": 10471,
+          "middle_overloads": {
+            "846": 2,
+            "850": 4,
+            "851": 4,
+            "856": 2,
+            "860": 2
+          },
+          "middle_vacancies": {
+            "150": 1,
+            "853": 2,
+            "878": 6
+          },
+          "minimum_middle_excess_for_these_endpoint_counts": 5,
+          "startup": 86
+        },
+        "cumul_valu": {
+          "drain": 8,
+          "issues": 5273,
+          "middle_overloads": {
+            "848": 3,
+            "850": 1,
+            "851": 1,
+            "854": 1
+          },
+          "middle_vacancies": {},
+          "minimum_middle_excess_for_these_endpoint_counts": 6,
+          "startup": 69
+        }
+      },
+      "middle_ticks": [
+        14,
+        879
+      ],
+      "middle_weighted_capacity": 51900,
+      "minimum_weighted_excess_for_this_startup_tally": 53,
+      "universal_core_drain_upper": 64,
+      "width": 14
+    }
+  }
+}
