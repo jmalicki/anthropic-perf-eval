@@ -67,7 +67,7 @@ def makespan_objective(model):
 def verify_assignment(model, values):
     """Verify a complete assignment for the native scheduling constraint dialect."""
     if len(values) != len(model.variables) or any(
-        val is None or not in_domain(v.domain, val) for v, val in zip(model.variables, values, strict=True)
+        type(val) is not int or not in_domain(v.domain, val) for v, val in zip(model.variables, values, strict=True)
     ):
         raise ValueError("assignment is incomplete or violates a variable domain")
     goal = makespan_objective(model)
