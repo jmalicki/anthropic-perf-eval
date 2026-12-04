@@ -36,3 +36,5 @@ PYTHONPATH=packages/cpsat_lab:. python "$study/service_donor_census.py" \
 ```
 
 The first command reconstructs the integer projection, five middle matchings and original-coordinate guidance point, then compares both artifacts byte-for-byte after decompression. The second emits the seven full-assignment digests and their W1–W14 counts. [Projection and source replay](unconditioned-startup-report.json.gz) · [Original-coordinate guidance](unconditioned-startup-point.json.gz)
+
+A further source replay finds one rational clock assignment satisfying all activated signed precedences and all five middle start-time sums simultaneously. [Middle start-time moments](middle-start-moments.md)
