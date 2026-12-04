@@ -11,6 +11,8 @@ The experiments maximize counted prefix lanes after removing the W6/W7 weighted 
 
 The independently archived integer W6 witness also checks at 251. The 254 W6 point and matching dual give its explicit LP optimum. The W7 GLOP run reported an optimum near 314, but its rounded point failed exact replay; only its exact checked dual upper bound of 314 is reported. Because 314 is above 311, it does not exclude H882 K=5. There is no certified W7 fractional feasibility claim or full schedule here.
 
+A subsequent Z3 QF_LRA witness search pinned 6,796 variables within `1e-8` of zero or one in the numeric W7 point and left 1,865 variables free, with a four-million Z3 resource limit. It was stopped after the 15-minute slot expectation without a solver result; the consumed Z3 resource count was unavailable. This incomplete restricted trial proves neither feasibility nor infeasibility. Its numeric values and individual anchors were not saved before interruption. The [recovery script](recover_lp_point.py) preserves the method and now writes them before the Z3 call, so a future interrupted run retains them. Any point it finds is checked against every original unpinned LP row.
+
 Both runs used OR-Tools 9.15.6755, GLOP seed zero, one thread, an eight-unit deterministic budget and 40,000 iterations. W6 and W7 used 12,091 and 17,197 iterations, respectively. W7 has 8,661 variables and 33,799 LP rows; its added rows include 33 source-audited shared-clock families and 231 date equalities. The full rational receipts retain solver output and dual multipliers. Rebuild and check every source digest, row family, W6 witness and exact certificate without solving:
 
 ```sh
