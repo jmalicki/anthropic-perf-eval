@@ -24,7 +24,7 @@ The nine checked witnesses realize seven distinct triples of modes, ordered by s
 (FLOW, LOAD, LOAD) (LOAD, ALU, ALU)
 ```
 
-The source's complete 883 hint uses `(FLOW, LOAD, LOAD)`; the earlier frontier witness uses the same three modes and reaches 14. That source hint itself is a full 883 schedule, while the 14-start witness is only a startup projection. The [coverage receipt](coverage.json) enumerates the other 19 unobserved triples and the observed/unobserved pairs; unobserved does not mean impossible. No conditional upper bound or loss is asserted for them. The coverage checker validates each witness and verifies the incumbent's three mode bits directly against the original hint.
+The source's complete 883 hint uses `(FLOW, LOAD, LOAD)`; the earlier frontier witness uses the same three modes and reaches 14. That source hint itself is a full 883 schedule, while the 14-start witness is only a startup projection. The [coverage receipt](coverage.json) enumerates the other 19 triples not observed in these initial witnesses. A [subsequent K=5 projection replay](k5-witnesses.md) covers all 27 triples at each of V₄ = 12, 13 and 14; it does not establish full native schedule feasibility. The coverage checker validates each witness and verifies the incumbent's three mode bits directly against the original hint.
 
 ## Reproduce
 
