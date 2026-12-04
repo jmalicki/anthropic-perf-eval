@@ -90,3 +90,28 @@ def test_root_probe_counts_are_exactly_channeled():
     assert dict(zip(cut.vars, cut.coeffs, strict=True)) == {total: 1, k: 1}
     assert cut.domain[-1] == 920
     assert len(shifts) == 3816 and len(extras) == 323
+
+
+def test_replay_rejects_tampered_receipts():
+    import copy
+    import json
+
+    import pytest
+
+    replay = runpy.run_path(str(ROOT / "docs/research/native-w4-service-frontier/replay.py"))["replay"]
+    raw = gzip.decompress((ROOT / "docs/research/native-proof-strength/native-control.pb.gz").read_bytes())
+    receipt = json.loads((ROOT / "docs/research/native-w4-service-frontier/frontier-receipt.json").read_text())
+    for field, value in (("horizon", 881), ("width", 1)):
+        tampered = copy.deepcopy(receipt)
+        tampered[field] = value
+        with pytest.raises(ValueError, match="geometry"):
+            replay(raw, tampered)
+    tampered = copy.deepcopy(receipt)
+    tampered["frontier"][0]["witnessed"] = None
+    with pytest.raises(ValueError, match="witness"):
+        replay(raw, tampered)
+    for field, value in (("core_lanes", [0]), ("engine_counts", [])):
+        tampered = copy.deepcopy(receipt)
+        tampered["frontier"][0]["witnessed"][field] = value
+        with pytest.raises(ValueError, match="calendar"):
+            replay(raw, tampered)
