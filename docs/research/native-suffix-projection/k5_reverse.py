@@ -46,8 +46,11 @@ def audit(raw):
     require(cert["source_sha256"] == digest and cert["horizon"] == HORIZON, "startup certificate differs")
     startup = cert["startup"][-1]
     require(
-        startup["width"] == 3 and startup["horizon"] == HORIZON and startup["source_sha256"] == digest
-        and startup["status"] == "OPTIMAL" and startup["upper"] == 74,
+        startup["width"] == 3
+        and startup["horizon"] == HORIZON
+        and startup["source_sha256"] == digest
+        and startup["status"] == "OPTIMAL"
+        and startup["upper"] == 74,
         "expected exact startup bound",
     )
     source, issues, lags = strengthened_middle_issues(raw, HORIZON)
@@ -61,16 +64,15 @@ def audit(raw):
     charged_issues = [i for i in issues if i.guard in charged and i.resource == "cumul_valu"]
     require(
         Counter(i.guard for i in charged_issues) == Counter({lit: 1 for lit in charged})
-        and all(lit >= 0 for lit in charged) and all(3 <= i.release <= i.deadline < 872 for i in charged_issues),
+        and all(lit >= 0 for lit in charged)
+        and all(3 <= i.release <= i.deadline < 872 for i in charged_issues),
         "expected each charged vector to be strictly before all investigated windows",
     )
     weights = Counter()
     for issue in issues:
         if issue.guard is not None:
             weights[issue.guard] += WEIGHT.get(issue.resource, 0)
-    core = [
-        i for i in issues if i.resource in WEIGHT and (i.guard is None or weights[i.guard] == weights[~i.guard])
-    ]
+    core = [i for i in issues if i.resource in WEIGHT and (i.guard is None or weights[i.guard] == weights[~i.guard])]
     workload = sum(WEIGHT[i.resource] for i in core if i.guard is None)
     workload += sum(w for g, w in weights.items() if g >= 0 and w == weights[~g])
     require(workload == cert["core_lanes"] == 52655, "unexpected compulsory workload")
@@ -100,7 +102,8 @@ def audit(raw):
     calendar = Counter((owner, tick) for owner, tick, _ in vectors)
     owners = {owner for owner, _ in calendar}
     require(
-        len(owners) == 32 and len(vectors) == 128
+        len(owners) == 32
+        and len(vectors) == 128
         and all(calendar[owner, 880] == 1 and calendar[owner, 881] == 3 for owner in owners)
         and all((owner, 881, bit) in vectors for owner, tick, bit in vectors if tick == 880)
         and all(source.variables[bit].name.startswith("shift_") for _, _, bit in vectors),
@@ -132,14 +135,16 @@ def translated_hint(source, raw, seed_values):
         archive["source_sha256"] == sha256(raw).hexdigest() and archive["target"] == HORIZON,
         "warm hint source differs",
     )
-    witness, = [row for row in archive["witnesses"] if row["label"] == "advance-542"]
-    hint = dict(enumerate(witness["assignment"][:len(source.variables)]))
+    (witness,) = [row for row in archive["witnesses"] if row["label"] == "advance-542"]
+    hint = dict(enumerate(witness["assignment"][: len(source.variables)]))
     for key, value in json.loads(seed_values.read_bytes()).items():
         i = int(key)
         require(0 <= i < len(source.variables), "hint update leaves original source")
         domain = list(source.variables[i].domain)
-        require(any(lo <= value <= hi for lo, hi in zip(domain[::2], domain[1::2], strict=True)),
-                "hint update leaves an original domain")
+        require(
+            any(lo <= value <= hi for lo, hi in zip(domain[::2], domain[1::2], strict=True)),
+            "hint update leaves an original domain",
+        )
         hint[i] = value
     return hint, 0
 
@@ -151,8 +156,16 @@ def build(raw, width, seed_values=None):
     tasks = task_list(source)
     symbols = {}
     model, soft = reverse.projection(
-        source, HORIZON, width, bounds, ordinary, guarded, conditional, tasks,
-        translated=(hint, shift), artifacts=symbols,
+        source,
+        HORIZON,
+        width,
+        bounds,
+        ordinary,
+        guarded,
+        conditional,
+        tasks,
+        translated=(hint, shift),
+        artifacts=symbols,
     )
     model.clear_objective()
     mode = symbols["guards"]
@@ -160,8 +173,9 @@ def build(raw, width, seed_values=None):
     require(set(charged) <= mode.keys(), "source Boolean rows omit a charged choice")
     model.add(sum(mode[i] for i in charged) == 5)
 
-    owner_tasks = {clock: index for index, (resource, clock, lit) in enumerate(tasks)
-                   if resource == "cumul_store" and lit is None}
+    owner_tasks = {
+        clock: index for index, (resource, clock, lit) in enumerate(tasks) if resource == "cumul_store" and lit is None
+    }
     owners = sorted({i for i, _, _ in groups})
     events = {(owner, tick): symbols["issues"][owner_tasks[owner], tick] for owner in owners for tick in (880, 881)}
     for tick in (880, 881):
@@ -244,20 +258,30 @@ def replay(model, data, values):
     k_modes = [i for i in charged if values[symbols["guards"][i].index]]
     require(len(k_modes) == 5, "projected charged mode count differs")
     for (owner, tick, bit), symbol in xs.items():
-        require(values[symbol.index] == values[events[owner, tick].index] * values[symbols["guards"][bit].index],
-                "terminal shift channel replay differs")
+        require(
+            values[symbol.index] == values[events[owner, tick].index] * values[symbols["guards"][bit].index],
+            "terminal shift channel replay differs",
+        )
     calendar = []
     for tick in range(HORIZON - report["width"], HORIZON):
         engines = {resource: sum(values[v.index] for v in symbols["bins"][resource, tick]) for resource in CAPACITY}
         valu = sum(values[v.index] for v in core_at_tick["cumul_valu", tick])
         alu = sum(values[v.index] for v in core_at_tick["cumul_alu", tick])
-        calendar.append({
-            "tick": tick, "engines": engines, "core_valu": valu, "core_alu": alu, "weight": alu + 8 * valu,
-        })
+        calendar.append(
+            {
+                "tick": tick,
+                "engines": engines,
+                "core_valu": valu,
+                "core_alu": alu,
+                "weight": alu + 8 * valu,
+            }
+        )
     drain = sum(row["weight"] for row in calendar if row["tick"] >= DRAIN_BEGIN)
     mid = sum(row["weight"] for row in calendar if row["tick"] < DRAIN_BEGIN)
-    require(mid >= report["minimum_middle_work"] and 61 <= drain <= 64
-            and mid + drain >= report["minimum_combined_work"], "weighted service differs")
+    require(
+        mid >= report["minimum_middle_work"] and 61 <= drain <= 64 and mid + drain >= report["minimum_combined_work"],
+        "weighted service differs",
+    )
     return {
         "calendar": calendar,
         "X": x,
@@ -265,9 +289,7 @@ def replay(model, data, values):
         "terminal_shift_groups": x_groups,
         "actual_drain_weight": drain,
         "actual_middle_weight": mid,
-        "selected_store_owners": [
-            {"clock": i, "tick": t} for (i, t), ev in sorted(events.items()) if values[ev.index]
-        ],
+        "selected_store_owners": [{"clock": i, "tick": t} for (i, t), ev in sorted(events.items()) if values[ev.index]],
         "every_projected_row_verified": True,
     }
 
@@ -323,10 +345,15 @@ def main():
     response = solver.response_proto
     require(status != cp_model.MODEL_INVALID, response.solution_info)
     result = {
-        "status": solver.status_name(status), "ortools_version": ortools.__version__,
-        "num_workers": 1, "random_seed": 0, "linearization_level": 2,
-        "deterministic_budget": args.budget, "deterministic_time": response.deterministic_time,
-        "branches": response.num_branches, "conflicts": response.num_conflicts,
+        "status": solver.status_name(status),
+        "ortools_version": ortools.__version__,
+        "num_workers": 1,
+        "random_seed": 0,
+        "linearization_level": 2,
+        "deterministic_budget": args.budget,
+        "deterministic_time": response.deterministic_time,
+        "branches": response.num_branches,
+        "conflicts": response.num_conflicts,
     }
     if args.seed_values is not None:
         result["seed_override_sha256"] = sha256(args.seed_values.read_bytes()).hexdigest()
