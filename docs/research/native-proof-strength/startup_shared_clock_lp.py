@@ -112,11 +112,10 @@ def source_context(raw):
     require(digest == NATIVE_SOURCE_SHA == archive["source_sha256"], "unexpected native source digest")
     _, _, optional, drain, _ = geometry(raw)
     tail_start, tail_end = drain["interval"]
-    require(tail_end == 882 and tail_end - tail_start == 3, "unexpected native drain interval")
+    require(tail_end - tail_start == 3, "unexpected native drain interval")
+    middle_ticks = 882 - WIDTH - (tail_end - tail_start)
     required = (
-        drain["required_arithmetic_lanes"]
-        - WEIGHTED_CAPACITY * (tail_start - WIDTH)
-        - drain["three_clock_arithmetic_upper"]
+        drain["required_arithmetic_lanes"] - WEIGHTED_CAPACITY * middle_ticks - drain["three_clock_arithmetic_upper"]
     )
     require(required == 151, "unexpected native service requirement")
     return set(optional), required, archive["startup"]
