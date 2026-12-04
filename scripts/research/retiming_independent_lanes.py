@@ -81,6 +81,10 @@ def measure(tape, budget, *, target=None):
             best = output
     if best is not tape and "physical_postpass" in best:
         best["parent_physical_postpass"] = best.pop("physical_postpass")
+    report["best_verified_cycles"] = simulator_cycles(best["instrs"])
+    if target is not None:
+        report["target"] = target
+        report["target_met"] = report["best_verified_cycles"] <= target
     return report, best
 
 
@@ -88,19 +92,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--deterministic-time", required=True, type=float)
-    parser.add_argument("--target", type=int)
-    parser.add_argument("--out", type=Path)
+    parser.add_argument("--target", type=int, help="require a verified tape at or below this cycle count")
+    parser.add_argument("--out", type=Path, help="save the verified result if the requested target is met")
     args = parser.parse_args()
     if not math.isfinite(args.deterministic_time) or args.deterministic_time <= 0:
         parser.error("deterministic time must be finite and positive")
     if args.target is not None and args.target < 1:
         parser.error("target must be positive")
     report, best = measure(read_json(args.source), args.deterministic_time, target=args.target)
+    missed_target = report.get("target_met") is False
     if args.out:
-        with args.out.open("x") as stream:
-            json.dump(best, stream, separators=(",", ":"))
+        report["output_written"] = not missed_target
+        if not missed_target:
+            with args.out.open("x") as stream:
+                json.dump(best, stream, separators=(",", ":"))
     print(json.dumps(report, indent=2))
+    return int(missed_target)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

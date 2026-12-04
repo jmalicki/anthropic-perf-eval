@@ -670,3 +670,37 @@ def test_independent_vector_warm_calendar_fits_saturated_engines():
     assert report["independent"]["cycles"] == 1
     assert report["optional_vectors"] == 6
     assert report["independent"]["scalarized_vectors"] == 0
+
+
+@pytest.mark.parametrize(("target", "status"), [(1, 1), (2, 0), (None, 0)])
+def test_independent_cli_only_writes_tapes_meeting_target(monkeypatch, tmp_path, capsys, target, status):
+    import json
+    import sys
+
+    from scripts.research.retiming_independent_lanes import main
+
+    source = tmp_path / "source.json"
+    output = tmp_path / "candidate.json"
+    tape = {
+        "forest_height": 10,
+        "batch_size": 256,
+        "rounds": 16,
+        "instrs": [{"load": [["const", 1, 42]]}, {"store": [["store", 0, 1]]}],
+    }
+    source.write_text(json.dumps(tape))
+    argv = ["retiming_independent_lanes", str(source), "--deterministic-time", "0.1", "--out", str(output)]
+    if target is not None:
+        argv.extend(["--target", str(target)])
+    monkeypatch.setattr(sys, "argv", argv)
+
+    assert main() == status
+    report = json.loads(capsys.readouterr().out)
+    assert report["best_verified_cycles"] == 2
+    if target is not None:
+        assert report["target"] == target
+        assert report["target_met"] is (status == 0)
+    assert report["output_written"] is (status == 0)
+    assert output.exists() is (status == 0)
+    if output.exists():
+        emitted = json.loads(output.read_text())
+        assert kernel_lift.simulator_cycles(emitted["instrs"]) == 2

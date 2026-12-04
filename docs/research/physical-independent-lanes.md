@@ -19,7 +19,7 @@ Both models used one worker, seed zero, OR-Tools 9.15.6755, and a requested budg
 | Synchronous VALU shifts | 18,373 | 178,202 | 0.018744348 | 2.000373884 | Feasible at 881, lower bound 879 |
 | Independent scalar clocks | 41,861 | 350,852 | 0.039400066 | 2.001166371 | Feasible at 881, lower bound 879 |
 
-Both returned the original instruction digest and passed the dual-header memory replay. Neither incumbent chose any scalarized vectors.
+Both returned the original instruction digest and passed the dual-header memory replay. Neither incumbent chose any scalarized vectors. [Solver and replay receipt](physical-independent-lanes/packed-881.json)
 
 Replay with the packed output from the literal-port study and the solver slot.
 
@@ -29,3 +29,5 @@ python -m scripts.build_slot run --slot S --who independent-native-lanes \
   python -m scripts.research.retiming_independent_lanes "$PACKED_TAPE" \
     --deterministic-time 2 --out /tmp/native-independent-lanes.kernel.json
 ```
+
+With an explicit `--target`, the command exits with status 1 when the best verified tape exceeds the target, reports `target_met: false`, and leaves the requested output path untouched. Without a target, it can write the original tape as a verified fallback.
