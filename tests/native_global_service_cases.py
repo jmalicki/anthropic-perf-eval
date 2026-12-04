@@ -1,4 +1,5 @@
 from itertools import product
+import json
 from pathlib import Path
 
 from ortools.sat import cp_model_pb2
@@ -78,3 +79,21 @@ def test_translated_nonnegative_time_cannot_mask_negative_source_work(monkeypatc
     verify_assignment(proto, hint_values(proto))
     with pytest.raises(ValueError, match="before tick zero"):
         geometry(proto.SerializeToString(deterministic=True))
+
+
+def test_transferred_solution_keeps_original_coordinates_for_compiler_replay(monkeypatch, tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
+        monkeypatch.syspath_prepend(str(root / folder))
+    from endpoint import read_model
+    from scripts.research.cpsat_schedule_crossover import verify_assignment
+    from transfer_service import build, solve_for_replay
+
+    raw = read_model(root / "docs/research/cpsat-lab-three-round/native-model.pb.gz")
+    candidate, _ = build(raw, budget=1)
+    directory = tmp_path / "replay"
+    report = solve_for_replay(raw, candidate, directory, budget=1, backstop=60)
+    assert report["status"] in ("FEASIBLE", "OPTIMAL")
+    assert (directory / "model.pb").read_bytes() == raw
+    values = json.loads((directory / "solution.json").read_text())
+    verify_assignment(candidate, values)
