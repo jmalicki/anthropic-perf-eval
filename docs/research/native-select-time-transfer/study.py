@@ -7,6 +7,7 @@ import gzip
 from hashlib import sha256
 from itertools import product
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -256,7 +257,9 @@ def in_domain(v, repeated):
 def check_assignment(model, values):
     require(len(values) == len(model.proto.variables), "projection assignment is incomplete")
     for var, value in zip(model.proto.variables, values, strict=True):
-        require(in_domain(value, var.domain), "projection variable violates its domain")
+        require(
+            type(value) is int and in_domain(value, var.domain), "projection variable must be an integer in its domain"
+        )
 
     def lit(i):
         return values[max(i, ~i)] == int(i >= 0)
@@ -469,6 +472,8 @@ def main():
     parser.add_argument("--budget", default=1.0, type=float)
     parser.add_argument("--replay-only", action="store_true", help="skip H53 solver arms")
     args = parser.parse_args()
+    if not math.isfinite(args.budget) or args.budget <= 0:
+        parser.error("expected a positive finite deterministic budget")
     source = load_source(args.source)
     source_values_raw = gzip.decompress((NATIVE / "native-54.solution.json.gz").read_bytes())
     source_values = json.loads(source_values_raw)
