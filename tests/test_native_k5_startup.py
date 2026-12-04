@@ -1,4 +1,5 @@
 """Replay the source-bound K5 startup projection witness."""
+
 import gzip
 import importlib.util
 import json
@@ -39,7 +40,9 @@ def test_receipt_write_is_exclusive(tmp_path):
     import pytest
 
     root = Path(__file__).resolve().parents[1]
-    spec = importlib.util.spec_from_file_location("native_k5_write_study", root / "docs/research/native-k5-startup/study.py")
+    spec = importlib.util.spec_from_file_location(
+        "native_k5_write_study", root / "docs/research/native-k5-startup/study.py"
+    )
     study = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(study)
     output = tmp_path / "output.gz"
