@@ -19,7 +19,7 @@ The smaller proof uses [3,880), keeps the VALU prefix classification and the sto
 | Drop the VALU prefix classification | 5,254 | 8 |
 | Drop the suffix store classification and dates | 5,254 | 8 |
 
-The reduced proof needs just eleven source clock releases and eleven source store deadlines. Six of the deadlines use tick 877. The other five come from translated store placements at ticks 878, 879, and 880. The path traces keep the eleven deadline inequalities. They do not require those stores to start at the exact translated ticks. The projected workload falls when relevant mode presences or clock facts change, and the row stays valid. [Source-bound checks and clock facts](anchored-hall-receipt.json)
+The reduced proof needs just eleven source clock releases and eleven source store deadlines. Six of the deadlines use tick 877. The other five come from translated store placements at ticks 878, 879, and 880. Each clock fact supports one distinct counted issue. Any 20 of the 22 facts suffice for a one-issue deficit with the hinted modes. The path traces keep the eleven deadline inequalities. They do not require those stores to start at the exact translated ticks. The projected workload falls when relevant mode presences or clock facts change, and the row stays valid. [Source-bound checks and clock facts](anchored-hall-receipt.json)
 
 ## Lift the projection
 
@@ -28,6 +28,17 @@ For an issue to count, its original presence must be true and both supporting pa
 Group issues that share the same clock facts. Each group contributes an affine sum of original presence literals if its clock facts hold, and zero otherwise. This preserves each polarity and uses the same original mode variable wherever it occurs. The generated model adds 45 variables and 91 rows for 22 reified clock predicates, 22 auxiliary group scores, and the makespan predicate. It keeps the original objective, all original clock and mode domains, and all original constraints. The lifted capacity row applies at makespan 882. It leaves longer and shorter makespans representable as in the source.
 
 The unaggregated boundaries give tight windows given the selected assumptions. Proving a global cutoff requires covering every feasible boundary and mode assignment with valid certificates or showing independently that the remaining assignments have no full schedule.
+
+## Full optimization result
+
+Both arms used the independently certified lower bound of 882, the original 883 hint, one worker, seed zero, and eight deterministic units. The Hall arm added only the conditional row and its definitions.
+
+| Arm | Status | Incumbent | Lower bound | Branches | Consumed deterministic units |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Certified lower bound | FEASIBLE | 883 | 882 | 11,905 | 8.000893 |
+| Certified lower bound and Hall row | FEASIBLE | 883 | 882 | 10,668 | 8.001144 |
+
+Both runs reported zero conflicts. The row ruled out the checked endpoint and mode pattern, and the full solver ended with the same incumbent and bound in each arm. [Matched receipt](anchored-hall-optimization.json)
 
 ## Reproduce
 
