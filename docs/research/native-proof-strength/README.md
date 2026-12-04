@@ -142,3 +142,24 @@ The unrestricted baseline reproduced its archived proto hash and solver measurem
 study=docs/research/native-proof-strength
 PYTHONPATH=packages/cpsat_lab:. python "$study/choice_compare.py" "$study/native-control.pb.gz" --budget 4 --split
 ```
+
+## Native constant choices in the startup window
+
+At a makespan of at most 882, no more than **five** of the 323 optional vector issues can be active. At most two can be shared subtracts and at most four can be FMA selects. In particular, all three shared groups of size 64 cannot be active together. The complete 883 assignment verifies with the strengthened rows present in the unrestricted optimizer. [Source-bound cut and fixed-hint receipt](startup-choice-cut.json)
+
+The previous startup projection exposed individual encoding bits without their joint choice rules. Its archived six-tick schedule with 149 idle core lanes sets all nine bits of the three ternary constant sites to zero. Native rows 235422, 235443 and 235483 each require exactly one bit at their site. Every bit of those rows is already assigned in the projected witness, so later issue placements cannot repair these violations. The earlier projection also admits verified 149-idle calendars through width eight. These assignments certify feasibility only for that projection. The unrestricted width-14 projection remained unresolved in the recorded trials. [Earlier projection witnesses and search receipts](prefix-idle-receipt.jsonl)
+
+The strengthened projection copies 393 original Boolean linear rows and 256 Boolean clauses with their signed guards, sharing the same variables used for interval presence and guarded precedences. It also receives the clock lags with Boolean offsets. The maximum compulsory arithmetic work in the first three ticks falls from 84 to **74**. The maxima through the first four widths are 8, 40, 74 and 134. At widths five through eight, the three-unit search budgets yielded no additional clock-capacity loss beyond the 106 lanes already forced idle. [Width-by-width results](startup-widths.jsonl)
+
+An independent encoding clips each source clock to the end of the startup window. An early issue retains its actual integer clock and engine interval. Source precedences into an early clock still hold with clipped predecessors, and an early optional interval retains its original presence guard. Exact clock positions also enforce the five per-tick issue capacities. This model uses the three original exactly-one rows and the original difference closure. It omits scratch, later engine capacity, the other Boolean rows and the extra clock-lag projections. Any complete source schedule still induces a clipped assignment. Requiring 75 compulsory lanes in three ticks made the independent projection infeasible in 1.313705 deterministic units. [Independent feasibility check](startup-clipped.json)
+
+At 882, the launch credit of 74, middle capacity of 52,560 and drain credit of 64 leave 43 lanes after the 52,655 compulsory lanes. Each charged selector adds eight lanes wholly inside that same middle. Integer rounding gives a maximum count of five. The exact producer OR partition then gives the separate bounds on subtracts and selects. The optional emitted model relates actual prefix work and actual store placements to those charges under the makespan guard.
+
+```sh
+study=docs/research/native-proof-strength
+export PYTHONPATH=packages/cpsat_lab:.
+python "$study/startup_choices.py" "$study/native-control.pb.gz" --horizon 882 --width 8 --budget 3
+python "$study/startup_clipped.py" "$study/native-control.pb.gz" --horizon 882 --width 3 --target 75 --budget 8
+python "$study/startup_choice_cut.py" "$study/native-control.pb.gz" --horizon 882 --budget 3
+python "$study/prefix_idle.py" "$study/native-control.pb.gz" --replay "$study/prefix-idle-receipt.jsonl"
+```
