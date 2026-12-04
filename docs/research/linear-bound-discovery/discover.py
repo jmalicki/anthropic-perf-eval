@@ -134,6 +134,7 @@ def discover(model, rows, target, guards=(), max_pairs=10000):
         source_lower=model.variables[target].domain[0],
         bound=best_bound,
         input_sides=initial,
+        max_pairs=max_pairs,
         pairs_tried=attempts,
         pair_budget_reached=limited,
     )
