@@ -1,0 +1,57 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "fixture_sha256": "2f16803eb83dc9127e5c2d2110195391a19055a6a951c5bff5143e80de278e42",
+  "horizon": 882,
+  "source_hint_makespan": 883,
+  "active_issues": 18355,
+  "engine_counts": {
+    "cumul_valu": 5273,
+    "cumul_alu": 10471,
+    "cumul_load": 1655,
+    "cumul_store": 95,
+    "cumul_flow": 861
+  },
+  "peak": {
+    "cumul_alu": 12,
+    "cumul_valu": 6,
+    "cumul_flow": 1,
+    "cumul_load": 2,
+    "cumul_store": 2
+  },
+  "direct_positive_edges": 40830,
+  "failed_positive_edges": 0,
+  "failed_direct_by_lag": {
+    "0": 376
+  },
+  "failed_two_edge_paths": 4925,
+  "original_path": {
+    "source": [
+      10,
+      "c10",
+      2
+    ],
+    "intermediate": [
+      12036,
+      "completion_c10"
+    ],
+    "target": [
+      11,
+      "c11",
+      2
+    ],
+    "lags": [
+      0,
+      1
+    ],
+    "source_rows": [
+      [
+        31810,
+        "completion_ge_start_10"
+      ],
+      [
+        225632,
+        "consumer_after_completion_11_10"
+      ]
+    ]
+  }
+}
