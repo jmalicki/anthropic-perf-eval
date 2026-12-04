@@ -2,6 +2,7 @@
 
 import argparse
 import gzip
+import hashlib
 import importlib.util
 import json
 from fractions import Fraction
@@ -51,12 +52,14 @@ def build(width):
     grouped = channels(model, symbols, width=width)
     added = strengthen(model, grouped, "joint")
     raw = study.read_model(ROOT / "docs/research/native-proof-strength/native-control.pb.gz")
+    study.require(hashlib.sha256(raw).hexdigest() == study.SHA, "shared-clock source mismatch")
     original = cp_model_pb2.CpModelProto.FromString(raw)
     audit, _ = shared_clock_rows(original, model, symbols, grouped)
     return model, added, audit
 
 
 def replay(width, receipt):
+    study.require(type(width) is int and width in (6, 7), "expected width 6 or 7")
     model, added, audit = build(width)
     lp = build_boolean_lp(model)
     study.require(receipt["source_sha256"] == study.SHA and receipt["width"] == width, "source mismatch")
