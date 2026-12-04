@@ -29,6 +29,42 @@ def test_first_arithmetic_guard_must_have_eight_opposite_lanes(monkeypatch):
         first_shift(source, tasks, symbols, terms)
 
 
+def test_composite_rejects_coordinated_first_issue_receipt_and_manifest_changes(monkeypatch):
+    root = Path(__file__).resolve().parents[1]
+    study = root / "docs/research/native-proof-strength"
+    monkeypatch.syspath_prepend(str(study))
+    monkeypatch.syspath_prepend(str(root / "packages/cpsat_lab"))
+    import composite_decision as composite
+
+    raw = composite.read_model(study / "native-control.pb.gz")
+    manifest = json.loads(composite.read_model(study / "composite-rows.json"))
+    source, _, _ = composite.verified_candidates(raw, manifest)
+    sections = {group["pr"]: group["rows"] for group in manifest["groups"]}
+    item = sections[581][0]
+    row = cp_model_pb2.ConstraintProto(name=item["name"])
+    row.linear.vars.append(composite.unique_variable(source, "total_shifted_ops"))
+    row.linear.coeffs.append(1)
+    row.linear.domain.extend([905, (1 << 63) - 1])
+    item["encoded"] = row.SerializeToString(deterministic=True).hex()
+
+    first = sections[554] + sections[569] + sections[581]
+    manifest["ancestors"]["first"] = composite.digest(composite.append_rows(source, first))
+    manifest["composite_sha256"] = composite.digest(
+        composite.append_rows(source, first + sections[575] + sections[586])
+    )
+    receipt_path = study / "first-issue-receipt.json.gz"
+    read_model = composite.read_model
+    receipt = json.loads(read_model(receipt_path))
+    receipt["candidate_sha256"] = manifest["ancestors"]["first"]
+
+    def replaced_receipt(path):
+        return json.dumps(receipt).encode() if path == receipt_path else read_model(path)
+
+    monkeypatch.setattr(composite, "read_model", replaced_receipt)
+    with pytest.raises(ValueError, match="composite optimizer digest differs from the certified assembly"):
+        composite.verified_candidates(raw, manifest)
+
+
 def test_native_first_compulsory_group(monkeypatch):
     study = Path(__file__).resolve().parents[1] / "docs/research/native-proof-strength"
     monkeypatch.syspath_prepend(str(study))
