@@ -16,3 +16,7 @@ python scripts/build_slot.py run --slot S --who k5 --purpose 'K5 startup' --minu
 The checked W5 projection produced `[8, 10, 55, 60, 58]` counted lanes in 7.914314 deterministic units. The W6 run with nested floors transferred 3,290 hints and returned UNKNOWN at 12.018483 units. The matched no-floor arm found the W6 projection `[8, 9, 54, 60, 60, 60]` at 3.697904 units; this assignment also replays against every nested floor. These results demonstrate a reversal for this seed, not a general performance claim. The additional V4=13 branch is UNKNOWN at 24.057896 units. A W7 continuation from the checked W6 hint without nested floors returned UNKNOWN at 24.000609 deterministic units; with nested and split floors it returned UNKNOWN at 24.005739 units. The hints are suggestions, not restrictions on later assignments. No full K5 infeasibility is established.
 
 Each middle tick must issue exactly six counted vector operations and at least nine counted scalar operations: five vectors and twelve scalars reach only 52 lanes. The optional `--split` rows expose that consequence and the corresponding scalar interval floors; they do not restrict any H882 K=5 schedule.
+
+The [source clock audit](load-clocks.md) derives forced LOAD and VALU dates
+and the gate occupancy of the first two ticks in all six tight terminal-credit
+branches.
