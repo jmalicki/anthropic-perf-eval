@@ -2,6 +2,9 @@
 
 from collections import Counter
 from itertools import product
+from pathlib import Path
+import subprocess
+import sys
 
 from ortools.sat import cp_model_pb2
 
@@ -10,6 +13,19 @@ from terminal_ancestry_cut import equality_flag, five_choice_shift_patterns
 
 
 def main():
+    for budget in ("inf", "0", "-1", "nan"):
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).with_name("terminal_ancestry_cut.py")),
+                "missing-input.pb",
+                "--compare",
+                budget,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 2 and "positive finite deterministic budget" in proc.stderr
     m = cp_model_pb2.CpModelProto()
     for _ in range(3):
         m.variables.add(domain=[0, 1])

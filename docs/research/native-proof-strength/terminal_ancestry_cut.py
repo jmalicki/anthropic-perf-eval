@@ -4,6 +4,7 @@ import argparse
 from hashlib import sha256
 from itertools import product
 import json
+import math
 from pathlib import Path
 
 import ortools
@@ -161,8 +162,10 @@ if __name__ == "__main__":
     p.add_argument("source", type=Path)
     p.add_argument("--compare", type=float)
     args = p.parse_args()
+    if args.compare is not None and (not math.isfinite(args.compare) or args.compare <= 0):
+        p.error("--compare requires a positive finite deterministic budget")
     baseline, candidate, flags, summary = build(read_model(args.source))
     print(json.dumps({"certificate": summary}), flush=True)
-    if args.compare:
+    if args.compare is not None:
         for label, model in (("baseline", baseline), ("candidate", candidate)):
             print(json.dumps({label: decide(model, flags, args.compare)}), flush=True)
