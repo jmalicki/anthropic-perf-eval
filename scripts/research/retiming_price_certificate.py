@@ -76,34 +76,43 @@ def issue_resources(issues, capacities, project_valu_shift):
     return projected, {**capacities, lanes: capacities["alu"] + VLEN * capacities["valu"]}
 
 
+def expand_binary_lanes(graph):
+    """Expand binary vectors while retaining physical per-word and memory dependencies."""
+    ops = []
+    groups = []
+    for op in graph.ops:
+        first = len(ops)
+        if op.engine != "valu" or op.slot[0] in NON_SHIFTABLE:
+            ops.append(replace(op, index=first))
+        else:
+            opcode, dest, left, right = op.slot
+            for lane in range(VLEN):
+                reads = [left + lane, right + lane]
+                word = dest + lane
+                ops.append(KOp(len(ops), op.cycle, "alu", [opcode, word, *reads], reads, [word]))
+        groups.append(tuple(range(first, len(ops))))
+
+    edges, raw = scratch_edges(ops)
+    memory = {}
+    for (a, b), lag in graph.memory.items():
+        edge = groups[a][0], groups[b][0]
+        memory[edge] = lag
+        edges[edge] = max(lag, edges.get(edge, 0))
+        if (a, b) in graph.raw:
+            raw.add(edge)
+    return ops, edges, raw, memory, groups
+
+
 def independent_lane_issues(graph, demand):
     """Relax binary vector issues into eight independently timed lane demands.
 
     Charging scalarized lanes only against combined throughput admits both an
     intact vector and any legal interleaving of its scalar instructions.
     """
-    ops = []
+    ops, edges, _, _, groups = expand_binary_lanes(graph)
     relaxed_demand = []
-    original_to_first = []
-    for op, resources in zip(graph.ops, demand, strict=True):
-        original_to_first.append(len(ops))
-        if op.engine != "valu" or op.slot[0] in NON_SHIFTABLE:
-            ops.append(replace(op, index=len(ops)))
-            relaxed_demand.append(resources)
-            continue
-        opcode, dest, left, right = op.slot
-        for lane in range(VLEN):
-            reads = [left + lane, right + lane]
-            word = dest + lane
-            ops.append(KOp(len(ops), op.cycle, "alu", [opcode, word, *reads], reads, [word]))
-            relaxed_demand.append({"arithmetic lanes": 1})
-
-    edges, _ = scratch_edges(ops)
-    # The memory proof already includes both header layouts. Its endpoints
-    # remain whole instructions, even when they depend on a split scratch value.
-    for (source, dest), lag in graph.memory.items():
-        edge = original_to_first[source], original_to_first[dest]
-        edges[edge] = max(lag, edges.get(edge, 0))
+    for indices, resources in zip(groups, demand, strict=True):
+        relaxed_demand.extend([{"arithmetic lanes": 1}] * VLEN if len(indices) > 1 else [resources])
     return ops, edges, relaxed_demand
 
 

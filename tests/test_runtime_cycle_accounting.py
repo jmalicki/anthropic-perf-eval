@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -84,7 +85,7 @@ def test_two_layout_replay_reports_frozen_sampled_max_for_different_paths(monkey
 
     # The local optimized reference has a special rounds=0 finalization.
     monkeypatch.setattr(problem, "reference_kernel2", lambda mem: iter([mem]))
-    from solver.count_bounds.replay import simulate_samples
+    from solver.count_bounds.replay import ReplayFailure, simulate_samples
 
     parities = {}
     for seed in range(30):
@@ -107,13 +108,18 @@ def test_two_layout_replay_reports_frozen_sampled_max_for_different_paths(monkey
         {"alu": [["+", 7, 0, 0]]},
         {"flow": [["halt"]]},
     ]
-    result = simulate_samples(
-        {"instrs": instrs, "forest_height": 1, "batch_size": 16, "rounds": 0, "values_only": True},
-        seeds=tuple(parities.values()),
-    )
+    kernel = {"instrs": instrs, "forest_height": 1, "batch_size": 16, "rounds": 0, "values_only": True}
+    seeds = tuple(parities.values())
+    result = simulate_samples(kernel, seeds=seeds)
     frozen = [s["cycles"] for s in result["samples"] if s["layout"].endswith("frozen_problem")]
     assert len(set(frozen)) == 2 and result["cycles"] == max(frozen)
     assert result["score_kind"] == "sampled_frozen_max_not_proven_worst"
+    assert simulate_samples({**kernel, "n_nodes": 3}, seeds=seeds) == result
+    with pytest.raises(ReplayFailure, match="kernel n_nodes=2 conflicts with benchmark header n_nodes=3"):
+        simulate_samples({**kernel, "n_nodes": 2}, seeds=seeds)
+    declared = {"preconditions": {"header-matches-shape": {"n_nodes": 2}}}
+    with pytest.raises(ReplayFailure, match="header-matches-shape n_nodes=2 conflicts"):
+        simulate_samples({**kernel, "memory_contract": declared}, seeds=seeds)
 
 
 def test_straight_line_lifter_refuses_branch_image():
@@ -121,3 +127,106 @@ def test_straight_line_lifter_refuses_branch_image():
 
     with pytest.raises(ValueError, match="execution-path graph"):
         simulator_cycles(diamond())
+
+
+def test_saved_kernel_records_only_nonstandard_node_counts(tmp_path):
+    path = tmp_path / "kernel.json"
+    accounting.save_kernel_to_json([], path, 1, 16, 2, 123, n_nodes=3)
+    standard = json.loads(path.read_text())
+    assert "n_nodes" not in standard
+    accounting.save_kernel_to_json([], path, 1, 16, 2, 123, n_nodes=2)
+    assert json.loads(path.read_text()) == {**standard, "n_nodes": 2}
+
+
+def test_validate_only_checks_node_count_and_accepts_bare_tape(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "kernel.json"
+    instrs = [{"flow": [["halt"]]}]
+    cli = [
+        "generate_ssa_kernel.py",
+        "--validate-only",
+        str(path),
+        "--forest-height",
+        "1",
+        "--batch-size",
+        "0",
+        "--rounds",
+        "1",
+        "--seed",
+        "1",
+    ]
+    monkeypatch.setattr(sys, "argv", cli)
+    accounting.save_kernel_to_json(instrs, path, 1, 0, 1, 1, n_nodes=2)
+    assert accounting.main() == 1
+    assert "saved kernel n_nodes=2 conflicts with benchmark header n_nodes=3" in capsys.readouterr().out
+
+    accounting.save_kernel_to_json(instrs, path, 1, 0, 1, 1)
+    assert accounting.main() == 0
+    saved = json.loads(path.read_text())
+    saved["memory_contract"] = {"preconditions": {"header-matches-shape": {"n_nodes": 2}}}
+    path.write_text(json.dumps(saved))
+    assert accounting.main() == 1
+    assert "saved kernel header-matches-shape n_nodes=2 conflicts" in capsys.readouterr().out
+
+    # Without a saved seed validation uses CLI parameters, but any shape fields
+    # the tape supplies must still agree with the simulated input.
+    del saved["seed"], saved["memory_contract"]
+    path.write_text(json.dumps(saved))
+    assert accounting.main() == 0
+    path.write_text(json.dumps({**saved, "forest_height": 2, "n_nodes": 3}))
+    assert accounting.main() == 1
+    assert "saved kernel forest_height=2 conflicts" in capsys.readouterr().out
+
+    path.write_text(json.dumps(instrs))
+    assert accounting.main() == 0
+    monkeypatch.setattr(sys, "argv", cli + ["--n-nodes", "2"])
+    assert accounting.main() == 1
+    assert "CLI n_nodes=2 conflicts with benchmark header n_nodes=3" in capsys.readouterr().out
+
+
+def test_validate_build_refuses_custom_node_count_before_build(tmp_path, monkeypatch, capsys):
+    kernel = tmp_path / "kernel.json"
+    schedule = tmp_path / "schedule.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "generate_ssa_kernel.py",
+            "--validate",
+            "--use-greedy",
+            "--forest-height",
+            "1",
+            "--n-nodes",
+            "2",
+            "--batch-size",
+            "8",
+            "--rounds",
+            "1",
+            "--save-kernel",
+            str(kernel),
+            "--output-json",
+            str(schedule),
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        accounting.main()
+    assert exc.value.code == 2
+    assert "--validate: build n_nodes=2 conflicts with benchmark header n_nodes=3" in capsys.readouterr().err
+    assert not schedule.exists() and not kernel.exists()
+
+
+def test_upstream_shim_checks_saved_node_count(tmp_path, monkeypatch):
+    from upstream.perf_takehome import KERNEL_JSON_ENV, KernelBuilder
+
+    path = tmp_path / "kernel.json"
+    monkeypatch.setenv(KERNEL_JSON_ENV, str(path))
+    instrs = [{"flow": [["halt"]]}]
+    accounting.save_kernel_to_json(instrs, path, 1, 8, 1, 1)
+    builder = KernelBuilder()
+    builder.build_kernel(1, 3, 8, 1)
+    assert builder.instrs == [{"flow": [("halt",)]}]
+
+    standard = json.loads(path.read_text())
+    for metadata in ({"n_nodes": 2}, {"memory_contract": {"preconditions": {"header-matches-shape": {"n_nodes": 2}}}}):
+        path.write_text(json.dumps({**standard, **metadata}))
+        with pytest.raises(RuntimeError, match="declares n_nodes=2, but the test asked for n_nodes=3"):
+            builder.build_kernel(1, 3, 8, 1)
