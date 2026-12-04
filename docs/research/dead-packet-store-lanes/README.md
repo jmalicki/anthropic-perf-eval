@@ -13,3 +13,17 @@ Run the postpass on the [original tape](pitch-four.kernel.json.gz) with a new ou
 ```sh
 python -m scripts.build_slot run --slot any-build --who dead-store-lanes --minutes 1 --purpose 'prove and remove unused packet fields' -- python -m scripts.research.dead_packet_store_lanes docs/research/dead-packet-store-lanes/pitch-four.kernel.json.gz /tmp/dead-store-lanes-new.kernel.json
 ```
+
+### Matched fixed-instruction controls
+
+The original full schedules certify feasibility with the physical scratch addresses, both headers, and four seeds. For a lower bound, retain every original instruction and its scratch RAW/WAR/WAW edges and remove all memory ordering constraints. This admits every legal fixed-address schedule. The padded and pruned tapes both have a 921-cycle scratch critical path. A final STORE cannot issue before tick 920. The reserve has an 882-cycle scratch path and 703 FLOW instructions with at least 180 subsequent clocks, giving a lower bound of 883. Since the original schedules attain these lower bounds, each fixed-instruction optimum is decided. The 128 retired ALUs reduce issued work, while the critical path through the remaining fixed scratch versions still requires 921 clocks.
+
+To repeat the matched fixed-encoding CP-SAT control on each input with one worker, seed 0 and 2 deterministic units, run the driver from the project root. Its upper bound uses the original physical tape and its full reference replays. The CP-SAT result applies to the relaxation.
+
+```sh
+PYTHONPATH=. python -m scripts.build_slot run --slot S --who store-lane-fixed --minutes 2 --purpose 'compare full fixed physical tapes' -- python docs/research/dead-packet-store-lanes/fixed_control.py reserve.kernel.json docs/research/dead-packet-store-lanes/pitch-four.kernel.json.gz /tmp/dead-store-lanes-new.kernel.json
+```
+
+Use the full reserve emitted by the repository's `stage1-graded-883-plan.json`. The checked-in pitch-four archive and the postpass command above supply the two other inputs.
+
+All three CP-SAT runs returned OPTIMAL. The reserve used 0.047827 deterministic units, the padded tape 0.053184 and the pruned tape 0.052693. Each solver incumbent and bound matched the physical VM upper bound shown above.
