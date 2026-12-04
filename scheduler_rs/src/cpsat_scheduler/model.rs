@@ -1964,6 +1964,10 @@ pub fn schedule_ssa_cpsat(
         }).unzip()
     });
 
+    // Defer these optional implied rows until after normal precedence compaction.
+    // Each tuple keeps the original guards and optional-operation presence checks.
+    let mut select_pair_rows: Vec<(IntVar, LinearExpr, Vec<BoolVar>, Vec<usize>, String)> = Vec::new();
+
     // 6c-bis. CSE shared SUB: constraints per group (Phase A: SUB on VALU only); its
     // variables were created in section 4
     let mut cse_shared_sub_valu_intervals: Vec<IntervalVar> = Vec::new();
@@ -1976,6 +1980,19 @@ pub fn schedule_ssa_cpsat(
                 let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[producer].visible());
                 model.set_constraint_name(c, &format!("cse_sub_after_producer_{}_g{}", producer, g));
                 model.only_enforce_if(c, [sub_active_var]);
+                if tuning.select_precedence_pairs && select_choice_with_fma_delay.contains(&producer) {
+                    if let Some(choice) = times[producer].fma_chosen() {
+                        let base = times[producer].visible_with_latency(LinearExpr::default());
+                        select_pair_rows.push((
+                            sub_cycle_var, base.clone(), vec![sub_active_var], vec![],
+                            format!("cse_select_pair_weak_{}_g{}", producer, g),
+                        ));
+                        select_pair_rows.push((
+                            sub_cycle_var, base + 1, vec![sub_active_var, choice], vec![],
+                            format!("cse_select_pair_strong_{}_g{}", producer, g),
+                        ));
+                    }
+                }
             }
 
             // Only the two subtract operands are read here. The condition may
@@ -2089,10 +2106,7 @@ pub fn schedule_ssa_cpsat(
                 SelectChoiceMode::Optimize => {
                     let choice_var = times[dep_idx].fma_chosen().expect("Optimize has choice var");
                     // consumer >= dep_cycle + 1 + (1 if FMA else 0). Use auxiliary 0-1 int.
-                    let extra = model.new_int_var_with_name(
-                        [(0, 1)],
-                        format!("select_fma_extra_{}_{}", dep_idx, idx),
-                    );
+                    let extra = model.new_bool_var_with_name(format!("select_fma_extra_{}_{}", dep_idx, idx));
                     let c = model.add_eq(LinearExpr::from(extra), LinearExpr::from(choice_var));
                     model.set_constraint_name(c, &format!("select_fma_extra_{}_{}", dep_idx, idx));
                     let c = model.add_ge(
@@ -2115,7 +2129,25 @@ pub fn schedule_ssa_cpsat(
                         alt_enforce(&mut model, c, &[idx, dep_idx]);
                         model.set_constraint_name(c, &format!("select_prec_{}_{}_dep_{}_opt", idx, lane_i, dep_idx));
                     }
-                    select_fma_extra_vars.insert((dep_idx, idx), extra);
+                    if tuning.select_precedence_pairs {
+                        let base = times[dep_idx].visible_with_latency(LinearExpr::default());
+                        for (pair_i, target) in std::iter::once(times[idx].issue())
+                            .chain(consumer_lanes.iter().copied()).enumerate()
+                        {
+                            let guards: Vec<BoolVar> = when.into_iter().collect();
+                            select_pair_rows.push((
+                                target, base.clone(), guards.clone(), vec![idx, dep_idx],
+                                format!("select_pair_weak_{}_{}_{}", idx, dep_idx, pair_i),
+                            ));
+                            let mut strong_guards = guards;
+                            strong_guards.push(extra);
+                            select_pair_rows.push((
+                                target, base.clone() + 1, strong_guards, vec![idx, dep_idx],
+                                format!("select_pair_strong_{}_{}_{}", idx, dep_idx, pair_i),
+                            ));
+                        }
+                    }
+                    select_fma_extra_vars.insert((dep_idx, idx), extra.into());
                 }
             }
         }
@@ -5041,6 +5073,13 @@ pub fn schedule_ssa_cpsat(
                 started.elapsed().as_secs_f64()
             );
         }
+    }
+
+    for (target, base, guards, alt_indices, name) in select_pair_rows {
+        let c = model.add_ge(target, base);
+        model.only_enforce_if(c, guards);
+        alt_enforce(&mut model, c, &alt_indices);
+        model.set_constraint_name(c, &name);
     }
 
     // Optional export of the exact model handed to the solver (CPSAT_EXPORT_MODEL=path), e.g.

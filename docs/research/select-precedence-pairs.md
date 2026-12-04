@@ -1,0 +1,9 @@
+# Optional select precedence pairs
+
+`--cpsat-select-precedence-pairs` enables redundant pairwise precedence rows in the native whole-kernel scheduler. The default is off. The Python builder accepts `cpsat_select_precedence_pairs=True`; the Rust `CpsatTuning` JSON field is `select_precedence_pairs`.
+
+For a source row `destination - source - mode >= L` where `mode` is Boolean, the option emits `destination - source >= L` with the source row's original guards, and `destination - source >= L + 1` with those guards and `mode`. The mode is the source row's own edge-specific auxiliary for select result delays, or the original select choice for a CSE-sub producer. Alternative-operation presence and encoding-dependent edge guards are preserved. The original row, domains, variables, hint and objective remain unchanged. Rows are appended after ordinary precedence compaction so the option neither alters compaction decisions nor loses the intentionally exposed rows.
+
+The motivating [three-round native study](https://github.com/jmalicki/anthropic-perf-eval/pull/534) derived 88 rows from 40 unguarded select rows and four guarded CSE-sub rows. In one one-worker seed-0 run with a four-unit budget, both models proved the same 54-cycle optimum; the original consumed 1.578333 deterministic units and the augmented model 1.191160. Four seeds gave one improvement, one regression and two identical results. These observations concern that fixed compiler emission; they do not establish a general speedup, so the option remains disabled by default.
+
+The native regression compares every emitted row to an independently extracted implication of its source row, including all guards and the edge-specific mode, and checks that removing the appended rows recovers the original model. It also checks explicit-off and no-select controls.
