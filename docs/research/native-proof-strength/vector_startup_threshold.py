@@ -49,6 +49,24 @@ def prior_bounds(digest):
     return certified, sha256(raw).hexdigest()
 
 
+def source_shift_indices(source):
+    rows = [row for row in source.constraints if row.name == "total_shifted_ops_definition"]
+    require(len(rows) == 1 and rows[0].HasField("linear") and not rows[0].enforcement_literal,
+            "expected unconditional native shift definition")
+    row = rows[0].linear
+    terms = dict(zip(row.vars, row.coeffs, strict=True))
+    counts = [i for i, var in enumerate(source.variables) if var.name == "total_shifted_ops"]
+    require(len(counts) == 1 and terms.pop(counts[0], None) == -1 and list(row.domain) == [0, 0],
+            "unexpected native shift total equation")
+    require(
+        len(terms) == 3816 and len(row.vars) == 3817
+        and all(k == 1 and source.variables[i].name.startswith("shift_")
+                and list(source.variables[i].domain) == [0, 1] for i, k in terms.items()),
+        "unexpected original shift literals",
+    )
+    return sorted(terms)
+
+
 def threshold_model(raw, shift_class=False):
     digest = sha256(raw).hexdigest()
     certified, archive_sha = prior_bounds(digest)
@@ -130,7 +148,12 @@ def threshold_model(raw, shift_class=False):
         choices = sum(symbols["guards"][i] for i in optional_guards)
         model.add(choices <= optional_certificate["optional_count_upper"])
         model.add(sum(compulsory_alu) >= alu_floor + WEIGHT["cumul_valu"] * choices)
+        shifts = source_shift_indices(source)
+        present = sum(i in symbols["guards"] for i in shifts)
         class_facts = {
+            "original_shift_bits": len(shifts),
+            "projected_shift_bits": present,
+            "absent_shift_bits": len(shifts) - present,
             "shifts_minus_optional_choices": base_shifts,
             "limits": {"optional_choices": 5, "initial_alu_constant": alu_floor, "initial_alu_per_choice": 8},
             "core_weighted_workload": workload,
@@ -201,6 +224,24 @@ def validate(model, source_parts, symbols, vector_terms, values, shift_class=Fal
         require(active_optional <= 5 and a7 >= 15 + 8 * active_optional, "wrong shift-class ALU total")
         report["compulsory_alu_first_seven"] = a7
         report["required_compulsory_alu"] = 15 + 8 * active_optional
+        bits = source_shift_indices(source)
+        present_true = sum(values[symbols["guards"][i].index] for i in bits if i in symbols["guards"])
+        absent = [i for i in bits if i not in symbols["guards"]]
+        shifts = 905 + active_optional
+        needed = shifts - present_true
+        compatible = 0 <= needed <= len(absent)
+        report["projected_shift_total_extension"] = {
+            "target": shifts,
+            "present_true": present_true,
+            "absent_count": len(absent),
+            "possible_shift_total_interval": [present_true, present_true + len(absent)],
+            "needed_absent_true": needed,
+            "compatible": compatible,
+            "completion_rule": "Set the first needed absent source indices in ascending order true and the rest false."
+            if compatible else None,
+            "chosen_absent_true_index_sha256": sha256(json.dumps(absent[:needed]).encode()).hexdigest()
+            if compatible else None,
+        }
     return report
 
 
