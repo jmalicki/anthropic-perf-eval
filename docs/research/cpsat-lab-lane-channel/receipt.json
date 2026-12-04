@@ -864,6 +864,8 @@
     "baseline": {
       "sha256": "cfb06e8d798216040f592b4a78b3620d996c63aa39525149457e71252bbb6df0",
       "status": "OPTIMAL",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
       "incumbent": 53.0,
       "best_objective_bound": 53.0,
       "deterministic_time": 0.2799863765998277,
@@ -873,6 +875,8 @@
     "candidate": {
       "sha256": "4b408b687191119cdd84e9faa1d6edf5bc7a09227f1de3ca68d2e534b4e7ef19",
       "status": "OPTIMAL",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
       "incumbent": 53.0,
       "best_objective_bound": 53.0,
       "deterministic_time": 0.2799883635998277,

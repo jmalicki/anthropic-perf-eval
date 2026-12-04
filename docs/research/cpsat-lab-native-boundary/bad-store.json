@@ -9,6 +9,8 @@
       "conflicts": 0,
       "deterministic_time": 1.0121956012456395,
       "incumbent": null,
+      "objective_kind": "none",
+      "objective_scaling_exact": null,
       "sha256": "3b3e09617da2179347507634f9b9fb09550613751439ddf52052aadfc316443b",
       "status": "UNKNOWN"
     },
@@ -18,6 +20,8 @@
       "conflicts": 0,
       "deterministic_time": 1.3000000000000003e-07,
       "incumbent": null,
+      "objective_kind": "none",
+      "objective_scaling_exact": null,
       "sha256": "7d460f847f854b479fcc8cb6fe34b3e8928e7d2a7b553e1056610b029393976c",
       "status": "INFEASIBLE"
     },

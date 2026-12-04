@@ -39,13 +39,10 @@ From the repository root with its Python dependencies installed, use the exact a
 PYTHONPATH=packages/cpsat_lab:. python docs/research/cpsat-lab-lane-channel/experiment.py
 ```
 
-The default command uses the merged profiling API. To repeat the optional value and optimizer tests against the API revision used for the receipt, extract that standalone package into a fresh directory and enable the extra comparisons.
+To run the single-value probes and paired full optimization on the same exports, use the package in this checkout.
 
 ```sh
-mkdir -p /tmp/lane-lab-api
-git archive 84272c5e packages/cpsat_lab | tar -xf - -C /tmp/lane-lab-api
-PYTHONPATH=/tmp/lane-lab-api/packages/cpsat_lab:. \
-  python docs/research/cpsat-lab-lane-channel/experiment.py --value-api
+PYTHONPATH=packages/cpsat_lab:. python docs/research/cpsat-lab-lane-channel/experiment.py --value-api
 ```
 
 The compiler export used the following settings with the generator at revision `a53659dc1032` and the locally built factored-address native extension, with factored offers disabled. The probe needs the binary model, while the kernel and schedule exports serve to verify the optimizer's 53-cycle witness.
