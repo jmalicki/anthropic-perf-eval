@@ -17,7 +17,15 @@ The aggregate transfer still distinguishes timing inside valid joint windows. At
 
 The whole-calendar arms group every remaining native unit issue by engine, source presence literal and proven active window. They retain all five engine capacities and the source Boolean mode rows. They relax precedence among the remaining jobs outside the window deductions.
 
-Run from the repository root. The replay-only invocation checks the archived H54 assignments and the two explicit separation examples. For the bounded H53 decisions, omit `--replay-only` and run the command in solver slot S.
+| Projection | H53 | H54 |
+| --- | --- | --- |
+| Independent own-mode windows | Feasible calendar replayed | Archived native assignment replayed |
+| Joint-mode windows | Infeasible by the four-pair FLOW count | Archived native assignment replayed |
+| Matched cumulative transfers | Infeasible by the four-pair FLOW count | Archived native assignment replayed |
+
+The H53 results apply both to the four-pair projection and to the whole-calendar projection. The archived whole-calendar witness changes 12 source Boolean values from the H54 reference and allocates remaining active unit issues by earliest deadline within each engine. Independent replay checks all 951 aggregate constraints for the resulting 5,742-variable witness. [Receipt](static-receipt.jsonl)
+
+Run from the repository root. The replay-only invocation checks the H53 and H54 assignments, the H53 overload certificate and the two explicit separation examples. For the bounded H53 decisions, omit `--replay-only` and run the command in solver slot S.
 
 ```sh
 PYTHONPATH=packages/cpsat_lab:. python docs/research/native-select-time-transfer/study.py --replay-only

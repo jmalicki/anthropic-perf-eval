@@ -24,6 +24,7 @@ from startup_choices import encoding_rows
 
 SOURCE = "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34"
 NATIVE = RESEARCH / "cpsat-lab-three-round"
+H53_WINDOW_WITNESS = Path(__file__).with_name("native-h53-window-witness.json.gz")
 CUBES = tuple(product((0, 1), repeat=2))
 CAP_FAMILIES = ("cumul_flow", "cumul_valu")
 
@@ -306,7 +307,7 @@ def calendar(symbols, values):
         },
         "occupied_slots": {
             engine: {
-                tick: sum(values[v.index] for v in starts)
+                str(tick): sum(values[v.index] for v in starts)
                 for (e, tick), starts in sorted(bins.items())
                 if e == engine and any(values[v.index] for v in starts)
             }
@@ -315,16 +316,54 @@ def calendar(symbols, values):
     }
 
 
+def model_digest(model):
+    wire = text_format.Parse(str(model.proto), cp_model_pb2.CpModelProto())
+    return sha256(wire.SerializeToString(deterministic=True)).hexdigest()
+
+
+def replay_native_h53_windows(proto, pairs, source_values):
+    wire = H53_WINDOW_WITNESS.read_bytes()
+    saved = json.loads(gzip.decompress(wire))
+    model, symbols = build(proto, pairs, 53, "individual_windows", "native")
+    require(
+        saved["source_sha256"] == SOURCE
+        and saved["horizon"] == 53
+        and saved["scope"] == "native"
+        and saved["arm"] == "individual_windows"
+        and saved["model_sha256"] == model_digest(model),
+        "archived H53 calendar belongs to a different source or projection",
+    )
+    values = saved["assignment"]
+    check_assignment(model, values)
+    counted = calendar(symbols, values)
+    require(counted == saved["calendar"], "archived H53 calendar counts differ")
+    changed = {
+        str(i): values[symbol.index] for i, symbol in symbols[1].items() if values[symbol.index] != source_values[i]
+    }
+    require(changed == saved["changed_source_boolean_values"], "H53 projected mode changes differ")
+    return {
+        "scope": "native",
+        "arm": "individual_windows",
+        "horizon": 53,
+        "status": "CONSTRUCTIVE_WITNESS_REPLAYED",
+        "variables": len(model.proto.variables),
+        "constraints": len(model.proto.constraints),
+        "model_sha256": saved["model_sha256"],
+        "witness_sha256": sha256(wire).hexdigest(),
+        "changed_source_boolean_values": changed,
+        "calendar": counted,
+    }
+
+
 def run(proto, pairs, source_values, scope, arm, horizon, budget):
     model, symbols = build(proto, pairs, horizon, arm, scope)
-    wire = text_format.Parse(str(model.proto), cp_model_pb2.CpModelProto())
     report = {
         "scope": scope,
         "arm": arm,
         "horizon": horizon,
         "variables": len(model.proto.variables),
         "constraints": len(model.proto.constraints),
-        "model_sha256": sha256(wire.SerializeToString(deterministic=True)).hexdigest(),
+        "model_sha256": model_digest(model),
     }
     if horizon == 54:
         values = assignment_from_source(model, symbols, source_values)
@@ -461,6 +500,7 @@ def main():
         ),
         flush=True,
     )
+    print(json.dumps(replay_native_h53_windows(source, pairs, source_values)), flush=True)
     for scope in ("pairs", "native"):
         for arm in ("individual_windows", "joint_windows", "transfer"):
             for horizon in (54,) if args.replay_only else (53, 54):
