@@ -169,3 +169,12 @@ The matched unrestricted comparison reproduced the archived choice-lag formulati
 ```sh
 PYTHONPATH=packages/cpsat_lab:. python "$study/startup_compare.py" "$study/native-control.pb.gz" --budget 4
 ```
+
+Holding the calendar and resource model fixed in the clipped check, removing its three exactly-one rows admits a projected assignment with at least 75 lanes. The feasibility query completed in 0.259897 deterministic units. [Three-row ablation](startup-clipped-ablation.json)
+
+With five optional vector issues, at least 71 compulsory lanes must issue in the first three ticks even when the drain gives its maximum credit of 64. The 27 disjoint combinations of LOAD, FLOW and ALU at constant sites 28, 50 and 2167 all meet that threshold in the startup relaxation. Twenty-one have projected maximum 74. The six combinations with site 28 on ALU and site 50 on LOAD or FLOW have maximum 73. All 27 maxima were proved in 1.147663 deterministic units in total. The constant assignment alone therefore excludes no further case at five optional issues. [Per-case receipt](startup-signatures.jsonl)
+
+```sh
+python "$study/startup_signatures.py" "$study/native-control.pb.gz" --horizon 882 --width 3 --budget 1
+python "$study/startup_clipped.py" "$study/native-control.pb.gz" --horizon 882 --width 3 --target 75 --without-choices --budget 3
+```
