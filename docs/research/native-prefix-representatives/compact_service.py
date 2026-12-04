@@ -20,7 +20,7 @@ def digest(model):
     return sha256(model.SerializeToString(deterministic=True)).hexdigest()
 
 
-def make_compact(raw, exact_wire, receipt):
+def make_compact(raw, exact_wire, receipt, *, form="earliest"):
     construction = receipt["construction"]
     require(sha256(raw).hexdigest() == construction["source_sha256"], "source archive differs")
     require(
@@ -55,8 +55,10 @@ def make_compact(raw, exact_wire, receipt):
     model.solution_hint.vars.extend(i for i, _ in hint)
     model.solution_hint.values.extend(v for _, v in hint)
     require(digest(model) == construction["baseline_sha256"], "recovered base differs from the archived optimizer")
-    new_prefix, stats = prefix_form(model, raw, width, optimistic=True)
-    model.variables[new_prefix].name = f"optimistic_prefix_core_work_{width}"
+    require(form in ("first-write", "earliest"), "expected a compact optimistic prefix form")
+    new_prefix, stats = prefix_form(model, raw, width, form=form)
+    if form == "first-write":
+        model.variables[new_prefix].name = f"optimistic_prefix_core_work_{width}"
     copy = model.constraints.add()
     copy.CopyFrom(row)
     copy.linear.vars[list(copy.linear.vars).index(prefix)] = new_prefix
@@ -71,6 +73,7 @@ def make_compact(raw, exact_wire, receipt):
         "exact_sha256": sha256(exact_wire).hexdigest(),
         "candidate_sha256": digest(model),
         "horizon": horizon,
+        "form": form,
         "exact_service_added_variables": construction["new_variables"],
         "exact_service_added_rows": construction["new_constraints"],
         "compact_service_added_variables": len(model.variables) - vars_count,
@@ -88,9 +91,10 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("exact_service", type=Path)
     parser.add_argument("--write-model", type=Path)
+    parser.add_argument("--form", choices=("earliest", "first-write"), default="earliest")
     args = parser.parse_args()
     receipt = json.loads((NATIVE / "prefix-service-receipt.json").read_text())
-    model, report = make_compact(read_model(args.source), read_model(args.exact_service), receipt)
+    model, report = make_compact(read_model(args.source), read_model(args.exact_service), receipt, form=args.form)
     if args.write_model:
         with args.write_model.open("xb") as stream:
             stream.write(model.SerializeToString(deterministic=True))

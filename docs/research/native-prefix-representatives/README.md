@@ -6,13 +6,22 @@ A balanced shift group contributes either one eight-lane VALU issue or eight one
 
 If any active issue is in the first 14 ticks, its representative is also there. The group's real prefix contribution is therefore bounded above by eight times the representative's early indicator. A group with no certified representative keeps its exact counted events. The compact service uses this upper estimate only on the positive side of the required service floor. It preserves every legal schedule and can admit some clock assignments excluded by exact startup accounting. The existing certified upper bound on the exact three-tick prefix remains unchanged.
 
-| Added to the same unrestricted optimizer | Exact service | Compact service |
-| --- | ---: | ---: |
-| Variables | 5,177 | 1,080 |
-| Rows | 12,523 | 2,160 |
-| Prefix accounting at the 883 hint | 638 | 638 |
+## First-write counterexample and actual-earliest replacement
 
-All 2,169 potentially early guarded intervals in the 241 shift groups are replaced. No group requires fallback. The compact count still falls 53 lanes short of the H882 service requirement on the original startup clocks. Complete replay of the extended original hint verified every constraint at makespan 883. No solve was necessary for that check. [Construction and source-binding receipt](compact-receipt.json)
+The first-write clock is a lower bound, so it can be earlier than the active writes. The [replayed counterexample](counterexample-receipt.json) moves seven of these auxiliary clocks to tick 13 and extends their scratch live lengths. The complete modified assignment satisfies the original constraints and all added constraints at 883. Original mode decisions and actual issue clocks stay fixed. The exact counter stays at 638, but the first-write estimate increases to 694. This does not supply a schedule at H882. It shows that the original startup issue calendar can meet the compact estimate's requirement through auxiliary changes alone.
+
+The stronger compact form defines the maximum of the eight negated ALU clocks, then tests that actual first ALU issue when shifted or the actual VALU issue when unshifted. It still grants eight lanes if any active lane is early. It can overcount only a shifted group with physical issues on both sides of the prefix boundary. There are zero such groups on the 883 hint, and the seven auxiliary changes leave its estimate at 638.
+
+The one-lane probe examines 71 groups whose source windows allow early issues but whose eight actual ALU clocks are all at or beyond tick 14 in the 883 hint. Each of the 568 lanes has a source precedence from a fixed active issue clock that rules out moving just that lane into the prefix. This excludes a one-lane straddle with all other actual issue clocks and the modes held fixed. Coordinated changes to physical clocks can still create straddles.
+
+| Added to the same unrestricted optimizer | Exact service | First-write estimate | Actual-earliest estimate |
+| --- | ---: | ---: | ---: |
+| Variables | 5,177 | 1,080 | 1,322 |
+| Rows | 12,523 | 2,160 | 2,884 |
+| Prefix work at the unchanged 883 hint | 638 | 638 | 638 |
+| Prefix work after the seven auxiliary changes | 638 | 694 | 638 |
+
+Both compact forms replace all 2,169 potentially early guarded intervals in the 241 shift groups, and retain exact counts for other issues. The actual-earliest estimate still falls 53 lanes short of the H882 requirement when the original startup clocks stay fixed. Complete replay of both extended original hints verified every constraint at makespan 883 without a solve. [First-write construction](compact-receipt.json) · [Actual-earliest construction](earliest-receipt.json)
 
 ## Reproduce
 
@@ -24,8 +33,9 @@ source=docs/research/native-proof-strength/native-control.pb.gz
 export PYTHONPATH=packages/cpsat_lab:.
 python "$study/check.py"
 python "$study/census.py" "$source"
-python "$study/compact_service.py" "$source" exact-service.pb --write-model compact-service.pb
+python "$study/counterexample.py" "$source" exact-service.pb
+python "$study/compact_service.py" "$source" exact-service.pb --form earliest --write-model compact-service.pb
 python "$study/compare.py" "$source" exact-service.pb --budget 4
 ```
 
-The small reusable test covers both shift polarities and rejects a predecessor justified only by the opposite arm. The comparison probes shared original clocks, mode choices, drain credit, and three-tick exact work under the same H882 cap. It does not equate the exact P14 count with its optimistic replacement.
+The small test covers both shift polarities, rejects a predecessor justified only by the opposite arm, and checks each possible number of early shifted lanes including all partial straddles. The comparison probes shared original clocks, mode choices, drain credit, and three-tick exact work under the same H882 cap. It does not equate the exact P14 count with its optimistic replacement.

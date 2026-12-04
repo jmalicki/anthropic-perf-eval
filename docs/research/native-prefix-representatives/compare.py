@@ -19,10 +19,11 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("exact_service", type=Path)
     parser.add_argument("--budget", type=float, default=4)
+    parser.add_argument("--form", choices=("earliest", "first-write"), default="earliest")
     args = parser.parse_args()
     receipt = json.loads((NATIVE / "prefix-service-receipt.json").read_text())
     exact = read_model(args.exact_service)
-    compact, stats = make_compact(read_model(args.source), exact, receipt)
+    compact, stats = make_compact(read_model(args.source), exact, receipt, form=args.form)
     print(json.dumps({"construction": stats}), flush=True)
     projected = [
         "makespan",
