@@ -7,9 +7,9 @@
 //!
 //! [`check_store_legality`] rejects, before scheduling, a store that can touch a region whose rule
 //! is `preserved`, unless that rule allows a restored borrow and the store is one: the location is
-//! constant, every store that can touch it has exactly that location, and replaying those stores
-//! in program order (values read through loads of the location and XORs) ends with the entry
-//! value: a save/restore, or the XOR involution of the in-place encoded gather. A borrow leaves the
+//! fixed, every possibly overlapping store can be resolved to exact word offsets, and replaying
+//! the affected words in program order (including loads and XORs) leaves their entry values.
+//! This covers save/restore at different access widths and the in-place XOR involution. A borrow leaves the
 //! entry value in memory at exit on every path (the program is straight-line and memory edges keep
 //! program order between aliasing accesses). Nothing in this module names a region of a particular
 //! problem.
@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Deserialize;
 
-use crate::types::{MemLocation, MemOffset, Opcode, Operand, SsaOp, VReg};
+use crate::types::{MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
 /// Final-state rule of a region.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -145,62 +145,111 @@ pub trait RegionMap: Send + Sync {
     fn regions_of(&self, loc: &MemLocation) -> Vec<&'static str>;
 }
 
-/// Symbolic word content: the XOR of a set of atoms (`None` = the entry value, `Some(v)` = the
-/// value of VReg `v`, opaque). XOR is the symmetric difference.
-type Content = BTreeSet<Option<VReg>>;
+/// A word is the XOR of a set of atoms. None denotes this memory word's entry value.
+type Content = BTreeSet<Option<(VReg, u32)>>;
+type Definitions = HashMap<VReg, Option<usize>>;
 
 fn xor(a: &Content, b: &Content) -> Content {
     a.symmetric_difference(b).cloned().collect()
 }
 
-/// Whether `loc` holds its entry value at exit: every store that can touch it has exactly this
-/// location, and replaying them in program order, with each value read through loads of `loc`
-/// (which see the content left by the last earlier store) and XORs, ends with the entry value.
-fn restores_entry(ops: &[SsaOp], def: &HashMap<VReg, usize>, loc: MemLocation) -> bool {
-    if !matches!(loc.offset, MemOffset::Const(_)) {
-        return false;
+fn fixed_lane(access: MemLocation, word: MemLocation) -> Option<u32> {
+    let (MemOffset::Const(start), MemOffset::Const(target)) = (access.offset, word.offset) else {
+        return None;
+    };
+    if access.region != word.region || matches!(access.region, MemRegion::SplitPacket { .. }) {
+        return None;
     }
-    let mut stores = Vec::new();
-    for (i, op) in ops.iter().enumerate() {
-        if op.writes_memory() && op.mem_loc.is_some_and(|l| l.may_alias(&loc)) {
-            if op.mem_loc != Some(loc) {
-                return false;
-            }
-            stores.push(i);
+    let lane = u32::try_from(target.checked_sub(start)?).ok()?;
+    (lane < access.width).then_some(lane)
+}
+
+fn access_width(opcode: Opcode, value: VReg) -> Option<u32> {
+    match opcode {
+        Opcode::Load | Opcode::Store if value.is_scalar() => Some(1),
+        Opcode::Vload | Opcode::Vstore if value.is_vector() => Some(VLEN as u32),
+        _ => None,
+    }
+}
+
+struct WordHistory<'a> {
+    ops: &'a [SsaOp],
+    definitions: &'a Definitions,
+    word: MemLocation,
+    stores: Vec<(usize, u32)>,
+}
+
+impl WordHistory<'_> {
+    fn before(&self, position: usize, depth: usize) -> Option<Content> {
+        let stores = self.stores.partition_point(|(store, _)| *store < position);
+        if stores == 0 {
+            return Some(BTreeSet::from([None]));
         }
-    }
-    // Content left by the stores before position `p`.
-    fn content_before(ops: &[SsaOp], def: &HashMap<VReg, usize>, loc: MemLocation, stores: &[usize],
-                      p: usize, depth: usize) -> Content {
-        match stores.iter().rev().find(|&&s| s < p) {
-            None => BTreeSet::from([None]),
-            Some(&s) => match ops[s].srcs.get(1) {
-                Some(Operand::VReg(v)) => value(ops, def, loc, stores, *v, depth),
-                _ => BTreeSet::from([Some(VReg::scalar(u32::MAX))]),
-            },
+        let (store, lane) = self.stores[stores - 1];
+        let op = &self.ops[store];
+        let value = op.srcs.get(1)?.as_vreg()?;
+        if access_width(op.opcode, value) != op.mem_loc.map(|loc| loc.width) {
+            return None;
         }
+        self.value(value, lane, store, depth)
     }
-    fn value(ops: &[SsaOp], def: &HashMap<VReg, usize>, loc: MemLocation, stores: &[usize], v: VReg,
-             depth: usize) -> Content {
-        let opaque = || BTreeSet::from([Some(v)]);
-        let Some(&i) = def.get(&v) else { return opaque() };
-        let op = &ops[i];
-        if depth > 64 || op.dest != Some(v) {
+
+    fn value(&self, value: VReg, lane: u32, before: usize, depth: usize) -> Option<Content> {
+        if depth > 64 {
+            return None;
+        }
+        let opaque = || Some(BTreeSet::from([Some((value, lane))]));
+        let Some(definition) = self.definitions.get(&value) else {
             return opaque();
-        }
+        };
+        let index = (*definition).filter(|&index| index < before)?;
+        let op = &self.ops[index];
         match op.opcode {
-            Opcode::Load | Opcode::Vload if op.mem_loc == Some(loc) => {
-                content_before(ops, def, loc, stores, i, depth + 1)
+            Opcode::Load | Opcode::Vload
+                if op.mem_loc.is_some_and(|loc| {
+                    access_width(op.opcode, value) == Some(loc.width)
+                        && fixed_lane(loc, self.word) == Some(lane)
+                }) =>
+            {
+                self.before(index, depth + 1)
             }
             Opcode::Xor => match op.srcs.as_slice() {
-                [Operand::VReg(a), Operand::VReg(b)] => xor(&value(ops, def, loc, stores, *a, depth + 1),
-                                                            &value(ops, def, loc, stores, *b, depth + 1)),
+                [Operand::VReg(a), Operand::VReg(b)]
+                    if a.is_vector() == value.is_vector() && b.is_vector() == value.is_vector() =>
+                {
+                    let a = self.value(*a, lane, index, depth + 1)?;
+                    let b = self.value(*b, lane, index, depth + 1)?;
+                    Some(xor(&a, &b))
+                }
                 _ => opaque(),
             },
             _ => opaque(),
         }
     }
-    content_before(ops, def, loc, &stores, ops.len(), 0) == BTreeSet::from([None])
+}
+
+/// Prove each word separately. A wide snapshot can supply its corresponding
+/// restore lane across narrower writes, but a shifted snapshot cannot.
+fn restores_entry(ops: &[SsaOp], definitions: &Definitions, loc: MemLocation) -> bool {
+    let MemOffset::Const(start) = loc.offset else {
+        return false;
+    };
+    if loc.width == 0 || loc.width > VLEN as u32 {
+        return false;
+    }
+    (0..loc.width).all(|lane| {
+        let Some(offset) = start.checked_add(i64::from(lane)) else {
+            return false;
+        };
+        let word = MemLocation::word(loc.region, offset);
+        let mut history = WordHistory { ops, definitions, word, stores: Vec::new() };
+        for (index, op) in ops.iter().enumerate().filter(|(_, op)| op.writes_memory()) {
+            let Some(access) = op.mem_loc.filter(|loc| loc.may_alias(&word)) else { continue };
+            let Some(lane) = fixed_lane(access, word) else { return false };
+            history.stores.push((index, lane));
+        }
+        history.before(ops.len(), 0) == Some(BTreeSet::from([None]))
+    })
 }
 
 /// Reject a store that can leave a preserved region changed (or touch one that allows no
@@ -223,7 +272,13 @@ pub fn check_store_legality(ops: &[SsaOp], contract: &MemoryContract, map: &dyn 
             ));
         }
     }
-    let mut def: Option<HashMap<VReg, usize>> = None;
+    let straight_line = ops.iter().enumerate().all(|(index, op)| match op.opcode {
+        Opcode::Jump | Opcode::CondJump => false,
+        Opcode::Halt => index + 1 == ops.len(),
+        _ => true,
+    });
+    let mut definitions = None;
+    let mut restored = HashMap::new();
     for op in ops.iter() {
         if !op.writes_memory() {
             continue;
@@ -242,11 +297,15 @@ pub fn check_store_legality(ops: &[SsaOp], contract: &MemoryContract, map: &dyn 
         if protected.is_empty() {
             continue;
         }
-        if borrow_ok {
-            let def = def.get_or_insert_with(|| {
-                ops.iter().enumerate().filter_map(|(i, o)| o.dest.map(|d| (d, i))).collect()
+        if borrow_ok && straight_line {
+            let definitions = definitions.get_or_insert_with(|| {
+                let mut def = HashMap::new();
+                for (index, value) in ops.iter().enumerate().filter_map(|(i, op)| op.dest.map(|d| (i, d))) {
+                    def.entry(value).and_modify(|prior| *prior = None).or_insert(Some(index));
+                }
+                def
             });
-            if restores_entry(ops, def, loc) {
+            if *restored.entry(loc).or_insert_with(|| restores_entry(ops, definitions, loc)) {
                 continue;
             }
         }
@@ -358,6 +417,71 @@ mod tests {
         check_store_legality(&involution, &toy(BORROW), &Toy).unwrap();
         involution.truncate(3);
         assert!(check_store_legality(&involution, &toy(BORROW), &Toy).is_err(), "one application only");
+    }
+
+    fn mixed_width_borrow() -> Vec<SsaOp> {
+        let saved = VReg::vector(2);
+        let scalar = VReg::scalar(3);
+        vec![
+            op(0, Opcode::Vload, Some(saved), vec![addr()], src()),
+            op(1, Opcode::Store, None, vec![addr(), Operand::VReg(scalar)],
+               MemLocation::word(MemRegion::Indices, 2)),
+            op(2, Opcode::Vload, Some(VReg::vector(4)), vec![addr()], src()),
+            op(3, Opcode::Store, None, vec![addr(), Operand::VReg(scalar)],
+               MemLocation::word(MemRegion::Indices, 7)),
+            op(4, Opcode::Vstore, None, vec![addr(), Operand::VReg(saved)], src()),
+        ]
+    }
+
+    #[test]
+    fn wide_snapshot_restores_narrow_writes_on_their_original_lanes() {
+        let ops = mixed_width_borrow();
+        check_store_legality(&ops, &toy(BORROW), &Toy).unwrap();
+        assert!(check_store_legality(&ops, &toy(STRICT), &Toy).is_err());
+
+        let mut shifted = ops.clone();
+        shifted[0].mem_loc = Some(MemLocation::block(MemRegion::Indices, 1, VLEN as u32));
+        assert!(check_store_legality(&shifted, &toy(BORROW), &Toy).is_err());
+
+        let mut escaped = ops.clone();
+        escaped[1].mem_loc = Some(MemLocation::word(MemRegion::Indices, 8));
+        assert!(check_store_legality(&escaped, &toy(BORROW), &Toy).is_err());
+    }
+
+    #[test]
+    fn partial_restore_covers_only_the_words_it_writes() {
+        let mut ops = mixed_width_borrow();
+        let lane = MemLocation::word(MemRegion::Indices, 2);
+        let saved = VReg::scalar(8);
+        ops.insert(0, op(5, Opcode::Load, Some(saved), vec![addr()], lane));
+        *ops.last_mut().unwrap() = op(4, Opcode::Store, None, vec![addr(), Operand::VReg(saved)], lane);
+        assert!(check_store_legality(&ops, &toy(BORROW), &Toy).is_err(), "lane seven is still overwritten");
+        ops.remove(4);
+        check_store_legality(&ops, &toy(BORROW), &Toy).unwrap();
+    }
+
+    #[test]
+    fn mixed_width_borrow_rejects_invalid_epochs_and_possible_aliases() {
+        let ops = mixed_width_borrow();
+        let mut late_save = ops.clone();
+        late_save.swap(0, 1);
+        assert!(check_store_legality(&late_save, &toy(BORROW), &Toy).is_err());
+
+        let mut changed_snapshot = ops.clone();
+        changed_snapshot[2].dest = ops[0].dest;
+        assert!(check_store_legality(&changed_snapshot, &toy(BORROW), &Toy).is_err());
+
+        let mut unknown_alias = ops.clone();
+        unknown_alias[1].mem_loc = Some(MemLocation::word_in(MemRegion::Indices, 2, 9));
+        assert!(check_store_legality(&unknown_alias, &toy(BORROW), &Toy).is_err());
+
+        let mut later_write = ops.clone();
+        later_write.push(ops[3].clone());
+        assert!(check_store_legality(&later_write, &toy(BORROW), &Toy).is_err());
+
+        let mut early_halt = ops;
+        early_halt.insert(4, SsaOp::new(5, Engine::Flow, Opcode::Halt, None, vec![]));
+        assert!(check_store_legality(&early_halt, &toy(BORROW), &Toy).is_err());
     }
 
     #[test]
