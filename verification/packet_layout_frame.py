@@ -14,6 +14,9 @@ class PacketTerms(Terms):
         return base if lane == 0 else self._intern(("word-address", base, lane))
 
     def fma(self, a, b, c):
+        ca, cb, cc = (self.const_value(term) for term in (a, b, c))
+        if ca is not None and cb is not None and cc is not None:
+            return self.const(ca * cb + cc)
         for multiplier, source in ((a, b), (b, a)):
             value = self.const_value(multiplier)
             if value == 1:
@@ -21,7 +24,7 @@ class PacketTerms(Terms):
             if value == MASK - 1:
                 return self.binop("-", c, source)
         # Variable FMAs remain opaque, without an assumed Boolean selector.
-        return self._intern(("fma", a, b, c))
+        return self._intern(("fma", min(a, b), max(a, b), c))
 
     def select(self, cond, yes, no):
         left, right = self.defs[yes], self.defs[no]
@@ -70,10 +73,14 @@ def validate_straight_line_tape(tape):
                     raise ValueError(f"cycle {cycle}: potentially trapping arithmetic is outside this proof")
 
 
-def effects(tape, terms, size):
+def effects(tape, terms, size, *, initial_scratch_zero=False, header=()):
     validate_straight_line_tape(tape)
-    state = terms._intern(("initial-memory",))
-    scratch = [terms._intern(("initial-scratch", i)) for i in range(size)]
+    initial_state = state = terms._intern(("initial-memory",))
+    scratch = (
+        [terms.const(0)] * size
+        if initial_scratch_zero
+        else [terms._intern(("initial-scratch", i)) for i in range(size)]
+    )
     accesses = []
 
     def read(addr):
@@ -99,6 +106,15 @@ def effects(tape, terms, size):
                     accesses.append((name, read(slot[2] + offset)))
 
                 def read_word(addr):
+                    if header and state == initial_state:
+                        term = terms.defs[addr]
+                        if term[0] == "const" and term[1] < len(header):
+                            return terms.const(header[term[1]])
+                        if term[0] == "word-address":
+                            _, base, lane = term
+                            word = terms.const_value(base)
+                            if word is not None and word + lane < len(header):
+                                return terms.const(header[word + lane])
                     return terms._intern(("read", state, addr))
 
                 if engine == "load" and name == "vload":
@@ -119,9 +135,9 @@ def effects(tape, terms, size):
     return Effect(state, tuple(accesses))
 
 
-def compare(before, after, *, scratch_size=1536):
-    """PROVED covers every initial memory/scratch for which both ISA runs are defined."""
+def compare(before, after, *, scratch_size=1536, initial_scratch_zero=False, header=()):
+    """Prove ordered memory effects, optionally for the ISA's zero-initialized scratch."""
     terms = PacketTerms()
-    left = effects(before, terms, scratch_size)
-    right = effects(after, terms, scratch_size)
+    left = effects(before, terms, scratch_size, initial_scratch_zero=initial_scratch_zero, header=header)
+    right = effects(after, terms, scratch_size, initial_scratch_zero=initial_scratch_zero, header=header)
     return "PROVED" if left == right else "UNKNOWN"

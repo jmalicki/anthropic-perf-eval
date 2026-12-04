@@ -45,7 +45,7 @@ def _build(tmp_path_factory, name, **kwargs):
         {},
         [],
         {"rounds": 1, "use_cpsat": False},
-        {"forest_height": 4, "batch_size": 32, "rounds": 3, "comment": "keep me"},
+        {"forest_height": 4, "n_nodes": 31, "batch_size": 32, "rounds": 3, "comment": "keep me"},
     ],
 )
 def test_schedule_records_actual_build_shape(tmp_path, recorded):
@@ -63,6 +63,7 @@ def test_schedule_records_actual_build_shape(tmp_path, recorded):
     expected = {
         **(recorded or {}),
         "forest_height": 3,
+        "n_nodes": 15,
         "batch_size": 8,
         "rounds": 2,
         "execution_contract": "per-yield-wrapped",

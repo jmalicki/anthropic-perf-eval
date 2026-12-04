@@ -922,7 +922,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         ctx.run_unplaced_pipeline(compiler.enable_ssa_dce)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
         let mut graph = crate::schedule_output::unplaced_ssa_json(
-            &ctx.ops, forest_height, batch_size, rounds,
+            &ctx.ops, forest_height, n_nodes, batch_size, rounds,
         );
         let aliases: std::collections::BTreeMap<_, Vec<_>> = ctx.vector_group_lanes.iter()
             .map(|(vector, lanes)| (vector.id, lanes.iter().map(|lane| lane.id).collect()))
@@ -1320,6 +1320,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         );
         // Physical memory replay needs the shape actually used by the build.
         run_options.insert("forest_height".into(), forest_height.into());
+        run_options.insert("n_nodes".into(), n_nodes.into());
         run_options.insert("batch_size".into(), batch_size.into());
         run_options.insert("rounds".into(), rounds.into());
         write_ssa_schedule_json(

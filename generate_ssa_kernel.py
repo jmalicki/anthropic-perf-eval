@@ -52,7 +52,8 @@ from kernel_build_args import (
 )
 from scripts.output_paths import require_distinct_outputs
 from solver.memory_contract import MemoryContract, format_effects, precondition_refusals, run_and_check
-from solver.memory_contract.benchmark import observe_indices, shape as problem_shape
+from solver.memory_contract.benchmark import observe_indices, perfect_tree_shape, require_matching_shape
+from solver.memory_contract.benchmark import shape as problem_shape
 
 BASELINE = 147734
 
@@ -154,7 +155,14 @@ def main():
             values_only=getattr(args, "values_only", None),
             # Omission preserves the memory contract recorded by the producer (legacy: frame-preserving).
             memory_contract=getattr(args, "memory_contract", None),
+            n_nodes=args.n_nodes,
         )
+    if args.validate and args.n_nodes is not None:
+        try:
+            shape = perfect_tree_shape(args.forest_height, args.batch_size, args.rounds)
+            require_matching_shape(shape, {"n_nodes": args.n_nodes}, "build")
+        except ValueError as exc:
+            parser.error(f"--validate: {exc}")
 
     scratch_size, scratch_constraint = scratch_settings(lambda name, default=None: getattr(args, name, default))
     relaxed = is_relaxed_scratch(scratch_size, scratch_constraint)
@@ -429,6 +437,7 @@ def main():
             relaxed_scratch_size=simulator_scratch_size(scratch_size, stats.get("max_addr")) if relaxed else None,
             memory_contract=memory_contract,
             physical_postpass=postpass,
+            n_nodes=n_nodes_val,
         )
         marked = " [RELAXED SCRATCH: not valid on the machine]" if relaxed else ""
         print(f"\n  Kernel saved to {kernel_path}{marked} (rerun with --validate-only {kernel_path})")
@@ -776,6 +785,7 @@ def load_kernel_from_json(path):
         raw = data["instrs"]
         params = {
             "forest_height": data.get("forest_height"),
+            "n_nodes": data.get("n_nodes"),
             "batch_size": data.get("batch_size"),
             "rounds": data.get("rounds"),
             "seed": data.get("seed"),
@@ -985,13 +995,14 @@ def simulator_scratch_size(scratch_size, max_addr):
 
 
 def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, values_only=True,
-                        relaxed_scratch_size=None, memory_contract=None, physical_postpass=None):
+                        relaxed_scratch_size=None, memory_contract=None, physical_postpass=None, *, n_nodes=None):
     """Save instruction list and problem params to JSON so --validate-only uses same params.
 
     relaxed_scratch_size: for a relaxed-scratch build, the scratch words the simulator needs;
     the file is then marked as not valid on the machine and --validate-only uses that size.
     memory_contract: the build's MemoryContract or spec (None: frame-preserving, as for legacy files);
-    written only when it is not frame-preserving."""
+    written only when it is not frame-preserving. Nonstandard node counts are explicit so replay
+    does not mistake a custom build for a perfect tree."""
     serializable = []
     for bundle in instrs:
         sb = {}
@@ -1006,6 +1017,8 @@ def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, v
         "values_only": bool(values_only),
         "instrs": serializable,
     }
+    if n_nodes is not None and n_nodes != n_nodes_for_height(forest_height):
+        payload["n_nodes"] = n_nodes
     # Only a non-default contract is written: a file without the field reads as frame-preserving,
     # so every default kernel stays byte-identical to the files saved before the field existed.
     # The observation field duplicates execution_contract here and is not what decides it.
@@ -1026,7 +1039,8 @@ def save_kernel_to_json(instrs, path, forest_height, batch_size, rounds, seed, v
         json.dump(payload, f, indent=2)
 
 
-def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, values_only=None, memory_contract=None):
+def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, values_only=None, memory_contract=None,
+                      *, n_nodes=None):
     """Load kernel from JSON and run validation only (no build). Uses params from file if saved."""
     print(f"Loading kernel from {kernel_path}...")
     instrs, saved_params = load_kernel_from_json(kernel_path)
@@ -1038,6 +1052,13 @@ def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, valu
         print(f"  Loaded {len(instrs)} instructions; params from file: forest_height={forest_height}, batch_size={batch_size}, rounds={rounds}, seed={seed}")
     else:
         print(f"  Loaded {len(instrs)} instructions; params from CLI: forest_height={forest_height}, batch_size={batch_size}, rounds={rounds}, seed={seed}")
+    expected_shape = perfect_tree_shape(forest_height, batch_size, rounds)
+    try:
+        require_matching_shape(expected_shape, saved_params or {}, "saved kernel")
+        require_matching_shape(expected_shape, {"n_nodes": n_nodes}, "CLI")
+    except ValueError as exc:
+        print(f"\nREFUSED - {exc}")
+        return 1
     # An explicit output flag overrides the saved contract. Older files stored both arrays.
     if values_only is None:
         values_only = bool(saved_params and saved_params.get("values_only"))
