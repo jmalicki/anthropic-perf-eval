@@ -116,10 +116,14 @@ def strengthened_middle_issues(raw, horizon):
     objective_cap(capped, horizon)
     booleans = {i for i, var in enumerate(capped.variables) if list(var.domain) == [0, 1]}
     lag_counts = add_choice_lags(capped, booleans)
-    alternatives = consumer_disjunctions(capped, booleans)
     _, _, bounds, _, _, conditional = tighten(capped)
-    issues = resource_issues(capped, bounds, conditional)
-    n = len(capped.variables)
+    return capped, issues_with_consumer_deadlines(capped, booleans, bounds, conditional), lag_counts
+
+
+def issues_with_consumer_deadlines(model, booleans, bounds, conditional):
+    alternatives = consumer_disjunctions(model, booleans)
+    issues = resource_issues(model, bounds, conditional)
+    n = len(model.variables)
     strengthened = []
     for issue in issues:
         end = n + issue.start
@@ -129,7 +133,7 @@ def strengthened_middle_issues(raw, horizon):
             deadline = min(deadline, latest)
         strengthened.append(replace(issue, deadline=deadline))
 
-    return capped, strengthened, lag_counts
+    return strengthened
 
 
 def certify_middle(raw, horizon):

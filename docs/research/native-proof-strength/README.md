@@ -4,6 +4,8 @@
 
 The archived model came from the control arm of the factored shallow-address study using the reserve 883 recipe. It has 71,133 variables, 345,127 constraints and an uncompressed SHA-256 of `2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7`. The separate 880-cycle physical compiler tape uses a different graph and remains a valid full-size incumbent. [Native control](https://github.com/jmalicki/anthropic-perf-eval/pull/512) · [Physical 880](https://github.com/jmalicki/anthropic-perf-eval/pull/506)
 
+A pair of unconditional resource constraints now exposes the 882 lower bound directly on the original optimization variables. At the same 16-deterministic-unit budget, the source returned 883 with a lower bound of 880, and the two-row model returned 883 with a lower bound of 882. At 882 the incumbent must change its instruction mix, because every 882-cycle solution requires at least 905 vector-to-scalar shifts and the incumbent uses 904. [Derivation and matched full-model measurements](global-service.md)
+
 ## What the model already implies
 
 The extractor finds 52,655 compulsory arithmetic lanes directly in the cumulatives. It counts mandatory unit issues and 3,816 Boolean switches with identical weighted demand on both sides. One vector issue costs eight lanes and one scalar issue costs one. The 39,944 potential arithmetic intervals keep their original presences. Unbalanced switches can add work and make no contribution to this lower bound.
