@@ -1,0 +1,15 @@
+# Service dates and the first 14 native ticks
+
+At horizon 882 the weighted capacity balance requires at least 691 compulsory arithmetic lanes in ticks 0 through 13. A replayed startup assignment reaches 701 using the binary choices of the advance-542 projected calendar. It issues 125 ALU and 72 VALU instructions, with two LOAD and one FLOW in each of the 14 ticks. The source also gives a separate necessary count for VALU. For this mode vector there are 5,273 VALU issues, at most 5,190 fit in the 865 middle ticks, and at most eight fit in the last three ticks. At least 75 must therefore issue in the first 14 ticks. The 701 prefix leaves a deficit of three VALU issues for these modes.
+
+The construction exchanged service dates among LOAD jobs and among FLOW jobs, then issued arithmetic tasks when their active source predecessors, each issue capacity and fixed service deadlines permitted it. The stored fixture gives original source variable IDs and exact values. The replay fixes native binary decisions to the advance-542 values, places the specified clocks, defers all other active issue clocks to tick 14 or later, and closes the signed source precedence graph. It then evaluates all 195,642 rows of the unrestricted-choice startup projection on that assignment, including its original Boolean encoding constraints. The projection drops issue capacities from tick 14 onward, scratch occupancy, and original rows outside its precedence and Boolean extraction. Full native feasibility remains a separate question.
+
+For the same mode vector, retain lower bounds on ten service clocks at their reference dates clipped to 14. The source release bounds give an upper bound of 117 ALU and 71 VALU issues. Their weighted total of 685 is below the required 691. At least one of the ten clocks must advance to reach the weighted target. Seven are LOAD clocks and three are FLOW clocks. The fixture records their names, IDs and dates. To compute each resource upper bound, count every compulsory job released by a tick and fill that tick to capacity from the jobs available. This relaxes contention with other resources and subsequent precedence.
+
+Run the checker from the repository root with the project's OR-Tools environment.
+
+```sh
+python docs/research/native-proof-strength/startup_service.py
+```
+
+The output reproduces startup-service-replay.json from the pinned native-control export, joint-flow-witness reference and startup-service-calendar fixture.
