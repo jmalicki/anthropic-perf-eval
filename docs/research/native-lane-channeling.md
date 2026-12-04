@@ -21,6 +21,17 @@ In both experiment arms add the same unconditional order `a0 <= ... <= a7`. A un
 
 The [prototype](../../scripts/research/lane_row_compression.py) verifies the unconditional lane-order chain and the exact retained row for every deletion. Both sorted models admit identical clock and selector assignments, including inactive variables, with identical objective and resource intervals. The [small exhaustive check](../../tests/lane_row_compression_cases.py) exercises both mode values, differing guards, and an active per-lane dependency. A distinct question is whether sorting alone preserves a projected schedule from the original free model. The existing [lane-model proof](../CPSAT_LANE_MODEL.md) covers the implemented symmetric lane rows under its stated premises. This compression does not rely on those premises about real lane interchangeability and compares only models with identical sorting constraints.
 
+## Matched solve
+
+Both arms used OR-Tools 9.15.6755, one worker, seed 0, and a target of four deterministic units. Both returned `FEASIBLE` with the same complete 883-cycle hint as incumbent, global bound 880, zero conflicts, and solution fingerprint `f985dc208a5acdeb`.
+
+| Arm | Presolved rows | Deterministic time | Branches | Integer propagations | LP iterations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sorted | 308,871 | 4.001883 | 8,910 | 8,056,880 | 18,689 |
+| Sorted, compressed | 202,947 | 4.001103 | 9,122 | 8,012,729 | 18207 |
+
+The compressed arm kept 70,549 presolved variables and removed about one third of the presolved rows. The solver made slightly fewer integer propagations and took more branches. The bound and incumbent stayed the same at this budget.
+
 ## Reproduce
 
 Export the native 883 reserve plan as a binary CP-SAT protobuf with `CPSAT_EXPORT_MODEL`. For this control use the settings below along with the pinned plan's original build options and its incumbent address forms.
@@ -41,7 +52,7 @@ options = plan["build_options"] | dict(
 build_kernel_with_args(emission_plan=expand_plan(plan, 16, 32, 10), **options)
 ```
 
-The measured control protobuf SHA-256 is `2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7`. This command creates both arms and compares them with the same one-worker deterministic budget per arm.
+The export reports compiler revision `4ea2e53cb046`. The measured control protobuf SHA-256 is `2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7`. This command creates both arms and compares them with the same one-worker deterministic budget per arm.
 
 ```sh
 python -m scripts.research.lane_row_compression model.pb paired --deterministic-time 4
