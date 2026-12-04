@@ -55,6 +55,18 @@ def condition(proto, goal):
     return result
 
 
+def summarize_log(fragments):
+    # Python callbacks may omit a trailing newline from an individual event.
+    log = "\n".join(fragments)
+    fingerprints = re.findall(r"model_fingerprint: (0x[0-9a-f]+)", log)
+    require(bool(fingerprints), "missing model fingerprint")
+    return {
+        "fingerprints": fingerprints,
+        "cumulative_log_lines": [line.strip() for line in log.splitlines() if "#kCumulative:" in line],
+        "search_phases": [line.strip() for line in log.splitlines() if line.strip().startswith("Starting subsolver")],
+    }
+
+
 def solve(proto, source, goal, enabled, budget):
     data = snapshot(proto)
     model = load_model(proto)
@@ -73,9 +85,6 @@ def solve(proto, source, goal, enabled, budget):
     status = solver.solve(model)
     require(status != cp_model.MODEL_INVALID, solver.response_proto.solution_info)
     response = solver.response_proto
-    log = "".join(logs)
-    fingerprints = re.findall(r"model_fingerprint: (0x[0-9a-f]+)", log)
-    require(bool(fingerprints), "missing model fingerprint")
     report = {
         "model_sha256": sha256(data).hexdigest(),
         "overload_checker": enabled,
@@ -90,9 +99,7 @@ def solve(proto, source, goal, enabled, budget):
         "integer_propagations": response.num_integer_propagations,
         "lp_iterations": response.num_lp_iterations,
         "restarts": response.num_restarts,
-        "fingerprints": fingerprints,
-        "cumulative_log_lines": [line.strip() for line in log.splitlines() if "#kCumulative:" in line],
-        "search_phases": [line.strip() for line in log.splitlines() if line.strip().startswith("Starting subsolver")],
+        **summarize_log(logs),
     }
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         values = list(response.solution)
