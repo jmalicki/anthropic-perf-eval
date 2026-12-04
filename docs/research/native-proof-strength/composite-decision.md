@@ -2,7 +2,7 @@
 
 Both arms returned UNKNOWN after 64 requested deterministic units. The 13-row composite used 5,696 fewer LP iterations and took 1,481 more branches. Both arms reported seven conflicts and zero restarts. The experiment leaves feasibility at 882 cycles open. [Matched solver receipt](composite-decision-receipt.json)
 
-The composite preserves the original optimizer's 71,133 variables, every original constraint, its makespan objective, and its original hint. It appends 13 unconditional inequalities. The row manifest independently reconstructs and checks the ancestor model digests, including the common rows in the antecedent formulations. [Exact rows and ancestor digests](composite-rows.json)
+The composite preserves the original optimizer's 71,133 variables, every original constraint, its makespan objective, and its original hint. It appends 13 unconditional inequalities. The checker reconstructs the ancestor models from the row manifest and verifies the final assembly against a separately pinned digest. [Exact rows and ancestor digests](composite-rows.json)
 
 | Source proof | Added rows |
 | --- | ---: |

@@ -24,6 +24,7 @@ FAN_SHA256 = "5f118e65246f7405f47618bed311796c9154f410cce3bffe12f03ee7cd30a710"
 LANDMARK_BASE_SHA256 = "b69ba4f1d29aaf7b45f1feed58b3b6d6f1360033d151c85df4b392dd1ce8629e"
 LANDMARK_SHA256 = "282e496000c2af3800425394e40903b4e8a8d6e43b1d69a19422a6597177bd97"
 DONOR_SHA256 = "176c2acc802369222a73c66c611b72a63f19e958bee7281c74bb723811093e47"
+COMPOSITE_SHA256 = "441af34937e323c82aaa837b73b71c5c0654f6e8b31aaff79017ea846713e0ac"
 
 
 def digest(model):
@@ -80,7 +81,10 @@ def verified_candidates(raw, manifest):
         )
     baseline = append_rows(source, base)
     composite = append_rows(source, base + priced + first + fan + landmark)
-    require(digest(composite) == manifest["composite_sha256"], "composite optimizer digest differs")
+    require(
+        digest(composite) == manifest["composite_sha256"] == COMPOSITE_SHA256,
+        "composite optimizer digest differs from the certified assembly",
+    )
     require(
         composite.variables == source.variables
         and composite.solution_hint == source.solution_hint
