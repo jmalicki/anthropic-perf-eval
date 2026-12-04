@@ -1,6 +1,7 @@
 """Diagnostics for comparing CP-SAT formulations."""
 
 from .alignment import compare_aligned_models
+from .boolean_lp import BooleanLp, build_boolean_lp, check_boolean_lp_bound, check_boolean_lp_point, diagnose_boolean_lp
 from .clock_lags import ClockLag, project_bounded_lags
 from .domains import compare_domains
 from .linear_aggregation import LinearAggregation, LinearRowSide, add_linear_aggregation
@@ -11,6 +12,7 @@ from .window_cover import WindowCover, add_unit_window_cover
 from .witness import probe_value
 
 __all__ = [
+    "BooleanLp",
     "ClockLag",
     "Comparison",
     "LinearAggregation",
@@ -20,10 +22,14 @@ __all__ = [
     "WindowCover",
     "add_linear_aggregation",
     "add_unit_window_cover",
+    "build_boolean_lp",
+    "check_boolean_lp_bound",
+    "check_boolean_lp_point",
     "compare_aligned_models",
     "compare_domains",
     "compare_models",
     "compare_proof_effort",
+    "diagnose_boolean_lp",
     "probe_value",
     "project_bounded_lags",
     "run_suite",
