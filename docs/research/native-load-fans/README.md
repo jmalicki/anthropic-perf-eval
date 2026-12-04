@@ -12,6 +12,8 @@ The [height-4, batch-32 specimen](../cpsat-lab-reduced/README.md) has 53 mandato
 
 Both the complete original hint at 134 and the independently native-replayed 97 assignment satisfy the original model and every discovered inequality. The [reduced receipt](reduced.json) pins both assignment provenance and source bytes. The three-round batch-16 and batch-32 controls have 14 and 18 mandatory LOAD starts respectively, with no additional bound from this scan. [Control receipts](controls.jsonl)
 
+The matched fixed-M134 CP-SAT root probe reports `c0` in [0, 83] for the original and [0, 68] after adding this one row. Both arms took 0.001808 deterministic units, with zero branches, 276 integer propagations and 409 LP iterations. This measures a reported domain change at root.
+
 ## Reproduce
 
 Run from the repository root with the project's OR-Tools environment. The optional `--root-clock c0 --budget 1` adds a matched one-worker CP-SAT Lab root probe at fixed makespan 134, with exactly one added inequality and only `c0` projected. Use solver slot S for that probe.
