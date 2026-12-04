@@ -1,0 +1,25 @@
+# Mandatory LOADs strengthen native producer-to-join lags
+
+Sixty-four producer/join pairs in the native compiler export have a three-tick longest path in the audited unconditional difference graph and require at least six ticks once LOAD capacity is included. The checker adds one linear row per pair to the original optimization model. All makespans and instruction choices retain the same feasible schedules. The 883-cycle hint satisfies the augmented source, with twelve of the new rows tight.
+
+## Derivation from original intervals and arcs
+
+For each producer clock P and join clock Q, the scanner searches unguarded original raw-data precedence paths of the shape P → L → X → Q, each edge with lag one. It counts distinct L clocks only when each controls an unconditional interval on the original LOAD cumulative. It checks the original unit demands, the one-tick geometry, and the constant capacity. If the group has N loads, all must issue in the inclusive interval [P+1,Q−2]. At capacity C this interval needs at least ceil(N/C) ticks. Hence Q−P ≥ 2+ceil(N/C). The intermediary clocks may be different for every path.
+
+For the primary pair c7130 and c7771 the complete 883-cycle donor has dates 135 and 141, attaining the inferred lag. Eight mandatory LOAD clocks c7135, c7137, c7139, c7141, c7143, c7145, c7147 and c7149 each lead through the immediately following clock to c7771. For example, source rows 10810, 10811 and 11572 give c7130 → c7135 → c7136 → c7771. The first LOAD is interval 252189 on the source cumulative. The [source certificate](fork-join-source.json) lists the original interval and three original arc row indices for all eight LOADs. If the join were only five ticks after the producer, three LOAD ticks would be available for eight issues, a capacity of six.
+
+The scanner finds 192 groups containing more than two mandatory LOADs. For each pair it measures the longest existing path between its two clocks using the full unconditional signed-difference graph produced by the native timing extractor, including the unconditional edges from its checked choice-lag extraction. It emits a row only if the group bound exceeds that path. All 64 retained rows increase the lag from three to six. The other 128 pairs already have an equal or stronger path. This graph comparison is a metric of clock propagation; the original resource constraints already imply every emitted row.
+
+The independently regenerated reserve-plan export has the same 192 qualifying groups and 64 strict improvements. Its complete 884-cycle hint passes every augmented row, with thirteen of the new inequalities binding. The three smaller tracked compiler exports have no qualifying groups in this path family. [Reserve certificate](fork-join-reserve.json)
+
+## Reproduce
+
+From the repository root use the project OR-Tools environment.
+
+```sh
+study=docs/research/native-proof-strength
+PYTHONPATH=packages/cpsat_lab:. python "$study/fork_join.py" | diff - "$study/fork-join-source.json"
+PYTHONPATH=packages/cpsat_lab:. python "$study/fork_join.py" --reserve "$reserve" | diff - "$study/fork-join-reserve.json"
+```
+
+The reserve command uses the independently authenticated [compiler export recipe](transfer-service.md). To reproduce the root and uncapped original-objective comparisons, run the primary command with `--measure` under the shared solver slot. Both arms use one worker, seed zero, and four deterministic units per probe. Root probes clear the objective and hint. The final optimization arm retains the complete native hint and original makespan objective.
