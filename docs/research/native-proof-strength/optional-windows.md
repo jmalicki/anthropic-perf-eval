@@ -28,6 +28,12 @@ With all 1,570 windows, CP-SAT completed zero LP iterations at this budget. The 
 
 At 32 deterministic units per arm, both optimizations again finished with incumbent 883 and lower bound 882. The affine formulation explored 24,185 branches and recorded one conflict, versus 39,596 branches and 349 conflicts in the baseline. LP iterations rose from 30,397 to 40,424. Both reported the 882 bound before the first solution callback. The first 883-cycle solutions arrived at 1.104646 and 1.117396 deterministic units for baseline and affine, respectively. These results support using the rows as targeted diagnostics. They give no full-size objective improvement to justify enabling them by default. [Longer matched comparison](optional-window-32.jsonl)
 
+## Reduced compiler objective
+
+The sorted batch-16 model starts from a 63-cycle hint. The plain path screen proves the base lag needed for an affine row on 14 retained windows. For the other 14, a separate source calculation bounds both polarities of a mode and keeps the weaker of those two consequences. That proof gives an unconditional lag of at least two in each remaining window. All 28 affine rows therefore preserve every source schedule, including assignments in which neither packet is selected.
+
+With the original makespan objective, both models proved the optimum of 53 cycles. Each used 2,640 branches, 45 conflicts and 56 LP iterations. The baseline used 0.019475869 deterministic units and the 28-row candidate used 0.019887744. The 7,130-branch saving on the forced short-span question did not carry over to the unrestricted proof of optimality. [Reduced free-objective receipt](optional-pair-reduced-sorted.json)
+
 ## Reproduction
 
 From the repository root, use the project's Python environment with OR-Tools 9.15.6755 installed. The first two commands only scan the source. For a model-identity check, the objective driver accepts `--verify-only`.
