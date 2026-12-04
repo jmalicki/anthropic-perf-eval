@@ -58,3 +58,28 @@ python scripts/build_slot.py run --slot S --who h53-core-check \
 ```
 
 `experiment.py` reproduces the family deletion study under slot S. Its per-run budget is 0.2 deterministic units with one worker, seed 0 and a 120-second wall-clock backstop. `UNKNOWN` is not evidence of feasibility or infeasibility.
+
+## What the unrestricted optimizer deduces
+
+Let `M` be makespan and let each of eight Boolean variables be one when its select uses the extra-latency encoding. For each of the four pairs, the source precedence path implies `M - x - y >= 52`. All eight clocks start at or after tick 37 and finish early enough that their issue time is at most `M - 14`. The first path also ensures this window has nonnegative length. Exactly `8 - sum(modes)` of these distinct intervals require FLOW. Its capacity of one across the inclusive window gives the fifth inequality, `M + sum(modes) >= 58`. Summing the five rows cancels every mode and gives `5M >= 266`. Integer makespan must be at least 54. These implications hold at all makespans and require no cutoff or new variables.
+
+The checked [model builder](relative_flow.py) appends the five rows, or appends only their sum. The [Z3 regression](../../../tests/test_relative_flow_proof.py) searches for a counterexample to every emitted inequality with no upper bound on makespan. It also checks the archived 54 assignment and verifies byte-for-byte equality of the source model after removing the appended rows.
+
+In CP-SAT Lab's feasibility-preserving root probe, the original model and the five-row model both returned the makespan domain [52,322]. The summed row returned [54,322]. Fixing the optimal lower bound at the root still leaves CP-SAT the task of finding a schedule that attains it.
+
+| Seed | Original dtime | Five rows dtime | Summed row dtime |
+| ---: | ---: | ---: | ---: |
+| 0 | 1.578333 | 4.000025† | 1.593052 |
+| 1 | 1.198168 | 2.368432 | 3.636695 |
+| 2 | 0.610877 | 1.614519 | 1.981654 |
+| 3 | 0.601261 | 1.500739 | 0.591667 |
+
+† The five-row model returned incumbent 55 and bound 54 at its budget. Every other entry reached OPTIMAL 54. All runs retained the original objective, modes and hint, used one worker, and had four deterministic units per arm. Original timings come from the previously measured identical model and solver settings. In the attached paired optimization report, the five-row arm is labeled `baseline` and the summed-row arm is labeled `candidate`. [Original control](../cpsat-lab-three-round/README.md) · [Root and optimization receipts](relative-flow-receipt.json)
+
+To regenerate the root comparisons and the unrestricted solves from the repository root:
+
+```sh
+PYTHONPATH=packages/cpsat_lab:. python -m scripts.build_slot run --slot S \
+  --who three-round-relative-flow --purpose 'check relative FLOW proof on the original objective' \
+  --minutes 5 -- python docs/research/cpsat-lab-three-round-core/relative_flow.py --budget 4
+```
