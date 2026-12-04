@@ -1,0 +1,54 @@
+"""Check exact zero-drop projection and both optional literal polarities."""
+
+import gzip
+import itertools
+import json
+import runpy
+from collections import Counter
+from pathlib import Path
+
+from ortools.sat import cp_model_pb2
+
+ROOT = Path(__file__).resolve().parents[1]
+STUDY = runpy.run_path(str(ROOT / "docs/research/native-overload-drops/study.py"))
+
+
+def test_source_witness_selected_intervals_and_structure():
+    raw = gzip.decompress((ROOT / "docs/research/native-proof-strength/native-control.pb.gz").read_bytes())
+    p = cp_model_pb2.CpModelProto.FromString(raw)
+    source = cp_model_pb2.CpModelProto.FromString(raw)
+    archive = json.loads(gzip.decompress((ROOT / "docs/research/native-overload-drops/witness.json.gz").read_bytes()))
+    vals = next(w["assignment"] for w in archive["witnesses"] if w["label"] == "advance-542")[: len(p.variables)]
+    selected = STUDY["select_overloads"](p, vals)
+    assert Counter(x["resource"] for x in selected) == {"cumul_alu": 14, "cumul_valu": 6}
+    drops = STUDY["transform"](p, vals, selected)
+    assert len(drops) == 20
+    for a, b in zip(source.constraints, p.constraints, strict=False):
+        if a.name not in STUDY["RESOURCES"]:
+            assert a == b
+        else:
+            assert a.cumulative.capacity == b.cumulative.capacity
+            assert list(a.cumulative.demands) == list(b.cumulative.demands)
+            positions = {r["position"] for r in selected if r["resource"] == a.name}
+            for i, (old, new) in enumerate(zip(a.cumulative.intervals, b.cumulative.intervals, strict=True)):
+                assert (old != new) == (i in positions)
+                if i in positions:
+                    original, clone = source.constraints[old], p.constraints[new]
+                    assert original.interval == clone.interval
+                    assert list(clone.enforcement_literal[:-1]) == list(original.enforcement_literal)
+    assert p.solution_hint.values[-20:] == [1] * 20
+
+
+def test_optional_presence_polarities_exhaustively():
+    # The clone is present exactly when the original is present and drop is zero;
+    # drop implies every original guard, including a negated literal.
+    for original_guard_positive, guard_value, drop in itertools.product((False, True), repeat=3):
+        lit = 0 if original_guard_positive else ~0
+        values = [int(guard_value), int(drop)]
+        original_present = STUDY["active"]([lit], values)
+        clone_present = STUDY["active"]([lit, ~1], values)
+        implication = STUDY["active"]([~1], values) or original_present
+        assert clone_present == (original_present and not drop)
+        assert implication == (not drop or original_present)
+        if not drop:
+            assert clone_present == original_present and implication
