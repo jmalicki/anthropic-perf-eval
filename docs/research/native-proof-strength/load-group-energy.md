@@ -31,6 +31,19 @@ For an independent separation, take the four forks whose donor envelope runs fro
 
 There is also a positive control at makespan 882. On the same 905-shift modes we can retain every producer and join date, every active LOAD date and a peak of two LOADs from the full 883 donor. One integer assignment simultaneously satisfies the activated signed difference system and all six group spans under those conditions. The other engine capacities and remaining native constraints still require a joint decision.
 
+## What CP-SAT actually deduced
+
+At the full-model root with `M ≤ 882`, both arms preserve all instruction choices and observe the same extrema. The six energy constraints moved the earliest-producer domain from **[113,793] to [113,557]** and the latest-join domain from **[140,815] to [371,815]** across all 64 forks. Both runs returned `UNKNOWN` after about 0.19652 deterministic units, with zero branches and 1,000 LP iterations.
+
+For the four-fork test, the way we posed the same resource shortage mattered. When all four producers were at 792 or later and all four joins at 809 or earlier, both arms proved infeasibility at presolve. When we asked only that the latest join be at most 17 ticks after the earliest producer, the window could slide anywhere. The control returned `UNKNOWN` after 0.196494 deterministic units. The candidate proved `INFEASIBLE` in 0.00000013 units. This test shows how the relative constraint connects the scheduler's clocks.
+
+| Unrestricted original objective | Incumbent | Lower bound | Deterministic units | Branches | LP iterations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two global workload constraints and 64 individual fork lags | 883 | 882 | 8.001003 | 11,654 | 21,704 |
+| Same model plus collective LOAD spans | 883 | 882 | 8.000366 | 11,663 | 21,705 |
+
+The unrestricted run showed no improvement in the objective gap. [Matched native receipts](load-group-energy-probes.json.gz)
+
 ## Reproduction
 
 Run from the checkout root with `PYTHONPATH=packages/cpsat_lab:.`. The static command reconstructs the source, checks the 883 assignment and the separate integer clock potential, and prints the source, model and potential digests.

@@ -200,7 +200,7 @@ def clock_controls(baseline, bands):
     )
 
 
-def compare(raw, baseline, candidate, bands, budget):
+def compare(raw, baseline, candidate, bands, budget, *, relative_only=False):
     # Reproduce the all-horizon two-row lower bound before either comparison.
     priced, proof = build_global(raw, 2)
     cert = json.loads((HERE / "global-service-certificate.json").read_text())
@@ -217,17 +217,24 @@ def compare(raw, baseline, candidate, bands, budget):
     four = next(r for r in bands if r["load_count"] == 32)
     names = [v.name for v in extrema_control.variables[len(baseline.variables) :]]
     originals = [baseline.variables[i].name for i in four["producers"] + four["joins"]]
-    for short in (False, True):
+    probes = ("short_relative_span",) if relative_only else ("free_h882", "short_busy_window", "short_relative_span")
+    for probe in probes:
         left, right = cp_model_pb2.CpModelProto(), cp_model_pb2.CpModelProto()
         left.CopyFrom(extrema_control)
         right.CopyFrom(candidate)
         upper = {"makespan": 882}
-        if short:
+        if probe == "short_busy_window":
             first, last = four["donor_span"]
             for model in (left, right):
                 for i in four["producers"]:
                     linear(model, f"probe_producer_lower_{i}", [(i, 1)], first, MAX)
             upper.update({baseline.variables[i].name: last - 1 for i in four["joins"]})
+        if probe == "short_relative_span":
+            group = bands.index(four)
+            lo = unique_variable(candidate, f"load_group_{group}_earliest_producer")
+            hi = unique_variable(candidate, f"load_group_{group}_latest_join")
+            for model in (left, right):
+                linear(model, "probe_group_span", [(hi, 1), (lo, -1)], -(1 << 63), four["minimum_span"] - 1)
         report = compare_models(
             left,
             right,
@@ -237,7 +244,9 @@ def compare(raw, baseline, candidate, bands, budget):
             retain_domains=True,
             deterministic_budget=2,
         ).report
-        print(json.dumps({"probe": "short_busy_window" if short else "free_h882", "result": report}), flush=True)
+        print(json.dumps({"probe": probe, "result": report}), flush=True)
+    if relative_only:
+        return
     print(
         json.dumps(
             {
@@ -252,6 +261,7 @@ def compare(raw, baseline, candidate, bands, budget):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compare", action="store_true")
+    parser.add_argument("--relative-only", action="store_true", help="run only the matched relative-span probe")
     parser.add_argument("--check", action="store_true", help="replay and compare the archived static receipt")
     parser.add_argument("--budget", type=float, default=8)
     args = parser.parse_args()
@@ -272,8 +282,8 @@ def main():
     if args.check:
         require(receipt == json.loads((HERE / "load-group-energy-static.json").read_bytes()), "static receipt differs")
     print(json.dumps(receipt), flush=True)
-    if args.compare:
-        compare(raw, baseline, candidate, bands, args.budget)
+    if args.compare or args.relative_only:
+        compare(raw, baseline, candidate, bands, args.budget, relative_only=args.relative_only)
 
 
 if __name__ == "__main__":
