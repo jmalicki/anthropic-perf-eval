@@ -2014,6 +2014,8 @@ pub struct CompilerConfig {
     /// After lowering, verify no two ops in the same cycle write overlapping scratch (return Err so
     /// export_partial_result_on_error can run). Default true. Disable via CLI --no-verify-scratch-conflict for debugging.
     pub verify_same_cycle_scratch: bool,
+    /// Export a diagnostic schedule on a scratch allocation failure.
+    pub export_scratch_allocation_error: bool,
     /// When true with greedy-only, use Full bounds (ASAP deferral, clamping, capacity deferral).
     /// Used for comparing PolicyOnly vs Full greedy (feasibility investigation).
     pub greedy_use_full_bounds: bool,
@@ -2136,6 +2138,9 @@ pub struct CompilerConfig {
     pub packet_grandchild_shared_sink: bool,
     /// Maximum distinct leased reload banks. None uses the transform's usual four.
     pub packet_grandchild_reload_banks: Option<usize>,
+    /// Select a checked reload palette and its child routes using CP-SAT.
+    pub packet_grandchild_cpsat_choice: bool,
+    pub packet_grandchild_cpsat_seed_bounded: bool,
     /// Route selected children through a distinct reload bank.
     pub packet_child_dedicated_bank: bool,
     /// Omit sink-only WAW edges with an unobserved interval and guaranteed restore.
@@ -2376,6 +2381,7 @@ impl Default for CompilerConfig {
             enable_ssa_dce: true,
             scheduling_pressure_policy: PressurePolicyKind::default(),
             verify_same_cycle_scratch: true,
+            export_scratch_allocation_error: true,
             greedy_use_full_bounds: false,
             enable_const_choice_hint_pass: false,
             enable_select_choice_hint_pass: false,
@@ -2418,6 +2424,8 @@ impl Default for CompilerConfig {
             packet_grandchild_bank_limit: None,
             packet_grandchild_shared_sink: false,
             packet_grandchild_reload_banks: None,
+            packet_grandchild_cpsat_choice: false,
+            packet_grandchild_cpsat_seed_bounded: false,
             packet_child_dedicated_bank: false,
             relax_dead_sink_waw: false,
             packet_child_shared_bank_sites: Vec::new(),
@@ -2704,6 +2712,14 @@ impl KernelConfig {
             if count == 0 || !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
                 return Err("packet_grandchild_reload_banks requires a positive count and packet-grandchild-bank".into());
             }
+        }
+        if self.compiler.packet_grandchild_cpsat_seed_bounded && !self.compiler.packet_grandchild_cpsat_choice {
+            return Err("packet_grandchild_cpsat_seed_bounded requires packet_grandchild_cpsat_choice".into());
+        }
+        if self.compiler.packet_grandchild_cpsat_choice
+            && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
+        {
+            return Err("packet_grandchild_cpsat_choice requires packet-grandchild-bank".into());
         }
         if self.compiler.packet_grandchild_bank_limit.is_some()
             && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)

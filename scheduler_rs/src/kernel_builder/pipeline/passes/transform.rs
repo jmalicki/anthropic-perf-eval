@@ -118,7 +118,9 @@ pub fn apply_transform_with(
             None,
             &[],
             false,
-        )?,
+            false,
+            false,
+        ).map(|(program, outcome, _)| (program, outcome))?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
         TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
@@ -332,7 +334,7 @@ impl Pass for TransformPass {
                 ctx.route_lane_report = report;
                 (program, outcome)
             } else if t == TransformKind::PacketGrandchildBank {
-                packet_grandchild_bank::apply(
+                let (program, outcome, choice) = packet_grandchild_bank::apply(
                     program,
                     n_nodes.ok_or("packet-grandchild-bank needs the tree size")?,
                     batch_size.ok_or("packet-grandchild-bank needs the batch size")?,
@@ -342,7 +344,11 @@ impl Pass for TransformPass {
                     ctx.config.compiler.packet_grandchild_reload_banks,
                     &ctx.config.compiler.packet_child_shared_bank_sites,
                     ctx.config.compiler.packet_child_dedicated_bank,
-                )?
+                    ctx.config.compiler.packet_grandchild_cpsat_choice,
+                    ctx.config.compiler.packet_grandchild_cpsat_seed_bounded,
+                )?;
+                ctx.packet_bank_selection = choice;
+                (program, outcome)
             } else if t == TransformKind::PackXor {
                 let b = batch_size.ok_or("pack-xor needs the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(b), |n| MemoryLayout::problem_with_tree(n, b));

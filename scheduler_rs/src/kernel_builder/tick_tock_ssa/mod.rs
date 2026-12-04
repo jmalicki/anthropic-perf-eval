@@ -126,6 +126,7 @@ pub struct SsaScheduleResult {
     pub early_branch_bit_sites: Vec<(u32, u32)>,
     pub shared_route_report: Option<crate::kernel_builder::transform::shared_route::SharedRouteReport>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
+    pub packet_bank_selection: Option<crate::kernel_builder::transform::packet_grandchild_bank::BankSelectionReport>,
     pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
     /// Live-ins and live-outs when the schedule is of a cut (`kernel_builder::subprogram`);
     /// None for a whole kernel.
@@ -657,6 +658,19 @@ impl std::fmt::Display for KernelBuilderError {
 
 impl std::error::Error for KernelBuilderError {}
 
+impl KernelBuilderError {
+    pub(crate) fn is_scratch_window_failure(&self) -> bool {
+        matches!(
+            self,
+            Self::Other(reason)
+                if reason
+                    .strip_prefix("no ")
+                    .and_then(|detail| detail.split_once("-word scratch window for VReg "))
+                    .is_some_and(|(width, _)| width.parse::<usize>().is_ok())
+        )
+    }
+}
+
 /// Export partial schedule result to JSON on error for debugging/reproduction.
 ///
 /// This function attempts to write a partial `SsaScheduleResult` to JSON even when
@@ -669,7 +683,10 @@ pub fn export_partial_result_on_error(
     ctx: &super::pipeline::PipelineContext,
     error: &KernelBuilderError,
 ) -> Option<String> {
-    let export_disabled = std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
+    let scratch_failure = matches!(error, KernelBuilderError::BudgetExceeded { .. })
+        || error.is_scratch_window_failure();
+    let export_disabled = std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok()
+        || (scratch_failure && !ctx.config.compiler.export_scratch_allocation_error);
     if export_disabled {
         return None;
     }
@@ -721,6 +738,7 @@ pub fn export_partial_result_on_error(
         early_branch_bit_sites: ctx.early_branch_bit_sites.clone(),
         shared_route_report: ctx.shared_route_report.clone(),
         route_lane_report: ctx.route_lane_report.clone(),
+        packet_bank_selection: ctx.packet_bank_selection.clone(),
         pure_cse: ctx.pure_cse.clone(),
         subprogram: ctx.subprogram.clone(),
     };
