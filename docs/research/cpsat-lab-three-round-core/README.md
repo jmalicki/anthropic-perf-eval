@@ -83,3 +83,5 @@ PYTHONPATH=packages/cpsat_lab:. python -m scripts.build_slot run --slot S \
   --who three-round-relative-flow --purpose 'check relative FLOW proof on the original objective' \
   --minutes 5 -- python docs/research/cpsat-lab-three-round-core/relative_flow.py --budget 4
 ```
+
+The [automatic path search](../discover-flow-pairs/README.md) recovers the four-pair bound from the three-round export without naming its operations. On a separate five-round export it finds a valid bound of 56, below that export's ordinary path bound of 67. A [complete enumeration over eight mode bits](../cpsat-lab-flow-pattern/README.md) gives an exact relaxation of these four pairs. Seven inequalities reproduce the minimum for every one of the 256 mode patterns. The full optimizer consumed more deterministic work with this formulation than with the original at all four tested seeds.
