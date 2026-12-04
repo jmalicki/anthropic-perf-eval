@@ -6,11 +6,14 @@ import json
 from pathlib import Path
 
 from problem import HASH_STAGES, VLEN
+from scripts.research.fixed_store_owner import address_bank, route_two_fields
 from solver.count_bounds.replay import simulate_samples
 
 
-def build(packed, slices=None):
+def build(packed, slices=None, *, store_owner=False):
     """Keep ordinary tree indexing as an independent carrier through D5."""
+    if store_owner and not packed:
+        raise ValueError("the store owner needs the packed D3 record fields")
     code = []
 
     def issue(engine, *slot):
@@ -62,6 +65,8 @@ def build(packed, slices=None):
             issue("store", "store", 883, 882)
         immediate(880, indices, -35)
         issue("valu", "vbroadcast", 88, 880)
+        if store_owner:
+            code.extend(address_bank(512, indices, constants[1], 136))
 
     for group in range(32):
         immediate(885, values, group * VLEN)
@@ -77,6 +82,12 @@ def build(packed, slices=None):
                         physical = 400 + 8 * pair + 4 * (lane // 4)
                         issue("load", "vload", physical, 120 + lane)
                         issue("alu", "^", 152 + lane, 144 + lane, physical + 4)
+            elif store_owner and r == 4:
+                loaded_rows = [400 + 8 * (lane % 4) + 4 * (lane // 4) for lane in range(VLEN)]
+                children = [(row, row + 1) for row in loaded_rows]
+                pointers = [(row + 2, row + 3) for row in loaded_rows]
+                code.extend(route_two_fields((children, pointers), 136, 512, 536, (552, 176)))
+                binary("^", 152, 144, 552)
             elif packed and r == 4:
                 for pair in range(4):
                     base = 400 + 8 * pair - pair
@@ -114,8 +125,11 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--control", action="store_true")
+    parser.add_argument("--store-owner", action="store_true")
     args = parser.parse_args()
-    tape = build(not args.control)
+    if args.store_owner and args.control:
+        parser.error("--store-owner requires the packed treatment")
+    tape = build(not args.control, store_owner=args.store_owner)
     if args.out:
         with args.out.open("x") as f:
             json.dump(tape, f, separators=(",", ":"))
