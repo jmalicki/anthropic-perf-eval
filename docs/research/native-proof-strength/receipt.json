@@ -1,0 +1,519 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "h880": {
+    "arithmetic_capacity_upper": 52644,
+    "balanced_boolean_switches": 3816,
+    "bounds": {
+      "closed_vs_source": {
+        "lower": {
+          "changed": 21368,
+          "largest_tightening": 203,
+          "total_tightening": 487537
+        },
+        "upper": {
+          "changed": 50573,
+          "largest_tightening": 11345,
+          "total_tightening": 563976267
+        }
+      },
+      "complementary_vs_ordinary": {
+        "lower": {
+          "changed": 6336,
+          "largest_tightening": 167,
+          "total_tightening": 28456
+        },
+        "upper": {
+          "changed": 128,
+          "largest_tightening": 11321,
+          "total_tightening": 1440164
+        }
+      },
+      "ordinary_vs_source": {
+        "lower": {
+          "changed": 16568,
+          "largest_tightening": 203,
+          "total_tightening": 459081
+        },
+        "upper": {
+          "changed": 50445,
+          "largest_tightening": 11345,
+          "total_tightening": 562536103
+        }
+      }
+    },
+    "deficit": 11,
+    "distinct_proved_store_owners": 32,
+    "final_tick_upper": 0,
+    "horizon": 880,
+    "infeasibility_proved": true,
+    "input_constraints": 345127,
+    "makespan_hull": [
+      880,
+      880
+    ],
+    "mandatory_store_intervals": 95,
+    "penultimate_candidate_intervals": 288,
+    "penultimate_tick_upper": 16,
+    "potential_core_intervals": 39944,
+    "required_arithmetic_lanes": 52655,
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "store_credit_histogram": {
+      "8": 32
+    },
+    "tick_zero_upper": 8,
+    "variables": 71133,
+    "weighted_lanes_per_tick": 60
+  },
+  "h881": {
+    "combined_upper": 52648,
+    "deficit": 7,
+    "drain": {
+      "balanced_boolean_switches": 3816,
+      "conditional_exclusions": [
+        {
+          "assumed_release": 878,
+          "available": 136,
+          "clock": 45,
+          "deficit": 376,
+          "interval": [
+            879,
+            881
+          ],
+          "reason": "conditional resource energy",
+          "required": 512,
+          "variable": "c45"
+        },
+        {
+          "assumed_release": 878,
+          "available": 136,
+          "clock": 46,
+          "deficit": 376,
+          "interval": [
+            879,
+            881
+          ],
+          "reason": "conditional resource energy",
+          "required": 512,
+          "variable": "c46"
+        },
+        {
+          "assumed_release": 878,
+          "available": 136,
+          "clock": 47,
+          "deficit": 376,
+          "interval": [
+            879,
+            881
+          ],
+          "reason": "conditional resource energy",
+          "required": 512,
+          "variable": "c47"
+        },
+        {
+          "assumed_release": 878,
+          "available": 136,
+          "clock": 48,
+          "deficit": 376,
+          "interval": [
+            879,
+            881
+          ],
+          "reason": "conditional resource energy",
+          "required": 512,
+          "variable": "c48"
+        }
+      ],
+      "horizon": 881,
+      "initial_drain_candidate_intervals": 868,
+      "interval": [
+        878,
+        881
+      ],
+      "mandatory_store_intervals": 95,
+      "owned_drain_candidate_intervals": 864,
+      "potential_core_intervals": 39944,
+      "required_arithmetic_lanes": 52655,
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "store_clock_limits": {
+        "879": {
+          "arithmetic_upper": 16,
+          "owner_credit_histogram": {
+            "8": 32
+          },
+          "store_capacity": 2
+        },
+        "880": {
+          "arithmetic_upper": 48,
+          "owner_credit_histogram": {
+            "24": 32
+          },
+          "store_capacity": 2
+        }
+      },
+      "three_clock_arithmetic_upper": 64
+    },
+    "endpoint": {
+      "arithmetic_capacity_upper": 52704,
+      "balanced_boolean_switches": 3816,
+      "bounds": {
+        "closed_vs_source": {
+          "lower": {
+            "changed": 21368,
+            "largest_tightening": 203,
+            "total_tightening": 487537
+          },
+          "upper": {
+            "changed": 50573,
+            "largest_tightening": 11344,
+            "total_tightening": 563925694
+          }
+        },
+        "complementary_vs_ordinary": {
+          "lower": {
+            "changed": 6336,
+            "largest_tightening": 167,
+            "total_tightening": 28456
+          },
+          "upper": {
+            "changed": 128,
+            "largest_tightening": 11320,
+            "total_tightening": 1440036
+          }
+        },
+        "ordinary_vs_source": {
+          "lower": {
+            "changed": 16568,
+            "largest_tightening": 203,
+            "total_tightening": 459081
+          },
+          "upper": {
+            "changed": 50445,
+            "largest_tightening": 11344,
+            "total_tightening": 562485658
+          }
+        }
+      },
+      "deficit": -49,
+      "distinct_proved_store_owners": 32,
+      "final_tick_upper": 0,
+      "horizon": 881,
+      "infeasibility_proved": false,
+      "input_constraints": 345127,
+      "makespan_hull": [
+        880,
+        881
+      ],
+      "mandatory_store_intervals": 95,
+      "penultimate_candidate_intervals": 288,
+      "penultimate_tick_upper": 16,
+      "potential_core_intervals": 39944,
+      "required_arithmetic_lanes": 52655,
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "store_credit_histogram": {
+        "8": 32
+      },
+      "tick_zero_upper": 8,
+      "variables": 71133,
+      "weighted_lanes_per_tick": 60
+    },
+    "prefix": [
+      {
+        "constraints": 334,
+        "deterministic_time": 5.0383e-05,
+        "feasible": 8.0,
+        "status": "OPTIMAL",
+        "upper": 8,
+        "variables": 163,
+        "width": 1
+      },
+      {
+        "constraints": 987,
+        "deterministic_time": 0.0015534352815800986,
+        "feasible": 40.0,
+        "status": "OPTIMAL",
+        "upper": 40,
+        "variables": 363,
+        "width": 2
+      },
+      {
+        "constraints": 2069,
+        "deterministic_time": 0.06961304232855611,
+        "feasible": 84.0,
+        "status": "OPTIMAL",
+        "upper": 84,
+        "variables": 693,
+        "width": 3
+      }
+    ]
+  },
+  "h882": {
+    "combined_upper": 52708,
+    "deficit": -53,
+    "drain": {
+      "balanced_boolean_switches": 3816,
+      "conditional_exclusions": [
+        {
+          "assumed_release": 879,
+          "available": 136,
+          "clock": 45,
+          "deficit": 376,
+          "interval": [
+            880,
+            882
+          ],
+          "reason": "conditional resource energy",
+          "required": 512,
+          "variable": "c45"
+        },
+        {
+          "assumed_release": 879,
+          "available": 136,
+          "clock": 46,
+          "deficit": 376,
+          "interval": [
+            880,
+            882
+          ],
+          "reason": "conditional resource energy",
+          "required": 512,
+          "variable": "c46"
+        },
+        {
+          "assumed_release": 879,
+          "available": 136,
+          "clock": 47,
+          "deficit": 376,
+          "interval": [
+            880,
+            882
+          ],
+          "reason": "conditional resource energy",
+          "required": 512,
+          "variable": "c47"
+        },
+        {
+          "assumed_release": 879,
+          "available": 136,
+          "clock": 48,
+          "deficit": 376,
+          "interval": [
+            880,
+            882
+          ],
+          "reason": "conditional resource energy",
+          "required": 512,
+          "variable": "c48"
+        }
+      ],
+      "horizon": 882,
+      "initial_drain_candidate_intervals": 868,
+      "interval": [
+        879,
+        882
+      ],
+      "mandatory_store_intervals": 95,
+      "owned_drain_candidate_intervals": 864,
+      "potential_core_intervals": 39944,
+      "required_arithmetic_lanes": 52655,
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "store_clock_limits": {
+        "880": {
+          "arithmetic_upper": 16,
+          "owner_credit_histogram": {
+            "8": 32
+          },
+          "store_capacity": 2
+        },
+        "881": {
+          "arithmetic_upper": 48,
+          "owner_credit_histogram": {
+            "24": 32
+          },
+          "store_capacity": 2
+        }
+      },
+      "three_clock_arithmetic_upper": 64
+    },
+    "endpoint": {
+      "arithmetic_capacity_upper": 52764,
+      "balanced_boolean_switches": 3816,
+      "bounds": {
+        "closed_vs_source": {
+          "lower": {
+            "changed": 21368,
+            "largest_tightening": 203,
+            "total_tightening": 487537
+          },
+          "upper": {
+            "changed": 50573,
+            "largest_tightening": 11343,
+            "total_tightening": 563875121
+          }
+        },
+        "complementary_vs_ordinary": {
+          "lower": {
+            "changed": 6336,
+            "largest_tightening": 167,
+            "total_tightening": 28456
+          },
+          "upper": {
+            "changed": 128,
+            "largest_tightening": 11319,
+            "total_tightening": 1439908
+          }
+        },
+        "ordinary_vs_source": {
+          "lower": {
+            "changed": 16568,
+            "largest_tightening": 203,
+            "total_tightening": 459081
+          },
+          "upper": {
+            "changed": 50445,
+            "largest_tightening": 11343,
+            "total_tightening": 562435213
+          }
+        }
+      },
+      "deficit": -109,
+      "distinct_proved_store_owners": 32,
+      "final_tick_upper": 0,
+      "horizon": 882,
+      "infeasibility_proved": false,
+      "input_constraints": 345127,
+      "makespan_hull": [
+        880,
+        882
+      ],
+      "mandatory_store_intervals": 95,
+      "penultimate_candidate_intervals": 288,
+      "penultimate_tick_upper": 16,
+      "potential_core_intervals": 39944,
+      "required_arithmetic_lanes": 52655,
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "store_credit_histogram": {
+        "8": 32
+      },
+      "tick_zero_upper": 8,
+      "variables": 71133,
+      "weighted_lanes_per_tick": 60
+    },
+    "prefix": [
+      {
+        "constraints": 334,
+        "deterministic_time": 5.0383e-05,
+        "feasible": 8.0,
+        "status": "OPTIMAL",
+        "upper": 8,
+        "variables": 163,
+        "width": 1
+      },
+      {
+        "constraints": 987,
+        "deterministic_time": 0.0015534352815800986,
+        "feasible": 40.0,
+        "status": "OPTIMAL",
+        "upper": 40,
+        "variables": 363,
+        "width": 2
+      },
+      {
+        "constraints": 2069,
+        "deterministic_time": 0.06961304232855611,
+        "feasible": 84.0,
+        "status": "OPTIMAL",
+        "upper": 84,
+        "variables": 693,
+        "width": 3
+      },
+      {
+        "constraints": 4381,
+        "deterministic_time": 0.21883285766666144,
+        "feasible": 144.0,
+        "status": "OPTIMAL",
+        "upper": 144,
+        "variables": 1415,
+        "width": 4
+      },
+      {
+        "constraints": 8731,
+        "deterministic_time": 1.150383155019162,
+        "feasible": 204.0,
+        "status": "OPTIMAL",
+        "upper": 204,
+        "variables": 2714,
+        "width": 5
+      }
+    ]
+  },
+  "matched_solves": [
+    {
+      "label": "control-counters",
+      "status": "UNKNOWN",
+      "bound": 880.0,
+      "objective": null,
+      "branches": 9530,
+      "conflicts": 5,
+      "integer_propagations": 6053180,
+      "binary_propagations": 422,
+      "lp_iterations": 42359,
+      "restarts": 0,
+      "deterministic_budget": 16,
+      "deterministic_time": 16.002465257849078,
+      "stop": "dtime",
+      "parameters": "random_seed: 0\nmax_time_in_seconds: 1200\nlog_search_progress: true\nmax_deterministic_time: 16\nlinearization_level: 2\nrandomize_search: true\ncp_model_probing_level: 2\ninterleave_search: true\nlog_to_stdout: false\nnum_workers: 1",
+      "solutions": []
+    },
+    {
+      "label": "disjunctive",
+      "status": "UNKNOWN",
+      "bound": 880.0,
+      "objective": null,
+      "branches": 9530,
+      "conflicts": 5,
+      "integer_propagations": 6053180,
+      "binary_propagations": 422,
+      "lp_iterations": 42363,
+      "restarts": 0,
+      "deterministic_budget": 16,
+      "deterministic_time": 16.003264665754585,
+      "stop": "dtime",
+      "parameters": "random_seed: 0\nmax_time_in_seconds: 1200\nmax_deterministic_time: 16\nlinearization_level: 2\nrandomize_search: true\ncp_model_probing_level: 2\ninterleave_search: true\nnum_workers: 1",
+      "solutions": []
+    },
+    {
+      "label": "energy",
+      "status": "UNKNOWN",
+      "bound": 881.0,
+      "objective": null,
+      "branches": 9484,
+      "conflicts": 6,
+      "integer_propagations": 7291812,
+      "binary_propagations": 490,
+      "lp_iterations": 41912,
+      "restarts": 0,
+      "deterministic_budget": 16,
+      "deterministic_time": 16.00292439521993,
+      "stop": "dtime",
+      "parameters": "random_seed: 0\nmax_time_in_seconds: 1200\nmax_deterministic_time: 16\nlinearization_level: 2\nrandomize_search: true\ncp_model_probing_level: 2\ninterleave_search: true\nnum_workers: 1",
+      "solutions": []
+    },
+    {
+      "label": "energy882",
+      "status": "UNKNOWN",
+      "bound": 882.0,
+      "objective": null,
+      "branches": 9195,
+      "conflicts": 7,
+      "integer_propagations": 8161806,
+      "binary_propagations": 426,
+      "lp_iterations": 37435,
+      "restarts": 0,
+      "deterministic_budget": 16,
+      "deterministic_time": 16.00221134307155,
+      "stop": "dtime",
+      "parameters": "random_seed: 0\nmax_time_in_seconds: 1200\nmax_deterministic_time: 16\nlinearization_level: 2\nrandomize_search: true\ncp_model_probing_level: 2\ninterleave_search: true\nnum_workers: 1",
+      "solutions": []
+    }
+  ]
+}
