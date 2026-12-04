@@ -11,7 +11,8 @@ from ortools.sat import cp_model_pb2
 from cpsat_lab import compare_models, compare_proof_effort
 from endpoint import close_bounds, objective_cap, read_model, require, tighten
 from choice_lags import add_choice_lags
-from startup_service import fixed_mode_network
+from prefix import task_list
+from startup_service import active, fixed_mode_network
 from startup_compare import unique_variable
 from fork_join import HERE, build as single_forks, hint_values, verify_assignment
 from global_service import build as build_global
@@ -117,14 +118,31 @@ def free_clock_windows(baseline, bands):
     return results
 
 
-def short_window_control(baseline, bands):
-    """Produce an integer clock potential for the four-fork probe with all 64 single lags."""
+def clock_potential(bounds, edges):
+    closed = close_bounds(bounds, edges, {})
+    point = closed[: len(closed) // 2]
+    signed = point + [-v for v in point]
+    require(all(v >= lo for v, lo in zip(signed, closed, strict=True)), "control violated clock bound")
+    require(
+        all(signed[t] >= signed[o] + lag for t, parents in edges.items() for o, lag in parents),
+        "control violated a source precedence",
+    )
+    return point
+
+
+def point_digest(point):
+    return sha256(json.dumps(point, separators=(",", ":")).encode()).hexdigest()
+
+
+def clock_controls(baseline, bands):
+    """Check a separating window and a compatible original LOAD calendar on the same modes."""
     model = cp_model_pb2.CpModelProto()
     model.CopyFrom(baseline)
     n = len(model.variables)
     donor = hint_values(model)
     shift = unique_variable(model, "shift_878")
     total = unique_variable(model, "total_shifted_ops")
+    goal = unique_variable(model, "makespan")
     require(donor[shift] == 0 and donor[total] == 904, "unexpected 883 donor")
     donor[shift] = 1
     donor[total] = 905
@@ -134,32 +152,51 @@ def short_window_control(baseline, bands):
     objective_cap(model, 882)
     bounds, edges = fixed_mode_network(model, booleans, donor)
     bounds[total], bounds[n + total] = donor[total], -donor[total]
+    bounds[goal], bounds[n + goal] = 882, -882
     band = next(r for r in bands if r["load_count"] == 32)
     first, last = band["donor_span"]
+    short = bounds.copy()
     for i in band["producers"]:
-        bounds[i] = max(bounds[i], first)
+        short[i] = max(short[i], first)
     for i in band["joins"]:
-        bounds[n + i] = max(bounds[n + i], -(last - 1))
-    bounds = close_bounds(bounds, edges, {})
-    point = bounds[:n]
-    signed = point + [-v for v in point]
-    require(all(v >= lo for v, lo in zip(signed, bounds, strict=True)), "control violated clock bound")
-    require(
-        all(signed[t] >= signed[o] + lag for t, parents in edges.items() for o, lag in parents),
-        "control violated a source precedence",
-    )
-    span = max(point[i] for i in band["joins"]) - min(point[i] for i in band["producers"])
-    require(span < band["minimum_span"], "expected a strict separation")
+        short[n + i] = max(short[n + i], -(last - 1))
+    point = clock_potential(short, edges)
+    earliest = min(point[i] for i in band["producers"])
+    latest = max(point[i] for i in band["joins"])
+    require(latest - earliest < band["minimum_span"], "expected a strict separation")
+
+    all_forks = max(bands, key=lambda r: r["load_count"])
+    loads = [clock for engine, clock, guard in task_list(model) if engine == "cumul_load" and active(guard, donor)]
+    held = set(loads) | set(all_forks["producers"]) | set(all_forks["joins"])
+    for i in held:
+        bounds[i] = max(bounds[i], donor[i])
+        bounds[n + i] = max(bounds[n + i], -donor[i])
+    other = clock_potential(bounds, edges)
+    require(all(other[i] == donor[i] for i in held | booleans), "LOAD calendar changed")
+    peak = max(Counter(other[i] for i in loads).values())
+    require(peak <= 2 and other[goal] == 882, "incompatible LOAD calendar")
+    for group in bands:
+        span = max(other[i] for i in group["joins"]) - min(other[i] for i in group["producers"])
+        require(span >= group["minimum_span"], "retained LOAD calendar violates a group span")
+
     return dict(
         coordinates=n,
         binary_choices=len(booleans),
+        makespan=point[goal],
         total_shifts=point[total],
         source_edges=sum(map(len, edges.values())),
-        min_producer=min(point[i] for i in band["producers"]),
-        max_join=max(point[i] for i in band["joins"]),
-        span=span,
+        min_producer=earliest,
+        max_join=latest,
+        span=latest - earliest,
         required_span=band["minimum_span"],
-        point_sha256=sha256(json.dumps(point, separators=(",", ":")).encode()).hexdigest(),
+        point_sha256=point_digest(point),
+        retained_load_calendar=dict(
+            held_original_clocks=len(held),
+            active_loads=len(loads),
+            peak=peak,
+            makespan=other[goal],
+            point_sha256=point_digest(other),
+        ),
     )
 
 
@@ -229,7 +266,7 @@ def main():
         baseline_sha256=digest(baseline),
         candidate_sha256=digest(candidate),
         bands=bands,
-        control=short_window_control(baseline, bands),
+        control=clock_controls(baseline, bands),
         free_clock_windows=free_clock_windows(baseline, bands),
     )
     if args.check:
