@@ -1,0 +1,895 @@
+{
+  "construction": {
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "startup_baseline_sha256": "70e11b6531db206cac21eb2b3f9872ccd225115df6a625bb2d5998f7661c2ed0",
+    "counted_variables": [
+      "flow_constants",
+      "fma_selects",
+      "active_subtracts",
+      "active_large_groups"
+    ],
+    "scope_horizon": 882,
+    "choice_count_pairs_before": 170,
+    "choice_count_pairs_after_upper": 130,
+    "capacity_excludes_at_least": 40,
+    "highest_allowed_flow_constant_count": 27,
+    "boundary_four_consumer_sets": 1906128,
+    "boundary_producers": [
+      "cse_sub_active_0",
+      "cse_sub_active_1",
+      "cse_sub_active_2"
+    ],
+    "hint_check": {
+      "baseline": {
+        "status": "OPTIMAL",
+        "makespan": 883.0,
+        "deterministic_time": 1e-08,
+        "hint_variables": 71354
+      },
+      "candidate": {
+        "status": "OPTIMAL",
+        "makespan": 883.0,
+        "deterministic_time": 1e-08,
+        "hint_variables": 71355
+      }
+    }
+  },
+  "root": [
+    {
+      "root_fix": {},
+      "report": {
+        "schema_version": 1,
+        "stage": "root",
+        "projections": [
+          "flow_constants",
+          "fma_selects",
+          "active_subtracts",
+          "active_large_groups"
+        ],
+        "fixes": {},
+        "upper": {
+          "makespan": 882
+        },
+        "deterministic_budget_per_arm": 4,
+        "baseline": {
+          "sha256": "4215ff063113fb49e93e302843ba254f76ab17a2a248d12734555d399d2553c5",
+          "ortools_version": "9.15.6755",
+          "status": "UNKNOWN",
+          "deterministic_time": 0.20080896079879634,
+          "budget_reached": false,
+          "branches": 0,
+          "integer_propagations": 144987,
+          "lp_iterations": 1000,
+          "parameters": "random_seed: 0\nmax_deterministic_time: 4\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+          "within_arm": {
+            "flow_constants": {
+              "variables": 1,
+              "relations": {
+                "equal": 1
+              },
+              "baseline_values": 34,
+              "candidate_values": 34,
+              "removed_values": 0,
+              "added_values": 0,
+              "newly_fixed": 0,
+              "released": 0,
+              "examples": []
+            },
+            "fma_selects": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 257,
+              "candidate_values": 5,
+              "removed_values": 252,
+              "added_values": 0,
+              "newly_fixed": 0,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "fma_selects",
+                  "baseline": [
+                    0,
+                    256
+                  ],
+                  "candidate": [
+                    0,
+                    4
+                  ]
+                }
+              ]
+            },
+            "active_subtracts": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 68,
+              "candidate_values": 3,
+              "removed_values": 65,
+              "added_values": 0,
+              "newly_fixed": 0,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "active_subtracts",
+                  "baseline": [
+                    0,
+                    67
+                  ],
+                  "candidate": [
+                    0,
+                    2
+                  ]
+                }
+              ]
+            },
+            "active_large_groups": {
+              "variables": 1,
+              "relations": {
+                "equal": 1
+              },
+              "baseline_values": 4,
+              "candidate_values": 4,
+              "removed_values": 0,
+              "added_values": 0,
+              "newly_fixed": 0,
+              "released": 0,
+              "examples": []
+            }
+          }
+        },
+        "candidate": {
+          "sha256": "53fa770f8a03dc9bf0312c592cb8d8375e149ed03f2e62882857f229c02cdb7c",
+          "ortools_version": "9.15.6755",
+          "status": "UNKNOWN",
+          "deterministic_time": 0.20262091279879849,
+          "budget_reached": false,
+          "branches": 0,
+          "integer_propagations": 144987,
+          "lp_iterations": 1000,
+          "parameters": "random_seed: 0\nmax_deterministic_time: 4\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+          "within_arm": {
+            "flow_constants": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 34,
+              "candidate_values": 28,
+              "removed_values": 6,
+              "added_values": 0,
+              "newly_fixed": 0,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "flow_constants",
+                  "baseline": [
+                    0,
+                    33
+                  ],
+                  "candidate": [
+                    0,
+                    27
+                  ]
+                }
+              ]
+            },
+            "fma_selects": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 257,
+              "candidate_values": 5,
+              "removed_values": 252,
+              "added_values": 0,
+              "newly_fixed": 0,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "fma_selects",
+                  "baseline": [
+                    0,
+                    256
+                  ],
+                  "candidate": [
+                    0,
+                    4
+                  ]
+                }
+              ]
+            },
+            "active_subtracts": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 68,
+              "candidate_values": 3,
+              "removed_values": 65,
+              "added_values": 0,
+              "newly_fixed": 0,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "active_subtracts",
+                  "baseline": [
+                    0,
+                    67
+                  ],
+                  "candidate": [
+                    0,
+                    2
+                  ]
+                }
+              ]
+            },
+            "active_large_groups": {
+              "variables": 1,
+              "relations": {
+                "equal": 1
+              },
+              "baseline_values": 4,
+              "candidate_values": 4,
+              "removed_values": 0,
+              "added_values": 0,
+              "newly_fixed": 0,
+              "released": 0,
+              "examples": []
+            }
+          }
+        },
+        "between_arms": {
+          "flow_constants": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 34,
+            "candidate_values": 28,
+            "removed_values": 6,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": [
+              {
+                "name": "flow_constants",
+                "baseline": [
+                  0,
+                  33
+                ],
+                "candidate": [
+                  0,
+                  27
+                ]
+              }
+            ]
+          },
+          "fma_selects": {
+            "variables": 1,
+            "relations": {
+              "equal": 1
+            },
+            "baseline_values": 5,
+            "candidate_values": 5,
+            "removed_values": 0,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": []
+          },
+          "active_subtracts": {
+            "variables": 1,
+            "relations": {
+              "equal": 1
+            },
+            "baseline_values": 3,
+            "candidate_values": 3,
+            "removed_values": 0,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": []
+          },
+          "active_large_groups": {
+            "variables": 1,
+            "relations": {
+              "equal": 1
+            },
+            "baseline_values": 4,
+            "candidate_values": 4,
+            "removed_values": 0,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": []
+          }
+        }
+      },
+      "domains": {
+        "baseline": {
+          "input_domains": {
+            "flow_constants": {
+              "flow_constants": [
+                0,
+                33
+              ]
+            },
+            "fma_selects": {
+              "fma_selects": [
+                0,
+                256
+              ]
+            },
+            "active_subtracts": {
+              "active_subtracts": [
+                0,
+                67
+              ]
+            },
+            "active_large_groups": {
+              "active_large_groups": [
+                0,
+                3
+              ]
+            }
+          },
+          "reported_domains": {
+            "flow_constants": {
+              "flow_constants": [
+                0,
+                33
+              ]
+            },
+            "fma_selects": {
+              "fma_selects": [
+                0,
+                4
+              ]
+            },
+            "active_subtracts": {
+              "active_subtracts": [
+                0,
+                2
+              ]
+            },
+            "active_large_groups": {
+              "active_large_groups": [
+                0,
+                3
+              ]
+            }
+          }
+        },
+        "candidate": {
+          "input_domains": {
+            "flow_constants": {
+              "flow_constants": [
+                0,
+                33
+              ]
+            },
+            "fma_selects": {
+              "fma_selects": [
+                0,
+                256
+              ]
+            },
+            "active_subtracts": {
+              "active_subtracts": [
+                0,
+                67
+              ]
+            },
+            "active_large_groups": {
+              "active_large_groups": [
+                0,
+                3
+              ]
+            }
+          },
+          "reported_domains": {
+            "flow_constants": {
+              "flow_constants": [
+                0,
+                27
+              ]
+            },
+            "fma_selects": {
+              "fma_selects": [
+                0,
+                4
+              ]
+            },
+            "active_subtracts": {
+              "active_subtracts": [
+                0,
+                2
+              ]
+            },
+            "active_large_groups": {
+              "active_large_groups": [
+                0,
+                3
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "root_fix": {
+        "flow_constants": 27
+      },
+      "report": {
+        "schema_version": 1,
+        "stage": "root",
+        "projections": [
+          "flow_constants",
+          "fma_selects",
+          "active_subtracts",
+          "active_large_groups"
+        ],
+        "fixes": {
+          "flow_constants": 27
+        },
+        "upper": {
+          "makespan": 882
+        },
+        "deterministic_budget_per_arm": 4,
+        "baseline": {
+          "sha256": "4215ff063113fb49e93e302843ba254f76ab17a2a248d12734555d399d2553c5",
+          "ortools_version": "9.15.6755",
+          "status": "UNKNOWN",
+          "deterministic_time": 0.200808135098797,
+          "budget_reached": false,
+          "branches": 0,
+          "integer_propagations": 144987,
+          "lp_iterations": 1000,
+          "parameters": "random_seed: 0\nmax_deterministic_time: 4\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+          "within_arm": {
+            "flow_constants": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 34,
+              "candidate_values": 1,
+              "removed_values": 33,
+              "added_values": 0,
+              "newly_fixed": 1,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "flow_constants",
+                  "baseline": [
+                    0,
+                    33
+                  ],
+                  "candidate": [
+                    27,
+                    27
+                  ]
+                }
+              ]
+            },
+            "fma_selects": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 257,
+              "candidate_values": 5,
+              "removed_values": 252,
+              "added_values": 0,
+              "newly_fixed": 0,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "fma_selects",
+                  "baseline": [
+                    0,
+                    256
+                  ],
+                  "candidate": [
+                    0,
+                    4
+                  ]
+                }
+              ]
+            },
+            "active_subtracts": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 68,
+              "candidate_values": 3,
+              "removed_values": 65,
+              "added_values": 0,
+              "newly_fixed": 0,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "active_subtracts",
+                  "baseline": [
+                    0,
+                    67
+                  ],
+                  "candidate": [
+                    0,
+                    2
+                  ]
+                }
+              ]
+            },
+            "active_large_groups": {
+              "variables": 1,
+              "relations": {
+                "equal": 1
+              },
+              "baseline_values": 4,
+              "candidate_values": 4,
+              "removed_values": 0,
+              "added_values": 0,
+              "newly_fixed": 0,
+              "released": 0,
+              "examples": []
+            }
+          }
+        },
+        "candidate": {
+          "sha256": "53fa770f8a03dc9bf0312c592cb8d8375e149ed03f2e62882857f229c02cdb7c",
+          "ortools_version": "9.15.6755",
+          "status": "UNKNOWN",
+          "deterministic_time": 0.2845158251982183,
+          "budget_reached": false,
+          "branches": 0,
+          "integer_propagations": 144906,
+          "lp_iterations": 1000,
+          "parameters": "random_seed: 0\nmax_deterministic_time: 4\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+          "within_arm": {
+            "flow_constants": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 34,
+              "candidate_values": 1,
+              "removed_values": 33,
+              "added_values": 0,
+              "newly_fixed": 1,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "flow_constants",
+                  "baseline": [
+                    0,
+                    33
+                  ],
+                  "candidate": [
+                    27,
+                    27
+                  ]
+                }
+              ]
+            },
+            "fma_selects": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 257,
+              "candidate_values": 1,
+              "removed_values": 256,
+              "added_values": 0,
+              "newly_fixed": 1,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "fma_selects",
+                  "baseline": [
+                    0,
+                    256
+                  ],
+                  "candidate": [
+                    4,
+                    4
+                  ]
+                }
+              ]
+            },
+            "active_subtracts": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 68,
+              "candidate_values": 1,
+              "removed_values": 67,
+              "added_values": 0,
+              "newly_fixed": 1,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "active_subtracts",
+                  "baseline": [
+                    0,
+                    67
+                  ],
+                  "candidate": [
+                    1,
+                    1
+                  ]
+                }
+              ]
+            },
+            "active_large_groups": {
+              "variables": 1,
+              "relations": {
+                "tighter": 1
+              },
+              "baseline_values": 4,
+              "candidate_values": 1,
+              "removed_values": 3,
+              "added_values": 0,
+              "newly_fixed": 1,
+              "released": 0,
+              "examples": [
+                {
+                  "name": "active_large_groups",
+                  "baseline": [
+                    0,
+                    3
+                  ],
+                  "candidate": [
+                    1,
+                    1
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "between_arms": {
+          "flow_constants": {
+            "variables": 1,
+            "relations": {
+              "equal": 1
+            },
+            "baseline_values": 1,
+            "candidate_values": 1,
+            "removed_values": 0,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": []
+          },
+          "fma_selects": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 5,
+            "candidate_values": 1,
+            "removed_values": 4,
+            "added_values": 0,
+            "newly_fixed": 1,
+            "released": 0,
+            "examples": [
+              {
+                "name": "fma_selects",
+                "baseline": [
+                  0,
+                  4
+                ],
+                "candidate": [
+                  4,
+                  4
+                ]
+              }
+            ]
+          },
+          "active_subtracts": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 3,
+            "candidate_values": 1,
+            "removed_values": 2,
+            "added_values": 0,
+            "newly_fixed": 1,
+            "released": 0,
+            "examples": [
+              {
+                "name": "active_subtracts",
+                "baseline": [
+                  0,
+                  2
+                ],
+                "candidate": [
+                  1,
+                  1
+                ]
+              }
+            ]
+          },
+          "active_large_groups": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 4,
+            "candidate_values": 1,
+            "removed_values": 3,
+            "added_values": 0,
+            "newly_fixed": 1,
+            "released": 0,
+            "examples": [
+              {
+                "name": "active_large_groups",
+                "baseline": [
+                  0,
+                  3
+                ],
+                "candidate": [
+                  1,
+                  1
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "domains": {
+        "baseline": {
+          "input_domains": {
+            "flow_constants": {
+              "flow_constants": [
+                0,
+                33
+              ]
+            },
+            "fma_selects": {
+              "fma_selects": [
+                0,
+                256
+              ]
+            },
+            "active_subtracts": {
+              "active_subtracts": [
+                0,
+                67
+              ]
+            },
+            "active_large_groups": {
+              "active_large_groups": [
+                0,
+                3
+              ]
+            }
+          },
+          "reported_domains": {
+            "flow_constants": {
+              "flow_constants": [
+                27,
+                27
+              ]
+            },
+            "fma_selects": {
+              "fma_selects": [
+                0,
+                4
+              ]
+            },
+            "active_subtracts": {
+              "active_subtracts": [
+                0,
+                2
+              ]
+            },
+            "active_large_groups": {
+              "active_large_groups": [
+                0,
+                3
+              ]
+            }
+          }
+        },
+        "candidate": {
+          "input_domains": {
+            "flow_constants": {
+              "flow_constants": [
+                0,
+                33
+              ]
+            },
+            "fma_selects": {
+              "fma_selects": [
+                0,
+                256
+              ]
+            },
+            "active_subtracts": {
+              "active_subtracts": [
+                0,
+                67
+              ]
+            },
+            "active_large_groups": {
+              "active_large_groups": [
+                0,
+                3
+              ]
+            }
+          },
+          "reported_domains": {
+            "flow_constants": {
+              "flow_constants": [
+                27,
+                27
+              ]
+            },
+            "fma_selects": {
+              "fma_selects": [
+                4,
+                4
+              ]
+            },
+            "active_subtracts": {
+              "active_subtracts": [
+                1,
+                1
+              ]
+            },
+            "active_large_groups": {
+              "active_large_groups": [
+                1,
+                1
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "unrestricted": {
+    "schema_version": 1,
+    "ortools_version": "9.15.6755",
+    "objective_sense": "minimize",
+    "deterministic_budget_per_arm": 4.0,
+    "parameters": {
+      "num_workers": 1,
+      "random_seed": 0,
+      "max_deterministic_time": 4.0,
+      "absolute_gap_limit": 0,
+      "relative_gap_limit": 0,
+      "mip_compute_true_objective_bound": true
+    },
+    "baseline": {
+      "sha256": "4215ff063113fb49e93e302843ba254f76ab17a2a248d12734555d399d2553c5",
+      "status": "FEASIBLE",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "incumbent": 883.0,
+      "best_objective_bound": 882.0,
+      "deterministic_time": 4.002108763891145,
+      "branches": 8506,
+      "conflicts": 0
+    },
+    "candidate": {
+      "sha256": "53fa770f8a03dc9bf0312c592cb8d8375e149ed03f2e62882857f229c02cdb7c",
+      "status": "FEASIBLE",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "incumbent": 883.0,
+      "best_objective_bound": 882.0,
+      "deterministic_time": 4.006263964891333,
+      "branches": 8506,
+      "conflicts": 0
+    }
+  }
+}

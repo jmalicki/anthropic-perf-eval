@@ -149,6 +149,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
     ("cpsat_select_precedence_pairs", "select_precedence_pairs"),
+    ("cpsat_flow_pair_bound", "flow_pair_bound"),
     ("cpsat_symmetry_rows", "symmetry_rows"),
     ("cpsat_random_seed", "random_seed"),
     ("choice_restrictions", "choice_restrictions"),
@@ -1018,6 +1019,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="CP-SAT cp_model_probing_level (default: 2)")
     group.add_argument("--cpsat-select-precedence-pairs", action=argparse.BooleanOptionalAction, default=None,
                        help="Add implied guarded pairwise precedence rows for select latency (default: off).")
+    group.add_argument("--cpsat-flow-pair-bound", action=argparse.BooleanOptionalAction, default=None,
+                       help="Discover a makespan lower bound from optional unit FLOW pairs (default: off).")
     group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer exact affine FMA alternatives for Boolean selects of scalar broadcasts "
                             "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")

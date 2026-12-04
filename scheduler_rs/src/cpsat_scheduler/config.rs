@@ -395,6 +395,8 @@ pub struct CpsatTuning {
     pub makespan_rows: MakespanRows,
     /// Add redundant guarded pairwise precedence rows for optimized select latency.
     pub select_precedence_pairs: bool,
+    /// Discover an unconditional makespan floor from optional unit FLOW pairs.
+    pub flow_pair_bound: bool,
     /// Offer exact affine FMA alternatives for Boolean selects of broadcasts.
     pub boolean_select_fma: bool,
     /// Symmetry-breaking ordering rows (default: the ones emission declares). See [`SymmetryRows`].
@@ -543,6 +545,7 @@ impl Default for CpsatTuning {
             probing_level: 2,
             makespan_rows: MakespanRows::None,
             select_precedence_pairs: false,
+            flow_pair_bound: false,
             boolean_select_fma: false,
             symmetry_rows: SymmetryRows::Declared,
             random_seed: None,
