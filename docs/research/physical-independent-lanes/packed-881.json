@@ -1,0 +1,71 @@
+{
+  "source_sha256": "490003c5b9a06c36f0c9ca9dd3e2f152fe778cf93a695a5a2d46b060c8eb40fb",
+  "source_cycles": 881,
+  "source_issues": 18372,
+  "expanded_issues": 38924,
+  "optional_vectors": 2936,
+  "memory_edges": 25919,
+  "deterministic_budget_per_model": 2,
+  "workers": 1,
+  "seed": 0,
+  "ortools": "9.15.6755",
+  "synchronous": {
+    "status": "FEASIBLE",
+    "objective": 881,
+    "bound": 879,
+    "deterministic_time": 2.0003738835707785,
+    "stop": "dtime",
+    "horizon": 881,
+    "encoding": "projected",
+    "model_variables": 18373,
+    "model_constraints": 178202,
+    "branches": 17286,
+    "critical_path": 578,
+    "capacity_floor": {
+      "bound": 879,
+      "side": "tail",
+      "threshold": 2,
+      "engine": "arithmetic lanes",
+      "work": 52566,
+      "capacity": 60
+    },
+    "first_incumbent": {
+      "objective": 881,
+      "deterministic_time": 0.01874434799995693
+    },
+    "cycles": 881,
+    "checked_sha256": "490003c5b9a06c36f0c9ca9dd3e2f152fe778cf93a695a5a2d46b060c8eb40fb",
+    "scalarized_vectors": 0,
+    "asynchronous_vectors": 0
+  },
+  "independent": {
+    "status": "FEASIBLE",
+    "objective": 881,
+    "bound": 879,
+    "deterministic_time": 2.0011663712782504,
+    "stop": "dtime",
+    "horizon": 881,
+    "encoding": "independent",
+    "model_variables": 41861,
+    "model_constraints": 350852,
+    "branches": 14372,
+    "critical_path": 578,
+    "capacity_floor": {
+      "bound": 879,
+      "side": "tail",
+      "threshold": 2,
+      "engine": "arithmetic lanes",
+      "work": 52566,
+      "capacity": 60
+    },
+    "first_incumbent": {
+      "objective": 881,
+      "deterministic_time": 0.03940006599995487
+    },
+    "octet_candidates": 2936,
+    "cycles": 881,
+    "checked_sha256": "490003c5b9a06c36f0c9ca9dd3e2f152fe778cf93a695a5a2d46b060c8eb40fb",
+    "scalarized_vectors": 0,
+    "asynchronous_vectors": 0
+  }
+}

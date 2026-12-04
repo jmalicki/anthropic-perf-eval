@@ -294,6 +294,16 @@ def test_independent_lane_clocks_keep_lane_dependencies_and_memory_order():
     assert g.demand[-1] == {"valu": 1, "arithmetic lanes": 8}
     assert (load, 1) in g.predecessors[-1]
 
+    overwrite = next(j for j, t in enumerate(g.cycles) if t == 3 and "alu" in g.demand[j])
+    assert (lanes[0], 1) in g.predecessors[overwrite]
+    for scope in ("renamed", "scratch-dataflow"):
+        relaxed = Graph.from_tape(tape, project_valu_shift=True, independent_lanes=True, dependency_scope=scope)
+        # Retain lane-specific RAWs and remove the original physical write order.
+        assert set(relaxed.predecessors[consumer]) == {(lanes[0], 1), (lanes[1], 1)}
+        assert (consumer, 1) in relaxed.predecessors[overwrite]
+        assert (lanes[0], 1) not in relaxed.predecessors[overwrite]
+        assert ((store, 1) in relaxed.predecessors[load]) == (scope == "renamed")
+
 
 def test_independent_lane_price_can_be_strictly_lower_than_whole_issue_price():
     tape = {"instrs": [{"load": [["const", 31, 3]]}, {"valu": [["+", 0, 24, 32]]}]}

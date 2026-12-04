@@ -677,20 +677,28 @@ def check(kernel: dict | list, sched: dict, context: dict | None = None) -> Repo
                                      "address term, store-to-load order not replayed")
         return report
     if _reads_written_memory(sched, instrs) or _has_scalar_store(sched, instrs):
+        from solver.memory_contract.benchmark import HEADER_SHAPE_FIELDS, perfect_tree_shape, require_matching_shape
         from verification.memory_alias import AliasTerms
 
         opts = sched.get("run_options") or {}
         headers = [()]
         if all(opts.get(k) is not None for k in ("forest_height", "batch_size", "rounds")):
-            n_nodes = (1 << (opts["forest_height"] + 1)) - 1
-            batch_size = opts["batch_size"]
-            shape = (opts["rounds"], n_nodes, batch_size, opts["forest_height"])
+            shape = perfect_tree_shape(opts["forest_height"], opts["batch_size"], opts["rounds"])
+            try:
+                require_matching_shape(shape, opts, "scheduler run_options")
+                require_matching_shape(shape, sched, "scheduler")
+                if isinstance(kernel, dict):
+                    require_matching_shape(shape, kernel, "kernel")
+            except ValueError as exc:
+                return Report([Finding("benchmark-shape", 0, str(exc))], len(instrs), 0, 0, [])
+            n_nodes, batch_size = shape["n_nodes"], shape["batch_size"]
+            prefix = tuple(shape[k] for k in HEADER_SHAPE_FIELDS)
             upstream_indices = 7 + n_nodes
             local_indices = 8 + n_nodes
             local_values = local_indices + batch_size
             headers = [
-                shape + (7, upstream_indices, upstream_indices + batch_size),
-                shape + (8, local_indices, local_values, local_values + batch_size),
+                prefix + (7, upstream_indices, upstream_indices + batch_size),
+                prefix + (8, local_indices, local_values, local_values + batch_size),
             ]
         for header in headers:
             try:

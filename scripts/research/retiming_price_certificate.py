@@ -85,30 +85,45 @@ def retiming_edges(ops, memory_edges, *, rename_scratch):
     return edges
 
 
+def expand_binary_lanes(graph):
+    """Expand binary vectors while retaining physical per-word and memory dependencies."""
+    ops = []
+    groups = []
+    for op in graph.ops:
+        first = len(ops)
+        if op.engine != "valu" or op.slot[0] in NON_SHIFTABLE:
+            ops.append(replace(op, index=first))
+        else:
+            opcode, dest, left, right = op.slot
+            for lane in range(VLEN):
+                reads = [left + lane, right + lane]
+                word = dest + lane
+                ops.append(KOp(len(ops), op.cycle, "alu", [opcode, word, *reads], reads, [word]))
+        groups.append(tuple(range(first, len(ops))))
+
+    edges, raw = scratch_edges(ops)
+    memory = {}
+    for (a, b), lag in graph.memory.items():
+        edge = groups[a][0], groups[b][0]
+        memory[edge] = lag
+        edges[edge] = max(lag, edges.get(edge, 0))
+        if (a, b) in graph.raw:
+            raw.add(edge)
+    return ops, edges, raw, memory, groups
+
+
 def independent_lane_issues(graph, demand, *, rename_scratch=False):
     """Relax binary vector issues into eight independently timed lane demands.
 
     Charging scalarized lanes only against combined throughput admits both an
     intact vector and any legal interleaving of its scalar instructions.
     """
-    ops = []
+    ops, edges, raw, memory, groups = expand_binary_lanes(graph)
+    if rename_scratch:
+        edges = {edge: lag for edge, lag in edges.items() if edge in raw or edge in memory}
     relaxed_demand = []
-    original_to_first = []
-    for op, resources in zip(graph.ops, demand, strict=True):
-        original_to_first.append(len(ops))
-        if op.engine != "valu" or op.slot[0] in NON_SHIFTABLE:
-            ops.append(replace(op, index=len(ops)))
-            relaxed_demand.append(resources)
-            continue
-        opcode, dest, left, right = op.slot
-        for lane in range(VLEN):
-            reads = [left + lane, right + lane]
-            word = dest + lane
-            ops.append(KOp(len(ops), op.cycle, "alu", [opcode, word, *reads], reads, [word]))
-            relaxed_demand.append({"arithmetic lanes": 1})
-
-    memory = (((original_to_first[i], original_to_first[j]), lag) for (i, j), lag in graph.memory.items())
-    edges = retiming_edges(ops, memory, rename_scratch=rename_scratch)
+    for indices, resources in zip(groups, demand, strict=True):
+        relaxed_demand.extend([{"arithmetic lanes": 1}] * VLEN if len(indices) > 1 else [resources])
     return ops, edges, relaxed_demand
 
 
@@ -186,7 +201,7 @@ class Graph:
             # Recover scratch operand versions without running memory alias analysis.
             from scripts.research.constant_issue_repair import checked_ops
 
-            graph = SimpleNamespace(ops=checked_ops(data), memory={}, edges={})
+            graph = SimpleNamespace(ops=checked_ops(data), memory={}, edges={}, raw=set())
         else:
             from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
             from verification.memory_alias import MemLayout
