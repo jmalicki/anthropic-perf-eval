@@ -7,6 +7,8 @@ The unit of measurement is a **paired feasibility probe**. It names a baseline, 
 | Entry point | Contract |
 | --- | --- |
 | `compare_models(baseline, candidate, *, project, fix=None, upper=None, stage="presolve", deterministic_budget=8, retain_domains=False)` | Returns a `Comparison` carrying a JSON-compatible report. Accepts independent input types for each arm. |
+| `find_optional_windows(source, *, cumulative)` | Returns clock-relative capacity windows with signed groups, source row paths and the input digest. |
+| `screen_optional_windows(source, *, windows, potential, minimum_lag=3)` | Classifies endpoint pairs by the consequences of source difference paths and variable domains. |
 | `compare_domains(before, after)` | Compares two nonempty mappings with identical variable names and inclusive integer interval endpoints. Use this when another tool supplies the domains. |
 | `Comparison.domains`, `Comparison.write_details(path)` | Opt-in details include every selected variable's original and reported intervals. The writer creates a fresh JSON file and compresses a path ending in `.gz`. |
 | `cpsat-lab` or `python -m cpsat_lab` | Reads two binary `CpModelProto` files, prints the summary as JSON and optionally writes details. |
