@@ -33,6 +33,10 @@ def main():
         r"^shift_\d+$",
         r"^select_choice_\d+$",
     ]
+    if args.form == "direct":
+        (prefix,) = (v for v in compact.variables if v.name == "direct_prefix_core_work_14")
+        prefix.name = "prefix_core_work_14"
+        projected.insert(3, "prefix_core_work_14")
     result = compare_models(
         exact,
         compact,
@@ -46,7 +50,10 @@ def main():
     for arm, domains in (result.domains or {}).items():
         totals[arm] = {
             "domains_sha256": sha256(json.dumps(domains["reported_domains"], sort_keys=True).encode()).hexdigest(),
-            "named_domains": {name: domains["reported_domains"].get(name, {}) for name in projected[:3]},
+            "named_domains": {
+                name: domains["reported_domains"].get(name, {})
+                for name in projected[: 4 if args.form == "direct" else 3]
+            },
         }
     print(json.dumps({"root": result.report, "domain_totals": totals}), flush=True)
 

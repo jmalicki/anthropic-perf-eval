@@ -48,3 +48,20 @@ python "$study/compare.py" "$source" exact-service.pb --budget 4
 ```
 
 The small test covers both shift polarities, rejects a predecessor justified only by the opposite arm, and checks each possible number of early shifted lanes including all partial straddles. The comparison probes shared original clocks, mode choices, drain credit, and three-tick exact work under the same H882 cap. It does not equate the exact P14 count with its optimistic replacement.
+
+## Exact-over-exact and vector service
+
+The direct exact counter and the original exact counter preserve the same schedules on the shared source variables. Given original clocks and mode choices, their prefix indicators and sums are fixed by the same predicates. An optional issue counts exactly when its original signed presence is active and its clock is early. Neither encoding constrains the original clock when the issue is absent. Every original assignment admitted by one counter therefore extends to the other with the same prefix count and identical guarded service requirement.
+
+The direct root comparison aligns the two exact P14 names and includes that domain in the projection. The [vector comparator](compare_vector.py) constructs the original vector service through its archived certificate. It checks that every one of its 400 VALU event keys and multiplicities matches the direct port map before copying the guarded transfer inequality. All nonprefix variable references are checked unchanged. Both full 883 hints replay through both encodings.
+
+```sh
+python "$study/compare.py" "$source" exact-service.pb --form direct --budget 4
+python "$study/compare_vector.py" "$source" exact-service.pb --budget 16
+```
+
+The exact-over-exact H882 root comparison reported identical domains for all **16,103** projected variables. This includes the exact P14 domain [691, 5807] and the unchanged source clocks and mode choices. Deterministic work was **0.652957 → 0.651556**, a 0.21% reduction, with zero branches in either root-only query. The earlier 53.9% reduction measured the actual-earliest relaxation. [Matched exact root receipt](exact-root-receipt.json)
+
+Run the comparisons under the solver slot. The vector comparator uses the full unrestricted objective, one worker and seed zero.
+
+Both unrestricted vector-service solves returned the 883-cycle incumbent and lower bound 882. The original exact counter consumed **16.002519** deterministic units, with 14,651 branches and zero conflicts. The direct exact counter consumed **16.001360**, with 14,654 branches and zero conflicts. The smaller model preserves the certified vector service but showed no proof or scheduling gain at the matched 16-unit budget. The research scripts are opt-in and leave compiler defaults unchanged. [Matched vector-service receipt](exact-vector-receipt.json)
