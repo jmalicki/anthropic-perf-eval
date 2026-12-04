@@ -393,6 +393,8 @@ pub struct CpsatTuning {
     pub probing_level: i32,
     /// Extra makespan lower-bound rows (default: none). See [`MakespanRows`].
     pub makespan_rows: MakespanRows,
+    /// Add redundant guarded pairwise precedence rows for optimized select latency.
+    pub select_precedence_pairs: bool,
     /// Offer exact affine FMA alternatives for Boolean selects of broadcasts.
     pub boolean_select_fma: bool,
     /// Symmetry-breaking ordering rows (default: the ones emission declares). See [`SymmetryRows`].
@@ -540,6 +542,7 @@ impl Default for CpsatTuning {
             linearization_level: 2,
             probing_level: 2,
             makespan_rows: MakespanRows::None,
+            select_precedence_pairs: false,
             boolean_select_fma: false,
             symmetry_rows: SymmetryRows::Declared,
             random_seed: None,
