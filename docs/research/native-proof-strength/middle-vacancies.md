@@ -39,6 +39,8 @@ For example, with one eligible final store the model permits at most two charged
 
 These are the tight cases with `q = 0`. They all require `P ≥ 71`. One unit of surplus credit permits at most one counted VALU vacancy across the entire middle. The optional model writer appends the rounded count inequality with an exact `makespan <= 882` guard and store events. It preserves the original model rows, variable domains, objective and hint values.
 
+The independently checked FLOW window also gives `A + T₁ ≤ 23 + F` at 882, where `A + T₁` counts constant sites choosing FLOW and `F` counts FMA selects. At its upper edge `A + T₁ = 27`, the producer proof forces four FMA selects and one active shared subtract, hence `K = 5`. This startup count therefore forces the tight four-store branch. With at most one eligible final store, the staircase gives `K ≤ 2`. Each positive FMA count requires an active shared subtract, so `F ≤ 1` and `A + T₁ ≤ 24` in that terminal branch. [Source-bound FLOW window and producer count](../native-relative-engine-windows/README.md)
+
 ## Boundary checks
 
 The archived optimal width-four forward projection attains 134 compulsory lanes. Its three-tick bound is 74, so the same projected assignment can use all 60 weighted lanes on tick 3. The first middle tick alone permits the tight branch's occupancy requirement in this projection. [Startup-width receipt](startup-widths.jsonl)
