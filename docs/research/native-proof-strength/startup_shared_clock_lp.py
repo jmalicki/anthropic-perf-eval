@@ -17,7 +17,10 @@ from cpsat_lab._model import snapshot
 from scripts.research.solver_budget import budget_stop
 from startup_static_lp import (
     HERE,
+    NATIVE_SOURCE_SHA,
     PROJECTION_SHA,
+    WEIGHTED_CAPACITY,
+    WIDTH,
     add_choice_lags,
     channels,
     geometry,
@@ -103,17 +106,32 @@ def shared_clock_rows(original, model, symbols, groups):
     return audit, equalities
 
 
-def cases(raw, branches):
+def source_context(raw):
+    digest = sha256(raw).hexdigest()
+    archive = json.loads(gzip.decompress((HERE / "load-startup-root.json.gz").read_bytes()))
+    require(digest == NATIVE_SOURCE_SHA == archive["source_sha256"], "unexpected native source digest")
+    _, _, optional, drain, _ = geometry(raw)
+    tail_start, tail_end = drain["interval"]
+    require(tail_end == 882 and tail_end - tail_start == 3, "unexpected native drain interval")
+    required = (
+        drain["required_arithmetic_lanes"]
+        - WEIGHTED_CAPACITY * (tail_start - WIDTH)
+        - drain["three_clock_arithmetic_upper"]
+    )
+    require(required == 151, "unexpected native service requirement")
+    return set(optional), required, archive["startup"]
+
+
+def cases(raw, branches, context):
+    optional, _, archives = context
     source = cp_model_pb2.CpModelProto.FromString(raw)
     anchor = unique_variable(source, "c1")
-    _, _, optional, _, _ = geometry(raw)
     original = cp_model_pb2.CpModelProto.FromString(raw)
     add_choice_lags(source, {i for i, var in enumerate(source.variables) if list(var.domain) == [0, 1]})
-    archives = json.loads(gzip.decompress((HERE / "load-startup-root.json.gz").read_bytes()))["startup"]
     by_case = {(row["minimum_load_tick"], row["minimum_k"]): row for row in archives}
     for delay, optional_minimum in branches:
         symbols = {}
-        base, _, _, _ = startup_projection(source, anchor, set(optional), delay, optional_minimum, artifacts=symbols)
+        base, _, _, _ = startup_projection(source, anchor, optional, delay, optional_minimum, artifacts=symbols)
         if (delay, optional_minimum) == CASES[0]:
             require(sha256(snapshot(base)).hexdigest() == PROJECTION_SHA, "primary projection changed")
         issue_groups = channels(base, symbols)
@@ -158,17 +176,18 @@ def discrepancies(arm, equalities):
 
 
 def static_report(raw, budget, replay=None):
+    context = source_context(raw)
     earlier = json.loads(gzip.decompress((HERE / "startup-static-lp.json.gz").read_bytes()))
     prefix = {
         "native_source_sha256": sha256(raw).hexdigest(),
         "ortools_version": ortools.__version__,
-        "native_net_requirement": 151,
+        "native_net_requirement": context[1],
     }
     if replay is not None:
         require(all(replay[k] == v for k, v in prefix.items()), "receipt source or threshold changed")
         require(len(replay["cases"]) == len(CASES), "receipt branch count differs")
     rows = []
-    for idx, (branch, _, local, shared, added, audit, equalities, expected) in enumerate(cases(raw, CASES)):
+    for idx, (branch, _, local, shared, added, audit, equalities, expected) in enumerate(cases(raw, CASES, context)):
         data = case_metadata(branch, added, audit, expected)
         if replay is not None:
             prior = replay["cases"][idx]
@@ -227,12 +246,14 @@ def run_decision(model, threshold, stop_at_root, budget):
 
 
 def decisions(raw, budget):
-    ((branch, base, _, shared, added, audit, _, expected),) = cases(raw, CASES[:1])
+    context = source_context(raw)
+    threshold = context[1]
+    ((branch, base, _, shared, added, audit, _, expected),) = cases(raw, CASES[:1], context)
     data = case_metadata(branch, added, audit, expected)
     probes = []
     for root in (True, False):
         for name, model in (("base", base), ("local_and_shared", shared)):
-            row = run_decision(model.clone(), 151, root, budget)
+            row = run_decision(model.clone(), threshold, root, budget)
             print(name, json.dumps(row), flush=True)
             probes.append({"arm": name} | row)
         if root and all(row["status"] == "INFEASIBLE" for row in probes):
