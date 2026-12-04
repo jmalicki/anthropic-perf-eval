@@ -15,5 +15,7 @@
   "conflicts": 7,
   "integer_propagations": 8160745,
   "lp_iterations": 22350,
-  "selected_intervals": 20
+  "selected_intervals": 20,
+  "wall_time_seconds": 58.2363,
+  "stop": "dtime"
 }

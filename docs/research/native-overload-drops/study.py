@@ -6,14 +6,30 @@ from collections import defaultdict
 import gzip
 import hashlib
 import json
+import math
+import sys
 from pathlib import Path
 
 from google.protobuf import text_format
 from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from scripts.research.solver_budget import budget_stop  # noqa: E402
+
 SHA = "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
 RESOURCES = {"cumul_alu", "cumul_valu"}
+WALL_BACKSTOP = 600
+
+
+def positive_budget(value):
+    try:
+        value = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("budget must be finite and positive") from exc
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError("budget must be finite and positive")
+    return value
 
 
 def active(lits, vals):
@@ -132,7 +148,7 @@ def main():
     ap.add_argument("output", type=Path)
     ap.add_argument("--verify", action="store_true")
     ap.add_argument("--served", action="store_true")
-    ap.add_argument("--budget", type=float, default=8)
+    ap.add_argument("--budget", type=positive_budget, default=8)
     args = ap.parse_args()
     raw = gzip.decompress(args.model.read_bytes())
     if hashlib.sha256(raw).hexdigest() != SHA:
@@ -160,24 +176,28 @@ def main():
     solver.parameters.num_search_workers = 1
     solver.parameters.random_seed = 0
     solver.parameters.max_deterministic_time = args.budget
-    solver.parameters.max_time_in_seconds = 600
+    solver.parameters.max_time_in_seconds = WALL_BACKSTOP
     solver.parameters.fix_variables_to_their_hinted_value = args.verify
     solver.parameters.log_search_progress = True
     observed = []
     solver.log_callback = observed.append
     status = solver.solve(model)
     r = solver.response_proto
+    status_name = solver.status_name(status)
+    stop = budget_stop(status_name, r.deterministic_time, args.budget, r.wall_time, WALL_BACKSTOP)
     report = dict(
         source_sha256=SHA,
         witness_gzip_sha256=hashlib.sha256(witness_bytes).hexdigest(),
         workers=1,
         random_seed=0,
-        wall_backstop_seconds=600,
+        wall_backstop_seconds=WALL_BACKSTOP,
+        wall_time_seconds=r.wall_time,
+        stop=stop,
         model_sha256=hashlib.sha256(serialized).hexdigest(),
         mode="fixed_hint_check" if args.verify else "optimization",
         encoding="served" if args.served else "multi_guard",
         budget=args.budget,
-        status=solver.status_name(status),
+        status=status_name,
         objective=solver.objective_value if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else None,
         bound=(
             solver.best_objective_bound
