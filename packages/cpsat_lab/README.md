@@ -37,6 +37,29 @@ Either input can also be a live `CpModel`, a protobuf `cp_model_pb2.CpModelProto
 
 Start with an implication you expect the model to discover. Establish that it holds, choose a probe where it matters, and compare the resulting domains. To learn whether the extra deduction speeds up a proof, run a separate matched solve. The [research guide](docs/research.md) walks through that experiment. The [design and report contract](docs/design.md) describes inputs, controls, status handling, and the package boundary.
 
+## Diagnose a missing deduction
+
+| Question | Tool | What to inspect |
+| --- | --- | --- |
+| Does the same deduction appear on both sides of an encoding choice? | [Named probe suites](docs/suites.md) | Per-probe reports, including infeasible and unresolved arms. |
+| Did the compiler rename or reorder the decisions I care about? | [Semantic alignment](docs/alignment.md) | An explicit map per model and a digest of each original export. |
+| Can a suspicious surviving value occur in a complete solution? | [Single-value probe](docs/witness.md) | A projected witness, a proof of infeasibility, or an unresolved result at the budget. |
+| Does exposing the deduction help CP-SAT close the gap? | [Paired proof effort](docs/proof.md) | Equal-budget solves with the original objectives, incumbents, bounds and deterministic effort. |
+
+For the service example, try the following after exporting the models.
+
+```python
+from cpsat_lab import compare_proof_effort, probe_value
+
+baseline, candidate = "models/baseline.pb", "models/candidate.pb"
+print(probe_value(baseline, "served", 3, deterministic_budget=1)["outcome"])
+pair = compare_proof_effort(baseline, candidate, deterministic_budget=1)
+for arm in ("baseline", "candidate"):
+    print(arm, pair[arm]["status"], pair[arm]["incumbent"], pair[arm]["best_objective_bound"])
+```
+
+The baseline left three jobs in its reported domain. The single-value probe proves three jobs impossible, and both original optimization models prove a maximum of two. These measurements answer three different questions about the same formulation.
+
 ## Develop independently
 
 This directory contains the package, build configuration, example, documentation and tests. From a source checkout with the package installed, run `python -m unittest discover -s tests -p '*_cases.py'`. The initial compatibility target is OR-Tools 9.15. The distribution name and version are provisional.

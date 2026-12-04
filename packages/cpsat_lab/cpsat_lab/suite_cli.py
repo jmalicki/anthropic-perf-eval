@@ -20,7 +20,7 @@ def main() -> None:
     try:
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         if not isinstance(manifest, dict):
-            raise ValueError("suite manifest must be a JSON object")
+            raise TypeError("suite manifest must be a JSON object")
         probes = manifest.pop("probes", None)
         if not isinstance(probes, list) or any(not isinstance(probe, dict) for probe in probes):
             raise ValueError("suite manifest requires a 'probes' array of objects")
