@@ -19,3 +19,5 @@ From the repository root, the following command checks the ten-tick result witho
 study=docs/research/native-suffix-projection
 python "$study/k5_reverse.py" docs/research/native-proof-strength/native-control.pb.gz --width 10 --replay "$study/k5-reverse-w10-direct-witness.json.gz"
 ```
+
+A second ten-tick assignment fills all 420 middle slots and all 64 drain lanes, with the same terminal owners, zero terminal shifts and five optional choices. It delays six scalar predecessors alongside STORE c12013 and six more scalar lanes from tick 877 to 878. Ticks 872 through 878 then each contain 12 ALU and six VALU issues. This removes the three vacancies in the first witness, allowing all three global slack lanes to occur outside the retained window. The full projection was replayed and required no solver search. Use k5-reverse-w10-zero-witness.json.gz with --replay or k5-reverse-zero-seed.json with --seed-values and --direct-seed to reproduce it.
