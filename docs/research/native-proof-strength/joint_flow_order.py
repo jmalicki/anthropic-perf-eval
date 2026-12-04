@@ -16,7 +16,7 @@ from scripts.research.cpsat_incumbent_neighborhood import enabled, hint_values, 
 from scripts.research.cpsat_schedule_crossover import makespan_objective, verify_assignment
 
 
-def tight_graph(model, hint):
+def tight_graph(model, hint, *, include_order=True):
     fixed = {i for i, v in enumerate(model.variables) if list(v.domain) == [0, 1] or v.domain[0] == v.domain[-1]}
     anchors = {i: ("domain", i) for i, v in enumerate(model.variables) if hint[i] == v.domain[0]}
     predecessors = defaultdict(list)
@@ -77,6 +77,8 @@ def tight_graph(model, hint):
         if guard is None or enabled([guard], hint):
             active[engine].append(clock)
     order = {}
+    if not include_order:
+        return fixed, anchors, predecessors, active, order
     for engine, clocks in active.items():
         sequence = sorted(clocks, key=lambda i: (hint[i], i))
         order[engine] = defaultdict(list)
