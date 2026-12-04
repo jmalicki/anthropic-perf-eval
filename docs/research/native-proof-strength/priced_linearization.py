@@ -39,12 +39,13 @@ def run(model, source, goal, experiment, level, out, reference):
         if use_native_log:
             # Capture the native local logger, including the main search phase boundaries.
             sys.stdout.flush()
-            original_stdout = os.dup(sys.stdout.fileno())
+            native_stdout = 1
+            original_stdout = os.dup(native_stdout)
             try:
-                os.dup2(log.fileno(), sys.stdout.fileno())
+                os.dup2(log.fileno(), native_stdout)
                 status = solver.solve(to_solver_model(model))
             finally:
-                os.dup2(original_stdout, sys.stdout.fileno())
+                os.dup2(original_stdout, native_stdout)
                 os.close(original_stdout)
         else:
             solver.log_callback = lambda event: print(event, file=log, flush=True)
@@ -84,6 +85,7 @@ def run(model, source, goal, experiment, level, out, reference):
         response.deterministic_time - stats["presolve_reported_stages_deterministic_time"]
     )
     fingerprints = re.findall(r"model_fingerprint: (0x[0-9a-f]+)", log_text)
+    require(bool(fingerprints), "solver log has no model fingerprint")
     stats["initial_fingerprint"] = fingerprints[0]
     stats["presolved_fingerprint"] = fingerprints[1] if len(fingerprints) > 1 else None
     cuts = re.search(r"'main':\s+\d+\s+[0-9']+\s+([0-9']+)\s+", log_text.split("Lp stats", 1)[-1])
