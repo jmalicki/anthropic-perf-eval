@@ -2,7 +2,7 @@
 
 The reserve build changes original address site `r3.g0` from form `a` to form `b`. The checker authenticates the original protobuf against both the pinned reserve digest and the transfer receipt. The complete source hint replays at 884 cycles, with 902 shifts and the first mandatory LOAD at tick zero. [Reserve source and compiler replay](transfer-service.md)
 
-The source arithmetic cumulatives give an exact affine workload of `52647 + 8K + A`, where `K` counts the 323 optional VALU guards and `A` counts three optional ALU guards. The source proof excludes these extra issues from the terminal window. The three-tick drain contributes at most 64 lane units. The archived 76-lane startup proof yields the reserve-specific total extra-work restriction `8K + A ≤ 60M − 52867`.
+The source arithmetic cumulatives give an exact affine workload of `52647 + 8K + A`, where `K` counts the 323 optional VALU guards and `A` counts three optional ALU guards. The source proof excludes these extra issues from the terminal window. The three-tick drain contributes at most 64 lane units. The archived 76-lane startup proof yields the reserve-specific total extra-work restriction `8K + A ≤ 60M − 52867`. The checker pins the transfer receipt to the exact bytes from its independent repository revision and checks that its native source digest matches the input. [Versioned reserve startup certificate](https://github.com/jmalicki/anthropic-perf-eval/blob/4a6e320d1a14502a233f5eeade95e29cab3af8da/docs/research/native-proof-strength/transfer-service-receipt.json)
 
 For the five-tick branch, net service is the actual weighted work in the first five ticks minus the full selected extra work `8K + A`. At `M=882` the necessary net service is
 
@@ -32,5 +32,6 @@ Use the authenticated reserve input from the [native export recipe](transfer-ser
 ```sh
 study=docs/research/native-proof-strength
 export PYTHONPATH=packages/cpsat_lab:.
+python "$study/reserve_static_lp_cases.py"
 python "$study/reserve_static_lp.py" "$reserve" "$study/reserve-static-lp.json.gz" --check
 ```

@@ -28,13 +28,21 @@ from transfer_service import affine_work
 HERE = Path(__file__).resolve().parent
 SOURCE_SHA = "c1914ff723e6f5fee4d7458cd0f09577a02e7b16927b4e0cc3b05238b8fcb78a"
 PRIMARY_SHARED_RECEIPT_SHA = "00f51219b915d3bc61021558d85f5c6e2bb1f99fa93ea28b976977e014961e6c"
+# Independent reserve head proof from #564's merged transfer certificate.
+TRANSFER_RECEIPT_SHA = "6b2613a16c0db75c2a21e9497305db925aab9846b264d8570dd5f5e054332444"
 WIDTH = 5
+
+
+def source_transfer_certificate(receipt, native_digest):
+    require(sha256(receipt).hexdigest() == TRANSFER_RECEIPT_SHA, "unexpected versioned reserve transfer receipt")
+    certificate = json.loads(receipt)["full_size"]["certificate"]
+    require(native_digest == SOURCE_SHA == certificate["source_sha256"], "unexpected independently emitted reserve")
+    return certificate
 
 
 def source_context(raw):
     digest = sha256(raw).hexdigest()
-    archive = json.loads((HERE / "transfer-service-receipt.json").read_bytes())["full_size"]["certificate"]
-    require(digest == SOURCE_SHA == archive["source_sha256"], "unexpected independently emitted reserve")
+    archive = source_transfer_certificate((HERE / "transfer-service-receipt.json").read_bytes(), digest)
     original = cp_model_pb2.CpModelProto.FromString(raw)
     hint = hint_values(original)
     require(not replay(original, hint)["violations"], "reserve source hint failed full replay")
@@ -68,7 +76,10 @@ def source_context(raw):
         and {int(k): n for k, n in row["source_work_term_histogram"].items()}
         == {w: list(coefficients.values()).count(w) for w in set(coefficients.values())}
         and all(bit in booleans and cost > 0 for bit, cost in coefficients.items())
+        and row["head"]["width"] == 3
         and row["head"]["status"] == "OPTIMAL"
+        and row["tail"]["width"] == tail_width
+        and row["tail"]["ceiling_source"] == "mandatory_store_owners"
         and row["tail"]["upper"] == tail_upper,
         "archived reserve arithmetic certificate differs",
     )
