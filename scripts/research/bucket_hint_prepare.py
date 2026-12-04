@@ -12,8 +12,11 @@ raw = Path(sys.argv[1]).read_bytes()
 graph = Graph.from_tape(json.loads(raw), project_valu_shift=True)
 for size in (4, 8):
     b = build_bucket_model(graph, 880, interval_ends(880, size, size, None), count_interchangeable=True)
-    assert not b.model.validate()
-    assert b.model.export_to_file(str(out / f"model-{size}.pb"))
+    error = b.model.validate()
+    if error:
+        raise ValueError(f"invalid {size}/{size} model: {error}")
+    if not b.model.export_to_file(str(out / f"model-{size}.pb")):
+        raise OSError(f"failed to export {size}/{size} model")
     info = {
         "ends": b.ends,
         "lower": b.lower,

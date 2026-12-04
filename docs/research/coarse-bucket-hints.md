@@ -18,10 +18,10 @@ The tape file's SHA-256 was `1db9331b7fc2e0481522789d8c7c80c77e916ff64f2bc646cf8
 Reconstruct the early-header packed 881 tape as described in [#469](https://github.com/jmalicki/anthropic-perf-eval/pull/469), then run `python -m scripts.research.constant_splat_calendar SOURCE.json --mode literal-ports --out PACKED.json --report receipt.json` as in the [#491 recipe](literal-ports-881.md). The result has ordered instruction digest `490003c5b9a06c36f0c9ca9dd3e2f152fe778cf93a695a5a2d46b060c8eb40fb`; verify the input hashes above when using the exact archived file. Prepare the models under an `any-build` slot, then run the paired searches under slot `S`. The prepare step builds the dual-header graph and writes compact temporary protobufs and trusted local pickle metadata. The solver step uses OR-Tools 9.15.6755, one worker, seed 1, the default search settings, a 300-second wall backstop per solve, and deterministic budgets of 6 for the baseline and 0.5 for the coarse stage; the guided fine budget is 6 minus actual coarse consumption. If a wall backstop fires, report the actual deterministic work and the run as incomplete.
 
 ```sh
-scripts/build_slot.py run --slot any-build --who bucket-hint-prep \
+uv run python scripts/build_slot.py run --slot any-build --who bucket-hint-prep \
   --purpose 'Prepare coarse and fine bucket models' --minutes 8 -- \
   uv run python -m scripts.research.bucket_hint_prepare PACKED.json /tmp/bucket-hints
-scripts/build_slot.py run --slot S --who bucket-hint-search \
+uv run python scripts/build_slot.py run --slot S --who bucket-hint-search \
   --purpose 'Compare baseline and guided bucket searches' --minutes 8 -- \
   uv run python -m scripts.research.bucket_hint_solve /tmp/bucket-hints
 ```
