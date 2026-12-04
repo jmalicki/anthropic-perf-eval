@@ -60,3 +60,5 @@ python -m scripts.build_slot run --slot S --who native-price-decision --minutes 
   python "$study/priced_decision.py" "$study/native-control.pb.gz" "$study/priced-service-receipt.json" "$scratch/full-decision" --budget 32
 python -m pytest -q tests/test_native_priced_service.py
 ```
+
+A [conditional four-tick study](first-issue.md) derives three bounds linking the original first instruction mode to the total shifts and optional vectors.
