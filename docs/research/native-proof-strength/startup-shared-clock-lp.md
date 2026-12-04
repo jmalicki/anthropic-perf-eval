@@ -17,6 +17,7 @@ work, middle capacity and drain bound.
 
 The local-issue formulation uses the `joint` arm, which adds per-interval
 telescope, total-presence, and optional-block inequalities. [Local-issue ablation](startup-static-lp.md)
+Every branch retains the original projection limit of five optional vectors.
 
 ## What the shared rows say
 
@@ -43,8 +44,7 @@ static LP.
 The primary local-only point violates 37 of the 165 equalities with
 total absolute residual 5206/369. For example, the two arms of `c4` have
 half a unit missing at tick 0 and half a unit in excess at tick 4.
-The 150 optimum fixes the optimization bound even though some fractional
-points still survive.
+The exact LP upper bound of 150 is enough to exclude a score of 151.
 
 Each bound comes with a complete rational feasible point and
 rational nonnegative dual row multipliers. The checker computes the
@@ -70,3 +70,22 @@ PYTHONPATH=packages/cpsat_lab:. python "$study/startup_shared_clock_lp.py" \
 
 To regenerate the [static receipt](startup-shared-clock-lp.json.gz), supply
 a fresh receipt path and replace `--check` with `--budget 4`.
+
+## Matched CP-SAT probes
+
+Both threshold-constrained optimization arms retain the original five-tick
+maximization objective and the K≤5 row. They use the branch with `c1≥3`,
+`K≥0` and the source-derived net service floor of 151. The base uses the
+original clauses. The strengthened arm adds the local-issue and shared-clock
+rows together. Both use one worker, seed zero, linearization level 2, two
+deterministic units and a 300-second wall-clock backstop. The driver first
+requests a root stop in both arms and runs a matched full-search pair if
+either root probe leaves the threshold unsettled.
+
+```sh
+scratch=$(mktemp -d)
+PYTHONPATH=packages/cpsat_lab:. python scripts/build_slot.py run --slot S \
+  --who startup-shared-clock-decisions --purpose 'Matched startup threshold probes' --minutes 2 -- \
+  python "$study/startup_shared_clock_lp.py" "$study/native-control.pb.gz" \
+  "$scratch/decisions.json.gz" --decision --budget 2
+```
