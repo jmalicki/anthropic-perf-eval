@@ -102,7 +102,11 @@ def build(width, floors, split=False, *, factor_deficit=False):
 
 
 def read_hint(path, width):
-    prior = json.loads(gzip.decompress(path.read_bytes()))
+    return read_hint_bytes(path.read_bytes(), width)
+
+
+def read_hint_bytes(data, width):
+    prior = json.loads(gzip.decompress(data))
     require(
         prior.get("source_sha256") == SHA and "assignment_hex" in prior and prior["width"] <= width,
         "hint must be a source-matched feasible prefix",
