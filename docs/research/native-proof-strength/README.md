@@ -203,3 +203,24 @@ python "$study/joint_flow_order.py" "$study/native-control.pb.gz" --verify-calen
 python "$study/joint_flow.py" "$study/native-control.pb.gz" --replay "$study/joint-flow-witness.json.gz"
 python "$study/joint_flow.py" "$study/native-control.pb.gz" --keep-memory --calendar "$study/joint-flow-calendar-542.json" --budget 4
 ```
+
+## Feeding the startup shortfall back into unrestricted search
+
+A calendar at or below 882 has 865 middle ticks between startup ticks [0,14) and drain ticks [879,882). They provide 51,900 arithmetic lanes. Let `P` count actual compulsory arithmetic lanes in startup, `D` be the credit earned by mandatory endpoint stores, and `O` count extra selected arithmetic work whose source issue windows lie wholly inside this middle. The source requires 52,655 compulsory lanes, so every such schedule satisfies
+
+```text
+P + D >= 755 + O
+```
+
+Even granting the maximum 64 drain lanes and zero optional work requires `P >= 691`. The verified 883 incumbent and the two 882 projected calendars above have `P = 638`. Thus an 882-cycle solution must change startup enough to gain at least 53 core lanes. Moving the late ALU or VALU issues alone cannot suffice. This also quantifies a limitation of a search neighborhood that freezes the prefix.
+
+The [emitter](prefix_service.py) computes the eligible prefix clocks using the original model's uncapped releases and original signed interval guards. It uses the existing digest-bound H882 guard and store credit. It checks middle membership again using the wider startup boundary. This certifies 128 optional eight-lane charges in this expression. The added inequality applies only under the makespan guard. The archived 883 hint extends to all new variables.
+
+Counting startup adds 5,177 variables and 12,523 constraints. With four deterministic units, the matched unrestricted models both retained incumbent 883 and bound 882, with zero conflicts. The baseline explored 8,506 branches and the candidate 8,392. This measures one worker at seed zero. [Construction and paired solver receipt](prefix-service-receipt.json)
+
+```sh
+study=docs/research/native-proof-strength
+export PYTHONPATH=packages/cpsat_lab:.
+python -m scripts.build_slot run --slot S --who prefix-service --purpose 'test native startup service' \
+  --minutes 12 -- python "$study/prefix_service.py" "$study/native-control.pb.gz" --budget 4
+```
