@@ -5,6 +5,9 @@ at least 151 to support the three delayed-LOAD branches. Adding 165
 equivalent shared-clock equalities to each local-issue formulation gives
 exact static LP bounds below 151 in all three cases. The original archived
 integer projection witnesses still satisfy the strengthened models.
+The checker binds the input to the original native source digest and
+reconstructs the threshold as `52655 − 60*874 − 64` from the compulsory
+work, middle capacity and drain bound.
 
 | Minimum `c1` date | Minimum K | Exact local-issue LP | Exact LP with shared clocks | Archived integer optimum |
 | ---: | ---: | ---: | ---: | ---: |
