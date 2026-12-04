@@ -30,3 +30,5 @@ python -m pytest -q tests/test_native_overload_drops.py
 ## Explicit served encoding
 
 The optional `--served` formulation keeps 14 mandatory clones with the original `not drop` guard. Each of the six optional clones instead has one new Boolean `served` as its only guard, with the exact equation `served + drop = presence`. For a negative source literal, the right-hand side is `1 - base`. Both new variables are completely hinted; on the checked 20-drop witness, each drop is one and each served is zero. This is equivalent for all assignments, including optional intervals absent in the source. It is a separate representation of the same zero-cost decision, not a restriction on clock or encoding choices. The served model SHA-256 is `de4aa8736ff46dd6423d43dbe56840d9977c2d1dcaa31a1e5c859dd4bbe9c0dc`.
+
+The served model's complete 20-drop hint was independently checked with every variable fixed: CP-SAT accepted it and returned `OPTIMAL` 20 at 0.00000001 deterministic units. This proves feasibility of that hint only; the reported bound 20 belongs to the fixed model. [Served witness receipt](served-witness-check.json)
