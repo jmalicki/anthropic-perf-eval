@@ -1,0 +1,70 @@
+{
+  "scope": "883, no original issue or mode changes",
+  "moved": [
+    {
+      "op_index": 884,
+      "first_write_from": 14,
+      "first_write_to": 13,
+      "scratch_size": "live_size_1505"
+    },
+    {
+      "op_index": 956,
+      "first_write_from": 14,
+      "first_write_to": 13,
+      "scratch_size": "live_size_1577"
+    },
+    {
+      "op_index": 1168,
+      "first_write_from": 15,
+      "first_write_to": 13,
+      "scratch_size": "live_size_1789"
+    },
+    {
+      "op_index": 885,
+      "first_write_from": 16,
+      "first_write_to": 13,
+      "scratch_size": "live_size_1506"
+    },
+    {
+      "op_index": 1170,
+      "first_write_from": 16,
+      "first_write_to": 13,
+      "scratch_size": "live_size_1791"
+    },
+    {
+      "op_index": 883,
+      "first_write_from": 17,
+      "first_write_to": 13,
+      "scratch_size": "live_size_1504"
+    },
+    {
+      "op_index": 886,
+      "first_write_from": 18,
+      "first_write_to": 13,
+      "scratch_size": "live_size_1507"
+    }
+  ],
+  "work": {
+    "prefix_core_work_14": {
+      "old_work": 638,
+      "new_work": 638,
+      "makespan": 883
+    },
+    "optimistic_prefix_core_work_14": {
+      "old_work": 638,
+      "new_work": 694,
+      "makespan": 883
+    },
+    "earliest_prefix_core_work_14": {
+      "old_work": 638,
+      "new_work": 638,
+      "makespan": 883
+    }
+  },
+  "one_lane_probe": {
+    "eligible_shift_groups": 71,
+    "lanes_tested": 568,
+    "lanes_ready_before_14_with_other_physical_clocks_fixed": 0,
+    "minimum_proved_predecessor_bound": 14
+  }
+}
