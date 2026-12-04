@@ -161,11 +161,16 @@ def simulate_samples(kernel, *, seeds=SEEDS, max_steps=1_000_000, index_store_wo
     """
     sys.path.insert(0, str(ROOT))
     import problem
+    from solver.memory_contract.benchmark import perfect_tree_shape, require_matching_shape
     from upstream.tests import frozen_problem
 
     if not seeds:
         raise ValueError("at least one seed is required")
     h, b, r = kernel["forest_height"], kernel["batch_size"], kernel["rounds"]
+    try:
+        require_matching_shape(perfect_tree_shape(h, b, r), kernel, "kernel")
+    except ValueError as exc:
+        raise ReplayFailure(str(exc)) from exc
     values_only = bool(kernel.get("values_only", False))
     if index_store_words is not None and (not values_only or not 0 <= index_store_words <= b):
         raise ValueError("a fixed index write prefix requires a values-only kernel and must fit its batch")

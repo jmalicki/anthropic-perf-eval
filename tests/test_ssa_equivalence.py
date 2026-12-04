@@ -1170,6 +1170,7 @@ def test_native_emit_only_declares_source_order_for_verification(tmp_path):
     )
     source = json.loads(path.read_text())
     assert source["ssa_placement"] == "unplaced"
+    assert source["run_options"]["n_nodes"] == 31
     assert source["ssa_ops"] and all(op["cycle"] == -1 for op in source["ssa_ops"])
     assert len(se.well_formed(source, "native source")["ssa_ops"]) == len(source["ssa_ops"])
 

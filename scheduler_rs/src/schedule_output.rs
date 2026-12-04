@@ -111,7 +111,7 @@ struct SubprogramOut {
 }
 
 pub(crate) fn unplaced_ssa_json(
-    ops: &[crate::types::SsaOp], forest_height: usize, batch_size: usize, rounds: usize,
+    ops: &[crate::types::SsaOp], forest_height: usize, n_nodes: usize, batch_size: usize, rounds: usize,
 ) -> serde_json::Value {
     let auxiliary_uses: Vec<_> = ops
         .iter()
@@ -134,7 +134,7 @@ pub(crate) fn unplaced_ssa_json(
         "ssa_placement": "unplaced",
         "ssa_ops": serialize_ssa_ops(ops),
         "auxiliary_uses": auxiliary_uses,
-        "run_options": {"forest_height": forest_height, "batch_size": batch_size, "rounds": rounds},
+        "run_options": {"forest_height": forest_height, "n_nodes": n_nodes, "batch_size": batch_size, "rounds": rounds},
     })
 }
 
