@@ -4,6 +4,8 @@ import gzip
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -40,3 +42,35 @@ def test_rejects_replaced_shared_clock_source(monkeypatch):
     monkeypatch.setattr(module.study, "read_model", read)
     with pytest.raises(ValueError, match="shared-clock source mismatch"):
         module.build(6)
+
+
+def test_recovery_import_and_limits_under_optimized_python(tmp_path):
+    code = """
+import importlib.util, sys
+sys.path.insert(0, sys.argv[1])
+import static_lp
+def forbidden(*args): raise RuntimeError('model built during import')
+static_lp.build = forbidden
+spec = importlib.util.spec_from_file_location('recovery', sys.argv[1] + '/recover_lp_point.py')
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+class Solver:
+    def __init__(self, result): self.result, self.called = result, False
+    def SetSolverSpecificParametersAsString(self, params):
+        self.called = params == 'limits'
+        return self.result
+good = Solver(True)
+module.configure_solver(good, 'limits')
+if not good.called: raise RuntimeError('limits not set')
+bad = Solver(False)
+try: module.configure_solver(bad, 'limits')
+except ValueError: pass
+else: raise RuntimeError('rejected limits accepted')
+if not bad.called: raise RuntimeError('rejected limits not attempted')
+module.check_boolean_lp_point = lambda *args: 310
+try: module.verify_witness(None, [])
+except ValueError: pass
+else: raise RuntimeError('below-threshold point accepted')
+"""
+    subprocess.run([sys.executable, "-O", "-c", code, str(FOLDER)], cwd=tmp_path, check=True, timeout=30)
+    assert not list(tmp_path.iterdir())
