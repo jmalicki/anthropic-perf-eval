@@ -5127,6 +5127,12 @@ pub fn schedule_ssa_cpsat(
     }
 
     // Window probes inspect the original rows. All builder constraint handles have been used.
+    // Discover against the complete original graph before precedence compaction.
+    let fork_join_rows = if tuning.fork_join_lags && window.is_none() && initial_live.is_none() {
+        super::fork_join::discover(model.proto())
+    } else {
+        Vec::new()
+    };
     if tuning.compact_precedence && window.is_none() {
         let started = std::time::Instant::now();
         let removed = super::precedence_compaction::compact_precedence(model.proto_mut());
@@ -5157,6 +5163,20 @@ pub fn schedule_ssa_cpsat(
                 );
             }
         }
+    }
+
+    if verbose && !fork_join_rows.is_empty() {
+        eprintln!("  Mandatory fork/join lags: {} rows", fork_join_rows.len());
+    }
+    model.proto_mut().constraints.extend(fork_join_rows);
+
+    // Export-only is an explicit diagnostic path: build the normal model but do not start a solve.
+    if std::env::var_os("CPSAT_EXPORT_ONLY").is_some() {
+        let path = std::env::var("CPSAT_EXPORT_MODEL")
+            .map_err(|_| "CPSAT_EXPORT_ONLY requires CPSAT_EXPORT_MODEL".to_string())?;
+        std::fs::write(&path, prost::Message::encode_to_vec(model.proto()))
+            .map_err(|e| format!("CP-SAT export-only write failed: {e}"))?;
+        return Err("CP-SAT export-only: model written without solving".to_string());
     }
 
     // Optional export of the exact model handed to the solver (CPSAT_EXPORT_MODEL=path), e.g.
