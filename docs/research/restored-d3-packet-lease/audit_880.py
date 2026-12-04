@@ -48,13 +48,17 @@ def packet_load_clocks(tape):
             if 0 <= offset < 504:
                 _, round_number, *_ = roles[address]
                 ticks[round_number].append(graph.info[node][5][0])
-        print(json.dumps({
-            "seed": seed,
-            "packet_loads": {
-                r: {"count": len(ticks[r]), "first_tick": min(ticks[r]), "last_tick": max(ticks[r])}
-                for r in (3, 5, 7, 14)
-            },
-        }))
+        print(
+            json.dumps(
+                {
+                    "seed": seed,
+                    "packet_loads": {
+                        r: {"count": len(ticks[r]), "first_tick": min(ticks[r]), "last_tick": max(ticks[r])}
+                        for r in (3, 5, 7, 14)
+                    },
+                }
+            )
+        )
 
 
 def main():

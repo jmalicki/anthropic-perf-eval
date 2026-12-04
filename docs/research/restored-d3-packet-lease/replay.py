@@ -77,10 +77,16 @@ def replay(out, plan, variant, expected_cycles):
         raise ValueError(f"{variant}: expected eight protected frame replays")
     arithmetic = issues["alu"] + 8 * issues["valu"]
     return {
-        "variant": variant, "cycles": stats["cycles"], "instructions_sha256": tape_sha(tape),
-        "issues": dict(issues), "arithmetic_lanes": arithmetic, "arithmetic_floor": (arithmetic + 59) // 60,
-        "peak_live_words": ssa["peak_live_words"], "scratch_words_used": ssa["scratch_words_used"],
-        "strict_dataflow": report.ok, "frames": frames,
+        "variant": variant,
+        "cycles": stats["cycles"],
+        "instructions_sha256": tape_sha(tape),
+        "issues": dict(issues),
+        "arithmetic_lanes": arithmetic,
+        "arithmetic_floor": (arithmetic + 59) // 60,
+        "peak_live_words": ssa["peak_live_words"],
+        "scratch_words_used": ssa["scratch_words_used"],
+        "strict_dataflow": report.ok,
+        "frames": frames,
     }
 
 

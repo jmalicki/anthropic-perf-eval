@@ -195,12 +195,18 @@ def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tmp_pat
     from verification.kernel_dataflow import check, format_report
 
     d3 = {
-        "depth": 3, "offset": 0, "fields": [2, 0, 1],
-        "tree_resident": 7, "tree_resident_restore": True,
+        "depth": 3,
+        "offset": 0,
+        "fields": [2, 0, 1],
+        "tree_resident": 7,
+        "tree_resident_restore": True,
     }
     d5 = {
-        "depth": 5, "offset": 384, "fields": [0, 2, 3],
-        "lease_values": True, "lookbehind": True,
+        "depth": 5,
+        "offset": 384,
+        "fields": [0, 2, 3],
+        "lease_values": True,
+        "lookbehind": True,
         "anchor": {"field": 1, "target_depth": 7},
     }
     d7 = {"depth": 7, "offset": 0, "fields": [2, 0, 1], "lease_values": True}
