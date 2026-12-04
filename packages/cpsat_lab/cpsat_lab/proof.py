@@ -84,6 +84,10 @@ def _solve(model: cp_model.CpModel, data: bytes, sense: str, parameters: dict, l
         "deterministic_time": response.deterministic_time,
         "branches": response.num_branches,
         "conflicts": response.num_conflicts,
+        "binary_propagations": response.num_binary_propagations,
+        "integer_propagations": response.num_integer_propagations,
+        "lp_iterations": response.num_lp_iterations,
+        "restarts": response.num_restarts,
     }
 
 
