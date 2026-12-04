@@ -1,0 +1,79 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "start": "c1228",
+  "start_domain_min": 12,
+  "source_rows": 1073,
+  "bound_if_all_comparisons_hold": 883,
+  "comparisons": 218,
+  "comparisons_released_by_partial_calendars": {
+    "177": [
+      [
+        "c10954",
+        "c11084",
+        854,
+        855
+      ],
+      [
+        "c11764",
+        "c11768",
+        874,
+        875
+      ]
+    ],
+    "542": [
+      [
+        "c10954",
+        "c11084",
+        854,
+        855
+      ]
+    ]
+  },
+  "alternative_valu_paths_with_retained_order": {
+    "177": null,
+    "542": null
+  },
+  "single_comparison_exclusion_disconnects": {
+    "c10954 < c11084": false,
+    "c11764 < c11768": false
+  },
+  "minimum_graph_cut": [
+    [
+      "c17",
+      "c40",
+      5,
+      6
+    ],
+    [
+      "c909",
+      "c879",
+      7,
+      8
+    ],
+    [
+      "c1039",
+      "c912",
+      10,
+      11
+    ],
+    [
+      "c1040",
+      "c948",
+      10,
+      11
+    ],
+    [
+      "c1041",
+      "c1043",
+      11,
+      12
+    ],
+    [
+      "c1228",
+      "c1133",
+      12,
+      13
+    ]
+  ],
+  "path_sha256": "d6fe3bb664e0eb7ebde59bc9469a788fedfa530f57958475295848480a0951b4"
+}
