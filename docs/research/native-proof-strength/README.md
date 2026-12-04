@@ -104,3 +104,41 @@ The live count adds 124 variables and 276 rows to the store-only formulation. Bo
 | H882 cutoff | Live prefix | — | 882 | 4.000163 | 9,110 | 3 |
 
 Both cutoff runs stopped with UNKNOWN. The stronger accounting neither improved the unrestricted incumbent nor settled the cutoff within the matched budget. The table measures the unscaled explicit-prefix model. The quotient form was checked exhaustively on the small arithmetic fixture.
+
+## Bounding all optional vector issues
+
+At a makespan of at most 882, at most six of the 256 FMA selects and 67 shared subtract issues can be active in total. This leaves a finite partition by the total number of those issues. The 883-cycle hint uses zero. The certificate retains every original choice in the unrestricted optimizer. [Source-bound receipt and newly charged guard IDs](choice-lags-h882.json)
+
+The native compiler emits 1,280 unconditional and 128 guarded three-variable clock inequalities with a Boolean offset. For example, original row 238039 says that operation 1682 follows operation 1680 by at least one tick plus a Boolean operand. Eliminating that Boolean yields a minimum lag of one tick. When the Boolean is true, the minimum lag is two. The checker extracts these consequences directly from the coefficients, domains and guards. It also recognizes original rows requiring that an active producer have at least one selected consumer. Any upper bound that holds for the producer in every one of those consumer cases holds whenever the producer is active.
+
+With these differences available to clock-bound propagation, all 256 optional vector selects and all 67 shared subtracts issue in the middle when active. The earlier proof charged 128 of these issues. If their active count is K, the middle must now accommodate eight extra lanes per issue. The three-tick launch and drain bounds allow 84 and 64 lanes respectively. The 876 middle ticks allow 52,560 lanes. These sum to 52,708 against 52,655 compulsory lanes, leaving 53 for optional work. Thus eight times K is at most 53, which gives K at most six. The computation uses the supplied horizon and charges only intervals whose conditional issue windows lie entirely inside the middle.
+
+The optional output keeps the original objective. It appends the direct clock projections under their original conditions, the store-credit inequality with the enlarged set of middle charges, and the rounded budget under the exact makespan guard. The standalone finite-domain check enumerates signed offsets, positive and negative guards, one-sided and two-sided clock inequalities, and signed rounded budgets.
+
+```sh
+study=docs/research/native-proof-strength
+python "$study/check_choice_lags.py"
+python "$study/choice_lags.py" "$study/native-control.pb.gz" --horizon 882
+```
+
+Pass `--write-model` with a new file path to save the strengthened unrestricted proto.
+
+The optional issues also admit an exact partition by shared producer. For each producer the source requires at least one selected consumer when the producer is active and zero selected consumers when it is inactive. The 67 consumer sets are disjoint and cover every charged select. Sixty-four groups each have one consumer. The other three each have 64 consumers. With at most six charged issues in total, at most three producers and at most five consumers can be active at 882. These deductions support an exhaustive split on the three shared producer bits, giving eight cases. When all three are off, all 192 of their consumers are off and at most three singleton consumers can issue. When all three are on, exactly one consumer per shared producer must issue and every singleton is off.
+
+Use `--group-summary` to validate the partition and report source owner IDs. Combined with `--write-model`, it also inserts the two family limits under the makespan guard.
+
+The matched unrestricted comparator is the live-prefix formulation from PR #530 at commit `20595241`. Both models retained the 883 assignment with its hint fixed. The candidate added 3,968 direct clock implications and two rounded budget rows across the two horizons. It also charged the larger set of optional issues in the existing store-credit rows. [Matched unrestricted and cutoff receipt](choice-compare-receipt.json)
+
+| Query | Formulation or case | Incumbent | Observed bound | Deterministic units | Branches | Conflicts |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Unrestricted | Live prefix | 883 | 882 | 4.003341 | 8,506 | 0 |
+| Unrestricted | Live prefix with choice lags and budgets | 883 | 882 | 4.004369 | 8,506 | 0 |
+| H882 cutoff | K = 0 | — | 882 | 4.000161 | 8,704 | 0 |
+| H882 cutoff | K > 0 | — | 882 | 4.000132 | 9,107 | 3 |
+
+The unrestricted baseline reproduced its archived proto hash and solver measurements. The strengthened model reached the same incumbent and bound. Both cases of the exhaustive zero-versus-positive split returned UNKNOWN, so feasibility at 882 remains open. The eight shared-group patterns and the separate producer and consumer limits were derived after this experiment.
+
+```sh
+study=docs/research/native-proof-strength
+PYTHONPATH=packages/cpsat_lab:. python "$study/choice_compare.py" "$study/native-control.pb.gz" --budget 4 --split
+```
