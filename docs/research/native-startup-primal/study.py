@@ -151,7 +151,7 @@ def run(raw, boundary, width, budget, output, release_ops):
         def on_solution_callback(self):
             event = [self.objective_value, self.best_objective_bound, self.deterministic_time]
             self.events.append(event)
-            print(json.dumps({"solver_event": event}), file=sys.stderr, flush=True)
+            print(json.dumps({"unverified_solver_event": event}), file=sys.stderr, flush=True)
 
     c = Capture()
     status = solver.status_name(solver.solve(to_solver_model(model), c))
