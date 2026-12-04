@@ -47,6 +47,29 @@ def test_integer_service_rows_follow_at_any_makespan():
     assert solver.check() == z3.unsat
 
 
+def test_scalar_transfer_preserves_original_rows_and_archived_witness(monkeypatch):
+    import json
+
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
+        monkeypatch.syspath_prepend(str(root / folder))
+    from endpoint import read_model
+    from scripts.research.cpsat_schedule_crossover import verify_assignment
+    from transfer_service import build
+
+    folder = root / "docs/research/cpsat-lab-three-round"
+    raw = read_model(folder / "native-model.pb.gz")
+    original = cp_model_pb2.CpModelProto.FromString(raw)
+    strengthened, report = build(raw, budget=1, scalar_row=True)
+    values = json.loads(read_model(folder / "native-54.solution.json.gz"))
+    verify_assignment(strengthened, values)
+    assert report["rows"]["scalar"]["head"]["width"] == 4
+    assert strengthened.constraints[-1].name == "transfer_global_scalar_service"
+    assert len(strengthened.constraints) == len(original.constraints) + 3
+    del strengthened.constraints[len(original.constraints) :]
+    assert strengthened == original
+
+
 def test_translated_nonnegative_time_cannot_mask_negative_source_work(monkeypatch):
     root = Path(__file__).resolve().parents[1]
     for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
