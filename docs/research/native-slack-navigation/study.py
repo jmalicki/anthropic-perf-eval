@@ -88,7 +88,16 @@ def coordinates(raw, *, priority=False):
     }
 
 
+def write_candidate(output, source_sha256, values):
+    """Create a candidate only if the destination does not already exist."""
+    with output.open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps({"source_sha256": source_sha256, "values": values}) + "\n")
+
+
 def run(raw, arm, budget, cutoff, output):
+    source_sha256 = hashlib.sha256(raw).hexdigest()
+    if source_sha256 != SOURCE_SHA:
+        raise ValueError("expected the checked two-row #554 export")
     if arm == "raw":
         proto = cp_model_pb2.CpModelProto.FromString(raw)
         meta = None
@@ -153,7 +162,7 @@ def run(raw, arm, budget, cutoff, output):
         "lp_iterations": r.num_lp_iterations,
         "incumbent": r.objective_value if status in ("OPTIMAL", "FEASIBLE") else None,
         "bound": r.best_objective_bound if status in ("OPTIMAL", "FEASIBLE") else (observed[-1] if observed else None),
-        "source_sha256": SOURCE_SHA,
+        "source_sha256": source_sha256,
         "model_sha256": hashlib.sha256(proto.SerializeToString(deterministic=True)).hexdigest(),
         "params": str(p),
         "coordinates": meta,
@@ -166,7 +175,7 @@ def run(raw, arm, budget, cutoff, output):
             raise ValueError("cutoff violation")
         result["source_verified"] = True
         if cutoff:
-            output.write_text(json.dumps({"source_sha256": SOURCE_SHA, "values": values}) + "\n")
+            write_candidate(output, source_sha256, values)
     return result
 
 

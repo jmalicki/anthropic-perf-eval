@@ -1,10 +1,12 @@
 """Exact coordinate extensions and search-policy preservation."""
 
 import hashlib
+import json
 import importlib.util
 from pathlib import Path
 
 from ortools.sat import cp_model_pb2
+import pytest
 import z3
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,3 +70,25 @@ def test_slack_domain_cannot_remove_a_source_assignment():
         z3.Or(q < 0, q > 69781),
     )
     assert check.check() == z3.unsat
+
+
+def test_every_arm_rejects_wrong_source_before_solving(tmp_path):
+    for arm in ("raw", "coords", "fixed"):
+        with pytest.raises(ValueError, match="checked two-row"):
+            study.run(b"wrong source", arm, 1, True, tmp_path / "candidate.json")
+    assert not (tmp_path / "candidate.json").exists()
+
+
+def test_candidate_creation_is_exclusive_and_rejects_dangling_symlink(tmp_path):
+    path = tmp_path / "candidate.json"
+    study.write_candidate(path, "source-digest", [1, 2])
+    assert json.loads(path.read_text()) == {"source_sha256": "source-digest", "values": [1, 2]}
+    before = path.read_bytes()
+    with pytest.raises(FileExistsError):
+        study.write_candidate(path, "other", [3])
+    assert path.read_bytes() == before
+    link = tmp_path / "dangling.json"
+    link.symlink_to(tmp_path / "absent.json")
+    with pytest.raises(FileExistsError):
+        study.write_candidate(link, "other", [3])
+    assert link.is_symlink() and not (tmp_path / "absent.json").exists()
