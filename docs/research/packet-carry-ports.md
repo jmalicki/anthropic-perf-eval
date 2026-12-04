@@ -1,6 +1,6 @@
 # Trading round-9 address arithmetic against round-10 FLOW
 
-The packed reserve compiler can emit the public 864's two-bit bias tree at a raw round-9 gather while retaining the native three-word D5 and D7 records. Selecting all 32 groups saves **244 arithmetic lanes** and adds 64 FLOW issues. A layout-specific round-10 recurrence removes 32 FLOW issues. The guarded build using that recurrence and 12 round-9 substitutions saves **92 arithmetic lanes** against the matched portable reserve build and executes in **885 cycles on the seven-word header and 886 on the eight-word header**. The guarded build also issues 59 fewer arithmetic lanes than the verified straight-line 880, which remains the faster executable. [Packed 880 lineage](packed-pooled-880/README.md)
+The packed reserve compiler can emit the public 864's two-bit bias tree at a raw round-9 gather while retaining the native three-word D5 and D7 records. Selecting all 32 groups saves **244 arithmetic lanes** and adds 64 FLOW issues. A layout-specific round-10 recurrence removes 32 FLOW issues. The guarded build using that recurrence and 12 round-9 substitutions saves **92 arithmetic lanes** against the matched portable reserve build and executes in **885 cycles on the seven-word header and 886 on the eight-word header**. The fastest guarded build used eight substitutions and ran in 883 and 884 cycles. The 12-group tape issues 59 fewer arithmetic lanes than the verified straight-line 880, which remains the faster executable. [Packed 880 lineage](packed-pooled-880/README.md)
 
 ## Producer and consumer forms
 
@@ -20,15 +20,18 @@ All rows use height 10, batch 256, 16 rounds, and the original reserve scheduler
 | Portable | 8 | 893 | 52,611 | 10,019 | 5,324 | 1,657 | 877 | 95 |
 | Portable | 32 | 937 | 52,411 | 9,019 | 5,424 | 1,656 | 925 | 95 |
 | Specialized, either arm | 0 | 883 | 52,638 | 10,478 | 5,270 | 1,654 | 829 | 95 |
+| Specialized, either arm | 8 | 882 | 52,594 | 10,466 | 5,266 | 1,656 | 845 | 95 |
 | Specialized, either arm | 12 | 884 | 52,562 | 10,354 | 5,276 | 1,656 | 853 | 95 |
 | Specialized, either arm | 16 | 887 | 52,530 | 10,202 | 5,291 | 1,656 | 861 | 95 |
 | Specialized, either arm | 32 | 903 | 52,394 | 9,490 | 5,363 | 1,655 | 893 | 95 |
+| Shared dispatch, seven-word path | 8 | 883 | 52,595 | 10,467 | 5,266 | 1,656 | 846 | 95 |
+| Shared dispatch, eight-word path | 8 | 884 | 52,595 | 10,467 | 5,266 | 1,656 | 847 | 95 |
 | Shared dispatch, seven-word path | 12 | 885 | 52,563 | 10,355 | 5,276 | 1,656 | 854 | 95 |
 | Shared dispatch, eight-word path | 12 | 886 | 52,563 | 10,355 | 5,276 | 1,656 | 855 | 95 |
 
 All 32 portable substitutions alone rule out 880 through their 925 FLOW issues. Specialization cuts that demand to 893 before dispatch. The 12-group dispatch fits the raw 880 capacities and has an arithmetic floor of 877. Its measured cycle count includes dependency placement and scratch allocation. These results measure the address graph and actual issue counts separately from scheduling quality.
 
-The two-header proof checks each physical arm against its allocated SSA. It then checks equality against the portable control in the complete written footprint and all 512 written words for the matched benchmark header. The temporal proof normalizes the low-bit complement from the restored stage-5 hash using `(x ^ K) & 1 = (x & 1) ^ (K & 1)`. There were no unresolved traps. The 32-group portable arm passed this proof on both layouts, as did the selected 12-group specialized arm on each of its layouts. The guarded 12-group tape also passed the strict vendored grader and the protected frame at seeds 1, 7, 123 and 9241 on both layouts.
+The two-header proof checks each physical arm against its allocated SSA. It then checks equality against the portable control in the complete written footprint and all 512 written words for the matched benchmark header. The temporal proof normalizes the low-bit complement from the restored stage-5 hash using `(x ^ K) & 1 = (x & 1) ^ (K & 1)`. There were no unresolved traps. The 32-group portable arm passed this proof on both layouts, as did the selected 12-group specialized arm on each of its layouts. Both guarded tapes passed strict vendored grading and the protected frame at seeds 1, 7, 123 and 9241 on both layouts. The ordered instruction digests are `a3966d084746ba4234d974cddbe2d52c02a23c3abeed887249e98df78ad0b706` for the 8-group tape and `713adc538501ad03afe17d3b8ae40c5b55cc4c46c242fa82fa0ad87bea7f554e` for the 12-group tape.
 
 ## Reproduce
 
@@ -38,5 +41,7 @@ run=$(mktemp -d)
 uv run --locked python -m scripts.research.packet_carry_ports "$run/tapes" --dispatch
 uv run --locked python -m scripts.research.packet_carry_ports "$run/tapes" \
   --prove portable-full32 7-full12 8-full12
-sh scripts/check_upstream.sh --strict --kernel "$run/tapes/dual-full12.kernel.json"
+for n in 8 12; do
+  sh scripts/check_upstream.sh --strict --kernel "$run/tapes/dual-full$n.kernel.json"
+done
 ```
