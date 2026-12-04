@@ -10,7 +10,7 @@ The projected mode changes are one extra shift, `shift_940`, and four binary con
 - The actual-clock neighborhood fixes only active issue clocks that remain unchanged in the repaired guide at or after tick 24. It leaves other original variables, including scratch liveness and inactive timing channels, free. As a fallback a soft variant fixes the same modes, uses the fixture clocks as hints, and enforces independent W7 arithmetic issue floors.
 - The scratch-deferred variant retains every other original constraint, removes startup issue dates proved occupied by the fixed active fixture, and requires exact full-source replay before saving a candidate. It cannot turn a scratch-relaxed assignment into a warm start by assumption.
 
-The locally projected guide alters only 64 actual clocks. Its 10 excess engine slots occur in eight overfull ticks before tick 14. These violations describe the guide, not the feasibility of completing the fixture.
+The locally projected guide alters only 64 actual clocks. Its 10 excess slots occur across eight engine-tick pairs on six distinct ticks before tick 14. These violations describe the guide, not the feasibility of completing the fixture.
 
 ## Why a late shift is insufficient
 
