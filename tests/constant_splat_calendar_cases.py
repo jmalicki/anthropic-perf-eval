@@ -1,12 +1,78 @@
 """Check constant setup synthesis through physical def-use and paired-header replay."""
 
+import pytest
+
 from scripts.research.constant_splat_calendar import (
     Versions,
     apply,
+    best_literal_port_setup,
     compact_earlier_broadcasts,
+    literal_port_proposals,
     paired_constants,
     proposals,
 )
+
+
+def test_literal_ports_reclaim_dead_setup_and_only_write_observed_lanes():
+    tape = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            {"load": [["const", 6, 28]]},
+            {"flow": [["add_imm", 9, 6, 15]]},
+            {"valu": [["vbroadcast", 40, 9]]},
+            {"store": [["store", 6, 40]]},
+        ],
+    }
+    output, report = best_literal_port_setup(tape)
+    assert report["issue_changes"] == {"valu": -1}
+    assert report["chosen"]["lanes_saved"] == 8
+    assert report["chosen"]["inserted"] == ((1, "flow", ("add_imm", 40, 0, 43)),)
+    assert output["instrs"][2] == {"valu": []}
+    assert output["instrs"][3] == tape["instrs"][3]
+
+
+def test_literal_ports_require_shape_for_proved_live_constants():
+    tape = {"forest_height": 3, "batch_size": 8, "instrs": []}
+    with pytest.raises(ValueError, match="rounds must be an integer"):
+        best_literal_port_setup(tape)
+    with pytest.raises(ValueError, match="n_nodes must match"):
+        best_literal_port_setup(tape | {"rounds": 2, "n_nodes": 12})
+
+
+def test_literal_flow_can_use_a_nonzero_live_constant():
+    # At the reopened FLOW slot every word already has a nonzero definition.
+    # Its same-bundle store still reads the previous version of scratch 40.
+    initialized = [{"valu": [["==", base + i, 0, 0] for i in range(0, 48, 8)]} for base in range(0, 1536, 48)]
+    tape = {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 2,
+        "instrs": [
+            *initialized,
+            {"load": [["const", 7, 31]]},
+            {
+                "flow": [["add_imm", 9, 7, 11]],
+                "store": [["store", 7, 40]],
+                "load": [["const", 53, 9], ["const", 54, 10]],
+            },
+            {"valu": [["vbroadcast", 40, 9]]},
+            {"store": [["store", 7, 40]]},
+        ],
+    }
+    constants = paired_constants(tape)
+    plan = next(
+        plan
+        for plan in literal_port_proposals(tape, constants, Versions(tape["instrs"]))
+        if plan.goal[2][0] == "vbroadcast"
+    )
+    ((cycle, engine, (_, dest, base, immediate)),) = plan.inserted
+    assert (cycle, engine, dest) == (33, "flow", 40)
+    assert constants[33][base] == 1
+    assert immediate == 41
+    rewritten = apply(tape, plan, preserve_charged_rows=True)
+    assert rewritten["instrs"][33]["store"] == tape["instrs"][33]["store"]
 
 
 def test_constant_chain_is_recreated_around_an_older_live_destination_read():

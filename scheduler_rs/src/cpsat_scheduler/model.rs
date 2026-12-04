@@ -4158,20 +4158,32 @@ pub fn schedule_ssa_cpsat(
         }
     }
 
-    // Direct capacity constraints: link makespan to choice variables (x = shift, y = ConstChoice AddImm, z = SelectChoice FMA count)
-    // so CP-SAT can optimize over (x,y,z) during search instead of relying only on the pre-computed capacity_lower_bound.
-    // VALU uses CSE-aware formula when cse_groups present; else 2*sum(select_fma). Flow/Load/ALU unchanged.
-    {
+    let add_capacity_valu = enable_valu_shift
+        && !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::CapacityValu)
+        && (valu_count > 0 || shiftable_count > 0 || select_choice_count > 0);
+    let add_capacity_alu = enable_valu_shift
+        && !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::CapacityAlu)
+        && (alu_count > 0 || shiftable_count > 0);
+
+    // Direct capacity constraints link makespan to the encoding choices.
+    let total_shifted_ops = {
         let zero_var = model.new_int_var([(0, 0)]);
-        let sum_shift: Option<LinearExpr> = shiftable_valu
-            .iter()
-            .filter_map(|&idx| shift_vars.get(&idx).copied())
-            .fold(None, |acc, b| {
-                Some(match acc {
-                    None => LinearExpr::from(b),
-                    Some(a) => a + LinearExpr::from(b),
-                })
-            });
+        let sum_shift: LinearExpr = shiftable_valu.iter().map(|idx| shift_vars[idx]).collect();
+        // Sharing replaces 2*n coefficients by n in the definition and 3 for the count.
+        let (total_shifted_ops, s) = if add_capacity_valu
+            && add_capacity_alu
+            && matches!(valu_shift_mode, ValuShiftMode::Optimize)
+            && shift_vars.len() > 3
+        {
+            let total = model.new_int_var_with_name([(0, shiftable_count)], "total_shifted_ops");
+            let c = model.add_eq(sum_shift, total);
+            model.set_constraint_name(c, "total_shifted_ops_definition");
+            (Some(total), LinearExpr::from(total))
+        } else if shift_vars.is_empty() {
+            (None, LinearExpr::from(zero_var))
+        } else {
+            (None, sum_shift)
+        };
         let sum_select_fma: Option<LinearExpr> = select_choice_ops
             .iter()
             .filter_map(|&idx| select_choice_vars.get(&idx).copied())
@@ -4190,7 +4202,6 @@ pub fn schedule_ssa_cpsat(
                     Some(a) => a + LinearExpr::from(b),
                 })
             });
-        let s = sum_shift.unwrap_or_else(|| LinearExpr::from(zero_var));
         let z = sum_select_fma.unwrap_or_else(|| LinearExpr::from(zero_var));
         let y = sum_const_add_imm.unwrap_or_else(|| LinearExpr::from(zero_var));
 
@@ -4198,11 +4209,8 @@ pub fn schedule_ssa_cpsat(
         // LIVENESS_SPECIFICATION.md T15: cumulative implies these inequalities (proof uses T14).
         // So every solution feasible without them is feasible with them; propagation-only.
         // Formulas must match the cumulative: VALU ops = valu_count - s + select_valu_contrib (s = number shifted to ALU);
-        // ALU ops = alu_count + 8*(shiftable_count - s). So 6*makespan >= VALU_ops and 12*makespan >= ALU_ops.
-        if !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::CapacityValu)
-            && enable_valu_shift
-            && (valu_count > 0 || shiftable_count > 0 || select_choice_count > 0)
-        {
+        // ALU ops = alu_count + 8*s. So 6*makespan >= VALU_ops and 12*makespan >= ALU_ops.
+        if add_capacity_valu {
             // VALU ops of the selects on the multiply-add path, per select as lowering emits them
             // (SsaOp::select_fma_valu_ops): 1 with a precomputed delta or a CSE-shared SUB, else
             // 2; plus one SUB per active CSE group. Charging 2 for a delta select cut valid
@@ -4230,10 +4238,7 @@ pub fn schedule_ssa_cpsat(
             model.set_constraint_name(c, "capacity_valu");
         }
         // ALU: 12*makespan >= alu_count + 8*s (s = number shifted to ALU; redundant with cumul_alu per T15)
-        if !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::CapacityAlu)
-            && enable_valu_shift
-            && (alu_count > 0 || shiftable_count > 0)
-        {
+        if add_capacity_alu {
             let alu_const = model.new_int_var([(alu_count, alu_count)]);
             let lhs = LinearExpr::from(makespan) * 12 - s.clone() * 8;
             let c = model.add_ge(lhs, LinearExpr::from(alu_const));
@@ -4268,7 +4273,8 @@ pub fn schedule_ssa_cpsat(
             let c = model.add_ge(lhs, LinearExpr::from(rhs));
             model.set_constraint_name(c, "capacity_load");
         }
-    }
+        total_shifted_ops
+    };
 
     // makespan >= max(chosen_cycle[i]) + 1: for each op use the cycle of the chosen execution path.
     // Shiftable: when shifted use completion_cycle, when not the issue cycle (OpTimes::finish_alternatives).
@@ -4534,6 +4540,9 @@ pub fn schedule_ssa_cpsat(
                 hinted_true += 1;
             }
             model.add_hint(*shift_var, if should_shift { 1 } else { 0 });
+        }
+        if let Some(total) = total_shifted_ops {
+            model.add_hint(total, hinted_true as i64);
         }
         if verbose {
             eprintln!(

@@ -209,6 +209,62 @@ def test_standalone_legacy_tape_does_not_assume_header_shape(monkeypatch, tmp_pa
     assert "forest_height must be an integer" in report["reason"]
 
 
+def test_warm_clock_checks_register_versions_and_rebinds_engine_order():
+    from scripts.research.constant_issue_repair import instruction_digest, transfer_clock
+
+    meta = {"forest_height": 3, "rounds": 2, "batch_size": 8}
+    first = {"load": [["const", 10, 3]], "alu": [["+", 20, 0, 0]]}
+    donor = meta | {"instrs": [first, {"alu": [["+", 15, 10, 20]]}]}
+    target_instrs = [{"alu": [["+", 30, 0, 0]], "load": [["const", 12, 3]]}, {"alu": [["+", 25, 12, 30]]}]
+    target = meta | {"instrs": target_instrs}
+    plan = {"times": [0, 1, 2], "source_sha256": instruction_digest(donor["instrs"])}
+    times, receipt = transfer_clock(donor, target, plan)
+    assert times == [1, 0, 2] and receipt["verified_operand_versions"] == 4
+    target_instrs[1]["alu"][0][2] = 13
+    with pytest.raises(ValueError):
+        transfer_clock(donor, target, plan)
+
+
+def test_warm_target_layout_still_has_to_fit_the_donor_clock():
+    from scripts.research.constant_issue_repair import instruction_digest, transfer_clock
+
+    meta = {"forest_height": 3, "rounds": 2, "batch_size": 8}
+    donor = meta | {
+        "instrs": [{"load": [["const", 10, 3]]}, {"alu": [["+", 20, 10, 10]]}, {"load": [["const", 12, 4]]}]
+    }
+    target = meta | {
+        "instrs": [{"load": [["const", 10, 3]]}, {"alu": [["+", 20, 10, 10]]}, {"load": [["const", 10, 4]]}]
+    }
+    plan = {"times": [0, 1, 0], "source_sha256": instruction_digest(donor["instrs"])}
+    times, _ = transfer_clock(donor, target, plan)
+    with pytest.raises(ValueError, match="dependencies"):
+        recover(target, times)
+
+
+def test_warm_transfer_requires_complete_shapes_and_the_exact_donor_digest():
+    from scripts.research.constant_issue_repair import instruction_digest, transfer_clock
+
+    donor = kernel([{"load": [["const", 1, 3]]}])
+    plan = {"times": [0], "source_sha256": instruction_digest(donor["instrs"])}
+    with pytest.raises(ValueError, match="digest"):
+        transfer_clock(donor, donor, plan | {"source_sha256": "different"})
+    with pytest.raises(ValueError, match="shapes"):
+        transfer_clock(donor, donor | {"rounds": 4}, plan)
+    with pytest.raises(ValueError, match="n_nodes"):
+        transfer_clock(donor, donor | {"n_nodes": 17}, plan)
+
+
+def test_changed_issue_clock_preserves_original_physical_receipt_in_report():
+    from scripts.research.constant_issue_repair import instruction_digest
+
+    source = kernel([{"load": [["const", 1, 3]]}, {"alu": [["+", 2, 1, 1]]}])
+    source["physical_postpass"] = {"result_instruction_sha256": instruction_digest(source["instrs"])}
+    out, report = recover(source, [0, 2])
+    assert "physical_postpass" not in out
+    assert report["parent_physical_postpass"] == source["physical_postpass"]
+    assert report["sha256"] != report["parent_physical_postpass"]["result_instruction_sha256"]
+
+
 def test_shift_provenance_for_an_overlapping_vector_operand():
     source = kernel(
         [

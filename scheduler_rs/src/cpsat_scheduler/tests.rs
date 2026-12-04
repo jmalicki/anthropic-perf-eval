@@ -5541,6 +5541,61 @@ mod tests {
         assert_eq!(result.shifted_ops, forced);
     }
 
+    /// Six vector slots and twelve scalar slots let seven independent adds finish in
+    /// one cycle after their input is loaded, if exactly one is shifted to ALU.
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_shared_shift_count_preserves_optimal_makespan() {
+        use crate::types::Opcode;
+
+        let mut ops = vec![make_ssa_op(
+            0,
+            Engine::Load,
+            Opcode::Const,
+            Some(VReg::vector(0)),
+            vec![Operand::imm(1)],
+            vec![],
+        )];
+        for id in 1..=7 {
+            ops.push(make_ssa_op(
+                id,
+                Engine::Valu,
+                Opcode::Add,
+                Some(VReg::vector(id as u32)),
+                vec![Operand::vector(0), Operand::vector(0)],
+                vec![0],
+            ));
+        }
+        for disabled in [
+            None,
+            Some(OptionalConstraintGroup::CapacityValu),
+            Some(OptionalConstraintGroup::CapacityAlu),
+        ] {
+            let result = schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig {
+                    enable_valu_shift: true,
+                    asap_alap_tightening: AsapAlapTightening::None,
+                    deterministic_time_limit: Some(1.0),
+                    force_zero_gap: true,
+                    disable_optional_constraint_groups: disabled.into_iter().collect(),
+                    tuning: CpsatTuning {
+                        workers: 1,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                SsaCpsatHints::default(),
+                None,
+            )
+            .expect("post-solve validation")
+            .expect("schedule with a shifted add");
+            assert_eq!(result.status, CpsatStatus::Optimal, "{disabled:?}");
+            assert_eq!(result.makespan, 2, "{disabled:?}");
+            assert_eq!(result.shifted_ops.len(), 1, "{disabled:?}");
+        }
+    }
+
     /// Test engine capacity: A shiftable VALU op shifted to ALU uses 8 slots.
     /// Create scenario with 1 shifted VALU (8 slots) + 4 ALU ops (4 slots) = 12 total.
     /// Should work with enable_valu_shift=true and shift_hints.
