@@ -43,15 +43,18 @@ def geometry(raw):
     goal = unique_variable(model, "makespan")
     booleans = {i for i, v in enumerate(model.variables) if list(v.domain) == [0, 1]}
     add_choice_lags(model, booleans)
-    high, bounds, g, guards, conditional = relative_bounds(model, goal)
-    drain = drain_bound(model, high, bounds, g, guards, conditional)
-    relative = issues_with_consumer_deadlines(model, booleans, bounds, conditional)
     _, _, bounds, _, _, conditional = tighten(model)
     absolute = issues_with_consumer_deadlines(model, booleans, bounds, conditional)
     weights = Counter()
     for x in absolute:
         if x.guard is not None and x.resource in WEIGHT:
             weights[x.guard] += WEIGHT[x.resource]
+    for x in absolute:
+        if x.resource in WEIGHT and (x.guard is None or weights[x.guard] == weights[~x.guard]):
+            require(x.release >= 0, "compulsory arithmetic may start before tick zero")
+    high, bounds, g, guards, conditional = relative_bounds(model, goal)
+    drain = drain_bound(model, high, bounds, g, guards, conditional)
+    relative = issues_with_consumer_deadlines(model, booleans, bounds, conditional)
     opt = {}
     core = []
     for x, y in zip(absolute, relative, strict=True):

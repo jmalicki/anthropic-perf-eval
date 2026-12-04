@@ -41,3 +41,40 @@ def test_integer_service_rows_follow_at_any_makespan():
     solver.add(6177 - shifts + k <= v4 + 6 * (m - 7) + vlate)
     solver.add(z3.Or(60 * m - 8 * k < 52877, 6 * m + shifts - k < 6197))
     assert solver.check() == z3.unsat
+
+
+def test_translated_nonnegative_time_cannot_mask_negative_source_work(monkeypatch):
+    import pytest
+
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
+        monkeypatch.syspath_prepend(str(root / folder))
+    from global_service import geometry
+    from endpoint import read_model
+    from joint_flow import hint_values
+    from scripts.research.cpsat_schedule_crossover import verify_assignment
+
+    folder = root / "docs/research/native-proof-strength"
+    proto = cp_model_pb2.CpModelProto.FromString(read_model(folder / "native-control.pb.gz"))
+    alu = next(r.cumulative for r in proto.constraints if r.name == "cumul_alu")
+    makespan = proto.objective.vars[0]
+    for t in range(-10, 0):
+        var = len(proto.variables)
+        proto.variables.add(name=f"prestart_{-t}", domain=[t, t])
+        lag = proto.constraints.add().linear
+        lag.vars.extend([var, makespan])
+        lag.coeffs.extend([1, -1])
+        lag.domain.extend([-12027, (1 << 63) - 1])
+        for _ in range(12):
+            index = len(proto.constraints)
+            interval = proto.constraints.add().interval
+            for expr, offset in ((interval.start, 0), (interval.end, 1)):
+                expr.vars.append(var)
+                expr.coeffs.append(1)
+                expr.offset = offset
+            interval.size.offset = 1
+            alu.intervals.append(index)
+            alu.demands.add(offset=1)
+    verify_assignment(proto, hint_values(proto))
+    with pytest.raises(ValueError, match="before tick zero"):
+        geometry(proto.SerializeToString(deterministic=True))

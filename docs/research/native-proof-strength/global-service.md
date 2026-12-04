@@ -22,7 +22,7 @@ The feasibility-preserving root probes give the same diagnostic without running 
 
 ## Derivation
 
-For any actual makespan, the source requires 52,655 compulsory arithmetic lanes. The maximum compulsory work in ticks 0–2 is 74 lanes. The last three ticks permit at most 64 compulsory lanes. The intervening `M−6` ticks each offer 60 lanes. Every selected optional vector issue consumes eight additional lanes in that middle. Therefore `52655 + 8K ≤ 74 + 60(M−6) + 64`.
+For any actual makespan, the source requires 52,655 compulsory arithmetic lanes. Before shifting coordinates, the checker verifies that every compulsory arithmetic interval starts at or after tick zero whenever present. The maximum compulsory work in ticks 0–2 is 74 lanes. The last three ticks permit at most 64 compulsory lanes. The intervening `M−6` ticks each offer 60 lanes. Every selected optional vector issue consumes eight additional lanes in that middle. Therefore `52655 + 8K ≤ 74 + 60(M−6) + 64`.
 
 Separately, the original shift equality and vector interval presences give exactly `6177−S` compulsory vector instructions. At most 14 can issue in the first four ticks. At most eight can issue in the last three ticks because each takes eight of the available 64 lanes. Each of the `M−7` intervening ticks has six vector slots. All selected optional vector issues also fall inside this shorter middle. Therefore `6177−S+K ≤ 14 + 6(M−7) + 8`.
 
