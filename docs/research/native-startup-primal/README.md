@@ -20,3 +20,9 @@ python scripts/build_slot.py run --slot S --who startup-primal-compact \
 ```
 
 The search uses one worker, seed zero, a deterministic-time budget of eight, and a 900-second wall-clock backstop. A backstop stop is incomplete at the consumed deterministic time. The structural test checks that the source is unchanged, the model validates, the makespan is fixed at 883 and the hinted prefix count is 638.
+
+## Recorded search
+
+The boundary-34 search, including the explicit releases of operations 7132 and 7133, returned `FEASIBLE` after 8.000266 deterministic units, 148,722 branches and 1,237 conflicts. Its sole incumbent was the original 638-lane prefix: 86 compulsory ALU and 69 compulsory VALU issues. The returned complete assignment passed the independent verifier for every original source constraint and retained makespan 883. The solver's reported objective bound was 1,371; that loose bound applies only to this restricted neighborhood and does not prove its optimum. No improved assignment was saved. [Receipt](receipt.json)
+
+An earlier run reached a feasible or optimal solver response but a Python vector-slicing error interrupted postprocessing before the result or its deterministic time was retained. The recorded corrected retry is the only measured outcome. Compared with the earlier high-threshold startup decision that froze late active clocks and asked for 691, this search maximizes early work from a valid 638 complete hint, also fixes other original variables outside the local dependency closure, folds fixed resource occupancy, and explicitly frees two otherwise late operations. The 701-lane input that motivated those two releases was a separate projection, not a source-feasible hint or a fixed assignment in this search. Failure to improve here is not a proof about larger neighborhoods.
