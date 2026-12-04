@@ -204,6 +204,41 @@ def reduced_controls(directory):
     return out
 
 
+def hull_impact(raw, candidate, rows):
+    groups = {
+        "all_variables": range(len(candidate.variables)),
+        "issue_clocks": sorted({clock for _, clock, _ in task_list(candidate)}),
+        "row_endpoints": sorted({r[key] for r in rows for key in ("producer", "join")}),
+    }
+    n = len(candidate.variables)
+    (goal,) = candidate.objective.vars
+    impacts = []
+    for horizon in (None, 882):
+        potentials = []
+        for wire in (raw, candidate.SerializeToString(deterministic=True)):
+            model = cp_model_pb2.CpModelProto.FromString(wire)
+            binary = {i for i, v in enumerate(model.variables) if list(v.domain) == [0, 1]}
+            add_choice_lags(model, binary)
+            if horizon is not None:
+                objective_cap(model, horizon)
+            potentials.append(tighten(model)[2])
+        before, after = potentials
+        effects = {}
+        for group, ids in groups.items():
+            lower = [after[i] - before[i] for i in ids]
+            upper = [after[n + i] - before[n + i] for i in ids]
+            require(min(lower) >= 0 and min(upper) >= 0, "candidate widened a hull")
+            effects[group] = dict(
+                count=len(ids),
+                lower_improved=sum(v > 0 for v in lower),
+                upper_improved=sum(v > 0 for v in upper),
+                max_lower_gain=max(lower),
+                max_upper_gain=max(upper),
+            )
+        impacts.append(dict(horizon=horizon, makespan_lower=[before[goal], after[goal]], groups=effects))
+    return impacts
+
+
 def probes(raw, candidate, rows):
     reference = cp_model_pb2.CpModelProto.FromString(raw)
     hint = hint_values(reference)
@@ -278,6 +313,9 @@ if __name__ == "__main__":
     parser.add_argument(
         "--reserve", type=Path, help="use the alternate compiler export bound to the reserve source digest"
     )
+    parser.add_argument(
+        "--hulls", action="store_true", help="compare native signed-difference closure before and after the added rows"
+    )
     args = parser.parse_args()
     raw = read_model(args.reserve or HERE / "native-control.pb.gz")
     expected = RESERVE if args.reserve else SOURCE
@@ -298,5 +336,7 @@ if __name__ == "__main__":
         ),
         flush=True,
     )
+    if args.hulls:
+        print(json.dumps({"source_sha256": expected, "hulls": hull_impact(raw, model, rows)}))
     if args.measure:
         probes(raw, model, rows)

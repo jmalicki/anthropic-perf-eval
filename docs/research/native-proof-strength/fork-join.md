@@ -14,6 +14,15 @@ The scanner finds 192 groups containing more than two mandatory LOADs. For each 
 
 The independently regenerated reserve-plan export has the same 192 qualifying groups and 64 strict improvements. Its complete 884-cycle hint passes every augmented row, with thirteen of the new inequalities binding. The three smaller tracked compiler exports have no qualifying groups in this path family. [Reserve certificate](fork-join-reserve.json)
 
+## Propagation with free instruction choices
+
+Signed clock closure on the uncapped source raises earliest dates on 17,696 distinct native issue clocks after adding the 64 inequalities. Capping the original makespan at 882 also lowers 27,321 latest issue dates. These counts cover every original potential issue start, including alternative issue arms. Among the 128 clocks named by the new rows, 96 lower bounds improve without a cutoff and 96 upper bounds improve at H882. No modes, producer dates, or join dates are fixed. [Signed-domain receipt](fork-join-hulls.json)
+
+| Clock closure | Issue lower bounds tightened | Issue upper bounds tightened | Largest lower / upper improvement | Makespan lower bound |
+| --- | ---: | ---: | ---: | --- |
+| Original makespan domain | 17,696 | 0 | 3 / 0 | 880 → 880 |
+| Makespan ≤882 | 17,696 | 27,321 | 3 / 6 | 880 → 880 |
+
 ## Reproduce
 
 From the repository root use the project OR-Tools environment.
@@ -24,4 +33,4 @@ PYTHONPATH=packages/cpsat_lab:. python "$study/fork_join.py" | diff - "$study/fo
 PYTHONPATH=packages/cpsat_lab:. python "$study/fork_join.py" --reserve "$reserve" | diff - "$study/fork-join-reserve.json"
 ```
 
-The reserve command uses the independently authenticated [compiler export recipe](transfer-service.md). To reproduce the root and uncapped original-objective comparisons, run the primary command with `--measure` under the shared solver slot. Both arms use one worker, seed zero, and four deterministic units per probe. Root probes clear the objective and hint. The final optimization arm retains the complete native hint and original makespan objective.
+Adding `--hulls` prints the two signed-domain comparisons after the static source record. The reserve command uses the independently authenticated [compiler export recipe](transfer-service.md). To reproduce the root and uncapped original-objective comparisons, run the primary command with `--measure` under the shared solver slot. Both arms use one worker, seed zero, and four deterministic units per probe. Root probes clear the objective and hint. The final optimization arm retains the complete native hint and original makespan objective.
