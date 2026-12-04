@@ -114,3 +114,12 @@ for name, path in zip(("x", "y"), sys.argv[1:]):
     assert result.returncode != 0
     assert "different projected variable names" in result.stderr
     assert not result.stdout
+
+
+def test_standalone_package_cases():
+    package = Path(__file__).resolve().parents[1] / "packages" / "cpsat_lab"
+    subprocess.run(
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "profile_cases.py"],
+        cwd=package,
+        check=True,
+    )

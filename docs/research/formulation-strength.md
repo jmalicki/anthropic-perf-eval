@@ -2,6 +2,8 @@
 
 For a change to the scheduling model, pick a decision the incumbent leaves open, such as whether the full kernel fits in 882 cycles. Record the input plan, export digests, fixed selections, remaining scheduling choices, and OR-Tools version. Keep the incumbent and the decision horizon distinct. Write down why the two encodings represent the same schedules on the variables being compared. A relaxation or a restriction can be a useful diagnostic if its direction is recorded.
 
+The profiler lives in [CP-SAT Lab](../../packages/cpsat_lab/README.md), an independently installable Python package. The commands below use the repository entry point. The package also accepts live models and includes a service-allocation example with a known missing deduction.
+
 ## Measure deductions before search
 
 Export both models as binary `CpModelProto` files. Use common names for variables with the same meaning in both exports. An operation index has this property only if it denotes the same operation in both graphs. Run the steps below with the repository Python and solver slot S. The first invocation measures presolve. The second also loads the model and requests root propagation with one encoding decision fixed. Variable 884 is an example from the native 883 control.
