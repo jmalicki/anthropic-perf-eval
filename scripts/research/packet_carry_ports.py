@@ -118,7 +118,7 @@ def dispatch(output: Path, quota: int) -> dict:
                     }:
                         raise ValueError("dispatch requires straight-line arms")
                     writes, reads = slot_effects(engine, slot)
-                    if condition in writes or condition in reads or literal in writes or literal in reads:
+                    if any(base <= literal and condition < base + width for base, width in writes + reads):
                         raise ValueError("dispatch guard would overlap arm scratch")
     guard, shared = dispatch_prefix(seven, eight, condition, literal)
     seven, eight = seven[shared:], eight[shared:]
