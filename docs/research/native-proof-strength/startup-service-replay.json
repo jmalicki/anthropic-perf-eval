@@ -26,6 +26,18 @@
       "weighted": 685
     }
   },
+  "ten_anchor_partial_mode_ceilings": {
+    "open_modes": {
+      "cumul_alu": 160,
+      "cumul_valu": 71,
+      "weighted": 728
+    },
+    "seven_modes": {
+      "cumul_alu": 117,
+      "cumul_valu": 71,
+      "weighted": 685
+    }
+  },
   "core": 701,
   "lanes": [
     8,

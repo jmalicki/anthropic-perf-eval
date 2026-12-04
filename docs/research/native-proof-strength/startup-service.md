@@ -13,3 +13,9 @@ python docs/research/native-proof-strength/startup_service.py
 ```
 
 The output reproduces startup-service-replay.json from the pinned native-control export, joint-flow-witness reference and startup-service-calendar fixture.
+
+A second replay releases all source modes except seven. With those seven variables fixed to zero, it still finds upper bounds of 117 ALU and 71 VALU. Only 0/1 source indices 12027, 12037, 12047, 12057, 12067, 12077 and 12097 are fixed. It handles every other guarded interval as potentially present, even when the opposite mode is also counted. With all modes free the VALU ceiling remains 71 and the ALU ceiling rises to 160. This check uses the anchored clock lower bounds directly, so it also covers modes where one of those service intervals is absent.
+
+The native compiler defines ten indicators for the service-clock lower bounds. Under the checked short-makespan guard, if all ten indicators hold then the total shift count must be at least 908 plus the number of optional vector issues certified to fall in the middle. This follows from the open-mode 71-vector ceiling and the native vector balance. A separate clause requires an earlier service or at least one of the seven original mode flags. The resulting original-objective model independently replays the complete 883 assignment.
+
+Build with the original source and the exact width-14 service export as positional arguments to anchor_service.py. Its optional --root comparison imposes all ten dates and a makespan of at most 882, then projects the total shift count at the root.
