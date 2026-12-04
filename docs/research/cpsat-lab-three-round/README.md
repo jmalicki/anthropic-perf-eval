@@ -12,23 +12,25 @@ With makespan capped at 53 *only for the separate temporal-domain diagnostic*, t
 
 ## Matched unrestricted optimization
 
-CP-SAT Lab used the original objective and hint in both arms, one worker, seed 0, OR-Tools 9.15.6755 and a four-unit deterministic budget. Both proved the same 54 optimum. The table gives observed solver deterministic time; it is not a wall-clock speedup and this is one seed. [Matched receipt](matched-receipt.json)
+CP-SAT Lab used the original objective and hint in both arms, one worker, OR-Tools 9.15.6755 and a four-unit deterministic budget. Seeds 1, 2 and 3 were specified after the initial seed-0 run. Every arm proved the same 54 optimum within its budget. These are observed deterministic times, not wall-clock speedups. [Seed 0 receipt](matched-receipt.json) · [Seeds 1–3 receipt](seed-robustness-receipt.json)
 
-| Formulation | Status / optimum | Deterministic units | Branches | Conflicts |
-| --- | --- | ---: | ---: | ---: |
-| Original | OPTIMAL / 54 | 1.578333 | 46,363 | 928 |
-| Plus implied mode precedences | OPTIMAL / 54 | 1.191160 | 40,119 | 799 |
+| Seed | Baseline dtime / branches / conflicts | Candidate dtime / branches / conflicts |
+| ---: | ---: | ---: |
+| 0 | 1.578333 / 46,363 / 928 | 1.191160 / 40,119 / 799 |
+| 1 | 1.198168 / 30,985 / 484 | 2.966177 / 69,441 / 1,918 |
+| 2 | 0.610877 / 18,299 / 195 | 0.611029 / 18,299 / 195 |
+| 3 | 0.601261 / 20,571 / 403 | 0.601413 / 20,571 / 403 |
 
-The candidate used 24.5% fewer deterministic units in this run. It is evidence about this formulation and instance, not a general result or an improvement to the compiler's emitted instructions. In a separate endpoint-capacity survey at horizon 53, the weighted arithmetic relaxation had 1,946 compulsory lanes and a per-tick allowance of 3,092; that check did not explain the remaining gap.
+The seed-0 candidate used 24.5% less deterministic work, but the candidate took about 2.48 times as much work at seed 1; seeds 2 and 3 had identical branch and conflict counts with a small difference in deterministic time. The observed benefit is not robust across these four seeds. In a separate endpoint-capacity survey at horizon 53, the weighted arithmetic relaxation had 1,946 compulsory lanes and a total allowance of 3,092 across all 53 ticks; that check did not explain the remaining gap.
 
 ## Reproduction
 
-The input model's uncompressed SHA-256 is `fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34`. The solver assignment hashes to `357e188f9b62bc7a5b371e9e067f30bcdf709d24ea4c1bd05b9866dbbc800365` uncompressed. The lowered kernel hashes to `644fc27758cf50833a90d9e440b7a9374900cda51b79a09fcb7fd2df1df24f19` uncompressed. From the repository root, with OR-Tools 9.15.6755, run under solver slot S:
+Pass `--seed 1`, `--seed 2`, or `--seed 3` to reproduce the additional pairs. The input model's uncompressed SHA-256 is `fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34`. The solver assignment hashes to `357e188f9b62bc7a5b371e9e067f30bcdf709d24ea4c1bd05b9866dbbc800365` uncompressed. The lowered kernel hashes to `644fc27758cf50833a90d9e440b7a9374900cda51b79a09fcb7fd2df1df24f19` uncompressed. From the repository root, with OR-Tools 9.15.6755, run under solver slot S:
 
 ```sh
 python scripts/build_slot.py run --slot S --who three-round-matched \
   --purpose 'matched ternary implied prec native optimization' --minutes 4 -- \
-  env PYTHONPATH=packages/cpsat_lab:. python docs/research/cpsat-lab-three-round/experiment.py
+  env PYTHONPATH=packages/cpsat_lab:. python docs/research/cpsat-lab-three-round/experiment.py --seed 0
 ```
 
 For native replay, build the CP-SAT-enabled native extension from compiler revision `c1d1b3e1a6c605bf4d1b58fcea961255e59dda39`, unpack the source model and assignment into a fresh directory as `model.pb` and `solution.json`, and run the following from that checkout. The backend refuses a regenerated proto that differs byte-for-byte, so a changed native solver or compiler cannot silently replay against a different model.

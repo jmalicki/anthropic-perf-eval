@@ -1,5 +1,6 @@
 """Compare the unchanged native optimization with implied mode-precedence rows."""
 
+import argparse
 import gzip
 import hashlib
 import json
@@ -12,6 +13,9 @@ from scripts.research.temporal_domain_closure import temporal_bounds
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seed", type=int, default=0, help="signed 32-bit CP-SAT random seed")
+    args = parser.parse_args()
     raw = gzip.decompress((Path(__file__).parent / "native-model.pb.gz").read_bytes())
     proto = cp_model_pb2.CpModelProto.FromString(raw)
     makespan = next(i for i, v in enumerate(proto.variables) if v.name == "makespan")
@@ -22,7 +26,7 @@ def main():
         a < b for a, b in zip(after_hi, before_hi, strict=True)
     )
     candidate = proto.SerializeToString(deterministic=True)
-    result = compare_proof_effort(raw, candidate, deterministic_budget=4)
+    result = compare_proof_effort(raw, candidate, deterministic_budget=4, random_seed=args.seed)
     print(
         json.dumps(
             {
