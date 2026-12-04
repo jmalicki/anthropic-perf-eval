@@ -29,3 +29,6 @@ def test_original_hint_defines_the_full_model_and_prefix_baseline():
     assert hint[goal] == 883
     assert list(model.variables[goal].domain) == [883, 883]
     assert not study.to_solver_model(model).validate()
+    model.objective.CopyFrom(source.objective)
+    values = dict(zip(model.solution_hint.vars, model.solution_hint.values, strict=True))
+    study.verify_assignment(model, [values[i] for i in range(len(model.variables))])

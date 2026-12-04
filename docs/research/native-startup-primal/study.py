@@ -117,7 +117,9 @@ def run(raw, boundary, width, budget, output):
             self.events = []
 
         def on_solution_callback(self):
-            self.events.append([self.objective_value, self.best_objective_bound, self.deterministic_time])
+            event = [self.objective_value, self.best_objective_bound, self.deterministic_time]
+            self.events.append(event)
+            print(json.dumps({"solver_event": event}), file=sys.stderr, flush=True)
 
     c = Capture()
     status = solver.status_name(solver.solve(to_solver_model(model), c))
@@ -138,7 +140,7 @@ def run(raw, boundary, width, budget, output):
         **meta,
     }
     if status in ("FEASIBLE", "OPTIMAL"):
-        values = list(r.solution[: len(hint)])
+        values = list(r.solution)[: len(hint)]
         verify_assignment(source, values)
         if values[index_goal := next(i for i, v in enumerate(source.variables) if v.name == "makespan")] != 883:
             raise ValueError("result is not an 883-cycle assignment")
