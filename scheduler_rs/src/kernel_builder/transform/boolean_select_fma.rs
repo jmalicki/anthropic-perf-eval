@@ -137,16 +137,21 @@ pub(crate) fn offer_boolean_select_fma(
             (a.base == b.base && a.offset != b.offset).then_some(a.offset.wrapping_sub(b.offset))
         };
         let nested = || {
-            if !factored_shallow || !op.region.is_some_and(|region| {
-                matches!(region.kind, RegionKind::TreeAccess(_)) && matches!(region.round, Some(3 | 14))
-            }) {
+            if !factored_shallow
+                || !op.region.is_some_and(|region| {
+                    matches!(region.kind, RegionKind::TreeAccess(_)) && matches!(region.round, Some(3 | 14))
+                })
+            {
                 return None;
             }
             let inner = |value| {
                 let def = graph.def_index(value)?;
                 let producer = &ctx.ops[def];
-                if producer.engine != Engine::Flow || producer.opcode != Opcode::Vselect
-                    || !may_replace(producer, value) || graph.readers(def) != [index] {
+                if producer.engine != Engine::Flow
+                    || producer.opcode != Opcode::Vselect
+                    || !may_replace(producer, value)
+                    || graph.readers(def) != [index]
+                {
                     return None;
                 }
                 let [Operand::VReg(pred), Operand::VReg(yes), Operand::VReg(no)] = producer.srcs.as_slice() else {
@@ -157,8 +162,7 @@ pub(crate) fn offer_boolean_select_fma(
             let (high, first_bit, high_yes, high_no) = inner(*yes)?;
             let (low, second_bit, low_yes, low_no) = inner(*no)?;
             let delta = difference(high_yes, high_no)?;
-            (high != low && first_bit == second_bit && is_bit(first_bit)
-                && difference(low_yes, low_no) == Some(delta))
+            (high != low && first_bit == second_bit && is_bit(first_bit) && difference(low_yes, low_no) == Some(delta))
                 .then_some((high, low, first_bit, high_no, low_no, delta))
         };
         let mut inline_ops = vec![op.id];
@@ -167,7 +171,8 @@ pub(crate) fn offer_boolean_select_fma(
             inline_ops.extend([high, low]);
             groups.retain(|group: &AltGroup| group.inline_ops != [high] && group.inline_ops != [low]);
             let (base, mut select) = make_op(
-                Engine::Flow, Opcode::Vselect,
+                Engine::Flow,
+                Opcode::Vselect,
                 [*pred, high_no, low_no].into_iter().map(Operand::VReg).collect(),
             );
             select.source = op.source;
@@ -233,8 +238,12 @@ pub(crate) fn offer_boolean_select_fma(
         }
     }
     for group in &mut groups {
-        compute_ssa_dependencies(&mut group.implementations[1].ops, &template_defs, ctx.zero_vreg,
-            Some(&ctx.vector_group_lanes));
+        compute_ssa_dependencies(
+            &mut group.implementations[1].ops,
+            &template_defs,
+            ctx.zero_vreg,
+            Some(&ctx.vector_group_lanes),
+        );
     }
 
     let start = ctx.ops.len();
@@ -481,8 +490,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn three_shallow_selects_offer_one_flow_and_one_fma() {
+    fn shallow_fixture(groups: usize) -> (PipelineContext, [VReg; 4]) {
         use crate::kernel_builder::config::AccessEncoding;
         use crate::types::{RegionKind, RegionTag};
         let mut ctx = fixture(1, 0, 0);
@@ -503,22 +511,30 @@ mod tests {
             emit.emit_vbroadcast(scalar)
         };
         let [off1, off2, off3] = [shifted(6), shifted(12), shifted(18)];
-        let low = emit.emit_vselect(p1, off1, off0);
-        let high = emit.emit_vselect(p1, off3, off2);
-        let prefix = emit.emit_vselect(p0, high, low);
-        emit.ops.last_mut().unwrap().region = Some(RegionTag {
-            id: 0,
-            kind: RegionKind::TreeAccess(AccessEncoding::Gather),
-            round: Some(14),
-            group: Some(0),
-            depth: Some(3),
-        });
-        let output = emit.emit_const_choice(32);
-        emit.emit_vstore(output, prefix);
+        for g in 0..groups {
+            let low = emit.emit_vselect(p1, off1, off0);
+            let high = emit.emit_vselect(p1, off3, off2);
+            let prefix = emit.emit_vselect(p0, high, low);
+            emit.ops.last_mut().unwrap().region = Some(RegionTag {
+                id: g as u32,
+                kind: RegionKind::TreeAccess(AccessEncoding::Gather),
+                round: Some(14),
+                group: Some(g as u32),
+                depth: Some(3),
+            });
+            let output = emit.emit_const_choice((32 + 8 * g) as i64);
+            emit.emit_vstore(output, prefix);
+        }
         compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, Some(&emit.vector_group_lanes));
         ctx.ops = emit.ops;
         ctx.vreg_def = emit.vreg_def;
         ctx.vreg_count = emit.next_vreg_id;
+        (ctx, [p0, p1, off0, off2])
+    }
+
+    #[test]
+    fn three_shallow_selects_offer_one_flow_and_one_fma() {
+        let (mut ctx, [p0, p1, off0, off2]) = shallow_fixture(1);
         assert_eq!(offer_boolean_select_fma(&mut ctx, 0, false, true).unwrap(), 1);
         let group = &ctx.alt_groups[0];
         assert_eq!(group.inline_ops.len(), 3);
@@ -531,6 +547,77 @@ mod tests {
         assert_eq!(fma.srcs[0], Operand::VReg(p1));
         assert_eq!(fma.srcs[2].as_vreg(), select.dest);
         assert!(fma.dep_ids.contains(&select.id));
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn selected_shallow_factoring_lowers_and_replays() {
+        use crate::cpsat_scheduler::alt_groups::apply_resolution;
+        use crate::cpsat_scheduler::{
+            schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatTuning, SsaCpsatConfig, SsaCpsatHints,
+        };
+        use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, FilterDeadStoresPass, LowerToOpsPass};
+        use crate::kernel_builder::pipeline::SchedulingDecisions;
+        use crate::kernel_builder::transform::interp;
+
+        let (mut ctx, _) = shallow_fixture(12);
+        let baseline = ctx.ops.clone();
+        assert_eq!(offer_boolean_select_fma(&mut ctx, 0, false, true).unwrap(), 12);
+        let mut result = schedule_ssa_cpsat(
+            &ctx.ops,
+            SsaCpsatConfig {
+                const_choice_mode: ConstChoiceMode::ForceLoad,
+                enable_valu_shift: false,
+                deterministic_time_limit: Some(1.0),
+                tuning: CpsatTuning {
+                    workers: 1,
+                    random_seed: Some(0),
+                    objective: CpsatObjective::Makespan,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            SsaCpsatHints { alt_groups: Some(&ctx.alt_groups), zero_reserved: true, ..Default::default() },
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        let resolution = result.alt_resolution.as_ref().unwrap();
+        assert!(resolution.chosen.contains(&1));
+        apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &ctx.alt_groups,
+            None,
+            &result.cycle_assignments,
+            Some(resolution),
+            &mut result.schedule_constraints,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        ctx.final_decisions = SchedulingDecisions {
+            const_choice_encoding: result.const_choice_encoding,
+            select_choice_encoding: result.select_choice_encoding,
+            ..Default::default()
+        };
+        ctx.final_metrics.cycles = result.makespan;
+        ctx.run_pass(&FilterDeadStoresPass).unwrap();
+        ctx.run_pass(&AssignAddressesPass).unwrap();
+        ctx.run_pass(&LowerToOpsPass).unwrap();
+
+        let program = SsaProgram {
+            ops: baseline,
+            vreg_def: HashMap::new(),
+            vreg_count: ctx.vreg_count,
+            const_alternatives: Vec::new(),
+            zero_vreg: ctx.zero_vreg,
+            vector_group_lanes: ctx.vector_group_lanes,
+        };
+        let mut expected: Vec<u32> = (0..128u32).map(|x| x.wrapping_add(u32::MAX - 2).wrapping_add(x / 8)).collect();
+        let mut actual = expected.clone();
+        interp::run(&program, &mut expected).unwrap();
+        replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut actual);
+        assert_eq!(actual, expected);
     }
 
     #[test]
