@@ -1,5 +1,7 @@
 # Native 883 fixed-model proof strength
 
+The [reduced compiler choice-clock calibration](../reduced-choice-clock/README.md) measures the same source-implied clock projection family on a separately proved small prefix model; it found no proof-effort benefit there.
+
 **The optimum of this exported native model is either 882 or 883 cycles.** Its source run scheduled 883 with a lower bound of 880. The source model keeps its existing instruction choices, scratch cumulative, precedences and engine capacities. The checks here prove that makespans of 880 and 881 cannot fit its arithmetic work. The 882 cutoff remains open.
 
 The archived model came from the control arm of the factored shallow-address study using the reserve 883 recipe. It has 71,133 variables, 345,127 constraints and an uncompressed SHA-256 of `2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7`. The separate 880-cycle physical compiler tape uses a different graph and remains a valid full-size incumbent. [Native control](https://github.com/jmalicki/anthropic-perf-eval/pull/512) · [Physical 880](https://github.com/jmalicki/anthropic-perf-eval/pull/506)
