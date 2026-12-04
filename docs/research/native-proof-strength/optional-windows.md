@@ -34,6 +34,8 @@ The sorted batch-16 model starts from a 63-cycle hint. The plain path screen pro
 
 With the original makespan objective, both models proved the optimum of 53 cycles. Each used 2,640 branches, 45 conflicts and 56 LP iterations. The baseline used 0.019475869 deterministic units and the 28-row candidate used 0.019887744. The 7,130-branch saving on the forced short-span question did not carry over to the unrestricted proof of optimality. [Reduced free-objective receipt](optional-pair-reduced-sorted.json)
 
+On a separate five-round, batch-32 export, all 20 screened pairs admit affine rows. Starting from the original hint and objective, the unchanged model returned its 134-cycle incumbent at eight deterministic units. With the 20 rows CP-SAT returned a 79-cycle incumbent. Both lower bounds were 67. The historical 97-cycle physical replay on this export is a separate run with a different formulation and search setup. [Eight-unit, seed-zero comparison](optional-pair-reduced-native.json) · [Earlier physical replay](../cpsat-lab-reduced/README.md)
+
 ## Reproduction
 
 From the repository root, use the project's Python environment with OR-Tools 9.15.6755 installed. The first two commands only scan the source. For a model-identity check, the objective driver accepts `--verify-only`.
