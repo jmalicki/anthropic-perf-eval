@@ -23,6 +23,8 @@ For full optimization the driver replaces only the solution hint and adds the ce
 | Scheduling LNS | Full native | 4 | 0.195972 | FEASIBLE, early stop | 883 | 882 |
 | Open startup encodings | Temporary proposal with original constraints | 2 | 2.000008 | UNKNOWN | — | — |
 | Open-encoding hint repair | Full native | 4 | 4.093752 | UNKNOWN | — | — |
+| Open encodings with ALU hints | Temporary proposal with original constraints | 2 | 2.000008 | UNKNOWN | — | 882 |
+| Open-encoding repair with ALU hints | Full native | 4 | 4.047143 | UNKNOWN | — | 882 |
 
 The tail proposal recorded 708,359 branches and 22,818 conflicts. Both full repair solves reported zero branches and returned no solution. Every full solve receives the certified input floor of 882. The original repair runs did not instrument bound updates. The scheduling LNS arm stopped before its requested deterministic budget and returned a verified 883 assignment from a scheduling time-window neighborhood. Its reported bound equals the supplied floor. [Solver receipt](results.json)
 
@@ -37,9 +39,9 @@ The LOAD guards are constant-encoding controls. The FLOW guards include 11 const
 
 The alternate-encoding proposal restores the complete original constraint set, including the interval choices, RAW edges and scratch capacity. It leaves all 65 mode controls of the 59 operations referenced by these guards at their original domains, including alternative choices of the same operation. It temporarily fixes 4,046 other modes, keeps 15,175 later arithmetic clocks at their compressed values and narrows 3,121 other active clocks to their radius-two envelopes. An assignment from this temporary solve must pass the original model check before it becomes a complete hint for unrestricted optimization.
 
-The ordinary open-encoding proposal reported 315,449 branches and 68,449 conflicts before its deterministic stop. The full solve on the partial hint reported zero branches and returned no solution. These runs leave the exact model's 882-cycle target unresolved.
+The ordinary open-encoding proposal reported 315,449 branches and 68,449 conflicts before its deterministic stop. Both full solves on the partial hints reported zero branches and returned no solution. The preferred full solve observed the supplied floor without improving it. These runs leave the exact model's 882-cycle target unresolved.
 
-The preferred-constant variant supplies the original ALU modes for c28, c50 and c2167 as hint values. The selected interval indices are 235428, 235449 and 235489, respectively. With these three modes substituted, the conditional difference-window audit finds no overloaded window across the five issue resources. The translated starting calendar still overfills four VALU slots, three load slots, and two FLOW slots, so the solve still has to schedule it. The preferred and ordinary variants have identical constraints and domains.
+The preferred-constant variant supplies the original ALU modes for c28, c50 and c2167 as hint values. The selected interval indices are 235428, 235449 and 235489, respectively. Under these three modes, the conditional calendar audit chooses tick 4 and finds no overloaded window across the five issue resources. The translated starting calendar still overfills four VALU slots, two load slots, and two FLOW slots. The preferred and ordinary variants use identical constraints and domains and report the same deterministic effort and branch and conflict counts for the proposal. The observed bound of 882 in the preferred proposal equals its fixed makespan.
 
 ## Reproduce
 
