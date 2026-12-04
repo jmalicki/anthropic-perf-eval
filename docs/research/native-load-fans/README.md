@@ -62,5 +62,9 @@ preserves the original objective and hints and adds no horizon cutoff.
 
 
 For the matched optimization, run the same export command with `--export-only PATH`.
-Then run `optimization.py ORIGINAL.pb.gz PATH` from the study directory shown
-above with the same `PYTHONPATH`, under solver slot S.
+Run the following from the repository root under solver slot S, replacing
+`PATH` with the exported candidate.
+
+```sh
+PYTHONPATH=docs/research/native-proof-strength:packages/cpsat_lab:. python   docs/research/native-load-fans/optimization.py   docs/research/native-proof-strength/native-control.pb.gz PATH
+```
