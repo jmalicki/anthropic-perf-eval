@@ -1,0 +1,59 @@
+{
+  "model_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608",
+  "target": 96,
+  "bucket_width": 8,
+  "bucket_stop": 96,
+  "note": "Raw UNKNOWN response bound fields are recorded without treating them as new certified bounds. The 97 witness is a fixed assignment, not an unrestricted optimum.",
+  "runs": [
+    {
+      "arm": "control",
+      "mode": "target",
+      "stats": {},
+      "status": "UNKNOWN",
+      "bound": 79.0,
+      "objective": null,
+      "deterministic_time": 2.540084225809715,
+      "branches": 1172,
+      "conflicts": 44,
+      "wall_seconds": 8.698080000000001,
+      "budget": 2,
+      "backstop": 600
+    },
+    {
+      "arm": "buckets",
+      "mode": "witness",
+      "stats": {
+        "bucket_rows": 52,
+        "selectors": 19330,
+        "skipped_cumulatives": 1
+      },
+      "status": "OPTIMAL",
+      "bound": 97.0,
+      "objective": 97.0,
+      "deterministic_time": 1e-08,
+      "branches": 0,
+      "conflicts": 0,
+      "wall_seconds": 0.036869,
+      "budget": 2,
+      "backstop": 600
+    },
+    {
+      "arm": "buckets",
+      "mode": "target",
+      "stats": {
+        "bucket_rows": 52,
+        "selectors": 19330,
+        "skipped_cumulatives": 1
+      },
+      "status": "UNKNOWN",
+      "bound": 0.0,
+      "objective": null,
+      "deterministic_time": 2.0007374481880955,
+      "branches": 0,
+      "conflicts": 0,
+      "wall_seconds": 2.707739,
+      "budget": 2,
+      "backstop": 600
+    }
+  ]
+}
