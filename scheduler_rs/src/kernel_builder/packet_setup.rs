@@ -304,6 +304,8 @@ pub struct PacketRecord {
     pub shared_users: Option<Vec<usize>>,
     /// Back the suffix of this record table with tree words until their first visit.
     pub tree_lease: Option<TreePacketLease>,
+    /// Replace the final D3 lookup using a compact restored tree bank.
+    pub signed_revisit_tree_offset: Option<usize>,
     #[serde(default)]
     pub anchor_banks: Vec<AnchorBank>,
     /// Record stride in words, at least the record's own width (fields + anchor); the extra
@@ -374,6 +376,21 @@ impl PacketRecord {
             terminal_two_hop: self.terminal_two_hop,
             two_hop_stored_prefix: self.two_hop_stored_prefix,
         }
+    }
+
+    pub(super) fn signed_revisit_table(&self, batch_size: usize) -> Option<PacketTable> {
+        let start = self.signed_revisit_tree_offset?;
+        Some(PacketTable {
+            region: MemRegion::Tree,
+            bilinear: Some(BilinearPlacement {
+                // The two D1 prefixes differ by fifteen words. The two D2
+                // halves move by six or nine words per signed low digit.
+                source_offset: start.checked_sub(6)?,
+                source_stride: 15,
+                strides: [-9, -6],
+            }),
+            ..self.table(batch_size)
+        })
     }
 
     pub(super) fn uses_group(&self, group: usize) -> bool {
@@ -835,13 +852,24 @@ impl SsaTickTockKernelBuilder {
     /// Emit after the input index loads. Fixed index-region stores acquire the
     /// necessary WAR/RAW/WAW edges against input reads, packet reads and final stores.
     pub(super) fn emit_packet_setup(&mut self, table: PacketTable) -> Vec<(usize, VReg, VReg)> {
+        self.emit_packet_blocks(table, None)
+    }
+
+    /// The reread bank copies the fields already staged for the first visit.
+    pub(super) fn emit_signed_revisit_setup(&mut self, table: PacketTable) -> Vec<(usize, VReg, VReg)> {
+        let words = std::mem::take(&mut self.ctx.shallow_packet_words);
+        debug_assert_eq!(words.len(), 24);
+        self.emit_packet_blocks(table, Some(&words))
+    }
+
+    fn emit_packet_blocks(&mut self, table: PacketTable, copied_fields: Option<&[VReg]>) -> Vec<(usize, VReg, VReg)> {
         let forest = self.ctx.forest_p.unwrap();
         let mask = self.ctx.stage5_xor_s.unwrap();
         let target = table.anchor.filter(|anchor| !anchor.raw_tree).map(|anchor| {
             self.config.spec.packet_record_at(anchor.target_depth).unwrap()
         });
 
-        let heap_words = self.packet_heap_words(table);
+        let heap_words = if copied_fields.is_none() { self.packet_heap_words(table) } else { Vec::new() };
 
         let shared_fields = table.shared.map(SharedRecord::field_map);
         let mut saved = Vec::with_capacity(table.tree_words() / VLEN);
@@ -869,6 +897,10 @@ impl SsaTickTockKernelBuilder {
                     self.emit.emit_alu_into(Opcode::Xor, mask, mask, lane);
                     continue;
                 };
+                if let Some(copied) = copied_fields {
+                    self.emit.emit_alu_into(Opcode::Add, copied[word], self.zero_vreg.unwrap(), lane);
+                    continue;
+                }
                 let parent = word / table.stride();
                 let field = word % table.stride();
                 let pointer = table.anchor.and_then(|anchor| anchor.target_child(field));
@@ -897,7 +929,8 @@ impl SsaTickTockKernelBuilder {
                     self.emit.emit_alu_into(Opcode::Xor, node, mask, lane);
                 }
             }
-            if table.depth == 3 && !self.config.spec.shallow_scratch_groups.is_empty() {
+            if copied_fields.is_none() && table.depth == 3 && (!self.config.spec.shallow_scratch_groups.is_empty()
+                || self.config.spec.signed_revisit_table().is_some()) {
                 self.ctx.shallow_packet_words.extend(lanes);
             }
             let (region, offset) = if table.bilinear.is_some() { (table.region, offset) } else { table.storage_at(offset) };
@@ -910,7 +943,7 @@ impl SsaTickTockKernelBuilder {
             };
             let location = MemLocation::block(region, offset as i64, VLEN as u32);
             // A tree lease saves the words it borrows; a tree-resident table never restores.
-            if region == MemRegion::Tree && table.tree_lease.is_some() {
+            if region == MemRegion::Tree && (table.tree_lease.is_some() || copied_fields.is_some()) {
                 self.emit.set_next_mem_loc(location);
                 let original = self.emit.emit_vload(address);
                 saved.push((offset, address, original));
@@ -988,6 +1021,25 @@ impl SsaTickTockKernelBuilder {
 #[cfg(test)]
 mod tree_span_tests {
     use super::*;
+
+    #[test]
+    fn signed_revisit_places_every_payload_in_four_saved_blocks() {
+        let record: PacketRecord = serde_json::from_value(serde_json::json!({
+            "depth": 3, "offset": 0, "fields": [2, 0, 1], "signed_revisit_tree_offset": 72
+        })).unwrap();
+        let table = record.signed_revisit_table(256).unwrap();
+        let starts = table.bilinear_starts().unwrap();
+        assert_eq!(starts, vec![72, 78, 75, 84, 87, 93, 90, 99]);
+        let mut payload_words = std::collections::BTreeSet::new();
+        for address in starts {
+            for word in address..address + 3 {
+                assert!((72..104).contains(&word));
+                assert!(payload_words.insert(word));
+            }
+        }
+        assert_eq!(payload_words.len(), 24);
+        assert_eq!(table.read_location().word_range(), (72, 107));
+    }
 
     #[test]
     fn terminal_two_hop_keeps_fixed_ports_and_covers_the_input_tile() {
