@@ -104,5 +104,81 @@
         2
       ]
     ]
+  },
+  "soft_w7_service_counts": {
+    "construction": {
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "model_sha256": "8ede4218ce30c423ee5ab9bc8f226fc67e942b06161b297bae15ccb7208d6d7a",
+      "target_makespan": 883,
+      "target_shifts": 905,
+      "fixed_mode_mix": true,
+      "fixed_variables": 22380,
+      "projected_fixes": 26,
+      "soft_early_clock_guide": true,
+      "deferred_scratch_check": false,
+      "reserved_capacity_trimmed_clocks": 0,
+      "suffix": 24,
+      "fixed_actual_suffix_clocks": 17944,
+      "folded": {
+        "resource_intervals_removed": 42563,
+        "fixed_calendar_segments": 96
+      },
+      "narrowed_variable_domains": 59054,
+      "guide_hint_variables": 23048,
+      "guide_hint_different_actual_clocks": 56,
+      "original_w7": {
+        "cumul_valu": 27,
+        "cumul_alu": 19,
+        "cumul_load": 14,
+        "cumul_store": 0,
+        "cumul_flow": 7,
+        "lanes": 235
+      }
+    },
+    "result": {
+      "status": "UNKNOWN",
+      "deterministic_budget": 8.0,
+      "deterministic_time": 8.000034580111645,
+      "branches": 54559,
+      "conflicts": 12588
+    }
+  },
+  "scratch_deferred": {
+    "construction": {
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "model_sha256": "ae6725bdd443d3b63fff1654b0bb7e7f0017630143471d8d216ee1dc6980d8ef",
+      "target_makespan": 883,
+      "target_shifts": 905,
+      "fixed_mode_mix": true,
+      "fixed_variables": 22446,
+      "projected_fixes": 92,
+      "soft_early_clock_guide": false,
+      "deferred_scratch_check": true,
+      "reserved_capacity_trimmed_clocks": 180,
+      "suffix": 24,
+      "fixed_actual_suffix_clocks": 17944,
+      "folded": {
+        "resource_intervals_removed": 42605,
+        "fixed_calendar_segments": 122
+      },
+      "narrowed_variable_domains": 59054,
+      "guide_hint_variables": 22798,
+      "guide_hint_different_actual_clocks": 123,
+      "original_w7": {
+        "cumul_valu": 27,
+        "cumul_alu": 19,
+        "cumul_load": 14,
+        "cumul_store": 0,
+        "cumul_flow": 7,
+        "lanes": 235
+      }
+    },
+    "result": {
+      "status": "UNKNOWN",
+      "deterministic_budget": 3.0,
+      "deterministic_time": 3.018470813754412,
+      "branches": 404486,
+      "conflicts": 90141
+    }
   }
 }

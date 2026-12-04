@@ -238,7 +238,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--fixture", type=Path, default=Path(__file__).with_name("w7-fixture.json"))
+    parser.add_argument("--fixture", type=Path, default=NATIVE / "vector-startup-w7-alu16-early-fixture.json")
     parser.add_argument("--budget", type=float, default=12)
     parser.add_argument("--open-modes", action="store_true")
     parser.add_argument("--suffix", type=int)

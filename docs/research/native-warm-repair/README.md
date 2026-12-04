@@ -22,10 +22,14 @@ A separate exact replay shifts operation 11929 at clock 880 from VALU to eight A
 | --- | --- | ---: | ---: | ---: |
 | All original clocks free, fixed W7 fixture | UNKNOWN | 12.000536 | 0 | 0 |
 | Active unchanged clocks fixed from tick 24, fixed W7 fixture | UNKNOWN | 5.000036 | 175,078 | 5,539 |
+| Active unchanged clocks fixed from tick 24, soft W7 targets | UNKNOWN | 8.000035 | 54,559 | 12,588 |
+| Fixed W7 fixture and suffix 24, scratch deferred | UNKNOWN | 3.018471 | 404,486 | 90,141 |
 
-The first solve consumed its budget in presolve and hint processing. The second fixed 17,944 later active clocks and folded 42,652 source intervals into 113 fixed calendar segments. Even this smaller original-model neighborhood failed to produce a complete W7 assignment at the recorded budget. [Matched construction and solve receipts](repair-receipt.json)
+The first solve consumed its budget in presolve and hint processing. The second fixed 17,944 later active clocks and folded 42,652 source intervals into 113 fixed calendar segments. Even the smaller original-model neighborhood produced no complete W7 assignment within the recorded budget. The scratch-deferred relaxation also yielded no assignment, so removing scratch alone did not resolve this repair. [Matched construction and solve receipts](repair-receipt.json)
 
 Among 444 active VALU issues currently at ticks 7–80, only `c36`, `c39` and `c48` have an original-guard precedence lower bound before tick seven when other clock groups are fixed. All three are ready no earlier than tick six, where all six VALU slots are already occupied. A single vector advance from that range cannot raise the original prefix. [Source-bound advance census](single-advance-receipt.json)
+
+A stricter clock-fixed neighborhood does have a deterministic obstruction. With the same fixed early fixture and unchanged active clocks fixed from tick seven, 31 compulsory VALU issues require the 30 slots in [2, 7), 14 LOAD issues require the 12 slots in [0, 6), and seven FLOW issues require the five slots in [0, 5). The count uses unit-demand issue intervals and the closed original signed precedences under the fixed modes. These are certificates for that precise neighborhood. The suffix-24 model has no deficit in the same per-engine projection. [Source-derived windows](capacity-receipt.json)
 
 ## Reproduce
 
@@ -36,6 +40,8 @@ study=docs/research/native-warm-repair
 source=docs/research/native-proof-strength/native-control.pb.gz
 export PYTHONPATH=.
 python "$study/late_shift.py" "$source"
+python "$study/single_advance.py" "$source"
+python "$study/capacity.py" "$source"
 python "$study/repair.py" "$source" repaired.json --budget 12
 python "$study/repair.py" "$source" local.json --budget 5 --suffix 24
 python "$study/repair.py" "$source" soft.json --budget 8 --suffix 24 --soft --no-repair-hint
