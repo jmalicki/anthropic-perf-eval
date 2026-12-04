@@ -290,7 +290,13 @@ def main():
     print(json.dumps(summary), flush=True)
 
     if args.root:
-        project = [r"grade_.*_drops", r"grade_terminal_.*", r"capacity_drop_.*"]
+        project = [
+            r"grade_.*_drops",
+            r"grade_terminal_.*",
+            r"capacity_drop_.*",
+            r"makespan|total_shifted_ops",
+            r"prefix_core_work_14|grade_prefix_vectors|grade_optional_vectors",
+        ]
         for label, fix in (
             ("seed-mix", mix),
             ("shift-904", {"total_shifted_ops": mix["total_shifted_ops"]}),
