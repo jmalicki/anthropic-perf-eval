@@ -36,8 +36,6 @@ def build(raw, width):
     digest = sha256(wire).hexdigest()
     require(digest == expected["unrestricted"]["candidate"]["sha256"], "expected the archived startup model")
     source = cp_model_pb2.CpModelProto.FromString(raw)
-    _, _, bounds, _, _, conditional = tighten(source)
-    unrestricted_issues = resource_issues(source, bounds, conditional)
     model = cp_model_pb2.CpModelProto.FromString(wire)
 
     proof = certify_cut(raw, HORIZON)
@@ -49,7 +47,14 @@ def build(raw, width):
     check_guard(model, guard, proof["objective"])
     max_credit = drain["three_clock_arithmetic_upper"]
     require(list(model.variables[credit].domain) == [0, max_credit], "expected the unscaled drain credit")
-    prefix, stats = add_prefix_work(model, unrestricted_issues, width)
+    existing_prefix = old["construction"]["prefix_expression"]
+    if width == existing_prefix["width"]:
+        prefix = unique_variable(model, f"prefix_core_work_{width}")
+        stats = dict(existing_prefix, reused=True)
+    else:
+        _, _, bounds, _, _, conditional = tighten(source)
+        unrestricted_issues = resource_issues(source, bounds, conditional)
+        prefix, stats = add_prefix_work(model, unrestricted_issues, width)
 
     objective_cap(source, HORIZON)
     _, _, bounds, _, _, conditional = tighten(source)
