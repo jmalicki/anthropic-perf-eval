@@ -34,7 +34,11 @@ eight-unit deterministic budget. Both returned a source-verified 883 incumbent
 and an objective lower bound of 880. The original used 8.001463 deterministic
 units and 11,957 branches. The four-row model used 8.000875 units and 11,940
 branches. Neither arm recorded a conflict. The root domain gain did not improve
-the incumbent or the objective bound under this budget. [Optimization receipt](objective.jsonl)
+the incumbent or the objective bound under this budget. The receipt joins the
+recorded solver output to the exact input bytes retained from the measurement.
+The runner checks both model digests against the full static receipt and
+requires identical integer objectives and complete hints before it starts
+either solve. [Optimization receipt](objective.jsonl)
 
 ## Reproduce
 
@@ -59,7 +63,6 @@ PYTHONPATH=docs/research/native-proof-strength:packages/cpsat_lab:. python \
 To emit just those all-horizon inequalities for a compiler-model replay, replace
 `--root-horizon 882` and `--budget 4` with `--export-only PATH`. The export
 preserves the original objective and hints and adds no horizon cutoff.
-
 
 For the matched optimization, run the same export command with `--export-only PATH`.
 Run the following from the repository root under solver slot S, replacing
