@@ -1,8 +1,10 @@
 """Check the weighted drain bound by enumerating local terminal instruction states."""
 
 from itertools import product
+import json
 from pathlib import Path
 
+import pytest
 import z3
 
 
@@ -66,3 +68,67 @@ def test_rounded_scalar_inequality():
     solver.add(3239 + 8 * s <= head + 12 * (m - 7) + tail)
     solver.add(3 * m - 2 * s < 815)
     assert solver.check() == z3.unsat
+
+
+@pytest.fixture
+def linearization(monkeypatch):
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
+        monkeypatch.syspath_prepend(str(root / folder))
+    import priced_linearization
+
+    return priced_linearization
+
+
+@pytest.mark.parametrize("source_accepts", [False, True])
+def test_only_verified_source_witness_is_published(linearization, tmp_path, capsys, source_accepts):
+    from ortools.sat import cp_model_pb2
+
+    candidate = cp_model_pb2.CpModelProto()
+    candidate.variables.add(domain=[882, 882])
+    source = cp_model_pb2.CpModelProto()
+    source_makespan = 882 if source_accepts else 883
+    source.variables.add(domain=[source_makespan, source_makespan])
+    source.solution_hint.vars.append(0)
+    source.solution_hint.values.append(source_makespan)
+    source_before = source.SerializeToString()
+    witness = tmp_path / "level0.solution.json"
+
+    if source_accepts:
+        linearization.run(candidate, source, 0, "linearization", 0, tmp_path, {})
+        assert json.loads(witness.read_text()) == [882]
+        receipt = json.loads(capsys.readouterr().out)
+        assert receipt["fixed_source_check"] == "OPTIMAL"
+    else:
+        with pytest.raises(ValueError, match="complete witness failed source check"):
+            linearization.run(candidate, source, 0, "linearization", 0, tmp_path, {})
+        assert not witness.exists()
+        assert not capsys.readouterr().out
+    assert source.SerializeToString() == source_before
+
+
+@pytest.mark.parametrize("experiment, arm", [("linearization", "level0"), ("hint", "hint0")])
+def test_receipt_uses_original_log_descriptor(linearization, monkeypatch, tmp_path, capfd, experiment, arm):
+    from ortools.sat import cp_model_pb2
+    from ortools.sat.python import cp_model
+
+    model = cp_model_pb2.CpModelProto()
+    model.variables.add(domain=[882, 882])
+    linearization.linear(model, "infeasible_makespan", [(0, 1)], 883, 883)
+    log_path = tmp_path / f"{arm}.log"
+    original_log = tmp_path / "original.log"
+    solve = cp_model.CpSolver.solve
+
+    def replace_log_after_solve(solver, *args, **kwargs):
+        result = solve(solver, *args, **kwargs)
+        log_path.rename(original_log)
+        log_path.write_text("model_fingerprint: 0x12345\n")
+        return result
+
+    monkeypatch.setattr(cp_model.CpSolver, "solve", replace_log_after_solve)
+    linearization.run(model, model, 0, experiment, 0, tmp_path, {})
+    receipt = json.loads(capfd.readouterr().out)
+    assert receipt["status"] == "INFEASIBLE"
+    assert f"model_fingerprint: {receipt['initial_fingerprint']}" in original_log.read_text()
+    assert log_path.read_text() == "model_fingerprint: 0x12345\n"
+    assert receipt["initial_fingerprint"] != "0x12345"

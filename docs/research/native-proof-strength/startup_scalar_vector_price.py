@@ -18,8 +18,7 @@ from startup_choices import encoding_rows
 SHA = "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
 
 
-def startup_model(raw, vector_price):
-    require(isinstance(vector_price, int) and vector_price >= 0, "expected nonnegative integer vector price")
+def startup_projection(raw):
     require(sha256(raw).hexdigest() == SHA, "unexpected source")
     source = cp_model_pb2.CpModelProto.FromString(raw)
     booleans = {i for i, v in enumerate(source.variables) if list(v.domain) == [0, 1]}
@@ -40,6 +39,12 @@ def startup_model(raw, vector_price):
         engine, _, guard = tasks[i]
         if engine in terms and (guard is None or charge[guard] == charge[~guard]):
             terms[engine].append(event)
+    return model, terms, high, tasks, symbols
+
+
+def startup_model(raw, vector_price):
+    require(isinstance(vector_price, int) and vector_price >= 0, "expected nonnegative integer vector price")
+    model, terms, high, _, _ = startup_projection(raw)
     model.maximize(sum(terms["cumul_alu"]) + vector_price * sum(terms["cumul_valu"]))
     return model, terms, high
 

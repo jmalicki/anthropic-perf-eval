@@ -1,0 +1,143 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "reported_horizon": 882,
+  "hint_horizon": 883,
+  "mandatory_issues": 7922,
+  "head_improvements": 40,
+  "tail_improvements": 1032,
+  "improvements_on_both_sides": 0,
+  "narrowest_windows": [
+    {
+      "clock": "c1",
+      "index": 1,
+      "native_witness_tick": 0,
+      "old": [
+        0,
+        683
+      ],
+      "new": [
+        0,
+        44
+      ]
+    },
+    {
+      "clock": "c155",
+      "index": 155,
+      "native_witness_tick": 2,
+      "old": [
+        1,
+        716
+      ],
+      "new": [
+        1,
+        86
+      ]
+    },
+    {
+      "clock": "c134",
+      "index": 134,
+      "native_witness_tick": 30,
+      "old": [
+        5,
+        720
+      ],
+      "new": [
+        5,
+        92
+      ]
+    },
+    {
+      "clock": "c144",
+      "index": 144,
+      "native_witness_tick": 31,
+      "old": [
+        5,
+        720
+      ],
+      "new": [
+        5,
+        92
+      ]
+    },
+    {
+      "clock": "c154",
+      "index": 154,
+      "native_witness_tick": 31,
+      "old": [
+        5,
+        720
+      ],
+      "new": [
+        5,
+        92
+      ]
+    }
+  ],
+  "largest_tail_gains": [
+    {
+      "clock": "c1",
+      "index": 1,
+      "native_witness_tick": 0,
+      "old": [
+        0,
+        683
+      ],
+      "new": [
+        0,
+        44
+      ]
+    },
+    {
+      "clock": "c155",
+      "index": 155,
+      "native_witness_tick": 2,
+      "old": [
+        1,
+        716
+      ],
+      "new": [
+        1,
+        86
+      ]
+    },
+    {
+      "clock": "c134",
+      "index": 134,
+      "native_witness_tick": 30,
+      "old": [
+        5,
+        720
+      ],
+      "new": [
+        5,
+        92
+      ]
+    },
+    {
+      "clock": "c144",
+      "index": 144,
+      "native_witness_tick": 31,
+      "old": [
+        5,
+        720
+      ],
+      "new": [
+        5,
+        92
+      ]
+    },
+    {
+      "clock": "c154",
+      "index": 154,
+      "native_witness_tick": 31,
+      "old": [
+        5,
+        720
+      ],
+      "new": [
+        5,
+        92
+      ]
+    }
+  ]
+}

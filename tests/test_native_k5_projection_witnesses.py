@@ -30,6 +30,23 @@ def test_all_81_repaired_witnesses_and_source_bit_changes():
     assert result["alu_counts_by_v"] == {"12": {35: 24, 36: 2, 37: 1}, "13": {27: 26, 28: 1}, "14": {19: 27}}
 
 
+def test_release_choice_replay_distinguishes_selected_and_issued_ternary_alu():
+    raw, _, _ = read_inputs()
+    study = runpy.run_path(str(STUDY / "k5_release_choice.py"))
+    result = study["report"](raw, (STUDY / "k5-repaired-cases.jsonl.gz").read_bytes())
+    assert result == json.loads((STUDY / "k5-release-choice.json").read_bytes())
+    for case, (vectors, compulsory, total) in zip(
+        result["endpoint_examples"], ((12, 35, 36), (14, 19, 20)), strict=True
+    ):
+        assert case["modes"] == [0, 2, 0]
+        assert case["v4"] == vectors
+        assert case["compulsory_alu"] == compulsory
+        assert case["early_ternary_alu"] == {"c50": 2}
+        assert case["total_alu"] == case["required_total_alu"] == total
+        assert case["eligible"]
+    assert result["selected_ternary_alu_outside_startup"] == {"c2167": 27, "c28": 27, "c50": 18}
+
+
 def test_replay_rejects_missing_or_changed_cases():
     raw, original, repaired = read_inputs()
     bad = list(repaired)
