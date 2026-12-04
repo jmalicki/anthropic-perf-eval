@@ -1,4 +1,5 @@
 """Compare the unchanged reduced compiler model with its implied choice-clock rows."""
+
 import gzip
 import hashlib
 import json
