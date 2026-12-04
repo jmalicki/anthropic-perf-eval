@@ -10,7 +10,7 @@
       "mode": "target",
       "stats": {},
       "status": "UNKNOWN",
-      "bound": 79.0,
+      "raw_bound": 79.0,
       "objective": null,
       "deterministic_time": 2.540084225809715,
       "branches": 1172,
@@ -28,7 +28,7 @@
         "skipped_cumulatives": 1
       },
       "status": "OPTIMAL",
-      "bound": 97.0,
+      "raw_bound": 97.0,
       "objective": 97.0,
       "deterministic_time": 1e-08,
       "branches": 0,
@@ -46,7 +46,7 @@
         "skipped_cumulatives": 1
       },
       "status": "UNKNOWN",
-      "bound": 0.0,
+      "raw_bound": 0.0,
       "objective": null,
       "deterministic_time": 2.0007374481880955,
       "branches": 0,

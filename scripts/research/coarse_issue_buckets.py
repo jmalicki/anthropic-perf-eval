@@ -4,28 +4,36 @@ Every supported unit interval is assigned to exactly one bucket when present.
 Original cumulatives and all choices remain in the model. Unsupported cumulatives
 are left untouched, including variable-duration scratch intervals.
 """
+
 from collections import defaultdict
 from ortools.sat import cp_model_pb2
 
 
 def add_buckets(p: cp_model_pb2.CpModelProto, width: int, stop: int) -> dict:
     if width <= 0 or stop <= 0:
-        raise ValueError('width and stop must be positive')
+        raise ValueError("width and stop must be positive")
     rows = selectors = skipped = 0
     for cumulative in list(p.constraints):
-        if not cumulative.HasField('cumulative'):
+        if not cumulative.HasField("cumulative"):
             continue
         c = cumulative.cumulative
-        if c.capacity.vars or c.capacity.offset <= 0:
+        if cumulative.enforcement_literal or c.capacity.vars or c.capacity.offset <= 0:
             skipped += 1
             continue
         supported = []
         for idx, demand in zip(c.intervals, c.demands, strict=True):
             iv = p.constraints[idx]
             start, size = iv.interval.start, iv.interval.size
-            if (len(start.vars) != 1 or list(start.coeffs) != [1] or start.offset
-                or size.vars or size.offset != 1 or demand.vars or demand.offset <= 0
-                or len(iv.enforcement_literal) > 1):
+            if (
+                len(start.vars) != 1
+                or list(start.coeffs) != [1]
+                or start.offset
+                or size.vars
+                or size.offset != 1
+                or demand.vars
+                or demand.offset <= 0
+                or len(iv.enforcement_literal) > 1
+            ):
                 break
             var = start.vars[0]
             domain = p.variables[var].domain
@@ -44,15 +52,18 @@ def add_buckets(p: cp_model_pb2.CpModelProto, width: int, stop: int) -> dict:
                     if left > right:
                         continue
                     b = len(p.variables)
-                    p.variables.add(name=f'bucket_{selectors}', domain=[0, 1])
+                    p.variables.add(name=f"bucket_{selectors}", domain=[0, 1])
                     selectors += 1
                     choices.append(b)
                     row = p.constraints.add(enforcement_literal=[b]).linear
-                    row.vars.append(var); row.coeffs.append(1); row.domain.extend([left, right])
+                    row.vars.append(var)
+                    row.coeffs.append(1)
+                    row.domain.extend([left, right])
                     if begin < stop:
                         buckets[begin].append((b, demand))
                 row = p.constraints.add().linear
-                row.vars.extend(choices); row.coeffs.extend([1] * len(choices))
+                row.vars.extend(choices)
+                row.coeffs.extend([1] * len(choices))
                 if guard:
                     lit = guard[0]
                     row.vars.append(lit if lit >= 0 else ~lit)
@@ -69,4 +80,4 @@ def add_buckets(p: cp_model_pb2.CpModelProto, width: int, stop: int) -> dict:
                 rows += 1
             continue
         skipped += 1
-    return {'bucket_rows': rows, 'selectors': selectors, 'skipped_cumulatives': skipped}
+    return {"bucket_rows": rows, "selectors": selectors, "skipped_cumulatives": skipped}

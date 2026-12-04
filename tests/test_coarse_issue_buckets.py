@@ -1,4 +1,5 @@
 """Check bucket rows on the native compiler's independently replayed witness."""
+
 import gzip
 import json
 from pathlib import Path
@@ -9,12 +10,12 @@ from scripts.research.coarse_issue_buckets import add_buckets
 
 
 def test_native_witness_extends_to_all_bucket_rows():
-    fixture = Path(__file__).resolve().parents[1] / 'docs/research/cpsat-lab-reduced'
-    proto = cp_model_pb2.CpModelProto.FromString(gzip.decompress((fixture / 'native-model.pb.gz').read_bytes()))
-    assignment = json.loads(gzip.decompress((fixture / 'native-97.solution.json.gz').read_bytes()))
+    fixture = Path(__file__).resolve().parents[1] / "docs/research/cpsat-lab-reduced"
+    proto = cp_model_pb2.CpModelProto.FromString(gzip.decompress((fixture / "native-model.pb.gz").read_bytes()))
+    assignment = json.loads(gzip.decompress((fixture / "native-97.solution.json.gz").read_bytes()))
     old_vars, old_rows = len(proto.variables), len(proto.constraints)
     stats = add_buckets(proto, 8, 96)
-    assert stats['skipped_cumulatives'] == 1
+    assert stats["skipped_cumulatives"] == 1
     assignment.extend([0] * (len(proto.variables) - old_vars))
     pending = []
     for constraint in list(proto.constraints)[old_rows:]:
@@ -28,8 +29,10 @@ def test_native_witness_extends_to_all_bucket_rows():
         elif pending:
             # Exactly-one row includes the interval's optional presence, when any.
             literals = [idx for idx, _ in pending]
-            assert list(linear.vars[:len(literals)]) == literals
-            remainder = sum(assignment[v] * c for v, c in zip(linear.vars[len(literals):], linear.coeffs[len(literals):]))
+            assert list(linear.vars[: len(literals)]) == literals
+            remainder = sum(
+                assignment[v] * c for v, c in zip(linear.vars[len(literals) :], linear.coeffs[len(literals) :])
+            )
             required = linear.domain[0] - remainder
             if required:
                 eligible = [idx for idx, fits in pending if fits]
@@ -44,7 +47,7 @@ def test_native_witness_extends_to_all_bucket_rows():
 
 def test_all_small_assignments_include_optional_and_overflow_cases():
     proto = cp_model_pb2.CpModelProto()
-    for name, domain in [('a', [0, 6]), ('b', [0, 6]), ('present', [0, 1])]:
+    for name, domain in [("a", [0, 6]), ("b", [0, 6]), ("present", [0, 1])]:
         proto.variables.add(name=name, domain=domain)
     for var, guard in [(0, None), (1, -3)]:  # b is present when the Boolean is false
         row = proto.constraints.add()
@@ -76,7 +79,7 @@ def test_all_small_assignments_include_optional_and_overflow_cases():
                         pending.append((idx, z.domain[0] <= values[z.vars[0]] <= z.domain[-1]))
                         continue
                     if pending:
-                        remainder = sum(values[v] * c for v, c in zip(z.vars[len(pending):], z.coeffs[len(pending):]))
+                        remainder = sum(values[v] * c for v, c in zip(z.vars[len(pending) :], z.coeffs[len(pending) :]))
                         if z.domain[0] - remainder:
                             matches = [v for v, fits in pending if fits]
                             assert len(matches) == 1
