@@ -2445,17 +2445,23 @@ pub fn schedule_ssa_cpsat(
                 max_demand,
                 flow_cap
             );
-            // With one Flow slot the cumulative and the no-overlap state the same thing; the
-            // optional group FlowCumulative leaves the cumulative out in that case.
-            let cumulative_is_duplicate = flow_cap == 1
+            // At capacity one, positive-length intervals with unit demands are equivalent
+            // to no-overlap, including unit-demand calendar reservations.
+            let has_equivalent_no_overlap = flow_cap == 1
+                && flow_demands.iter().all(|&demand| demand == 1)
+                && issue_calendar.is_none_or(|calendar| {
+                    calendar.reserved.iter().filter(|r| r.engine == Engine::Flow).all(|r| r.start < r.end)
+                });
+            let cumulative_is_duplicate = has_equivalent_no_overlap
                 && disable_optional_constraint_groups.contains(&OptionalConstraintGroup::FlowCumulative);
             if !cumulative_is_duplicate {
                 let c = model.add_cumulative(flow_intervals.clone(), flow_demands, flow_cap);
                 model.set_constraint_name(c, "cumul_flow");
             }
-            // Redundant with cumulative(1): no two Flow intervals overlap when present.
-            let c = model.add_no_overlap(flow_intervals);
-            model.set_constraint_name(c, "no_overlap_flow");
+            if has_equivalent_no_overlap {
+                let c = model.add_no_overlap(flow_intervals);
+                model.set_constraint_name(c, "no_overlap_flow");
+            }
         }
     }
 

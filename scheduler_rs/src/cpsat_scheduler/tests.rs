@@ -2509,6 +2509,46 @@ mod ssa_tests {
 
     #[cfg(feature = "cpsat")]
     #[test]
+    fn test_flow_can_issue_simultaneously_with_two_slots() {
+        use crate::kernel_builder::subprogram::{IssueCalendar, IssueReservation};
+
+        let mut emit = SsaEmitContext::new();
+        let input = emit.emit_const(7);
+        emit.emit_add_imm(input, 1);
+        emit.emit_add_imm(input, 2);
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+        let calendar = IssueCalendar {
+            horizon: 4,
+            reserved: vec![IssueReservation { engine: Engine::Flow, start: 1, end: 2, slots: 1 }],
+        };
+        for disabled in [None, Some(OptionalConstraintGroup::FlowCumulative)] {
+            for (flow_slots, issue_calendar, expected_cycles) in [(2, None, 2), (1, Some(&calendar), 4)] {
+                let config = SsaCpsatConfig {
+                    machine: MachineConfig { flow_slots, ..Default::default() },
+                    deterministic_time_limit: Some(1.0),
+                    force_zero_gap: true,
+                    disable_optional_constraint_groups: disabled.into_iter().collect(),
+                    tuning: CpsatTuning { workers: 1, ..Default::default() },
+                    ..Default::default()
+                };
+                let result = schedule_ssa_cpsat(
+                    &emit.ops,
+                    config,
+                    SsaCpsatHints { issue_calendar, ..Default::default() },
+                    None,
+                ).expect("valid Flow model").expect("feasible schedule");
+                assert_eq!(result.status, CpsatStatus::Optimal);
+                assert_eq!(result.makespan, expected_cycles);
+                if flow_slots == 2 {
+                    assert_eq!(result.cycle_assignments, [0, 1, 1]);
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
     fn test_capacity_rows_use_machine_valu_and_alu_slots() {
         let mut emit = SsaEmitContext::new();
         let k = emit.emit_const(3);
