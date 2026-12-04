@@ -20,3 +20,5 @@ python vector_startup_threshold.py native-control.pb.gz --shift-class --replay v
 ```
 
 Omit --shift-class and --check-export and use vector-startup-w7-witness.json.gz to replay the unrestricted optional-mode experiment.
+
+One extra compulsory scalar issue fits without changing any vector timing or the chosen modes. Advancing source clock 12418, alu_c940_0, to tick 6 gives 16 compulsory ALUs. A fresh replay checked the modified assignment against all projected rows and variable domains. There are 10,463 remaining compulsory ALUs for 10,464 middle slots. The separate ALU16 fixture adds that one clock to the original 65 and retains the same 26 presence guards.
