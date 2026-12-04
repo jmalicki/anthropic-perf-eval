@@ -33,8 +33,8 @@ class WindowCoverCases(unittest.TestCase):
         indices = [interval.index for interval in intervals]
         cut = add_unit_window_cover(original, cumulative=cumulative.index, intervals=indices, window=(0, 2))
         self.assertEqual(source, snapshot(original))
-        self.assertEqual(cut.model.variables[:len(original_proto.variables)], original_proto.variables)
-        self.assertEqual(cut.model.constraints[:len(original_proto.constraints)], original_proto.constraints)
+        self.assertEqual(cut.model.variables[: len(original_proto.variables)], original_proto.variables)
+        self.assertEqual(cut.model.constraints[: len(original_proto.constraints)], original_proto.constraints)
         self.assertEqual(cut.model.objective, original_proto.objective)
         self.assertEqual(cut.model.solution_hint, original_proto.solution_hint)
         self.assertEqual(cut.report["window_capacity"], 2)

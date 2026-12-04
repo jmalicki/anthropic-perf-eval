@@ -139,8 +139,7 @@ def add_unit_window_cover(
     original_variables, original_constraints = len(model.variables), len(model.constraints)
     # Protobuf row references above remain valid while rows are appended.
     literals = {
-        index: _inside_literal(model, start, guards, lower, stop - 1)
-        for index, (start, guards) in starts.items()
+        index: _inside_literal(model, start, guards, lower, stop - 1) for index, (start, guards) in starts.items()
     }
     coefficients = Counter()
     constant = 0
