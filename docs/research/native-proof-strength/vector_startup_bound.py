@@ -10,7 +10,7 @@ from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
 from choice_lags import add_choice_lags
-from endpoint import WEIGHT, objective_cap, read_model, tighten
+from endpoint import WEIGHT, objective_cap, read_model, require, tighten
 from prefix import project, task_list
 from prefix_idle import calendar, check_assignment
 from startup_choices import encoding_rows
@@ -43,17 +43,25 @@ def measure(raw, horizon, widths, budget):
         solver.parameters.linearization_level = 2
         solver.parameters.max_deterministic_time = budget
         status = solver.solve(model)
+        require(status != cp_model.MODEL_INVALID, solver.response_proto.solution_info)
         values = list(solver.response_proto.solution)
+        upper = None
+        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            observed = solver.best_objective_bound
+            upper = round(observed)
+            require(abs(upper - observed) < 1e-7, "expected an integral vector bound")
         engines = lanes = None
         if values:
             check_assignment(model, values)
+            counted = sum(values[issue.index] for issue in objective)
+            require(counted == solver.objective_value, "assigned vector count differs from solver objective")
             engines, lanes = calendar((source, bounds, ordinary, guarded, tasks), symbols, width, values)
         yield {
             "width": width,
             "horizon": horizon,
             "status": solver.status_name(status),
             "objective": int(solver.objective_value) if values else None,
-            "bound": int(solver.best_objective_bound) if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else None,
+            "bound": upper,
             "budget": budget,
             "deterministic_time": solver.response_proto.deterministic_time,
             "variables": len(model.proto.variables),
