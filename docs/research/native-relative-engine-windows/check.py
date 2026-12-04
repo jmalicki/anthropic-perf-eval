@@ -20,9 +20,9 @@ def holds(model, values):
     return True
 
 
-def check():
+def check(floor):
     model = pb.CpModelProto()
-    model.variables.add(name="makespan", domain=[0, 9])
+    model.variables.add(name="makespan", domain=[floor, 9])
     model.variables.add(name="event_1", domain=[0, 1])
     model.variables.add(name="event_2", domain=[0, 1])
     model.variables.add(name="probe_mode", domain=[0, 1])
@@ -30,12 +30,17 @@ def check():
     model.objective.coeffs.append(1)
     # Original presence count is event_1 + (not event_2).
     append_capacity(model, "cumul_flow", 2, 3, 1, {1: 1, 2: -1}, condition=~3)
-    for m, pos, neg, mode in product(range(10), range(2), range(2), range(2)):
+    assert len(model.variables) == (5 if floor < 4 else 4)
+    for m, pos, neg, mode in product(range(floor, 10), range(2), range(2), range(2)):
         phase = int(m >= 4)
-        actual = holds(model, [m, pos, neg, mode, phase])
-        assert actual == (mode == 1 or pos + (1 - neg) <= max(0, m - 4))
-        assert not holds(model, [m, pos, neg, mode, 1 - phase])
+        values = [m, pos, neg, mode]
+        if floor < 4:
+            values.append(phase)
+        assert holds(model, values) == (mode == 1 or pos + (1 - neg) <= max(0, m - 4))
+        if floor < 4:
+            assert not holds(model, [m, pos, neg, mode, 1 - phase])
 
 
 if __name__ == "__main__":
-    check()
+    check(0)
+    check(4)
