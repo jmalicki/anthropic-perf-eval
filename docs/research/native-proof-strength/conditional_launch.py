@@ -47,8 +47,7 @@ def projection(raw, width, delayed=True):
     symbols = {}
     model = project(source, bounds, ordinary, guarded, tasks, width, {}, artifacts=symbols)
     encoding_rows(source, model, symbols["guards"])
-    vectors = [(tick, event) for (i, tick), event in symbols["issues"].items()
-               if tasks[i][0] == "cumul_valu"]
+    vectors = [(tick, event) for (i, tick), event in symbols["issues"].items() if tasks[i][0] == "cumul_valu"]
     model.clear_objective()
     return source, model, vectors, symbols
 
@@ -58,24 +57,27 @@ def certificate(raw, budget):
     for width, delayed in ((4, True), (5, True), (4, False)):
         source, model, vectors, symbols = projection(raw, width, delayed)
         if width == 4:
-            operations = (10, 11, 12, 13, 14) if delayed else (
-                10, 11, 12, 13, 14, 876, 877, 878, 880, 884, 892, 7133
-            )
+            operations = (10, 11, 12, 13, 14) if delayed else (10, 11, 12, 13, 14, 876, 877, 878, 880, 884, 892, 7133)
             ids = [unique_variable(source, f"shift_{i}") for i in operations]
             require(all(i in symbols["guards"] for i in ids), "missing projected launch shift")
             if delayed:
                 shift_ids = ids
             else:
                 unrestricted_ids = ids
-            model.add(sum(event for _, event in vectors) +
-                      sum(symbols["guards"][i] for i in ids) >= (15 if delayed else 24))
+            model.add(
+                sum(event for _, event in vectors) + sum(symbols["guards"][i] for i in ids) >= (15 if delayed else 24)
+            )
         else:
             tasks = task_list(source)
-            guards = {tasks[i][2] for i, _ in symbols["issues"]
-                      if tasks[i][0] == "cumul_valu" and tasks[i][2] is not None and tasks[i][2] >= 0}
+            guards = {
+                tasks[i][2]
+                for i, _ in symbols["issues"]
+                if tasks[i][0] == "cumul_valu" and tasks[i][2] is not None and tasks[i][2] >= 0
+            }
             early_optional = sorted(source.variables[i].name for i in guards)
-            require(early_optional == [f"cse_sub_active_{i}" for i in range(3)],
-                    "unexpected early optional vector census")
+            require(
+                early_optional == [f"cse_sub_active_{i}" for i in range(3)], "unexpected early optional vector census"
+            )
             model.add(sum(event for tick, event in vectors if tick < 4) == 14)
             model.add(sum(event for tick, event in vectors if tick == 4) == 6)
 
@@ -88,16 +90,25 @@ def certificate(raw, budget):
         started = monotonic()
         status = witness.status_name(witness.solve(model))
         used = witness.response_proto.deterministic_time
-        result = dict(width=width, delayed=delayed, status=status, deterministic_budget=budget,
-                      deterministic_time=used, stopped_on=budget_stop(status, used, budget, monotonic()-started, 180),
-                      variables=len(model.proto.variables), constraints=len(model.proto.constraints),
-                      branches=witness.num_branches, conflicts=witness.num_conflicts,
-                      proto_sha256=sha256(str(model.proto).encode()).hexdigest())
+        result = dict(
+            width=width,
+            delayed=delayed,
+            status=status,
+            deterministic_budget=budget,
+            deterministic_time=used,
+            stopped_on=budget_stop(status, used, budget, monotonic() - started, 180),
+            variables=len(model.proto.variables),
+            constraints=len(model.proto.constraints),
+            branches=witness.num_branches,
+            conflicts=witness.num_conflicts,
+            proto_sha256=sha256(str(model.proto).encode()).hexdigest(),
+        )
         if width == 5:
             result["early_optional_vectors"] = early_optional
         print(json.dumps({"projection": result}), flush=True)
-        require(status == "INFEASIBLE" or (width == 5 and status == "UNKNOWN"),
-                "incomplete or failed launch certificate")
+        require(
+            status == "INFEASIBLE" or (width == 5 and status == "UNKNOWN"), "incomplete or failed launch certificate"
+        )
         rows.append(result)
     return shift_ids, unrestricted_ids, rows
 
@@ -110,8 +121,9 @@ def clipped_case(raw, floor, delayed):
     add_choice_lags(source, bits)
     artifacts = {}
     model, exact = clipped_projection(source, 5, floor, True, artifacts=artifacts)
-    vectors = sum(event for (engine, _), events in artifacts["bins"].items() if engine == "cumul_valu"
-                  for event in events)
+    vectors = sum(
+        event for (engine, _), events in artifacts["bins"].items() if engine == "cumul_valu" for event in events
+    )
     model.add(vectors >= 20)
     return model, vectors, sum(artifacts["workload"]), len(exact)
 
@@ -120,8 +132,10 @@ def check_clipped_assignment(model, values):
     """Replay all clipped rows, including integer clocks and optional cumulatives."""
     proto = model.proto
     require(len(values) == len(proto.variables), "incomplete clipped assignment")
-    require(all(in_domain(var.domain, value) for var, value in zip(proto.variables, values, strict=True)),
-            "clipped variable domain violated")
+    require(
+        all(in_domain(var.domain, value) for var, value in zip(proto.variables, values, strict=True)),
+        "clipped variable domain violated",
+    )
     active = [(i, row) for i, row in enumerate(proto.constraints) if enabled(row.enforcement_literal, values)]
     intervals = {}
     for i, row in active:
@@ -157,12 +171,14 @@ def check_clipped_assignment(model, values):
 
 def replay_clipped_witness(raw, path, receipt):
     require(sha256(raw).hexdigest() == SOURCE_SHA, "wrong native source digest")
-    proof = next(row["clipped_control"] for row in receipt if
-                 "clipped_control" in row and row["clipped_control"]["case"] == "free_saturated")
+    proof = next(
+        row["clipped_control"]
+        for row in receipt
+        if "clipped_control" in row and row["clipped_control"]["case"] == "free_saturated"
+    )
     values = read_model(path)
     model, vectors, work, _ = clipped_case(raw, 151, False)
-    require(sha256(str(model.proto).encode()).hexdigest() == proof["proto_sha256"],
-            "unexpected clipped projection")
+    require(sha256(str(model.proto).encode()).hexdigest() == proof["proto_sha256"], "unexpected clipped projection")
     require(sha256(values).hexdigest() == proof["assignment_sha256"], "unexpected clipped witness")
     check_clipped_assignment(model, list(values))
     for expression, key in ((vectors, "vectors"), (work, "work")):
@@ -184,24 +200,37 @@ def clipped_controls(raw, floor, budget, witness_path):
         started = monotonic()
         status = solver.status_name(solver.solve(model))
         used = solver.response_proto.deterministic_time
-        result = dict(case=case, delayed=delayed, width=5, minimum_work=minimum_work,
-                      minimum_vectors=20,
-                      status=status, deterministic_budget=budget, deterministic_time=used,
-                      stopped_on=budget_stop(status, used, budget, monotonic()-started, 180),
-                      variables=len(model.proto.variables), constraints=len(model.proto.constraints),
-                      encoding_rows=exact, proto_sha256=sha256(str(model.proto).encode()).hexdigest())
+        result = dict(
+            case=case,
+            delayed=delayed,
+            width=5,
+            minimum_work=minimum_work,
+            minimum_vectors=20,
+            status=status,
+            deterministic_budget=budget,
+            deterministic_time=used,
+            stopped_on=budget_stop(status, used, budget, monotonic() - started, 180),
+            variables=len(model.proto.variables),
+            constraints=len(model.proto.constraints),
+            encoding_rows=exact,
+            proto_sha256=sha256(str(model.proto).encode()).hexdigest(),
+        )
         if not delayed and status in ("FEASIBLE", "OPTIMAL"):
             values = list(solver.response_proto.solution)
             check_clipped_assignment(model, values)
-            result.update(vectors=solver.value(vectors),
-                          work=solver.value(work),
-                          assignment_sha256=sha256(bytes(values)).hexdigest())
+            result.update(
+                vectors=solver.value(vectors),
+                work=solver.value(work),
+                assignment_sha256=sha256(bytes(values)).hexdigest(),
+            )
             if witness_path:
                 with witness_path.open("xb") as output:
                     output.write(bytes(values))
         print(json.dumps({"clipped_control": result}), flush=True)
-        require(status == "INFEASIBLE" if delayed else status in ("OPTIMAL", "FEASIBLE"),
-                "incomplete or failed clipped control")
+        require(
+            status == "INFEASIBLE" if delayed else status in ("OPTIMAL", "FEASIBLE"),
+            "incomplete or failed clipped control",
+        )
 
 
 def iff_at_least(model, clock, cut, name, hint):
@@ -215,14 +244,18 @@ def experiment(raw, budget, witness_path=None):
     validate_budget(budget)
     require(sha256(raw).hexdigest() == SOURCE_SHA, "wrong native source digest")
     baseline, global_proof = build_global(raw, 2)
-    require(digest(baseline) == GLOBAL_SHA == global_proof["candidate_sha256"],
-            "global service comparator differs from verified archive")
+    require(
+        digest(baseline) == GLOBAL_SHA == global_proof["candidate_sha256"],
+        "global service comparator differs from verified archive",
+    )
     goal = unique_variable(baseline, "makespan")
     c1 = unique_variable(baseline, "c1")
     shifts = unique_variable(baseline, "total_shifted_ops")
     vec_terms = list(zip(baseline.constraints[-1].linear.vars, baseline.constraints[-1].linear.coeffs, strict=True))
-    require(vec_terms[:2] == [(goal, 6), (shifts, 1)] and len(vec_terms) == 325
-            and global_proof["vector_rhs"] == 6197, "wrong global vector geometry")
+    require(
+        vec_terms[:2] == [(goal, 6), (shifts, 1)] and len(vec_terms) == 325 and global_proof["vector_rhs"] == 6197,
+        "wrong global vector geometry",
+    )
     net_terms = vec_terms[1:]
     drain = global_proof["drain"]
     weighted_requirement = drain["required_arithmetic_lanes"] + 60 * 8 - drain["three_clock_arithmetic_upper"]
@@ -241,25 +274,47 @@ def experiment(raw, budget, witness_path=None):
     verify_assignment(baseline, hint)
     candidate = cp_model_pb2.CpModelProto.FromString(baseline.SerializeToString())
     launched = iff_at_least(candidate, c1, 1, "conditional_launch_delayed", hint)
-    linear(candidate, "conditional_global_vector_service",
-           [*vec_terms, *((i, -1) for i in shift_ids)], 6197, MAX, launched)
+    linear(
+        candidate, "conditional_global_vector_service", [*vec_terms, *((i, -1) for i in shift_ids)], 6197, MAX, launched
+    )
     linear(candidate, "conditional_global_five_tick_service", vec_terms, delayed_rhs, MAX, launched)
-    linear(candidate, "unconditional_global_launch_shift_service",
-           [*vec_terms, *((i, -1) for i in unrestricted_ids)], 6188, MAX)
+    linear(
+        candidate,
+        "unconditional_global_launch_shift_service",
+        [*vec_terms, *((i, -1) for i in unrestricted_ids)],
+        6188,
+        MAX,
+    )
     augmented_hint = [*hint, int(hint[c1] >= 1)]
     verify_assignment(candidate, augmented_hint)
-    print(json.dumps(dict(source_sha256=SOURCE_SHA, global_sha256=GLOBAL_SHA,
-                          candidate_sha256=digest(candidate), shifts=shift_ids,
-                          unrestricted_shifts=unrestricted_ids, floor=floor,
-                          delayed_rhs=delayed_rhs,
-                          donor=dict(makespan=hint[goal], c1=hint[c1], shifts=hint[shifts],
-                                     optional=sum(hint[i] for i, _ in net_terms[1:]),
-                                     launch_shifts=sum(hint[i] for i in shift_ids)),
-                          proofs=proofs)), flush=True)
+    print(
+        json.dumps(
+            dict(
+                source_sha256=SOURCE_SHA,
+                global_sha256=GLOBAL_SHA,
+                candidate_sha256=digest(candidate),
+                shifts=shift_ids,
+                unrestricted_shifts=unrestricted_ids,
+                floor=floor,
+                delayed_rhs=delayed_rhs,
+                donor=dict(
+                    makespan=hint[goal],
+                    c1=hint[c1],
+                    shifts=hint[shifts],
+                    optional=sum(hint[i] for i, _ in net_terms[1:]),
+                    launch_shifts=sum(hint[i] for i in shift_ids),
+                ),
+                proofs=proofs,
+            )
+        ),
+        flush=True,
+    )
 
     for horizon, delay, net, vector_floor in (
-        (None, False, None, 6197), (H, False, None, None),
-        (H, False, 905, None), (H, True, 905, None),
+        (None, False, None, 6197),
+        (H, False, None, None),
+        (H, False, 905, None),
+        (H, True, 905, None),
     ):
         arms = [cp_model_pb2.CpModelProto.FromString(x.SerializeToString()) for x in (baseline, candidate)]
         for arm in arms:
@@ -270,12 +325,23 @@ def experiment(raw, budget, witness_path=None):
             if delay:
                 linear(arm, "query_launch_delayed", [(c1, 1)], 1, MAX)
         result = compare_models(
-            *arms, upper={"makespan": horizon} if horizon is not None else {},
+            *arms,
+            upper={"makespan": horizon} if horizon is not None else {},
             project=["makespan", "c1", "total_shifted_ops"],
-            stage="root", deterministic_budget=budget, retain_domains=True,
+            stage="root",
+            deterministic_budget=budget,
+            retain_domains=True,
         )
-        print(json.dumps(dict(query=dict(horizon=horizon, net=net, delayed=delay, vector_floor=vector_floor),
-                              comparison=result.report, domains=result.domains)), flush=True)
+        print(
+            json.dumps(
+                dict(
+                    query=dict(horizon=horizon, net=net, delayed=delay, vector_floor=vector_floor),
+                    comparison=result.report,
+                    domains=result.domains,
+                )
+            ),
+            flush=True,
+        )
 
 
 def main(argv=None):
