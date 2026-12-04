@@ -49,7 +49,8 @@ def solve(path, target, budget, solution_path):
     status = solver.status_name(solver.solve(model, callback))
     r = solver.response_proto
     if status in ("FEASIBLE", "OPTIMAL"):
-        solution_path.write_text(json.dumps(list(r.solution)) + "\n")
+        with solution_path.open("x", encoding="utf-8") as stream:
+            stream.write(json.dumps(list(r.solution)) + "\n")
     return {
         "input_sha256": hashlib.sha256(raw).hexdigest(),
         "target": target,
@@ -76,11 +77,19 @@ def main():
     ap.add_argument("--target", type=int, default=133)
     ap.add_argument("--budget", type=float, default=4)
     args = ap.parse_args()
+    for source in (args.baseline, args.candidate):
+        if not source.is_file():
+            ap.error(f"input model is not a file: {source}")
+    try:
+        args.output.mkdir()
+    except OSError as exc:
+        ap.error(f"output must be a new directory with an existing parent: {exc}")
     result = {}
     for label, path in (("baseline", args.baseline), ("candidate", args.candidate)):
-        result[label] = solve(path, args.target, args.budget, args.output.parent / f"{label}.solution.json")
+        result[label] = solve(path, args.target, args.budget, args.output / f"{label}.solution.json")
         print(label, json.dumps(result[label]), flush=True)
-    args.output.write_text(json.dumps(result, indent=2) + "\n")
+    with (args.output / "decision.json").open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(result, indent=2) + "\n")
 
 
 if __name__ == "__main__":

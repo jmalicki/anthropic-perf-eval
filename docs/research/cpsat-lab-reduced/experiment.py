@@ -53,13 +53,17 @@ def main():
     ap.add_argument("--target", type=int, default=133)
     ap.add_argument("--budget", type=float, default=4)
     args = ap.parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
     compressed = args.model.read_bytes()
     raw = gzip.decompress(compressed) if args.model.suffix == ".gz" else compressed
     candidate = cp_model_pb2.CpModelProto.FromString(raw)
     edges, witnesses = add_two_hop(candidate)
     candidate_bytes = candidate.SerializeToString(deterministic=True)
-    (args.output / "candidate.pb").write_bytes(candidate_bytes)
+    try:
+        args.output.mkdir()
+    except OSError as exc:
+        ap.error(f"output must be a new directory with an existing parent: {exc}")
+    with (args.output / "candidate.pb").open("xb") as stream:
+        stream.write(candidate_bytes)
     first, last = next(iter(sorted(witnesses)))
     middle = witnesses[first, last]
     result = compare_models(
@@ -80,7 +84,8 @@ def main():
         "example": [candidate.variables[i].name for i in (first, middle, last)],
         "lab": result.report,
     }
-    (args.output / "profile.json").write_text(json.dumps(report, indent=2) + "\n")
+    with (args.output / "profile.json").open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report), flush=True)
 
 

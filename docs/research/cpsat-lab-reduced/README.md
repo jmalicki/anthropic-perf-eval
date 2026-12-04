@@ -34,15 +34,16 @@ The uncompressed 97-cycle kernel SHA-256 is `bfaaaa7dc4ec6500406afd3ad40c7bee2c3
 
 ## Reproduce
 
-The uncompressed model SHA-256 is `31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608`. The generated candidate's uncompressed SHA-256 is `0eb42c43147fb5fb1dcbac94d7eb4ce78fb685616c2e253fa6bca6a968a9f29a`. The kernel's uncompressed SHA-256 is `0459f8b846f24621e351beac65fa4d18c3a053995b7f7bff90a2b9b55ecfb1a9`. The archived files are sufficient to repeat the analysis without rebuilding the native extension. From the repository root, using Python with OR-Tools 9.15.6755 and the packaged `cpsat_lab` on `PYTHONPATH`, choose a fresh output directory and run the following under solver slot S:
+The uncompressed model SHA-256 is `31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608`. The generated candidate's uncompressed SHA-256 is `0eb42c43147fb5fb1dcbac94d7eb4ce78fb685616c2e253fa6bca6a968a9f29a`. The kernel's uncompressed SHA-256 is `0459f8b846f24621e351beac65fa4d18c3a053995b7f7bff90a2b9b55ecfb1a9`. The archived files are sufficient to repeat the analysis without rebuilding the native extension. From the repository root, using Python with OR-Tools 9.15.6755 and the packaged `cpsat_lab` on `PYTHONPATH`, run the following under solver slot S. Each command creates its own new output directory inside an existing parent. `mktemp` creates a fresh parent on each invocation.
 
 ```sh
-mkdir -p /tmp/lab-reduced-run
+set -e
+lab_run=$(mktemp -d "${TMPDIR:-/tmp}/lab-reduced.XXXXXX")
 PYTHONPATH=packages/cpsat_lab:. python docs/research/cpsat-lab-reduced/experiment.py \
-  docs/research/cpsat-lab-reduced/native-model.pb.gz /tmp/lab-reduced-run
+  docs/research/cpsat-lab-reduced/native-model.pb.gz "$lab_run/profile"
 PYTHONPATH=packages/cpsat_lab:. python docs/research/cpsat-lab-reduced/decision.py \
-  docs/research/cpsat-lab-reduced/native-model.pb.gz /tmp/lab-reduced-run/candidate.pb \
-  /tmp/lab-reduced-run/decision.json
+  docs/research/cpsat-lab-reduced/native-model.pb.gz "$lab_run/profile/candidate.pb" "$lab_run/search"
+printf 'Outputs: %s\n' "$lab_run"
 ```
 
 For model provenance, the generator command used `--forest-height 4 --n-nodes 31 --batch-size 32 --rounds 5 --execution-contract graded --values-only --merge-hash-stages --index-form mirrored --cached-select bits-flow --select-bit-source path --cpsat-deterministic-time 1 --cpsat-time-limit 300 --cpsat-workers 1 --cpsat-greedy-alap-slack none --cpsat-symmetry-rows none --cpsat-objective makespan`, with `CPSAT_EXPORT_MODEL` set to the model output path. The native backend reported OR-Tools `9.15.9999`. The Python analyses used `9.15.6755`. A regenerated binary can differ. The archived protobuf identifies the exact instance tested. A wall-clock backstop leaves the corresponding run incomplete at its consumed deterministic time.
@@ -50,15 +51,16 @@ For model provenance, the generator command used `--forest-height 4 --n-nodes 31
 To replay the archived assignment through the native backend, build the extension from the pinned compiler revision, expand the original model and assignment into a fresh directory as `model.pb` and `solution.json`, and rerun the generator with the exact flags above, replacing `CPSAT_EXPORT_MODEL` with `CPSAT_REPLAY_DIR` pointing at that directory. The backend requires a byte-identical regenerated model before it checks the assignment and runs lowering. For example:
 
 ```sh
-mkdir -p /tmp/lab-reduced-native-replay
-gzip -dc docs/research/cpsat-lab-reduced/native-model.pb.gz > /tmp/lab-reduced-native-replay/model.pb
-gzip -dc docs/research/cpsat-lab-reduced/native-97.solution.json.gz > /tmp/lab-reduced-native-replay/solution.json
-CPSAT_REPLAY_DIR=/tmp/lab-reduced-native-replay python generate_ssa_kernel.py \
+set -e
+lab_replay=$(mktemp -d "${TMPDIR:-/tmp}/lab-reduced-native-replay.XXXXXX")
+gzip -dc docs/research/cpsat-lab-reduced/native-model.pb.gz > "$lab_replay/model.pb"
+gzip -dc docs/research/cpsat-lab-reduced/native-97.solution.json.gz > "$lab_replay/solution.json"
+CPSAT_REPLAY_DIR="$lab_replay" python generate_ssa_kernel.py \
   --forest-height 4 --n-nodes 31 --batch-size 32 --rounds 5 \
   --execution-contract graded --values-only --merge-hash-stages --index-form mirrored \
   --cached-select bits-flow --select-bit-source path --cpsat-deterministic-time 1 \
   --cpsat-time-limit 300 --cpsat-workers 1 --cpsat-greedy-alap-slack none \
   --cpsat-symmetry-rows none --cpsat-objective makespan \
-  --output-json /tmp/lab-reduced-native-replay/schedule.json \
-  --save-kernel /tmp/lab-reduced-native-replay/kernel.json
+  --output-json "$lab_replay/schedule.json" \
+  --save-kernel "$lab_replay/kernel.json"
 ```
