@@ -35,7 +35,7 @@ The measured weakness is the missing deduction between launch capacity, conditio
 
 ## Replay
 
-Run from the project root using the solver slot for `study.py` and `prefix.py`. The endpoint and drain checkers use direct finite-domain and resource arguments. The prefix solver is bounded by three deterministic units per projected width.
+Run from the project root using the solver slot for `study.py` and `prefix.py`. The driver reads the model once and passes those immutable, uncompressed bytes to each proof helper and the cutoff solver. It checks the SHA-256 reported by each helper, including each prefix width, before combining results or applying the bound. The endpoint and drain checkers use direct finite-domain and resource arguments. The prefix solver is bounded by three deterministic units per projected width.
 
 ```sh
 study=docs/research/native-proof-strength

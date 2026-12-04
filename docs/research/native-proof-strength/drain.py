@@ -2,7 +2,6 @@
 
 import argparse
 from collections import Counter, defaultdict, deque
-import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -17,6 +16,7 @@ from endpoint import (
     close_bounds,
     max_credit,
     objective_cap,
+    read_model,
     require,
     resource_issues,
     tighten,
@@ -249,9 +249,7 @@ def main():
     parser.add_argument("--horizon", type=int, required=True, help="inclusive makespan cap")
     args = parser.parse_args()
     require(args.horizon >= 3, "horizon must include a three-clock drain")
-    opener = gzip.open if args.model.suffix == ".gz" else open
-    with opener(args.model, "rb") as source:
-        raw = source.read()
+    raw = read_model(args.model)
     model = cp_model_pb2.CpModelProto.FromString(raw)
     objective = objective_cap(model, args.horizon)
     _, _, bounds, ordinary, guarded, conditional = tighten(model)

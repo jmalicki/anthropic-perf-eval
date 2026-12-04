@@ -1,7 +1,7 @@
 """Reproduce endpoint bounds and optional matched full-model cutoff solves."""
 
 import argparse
-import gzip
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -10,27 +10,33 @@ import sys
 from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
-from endpoint import objective_cap, require, tighten
+from endpoint import objective_cap, read_model, require, tighten
 
 HERE = Path(__file__).resolve().parent
 
 
-def reports(script, source, horizon, *args):
+def reports(script, raw, horizon, *args):
     process = subprocess.run(
-        [sys.executable, str(HERE / script), str(source), "--horizon", str(horizon), *args],
+        [sys.executable, str(HERE / script), "-", "--horizon", str(horizon), *args],
         check=True,
-        text=True,
+        input=raw,
         capture_output=True,
     )
-    return [json.loads(line) for line in process.stdout.splitlines() if line]
+    rows = [json.loads(line) for line in process.stdout.splitlines() if line]
+    digest = hashlib.sha256(raw).hexdigest()
+    require(rows and all(row.get("source_sha256") == digest for row in rows), f"{script}: proof source digest mismatch")
+    return rows
 
 
 def certificate(source, horizon, width):
+    return certificate_for_snapshot(read_model(source), horizon, width)
+
+
+def certificate_for_snapshot(raw, horizon, width):
     require(1 <= width <= horizon - 3, "head and drain must be disjoint")
-    (endpoint,) = reports("endpoint.py", source, horizon)
-    (drain,) = reports("drain.py", source, horizon)
-    prefix = reports("prefix.py", source, horizon, "--width", str(width), "--deterministic-time", "3")
-    require(drain["source_sha256"] == endpoint["source_sha256"], "source changed between checks")
+    (endpoint,) = reports("endpoint.py", raw, horizon)
+    (drain,) = reports("drain.py", raw, horizon)
+    prefix = reports("prefix.py", raw, horizon, "--width", str(width), "--deterministic-time", "3")
     required = endpoint["required_arithmetic_lanes"]
     require(drain["required_arithmetic_lanes"] == required, "arithmetic core mismatch")
     upper = (
@@ -42,8 +48,8 @@ def certificate(source, horizon, width):
 
 
 def solve(source, arm):
-    raw = source.read_bytes()
-    proto = cp_model_pb2.CpModelProto.FromString(gzip.decompress(raw) if source.suffix == ".gz" else raw)
+    raw = read_model(source)
+    proto = cp_model_pb2.CpModelProto.FromString(raw)
     clock = objective_cap(proto, 882)
     if arm == "domains":
         _, _, bounds, _, _, _ = tighten(proto)
@@ -60,11 +66,11 @@ def solve(source, arm):
             variable.domain.extend(kept)
     if arm in ("endpoint", "combined"):
         if arm == "endpoint":
-            (result,) = reports("endpoint.py", source, 880)
+            (result,) = reports("endpoint.py", raw, 880)
             deficit = result["deficit"]
             bound = 881
         else:
-            deficit = certificate(source, 881, 3)["deficit"]
+            deficit = certificate_for_snapshot(raw, 881, 3)["deficit"]
             bound = 882
         require(deficit > 0, "certificate did not exclude the preceding horizon")
         row = proto.constraints.add()
@@ -90,6 +96,7 @@ def solve(source, arm):
     status = solver.solve(model)
     result = solver.response_proto
     return dict(
+        source_sha256=hashlib.sha256(raw).hexdigest(),
         arm=arm,
         status=solver.status_name(status),
         bound=result.best_objective_bound,

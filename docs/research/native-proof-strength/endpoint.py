@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import gzip
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 from ortools.sat import cp_model_pb2
@@ -28,6 +29,14 @@ class Issue:
 def require(condition, explanation):
     if not condition:
         raise ValueError(explanation)
+
+
+def read_model(path):
+    """Read the raw proto once. A dash accepts uncompressed bytes on stdin."""
+    if path == Path("-"):
+        return sys.stdin.buffer.read()
+    raw = path.read_bytes()
+    return gzip.decompress(raw) if path.suffix == ".gz" else raw
 
 
 def objective_cap(model, horizon):
@@ -350,9 +359,7 @@ def main():
     args = parser.parse_args()
     require(args.horizon >= 3, "horizon must be at least three clocks")
     require(args.write_domains is None or not args.write_domains.exists(), "domain output path already exists")
-    opener = gzip.open if args.model.suffix == ".gz" else open
-    with opener(args.model, "rb") as source:
-        raw = source.read()
+    raw = read_model(args.model)
     digest = hashlib.sha256(raw).hexdigest()
     model = cp_model_pb2.CpModelProto.FromString(raw)
     clock = objective_cap(model, args.horizon)

@@ -2,14 +2,14 @@
 
 import argparse
 from collections import Counter, defaultdict, deque
-import gzip
+import hashlib
 import json
 from pathlib import Path
 
 from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
-from endpoint import WEIGHT, objective_cap, require, tighten
+from endpoint import WEIGHT, objective_cap, read_model, require, tighten
 
 CAPACITY = {"cumul_alu": 12, "cumul_valu": 6, "cumul_flow": 1, "cumul_load": 2, "cumul_store": 2}
 
@@ -138,9 +138,8 @@ def main():
     parser.add_argument("--deterministic-time", type=float, default=3)
     args = parser.parse_args()
     require(0 < args.width <= args.horizon and args.deterministic_time > 0, "invalid window or budget")
-    raw = args.model.read_bytes()
-    if args.model.suffix == ".gz":
-        raw = gzip.decompress(raw)
+    raw = read_model(args.model)
+    digest = hashlib.sha256(raw).hexdigest()
     proto = cp_model_pb2.CpModelProto.FromString(raw)
     objective_cap(proto, args.horizon)
     _, _, bounds, ordinary, guarded, _ = tighten(proto)
@@ -161,6 +160,7 @@ def main():
         print(
             json.dumps(
                 dict(
+                    source_sha256=digest,
                     width=width,
                     status=solver.status_name(status),
                     feasible=solver.objective_value,
