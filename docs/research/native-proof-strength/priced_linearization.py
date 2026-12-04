@@ -35,7 +35,7 @@ def run(model, source, goal, experiment, level, out, reference):
     if level != default:
         setattr(solver.parameters, parameter, level)
     arm = f"hint{level}" if use_native_log else f"level{level}"
-    with (out / f"{arm}.log").open("x", buffering=1) as log:
+    with (out / f"{arm}.log").open("x+", buffering=1) as log:
         if use_native_log:
             # Capture the native local logger, including the main search phase boundaries.
             sys.stdout.flush()
@@ -49,6 +49,9 @@ def run(model, source, goal, experiment, level, out, reference):
         else:
             solver.log_callback = lambda event: print(event, file=log, flush=True)
             status = solver.solve(to_solver_model(model))
+        # Read the same file we wrote. A path replacement cannot change this arm's receipt.
+        log.seek(0)
+        log_text = log.read()
     response = solver.response_proto
     require(status != cp_model.MODEL_INVALID, response.solution_info)
     stats = {
@@ -63,8 +66,7 @@ def run(model, source, goal, experiment, level, out, reference):
         "restarts": response.num_restarts,
         "lp_iterations": response.num_lp_iterations,
     }
-    log = (out / f"{arm}.log").read_text()
-    presolve, *remaining = log.split("Presolve summary:", 1)
+    presolve, *remaining = log_text.split("Presolve summary:", 1)
     symmetry_time = r"Symmetry computation done\. time: [0-9.e+-]+ dtime: ([0-9.e+-]+)"
     stats["presolve_reported_symmetry_deterministic_time"] = [
         float(value) for value in re.findall(symmetry_time, presolve)
@@ -75,24 +77,24 @@ def run(model, source, goal, experiment, level, out, reference):
     stages = re.findall(r"([0-9.e+-]+)d\s+\[([^\]]+)\]", presolve)
     stats["presolve_reported_stages_deterministic_time"] = sum(float(value) for value, _ in stages)
     stats["presolve_reported_stage_count"] = len(stages)
-    timing = log.partition("Task timing")[2].partition("Search stats")[0]
+    timing = log_text.partition("Task timing")[2].partition("Search stats")[0]
     main_time = re.search(r"'main':[^\n]+\s([0-9.]+)s\s*$", timing, flags=re.M)
     stats["main_task_reported_deterministic_time"] = float(main_time[1]) if main_time else None
     stats["deterministic_time_outside_logged_presolve_stages"] = (
         response.deterministic_time - stats["presolve_reported_stages_deterministic_time"]
     )
-    fingerprints = re.findall(r"model_fingerprint: (0x[0-9a-f]+)", log)
+    fingerprints = re.findall(r"model_fingerprint: (0x[0-9a-f]+)", log_text)
     stats["initial_fingerprint"] = fingerprints[0]
     stats["presolved_fingerprint"] = fingerprints[1] if len(fingerprints) > 1 else None
-    cuts = re.search(r"'main':\s+\d+\s+[0-9']+\s+([0-9']+)\s+", log.split("Lp stats", 1)[-1])
-    stats["lp_cuts"] = int(cuts[1].replace("'", "")) if "Lp stats" in log and cuts else 0
-    load_probe = re.search(r"\[Probing\] deterministic_time: ([0-9.e+-]+)", log)
+    cuts = re.search(r"'main':\s+\d+\s+[0-9']+\s+([0-9']+)\s+", log_text.split("Lp stats", 1)[-1])
+    stats["lp_cuts"] = int(cuts[1].replace("'", "")) if "Lp stats" in log_text and cuts else 0
+    load_probe = re.search(r"\[Probing\] deterministic_time: ([0-9.e+-]+)", log_text)
     if load_probe:
         stats["worker_load_probing_deterministic_time"] = float(load_probe[1])
     stats["hint_events"] = list(
         dict.fromkeys(
             re.sub(r" at [0-9.]+s$", "", line.strip())
-            for line in log.splitlines()
+            for line in log_text.splitlines()
             if line.strip().startswith(("The solution hint", "Starting subsolver"))
         )
     )
@@ -102,16 +104,20 @@ def run(model, source, goal, experiment, level, out, reference):
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         values = list(response.solution)
         require(len(values) == len(source.variables) and values[goal] == 882, "incomplete source witness")
-        with (out / f"{arm}.solution.json").open("x") as witness:
-            json.dump(values, witness)
-        source.ClearField("solution_hint")
-        source.solution_hint.vars.extend(range(len(values)))
-        source.solution_hint.values.extend(values)
+        fixed_source = cp_model_pb2.CpModelProto()
+        fixed_source.CopyFrom(source)
+        fixed_source.ClearField("solution_hint")
+        fixed_source.solution_hint.vars.extend(range(len(values)))
+        fixed_source.solution_hint.values.extend(values)
         checker = cp_model.CpSolver()
         checker.parameters.num_workers = 1
         checker.parameters.fix_variables_to_their_hinted_value = True
         checker.parameters.max_deterministic_time = 2
-        require(checker.solve(to_solver_model(source)) == cp_model.OPTIMAL, "complete witness failed source check")
+        require(
+            checker.solve(to_solver_model(fixed_source)) == cp_model.OPTIMAL, "complete witness failed source check"
+        )
+        with (out / f"{arm}.solution.json").open("x") as witness:
+            json.dump(values, witness)
         stats["fixed_source_check"] = "OPTIMAL"
         stats["fixed_source_deterministic_time"] = checker.response_proto.deterministic_time
     print(json.dumps(stats), flush=True)
