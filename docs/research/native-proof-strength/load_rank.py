@@ -297,6 +297,9 @@ def main():
     parser.add_argument("--root", action="store_true")
     parser.add_argument("--budget", type=float, default=2)
     args = parser.parse_args()
+    if args.root:
+        require(0 < args.budget < float("inf"), "root deterministic budget must be finite and positive")
+    require(not args.output.exists(), "output directory already exists")
     baseline, candidate, facts = build(read_model(args.source))
     args.output.mkdir()
     (args.output / "construction.json").write_text(json.dumps(facts, indent=2) + "\n")

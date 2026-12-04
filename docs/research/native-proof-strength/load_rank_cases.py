@@ -1,14 +1,30 @@
 """Check LOAD rank indexing and strict/inclusive calendar membership."""
 
 from itertools import product
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import unittest
 
-from load_rank import window_limit
+from load_rank import main, window_limit
 
 
 class LoadRankCases(unittest.TestCase):
     def test_six_tick_one_fork_window_and_ten_tick_two_fork_window(self):
         self.assertEqual([window_limit(486, b, 2, 8) for b in (485, 491, 492, 495, 496, 498)], [0, 0, 1, 1, 2, 2])
+
+    def test_invalid_root_budget_leaves_the_output_available(self):
+        with TemporaryDirectory() as scratch:
+            path = Path(scratch)
+            source, output = path / "unused.pb", path / "new-result"
+            for budget in ("0", "nan", "inf"):
+                with (
+                    self.subTest(budget=budget),
+                    patch("sys.argv", ["load_rank.py", str(source), str(output), "--root", "--budget", budget]),
+                ):
+                    with self.assertRaisesRegex(ValueError, "budget must be finite and positive"):
+                        main()
+                    self.assertFalse(output.exists())
 
     def test_cdf_and_sorted_rank_with_tied_producers_and_joins(self):
         # Fork j consumes two LOAD slots at each tick 4*j+1 through 4*j+4.
