@@ -122,15 +122,20 @@ def dispatch(output: Path, quota: int) -> dict:
                         raise ValueError("dispatch guard would overlap arm scratch")
     guard, shared = dispatch_prefix(seven, eight, condition, literal)
     seven, eight = seven[shared:], eight[shared:]
-    seven_start = len(guard) + 1 + len(eight) + 1
+    needs_exit_bundle = not eight or bool(eight[-1].get("flow"))
+    seven_start = len(guard) + 1 + len(eight) + needs_exit_bundle
     end = seven_start + len(seven)
     guard.append({"flow": [["cond_jump", condition, seven_start]]})
     exit_eight = {"flow": [["jump", end]]}
-    code = guard + eight + [exit_eight] + seven
+    if needs_exit_bundle:
+        eight.append(exit_eight)
+    else:
+        eight[-1] = eight[-1] | exit_eight
+    code = guard + eight + seven
     (output / f"dual-full{quota}.kernel.json").write_text(json.dumps(arms[7] | {"instrs": code}, separators=(",", ":")))
     charges = {}
     for header, (model, _) in LAYOUT_MODES.items():
-        executed = guard + (seven if header == 7 else eight + [exit_eight])
+        executed = guard + (seven if header == 7 else eight)
         charges[header] = {
             "cycles": [evaluate(code, model, seed) for seed in SEEDS],
             "issues": dict(
