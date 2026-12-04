@@ -7,8 +7,9 @@ import z3
 
 
 def test_four_store_relaxation(monkeypatch):
-    path = Path(__file__).resolve().parents[1] / "docs/research/native-proof-strength"
-    monkeypatch.syspath_prepend(str(path))
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
+        monkeypatch.syspath_prepend(str(root / folder))
     from priced_service import drain_frontier
 
     bound = drain_frontier()
@@ -46,8 +47,9 @@ def test_startup_failure_leaves_receipt_path_available(monkeypatch, tmp_path):
     import sys
     import pytest
 
-    root = Path(__file__).resolve().parents[1] / "docs/research/native-proof-strength"
-    monkeypatch.syspath_prepend(str(root))
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
+        monkeypatch.syspath_prepend(str(root / folder))
     from startup_scalar_vector_price import main
 
     output = tmp_path / "receipt.json"
