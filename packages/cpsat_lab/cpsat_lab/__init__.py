@@ -5,12 +5,15 @@ from .domains import compare_domains
 from .profile import Comparison, compare_models
 from .proof import compare_proof_effort
 from .suites import Probe, SuiteResult, run_suite
+from .window_cover import WindowCover, add_unit_window_cover
 from .witness import probe_value
 
 __all__ = [
     "Comparison",
     "Probe",
     "SuiteResult",
+    "WindowCover",
+    "add_unit_window_cover",
     "compare_aligned_models",
     "compare_domains",
     "compare_models",

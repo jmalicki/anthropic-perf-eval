@@ -44,6 +44,7 @@ Start with an implication you expect the model to discover. Establish that it ho
 | Does the same deduction appear on both sides of an encoding choice? | [Named probe suites](docs/suites.md) | Per-probe reports, including infeasible and unresolved arms. |
 | Did the compiler rename or reorder the decisions I care about? | [Semantic alignment](docs/alignment.md) | An explicit map per model and a digest of each original export. |
 | Can a suspicious surviving value occur in a complete solution? | [Single-value probe](docs/witness.md) | A projected witness, a proof of infeasibility, or an unresolved result at the budget. |
+| Can a window overload be exposed as one capacity row? | [Unit-window cover](docs/window-cover.md) | The selected cumulative members, their presence and window indicators, and the implied capacity row. |
 | Does exposing the deduction help CP-SAT close the gap? | [Paired proof effort](docs/proof.md) | Equal-budget solves with the original objectives, incumbents, bounds and deterministic effort. |
 
 For the service example, try the following after exporting the models.
