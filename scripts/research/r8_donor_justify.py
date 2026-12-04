@@ -29,6 +29,7 @@ from scripts.research.r8_renamed_donor import (
 from scripts.research.scratch_version_layout import ScratchLayout
 from scripts.research.scratch_window_release import required_edges
 from scripts.reschedule_kernel import greedy
+from solver.memory_contract.benchmark import perfect_tree_shape, require_matching_shape
 from verification.memory_alias import MemLayout, trace_memory
 
 
@@ -57,11 +58,22 @@ def candidates(graph, passes):
             yield clocks, priority, iteration
 
 
+def prefix_output(tape, physical, observation, report):
+    output = tape | {"instrs": physical, "round_prefix": observation}
+    if "physical_postpass" in output and tape_sha(tape) != report["sha256"]:
+        parent = output.pop("physical_postpass")
+        report["parent_physical_postpass"] = parent
+        output["parent_physical_postpass"] = parent
+    return output
+
+
 def study(tape, passes, budget):
+    layout = MemLayout()
+    expected = perfect_tree_shape(layout.forest_height, layout.batch_size, layout.rounds)
+    require_matching_shape(expected, tape, "donor")
     roots, restore = find_live_outs(tape, 32, 8)
     kept, _ = slice_prefix(tape, roots)
     source = with_stores(tape, kept, roots, 32, restore)
-    layout = MemLayout.from_metadata(tape)
     ops = checked_ops({"instrs": source})
     graph = renamed_graph(ops, layout, finite_memory_edges(source, ops, layout))
     precedence = replace(graph, edges=required_edges(graph, ScratchLayout(source, SCRATCH_SIZE)))
@@ -98,7 +110,7 @@ def study(tape, passes, budget):
     }
     if budget:
         report["free_scratch_cone_relaxation"] = relaxation(graph, 468, budget, capacity_cones=True)
-    return report, tape | {"instrs": physical, "round_prefix": observation}
+    return report, prefix_output(tape, physical, observation, report)
 
 
 def main():
