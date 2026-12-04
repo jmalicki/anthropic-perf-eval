@@ -31,3 +31,5 @@ Use a fresh output path whose parent already exists. The recipe writes native in
 ## Why the existing 880 tape cannot release an input D3 row early
 
 The [packed 880 tape](../packed-pooled-880/README.md) issues its R3 D3 loads over ticks 37–693 and its R14 D3 loads over ticks 253–857. The R5 loads already issue over ticks 71–734 and R7 loads over ticks 102–765. On both headers, the finite address sets for each D3 load contain every one of the eight D3 row starts. The overlap rules out an unconditional release of an input D3 row for D5 or D7 on that fixed tape. The restored-tree recipe changes the physical backing for both D3 visits and therefore does not depend on a release interval between them.
+
+Run `PYTHONPATH=. uv run python docs/research/restored-d3-packet-lease/audit_880.py` to reproduce the timing observations on seeds 123 and 9241 and the finite address-set check for all 512 D3 loads under both headers.
