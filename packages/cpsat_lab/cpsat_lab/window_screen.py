@@ -40,7 +40,7 @@ def _source_arcs(model):
         if not row.HasField("linear") or row.enforcement_literal:
             continue
         expr = row.linear
-        if len(expr.vars) != 2 or list(expr.coeffs) not in ([1, -1], [-1, 1]):
+        if not expr.domain or len(expr.vars) != 2 or list(expr.coeffs) not in ([1, -1], [-1, 1]):
             continue
         plus, minus = expr.vars
         _validate_index(plus, size)
@@ -122,6 +122,7 @@ def screen_optional_windows(
     digest = sha256(raw).hexdigest()
     model = cp_model_pb2.CpModelProto.FromString(raw)
     size = len(model.variables)
+    potential = tuple(potential)
     if len(potential) != size:
         raise ValueError("expected one potential coordinate per source variable")
     windows = tuple(windows)

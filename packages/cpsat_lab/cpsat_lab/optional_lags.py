@@ -40,7 +40,7 @@ def _edges(model):
         if not row.HasField("linear") or len(row.enforcement_literal) > 1:
             continue
         expr = row.linear
-        if len(expr.vars) != 2 or set(expr.coeffs) != {-1, 1} or expr.vars[0] == expr.vars[1]:
+        if not expr.domain or len(expr.vars) != 2 or set(expr.coeffs) != {-1, 1} or expr.vars[0] == expr.vars[1]:
             continue
         plus, minus = expr.vars
         if expr.coeffs[0] == -1:
@@ -138,6 +138,9 @@ def find_optional_windows(
             and len(unit.start.vars) == 1
             and list(unit.start.coeffs) == [1]
             and unit.start.offset == 0
+            and unit.end.vars == unit.start.vars
+            and unit.end.coeffs == unit.start.coeffs
+            and unit.end.offset == 1
         ):
             # Count distinct intervals once, even if the cumulative repeats a member.
             jobs_by_guard[item.enforcement_literal[0]][idx] = unit.start.vars[0]

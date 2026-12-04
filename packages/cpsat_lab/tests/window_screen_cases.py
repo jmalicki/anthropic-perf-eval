@@ -55,6 +55,23 @@ class OptionalWindowScreenCases(unittest.TestCase):
         self.assertEqual(result.domain_only, (raw,))
         self.assertEqual(result.survives, (remains,))
 
+    def test_graph_and_threshold_use_same_potential_snapshot(self):
+        class ChangingPotential(list):
+            reads = 0
+
+            def __getitem__(self, index):
+                self.reads += 1
+                if self.reads == 5:
+                    self[1] = 3
+                return super().__getitem__(index)
+
+        model = cp_model.CpModel()
+        a, b = [model.new_int_var(0, 4, name) for name in "ab"]
+        model.add(b - a >= 0)
+        query = (window(model, a.index, b.index),)
+        screened = screen_optional_windows(model, windows=query, potential=ChangingPotential([0, 0]))
+        self.assertEqual(screened.survives, query)
+
     def test_rejects_invalid_potential_and_indices(self):
         model = cp_model.CpModel()
         a, b = [model.new_int_var(0, 5, name) for name in "ab"]

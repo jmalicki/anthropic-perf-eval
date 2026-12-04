@@ -3,9 +3,11 @@
 import itertools
 import unittest
 
+from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
 from cpsat_lab import find_optional_windows
+from cpsat_lab._model import snapshot
 
 
 def fixture(capacity=1, foreign_guard=False):
@@ -60,6 +62,23 @@ class OptionalLagCases(unittest.TestCase):
             model, resource, start, end, _ = fixture(capacity, foreign)
             windows = find_optional_windows(model, cumulative=resource)
             self.assertFalse(any((w.before, w.after) == (start, end) for w in windows))
+
+    def test_guarded_empty_domain_is_not_a_precedence_edge(self):
+        model, resource, start, end, literals = fixture()
+        proto = cp_model_pb2.CpModelProto.FromString(snapshot(model))
+        row = proto.constraints.add(enforcement_literal=[literals[0]]).linear
+        row.vars.extend((start, end))
+        row.coeffs.extend((1, -1))
+        windows = find_optional_windows(proto, cumulative=resource)
+        self.assertTrue(any((w.before, w.after) == (start, end) for w in windows))
+
+    def test_interval_with_a_separate_end_expression_is_skipped(self):
+        model, resource, start, end, _ = fixture()
+        proto = cp_model_pb2.CpModelProto.FromString(snapshot(model))
+        interval = proto.constraints[proto.constraints[resource].cumulative.intervals[0]].interval
+        interval.end.vars[0] = end
+        windows = find_optional_windows(proto, cumulative=resource)
+        self.assertFalse(any((w.before, w.after) == (start, end) for w in windows))
 
     def test_complementary_alternatives(self):
         m = cp_model.CpModel()
