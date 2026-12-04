@@ -57,6 +57,8 @@ def test_packet_read_in_setup_bundle_reads_old_word():
         ("kernel", "rounds", 2),
         ("scheduler", "n_nodes", 2),
         ("scheduler run_options", "n_nodes", 2),
+        ("kernel header-matches-shape", "n_nodes", 2),
+        ("scheduler run_options header-matches-shape", "batch_size", 16),
     ],
 )
 def test_header_specialization_rejects_conflicting_metadata(source, field, value):
@@ -84,7 +86,14 @@ def test_header_specialization_rejects_conflicting_metadata(source, field, value
     assert check(bundles, sched).ok
     assert check(kernel, sched).ok
 
-    {"kernel": kernel, "scheduler": sched, "scheduler run_options": opts}[source][field] = value
+    nested = " header-matches-shape"
+    record = {"kernel": kernel, "scheduler": sched, "scheduler run_options": opts}[source.removesuffix(nested)]
+    if source.endswith(nested):
+        record["memory_contract"] = {
+            "preconditions": {"header-matches-shape": {**shape, "n_nodes": 3, field: value}},
+        }
+    else:
+        record[field] = value
     report = check(kernel, sched)
     assert not report.ok
     assert report.findings[0].kind == "benchmark-shape"

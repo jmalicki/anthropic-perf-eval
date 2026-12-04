@@ -154,10 +154,20 @@ def perfect_tree_shape(forest_height: int, batch_size: int, rounds: int) -> dict
 
 def require_matching_shape(expected: dict, metadata: dict, source: str) -> None:
     """Reject explicit metadata that conflicts with the generated benchmark header."""
-    for field in HEADER_SHAPE_FIELDS:
-        actual = metadata.get(field)
-        if actual is not None and (type(actual) is not int or actual != expected[field]):
-            raise ValueError(f"{source} {field}={actual!r} conflicts with benchmark header {field}={expected[field]}")
+    declarations = [(source, metadata)]
+    contract = metadata.get("memory_contract")
+    preconditions = contract.get("preconditions") if isinstance(contract, dict) else None
+    declared = preconditions.get(HEADER_MATCHES_SHAPE) if isinstance(preconditions, dict) else None
+    if declared is not None:
+        location = f"{source} {HEADER_MATCHES_SHAPE}"
+        if not isinstance(declared, dict):
+            raise ValueError(f"{location} must be an object")
+        declarations.append((location, declared))
+    for location, declaration in declarations:
+        for field in HEADER_SHAPE_FIELDS:
+            actual = declaration.get(field)
+            if actual is not None and (type(actual) is not int or actual != expected[field]):
+                raise ValueError(f"{location} {field}={actual!r} conflicts with benchmark header {field}={expected[field]}")
 
 
 def header_shape(contract: MemoryContract) -> dict | None:
