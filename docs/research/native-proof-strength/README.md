@@ -178,3 +178,5 @@ With five optional vector issues, at least 71 compulsory lanes must issue in the
 python "$study/startup_signatures.py" "$study/native-control.pb.gz" --horizon 882 --width 3 --budget 1
 python "$study/startup_clipped.py" "$study/native-control.pb.gz" --horizon 882 --width 3 --target 75 --without-choices --budget 3
 ```
+
+The [middle vacancy and terminal-store study](middle-vacancies.md) combines the startup and drain proofs to derive a rounded store-count inequality and whole-middle ALU and VALU occupancy requirements.
