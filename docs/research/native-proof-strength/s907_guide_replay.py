@@ -7,9 +7,22 @@ import heapq
 import json
 
 from unconditioned_startup_service import (
-    CAPACITY, H, HERE, NATIVE_SOURCE_SHA, WIDTH, active, add_choice_lags, arithmetic_core,
-    close_bounds, cp_model_pb2, enabled, endpoint_network, objective_cap,
-    read_model, require, task_list,
+    CAPACITY,
+    H,
+    HERE,
+    NATIVE_SOURCE_SHA,
+    WIDTH,
+    active,
+    add_choice_lags,
+    arithmetic_core,
+    close_bounds,
+    cp_model_pb2,
+    enabled,
+    endpoint_network,
+    objective_cap,
+    read_model,
+    require,
+    task_list,
 )
 
 POINT_SHA = "b73372b7aa82a7a878039fc6a61f0ec3f4d2adc55dd74c49f48a0ba492b1228e"
@@ -93,8 +106,9 @@ def capacity_stats(dates, jobs):
     result = {}
     for engine, capacity in CAPACITY.items():
         peak = max((load for (resource, _), load in occupancy.items() if resource == engine), default=0)
-        excess = [load - capacity for (resource, _), load in occupancy.items()
-                  if resource == engine and load > capacity]
+        excess = [
+            load - capacity for (resource, _), load in occupancy.items() if resource == engine and load > capacity
+        ]
         result[engine] = {
             "capacity": capacity,
             "peak": peak,
@@ -122,10 +136,11 @@ def radius_calendar(dates, bounds, signed):
 
     hi = 3
     coordinates = project(hi)
-    require(coordinates is not None and project(hi - 1) is None,
-            "archived radius is not minimal")
-    require(all(coordinates[target] >= coordinates[p] + lag
-                for target, terms in signed.items() for p, lag in terms), "signed replay failed")
+    require(coordinates is not None and project(hi - 1) is None, "archived radius is not minimal")
+    require(
+        all(coordinates[target] >= coordinates[p] + lag for target, terms in signed.items() for p, lag in terms),
+        "signed replay failed",
+    )
     result = {clock: coordinates[clock] for clock in dates}
     require(max(abs(result[i] - dates[i]) for i in dates) == hi, "wrong maximum displacement")
     return hi, result
@@ -139,32 +154,34 @@ def replay():
     point = read_archive("unconditioned-startup-point.json.gz", POINT_SHA)
     modes = point["original_values"]
     binary = {i for i, var in enumerate(source.variables) if list(var.domain) == [0, 1]}
-    require(len(modes) == len(source.variables) == point["original_variable_count"],
-            "wrong source variable count")
-    require(binary == set(point["binary_source_ids"]) and
-            all(type(modes[i]) is int and modes[i] in (0, 1) for i in binary),
-            "wrong source choices")
+    require(len(modes) == len(source.variables) == point["original_variable_count"], "wrong source variable count")
+    require(
+        binary == set(point["binary_source_ids"]) and all(type(modes[i]) is int and modes[i] in (0, 1) for i in binary),
+        "wrong source choices",
+    )
     for row in source.constraints:
         if not enabled(row.enforcement_literal, modes):
             continue
         if row.HasField("linear") and set(row.linear.vars) <= binary:
             value = sum(coeff * modes[i] for i, coeff in zip(row.linear.vars, row.linear.coeffs, strict=True))
             domain = row.linear.domain
-            require(any(lo <= value <= hi for lo, hi in zip(domain[::2], domain[1::2], strict=True)),
-                    "source choice row failed")
+            require(
+                any(lo <= value <= hi for lo, hi in zip(domain[::2], domain[1::2], strict=True)),
+                "source choice row failed",
+            )
         if row.HasField("bool_or"):
-            require(any(enabled([literal], modes) for literal in row.bool_or.literals),
-                    "source Boolean clause failed")
+            require(any(enabled([literal], modes) for literal in row.bool_or.literals), "source Boolean clause failed")
     add_choice_lags(model, binary)
     objective_cap(model, H)
     tasks = task_list(model)
     active_tasks = [(clock, engine) for engine, clock, guard in tasks if active(guard, modes)]
     jobs = dict(active_tasks)
-    require(len(jobs) == len(active_tasks) and jobs.keys() == set(point["active_issue_clock_ids"]),
-            "wrong active source issue identities")
+    require(
+        len(jobs) == len(active_tasks) and jobs.keys() == set(point["active_issue_clock_ids"]),
+        "wrong active source issue identities",
+    )
     index = {var.name: i for i, var in enumerate(source.variables)}
-    require(modes[index["makespan"]] == H and modes[index["total_shifted_ops"]] == 907,
-            "wrong horizon or shift count")
+    require(modes[index["makespan"]] == H and modes[index["total_shifted_ops"]] == 907, "wrong horizon or shift count")
     originals = {clock: modes[clock] for clock in jobs}
     bounds, signed = endpoint_network(model, tasks, modes, originals)
     n = len(model.variables)
@@ -176,19 +193,29 @@ def replay():
     for name, coordinates in archive.items():
         dates = {int(clock): date for clock, date in coordinates.items()}
         require(dates.keys() == jobs.keys(), "wrong guide issue identities")
-        require(all(type(date) is int and bounds[i] <= date <= -bounds[n + i]
-                    for i, date in dates.items()), "guide leaves an individual source window")
-        require(all((WIDTH <= originals[i] < H - 3 and WIDTH <= date < H - 3) or date == originals[i]
-                    for i, date in dates.items()), "guide changes an endpoint clock")
+        require(
+            all(type(date) is int and bounds[i] <= date <= -bounds[n + i] for i, date in dates.items()),
+            "guide leaves an individual source window",
+        )
+        require(
+            all(
+                (WIDTH <= originals[i] < H - 3 and WIDTH <= date < H - 3) or date == originals[i]
+                for i, date in dates.items()
+            ),
+            "guide changes an endpoint clock",
+        )
         capacity = capacity_stats(dates, jobs)
         require(not any(row["excess_slots"] for row in capacity.values()), "guide overload")
         radius, nearest = radius_calendar(dates, bounds, signed)
         nearest_raw = lag_stats(direct, nearest, jobs)
         nearest_compressed = lag_stats(compressed, nearest, jobs)
-        require(not nearest_raw["violations"] and not nearest_compressed["violations"],
-                "nearest comparator violates a source difference row")
+        require(
+            not nearest_raw["violations"] and not nearest_compressed["violations"],
+            "nearest comparator violates a source difference row",
+        )
         results[name] = {
-            "capacity": capacity, "direct_source_rows": lag_stats(direct, dates, jobs),
+            "capacity": capacity,
+            "direct_source_rows": lag_stats(direct, dates, jobs),
             "compressed_spans": lag_stats(compressed, dates, jobs),
             "earliest_signed_comparator": {
                 "minimum_radius": radius,
@@ -196,15 +223,21 @@ def replay():
             },
         }
     return {
-        "source_sha256": NATIVE_SOURCE_SHA, "point_sha256": POINT_SHA, "dates_sha256": DATES_SHA,
-        "horizon": H, "shifts": 907, "active_clocks": len(jobs),
+        "source_sha256": NATIVE_SOURCE_SHA,
+        "point_sha256": POINT_SHA,
+        "dates_sha256": DATES_SHA,
+        "horizon": H,
+        "shifts": 907,
+        "active_clocks": len(jobs),
         "fixed_endpoint_clocks": sum(not WIDTH <= date < H - 3 for date in originals.values()),
-        "raw_difference_rows": len(direct), "compressed_edges": len(compressed),
-        "changed_dates": sum(date != archive["repaired"][clock]
-                             for clock, date in archive["initial"].items()),
-        "startup_core_lanes": sum(8 if engine == "cumul_valu" else 1
-                                  for engine, clock in arithmetic_core(tasks, modes)
-                                  if originals[clock] < WIDTH),
+        "raw_difference_rows": len(direct),
+        "compressed_edges": len(compressed),
+        "changed_dates": sum(date != archive["repaired"][clock] for clock, date in archive["initial"].items()),
+        "startup_core_lanes": sum(
+            8 if engine == "cumul_valu" else 1
+            for engine, clock in arithmetic_core(tasks, modes)
+            if originals[clock] < WIDTH
+        ),
         "guides": results,
     }
 
