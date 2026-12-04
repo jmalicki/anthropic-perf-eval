@@ -2,7 +2,7 @@
 
 `startup_clock_lowering.py` adds exact events for the first five issue ticks to the full native emission. It accepts the uncompressed SHA-256 `2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7` of `native-control.pb.gz`. The lowering is opt-in and can export a binary model with the original makespan objective. The source constraints, intervals, store choices, execution modes, and hint values all carry through. The full 883-cycle incumbent, including the seven fixed values omitted from the source hint, independently replays against the original and extended constraints.
 
-At 882 with the first LOAD delayed to tick three or later, the full solver reported the same LOAD domain with and without the 165 shared-clock rows. The default probing configuration spent two deterministic units before reaching the root LP. With probing disabled, the matched local and shared arms reached the LP and consumed four deterministic units per arm. Both left the branch open.
+At 882 with the first LOAD delayed to tick three or later, the full solver reported the same LOAD domain with and without the 165 shared-clock rows. The default-probing arms exhausted their two-unit deterministic budgets and recorded zero LP iterations. With probing disabled, the matched local and shared arms reached the LP and consumed four deterministic units per arm. Both left the branch open.
 
 ## Source clocks and service
 
@@ -40,9 +40,9 @@ The matched full-model query fixes `M=882` and gives the first mandatory LOAD `c
 | Local | UNKNOWN | 2 | 2.001471 | 0 | [3, 678] |
 | Shared | UNKNOWN | 2 | 2.001386 | 0 | [3, 678] |
 
-All four default-probing runs exhausted the deterministic cap without reaching the root LP. Each reported the same bounds for the first LOAD. [Default-probing receipts](startup-clock-lowering-root.jsonl)
+All four default-probing runs exhausted the deterministic cap and recorded zero LP iterations. Each reported the same bounds for the first LOAD. [Default-probing receipts](startup-clock-lowering-root.jsonl)
 
-A second matched comparison set `cp_model_probing_level=0` to reach the full solver's LP.
+A second matched comparison set `cp_model_probing_level=0` and recorded LP iterations in both arms.
 
 | Probing disabled arm | Status | Requested deterministic units | Consumed deterministic units | LP iterations | `c1` domain |
 | --- | --- | ---: | ---: | ---: | --- |
