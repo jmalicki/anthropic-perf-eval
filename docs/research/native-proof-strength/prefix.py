@@ -48,11 +48,12 @@ def task_list(proto):
     return tasks
 
 
-def project(proto, bounds, ordinary, guarded, tasks, width, earlier):
+def project(proto, bounds, ordinary, guarded, tasks, width, earlier, *, artifacts=None):
     model = cp_model.CpModel()
     n = len(proto.variables)
     thresholds, guards = {}, {}
     bins, work = defaultdict(list), defaultdict(list)
+    issue_symbols = {}
     charge = Counter()
     for resource, _, literal in tasks:
         if literal is not None:
@@ -84,10 +85,12 @@ def project(proto, bounds, ordinary, guarded, tasks, width, earlier):
         if not any(t is True for t in terms):
             model.add_bool_or([t for t in terms if t is not False])
 
-    for resource, clock, literal in tasks:
+    for task, (resource, clock, literal) in enumerate(tasks):
         for tick in range(max(0, bounds[clock]), min(width, 1 - bounds[n + clock])):
             terms = [le(clock, tick), neg(le(clock, tick - 1)), presence(literal)]
             issue = model.new_bool_var("")
+            if artifacts is not None:
+                issue_symbols[task, tick] = issue
             clause([issue] + [neg(t) for t in terms])
             for term in terms:
                 clause([~issue, term])
@@ -127,6 +130,8 @@ def project(proto, bounds, ordinary, guarded, tasks, width, earlier):
     for length, upper in earlier.items():
         model.add(sum(term for tick in range(length) for term in work[tick]) <= upper)
     model.maximize(sum(term for row in work.values() for term in row))
+    if artifacts is not None:
+        artifacts.update(thresholds=thresholds, guards=guards, issues=issue_symbols, work=work)
     return model
 
 

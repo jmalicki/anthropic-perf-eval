@@ -1,0 +1,89 @@
+{
+  "added_constraints": 91,
+  "added_variables": 45,
+  "boundary_combinations": 23,
+  "capacity": 5262,
+  "certified_lower": 882,
+  "claused_issue_counts_by_support_size": {
+    "0": 2347,
+    "1": 2907,
+    "2": 11
+  },
+  "clock_predicates": 22,
+  "compulsory_valu": 5265,
+  "cut_model_sha256": "9eef753a443a8e2d74af5ab57bc4dc1da228248655e24ae57427157a80be982f",
+  "distinct_conjunctions": 2919,
+  "distinct_support_atoms": {
+    "deadline": 11,
+    "mode": 2907,
+    "release": 11
+  },
+  "drop_guard_families": [
+    ""
+  ],
+  "horizon": 882,
+  "lower_bound_certificate_deficit": 7,
+  "lower_bound_prefix_deterministic_time": 0.07121686061013621,
+  "paired": {
+    "baseline": {
+      "best_objective_bound": 882,
+      "branches": 11905,
+      "conflicts": 0,
+      "deterministic_time": 8.000893035095329,
+      "incumbent": 883,
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "sha256": "2af2476da6b1c532a728e315d5dff03b2fb45172f40b5e078af6bfef9bff9d59",
+      "status": "FEASIBLE"
+    },
+    "candidate": {
+      "best_objective_bound": 882,
+      "branches": 10668,
+      "conflicts": 0,
+      "deterministic_time": 8.001143881664742,
+      "incumbent": 883,
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "sha256": "7e49fbecb445ab9b50af48ca5aa69ba959bd4557a995813f90765b60bba2ee37",
+      "status": "FEASIBLE"
+    },
+    "deterministic_budget_per_arm": 8,
+    "objective_sense": "minimize",
+    "ortools_version": "9.15.6755",
+    "parameters": {
+      "absolute_gap_limit": 0,
+      "max_deterministic_time": 8,
+      "mip_compute_true_objective_bound": true,
+      "num_workers": 1,
+      "random_seed": 0,
+      "relative_gap_limit": 0
+    },
+    "schema_version": 1
+  },
+  "pin_prefix": false,
+  "pin_suffix_stores": true,
+  "prefix_membership": true,
+  "prefix_valu_clocks": [
+    "c10",
+    "c11",
+    "c12",
+    "c26",
+    "c7",
+    "c875"
+  ],
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "suffix_store_clocks": [
+    "c12020",
+    "c12021",
+    "c12022",
+    "c12023",
+    "c12024",
+    "c12025",
+    "c12026"
+  ],
+  "suffix_store_membership": true,
+  "window": [
+    3,
+    880
+  ]
+}
