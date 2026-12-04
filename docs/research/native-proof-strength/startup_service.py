@@ -58,6 +58,39 @@ def release_ceiling(bounds, core, width):
     return {**counts, "weighted": sum(WEIGHT[e] * count for e, count in counts.items())}
 
 
+def partial_mode_ceiling(source, tasks, sparse, assumptions, width):
+    _, bounds, ordinary, guarded = signed_precedences(source)
+    for clock, tick in sparse.items():
+        bounds[clock] = max(bounds[clock], tick)
+    complements = defaultdict(list)
+    for owner, arms in guarded.items():
+        for literal, edges in arms.items():
+            i = max(literal, ~literal)
+            if i in assumptions and assumptions[i] == int(literal >= 0):
+                ordinary[owner].update(edges)
+            if literal >= 0 and ~literal in arms:
+                complements[owner].append((edges, arms[~literal]))
+    bounds = close_bounds(bounds, ordinary, complements)
+    charges = Counter()
+    for engine, _, literal in tasks:
+        if literal is not None:
+            charges[literal] += WEIGHT.get(engine, 0)
+    # An unresolved Boolean may contribute both issue arms to this upper bound.
+    possible = [
+        (e, clock)
+        for e, clock, literal in tasks
+        if e in WEIGHT
+        and (
+            literal is None
+            or (
+                charges[literal] == charges[~literal]
+                and assumptions.get(max(literal, ~literal), int(literal >= 0)) == int(literal >= 0)
+            )
+        )
+    ]
+    return release_ceiling(bounds, possible, width)
+
+
 def replay(directory):
     fixture = json.loads((directory / "startup-service-calendar.json").read_text())
     width = len(fixture["lanes"])
@@ -105,6 +138,16 @@ def replay(directory):
         ceilings[label] = release_ceiling(close_bounds(lower, edges, {}), core, width)
     require(ceilings["ten_anchors"]["weighted"] == anchors["upper"], "service bound differs")
 
+    supports = fixture["partial_mode_guards"]
+    partial = {}
+    for label, indices in (("open_modes", []), ("seven_modes", supports)):
+        assumptions = {}
+        for i in indices:
+            require(i in booleans and reference[i] == 0, "unverified guard value")
+            assumptions[i] = 0
+        partial[label] = partial_mode_ceiling(source, tasks, sparse, assumptions, width)
+    require(partial["seven_modes"]["weighted"] < 691, "guarded mode support is insufficient")
+
     fixes = {int(i): value for i, value in fixture["fixed_original"].items()}
     early = {i: t for i, t in fixes.items() if i not in booleans}
     all_active = set.union(*active_clocks.values())
@@ -138,6 +181,7 @@ def replay(directory):
     require(lanes == fixture["lanes"] and sum(lanes) == fixture["core"], "startup work differs")
     return {
         "release_ceilings": ceilings,
+        "ten_anchor_partial_mode_ceilings": partial,
         "core": sum(lanes),
         "lanes": lanes,
         "engines": engines,
