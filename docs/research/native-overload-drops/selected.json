@@ -1,0 +1,122 @@
+[
+  {
+    "resource": "cumul_valu",
+    "tick": 848,
+    "position": 2039,
+    "interval": 243333
+  },
+  {
+    "resource": "cumul_valu",
+    "tick": 848,
+    "position": 2040,
+    "interval": 243335
+  },
+  {
+    "resource": "cumul_valu",
+    "tick": 848,
+    "position": 2183,
+    "interval": 243621
+  },
+  {
+    "resource": "cumul_valu",
+    "tick": 850,
+    "position": 2072,
+    "interval": 243399
+  },
+  {
+    "resource": "cumul_valu",
+    "tick": 851,
+    "position": 2103,
+    "interval": 243461
+  },
+  {
+    "resource": "cumul_valu",
+    "tick": 854,
+    "position": 2104,
+    "interval": 243463
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 846,
+    "position": 30743,
+    "interval": 124621
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 846,
+    "position": 30744,
+    "interval": 124623
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 850,
+    "position": 2961,
+    "interval": 249900
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 850,
+    "position": 2962,
+    "interval": 249902
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 850,
+    "position": 30791,
+    "interval": 124783
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 850,
+    "position": 30792,
+    "interval": 124785
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 851,
+    "position": 2963,
+    "interval": 249904
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 851,
+    "position": 2964,
+    "interval": 249906
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 851,
+    "position": 30799,
+    "interval": 124810
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 851,
+    "position": 30800,
+    "interval": 124812
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 856,
+    "position": 2965,
+    "interval": 249908
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 856,
+    "position": 2966,
+    "interval": 249910
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 860,
+    "position": 2981,
+    "interval": 249940
+  },
+  {
+    "resource": "cumul_alu",
+    "tick": 860,
+    "position": 2982,
+    "interval": 249942
+  }
+]
