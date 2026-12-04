@@ -668,6 +668,10 @@ impl ProblemSpec {
     }
 
     /// The packet record table covering round `rnd`, if any.
+    pub(super) fn signed_revisit_table(&self) -> Option<PacketTable> {
+        self.packet_records.iter().find_map(|record| record.signed_revisit_table(self.batch_size))
+    }
+
     pub(super) fn record_visit(&self, rnd: usize) -> Option<(PacketTable, usize, usize)> {
         let depth = self.round_depth(rnd);
         for relative in 0..=3 {
@@ -1578,6 +1582,30 @@ impl ProblemSpec {
         }
         if self.family_active() {
             self.check_records_beside_family()?;
+        }
+        if let Some(record) = self.packet_records.iter().find(|record| record.signed_revisit_tree_offset.is_some()) {
+            let offset = record.signed_revisit_tree_offset.unwrap();
+            // After the normal packet setup the kernel reads these tree
+            // depths only through records. Ordinary deep heap loads start
+            // at D9. The chosen bank and its complete read windows stay
+            // in the protected D6 band; four vector restores cover writes.
+            let compatible = self.forest_height == 10 && self.batch_size == 256 && self.rounds == 16
+                && record.depth == 3 && record.offset == 0 && !record.lease_values
+                && offset >= 72 && offset.is_multiple_of(VLEN) && offset.checked_add(35).is_some_and(|end| end <= 127)
+                && self.packet_records.len() == 3
+                && [3, 5, 7].into_iter().all(|depth| self.packet_records.iter().any(|r| r.depth == depth))
+                && self.packet_records.iter().all(|r| {
+                    r.lookup == RecordLookup::Mirrored && r.users.is_none() && r.anchor.is_none()
+                        && r.shared.is_none() && r.bilinear.is_none() && r.tree_lease.is_none()
+                        && r.tree_resident.is_none() && !r.lookbehind && !r.continue_pointer
+                        && r.anchor_banks.is_empty() && !r.terminal_two_hop
+                        && (r.depth == 3 || r.signed_revisit_tree_offset.is_none())
+                })
+                && record.stride.unwrap_or(3) == 3 && !self.family_active()
+                && self.shallow_scratch_groups.is_empty() && self.encoded_gather_depth.is_none();
+            if !compatible {
+                return Err("signed shallow revisit needs a protected D6 bank on the full native packet family".into());
+            }
         }
         for (i, record) in self.packet_records.iter().enumerate() {
             let capacity = self.batch_size.checked_mul(if record.lease_values { 2 } else { 1 })
