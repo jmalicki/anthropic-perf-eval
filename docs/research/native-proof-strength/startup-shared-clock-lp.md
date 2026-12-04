@@ -82,7 +82,20 @@ deterministic units and a 300-second wall-clock backstop. The driver first
 requests a root stop in both arms and runs a matched full-search pair if
 either root probe leaves the threshold unsettled.
 
+| Stop policy | Formulation | Status | Deterministic units | Branches | Conflicts | LP iterations |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Root | Base | UNKNOWN | 0.036160 | 1,854 | 0 | 432 |
+| Root | Local and shared rows | UNKNOWN | 0.038395 | 1,940 | 0 | 399 |
+| Search | Base | UNKNOWN | 2.000062 | 11,727 | 3,104 | 74,501 |
+| Search | Local and shared rows | INFEASIBLE | 0.099045 | 7,736 | 52 | 2,181 |
+
+Normal search with the combined rows proves the five-tick threshold
+infeasible within the budget. The comparison changes both row families
+together. Both arms use the same source objective, and both requested
+root stops return UNKNOWN. [Matched CP-SAT receipt](startup-shared-clock-decision.json.gz)
+
 ```sh
+study=docs/research/native-proof-strength
 scratch=$(mktemp -d)
 PYTHONPATH=packages/cpsat_lab:. python scripts/build_slot.py run --slot S \
   --who startup-shared-clock-decisions --purpose 'Matched startup threshold probes' --minutes 2 -- \
