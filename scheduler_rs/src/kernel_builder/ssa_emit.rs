@@ -78,6 +78,7 @@ impl SsaTickTockKernelBuilder {
         let record_tables: Vec<_> = self.config.spec.packet_records.iter()
             .map(|record| record.table(self.config.spec.batch_size)).collect();
         let mut tree_restores = std::collections::BTreeMap::<usize, Vec<_>>::new();
+        let mut final_tree_restores = Vec::new();
         if self.config.spec.two_hop_stored_prefix() {
             let saved = self.emit_stored_prefix_setup(&record_tables);
             tree_restores.insert(15, saved);
@@ -86,7 +87,9 @@ impl SsaTickTockKernelBuilder {
         } else {
             for table in record_tables {
                 let saved = self.emit_packet_setup(table);
-                if let Some(round) = table.restore_round() {
+                if table.tree_resident_restore {
+                    final_tree_restores.extend(saved);
+                } else if let Some(round) = table.restore_round() {
                     tree_restores.entry(round).or_default().extend(saved);
                 }
             }
@@ -141,6 +144,7 @@ impl SsaTickTockKernelBuilder {
         // Convert values back from optimized form (finalization)
         self.emit.clear_round_context();
         self.emit.set_phase(EmissionPhase::StoreData);
+        self.emit_tree_packet_restore(final_tree_restores);
         let v_stage5_xor = self.ctx.v_stage5_xor.unwrap();
         for g in 0..n_groups {
             self.emit.set_next_var_type(VarType::BatchData);
@@ -1739,12 +1743,12 @@ impl SsaTickTockKernelBuilder {
     ) -> PacketAddressTerms {
         let k = depth - old.depth;
         let span = 1u32 << k;
-        let old_stride = old.stride() as u32;
-        let multiplier = span.wrapping_mul(stride).wrapping_mul(inverse_odd_word(old_stride));
+        let (numerator, divisor) = old.carry_scale_terms(stride, k).expect("validated packet carry scale");
+        let multiplier = numerator.wrapping_mul(inverse_odd_word(divisor));
         let bias = offset
             .wrapping_add(stride * (span - 1))
             .wrapping_sub(multiplier.wrapping_mul(old.start_offset() as u32));
-        let index_base = self.ctx.idx_p.unwrap();
+        let index_base = self.packet_storage_base(old.region);
         let factor = multiplier.wrapping_sub(u32::from(index_base == target_base));
         let factor = self.emit.emit_const_choice(factor as i64);
         let product = self.emit.emit_alu(Opcode::Mul, index_base, factor);

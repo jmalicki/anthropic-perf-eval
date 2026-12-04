@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use crate::address_assign::{build_vreg_metadata, AddressAssignmentResult, VRegMeta};
 use crate::schedule_constraints::ScheduleConstraint;
-use crate::types::{Op, SsaOp, UsageAccounting, VReg};
+use crate::types::{MemLocation, Op, SsaOp, UsageAccounting, VReg};
 
 use super::emit_ssa::ConstAlternative;
 use super::ssa_program::SsaProgram;
@@ -135,6 +135,9 @@ pub struct PipelineContext {
         crate::kernel_builder::transform::TreeAccessInstantiation,
     )>,
 
+    /// Exact footprint of the restored D3 table, when emitted.
+    pub(crate) restored_affine_tree: Option<MemLocation>,
+
     // --- Scheduling state ---
     /// ASAP/ALAP bounds (populated by ComputeBoundsPass, consumed by greedy + CP-SAT).
     pub bounds: Option<SchedulingBounds>,
@@ -221,6 +224,7 @@ impl PipelineContext {
             route_lane_report: Default::default(),
             pure_cse: None,
             tree_access: None,
+            restored_affine_tree: None,
             bounds: None,
             greedy_decisions: SchedulingDecisions::default(),
             final_decisions: SchedulingDecisions::default(),

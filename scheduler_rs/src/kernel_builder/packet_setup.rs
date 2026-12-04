@@ -17,6 +17,7 @@ pub(super) struct PacketTable {
     pub anchor: Option<PacketAnchor>,
     pub shared: Option<SharedRecord>,
     pub tree_lease: Option<TreePacketLease>,
+    pub tree_resident_restore: bool,
     /// Pad each record to this many words (`PacketRecord::stride`); `None` = natural width.
     pub pad_stride: Option<usize>,
     /// Records placed relative to their grandparent's record (`PacketRecord::bilinear`).
@@ -313,10 +314,13 @@ pub struct PacketRecord {
     /// (docs/research/chain-layout-plan.md, stage 1).
     pub stride: Option<usize>,
     /// Store the whole table in tree memory at this heap offset (`offset` must then be 0),
-    /// overwriting tree words that only setup reads, and never restore them. Needs a memory
-    /// contract that may write the tree (graded); the 864 layout keeps its depth-7 records
-    /// there (docs/research/chain-layout-plan.md, part A).
+    /// overwriting tree words that only setup reads. Permanent placement needs a memory
+    /// contract that may write the tree. Set tree_resident_restore to borrow the original
+    /// record band and return its words after the final visit.
     pub tree_resident: Option<usize>,
+    /// Restore the original contiguous source blocks after the final packet visit.
+    #[serde(default)]
+    pub tree_resident_restore: bool,
     /// Users of this table continue two levels down with a pointer computed from the record's
     /// address instead of the index: `forest_p + node` from `p - 2 b_d - b_{d+1} + K`. Needs a
     /// 4-word stride (heap-ordered records make the offset independent of the node) and a raw
@@ -371,6 +375,7 @@ impl PacketRecord {
                 (None, false) => MemRegion::Indices,
             },
             tree_lease: self.tree_lease,
+            tree_resident_restore: self.tree_resident_restore,
             pad_stride: self.stride,
             bilinear: self.bilinear,
             terminal_two_hop: self.terminal_two_hop,
@@ -435,6 +440,17 @@ impl PacketTable {
         } else {
             self.record_words() + self.anchor.map_or(0, PacketAnchor::width)
         }
+    }
+
+    /// Cancel the even part of the source stride before modular division.
+    pub(super) fn carry_scale_terms(self, target_stride: u32, levels: usize) -> Option<(u32, u32)> {
+        let old_stride = self.stride() as u32;
+        if old_stride == 0 {
+            return None;
+        }
+        let even = old_stride.trailing_zeros();
+        let numerator = target_stride << levels;
+        (numerator.trailing_zeros() >= even).then(|| (numerator >> even, old_stride >> even))
     }
 
     pub fn stored_words(self) -> usize {
@@ -648,9 +664,12 @@ impl SsaTickTockKernelBuilder {
     pub(super) fn check_tree_packet_observers(&self, ops: &[SsaOp]) -> Result<(), String> {
         let mut borrows = Vec::new();
         for record in &self.config.spec.packet_records {
-            let Some(lease) = record.tree_lease else { continue };
             let table = record.table(self.config.spec.batch_size);
-            borrows.push((vec![table.read_location()], lease.offset, lease.offset + table.tree_words()));
+            if let Some(lease) = record.tree_lease {
+                borrows.push((vec![table.read_location()], lease.offset, lease.offset + table.tree_words()));
+            } else if record.tree_resident_restore {
+                borrows.push((vec![table.read_location()], table.offset, table.offset + table.stored_words()));
+            }
         }
         if self.config.spec.two_hop_stored_prefix() {
             let readers = self.config.spec.packet_records.iter()
@@ -869,10 +888,21 @@ impl SsaTickTockKernelBuilder {
             self.config.spec.packet_record_at(anchor.target_depth).unwrap()
         });
 
-        let heap_words = if copied_fields.is_none() { self.packet_heap_words(table) } else { Vec::new() };
+        let mut saved = Vec::with_capacity(table.tree_words() / VLEN);
+        let heap_words = if copied_fields.is_some() {
+            Vec::new()
+        } else if table.tree_resident_restore {
+            let mut words = Vec::with_capacity(table.stored_words());
+            self.read_packet_heap(table, |builder, offset, address, block| {
+                words.extend(builder.emit.decompose_vector(block));
+                saved.push((offset, address, block));
+            });
+            words
+        } else {
+            self.packet_heap_words(table)
+        };
 
         let shared_fields = table.shared.map(SharedRecord::field_map);
-        let mut saved = Vec::with_capacity(table.tree_words() / VLEN);
         // (block, table word of each lane): a linear table stores its words in order; a
         // bilinear table stores the aligned blocks that hold its records, other lanes zero
         // (`check_bilinear_record` keeps those blocks clear of every other table).
@@ -942,7 +972,8 @@ impl SsaTickTockKernelBuilder {
                 self.emit.emit_alu(Opcode::Add, base, off)
             };
             let location = MemLocation::block(region, offset as i64, VLEN as u32);
-            // A tree lease saves the words it borrows; a tree-resident table never restores.
+            // Split leases and the signed revisit bank need a separate save.
+            // A restored source-band table already saved its original blocks above.
             if region == MemRegion::Tree && (table.tree_lease.is_some() || copied_fields.is_some()) {
                 self.emit.set_next_mem_loc(location);
                 let original = self.emit.emit_vload(address);
@@ -1098,7 +1129,7 @@ mod tree_span_tests {
     fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
         PacketTable {
             depth: 5, levels: 2, offset, aligned: false, fields: [0, 1, 2], region,
-            lookbehind: false, anchor: None, shared: None, tree_lease, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false,
+            lookbehind: false, anchor: None, shared: None, tree_lease, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false,
         }
     }
 

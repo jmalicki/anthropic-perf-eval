@@ -185,3 +185,47 @@ def test_single_anchor_bank_replays(overlap):
     instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
     assert not stats["budget_exceeded"]
     _replay_values(instructions, options)
+
+
+@pytest.mark.parametrize("anchored", [False, True])
+def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tmp_path):
+    import json
+
+    from tests.test_packet_records import _replay
+    from verification.kernel_dataflow import check, format_report
+
+    d3 = {
+        "depth": 3,
+        "offset": 0,
+        "fields": [2, 0, 1],
+        "tree_resident": 7,
+        "tree_resident_restore": True,
+    }
+    d5 = {
+        "depth": 5,
+        "offset": 384,
+        "fields": [0, 2, 3],
+        "lease_values": True,
+        "lookbehind": True,
+        "anchor": {"field": 1, "target_depth": 7},
+    }
+    d7 = {"depth": 7, "offset": 0, "fields": [2, 0, 1], "lease_values": True}
+    if anchored:
+        d7["lookup"] = "anchor"
+    options = _graded_options() | {
+        "memory_contract": "frame-preserving",
+        "forest_height": 9,
+        "batch_size": 256,
+        "rounds": 9,
+        "packet_records": [d3, d5, d7],
+        "packet_address_reuse_prefix": [32 if r == 5 or r == 7 and not anchored else 0 for r in range(9)],
+        "packet_strided_selects": [[r, g, 2] for r in (4, 6, 8) for g in range(32)],
+    }
+    out = tmp_path / "sched.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    report = check(instructions, json.loads(out.read_bytes()))
+    assert report.ok, format_report(report)
+    _replay(instructions, options, path_depth=8)

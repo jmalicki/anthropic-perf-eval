@@ -919,6 +919,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             ..Default::default()
         });
         ctx.tree_access = builder.take_tree_access_transform_input();
+        ctx.restored_affine_tree = builder.restored_affine_tree();
         ctx.run_unplaced_pipeline(compiler.enable_ssa_dce)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
         let mut graph = crate::schedule_output::unplaced_ssa_json(

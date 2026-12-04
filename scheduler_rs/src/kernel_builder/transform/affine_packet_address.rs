@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::types::{Engine, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::super::{SsaProgram, packet_setup::TerminalTwoHop};
 use super::graph::SsaGraph;
@@ -136,6 +136,7 @@ fn match_site(
     paths: &BitPaths,
     live: &[bool],
     address: usize,
+    restored_tree: Option<MemLocation>,
 ) -> Option<Site> {
     let instruction = &graph.ops[address];
     let [path, stride, base] = fma(instruction)?;
@@ -169,7 +170,7 @@ fn match_site(
         if reader.engine != Engine::Load
             || reader.opcode != Opcode::Vload
             || !reader.mem_loc.is_some_and(|mem| {
-                (mem.region == MemRegion::Indices
+                (mem.region == MemRegion::Indices || restored_tree == Some(mem)
                     || terminal_second_visit && matches!(mem.region, MemRegion::InputStorage { .. }))
                     && mem.width == VLEN as u32
                     && matches!(mem.offset, MemOffset::Range { .. })
@@ -317,6 +318,7 @@ pub(crate) fn apply_affine_packet_address(
     layout: MemoryLayout,
     limit: Option<usize>,
     select_choices: bool,
+    restored_tree: Option<MemLocation>,
 ) -> Result<(SsaProgram, RuleReport), String> {
     let mut report = RuleReport {
         rule: RULE,
@@ -335,7 +337,7 @@ pub(crate) fn apply_affine_packet_address(
         let paths = BitPaths::compute(&graph, &values, &layout, &[]);
         let live = graph.live();
         (0..graph.ops.len())
-            .filter_map(|i| match_site(&graph, &values, &paths, &live, i))
+            .filter_map(|i| match_site(&graph, &values, &paths, &live, i, restored_tree))
             .take(limit.unwrap_or(usize::MAX))
             .collect::<Vec<_>>()
     };
@@ -451,13 +453,13 @@ mod tests {
         let paths = BitPaths::compute(&graph, &values, &layout(), &[]);
         let live = graph.live();
         (0..graph.ops.len())
-            .filter_map(|i| match_site(&graph, &values, &paths, &live, i))
+            .filter_map(|i| match_site(&graph, &values, &paths, &live, i, None))
             .collect()
     }
 
     fn assert_refused(program: SsaProgram, message: &str) {
         let before = canonical_ops(&program);
-        let (after, report) = apply_affine_packet_address(program, layout(), None, false).unwrap();
+        let (after, report) = apply_affine_packet_address(program, layout(), None, false, None).unwrap();
         assert_eq!(report.n_sites(), 0);
         assert!(
             report
@@ -536,7 +538,7 @@ mod tests {
         };
         edited.ops[load].mem_loc.as_mut().unwrap().region = MemRegion::Tree;
         let before = canonical_ops(&edited);
-        let (after, report) = apply_affine_packet_address(edited, layout(), None, false).unwrap();
+        let (after, report) = apply_affine_packet_address(edited, layout(), None, false, None).unwrap();
         assert_eq!(report.n_sites(), 0);
         assert!(report.refused.is_none(), "{report:?}");
         assert_eq!(canonical_ops(&after), before);

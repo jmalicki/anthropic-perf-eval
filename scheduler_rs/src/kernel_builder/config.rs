@@ -594,7 +594,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -605,7 +605,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -764,7 +764,8 @@ impl ProblemSpec {
         // The rebase formula (`packet_address_reuse_terms`) assumes a linear record layout
         // addressed from the index pointer. A bilinear table or a tree-resident table does
         // not satisfy that assumption.
-        if self.carry_visit(round)
+        let next = self.carry_visit(round);
+        if next
             .is_some_and(|(table, count, _)| table.depth != depth || prefix > count
                 || table.tree_lease.is_some_and(|lease| !lease.tree_first) || table.is_tree_resident()
                 || table.bilinear.is_some())
@@ -791,8 +792,10 @@ impl ProblemSpec {
                     })
                 });
             (self.round_depth(prior) == old.depth && prior + levels == round
-                && old.stride() % 2 == 1 && prefix <= eligible && read_old && joint_digit_available
-                && old.tree_lease.is_none_or(|lease| lease.tree_first) && !old.is_tree_resident()
+                && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.stride() as u32), levels).is_some()
+                && prefix <= eligible && read_old && joint_digit_available
+                && old.tree_lease.is_none_or(|lease| lease.tree_first)
+                && (!old.is_tree_resident() || old.tree_resident_restore)
                 && old.bilinear.is_none())
                 .then_some((prior, old))
         })
@@ -1035,7 +1038,7 @@ impl ProblemSpec {
                     )
                 })
             {
-                return Err("packet_address_reuse_prefix needs untraced mirrored traversal and groups with a linear odd-stride source at the next linear packet or deep pointer start".into());
+                return Err("packet_address_reuse_prefix needs untraced mirrored traversal and groups with a compatible linear source at the next linear packet or deep pointer start".into());
             }
         }
 
@@ -1247,10 +1250,8 @@ impl ProblemSpec {
                         // packet_select::scratch_edges orders before the next overlapping load;
                         // an anchor bank reads the whole packet vector and cannot overlap.
                         && (table.anchor.is_none() || self.packet_anchor_bank(table.depth, group).is_none())
-                        && table.read_prefix() == 0
-                        && ([table.field(0), table.field(1), table.field(2)] == TerminalTwoHop::FIELDS
-                            || table.two_hop_stored_prefix
-                                && [table.field(0), table.field(1), table.field(2)] == TerminalTwoHop::PREFIX_FIELDS)
+                        && matches!((table.read_prefix() + table.field(1), table.read_prefix() + table.field(2)),
+                            (0, 1) | (6, 7))
                 });
             if !eligible {
                 return Err(format!("packet_strided_select needs a two-level child-first packet at {round}/{group} and parity 0, 1 or 2"));
@@ -1336,7 +1337,14 @@ impl ProblemSpec {
     /// before this one, and no encoded gather stages that level.
     fn check_tree_resident_record(&self, index: usize, record: &PacketRecord, table: PacketTable) -> Result<(), String> {
         use crate::kernel_builder::memory_contract::benchmark::TREE;
-        if !self.memory_contract.may_write(TREE) {
+        if record.tree_resident_restore {
+            if !self.memory_contract.may_borrow(TREE) || table.stride() != 3
+                || table.offset != (1usize << record.depth) - 1 || record.anchor.is_some()
+                || record.bilinear.is_some() || record.terminal_two_hop
+            {
+                return Err("restored tree packet needs the borrowable original three-word record band".into());
+            }
+        } else if !self.memory_contract.may_write(TREE) {
             return Err(format!(
                 "tree-resident packet record at depth {} overwrites the tree; the memory contract does not allow it \
                  (use the graded contract)", record.depth));
@@ -1646,6 +1654,9 @@ impl ProblemSpec {
                 }
             }
             let table = record.table(self.batch_size);
+            if record.tree_resident_restore && record.tree_resident.is_none() {
+                return Err("tree_resident_restore needs a tree_resident packet".into());
+            }
             if record.tree_resident.is_some() {
                 self.check_tree_resident_record(i, record, table)?;
             }
