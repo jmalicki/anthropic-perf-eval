@@ -65,6 +65,7 @@ def interior_optional_work(issues, start, stop):
 def prefix_core_expression(model, raw, width):
     """Count original core intervals that are present and issue before width."""
     base = cp_model_pb2.CpModelProto.FromString(raw)
+    require(model == base, "prefix expression target differs from the proof source")
     _, _, bounds, _, _, conditional = tighten(base)
     issues = resource_issues(base, bounds, conditional)
     result, stats = add_prefix_work(model, issues, width)

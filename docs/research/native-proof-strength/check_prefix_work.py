@@ -5,7 +5,7 @@ from itertools import product
 from ortools.sat import cp_model_pb2 as pb
 
 from endpoint import Issue
-from optimizer import add_prefix_work, linear, new_var, prefix_quotient
+from optimizer import add_prefix_work, linear, new_var, prefix_core_expression, prefix_quotient
 
 
 def valid(model, values):
@@ -69,6 +69,18 @@ def check_factoring():
         assert (values[q] + credit >= rhs) == (work + 8 * credit >= residual)
 
 
+def check_source_binding():
+    source = pb.CpModelProto(name="source").SerializeToString()
+    target = pb.CpModelProto(name="target")
+    try:
+        prefix_core_expression(target, source, 3)
+    except ValueError as error:
+        assert "target differs" in str(error)
+    else:
+        raise AssertionError("mismatched model accepted")
+
+
 if __name__ == "__main__":
+    check_source_binding()
     check_counter()
     check_factoring()
