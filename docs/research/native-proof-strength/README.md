@@ -228,6 +228,9 @@ python -m scripts.build_slot run --slot S --who prefix-service --purpose 'test n
 On the same unrestricted candidate, a separate 64-deterministic-unit run accepted the 883 incumbent with bound 882 at 3.712583 deterministic units. It finished FEASIBLE at 64.000861 units with 63,705 branches, 1,172 conflicts and 106,726 LP iterations. There was one incumbent callback and the only reported bound was 882. This run reached search and left the final cycle open. The 64-unit experiment used one arm and supplies no paired speed comparison. [Long-run receipt](prefix-service-64.json)
 
 ```sh
+scratch=$(mktemp -d)
+study=docs/research/native-proof-strength
+export PYTHONPATH=packages/cpsat_lab:.
 python -m scripts.build_slot run --slot S --who prefix-service-long --purpose 'full native objective' \
   --minutes 25 -- python "$study/prefix_service_long.py" "$study/native-control.pb.gz" "$scratch/proof64" --budget 64
 ```
