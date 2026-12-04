@@ -72,7 +72,13 @@ def implied_rows(model):
         else:
             continue
         used = [(var, scale) for var, scale in terms if var in member]
-        if len(used) != 1 or used[0][1] != coeff or domain[-1] != 2**63 - 1:
+        if (
+            len(used) != 1
+            or used[0][1] != coeff
+            or len(domain) != 2
+            or domain[0] > domain[1]
+            or domain[1] != 2**63 - 1
+        ):
             continue
         var, _ = used[0]
         extreme = member[var][keep]

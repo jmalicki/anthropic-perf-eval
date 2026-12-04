@@ -46,3 +46,23 @@ def test_sorted_lane_projection_exhaustive():
         for pred, producer, completion, scratch in product(range(2), range(3), range(3), range(3)):
             values = (*issues, pred, producer, completion, scratch)
             assert holds(original, values) == holds(compressed, values)
+
+
+def test_holey_linear_domain_is_not_monotone():
+    model = pb.CpModelProto()
+    for i in range(8):
+        model.variables.add(name=f"alu_c0_{i}", domain=[0, 1])
+    producer = len(model.variables)
+    model.variables.add(name="producer", domain=[0, 0])
+    for i in range(8):
+        row = model.constraints.add(name=f"shift_alu_prec_0_{i}_dep_1_valu").linear
+        row.vars.extend([i, producer])
+        row.coeffs.extend([1, -1])
+        row.domain.extend([0, 0, 2, 2**63 - 1])
+    add_lane_orders(model)
+    drops = implied_rows(model)
+    assert not drops
+    values = [0, 1, 1, 1, 1, 1, 1, 1, 0]
+    assert all(values[i] <= values[i + 1] for i in range(7))
+    assert values[0] - values[producer] == 0  # retained extreme row holds
+    assert values[1] - values[producer] == 1  # second row falls in the hole
