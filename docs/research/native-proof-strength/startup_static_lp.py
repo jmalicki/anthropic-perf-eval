@@ -11,7 +11,7 @@ from pathlib import Path
 from ortools.sat import cp_model_pb2
 
 from choice_lags import add_choice_lags
-from endpoint import read_model, require
+from endpoint import WEIGHTED_CAPACITY, read_model, require
 from global_service import geometry
 from load_startup import startup_projection
 from startup_compare import unique_variable
@@ -21,6 +21,7 @@ from cpsat_lab._model import snapshot
 
 HERE = Path(__file__).resolve().parent
 WIDTH = 5
+NATIVE_SOURCE_SHA = "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
 PROJECTION_SHA = "6f04de6adef63ab25ec8bf93f1eb90f667e7cc24dd3d70d9e05b7905222b19da"
 
 
@@ -182,23 +183,31 @@ def fractional_diagnostics(symbols, grouped, report, clock_names):
 
 
 def reconstruct(raw):
+    native_digest = sha256(raw).hexdigest()
+    archive = json.loads(gzip.decompress((HERE / "load-startup-root.json.gz").read_bytes()))
+    require(native_digest == NATIVE_SOURCE_SHA == archive["source_sha256"], "unexpected native source digest")
     original = cp_model_pb2.CpModelProto.FromString(raw)
     anchor = unique_variable(original, "c1")
     add_choice_lags(original, {i for i, v in enumerate(original.variables) if list(v.domain) == [0, 1]})
-    _, _, optional, _, _ = geometry(raw)
+    _, _, optional, drain, _ = geometry(raw)
+    tail_start, tail_end = drain["interval"]
+    middle_ticks = 882 - WIDTH - (tail_end - tail_start)
+    required = (
+        drain["required_arithmetic_lanes"] - WEIGHTED_CAPACITY * middle_ticks - drain["three_clock_arithmetic_upper"]
+    )
+    require(required == 151, "unexpected native service requirement")
     symbols = {}
     baseline, _, _, _ = startup_projection(original, anchor, set(optional), 3, 0, artifacts=symbols)
     require(sha256(snapshot(baseline)).hexdigest() == PROJECTION_SHA, "five-tick projection changed")
     grouped = channels(baseline, symbols)
-    archive = json.loads(gzip.decompress((HERE / "load-startup-root.json.gz").read_bytes()))
     previous = next(x for x in archive["startup"] if x["minimum_load_tick"] == 3 and x["minimum_k"] == 0)
     integer_witness = tuple(bytes.fromhex(previous["assignment_hex"]))
     require(previous["status"] == "OPTIMAL" and previous["net_upper"] == 146, "unexpected CP-SAT reference")
     metadata = {
-        "native_source_sha256": sha256(raw).hexdigest(),
+        "native_source_sha256": native_digest,
         "minimum_load_tick": 3,
         "minimum_optional_choices": 0,
-        "native_net_requirement": 151,
+        "native_net_requirement": required,
         "integer_reference": {k: previous[k] for k in ("net_upper", "status", "deterministic_time")},
     }
     return baseline, symbols, grouped, integer_witness, [v.name for v in original.variables], metadata
