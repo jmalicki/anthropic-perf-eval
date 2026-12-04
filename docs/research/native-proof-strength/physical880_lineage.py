@@ -11,13 +11,14 @@ from pathlib import Path
 from endpoint import WEIGHT, close_bounds, objective_cap, read_model, require, tighten
 from joint_flow import active, hint_values, in_domain, replay
 from ortools.sat import cp_model_pb2
-from physical880_hint_trial import HORIZON, SOURCE_SHA
+from physical880_hint_trial import CLOCK_HINT_SHA, HORIZON, SOURCE_SHA
 from prefix import task_list
 
 from verification.kernel_dataflow import COMMUTATIVE, _execute, _WrittenMemory
 from verification.memory_alias import AliasTerms, MemLayout
 
 HERE = Path(__file__).parent
+NATIVE_SCHEDULE_SHA = "f3853800d6767eaef7c6e4a3681a318f07dd1fa874b0ab4af18b7acf79cbc655"
 NATIVE_TAPE_SHA = "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b"
 DONOR_TAPE_SHA = "98fd3b71b24a49beb43809840dd21fd42f6946bfbe6cfcd9fafad7b792877c7c"
 
@@ -301,6 +302,8 @@ def project_hint(model, proposed):
 def study(source_path, native_path, schedule_path, donor_path):
     raw = read_model(source_path)
     require(sha256(raw).hexdigest() == SOURCE_SHA, "original native model changed")
+    schedule_raw = read_model(schedule_path)
+    require(sha256(schedule_raw).hexdigest() == NATIVE_SCHEDULE_SHA, "native schedule differs from the pinned control")
     model = cp_model_pb2.CpModelProto.FromString(raw)
     values = hint_values(model)
     require(
@@ -315,7 +318,6 @@ def study(source_path, native_path, schedule_path, donor_path):
         donor_counts["alu"] + 8 * donor_counts["valu"],
     )
     require(required > available, "expected a native workload mismatch")
-    schedule_raw = read_model(schedule_path)
     native_clocks, tasks = bind_source_slots(model, native, json.loads(schedule_raw), values)
     matches, evidence = join_roles(model, native_clocks, native, donor, layout)
     proposed = {native_clocks[left]: donor[right][0] for left, right in matches}
@@ -333,6 +335,7 @@ def study(source_path, native_path, schedule_path, donor_path):
             "hint": sorted(accepted.items()),
         }
     )
+    require(sha256(hint).hexdigest() == CLOCK_HINT_SHA, "lineage no longer reproduces the checked clock hint")
     advances = Counter(values[i] - date for i, date in accepted.items())
     return {
         "source_sha256": SOURCE_SHA,

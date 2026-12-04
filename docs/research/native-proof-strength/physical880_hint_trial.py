@@ -20,6 +20,8 @@ from scripts.research.solver_budget import budget_stop
 
 HERE = Path(__file__).parent
 SOURCE_SHA = "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+TWO_ROW_MODEL_SHA = "402f122fb34bb4265325059e72d8b5540af86cd4affa47e6def7d10c14e858d6"
+CLOCK_HINT_SHA = "d09bfedc2f06eebc3df43a022d1e2d340d716d3505f779d1bfa91beeedfa7ce5"
 HORIZON = 882
 BACKSTOP = 600
 
@@ -52,8 +54,8 @@ def common_model(raw):
         MAX,
     )
     require(
-        digest(model) == certificate["candidate_sha256"],
-        "common two-row model does not match archive",
+        digest(model) == TWO_ROW_MODEL_SHA == certificate["candidate_sha256"],
+        "common two-row model does not match the pinned export",
     )
     all_original_rows = len(model.constraints)
     values = hint_values(model)
@@ -123,14 +125,15 @@ def run(model, arm, budget, path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("hint", type=Path)
-    parser.add_argument("output_dir", type=Path)
+    parser.add_argument("output_dir", type=Path, help="new directory for any checked full-model witnesses")
     parser.add_argument("--source", type=Path, default=HERE / "native-control.pb.gz")
     parser.add_argument("--budget", type=float, default=16)
     args = parser.parse_args()
     require(args.budget > 0 and isfinite(args.budget), "expected a finite positive budget")
+    hint = read_model(args.hint)
+    require(sha256(hint).hexdigest() == CLOCK_HINT_SHA, "clock hint differs from the checked lineage artifact")
     source = read_model(args.source)
     model, eligible = common_model(source)
-    hint = read_model(args.hint)
     data = json.loads(hint)
     require(
         data["source_sha256"] == SOURCE_SHA and data["horizon"] == HORIZON,
@@ -152,6 +155,7 @@ def main():
     augmented.CopyFrom(model)
     augmented.solution_hint.vars.extend(dates)
     augmented.solution_hint.values.extend(dates.values())
+    args.output_dir.mkdir()
     print(
         json.dumps(
             {

@@ -9,7 +9,7 @@ The [880-cycle packed tape](../packed-pooled-880/README.md) and the [883-cycle n
 
 ## Exact roles and native clock coordinates
 
-The source uses the original [factored shallow-address control](https://github.com/jmalicki/anthropic-perf-eval/pull/512). The checker replays all of its hinted values on the archived CP-SAT proto. It verifies the source tape digest and uses the native scheduler's physical IDs, SSA order and expanded lane IDs to match all 18,355 source slots to their original, active unit resource intervals. Engine, source-hint date and the physical slot all agree. This setup uses the existing verified source export and scheduler output.
+The source uses the original [factored shallow-address control](https://github.com/jmalicki/anthropic-perf-eval/pull/512). The checker replays all of its hinted values on the archived CP-SAT proto. It verifies the exact source tape and scheduler output digests and uses the native scheduler's physical IDs, SSA order and expanded lane IDs to match all 18,355 source slots to their original, active unit resource intervals. Engine, source-hint date and the physical slot all agree. This setup uses the existing verified source export and scheduler output.
 
 The join symbolically executes both physical tapes with the machine's bundle-snapshot semantics on each of the two supported header layouts. It pairs slots only when the engine and opcode, symbolic operand terms and resulting terms agree on both layouts. STORE keys include the written addresses and values. Scratch addresses and issue dates are independent of the key. The count includes **10,180 exact role matches with multiplicity**, of which **10,179 are unique on both tapes**. The join compares terms under the repository's checked symbolic constructors. It is a sufficient test for these role matches. For example, all 256 final index terms agree, while final value terms have different representations under these constructors. The physical tapes have their separately checked correctness and frame results.
 
@@ -36,7 +36,7 @@ Both runs ended on the deterministic limit and reported the same lower bound of 
 
 ## Reproduce
 
-Use the original factored shallow-address control's tape and scheduler output for `--native-tape` and `--native-schedule`. The lineage step does not invoke CP-SAT. The physical hint archive suffices to run the subsequent matched decision without access to those larger scheduler outputs.
+Use the original factored shallow-address control's tape and scheduler output for `--native-tape` and `--native-schedule`. The expected uncompressed scheduler SHA-256 is `f3853800d6767eaef7c6e4a3681a318f07dd1fa874b0ab4af18b7acf79cbc655`. The lineage step does not invoke CP-SAT. The physical hint archive suffices to run the subsequent matched decision without access to those larger scheduler outputs. The trial pins the checked clock hint and augmented two-row model by digest, and creates a fresh directory before invoking the solver.
 
 ```sh
 study=docs/research/native-proof-strength
@@ -46,5 +46,5 @@ PYTHONPATH=.:packages/cpsat_lab python "$study/physical880_lineage.py" \
 run=$(mktemp -d)
 PYTHONPATH=.:packages/cpsat_lab python -m scripts.build_slot run --slot S \
   --who native-from-physical880-clock-hint --purpose 'Matched full native H882 clock guidance' --minutes 18 -- \
-  python "$study/physical880_hint_trial.py" "$study/physical880-clock-hint.json.gz" "$run" --budget 16
+  python "$study/physical880_hint_trial.py" "$study/physical880-clock-hint.json.gz" "$run/trial" --budget 16
 ```
