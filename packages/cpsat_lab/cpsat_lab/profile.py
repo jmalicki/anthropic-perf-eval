@@ -5,13 +5,13 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
-import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ._model import feasibility_proto, load_model, snapshot, validate_budget
 from .domains import cardinality, compare_domains, intersection_size
 
 if TYPE_CHECKING:
@@ -36,37 +36,16 @@ class Comparison:
             json.dump({"report": self.report, "domains": self.domains}, stream, separators=(",", ":"))
 
 
-def _snapshot(source) -> bytes:
-    if isinstance(source, bytes):
-        return source
-    if isinstance(source, (str, Path)):
-        return Path(source).read_bytes()
-    from google.protobuf import text_format
-    from ortools.sat import cp_model_pb2
-    from ortools.sat.python import cp_model
-
-    if isinstance(source, cp_model.CpModel):
-        source = text_format.Parse(str(source.proto), cp_model_pb2.CpModelProto())
-    if isinstance(source, cp_model_pb2.CpModelProto):
-        return source.SerializeToString(deterministic=True)
-    raise TypeError("expected a CpModel, CpModelProto, binary protobuf bytes, or file path")
-
-
 def _profile(data: bytes, patterns, fixes, upper, stage, budget):
     import ortools
-    from ortools.sat import cp_model_pb2
     from ortools.sat.python import cp_model
 
-    proto = cp_model_pb2.CpModelProto.FromString(data)
-    if proto.HasField("floating_point_objective") or proto.objective.domain:
-        raise ValueError("export an explicit feasibility model preserving any objective domain first")
-    proto.ClearField("objective")
-    proto.ClearField("solution_hint")
+    proto = feasibility_proto(data, fixes, upper)
     names = {}
     projected = {pattern.pattern: {} for pattern in patterns}
     for index, var in enumerate(proto.variables):
         keys = [pattern.pattern for pattern in patterns if pattern.fullmatch(var.name)]
-        if keys or var.name in fixes or var.name in upper:
+        if keys:
             if not var.name or var.name in names:
                 raise ValueError(f"ambiguous projected or fixed variable name: {var.name!r}")
             names[var.name] = index
@@ -75,24 +54,7 @@ def _profile(data: bytes, patterns, fixes, upper, stage, budget):
     for key, selected in projected.items():
         if not selected:
             raise ValueError(f"empty projection {key!r}")
-    bounds = [(name, value, value) for name, value in fixes.items()]
-    bounds.extend((name, cp_model.INT_MIN, value) for name, value in upper.items())
-    for name, lower, limit in bounds:
-        if name not in names:
-            raise ValueError(f"unknown probe variable {name!r}")
-        row = proto.constraints.add().linear
-        row.vars.append(names[name])
-        row.coeffs.append(1)
-        row.domain.extend([lower, limit])
-
-    from google.protobuf import text_format
-
-    # OR-Tools 9.15 exposes a pybind-backed model and a separate wire-format protobuf.
-    model = cp_model.CpModel()
-    model.proto.parse_text_format(text_format.MessageToString(proto))
-    error = model.validate()
-    if error:
-        raise ValueError(error)
+    model = load_model(proto)
     solver = cp_model.CpSolver()
     p = solver.parameters
     p.num_workers = 1
@@ -158,16 +120,12 @@ def compare_models(
     """
     if stage not in ("presolve", "root"):
         raise ValueError("stage must be 'presolve' or 'root'")
-    if not math.isfinite(deterministic_budget) or deterministic_budget <= 0:
-        raise ValueError("deterministic_budget must be finite and positive")
+    validate_budget(deterministic_budget)
     patterns = [project] if isinstance(project, str) else list(project)
     if not patterns or len(patterns) != len(set(patterns)):
         raise ValueError("provide one or more distinct projection patterns")
     compiled = [re.compile(pattern) for pattern in patterns]
     fixes, upper_bounds = dict(fix or {}), dict(upper or {})
-    for name, value in (*fixes.items(), *upper_bounds.items()):
-        if not isinstance(name, str) or not name or type(value) is not int or not -(2**63) <= value < 2**63:
-            raise ValueError("probe assignments require a named variable and a signed 64-bit integer")
     result = {
         "schema_version": 1,
         "stage": stage,
@@ -179,7 +137,7 @@ def compare_models(
     outputs = []
     baseline_names = {}
     details = {} if retain_domains else None
-    for label, data in (("baseline", _snapshot(baseline)), ("candidate", _snapshot(candidate))):
+    for label, data in (("baseline", snapshot(baseline)), ("candidate", snapshot(candidate))):
         summary, raw, domains = _profile(data, compiled, fixes, upper_bounds, stage, deterministic_budget)
         selected_names = {key: set(group) for key, group in raw.items()}
         if label == "baseline":

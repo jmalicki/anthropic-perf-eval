@@ -12,6 +12,7 @@ dependencies = ["ortools>=9.15.6755,<9.16", "protobuf>=6.33.1"]
 
 [project.scripts]
 cpsat-lab = "cpsat_lab.cli:main"
+cpsat-lab-suite = "cpsat_lab.suite_cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["cpsat_lab"]

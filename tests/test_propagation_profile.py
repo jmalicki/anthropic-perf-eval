@@ -119,7 +119,7 @@ for name, path in zip(("x", "y"), sys.argv[1:]):
 def test_standalone_package_cases():
     package = Path(__file__).resolve().parents[1] / "packages" / "cpsat_lab"
     subprocess.run(
-        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "profile_cases.py"],
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "*_cases.py"],
         cwd=package,
         check=True,
     )
