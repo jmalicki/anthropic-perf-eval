@@ -20,7 +20,31 @@ HERE = Path(__file__).parent
 SOURCE = "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
 DONOR = "176c2acc802369222a73c66c611b72a63f19e958bee7281c74bb723811093e47"
 HORIZON = 882
-REFERENCE_MODE_VARIANTS = tuple(f"shift_{i}" for i in (10, 11, 12, 13, 15, 878, 11929, 11992))
+REFERENCE_MODE_VARIANTS = tuple(
+    f"shift_{i}"
+    for i in (
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        876,
+        878,
+        879,
+        943,
+        944,
+        1038,
+        11929,
+        11930,
+        11988,
+        11990,
+        11991,
+        11992,
+        11993,
+        11994,
+    )
+)
 
 
 def dependency_certificate(reasons, roots):
@@ -267,6 +291,7 @@ def main():
     require(donor[goal] == HORIZON + 1 and not replay(source, donor)["violations"], "invalid native donor")
     neighborhood_proof = neighborhood(source, donor, goal)
     producer, candidate, flow_proof = flow_lag(source, donor, goal)
+    neighborhood_with_lag = neighborhood(candidate, donor, goal)
     candidate_bytes = candidate.SerializeToString(deterministic=True)
     hulls = hull_impact(source, candidate, producer)
     if args.export:
@@ -279,6 +304,7 @@ def main():
                 "donor_sha256": DONOR,
                 "target": HORIZON,
                 "neighborhood": neighborhood_proof,
+                "neighborhood_with_flow_lag": neighborhood_with_lag,
                 "unrestricted_flow_lag": flow_proof,
                 "h882_signed_hulls": hulls,
             },
