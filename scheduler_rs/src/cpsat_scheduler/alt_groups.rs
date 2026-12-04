@@ -155,6 +155,14 @@ impl Expansion {
                 if imp.outputs.len() != group.outputs.len() {
                     return Err(format!("group {} implementation {}: output count differs", g, k));
                 }
+                if imp
+                    .outputs
+                    .iter()
+                    .zip(&group.outputs)
+                    .any(|(alternate, inline)| alternate.is_vector() != inline.is_vector())
+                {
+                    return Err(format!("group {} implementation {}: output width differs", g, k));
+                }
                 let start = out.len();
                 for op in &imp.ops {
                     if !used_ids.insert(op.id) {
@@ -775,6 +783,16 @@ mod tests {
     }
 
     #[test]
+    fn alternative_output_width_must_match_the_inline_output() {
+        let (ops, mut group) = program();
+        let scalar = VReg::scalar(102);
+        group.implementations[1].ops[1].dest = Some(scalar);
+        group.implementations[1].outputs[0] = scalar;
+        let error = Expansion::build(&ops, &[group], &is_store, None).unwrap_err();
+        assert!(error.contains("output width differs"), "{error}");
+    }
+
+    #[test]
     fn decomposed_output_lanes_follow_the_selected_vector_definer() {
         let (mut ops, group) = program();
         let vector = VReg::vector(4);
@@ -955,6 +973,9 @@ mod tests {
         ops[4].srcs[0] = Operand::VReg(vector);
         group.outputs = vec![lane];
         group.implementations[0].outputs = vec![lane];
+        let alternate = VReg::scalar(102);
+        group.implementations[1].ops[1].dest = Some(alternate);
+        group.implementations[1].outputs = vec![alternate];
         assert!(Expansion::build(&ops, &[group], &is_store, Some(&aliases))
             .unwrap_err()
             .contains("unsupported vector-group alias"));
