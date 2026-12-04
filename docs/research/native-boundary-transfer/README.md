@@ -17,7 +17,13 @@ The checker extracts unit intervals, signed presence literals, original differen
 
 To construct the separate signed calendar, the checker restricts each active clock to its bin, closes the full graph, and takes the earliest coordinates. It verifies every signed inequality on the resulting single assignment. This assignment can use too many issue slots within a bin. The resource calendar has the converse limitation recorded in the table. Scratch occupancy, remaining non-difference constraints, and exact startup and terminal issue patterns are outside this witness. [Original-clock dates](width32-issue-dates.json.gz) · [Full replay](width32-replay.json)
 
-Run the static replay from the checkout root.
+## The first tick after a seven-tick witness
+
+The fixed-mode seven-tick startup witness issues 32 VALUs and 15 ALUs. A second resource calendar retains all 65 of its issue dates and all 14 final-three-tick issues of the real 883 donor, advanced by one tick. Every ALU and VALU slot on ticks 7 through 878 is occupied. At boundaries 220, 441 and 661 the ALU/VALU totals are 2,571/1,310, 5,223/2,636 and 7,863/3,956. A separate full signed assignment obeys these same bins, all 79 exact endpoint dates, and the exclusion of other jobs from the endpoints. The resource calendar satisfies all cross-quarter compressed lags while violating 20,028 within-quarter lags. [Fixed-donor startup](../native-proof-strength/fixed-donor-startup.md) · [Quarter calendar](quarter-endpoint-issue-dates.json.gz)
+
+The observed startup issue set itself has **no native H882 extension**, even with its individual issue dates and the terminal STORE dates left free. Suppose all active issue clocks outside that 65-job set start at tick 7 or later. The signed graph then permits at most 35 VALUs and 15 ALUs to have started through tick 7. The only possible additional VALUs are c32, c2169 and c942. The donor's fixed workload, four-tick ceiling and terminal allowance require 38 VALUs and at least 27 ALUs by that point. This proves the particular seven-tick partial schedule cannot extend and explains why shared coarse-bin memberships are insufficient to certify native feasibility. Other startup issue sets for these same modes remain open. [Tested release upper bounds and signed assignment](quarter-endpoint-replay.json)
+
+Run the static replays from the checkout root.
 
 ```sh
 study=docs/research/native-boundary-transfer
@@ -25,4 +31,9 @@ PYTHONPATH=packages/cpsat_lab:. python "$study/study.py" \
   docs/research/native-proof-strength/native-control.pb.gz \
   docs/research/native-middle-shifts/donor-905.json.gz \
   "$study/width32-issue-dates.json.gz" --horizon 882 --width 32
+PYTHONPATH=packages/cpsat_lab:. python "$study/study.py" \
+  docs/research/native-proof-strength/native-control.pb.gz \
+  docs/research/native-middle-shifts/donor-905.json.gz \
+  "$study/quarter-endpoint-issue-dates.json.gz" --horizon 882 --boundaries 220 441 661 \
+  --prefix-witness docs/research/native-proof-strength/donor-w7-witness.json.gz --tail-width 3
 ```

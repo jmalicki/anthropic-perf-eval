@@ -77,8 +77,17 @@ def active_edges(n, bounds, signed, jobs):
                     heapq.heappush(frontier, (new, v))
 
 
-def audit(raw, donor_bytes, date_bytes, horizon, width):
-    require(0 < width < horizon, "expected a positive proper bin width")
+def audit(raw, donor_bytes, date_bytes, horizon, width=None, boundaries=(), prefix_events=None, tail_width=0):
+    if width is not None:
+        require(not boundaries and 0 < width < horizon, "expected a positive proper bin width")
+        cuts = list(range(width, horizon, width))
+    else:
+        cuts = list(boundaries)
+        require(
+            bool(cuts) and cuts == sorted(set(cuts)) and 0 < cuts[0] <= cuts[-1] < horizon,
+            "expected distinct interior boundaries in increasing order",
+        )
+    require(0 <= tail_width < horizon, "invalid terminal width")
     donor = json.loads(donor_bytes)
     n, goal, bounds, signed, jobs = signed_graph(raw, donor, horizon)
     rows = json.loads(date_bytes)
@@ -95,13 +104,60 @@ def audit(raw, donor_bytes, date_bytes, horizon, width):
     )
     occupied = Counter((jobs[q], t) for q, t in dates.items())
     require(all(num <= CAPACITY[r] for (r, _), num in occupied.items()), "resource overload")
-    cuts = list(range(width, horizon, width))
     cell = {q: bisect_right(cuts, t) for q, t in dates.items()}
     split = [0, *cuts, horizon]
     clipped = bounds.copy()
     for q, i in cell.items():
         clipped[q] = max(clipped[q], split[i])
         clipped[n + q] = max(clipped[n + q], 1 - split[i + 1])
+    endpoint_stats = {}
+    if prefix_events is not None:
+        prefix = json.loads(prefix_events)
+        construction = prefix["construction"]
+        require(
+            construction["source_sha256"] == sha256(raw).hexdigest() and construction["horizon"] == horizon,
+            "prefix witness belongs to another source or horizon",
+        )
+        w = construction["width"]
+        require(type(w) is int and 0 < w < min(cuts), "invalid prefix width")
+        early = {q: t for q, t in dates.items() if t < w}
+        expected = [(ev["source_clock"], ev["tick"], ev["engine"]) for ev in prefix["witness"]["calendar"]]
+        require(
+            len(expected) == len(early) and set(expected) == {(q, t, jobs[q]) for q, t in early.items()},
+            "prefix events differ from the projected witness",
+        )
+        for q, t in dates.items():
+            if q in early:
+                clipped[q], clipped[n + q] = max(clipped[q], t), max(clipped[n + q], -t)
+            else:
+                clipped[q] = max(clipped[q], w)
+        # If no issue outside this prefix's set is allowed before w, which
+        # remaining issue clocks could release at w? Leave all member dates free.
+        delayed = bounds.copy()
+        for q in jobs.keys() - early.keys():
+            delayed[q] = max(delayed[q], w)
+        close_bounds(delayed, signed, {})
+        possible = {r: sum(delayed[q] <= w for q, resource in jobs.items() if resource == r) for r in CAPACITY}
+        other = {
+            r: [q for q, resource in jobs.items() if resource == r and q not in early and delayed[q] <= w]
+            for r in ("cumul_alu", "cumul_valu")
+        }
+        endpoint_stats.update(
+            prefix_width=w,
+            pinned_prefix_jobs=len(early),
+            prefix_issue_set_upper_by_next_tick=possible,
+            other_alu_valu_eligible=other,
+        )
+    if tail_width:
+        late = {q: t for q, t in dates.items() if t >= horizon - tail_width}
+        donor_late = {q: donor[q] - donor[goal] + horizon for q in jobs if donor[q] >= donor[goal] - tail_width}
+        require(late == donor_late, "terminal issue identities or translated dates differ from donor")
+        for q, t in dates.items():
+            if q in late:
+                clipped[q], clipped[n + q] = max(clipped[q], t), max(clipped[n + q], -t)
+            else:
+                clipped[n + q] = max(clipped[n + q], 1 + tail_width - horizon)
+        endpoint_stats.update(tail_width=tail_width, pinned_tail_jobs=len(late))
     close_bounds(clipped, signed, {})
     # Reconstruct a single set of original coordinates and check both signed
     # arithmetic directions on those same values.
@@ -131,6 +187,7 @@ def audit(raw, donor_bytes, date_bytes, horizon, width):
         r: [sum(num for (engine, t), num in occupied.items() if engine == r and t < b) for b in cuts] for r in CAPACITY
     }
     return {
+        **endpoint_stats,
         "source_sha256": sha256(raw).hexdigest(),
         "donor_sha256": sha256(donor_bytes).hexdigest(),
         "dates_sha256": sha256(date_bytes).hexdigest(),
@@ -160,11 +217,24 @@ if __name__ == "__main__":
     parser.add_argument("donor", type=Path)
     parser.add_argument("dates", type=Path)
     parser.add_argument("--horizon", required=True, type=int)
-    parser.add_argument("--width", required=True, type=int)
+    bins = parser.add_mutually_exclusive_group(required=True)
+    bins.add_argument("--width", type=int)
+    bins.add_argument("--boundaries", type=int, nargs="+")
+    parser.add_argument("--prefix-witness", type=Path)
+    parser.add_argument("--tail-width", type=int, default=0)
     args = parser.parse_args()
     print(
         json.dumps(
-            audit(read_model(args.source), read_model(args.donor), read_model(args.dates), args.horizon, args.width),
+            audit(
+                read_model(args.source),
+                read_model(args.donor),
+                read_model(args.dates),
+                args.horizon,
+                args.width,
+                args.boundaries or (),
+                read_model(args.prefix_witness) if args.prefix_witness else None,
+                args.tail_width,
+            ),
             indent=2,
         )
     )
