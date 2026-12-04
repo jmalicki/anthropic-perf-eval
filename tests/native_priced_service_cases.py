@@ -55,3 +55,12 @@ def test_startup_failure_leaves_receipt_path_available(monkeypatch, tmp_path):
     with pytest.raises(FileNotFoundError):
         main()
     assert not output.exists()
+
+
+def test_rounded_scalar_inequality():
+    m, s, head, tail = z3.Ints("M S head tail")
+    solver = z3.Solver()
+    solver.add(m >= 7, s >= 0, head <= 42, tail <= 24)
+    solver.add(3239 + 8 * s <= head + 12 * (m - 7) + tail)
+    solver.add(3 * m - 2 * s < 815)
+    assert solver.check() == z3.unsat
