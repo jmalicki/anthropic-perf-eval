@@ -1,0 +1,611 @@
+{
+  "target_domains": {
+    "schema_version": 1,
+    "stage": "root",
+    "projections": [
+      "^prefix_core_work_14$",
+      "^c\\d+$",
+      "^alu_c\\d+_\\d+$"
+    ],
+    "fixes": {},
+    "upper": {
+      "makespan": 882
+    },
+    "deterministic_budget_per_arm": 2,
+    "baseline": {
+      "sha256": "0646a2bdfe111299c233927d9f39379493e3b7c57f1950dd8598e57138d11ccd",
+      "ortools_version": "9.15.6755",
+      "status": "UNKNOWN",
+      "deterministic_time": 0.44356690539882554,
+      "budget_reached": false,
+      "branches": 0,
+      "integer_propagations": 144987,
+      "lp_iterations": 1000,
+      "parameters": "random_seed: 0\nmax_deterministic_time: 2\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+      "within_arm": {
+        "^prefix_core_work_14$": {
+          "variables": 1,
+          "relations": {
+            "equal": 1
+          },
+          "baseline_values": 5808,
+          "candidate_values": 5808,
+          "removed_values": 0,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": []
+        },
+        "^c\\d+$": {
+          "variables": 12027,
+          "relations": {
+            "tighter": 12027
+          },
+          "baseline_values": 142224891,
+          "candidate_values": 8271646,
+          "removed_values": 133953245,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "c10000",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            },
+            {
+              "name": "c10001",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            },
+            {
+              "name": "c10002",
+              "baseline": [
+                167,
+                11991
+              ],
+              "candidate": [
+                167,
+                846
+              ]
+            },
+            {
+              "name": "c10003",
+              "baseline": [
+                165,
+                11991
+              ],
+              "candidate": [
+                165,
+                846
+              ]
+            },
+            {
+              "name": "c10004",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            }
+          ]
+        },
+        "^alu_c\\d+_\\d+$": {
+          "variables": 30528,
+          "relations": {
+            "tighter": 30528
+          },
+          "baseline_values": 361176400,
+          "candidate_values": 20824632,
+          "removed_values": 340351768,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "alu_c7133_0",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_1",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_2",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_3",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_4",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "candidate": {
+      "sha256": "488a6deea03122f894009edb05274efece3964fca92d53f173602712b739c5ef",
+      "ortools_version": "9.15.6755",
+      "status": "UNKNOWN",
+      "deterministic_time": 0.6529566854982474,
+      "budget_reached": false,
+      "branches": 0,
+      "integer_propagations": 144992,
+      "lp_iterations": 1000,
+      "parameters": "random_seed: 0\nmax_deterministic_time: 2\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+      "within_arm": {
+        "^prefix_core_work_14$": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 5808,
+          "candidate_values": 5117,
+          "removed_values": 691,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "prefix_core_work_14",
+              "baseline": [
+                0,
+                5807
+              ],
+              "candidate": [
+                691,
+                5807
+              ]
+            }
+          ]
+        },
+        "^c\\d+$": {
+          "variables": 12027,
+          "relations": {
+            "tighter": 12027
+          },
+          "baseline_values": 142224891,
+          "candidate_values": 8271646,
+          "removed_values": 133953245,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "c10000",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            },
+            {
+              "name": "c10001",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            },
+            {
+              "name": "c10002",
+              "baseline": [
+                167,
+                11991
+              ],
+              "candidate": [
+                167,
+                846
+              ]
+            },
+            {
+              "name": "c10003",
+              "baseline": [
+                165,
+                11991
+              ],
+              "candidate": [
+                165,
+                846
+              ]
+            },
+            {
+              "name": "c10004",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            }
+          ]
+        },
+        "^alu_c\\d+_\\d+$": {
+          "variables": 30528,
+          "relations": {
+            "tighter": 30528
+          },
+          "baseline_values": 361176400,
+          "candidate_values": 20824632,
+          "removed_values": 340351768,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "alu_c7133_0",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_1",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_2",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_3",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_4",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "between_arms": {
+      "^prefix_core_work_14$": {
+        "variables": 1,
+        "relations": {
+          "tighter": 1
+        },
+        "baseline_values": 5808,
+        "candidate_values": 5117,
+        "removed_values": 691,
+        "added_values": 0,
+        "newly_fixed": 0,
+        "released": 0,
+        "examples": [
+          {
+            "name": "prefix_core_work_14",
+            "baseline": [
+              0,
+              5807
+            ],
+            "candidate": [
+              691,
+              5807
+            ]
+          }
+        ]
+      },
+      "^c\\d+$": {
+        "variables": 12027,
+        "relations": {
+          "equal": 12027
+        },
+        "baseline_values": 8271646,
+        "candidate_values": 8271646,
+        "removed_values": 0,
+        "added_values": 0,
+        "newly_fixed": 0,
+        "released": 0,
+        "examples": []
+      },
+      "^alu_c\\d+_\\d+$": {
+        "variables": 30528,
+        "relations": {
+          "equal": 30528
+        },
+        "baseline_values": 20824632,
+        "candidate_values": 20824632,
+        "removed_values": 0,
+        "added_values": 0,
+        "newly_fixed": 0,
+        "released": 0,
+        "examples": []
+      }
+    }
+  },
+  "insufficient_prefix": {
+    "schema_version": 1,
+    "stage": "root",
+    "projections": [
+      "^prefix_core_work_14$",
+      "^c\\d+$",
+      "^alu_c\\d+_\\d+$"
+    ],
+    "fixes": {},
+    "upper": {
+      "makespan": 882,
+      "prefix_core_work_14": 690
+    },
+    "deterministic_budget_per_arm": 2,
+    "baseline": {
+      "sha256": "0646a2bdfe111299c233927d9f39379493e3b7c57f1950dd8598e57138d11ccd",
+      "ortools_version": "9.15.6755",
+      "status": "UNKNOWN",
+      "deterministic_time": 0.4435669053988256,
+      "budget_reached": false,
+      "branches": 0,
+      "integer_propagations": 144987,
+      "lp_iterations": 1000,
+      "parameters": "random_seed: 0\nmax_deterministic_time: 2\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+      "within_arm": {
+        "^prefix_core_work_14$": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 5808,
+          "candidate_values": 691,
+          "removed_values": 5117,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "prefix_core_work_14",
+              "baseline": [
+                0,
+                5807
+              ],
+              "candidate": [
+                0,
+                690
+              ]
+            }
+          ]
+        },
+        "^c\\d+$": {
+          "variables": 12027,
+          "relations": {
+            "tighter": 12027
+          },
+          "baseline_values": 142224891,
+          "candidate_values": 8271646,
+          "removed_values": 133953245,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "c10000",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            },
+            {
+              "name": "c10001",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            },
+            {
+              "name": "c10002",
+              "baseline": [
+                167,
+                11991
+              ],
+              "candidate": [
+                167,
+                846
+              ]
+            },
+            {
+              "name": "c10003",
+              "baseline": [
+                165,
+                11991
+              ],
+              "candidate": [
+                165,
+                846
+              ]
+            },
+            {
+              "name": "c10004",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            }
+          ]
+        },
+        "^alu_c\\d+_\\d+$": {
+          "variables": 30528,
+          "relations": {
+            "tighter": 30528
+          },
+          "baseline_values": 361176400,
+          "candidate_values": 20824632,
+          "removed_values": 340351768,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "alu_c7133_0",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_1",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_2",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_3",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            },
+            {
+              "name": "alu_c7133_4",
+              "baseline": [
+                3,
+                11956
+              ],
+              "candidate": [
+                3,
+                779
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "candidate": {
+      "sha256": "488a6deea03122f894009edb05274efece3964fca92d53f173602712b739c5ef",
+      "ortools_version": "9.15.6755",
+      "status": "INFEASIBLE",
+      "deterministic_time": 1.3000000000000003e-07,
+      "budget_reached": false,
+      "branches": 0,
+      "integer_propagations": 0,
+      "lp_iterations": 0,
+      "parameters": "random_seed: 0\nmax_deterministic_time: 2\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true"
+    }
+  }
+}

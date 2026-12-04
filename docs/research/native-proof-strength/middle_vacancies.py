@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ortools.sat import cp_model_pb2
 
-from choice_lags import bounded_middle_issues
+from choice_lags import strengthened_middle_issues
 from drain import drain_bound
 from endpoint import WEIGHTED_CAPACITY, objective_cap, read_model, require, tighten
 from optimizer import MAX, MIN, interior_optional_work, linear, new_var, store_event
@@ -70,7 +70,7 @@ def audit(raw):
     core = proof["required_arithmetic_lanes"]
     require(core == archived["core_lanes"] and proof["interval"] == [END, HORIZON], "drain premises differ")
 
-    _, arithmetic, _ = bounded_middle_issues(raw, HORIZON)
+    _, arithmetic, _ = strengthened_middle_issues(raw, HORIZON)
     charged = interior_optional_work(arithmetic, BEGIN, END)
     require(
         sha256(json.dumps(sorted(charged.items())).encode()).hexdigest() == archived["charged_literals_sha256"]

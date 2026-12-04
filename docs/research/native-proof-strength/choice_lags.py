@@ -110,8 +110,8 @@ def add_optional_budget(model, optional, budget, guard):
     return unit, upper
 
 
-def bounded_middle_issues(raw, horizon):
-    """Project native arithmetic clock bounds including source Boolean lags."""
+def strengthened_middle_issues(raw, horizon):
+    """Bound native active issue clocks using disjunctive consumer deadlines."""
     capped = cp_model_pb2.CpModelProto.FromString(raw)
     objective_cap(capped, horizon)
     booleans = {i for i, var in enumerate(capped.variables) if list(var.domain) == [0, 1]}
@@ -128,12 +128,13 @@ def bounded_middle_issues(raw, horizon):
             latest = max(-max(bounds[end], conditional.get(arm, {}).get(end, bounds[end])) for arm in consumers)
             deadline = min(deadline, latest)
         strengthened.append(replace(issue, deadline=deadline))
+
     return capped, strengthened, lag_counts
 
 
 def certify_middle(raw, horizon):
     proof = certify_cut(raw, horizon)
-    capped, strengthened, lag_counts = bounded_middle_issues(raw, horizon)
+    capped, strengthened, lag_counts = strengthened_middle_issues(raw, horizon)
     optional = interior_optional_work(strengthened, 3, horizon - 3)
     old = proof["optional"]
     require(all(optional[lit] >= value for lit, value in old.items()), "lost a previous middle charge")
