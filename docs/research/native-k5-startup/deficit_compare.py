@@ -13,7 +13,12 @@ spec = importlib.util.spec_from_file_location("native_k5_startup", Path(__file__
 study = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(study)
 build, check_assignment, read_hint, require, SHA, write_receipt = (
-    study.build, study.check_assignment, study.read_hint, study.require, study.SHA, study.write_receipt
+    study.build,
+    study.check_assignment,
+    study.read_hint,
+    study.require,
+    study.SHA,
+    study.write_receipt,
 )
 
 
