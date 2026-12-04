@@ -4,7 +4,8 @@ import argparse
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from shutil import rmtree
+from tempfile import mkdtemp
 
 from kernel_build_args import build_kernel_with_args
 from solver.emission_plan import expand_plan
@@ -59,17 +60,18 @@ def main():
 
 
 def replay(directory, options):
-    outputs = ("schedule.json", "kernel.json")
-    for name in outputs:
-        path = directory / name
-        if os.path.lexists(path):
-            raise FileExistsError(path)
-    with TemporaryDirectory(prefix=".replay-", dir=directory) as staging:
-        staging = Path(staging)
+    result = directory / "compiled"
+    if os.path.lexists(result):
+        raise FileExistsError(result)
+    staging = Path(mkdtemp(prefix=".replay-", dir=directory))
+    try:
         build_replay(directory, staging, options)
-        for name in outputs:
-            # Install complete artifacts atomically and refuse existing paths, including symlinks.
-            os.link(staging / name, directory / name)
+        (staging / "schedule.error.json").unlink(missing_ok=True)
+        # Publish both validated files with one exclusive directory reference.
+        result.symlink_to(staging.name, target_is_directory=True)
+    except Exception:
+        rmtree(staging)
+        raise
 
 
 def build_replay(directory, staging, options):

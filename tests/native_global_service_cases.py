@@ -101,14 +101,13 @@ def test_transferred_solution_keeps_original_coordinates_for_compiler_replay(mon
     verify_assignment(candidate, json.loads(assignment))
 
 
-@pytest.mark.parametrize("name", ["schedule.json", "kernel.json"])
-def test_replay_rejects_a_dangling_output_symlink(monkeypatch, tmp_path, name):
+def test_replay_rejects_a_dangling_output_symlink(monkeypatch, tmp_path):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(root / "docs/research/native-proof-strength"))
     from export_service_variant import replay
 
     outside = tmp_path / "outside"
-    link = tmp_path / name
+    link = tmp_path / "compiled"
     link.symlink_to(outside)
     with pytest.raises(FileExistsError):
         replay(tmp_path, {})
@@ -123,8 +122,7 @@ def test_replay_stages_outputs_and_refuses_replacement(monkeypatch, tmp_path, fa
     monkeypatch.syspath_prepend(str(root / "docs/research/native-proof-strength"))
     import export_service_variant as driver
 
-    outside = tmp_path / "outside"
-    link = tmp_path / "schedule.json"
+    link = tmp_path / "compiled"
 
     def write_staged(directory, staging, options):
         assert directory == tmp_path
@@ -135,7 +133,8 @@ def test_replay_stages_outputs_and_refuses_replacement(monkeypatch, tmp_path, fa
             raise ValueError("invalid replay")
         (staging / "kernel.json").write_text("kernel")
         if failure == "collision":
-            link.symlink_to(outside)
+            link.mkdir()
+            (link / "kernel.json").write_text("competing kernel")
 
     monkeypatch.setattr(driver, "build_replay", write_staged)
     if failure == "validation":
@@ -145,11 +144,11 @@ def test_replay_stages_outputs_and_refuses_replacement(monkeypatch, tmp_path, fa
     elif failure == "collision":
         with pytest.raises(FileExistsError):
             driver.replay(tmp_path, {})
-        assert link.is_symlink()
-        assert not outside.exists()
+        assert (link / "kernel.json").read_text() == "competing kernel"
+        assert not (link / "schedule.json").exists()
         assert set(tmp_path.iterdir()) == {link}
     else:
         driver.replay(tmp_path, {})
-        assert link.read_text() == "schedule"
-        assert (tmp_path / "kernel.json").read_text() == "kernel"
-        assert {path.name for path in tmp_path.iterdir()} == {"schedule.json", "kernel.json"}
+        assert (link / "schedule.json").read_text() == "schedule"
+        assert (link / "kernel.json").read_text() == "kernel"
+        assert {path.name for path in link.iterdir()} == {"schedule.json", "kernel.json"}
