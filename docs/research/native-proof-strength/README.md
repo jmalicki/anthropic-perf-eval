@@ -93,3 +93,14 @@ Run the paired comparison from the repository root. It checks the complete 883 h
 study=docs/research/native-proof-strength
 PYTHONPATH=packages/cpsat_lab:. python "$study/prefix_compare.py" "$study/native-control.pb.gz" --budget 4 --uncut
 ```
+
+The live count adds 124 variables and 276 rows to the store-only formulation. Both complete fixed hints verified at 883. The search used one worker, seed zero, and four deterministic units per arm. The unrestricted store-only proto hash matches the prior optimizer study. [Complete paired receipt](prefix-work-receipt.json)
+
+| Query | Formulation | Incumbent | Observed bound | Deterministic units | Branches | Conflicts |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Unrestricted | Store-only | 883 | 882 | 4.005473 | 8,276 | 0 |
+| Unrestricted | Live prefix | 883 | 882 | 4.003341 | 8,506 | 0 |
+| H882 cutoff | Store-only | — | 882 | 4.000873 | 8,898 | 4 |
+| H882 cutoff | Live prefix | — | 882 | 4.000163 | 9,110 | 3 |
+
+Both cutoff runs stopped with UNKNOWN. The stronger accounting neither improved the unrestricted incumbent nor settled the cutoff within the matched budget. The table measures the unscaled explicit-prefix model. The quotient form was checked exhaustively on the small arithmetic fixture.
