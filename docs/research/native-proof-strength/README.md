@@ -104,3 +104,21 @@ The live count adds 124 variables and 276 rows to the store-only formulation. Bo
 | H882 cutoff | Live prefix | — | 882 | 4.000163 | 9,110 | 3 |
 
 Both cutoff runs stopped with UNKNOWN. The stronger accounting neither improved the unrestricted incumbent nor settled the cutoff within the matched budget. The table measures the unscaled explicit-prefix model. The quotient form was checked exhaustively on the small arithmetic fixture.
+
+## Bounding all optional vector issues
+
+At a makespan of at most 882, at most six of the 256 FMA selects and 67 shared subtract issues can be active in total. This leaves a finite partition by the total number of those issues. The 883-cycle hint uses zero. The certificate retains every original choice in the unrestricted optimizer. [Source-bound receipt and newly charged guard IDs](choice-lags-h882.json)
+
+The native compiler emits 1,280 unconditional and 128 guarded three-variable clock inequalities with a Boolean offset. For example, original row 238039 says that operation 1682 follows operation 1680 by at least one tick plus a Boolean operand. Eliminating that Boolean yields a minimum lag of one tick. When the Boolean is true, the minimum lag is two. The checker extracts these consequences directly from the coefficients, domains and guards. It also recognizes original rows requiring that an active producer have at least one selected consumer. Any upper bound that holds for the producer in every one of those consumer cases holds whenever the producer is active.
+
+With these differences available to clock-bound propagation, all 256 optional vector selects and all 67 shared subtracts issue in the middle when active. The earlier proof charged 128 of these issues. If their active count is K, the middle must now accommodate eight extra lanes per issue. The three-tick launch and drain bounds allow 84 and 64 lanes respectively. The 876 middle ticks allow 52,560 lanes. These sum to 52,708 against 52,655 compulsory lanes, leaving 53 for optional work. Thus eight times K is at most 53, which gives K at most six. The computation uses the supplied horizon and charges only intervals whose conditional issue windows lie entirely inside the middle.
+
+The optional output keeps the original objective. It appends the direct clock projections under their original conditions, the store-credit inequality with the enlarged set of middle charges, and the rounded budget under the exact makespan guard. The standalone finite-domain check enumerates signed offsets, positive and negative guards, one-sided and two-sided clock inequalities, and signed rounded budgets.
+
+```sh
+study=docs/research/native-proof-strength
+python "$study/check_choice_lags.py"
+python "$study/choice_lags.py" "$study/native-control.pb.gz" --horizon 882
+```
+
+Pass `--write-model` with a new file path to save the strengthened unrestricted proto.
