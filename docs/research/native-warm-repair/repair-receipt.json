@@ -1,0 +1,108 @@
+{
+  "full_clock_repair": {
+    "construction": {
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "model_sha256": "6ee3f1a69d0e67be09d1ee498577687c7ea94e0fba61befbed7798ac6b469f71",
+      "target_makespan": 883,
+      "target_shifts": 905,
+      "fixed_mode_mix": true,
+      "fixed_variables": 4502,
+      "projected_fixes": 92,
+      "narrowed_variable_domains": 59054,
+      "guide_hint_variables": 22798,
+      "guide_hint_different_actual_clocks": 64,
+      "original_w7": {
+        "cumul_valu": 27,
+        "cumul_alu": 19,
+        "cumul_load": 14,
+        "cumul_store": 0,
+        "cumul_flow": 7,
+        "lanes": 235
+      }
+    },
+    "result": {
+      "status": "UNKNOWN",
+      "deterministic_budget": 12.0,
+      "deterministic_time": 12.000535623134683,
+      "branches": 0,
+      "conflicts": 0
+    }
+  },
+  "actual_clock_suffix24": {
+    "construction": {
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "model_sha256": "0d360d79afb5be706a11b9f1254e2e0b739e6a33dd3306cda0a76ec5ca377393",
+      "target_makespan": 883,
+      "target_shifts": 905,
+      "fixed_mode_mix": true,
+      "fixed_variables": 22446,
+      "projected_fixes": 92,
+      "suffix": 24,
+      "fixed_actual_suffix_clocks": 17944,
+      "folded": {
+        "resource_intervals_removed": 42652,
+        "fixed_calendar_segments": 113
+      },
+      "narrowed_variable_domains": 59054,
+      "guide_hint_variables": 22798,
+      "guide_hint_different_actual_clocks": 64,
+      "original_w7": {
+        "cumul_valu": 27,
+        "cumul_alu": 19,
+        "cumul_load": 14,
+        "cumul_store": 0,
+        "cumul_flow": 7,
+        "lanes": 235
+      }
+    },
+    "result": {
+      "status": "UNKNOWN",
+      "deterministic_budget": 5.0,
+      "deterministic_time": 5.000036440121996,
+      "branches": 175078,
+      "conflicts": 5539
+    }
+  },
+  "guide_overloads": {
+    "VALU": [
+      [
+        6,
+        7
+      ],
+      [
+        13,
+        7
+      ]
+    ],
+    "ALU": [
+      [
+        6,
+        15
+      ]
+    ],
+    "LOAD": [
+      [
+        3,
+        3
+      ],
+      [
+        5,
+        3
+      ]
+    ],
+    "FLOW": [
+      [
+        1,
+        2
+      ],
+      [
+        2,
+        2
+      ],
+      [
+        3,
+        2
+      ]
+    ]
+  }
+}
