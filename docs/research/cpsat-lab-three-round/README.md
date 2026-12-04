@@ -23,6 +23,12 @@ CP-SAT Lab used the original objective and hint in both arms, one worker, OR-Too
 
 The seed-0 candidate used 24.5% less deterministic work, but the candidate took about 2.48 times as much work at seed 1; seeds 2 and 3 had identical branch and conflict counts with a small difference in deterministic time. The observed benefit is not robust across these four seeds. In a separate endpoint-capacity survey at horizon 53, the weighted arithmetic relaxation had 1,946 compulsory lanes and a total allowance of 3,092 across all 53 ticks; that check did not explain the remaining gap.
 
+## Isolating the optimality proof
+
+With a shared makespan cutoff of 53 and no hint, both formulations proved infeasibility at all four seeds. The original used 0.002213 deterministic units per seed and the extra rows used 0.002216. Separate presolve-only runs reported infeasibility during probing. This explains how cheaply CP-SAT can exclude 53 when asked directly. The unrestricted optimization includes the work of finding 54 and has a different search path. [Cutoff comparison and presolve evidence](../cpsat-lab-three-round-cutoff/README.md)
+
+An alternative implementation intersected the original clock domains with deductions from the precedence graph. The additional lags tightened 1,336 clock domains compared with ordinary closure. Both alternatives again proved infeasibility in presolve. Ordinary closure consumed 0.002174 deterministic units and tighter closure consumed 0.003874, the same at every tested seed. [Domain-closure comparison](../cpsat-lab-three-round-domain/README.md)
+
 ## Reproduction
 
 Pass `--seed 1`, `--seed 2`, or `--seed 3` to reproduce the additional pairs. The input model's uncompressed SHA-256 is `fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34`. The solver assignment hashes to `357e188f9b62bc7a5b371e9e067f30bcdf709d24ea4c1bd05b9866dbbc800365` uncompressed. The lowered kernel hashes to `644fc27758cf50833a90d9e440b7a9374900cda51b79a09fcb7fd2df1df24f19` uncompressed. From the repository root, with OR-Tools 9.15.6755, run under solver slot S:
