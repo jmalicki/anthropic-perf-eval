@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 import sys
 
-from cpsat_lab import compare_proof_effort
 from ortools.sat import cp_model_pb2
 
 STUDY = Path(__file__).resolve().parents[1] / "cpsat-lab-three-round"
@@ -35,6 +34,8 @@ def models():
 
 
 def main():
+    from cpsat_lab import compare_proof_effort
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
