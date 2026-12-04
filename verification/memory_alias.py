@@ -154,12 +154,6 @@ class MemLayout:
 class AliasTerms(Terms):
     """`Terms` whose multiply_add only becomes a select when the condition is provably 0/1."""
 
-    def is_bool(self, tid: int) -> bool:
-        term = self.defs[tid]
-        if term[0] == "%" and self.const_value(term[2]) == 2:
-            return True
-        return super().is_bool(tid)
-
     def fma(self, a: int, b: int, c: int) -> int:
         ca, cb, cc = self.const_value(a), self.const_value(b), self.const_value(c)
         if ca is not None and cb is not None and cc is not None:
@@ -332,6 +326,8 @@ class Z3Encoder:
         self.samples: dict[int, np.ndarray] = {}
         self.sampled_sat = 0  # queries answered by a sampled witness
         self.z3_queries = 0
+        self.translated_hits = 0
+        self._translated_cache: dict[tuple, str] = {}
 
     def _val(self, v: int):
         return z3.BitVecVal(v % MASK, 32, self.ctx)
@@ -454,9 +450,41 @@ class Z3Encoder:
             return z3.If(a == b, one, zero)
         raise ValueError(f"no Z3 encoding for {op!r}")
 
-    def _solve(self, formula, *tids: int) -> str:
+    def _translated(self, tid: int) -> tuple[int | None, int]:
+        """Peel constant additions from an already encoded 32-bit expression."""
+        offset = 0
+        while True:
+            form = self.form[tid]
+            if form[0] == "const":
+                return None, (offset + form[1]) % MASK
+            if form[0] != "+":
+                return tid, offset
+            left, right = form[1:]
+            if self.form[left][0] == "const":
+                offset = (offset + self.form[left][1]) % MASK
+                tid = right
+            elif self.form[right][0] == "const":
+                offset = (offset + self.form[right][1]) % MASK
+                tid = left
+            else:
+                return tid, offset
+
+    def _solve(self, formula, *tids: int, predicate: tuple | None = None) -> str:
+        # Both predicates depend only on a - b modulo 2**32. Peeling additions
+        # leaves the same base terms (and thus exactly the same side constraints).
+        key = None
+        if predicate is not None and len(tids) == 2:
+            a, da = self._translated(tids[0])
+            b, db = self._translated(tids[1])
+            key = (predicate, a, b, (da - db) % MASK)
+            if key in self._translated_cache:
+                self.translated_hits += 1
+                return self._translated_cache[key]
         self.z3_queries += 1
-        return self._solve_z3(formula, *tids)
+        result = self._solve_z3(formula, *tids)
+        if key is not None and len(self._translated_cache) < 8192:
+            self._translated_cache[key] = result
+        return result
 
     def _solve_z3(self, formula, *tids: int) -> str:
         """Check `formula` with the range constraints of the fresh variables of `tids`.
@@ -494,14 +522,14 @@ class Z3Encoder:
         if bool(np.any(diff < np.uint64(wa + wb - 1))):
             self.sampled_sat += 1
             return True
-        return self._solve(overlap_rule(ea, wa, eb, wb, self.ctx), a, b) == "sat"
+        return self._solve(overlap_rule(ea, wa, eb, wb, self.ctx), a, b, predicate=("overlap", wa, wb)) == "sat"
 
     def always_equal(self, a: int, b: int) -> bool:
         ea, eb = self.encode(a), self.encode(b)
         if bool(np.any(self.sample(a) != self.sample(b))):
             self.sampled_sat += 1  # a witness of a != b
             return False
-        return self._solve(ea != eb, a, b) == "unsat"
+        return self._solve(ea != eb, a, b, predicate=("unequal",)) == "unsat"
 
 
 _M = np.uint64(MASK - 1)

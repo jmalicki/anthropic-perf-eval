@@ -46,12 +46,14 @@ from __future__ import annotations
 import argparse
 import collections
 import heapq
+import hashlib
 from itertools import zip_longest
 import json
 import os
 import sys
 import time
 from dataclasses import asdict
+from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -79,14 +81,28 @@ from verification.memory_alias import MemLayout, load_kernel, trace_memory  # no
 # =============================================================================
 
 
-def greedy(g, priority: str = "height") -> list[int]:
+def greedy(g, priority: str = "height", *, project_valu_shift: bool = False) -> list[int]:
     """List-schedule the graph, one co-issue group (usually a single op) at a time.
     `priority`: "height" (longest path to the end first, ties by original cycle) or
-    "original" (original cycle first, i.e. replay the kernel's own order)."""
+    "original" (original cycle first, i.e. replay the kernel's own order).
+    Set `project_valu_shift` to allow synchronous scalar encodings in the calendar.
+    """
     c = condense(g)
     h = heights(g, c)
     m = len(c.members)
-    need = [collections.Counter(g.ops[i].engine for i in c.members[x]) for x in range(m)]
+    capacities = CAP
+    if project_valu_shift:
+        from scripts.research.retiming_price_certificate import issue_resources
+
+        projected, capacities = issue_resources(((op.engine, op.slot) for op in g.ops), CAP, True)
+        need = []
+        for members in c.members:
+            demand = collections.Counter()
+            for i in members:
+                demand.update(projected[i])
+            need.append(demand)
+    else:
+        need = [collections.Counter(g.ops[i].engine for i in members) for members in c.members]
     remaining = [len(p) for p in c.preds]
     earliest = [0] * m
     start = [-1] * g.n
@@ -109,7 +125,7 @@ def greedy(g, priority: str = "height") -> list[int]:
         deferred = []
         while heap:
             _, x = heapq.heappop(heap)
-            if any(used[e] + k > CAP[e] for e, k in need[x].items()):
+            if any(used[e] + k > capacities[e] for e, k in need[x].items()):
                 deferred.append(x)
                 continue
             used.update(need[x])
@@ -200,6 +216,79 @@ def _recover_shifted(g, schedule, eligible, revectorized=()):
     return shifted
 
 
+def certified_price_floor(g, heads, heights, lower, certificate, *, shiftable, flexible_alu, cutoff_budget=0):
+    """Verify the price on the model's own edges and issue demands."""
+    from scripts.research.retiming_price_certificate import Graph, integer, issue_resources, verify
+
+    target = integer(certificate.horizon, "horizon", 1)
+    earlier = integer(certificate.earlier, "earlier shift")
+    later = integer(certificate.later, "later shift")
+    result = {"target": target}
+    if target < lower:
+        return result | {"status": "dominated"}
+    if (shiftable or flexible_alu) and not certificate.project_valu_shift:
+        return result | {"status": "incompatible encoding"}
+    cycles = [op.cycle for op in g.ops]
+    # Below the target, every schedule has heads[i] <= start[i] <= target - heights[i].
+    # A proof that excludes only part of that interval cannot tighten global makespan.
+    if any(
+        max(0, tick - earlier) > head or tick + later < target - tail
+        for tick, head, tail in zip(cycles, heads, heights, strict=True)
+    ):
+        return result | {"status": "incompatible radius"}
+    demand, capacities = issue_resources(((op.engine, op.slot) for op in g.ops), CAP, certificate.project_valu_shift)
+    # Scalar members of an optional octet still count toward arithmetic
+    # lane work at their issue ticks. They need no ALU slot if fused.
+    for i in flexible_alu:
+        demand[i].pop("alu")
+    graph = Graph(cycles, demand, g.preds(), capacities, project_valu_shift=certificate.project_valu_shift)
+    if cutoff_budget:
+        from scripts.research.retiming_price_propagation import propagate
+
+        conditional = propagate(graph, certificate, cutoff_budget)
+        checked = conditional.result
+        graph_key = (
+            [(op.cycle, op.engine, op.slot) for op in g.ops],
+            sorted(g.edges.items()),
+            sorted(shiftable),
+            sorted(flexible_alu),
+        )
+        result.update(
+            cutoff_tests=conditional.cutoff_tests,
+            proved_cutoffs=[asdict(cut) for cut in conditional.proved_cutoffs],
+            graph_sha256=hashlib.sha256(json.dumps(graph_key, separators=(",", ":")).encode()).hexdigest(),
+            certificate_sha256=hashlib.sha256(
+                json.dumps(asdict(certificate), separators=(",", ":"), sort_keys=True).encode()
+            ).hexdigest(),
+        )
+    else:
+        checked = verify(graph, certificate)
+    result.update(asdict(checked))
+    if checked.status in ("capacity_infeasible", "precedence_infeasible"):
+        result["bound"] = target + 1
+    return result
+
+
+def price_issue_domains(groups, lower, upper, cutoffs):
+    """Intersect proved cutoffs and propagate the resulting precedence domains."""
+    lows = [max(lower[i] for i in members) for members in groups.members]
+    highs = [min(upper[i] for i in members) for members in groups.members]
+    for cut in cutoffs:
+        group = groups.group[cut["operations"][0]]
+        threshold = cut["tick"]
+        if cut["at_or_before"]:
+            highs[group] = min(highs[group], threshold)
+        else:
+            lows[group] = max(lows[group], threshold + 1)
+    for group in groups.order:
+        for pred, lag in groups.preds[group]:
+            lows[group] = max(lows[group], lows[pred] + lag)
+    for group in reversed(groups.order):
+        for succ, lag in groups.succs[group]:
+            highs[group] = min(highs[group], highs[succ] - lag)
+    return [lows[group] for group in groups.group], [highs[group] for group in groups.group]
+
+
 class RetimingBackendError(IndexError):
     """The known retiming presolve exception also occurred without a hint."""
 
@@ -253,6 +342,9 @@ def cpsat(
     project_valu_shift: bool = False,
     revectorize_alu: bool = False,
     target_horizon: int | None = None,
+    price_certificates=(),
+    price_cutoff_budget: int = 0,
+    use_hint: bool = True,
     retry_without_hint: bool = False,
 ):
     """Minimise makespan over the graph; returns (start, shifted op set, info dict)."""
@@ -274,22 +366,65 @@ def cpsat(
     floor = capacity_window_floor(g, lo, h, shiftable, flexible_alu=flexible_alu) if use_capacity_floor else None
     lower = max(critical_path, floor["bound"]) if floor else critical_path
     horizon = target_horizon if target_horizon is not None else max(s + 1 for s in hint)
-    if horizon < critical_path:
+    price_bound = 0
+    price_info = {}
+    cutoffs = []
+    if price_certificates and horizon >= critical_path:
+        candidates = sorted(price_certificates, key=lambda candidate: candidate.horizon, reverse=True)
+        checks = []
+        remaining = price_cutoff_budget
+        for certificate in candidates:
+            budget = remaining if certificate.horizon >= horizon else 0
+            price = certified_price_floor(
+                g, lo, h, lower, certificate, shiftable=shiftable, flexible_alu=flexible_alu, cutoff_budget=budget
+            )
+            checks.append(price)
+            price_bound = price.get("bound", 0)
+            remaining -= price.get("cutoff_tests", 0)
+            cutoffs.extend(price.get("proved_cutoffs", ()))
+            if price_bound or price["status"] == "dominated":
+                break
+        price_info["price_floor"] = checks[-1]
+        if len(candidates) > 1:
+            price_info["price_checks"] = checks
+        lower = max(lower, price_bound)
+    upper = [horizon - height for height in h]
+    contradictory_domains = False
+    if cutoffs and price_bound <= horizon:
+        previous_lo, previous_hi = lo, upper
+        lo, upper = price_issue_domains(c, lo, upper, cutoffs)
+        contradictory_domains = any(a > b for a, b in zip(lo, upper, strict=True))
+        price_info["price_tightened_ops"] = sum(
+            a > want_a or b < want_b for a, want_a, b, want_b in zip(lo, previous_lo, upper, previous_hi, strict=True)
+        )
+        price_info["price_newly_fixed_ops"] = sum(
+            a == b and want_a != want_b
+            for a, want_a, b, want_b in zip(lo, previous_lo, upper, previous_hi, strict=True)
+        )
+        lower = max(lower, max(a + height for a, height in zip(lo, h, strict=True)))
+    if horizon < critical_path or price_bound > horizon or contradictory_domains:
+        if contradictory_domains:
+            price_bound = max(price_bound, horizon + 1)
+        proof_source = "critical_path" if horizon < critical_path else "resource_price"
+        if contradictory_domains:
+            proof_source = "resource_price_domains"
         return (
             None,
             set(),
             {
                 "status": "INFEASIBLE",
-                "bound": critical_path,
+                "bound": max(critical_path, price_bound),
                 "critical_path": critical_path,
                 "capacity_floor": floor,
                 "horizon": horizon,
                 "deterministic_time": 0.0,
                 "stop": "proof",
+                "proof_source": proof_source,
+                **price_info,
             },
         )
     m = cp_model.CpModel()
-    start = [m.NewIntVar(lo[i], horizon - h[i], f"s{i}") for i in range(g.n)]
+    start = [m.NewIntVar(lo[i], upper[i], f"s{i}") for i in range(g.n)]
     for (s, d), lat in sorted(g.edges.items()):
         m.Add(start[d] >= start[s] + lat)
     makespan = m.NewIntVar(min(lower, horizon), horizon, "makespan")
@@ -316,7 +451,8 @@ def cpsat(
         by_engine["valu"].append((m.new_optional_fixed_size_interval_var(start[lanes[0]], 1, fused, ""), 1))
         for lane in lanes:
             vector_choices[lane].append(fused)
-        m.add_hint(fused, 0)
+        if use_hint:
+            m.add_hint(fused, 0)
     scalar_guards = {}
     for lane, options in vector_choices.items():
         if len(options) == 1:
@@ -324,7 +460,8 @@ def cpsat(
         else:
             scalar = m.new_bool_var(f"scalar_{lane}")
             m.add_exactly_one([scalar, *options])
-            m.add_hint(scalar, 1)
+            if use_hint:
+                m.add_hint(scalar, 1)
             scalar_guards[lane] = scalar
     for i, op in enumerate(g.ops):
         e = op.engine
@@ -344,15 +481,18 @@ def cpsat(
             shift_vars[i] = s
             by_engine["valu"].append((m.NewOptionalFixedSizeIntervalVar(start[i], 1, ~s, f"v{i}"), 1))
             by_engine["alu"].append((m.NewOptionalFixedSizeIntervalVar(start[i], 1, s, f"a{i}"), VLEN))
-            m.AddHint(s, 0)
+            if use_hint:
+                m.AddHint(s, 0)
         else:
             by_engine[e].append((m.NewFixedSizeIntervalVar(start[i], 1, f"i{i}"), 1))
     for e, cap in capacities.items():
         if issues := by_engine[e]:
             m.AddCumulative([iv for iv, _ in issues], [d for _, d in issues], cap)
-    for i in range(g.n):
-        m.AddHint(start[i], min(max(hint[i], lo[i]), horizon - h[i]) if target_horizon is not None else hint[i])
-    m.AddHint(makespan, horizon)
+    if use_hint:
+        for i in range(g.n):
+            tick = min(max(hint[i], lo[i]), upper[i]) if target_horizon is not None or cutoffs else hint[i]
+            m.AddHint(start[i], tick)
+        m.AddHint(makespan, horizon)
     m.Minimize(makespan)
     solver = cp_model.CpSolver()
     p = solver.parameters
@@ -387,6 +527,7 @@ def cpsat(
         "branches": response.num_branches,
         "critical_path": critical_path,
         "capacity_floor": floor,
+        **price_info,
     }
     if attempts:
         info["attempts"] = [
@@ -414,13 +555,20 @@ def cpsat(
 # =============================================================================
 
 
-def emit(g, start: list[int], shifted: set[int] | frozenset[int] = frozenset(), revectorized=()) -> list[dict]:
+def emit(
+    g,
+    start: list[int],
+    shifted: set[int] | frozenset[int] = frozenset(),
+    revectorized=(),
+    *,
+    preserve_empty_ticks: bool = False,
+) -> list[dict]:
     """Materialize issue cycles and any selected arithmetic encodings."""
     fusions = verified_octets(g.ops, start, revectorized)
     replaced = {lane for lanes in fusions.values() for lane in lanes[1:]}
     if fusions and any(start[b] < start[a] + lag for (a, b), lag in g.edges.items()):
         raise ValueError("re-encoded schedule violates original lane dependencies")
-    T = max(start) + 1
+    T = max(start, default=-1) + 1
     bundles: list[dict] = [collections.defaultdict(list) for _ in range(T)]
     for i, op in enumerate(g.ops):
         if i in replaced:
@@ -436,8 +584,8 @@ def emit(g, start: list[int], shifted: set[int] | frozenset[int] = frozenset(), 
             b[op.engine].append(list(op.slot))
     if fusions and any(len(slots) > CAP[engine] for bundle in bundles for engine, slots in bundle.items()):
         raise ValueError("re-encoded schedule exceeds physical issue capacity")
-    if not all(bundles) and any(lag > 1 for lag in g.edges.values()):
-        # Keep empty issue ticks when compressing the calendar could shorten a supplied lag.
+    if preserve_empty_ticks or (not all(bundles) and any(lag > 1 for lag in g.edges.values())):
+        # Charge empty ticks when exact clocks or non-unit lags matter.
         return [dict(b) if b else {"alu": []} for b in bundles]
     return [dict(b) for b in bundles if b]
 
@@ -459,9 +607,9 @@ def main() -> int:
     ap.add_argument("--scheduler", choices=("greedy", "cpsat"), default="cpsat")
     ap.add_argument(
         "--hint",
-        choices=("greedy", "original"),
+        choices=("greedy", "original", "none"),
         default="greedy",
-        help="CP-SAT warm start: our greedy schedule or the kernel's own",
+        help="CP-SAT warm start: greedy, the kernel's own schedule, or no hint",
     )
     ap.add_argument("--cpsat-deterministic-time", type=float, default=120.0)
     ap.add_argument("--cpsat-time-limit", type=float, default=3600.0, help="wall-clock backstop")
@@ -475,6 +623,19 @@ def main() -> int:
     ap.add_argument("--valu-shift", action="store_true", help="allow VALU->ALU shift (encoding change)")
     ap.add_argument("--revectorize-alu", action="store_true", help="allow optional re-vectorization of ALU octets")
     ap.add_argument("--target-horizon", type=int, help="upper bound on CP-SAT issue cycles")
+    ap.add_argument(
+        "--cpsat-price-certificate",
+        type=Path,
+        action="append",
+        help="verify a price against the actual CP-SAT graph before search (repeatable)",
+    )
+    ap.add_argument(
+        "--cpsat-price-cutoff-budget",
+        type=int,
+        default=0,
+        help="also try this many conditional price cutoffs at the active horizon",
+    )
+    ap.add_argument("--both-headers", action="store_true", help="lift the union of seven- and eight-word header edges")
     ap.add_argument(
         "--value-deps",
         action="store_true",
@@ -492,8 +653,23 @@ def main() -> int:
         ap.error("--seeds must be nonnegative")
     if args.target_horizon is not None and args.target_horizon <= 0:
         ap.error("--target-horizon must be positive")
-    if args.scheduler != "cpsat" and (args.revectorize_alu or args.target_horizon is not None):
-        ap.error("re-vectorization and target horizon require CP-SAT")
+    if args.scheduler != "cpsat" and (
+        args.revectorize_alu or args.target_horizon is not None or args.cpsat_price_certificate is not None
+    ):
+        ap.error("re-vectorization, target horizon and price certificates require CP-SAT")
+    if args.cpsat_price_cutoff_budget < 0 or (args.cpsat_price_cutoff_budget and not args.cpsat_price_certificate):
+        ap.error("--cpsat-price-cutoff-budget needs a nonnegative value and a price certificate for nonzero work")
+    if args.both_headers and args.graph:
+        ap.error("--both-headers constructs the union graph and cannot be combined with --graph")
+    certificates = []
+    if args.cpsat_price_certificate:
+        from scripts.research.retiming_price_certificate import Certificate
+
+        for path in args.cpsat_price_certificate:
+            try:
+                certificates.append(Certificate.from_json(json.loads(path.read_text())))
+            except (OSError, TypeError, KeyError, ValueError) as exc:
+                ap.error(f"{path}: {exc}")
     try:
         bundles, layout = load_kernel(args.kernel)
     except ValueError as e:
@@ -517,6 +693,13 @@ def main() -> int:
         cached_ops = ((op.cycle, op.engine, op.slot) for op in g.ops)
         if any(source != cached for source, cached in zip_longest(source_ops, cached_ops)):
             ap.error("saved graph does not match the supplied kernel's original cycles and slots")
+    elif args.both_headers:
+        from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
+
+        try:
+            g = lift_tape(bundles, [layout, ExtendedHeader(layout.forest_height, layout.batch_size, layout.rounds)])
+        except ValueError as exc:
+            ap.error(str(exc))
     else:
         g = lift(bundles, layout)
     original = [o.cycle for o in g.ops]
@@ -524,7 +707,7 @@ def main() -> int:
         if not args.graph:
             ap.error("--value-deps needs --graph")
         g = value_dependency_graph(g)
-    if check_schedule(g, original):
+    if not args.both_headers and check_schedule(g, original):
         print("the kernel's own schedule violates its lifted graph; refusing to reschedule", file=sys.stderr)
         return 2
     result = {
@@ -562,6 +745,9 @@ def main() -> int:
             project_valu_shift=args.project_valu_shift,
             revectorize_alu=args.revectorize_alu,
             target_horizon=args.target_horizon,
+            price_certificates=certificates,
+            price_cutoff_budget=args.cpsat_price_cutoff_budget,
+            use_hint=args.hint != "none",
         )
         revectorized = info.get("revectorized", ())
         result["cpsat"] = info | {

@@ -122,6 +122,8 @@ class Terms:
             return True
         if term[0] == "&":
             return self.const_value(term[1]) == 1 or self.const_value(term[2]) == 1
+        if term[0] == "%" and self.const_value(term[2]) == 2:
+            return True
         if term[0] == "sel":
             return self.is_bool(term[2]) and self.is_bool(term[3])
         return False
@@ -149,9 +151,7 @@ class Terms:
             return self.const(ca * cb + cc)
         for cond, delta in ((a, b), (b, a)):
             dterm = self.defs[delta]
-            if dterm[0] == "-" and dterm[2] == c:
-                if not self.is_bool(cond):
-                    self.unproven_bool_conds.add(cond)
+            if dterm[0] == "-" and dterm[2] == c and self.is_bool(cond):
                 return self.select(cond, dterm[1], c)
             # A constant delta gives a Boolean select with true arm base + delta modulo 2**32.
             if dterm[0] == "const" and self.is_bool(cond):

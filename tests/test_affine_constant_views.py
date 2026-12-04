@@ -65,3 +65,71 @@ def test_existing_uniform_carrier_must_still_hold_all_lanes_at_the_reader():
 def test_fixed_count_provider_refuses_a_statically_unreachable_suffix():
     with pytest.raises(ValueError, match="every measured bundle"):
         compact([{"flow": [["halt"]]}, {"load": [["const", 1, 3]]}], {}, set())
+
+
+def test_computed_uniform_coefficient_retires_only_its_exclusive_producer():
+    from scripts.address_forms_producer import _G
+    from solver.count_bounds.affine_constant_views import cut
+
+    def source(v):
+        return {"VReg": {"id": v}}
+
+    def op(oid, engine, opcode, operands):
+        return {"id": oid, "dest": f"v{oid}_v", "engine": engine, "opcode": opcode, "srcs": operands}
+
+    ops = [
+        op(1, "load", "const", [{"Imm": 2}]),
+        op(2, "valu", "vbroadcast", [source(1)]),
+        op(3, "valu", "multiply_add", [source(2), source(2), source(2)]),
+        op(4, "load", "const", [{"Imm": 9}]),
+        op(5, "valu", "vbroadcast", [source(4)]),
+        op(6, "valu", "multiply_add", [source(100), source(3), source(5)]),
+        op(7, "valu", "multiply_add", [source(100), source(5), source(3)]),
+        op(8, "alu", "+", [source(4), source(0)]),
+    ]
+    program = [{obj["engine"]: [[obj["opcode"]]]} for obj in ops]
+    pairs = [[((6, 9), 100, 6, 3, 3, 5), ((9, 6), 100, 7, 3, 5, 3)]]
+
+    def locate(oid):
+        return oid - 1, ops[oid - 1]["engine"], 0
+
+    facts = _G({"ssa_ops": ops})
+    views, removed = cut(facts, pairs, locate, program)
+    assert set(views) == {locate(6), locate(7)}
+    assert removed == {locate(3), locate(5)}
+    # A separate use of a coefficient lane keeps its whole vector producer live.
+    facts.lanes[3] = (400,)
+    facts.readers[400].append(ops[-1])
+    with pytest.raises(ValueError, match="other readers"):
+        cut(facts, pairs, locate, program)
+
+
+def test_demanded_select_binding_uses_original_slot_and_exact_relocation():
+    from solver.count_bounds.affine_constant_views import relocated_select_bindings
+    from verification.kernel_dataflow import check
+
+    select = ["vselect", 4, 8, 16, 24]
+    old = {"id": 21, "engine": "flow", "opcode": "vselect", "cycle": 1, "slot": list(map(str, select))}
+    vector = {"VReg": {"id": 1, "width": "vector"}}
+    zero = {"id": 1, "engine": "valu", "opcode": "vbroadcast", "dest": "v1_v", "cycle": 0, "srcs": [{"Imm": 0}]}
+    demanded = {
+        "id": 21,
+        "engine": "flow",
+        "opcode": "demanded_packet_select",
+        "dest": "v21_v",
+        "cycle": 1,
+        "srcs": [vector] * 5 + [{"Imm": 0}],
+    }
+    graph = {"ssa_ops": [zero, demanded], "vector_group_lanes": {}, "ops": [old]}
+    original = [{}, {"flow": [select]}]
+    mapped = relocated_select_bindings(graph, original, {4: 2, 8: 6, 16: 14, 24: 22}, 3)
+    assert mapped["ssa_ops"] is graph["ssa_ops"]
+    assert mapped["ops"][0]["cycle"] == 4
+    assert mapped["ops"][0]["slot"] == ["vselect", 2, 6, 14, 22]
+    assert old["cycle"] == 1 and old["slot"][1:] == ["4", "8", "16", "24"]
+    relocated = [{}, {}, {}, {}, {"flow": [["vselect", 2, 6, 14, 22]]}]
+    assert check(relocated, mapped).ok
+    relocated[-1]["flow"][0][3:5] = [22, 14]
+    assert any(f.kind == "missing-select" for f in check(relocated, mapped).findings)
+    with pytest.raises(ValueError, match="missing or ambiguous"):
+        relocated_select_bindings(graph, [{}, {}], {}, 3)
