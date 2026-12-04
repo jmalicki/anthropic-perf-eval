@@ -31,6 +31,15 @@ Both native logs emitted the hint-search and regular-search phase markers. The c
 
 The checked original-objective composite carrying the S905 donor hint has SHA-256 `a06ab54b40c8a982cab9968ebdb873a89f4af5c1755d9f34263ef4e461818e3c`.
 
+## What the adjacent diagnostics establish
+
+- On the primary five-tick projection at 882 with `c1 ≥ 3`, exact static LP certificates put net startup service at 248 with the original clause translation, `6851/41` after the local issue rows, and 150 after adding shared-clock conservation. The required service is 151. In a separate matched CP-SAT decision on that projection, the original clauses returned UNKNOWN at 2.000062 deterministic units. The combined local and shared rows proved INFEASIBLE at 0.099045. Both root-only probes returned UNKNOWN. [Primary certificates and solver receipts](https://github.com/jmalicki/anthropic-perf-eval/pull/591)
+- The independently emitted 884-cycle reserve graph needs 143 net lanes in its corresponding delayed branch. An integral assignment replays against the strengthened projection at 146, so that branch survives this projection. [Reserve transfer and integral witness](https://github.com/jmalicki/anthropic-perf-eval/pull/595)
+- On the full primary graph, the certified lower bound and replayed 883-cycle incumbent put the optimum in [882,883]. Both 64-unit full-model decisions above leave 882 open. On the reduced four-group, three-round clock-only case, both arms proved 37 cycles with identical branch and conflict counts. The matched deterministic work was 0.155090 versus 0.155279, with no observed improvement from those clock rows. [Full-model receipt](composite-decision-receipt.json) · [Reduced clock-only comparison](https://github.com/jmalicki/anthropic-perf-eval/pull/597)
+- One exact rational point for a fixed 882-cycle endpoint and mode tuple simultaneously satisfies the signed middle-clock precedences and the start-date sums of all five engines. Each engine also admits an integer calendar on its own. The joined calendars still violate source precedences, so cross-engine timing for that tuple remains open. [Middle-clock moment certificate and calendar replay](https://github.com/jmalicki/anthropic-perf-eval/pull/594)
+
+The direct native follow-up compares the original model with exact clock channels, local issue rows, and shared-clock conservation at `M = 882, c1 ≥ 3`, with all other original modes and store owners free. For a joint middle-calendar test, retain the checked endpoint tuple, couple integer issue dates across engines with the original precedences, and replay any candidate against the complete source. [Direct native clock-lowering experiment](https://github.com/jmalicki/anthropic-perf-eval/pull/593) · [Endpoint fixture and replay scope](https://github.com/jmalicki/anthropic-perf-eval/pull/594)
+
 ## Reproduce
 
 From the repository root in the project OR-Tools environment:
