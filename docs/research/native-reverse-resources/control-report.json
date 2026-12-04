@@ -1,0 +1,10 @@
+{
+  "status": "FEASIBLE",
+  "objective": 883.0,
+  "bound": 880.0,
+  "deterministic_time": 4.001136439881588,
+  "branches": 9295,
+  "conflicts": 0,
+  "integer_propagations": 8062769,
+  "lp_iterations": 12234
+}
