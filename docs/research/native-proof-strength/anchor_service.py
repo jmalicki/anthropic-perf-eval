@@ -117,7 +117,7 @@ def main():
         report = compare_models(
             baseline,
             model,
-            lower={model.variables[i].name: t for i, t in dates.items()},
+            fix={f"service_{model.variables[i].name}_ge_{t}": 1 for i, t in dates.items()},
             upper={"makespan": 882},
             project="^total_shifted_ops$",
             stage="root",
