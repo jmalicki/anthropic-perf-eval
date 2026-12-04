@@ -17,6 +17,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native-proof-stren
 from endpoint import read_model  # noqa: E402
 
 
+def root_domains(source, tightened):
+    resource = next(row.cumulative for row in source.constraints if row.name == "cumul_flow")
+    clocks = sorted({i for interval in resource.intervals for i in source.constraints[interval].interval.start.vars})
+    domains = [(i, list(tightened[i].domain)) for i in clocks]
+    return {
+        "original_flow_clocks": len(clocks),
+        "original_flow_domain_values": sum(
+            hi - lo + 1 for _, domain in domains for lo, hi in zip(domain[::2], domain[1::2], strict=True)
+        ),
+        "original_flow_fixed_clocks": sum(len(domain) == 2 and domain[0] == domain[1] for _, domain in domains),
+        "original_flow_domains_sha256": sha256(json.dumps(domains, separators=(",", ":")).encode()).hexdigest(),
+    }
+
+
 def experiment(source, data, seeds, budget, root):
     for arm in ("original", "add", "replace"):
         proto, transform = (source, {}) if arm == "original" else rewrite_flow(source, replace=arm == "replace")
@@ -43,9 +57,11 @@ def experiment(source, data, seeds, budget, root):
                 raise ValueError(result.solution_info)
             feasible = status in (cp_model.FEASIBLE, cp_model.OPTIMAL)
             tightened = result.tightened_variables
-            root_makespan_domain = None
-            if root and len(tightened) == len(proto.variables) and len(proto.objective.vars) == 1:
-                root_makespan_domain = list(tightened[proto.objective.vars[0]].domain)
+            root_makespan_domain = root_flow_domains = None
+            if root and len(tightened) == len(proto.variables):
+                if len(proto.objective.vars) == 1:
+                    root_makespan_domain = list(tightened[proto.objective.vars[0]].domain)
+                root_flow_domains = root_domains(source, tightened)
             yield {
                 "source_sha256": sha256(data).hexdigest(),
                 "model_sha256": data_digest,
@@ -60,6 +76,7 @@ def experiment(source, data, seeds, budget, root):
                 "bound": result.best_objective_bound if feasible else bounds[-1] if bounds else None,
                 "objective": result.objective_value if feasible else None,
                 "root_makespan_domain": root_makespan_domain,
+                "root_flow_domains": root_flow_domains,
                 "branches": result.num_branches,
                 "conflicts": result.num_conflicts,
                 "integer_propagations": result.num_integer_propagations,

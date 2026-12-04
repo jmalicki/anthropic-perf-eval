@@ -17,6 +17,19 @@ Each source has one equivalent unguarded `NoOverlap`, so replacement neutralizes
 
 OR-Tools 9.15 can expand small AllDifferent domains and otherwise has a bounds propagator for the integer expressions. The full source has over 10 million event/value pairs if each original clock hull is enumerated, and 882 expressions exceed the default cut-size setting of 64. The full comparison uses the root stopping stage with the ordinary expansion policy. [Expansion rules](https://github.com/google/or-tools/blob/v9.15/ortools/sat/cp_model_expand.cc) · [Bounds loader](https://github.com/google/or-tools/blob/v9.15/ortools/sat/cp_model_loader.cc) · [Parameter defaults](https://github.com/google/or-tools/blob/v9.15/ortools/sat/sat_parameters.proto)
 
+## Reduced optimization
+
+All nine runs proved the original optimum of 54 cycles. The table reports consumed deterministic units under the budget of three per arm.
+
+| Seed | Original | Add AllDifferent | Replace FLOW rows |
+| --- | ---: | ---: | ---: |
+| 0 | 1.578333 | 1.036703 | 1.292228 |
+| 1 | 1.198168 | 0.711589 | 1.874445 |
+| 2 | 0.610877 | 2.377035 | 1.128130 |
+
+Adding AllDifferent reduced the proof effort for seeds 0 and 1 and increased it for seed 2. Replacement improved on the original for seed 0 and took more deterministic effort for seeds 1 and 2. [Raw reduced results](reduced.jsonl)
+
+
 ## Reproduce
 
 Run from the repository root with OR-Tools 9.15.6755 under solver slot S. The three arms in each run use one worker, randomized search with matched seeds, and zero gap limits.
