@@ -5,14 +5,13 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
-import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ._model import feasibility_proto, load_model, snapshot
+from ._model import feasibility_proto, load_model, snapshot, validate_budget
 from .domains import cardinality, compare_domains, intersection_size
 
 if TYPE_CHECKING:
@@ -121,8 +120,7 @@ def compare_models(
     """
     if stage not in ("presolve", "root"):
         raise ValueError("stage must be 'presolve' or 'root'")
-    if not math.isfinite(deterministic_budget) or deterministic_budget <= 0:
-        raise ValueError("deterministic_budget must be finite and positive")
+    validate_budget(deterministic_budget)
     patterns = [project] if isinstance(project, str) else list(project)
     if not patterns or len(patterns) != len(set(patterns)):
         raise ValueError("provide one or more distinct projection patterns")

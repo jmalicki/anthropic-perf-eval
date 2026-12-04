@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ._model import load_model, snapshot
+from ._model import load_model, snapshot, validate_budget
 
 if TYPE_CHECKING:
     from ortools.sat import cp_model_pb2
@@ -90,8 +90,7 @@ def compare_proof_effort(
     """
     import ortools
 
-    if isinstance(deterministic_budget, bool) or not math.isfinite(deterministic_budget) or deterministic_budget <= 0:
-        raise ValueError("deterministic_budget must be finite and positive")
+    validate_budget(deterministic_budget)
     budget = float(deterministic_budget)
     baseline_data, candidate_data = snapshot(baseline), snapshot(candidate)
     baseline_model, sense = _prepare(baseline_data, "baseline")

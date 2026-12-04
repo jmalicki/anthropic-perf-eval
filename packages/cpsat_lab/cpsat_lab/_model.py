@@ -1,6 +1,12 @@
 """Model snapshots and feasibility probes shared by CP-SAT Lab diagnostics."""
 
+import sys
 from pathlib import Path
+
+
+def validate_budget(budget: float) -> None:
+    if type(budget) not in (int, float) or not 0 < budget <= sys.float_info.max:
+        raise ValueError("deterministic_budget must be finite and positive")
 
 
 def snapshot(source) -> bytes:

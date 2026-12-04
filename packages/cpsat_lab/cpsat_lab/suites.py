@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ._model import snapshot
+from ._model import snapshot, validate_budget
 from .profile import Comparison, compare_models
 
 if TYPE_CHECKING:
@@ -95,12 +94,6 @@ def _suite_summary(probes: list[dict]) -> dict:
     }
 
 
-def _validate_budget(budget: float) -> None:
-    if type(budget) in (int, float) and 0 < budget <= sys.float_info.max:
-        return
-    raise ValueError("deterministic_budget must be finite and positive")
-
-
 def run_suite(
     baseline: ModelSource,
     candidate: ModelSource,
@@ -113,7 +106,7 @@ def run_suite(
     """Run an ordered suite against the same snapshots of both input models."""
     if not isinstance(name, str) or not name.strip():
         raise ValueError("provide a nonempty suite name")
-    _validate_budget(deterministic_budget)
+    validate_budget(deterministic_budget)
     probes = tuple(probes)
     if not probes or any(not isinstance(probe, Probe) for probe in probes):
         raise ValueError("provide one or more Probe instances")
@@ -122,7 +115,7 @@ def run_suite(
         raise ValueError("provide a distinct nonempty name for every probe")
     for probe in probes:
         if probe.deterministic_budget is not None:
-            _validate_budget(probe.deterministic_budget)
+            validate_budget(probe.deterministic_budget)
 
     baseline_data, candidate_data = snapshot(baseline), snapshot(candidate)
     measurements = []

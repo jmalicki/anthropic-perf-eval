@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import hashlib
-import math
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ._model import feasibility_proto, load_model, snapshot
+from ._model import feasibility_proto, load_model, snapshot, validate_budget
 
 if TYPE_CHECKING:
     from ortools.sat import cp_model_pb2
@@ -35,8 +34,7 @@ def probe_value(
     import ortools
     from ortools.sat.python import cp_model
 
-    if not math.isfinite(deterministic_budget) or deterministic_budget <= 0:
-        raise ValueError("deterministic_budget must be finite and positive")
+    validate_budget(deterministic_budget)
     if not isinstance(variable, str) or not variable:
         raise ValueError("variable must be an explicit variable name")
     fixes, upper_bounds = dict(fix or {}), dict(upper or {})
