@@ -41,6 +41,12 @@ The [five-tick projection](load_startup.py) retains the source Boolean encodings
 
 Each upper bound is below the necessary 151. Together with the previously proved 60M−8K ≥ 52877, these three exclusions give the table above. The older row also gives M ≥ 882. At M = 883, M−L ≥ 879 and the older row give L ≤ 4 and K ≤ 12, hence 2L+K ≤ 20. For every additional tick, the upper bound on L increases by one and the integer upper bound on K increases by at most eight. Consequently 2L+K ≤ 5 + 15(M−882) for all M ≥ 883. This extends the 882-cycle constraint to every horizon without adding a cutoff flag. The regression checks this integer implication using Z3. [Global workload proof](global-service.md)
 
+## Transfer to a second compiler export
+
+The reserve compiler graph with the alternative shallow-address choice has an independently emitted 884-cycle hint. Running the same weighted checker on this export gives 52,433 downstream lane units, 47 units of head service and 64 in the drain. This also proves M−L ≥ 879. The optional version charges 256 selected vector intervals, all finishing before the drain. The original 884-cycle assignment replays with both inequalities. [Compiler export recipe](https://github.com/jmalicki/anthropic-perf-eval/pull/564)
+
+With only makespan capped at 882 and all original instruction choices free, the original reserve graph reported L in [0,678] at the root. One optional weighted row reduced the range to [0,3]. Both probes stopped UNKNOWN with zero branches, using 0.197276 and 0.197031 deterministic units respectively. The five-tick mode-dependent inequality was measured on the first export only. [Reserve input hashes, workload counts and root report](load-startup-reserve.json.gz)
+
 ## Reproduction
 
 Use the original native export in this directory and the four-row binary from the [mandatory LOAD fan study](https://github.com/jmalicki/anthropic-perf-eval/pull/575). The checker verifies both digests and builds the shared comparison baseline with six prior constraints. Each output path must be fresh.
@@ -55,3 +61,5 @@ python -m scripts.build_slot run --slot S --who load-mix --minutes 8 \
 ```
 
 Use `--export` for the original-objective candidate binary or `--optimize 16` for a matched native optimization report. Run the focused regressions with `python -m pytest -q tests/test_native_weighted_landmark.py`.
+
+For the second compiler export, run `python "$study/weighted_landmark.py" "$scratch/reserve.pb" "$scratch/reserve-load.json" --root-budget 1` in the solver slot. It replays the complete source hint on both augmented models and runs the root comparison for the optional row.

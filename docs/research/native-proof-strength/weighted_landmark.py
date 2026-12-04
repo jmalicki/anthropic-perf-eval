@@ -74,6 +74,8 @@ def _build_weighted(raw: bytes, *, include_optional):
     n = len(proof.variables)
     require(anchor != goal, "expected different landmark and makespan clocks")
     add_choice_lags(proof, {i for i, variable in enumerate(proof.variables) if list(variable.domain) == [0, 1]})
+    tasks = task_list(proof)
+    require(tasks.count(("cumul_load", anchor, None)) == 1, "expected a mandatory unit LOAD on the landmark clock")
     release, _ = active_relative(proof, anchor)
     deadline, tail_geometry = active_relative(proof, goal)
     drain = drain_bound(proof, *tail_geometry)
@@ -90,7 +92,7 @@ def _build_weighted(raw: bytes, *, include_optional):
     def add_possible(engine, clock, guard):
         releases[engine].append(release(clock, guard))
 
-    for engine, clock, guard in task_list(proof):
+    for engine, clock, guard in tasks:
         if engine not in WEIGHT:
             continue
         if guard is not None:
@@ -184,3 +186,49 @@ def _build_weighted(raw: bytes, *, include_optional):
         report["optional_active_in_hint"] = optional_active
         report["weighted_row_lower"] = limit
     return candidate, report
+
+
+def main():
+    """Build the workload rows on another native export and compare its LOAD domain."""
+    import argparse
+    import json
+    import math
+    from pathlib import Path
+
+    from endpoint import read_model, objective_cap
+    from joint_flow_order import hint_values, verify_assignment
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--root-budget", type=float)
+    parser.add_argument("--horizon", type=int, default=882)
+    args = parser.parse_args()
+    if args.root_budget is not None:
+        require(math.isfinite(args.root_budget) and args.root_budget > 0, "expected positive deterministic budget")
+    require(args.horizon > 0, "expected positive horizon")
+    raw = read_model(args.source)
+    source = cp_model_pb2.CpModelProto.FromString(raw)
+    values = hint_values(source)
+    verify_assignment(source, values)
+    report = {}
+    for name, builder in (("constant", build_weighted), ("optional", build_weighted_optional)):
+        model, report[name] = builder(raw)
+        verify_assignment(model, values)
+        if name == "optional" and args.root_budget is not None:
+            from cpsat_lab import compare_models
+
+            objective_cap(source, args.horizon)
+            objective_cap(model, args.horizon)
+            comparison = compare_models(
+                source, model, stage="root", project="c1", retain_domains=True, deterministic_budget=args.root_budget
+            )
+            report["horizon"] = args.horizon
+            report["root"] = comparison.report | {"domains": comparison.domains}
+    with args.output.open("x") as stream:
+        json.dump(report, stream, indent=2, allow_nan=False)
+        stream.write("\n")
+
+
+if __name__ == "__main__":
+    main()
