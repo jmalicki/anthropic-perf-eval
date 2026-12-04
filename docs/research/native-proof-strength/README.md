@@ -8,6 +8,8 @@ A pair of unconditional resource constraints now exposes the 882 lower bound dir
 
 The total shift count also connects decisions at opposite ends of this schedule. In an 882-cycle root probe with the same four terminal stores as the reference, missing one vector opportunity at startup can spend the last available slot. Accounting for that vacancy fixes eight named terminal instruction modes before branching. Separate queries leave every store date and mode free to test whether the stronger deductions help decide the zero-slack case. [Native choices, proof and paired probes](saturated-drain.md)
 
+A third original-variable constraint couples scalar and vector service across the entire schedule. It proves that at 882 cycles the shift count plus optional vector choices is at most 919. The derivation uses positive precedence paths inside each possible final store and a four-tick startup bound. [All-horizon inequality and full-model decision](priced-service.md)
+
 ## What the model already implies
 
 The extractor finds 52,655 compulsory arithmetic lanes directly in the cumulatives. It counts mandatory unit issues and 3,816 Boolean switches with identical weighted demand on both sides. One vector issue costs eight lanes and one scalar issue costs one. The 39,944 potential arithmetic intervals keep their original presences. Unbalanced switches can add work and make no contribution to this lower bound.
