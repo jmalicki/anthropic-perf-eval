@@ -14,6 +14,8 @@ from endpoint import require
 from joint_flow import replay
 from optional_pair_reduced_calibration import make_candidate
 
+WITNESS_SHA256 = "4fc1f9f9b6d310eda263d545878fae2a5e1fe7e0419eb28a4c10181a5d3c2b94"
+
 
 def verify(payload):
     raw, candidate, audit = make_candidate("native")
@@ -32,6 +34,7 @@ def verify(payload):
     )
     value = assignment[objective.vars[0]]
     require(value == payload["objective"], "objective mismatch")
+    require(value == 79, "expected the recorded 79-cycle witness")
     return {
         "source_sha256": audit["source_sha256"],
         "candidate_sha256": audit["candidate_sha256"],
@@ -50,6 +53,7 @@ def main():
     args = parser.parse_args()
     if args.replay:
         compressed = args.replay.read_bytes()
+        require(sha256(compressed).hexdigest() == WITNESS_SHA256, "witness digest mismatch")
         payload = json.loads(gzip.decompress(compressed))
         print(json.dumps({"witness_sha256": sha256(compressed).hexdigest(), **verify(payload)}), flush=True)
         return
@@ -75,6 +79,7 @@ def main():
     }
     verification = verify(payload)
     witness = gzip.compress(json.dumps(payload, separators=(",", ":")).encode(), mtime=0)
+    require(sha256(witness).hexdigest() == WITNESS_SHA256, "unexpected witness digest")
     with (args.capture / "witness.json.gz").open("xb") as f:
         f.write(witness)
     response = solver.response_proto
