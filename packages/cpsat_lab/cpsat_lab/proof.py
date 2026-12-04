@@ -92,6 +92,7 @@ def compare_proof_effort(
     candidate: str | Path | bytes | cp_model.CpModel | cp_model_pb2.CpModelProto,
     *,
     deterministic_budget: float = 8,
+    random_seed: int = 0,
 ) -> dict:
     """Solve both original inputs with one worker and the same deterministic budget.
 
@@ -101,6 +102,8 @@ def compare_proof_effort(
     import ortools
 
     validate_budget(deterministic_budget)
+    if type(random_seed) is not int or not -(2**31) <= random_seed < 2**31:
+        raise ValueError("random_seed must be a signed 32-bit integer")
     budget = float(deterministic_budget)
     baseline_data, candidate_data = snapshot(baseline), snapshot(candidate)
     baseline_model, sense = _prepare(baseline_data, "baseline")
@@ -110,7 +113,7 @@ def compare_proof_effort(
 
     parameters = {
         "num_workers": 1,
-        "random_seed": 0,
+        "random_seed": random_seed,
         "max_deterministic_time": budget,
         "absolute_gap_limit": 0,
         "relative_gap_limit": 0,

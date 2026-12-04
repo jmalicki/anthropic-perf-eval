@@ -1,0 +1,175 @@
+{
+  "runs": [
+    {
+      "source_sha256": "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34",
+      "rows": {
+        "source_unguarded": 40,
+        "source_guarded": 4,
+        "added": 88
+      },
+      "h53_temporal": {
+        "before_edges": 4678,
+        "after_edges": 4702,
+        "tightened_domain_endpoints": 1336,
+        "before_makespan": [
+          52,
+          53
+        ],
+        "after_makespan": [
+          52,
+          53
+        ]
+      },
+      "comparison": {
+        "schema_version": 1,
+        "ortools_version": "9.15.6755",
+        "objective_sense": "minimize",
+        "deterministic_budget_per_arm": 4.0,
+        "parameters": {
+          "num_workers": 1,
+          "random_seed": 1,
+          "max_deterministic_time": 4.0,
+          "absolute_gap_limit": 0,
+          "relative_gap_limit": 0,
+          "mip_compute_true_objective_bound": true
+        },
+        "baseline": {
+          "sha256": "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34",
+          "status": "OPTIMAL",
+          "objective_kind": "integer",
+          "objective_scaling_exact": null,
+          "incumbent": 54.0,
+          "best_objective_bound": 54.0,
+          "deterministic_time": 1.1981681922975347,
+          "branches": 30985,
+          "conflicts": 484
+        },
+        "candidate": {
+          "sha256": "8a2c49319c3db42ad25402142d8c53972658799109b0fcc4ae03790d15a8c398",
+          "status": "OPTIMAL",
+          "objective_kind": "integer",
+          "objective_scaling_exact": null,
+          "incumbent": 54.0,
+          "best_objective_bound": 54.0,
+          "deterministic_time": 2.9661771738334304,
+          "branches": 69441,
+          "conflicts": 1918
+        }
+      }
+    },
+    {
+      "source_sha256": "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34",
+      "rows": {
+        "source_unguarded": 40,
+        "source_guarded": 4,
+        "added": 88
+      },
+      "h53_temporal": {
+        "before_edges": 4678,
+        "after_edges": 4702,
+        "tightened_domain_endpoints": 1336,
+        "before_makespan": [
+          52,
+          53
+        ],
+        "after_makespan": [
+          52,
+          53
+        ]
+      },
+      "comparison": {
+        "schema_version": 1,
+        "ortools_version": "9.15.6755",
+        "objective_sense": "minimize",
+        "deterministic_budget_per_arm": 4.0,
+        "parameters": {
+          "num_workers": 1,
+          "random_seed": 2,
+          "max_deterministic_time": 4.0,
+          "absolute_gap_limit": 0,
+          "relative_gap_limit": 0,
+          "mip_compute_true_objective_bound": true
+        },
+        "baseline": {
+          "sha256": "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34",
+          "status": "OPTIMAL",
+          "objective_kind": "integer",
+          "objective_scaling_exact": null,
+          "incumbent": 54.0,
+          "best_objective_bound": 54.0,
+          "deterministic_time": 0.6108773869190681,
+          "branches": 18299,
+          "conflicts": 195
+        },
+        "candidate": {
+          "sha256": "8a2c49319c3db42ad25402142d8c53972658799109b0fcc4ae03790d15a8c398",
+          "status": "OPTIMAL",
+          "objective_kind": "integer",
+          "objective_scaling_exact": null,
+          "incumbent": 54.0,
+          "best_objective_bound": 54.0,
+          "deterministic_time": 0.6110290319190275,
+          "branches": 18299,
+          "conflicts": 195
+        }
+      }
+    },
+    {
+      "source_sha256": "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34",
+      "rows": {
+        "source_unguarded": 40,
+        "source_guarded": 4,
+        "added": 88
+      },
+      "h53_temporal": {
+        "before_edges": 4678,
+        "after_edges": 4702,
+        "tightened_domain_endpoints": 1336,
+        "before_makespan": [
+          52,
+          53
+        ],
+        "after_makespan": [
+          52,
+          53
+        ]
+      },
+      "comparison": {
+        "schema_version": 1,
+        "ortools_version": "9.15.6755",
+        "objective_sense": "minimize",
+        "deterministic_budget_per_arm": 4.0,
+        "parameters": {
+          "num_workers": 1,
+          "random_seed": 3,
+          "max_deterministic_time": 4.0,
+          "absolute_gap_limit": 0,
+          "relative_gap_limit": 0,
+          "mip_compute_true_objective_bound": true
+        },
+        "baseline": {
+          "sha256": "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34",
+          "status": "OPTIMAL",
+          "objective_kind": "integer",
+          "objective_scaling_exact": null,
+          "incumbent": 54.0,
+          "best_objective_bound": 54.0,
+          "deterministic_time": 0.6012613015307501,
+          "branches": 20571,
+          "conflicts": 403
+        },
+        "candidate": {
+          "sha256": "8a2c49319c3db42ad25402142d8c53972658799109b0fcc4ae03790d15a8c398",
+          "status": "OPTIMAL",
+          "objective_kind": "integer",
+          "objective_scaling_exact": null,
+          "incumbent": 54.0,
+          "best_objective_bound": 54.0,
+          "deterministic_time": 0.601413080530715,
+          "branches": 20571,
+          "conflicts": 403
+        }
+      }
+    }
+  ]
+}
