@@ -148,6 +148,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
+    ("cpsat_select_precedence_pairs", "select_precedence_pairs"),
     ("cpsat_symmetry_rows", "symmetry_rows"),
     ("cpsat_random_seed", "random_seed"),
     ("choice_restrictions", "choice_restrictions"),
@@ -1015,16 +1016,19 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "LP relaxations and cuts of cumulatives; see docs/CPSAT_CONFIG_ABLATION.md.")
     group.add_argument("--cpsat-probing-level", type=int, choices=[0, 1, 2, 3], default=None,
                        help="CP-SAT cp_model_probing_level (default: 2)")
+    group.add_argument("--cpsat-select-precedence-pairs", action=argparse.BooleanOptionalAction, default=None,
+                       help="Add implied guarded pairwise precedence rows for select latency (default: off).")
     group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer exact affine FMA alternatives for Boolean selects of scalar broadcasts "
                             "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
-    group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed"], default=None,
+    group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed", "engine_load"], default=None,
                        help="Extra makespan lower-bound rows (default: none). floor: one proved constant head/tail bound. "
                             "static: the floor plus per-engine head/tail "
                             "energy rows from static longest-path heads and tails. factored_static: the same rows with "
                             "shared counts for repeated Boolean work terms. bucketed: static plus "
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
-                            "See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
+                            "engine_load: aggregate selected issue work by engine instead of the legacy "
+                            "direct capacity rows. See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
     group.add_argument("--cpsat-makespan-lower-bound", type=certified_lower_bound, default=None, metavar="CERT",
                        help="Certified makespan lower bound for the full-kernel CP-SAT model: a certificate JSON from "
                             "scripts/research/time_indexed_bound.py --certify (the time-indexed relaxation of the same "

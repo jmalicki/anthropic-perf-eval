@@ -24,7 +24,7 @@ use super::config::{
 };
 #[cfg(feature = "cpsat")]
 use super::makespan_rows::{
-    add_makespan_rows, projected_bound, projected_paths, static_paths, OpClasses, RowCaps, WorkContext,
+    add_makespan_rows, projected_bound, projected_paths, static_paths, EngineLoad, OpClasses, RowCaps, WorkContext,
 };
 #[cfg(feature = "cpsat")]
 use super::validation::{
@@ -648,8 +648,9 @@ pub fn schedule_ssa_cpsat(
         }
         None => ops,
     };
-    if alt_exp.is_some() && !matches!(tuning.makespan_rows, MakespanRows::None | MakespanRows::Floor) {
-        return Err("alternative groups: use --cpsat-makespan-rows floor".to_string());
+    let exact_engine_load = tuning.makespan_rows == MakespanRows::EngineLoad;
+    if alt_exp.is_some() && !exact_engine_load && !matches!(tuning.makespan_rows, MakespanRows::None | MakespanRows::Floor) {
+        return Err("alternative groups: use --cpsat-makespan-rows floor or engine_load".to_string());
     }
     let n = ops.len();
 
@@ -1964,6 +1965,10 @@ pub fn schedule_ssa_cpsat(
         }).unzip()
     });
 
+    // Defer these optional implied rows until after normal precedence compaction.
+    // Each tuple keeps the original guards and optional-operation presence checks.
+    let mut select_pair_rows: Vec<(IntVar, LinearExpr, Vec<BoolVar>, Vec<usize>, String)> = Vec::new();
+
     // 6c-bis. CSE shared SUB: constraints per group (Phase A: SUB on VALU only); its
     // variables were created in section 4
     let mut cse_shared_sub_valu_intervals: Vec<IntervalVar> = Vec::new();
@@ -1976,6 +1981,19 @@ pub fn schedule_ssa_cpsat(
                 let c = model.add_ge(LinearExpr::from(sub_cycle_var), times[producer].visible());
                 model.set_constraint_name(c, &format!("cse_sub_after_producer_{}_g{}", producer, g));
                 model.only_enforce_if(c, [sub_active_var]);
+                if tuning.select_precedence_pairs && select_choice_with_fma_delay.contains(&producer) {
+                    if let Some(choice) = times[producer].fma_chosen() {
+                        let base = times[producer].visible_with_latency(LinearExpr::default());
+                        select_pair_rows.push((
+                            sub_cycle_var, base.clone(), vec![sub_active_var], vec![],
+                            format!("cse_select_pair_weak_{}_g{}", producer, g),
+                        ));
+                        select_pair_rows.push((
+                            sub_cycle_var, base + 1, vec![sub_active_var, choice], vec![],
+                            format!("cse_select_pair_strong_{}_g{}", producer, g),
+                        ));
+                    }
+                }
             }
 
             // Only the two subtract operands are read here. The condition may
@@ -2089,10 +2107,7 @@ pub fn schedule_ssa_cpsat(
                 SelectChoiceMode::Optimize => {
                     let choice_var = times[dep_idx].fma_chosen().expect("Optimize has choice var");
                     // consumer >= dep_cycle + 1 + (1 if FMA else 0). Use auxiliary 0-1 int.
-                    let extra = model.new_int_var_with_name(
-                        [(0, 1)],
-                        format!("select_fma_extra_{}_{}", dep_idx, idx),
-                    );
+                    let extra = model.new_bool_var_with_name(format!("select_fma_extra_{}_{}", dep_idx, idx));
                     let c = model.add_eq(LinearExpr::from(extra), LinearExpr::from(choice_var));
                     model.set_constraint_name(c, &format!("select_fma_extra_{}_{}", dep_idx, idx));
                     let c = model.add_ge(
@@ -2115,7 +2130,25 @@ pub fn schedule_ssa_cpsat(
                         alt_enforce(&mut model, c, &[idx, dep_idx]);
                         model.set_constraint_name(c, &format!("select_prec_{}_{}_dep_{}_opt", idx, lane_i, dep_idx));
                     }
-                    select_fma_extra_vars.insert((dep_idx, idx), extra);
+                    if tuning.select_precedence_pairs {
+                        let base = times[dep_idx].visible_with_latency(LinearExpr::default());
+                        for (pair_i, target) in std::iter::once(times[idx].issue())
+                            .chain(consumer_lanes.iter().copied()).enumerate()
+                        {
+                            let guards: Vec<BoolVar> = when.into_iter().collect();
+                            select_pair_rows.push((
+                                target, base.clone(), guards.clone(), vec![idx, dep_idx],
+                                format!("select_pair_weak_{}_{}_{}", idx, dep_idx, pair_i),
+                            ));
+                            let mut strong_guards = guards;
+                            strong_guards.push(extra);
+                            select_pair_rows.push((
+                                target, base.clone() + 1, strong_guards, vec![idx, dep_idx],
+                                format!("select_pair_strong_{}_{}_{}", idx, dep_idx, pair_i),
+                            ));
+                        }
+                    }
+                    select_fma_extra_vars.insert((dep_idx, idx), extra.into());
                 }
             }
         }
@@ -2163,6 +2196,12 @@ pub fn schedule_ssa_cpsat(
     if verbose && window.is_some() {
         eprintln!("  Window: {} ops left out of the cumulatives", window_pruned.len());
     }
+
+    // Collect the unit issue intervals before appending exterior reservations.
+    let mut engine_loads = Vec::new();
+    let track_load = |group: Option<OptionalConstraintGroup>| {
+        exact_engine_load && group.is_none_or(|group| !disable_optional_constraint_groups.contains(&group))
+    };
 
     // One constant interval per occupied segment. Adding its exact demand is equivalent to
     // reducing the engine's available capacity by that amount in every covered cycle.
@@ -2228,6 +2267,28 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
+        if track_load(Some(OptionalConstraintGroup::CapacityValu)) {
+            // For each counted shared SUB, activity implies at least one guarded precedence
+            // to an FMA cycle. Require this even if CSE groups were supplied by the caller.
+            let contained_subs = cse_groups.into_iter().flatten().zip(&cse_shared_sub_valu_intervals)
+                .filter_map(|(group, &interval)| {
+                    let consumers = group.consumer_indices.iter().copied();
+                    let has_fma_cycle = |idx: usize| times[idx].fma_cycle().is_some();
+                    let contained = match select_choice_mode {
+                        SelectChoiceMode::ForceFma => consumers.clone().any(has_fma_cycle),
+                        SelectChoiceMode::Optimize => {
+                            let mut choices = consumers.filter(|idx| select_choice_vars.contains_key(idx)).peekable();
+                            choices.peek().is_some() && choices.all(has_fma_cycle)
+                        }
+                        SelectChoiceMode::ForceVselect => false,
+                    };
+                    contained.then_some(interval)
+                });
+            engine_loads.push(EngineLoad::collect(
+                &model, Engine::Valu, valu_cap, valu_intervals.iter().copied().chain(contained_subs),
+            ));
+        }
+
         // Add shared SUB intervals from CSE groups (Phase A: one per group when sub_active)
         for iv in &cse_shared_sub_valu_intervals {
             valu_intervals.push(*iv);
@@ -2279,6 +2340,9 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
+        if track_load(Some(OptionalConstraintGroup::CapacityAlu)) {
+            engine_loads.push(EngineLoad::collect(&model, Engine::Alu, alu_cap, alu_intervals.iter().copied()));
+        }
         add_reservations(&mut model, Engine::Alu, &mut alu_intervals, &mut alu_demands);
         if !alu_intervals.is_empty() {
             let max_demand = *alu_demands.iter().max().unwrap_or(&0);
@@ -2319,6 +2383,9 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
+        if track_load(Some(OptionalConstraintGroup::CapacityLoad)) {
+            engine_loads.push(EngineLoad::collect(&model, Engine::Load, load_cap, load_intervals.iter().copied()));
+        }
         add_reservations(&mut model, Engine::Load, &mut load_intervals, &mut load_demands);
         if !load_intervals.is_empty() {
             let max_demand = *load_demands.iter().max().unwrap_or(&0);
@@ -2345,6 +2412,9 @@ pub fn schedule_ssa_cpsat(
         let mut intervals: Vec<IntervalVar> =
             store_ops.iter().map(|&idx| alt_interval(&mut model, idx)).collect();
         let mut demands: Vec<i64> = vec![1; intervals.len()];
+        if track_load(None) {
+            engine_loads.push(EngineLoad::collect(&model, Engine::Store, store_cap, intervals.iter().copied()));
+        }
         add_reservations(&mut model, Engine::Store, &mut intervals, &mut demands);
         if !intervals.is_empty() {
             let max_demand = *demands.iter().max().unwrap_or(&0);
@@ -2436,6 +2506,9 @@ pub fn schedule_ssa_cpsat(
             );
         }
 
+        if track_load(Some(OptionalConstraintGroup::CapacityFlow)) {
+            engine_loads.push(EngineLoad::collect(&model, Engine::Flow, flow_cap, flow_intervals.iter().copied()));
+        }
         add_reservations(&mut model, Engine::Flow, &mut flow_intervals, &mut flow_demands);
         if !flow_intervals.is_empty() {
             let max_demand = *flow_demands.iter().max().unwrap_or(&0);
@@ -2445,17 +2518,23 @@ pub fn schedule_ssa_cpsat(
                 max_demand,
                 flow_cap
             );
-            // With one Flow slot the cumulative and the no-overlap state the same thing; the
-            // optional group FlowCumulative leaves the cumulative out in that case.
-            let cumulative_is_duplicate = flow_cap == 1
+            // At capacity one, positive-length intervals with unit demands are equivalent
+            // to no-overlap, including unit-demand calendar reservations.
+            let has_equivalent_no_overlap = flow_cap == 1
+                && flow_demands.iter().all(|&demand| demand == 1)
+                && issue_calendar.is_none_or(|calendar| {
+                    calendar.reserved.iter().filter(|r| r.engine == Engine::Flow).all(|r| r.start < r.end)
+                });
+            let cumulative_is_duplicate = has_equivalent_no_overlap
                 && disable_optional_constraint_groups.contains(&OptionalConstraintGroup::FlowCumulative);
             if !cumulative_is_duplicate {
                 let c = model.add_cumulative(flow_intervals.clone(), flow_demands, flow_cap);
                 model.set_constraint_name(c, "cumul_flow");
             }
-            // Redundant with cumulative(1): no two Flow intervals overlap when present.
-            let c = model.add_no_overlap(flow_intervals);
-            model.set_constraint_name(c, "no_overlap_flow");
+            if has_equivalent_no_overlap {
+                let c = model.add_no_overlap(flow_intervals);
+                model.set_constraint_name(c, "no_overlap_flow");
+            }
         }
     }
 
@@ -4166,7 +4245,19 @@ pub fn schedule_ssa_cpsat(
         && (alu_count > 0 || shiftable_count > 0);
 
     // Direct capacity constraints link makespan to the encoding choices.
-    let total_shifted_ops = {
+    let total_shifted_ops = if exact_engine_load {
+        // Every issue or FMA cycle is nonnegative and <= max_cycle. Shifted lanes are
+        // bounded by completion, and each counted shared SUB by its active FMA consumer.
+        // Summing per-cycle slot usage over [0, makespan) yields the aggregate row.
+        let mut added = 0;
+        for load in engine_loads {
+            added += usize::from(load.add_row(&mut model, makespan));
+        }
+        if verbose {
+            eprintln!("  Engine-load makespan rows: {}", added);
+        }
+        None
+    } else {
         let zero_var = model.new_int_var([(0, 0)]);
         let sum_shift: LinearExpr = shiftable_valu.iter().map(|idx| shift_vars[idx]).collect();
         // Sharing replaces 2*n coefficients by n in the definition and 3 for the count.
@@ -4209,7 +4300,7 @@ pub fn schedule_ssa_cpsat(
         // LIVENESS_SPECIFICATION.md T15: cumulative implies these inequalities (proof uses T14).
         // So every solution feasible without them is feasible with them; propagation-only.
         // Formulas must match the cumulative: VALU ops = valu_count - s + select_valu_contrib (s = number shifted to ALU);
-        // ALU ops = alu_count + 8*s. So 6*makespan >= VALU_ops and 12*makespan >= ALU_ops.
+        // ALU ops = alu_count + VLEN*s. The coefficient of makespan is the machine capacity.
         if add_capacity_valu {
             // VALU ops of the selects on the multiply-add path, per select as lowering emits them
             // (SsaOp::select_fma_valu_ops): 1 with a precomputed delta or a CSE-shared SUB, else
@@ -4231,24 +4322,29 @@ pub fn schedule_ssa_cpsat(
             for v in eliminate_vb_vars.values() {
                 select_valu_contrib = select_valu_contrib - LinearExpr::from(*v);
             }
-            // 6*makespan >= valu_count - s + select_valu_contrib (s = number shifted to ALU; redundant with cumul_valu per T15)
-            let lhs = LinearExpr::from(makespan) * 6 + s.clone() - select_valu_contrib;
+            let lhs = LinearExpr::from(makespan) * valu_cap + s.clone() - select_valu_contrib;
             let rhs = model.new_int_var([(valu_count, valu_count)]);
             let c = model.add_ge(lhs, LinearExpr::from(rhs));
             model.set_constraint_name(c, "capacity_valu");
         }
-        // ALU: 12*makespan >= alu_count + 8*s (s = number shifted to ALU; redundant with cumul_alu per T15)
+        // ALU: alu_cap*makespan >= alu_count + VLEN*s (redundant with cumul_alu per T15).
         if add_capacity_alu {
             let alu_const = model.new_int_var([(alu_count, alu_count)]);
-            let lhs = LinearExpr::from(makespan) * 12 - s.clone() * 8;
+            let lhs = LinearExpr::from(makespan) * alu_cap - s.clone() * VLEN as i64;
             let c = model.add_ge(lhs, LinearExpr::from(alu_const));
             model.set_constraint_name(c, "capacity_alu");
         }
-        // Flow: makespan >= flow_base + sum(const_add_imm) - sum(select_fma)  =>  makespan + z - y >= flow_base
+        // Flow: flow_base includes SelectChoice ops. In Optimize, z removes the ones that
+        // take the FMA path. In ForceFma they all take that path and have no choice literal.
+        let flow_base = if select_choice_mode == SelectChoiceMode::ForceFma {
+            flow_base - select_choice_count
+        } else {
+            flow_base
+        };
         if !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::CapacityFlow)
             && (flow_base > 0 || const_choice_count > 0 || select_choice_count > 0)
         {
-            let lhs = LinearExpr::from(makespan) + z.clone() - y.clone();
+            let lhs = LinearExpr::from(makespan) * flow_cap + z.clone() - y.clone();
             let rhs = model.new_int_var([(flow_base, flow_base)]);
             let c = model.add_ge(lhs, LinearExpr::from(rhs));
             model.set_constraint_name(c, "capacity_flow");
@@ -4775,7 +4871,7 @@ pub fn schedule_ssa_cpsat(
                 sb.bound, sb.engine.name(), sb.t, sb.q, capacity_lower_bound
             );
         }
-    } else if tuning.makespan_rows != MakespanRows::None {
+    } else if !exact_engine_load && tuning.makespan_rows != MakespanRows::None {
         let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
         let paths = static_paths(ops, &eliminable_set);
         let hint_map: HashMap<i32, i64> = model
@@ -5041,6 +5137,13 @@ pub fn schedule_ssa_cpsat(
                 started.elapsed().as_secs_f64()
             );
         }
+    }
+
+    for (target, base, guards, alt_indices, name) in select_pair_rows {
+        let c = model.add_ge(target, base);
+        model.only_enforce_if(c, guards);
+        alt_enforce(&mut model, c, &alt_indices);
+        model.set_constraint_name(c, &name);
     }
 
     // Optional export of the exact model handed to the solver (CPSAT_EXPORT_MODEL=path), e.g.

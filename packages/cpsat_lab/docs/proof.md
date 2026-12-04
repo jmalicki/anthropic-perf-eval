@@ -1,6 +1,6 @@
 # Deterministic proof effort
 
-`compare_proof_effort(baseline, candidate, *, deterministic_budget=8)` runs both inputs with one worker, seed zero, and the same finite, positive deterministic budget per arm. It uses each model's original objective, constraints, assumptions, decision strategies, and hints. An arm can be a live `CpModel`, a protobuf `CpModelProto`, serialized protobuf bytes, or a path to a binary model.
+`compare_proof_effort(baseline, candidate, *, deterministic_budget=8, random_seed=0)` runs both inputs with one worker, the same signed 32-bit integer seed (zero by default), and the same finite, positive deterministic budget per arm. It uses each model's original objective, constraints, assumptions, decision strategies, and hints. An arm can be a live `CpModel`, a protobuf `CpModelProto`, serialized protobuf bytes, or a path to a binary model.
 
 Provide two models of the same instance and use the same assumptions and objective units. Both arms must be feasibility models or encode the same objective direction. The library checks the direction in the input models. Establish equivalence of the formulations separately, including any objective-domain restrictions. Keep hints and decision strategies equivalent if the experiment isolates a formulation change. Differences in those inputs can also change search effort.
 

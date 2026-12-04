@@ -739,3 +739,74 @@ def test_random_seed_reaches_the_solver(tmp_path):
     assert not _model_diff(base_path, model_path), "a solver parameter, not a model change"
     with open(sched) as f:
         assert json.load(f)["run_options"]["cpsat_tuning"]["random_seed"] == 7
+
+
+def test_select_precedence_pairs_opt_in_and_negative_control():
+    defaults = json.loads(scheduler_rs.resolve_cpsat_tuning())
+    assert defaults["select_precedence_pairs"] is False
+    for flag, value in (("--cpsat-select-precedence-pairs", True), ("--no-cpsat-select-precedence-pairs", False)):
+        kwargs = kernel_build_args.args_to_build_kwargs(_parse([flag]), use_git_sha=False)
+        assert json.loads(kwargs["cpsat_tuning_json"])["select_precedence_pairs"] is value
+        assert json.loads(kwargs["run_options_json"])["cpsat_tuning"]["select_precedence_pairs"] is value
+
+
+@pytest.mark.deep
+def test_select_precedence_pairs_preserve_source_guards_and_modes(tmp_path):
+    from ortools.sat import cp_model_pb2
+
+    extra = ["--rounds", "3", "--batch-size", "32", "--forest-height", "4", "--cpsat-lane-model", "sorted"]
+    _, baseline_path, _, _ = _run(tmp_path, "select_baseline", extra)
+    _, off_path, _, _ = _run(tmp_path, "select_off", [*extra, "--no-cpsat-select-precedence-pairs"])
+    assert off_path.read_bytes() == baseline_path.read_bytes()
+    _, enabled_path, _, _ = _run(tmp_path, "select_enabled", [*extra, "--cpsat-select-precedence-pairs"])
+    baseline = cp_model_pb2.CpModelProto.FromString(baseline_path.read_bytes())
+    enabled = cp_model_pb2.CpModelProto.FromString(enabled_path.read_bytes())
+    assert [v.name for v in baseline.variables] == [v.name for v in enabled.variables]
+    expected = set()
+    source_rows = 0
+    for ct in baseline.constraints:
+        row = ct.linear
+        if not ct.HasField("linear") or len(row.vars) != 3 or sorted(row.coeffs) != [-1, -1, 1]:
+            continue
+        terms = dict(zip(row.vars, row.coeffs, strict=True))
+        modes = [
+            i
+            for i, k in terms.items()
+            if k == -1 and baseline.variables[i].name.startswith(("select_fma_extra_", "select_choice_"))
+        ]
+        if len(modes) != 1 or len(row.domain) != 2 or row.domain[1] != (1 << 63) - 1:
+            continue
+        mode = modes[0]
+        source = next(i for i, k in terms.items() if k == -1 and i != modes[0])
+        dest = next(i for i, k in terms.items() if k == 1)
+        guards = tuple(sorted(ct.enforcement_literal))
+        expected.add((source, dest, guards, row.domain[0]))
+        expected.add((source, dest, tuple(sorted((*guards, mode))), row.domain[0] + 1))
+        source_rows += 1
+    actual = set()
+    for ct in enabled.constraints:
+        if not ct.name.startswith(("select_pair_", "cse_select_pair_")):
+            continue
+        terms = dict(zip(ct.linear.vars, ct.linear.coeffs, strict=True))
+        assert sorted(terms.values()) == [-1, 1]
+        source = next(i for i, k in terms.items() if k == -1)
+        dest = next(i for i, k in terms.items() if k == 1)
+        actual.add((source, dest, tuple(sorted(ct.enforcement_literal)), ct.linear.domain[0]))
+    assert source_rows == 44
+    assert len(actual) == 88
+    assert actual == expected
+    del enabled.constraints[-88:]
+    assert enabled == baseline
+
+
+@pytest.mark.deep
+def test_select_precedence_pairs_zero_selects(tmp_path):
+    from ortools.sat import cp_model_pb2
+
+    extra = ["--rounds", "1", "--batch-size", "16", "--forest-height", "4"]
+    _, baseline_path, _, _ = _run(tmp_path, "no_select_baseline", extra)
+    _, enabled_path, _, _ = _run(tmp_path, "no_select_enabled", [*extra, "--cpsat-select-precedence-pairs"])
+    baseline = cp_model_pb2.CpModelProto.FromString(baseline_path.read_bytes())
+    enabled = cp_model_pb2.CpModelProto.FromString(enabled_path.read_bytes())
+    assert not any(ct.name.startswith(("select_pair_", "cse_select_pair_")) for ct in enabled.constraints)
+    assert baseline == enabled
