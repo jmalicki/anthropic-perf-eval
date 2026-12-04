@@ -36,9 +36,13 @@ def arithmetic_core(tasks, reference):
     for engine, _, literal in tasks:
         if literal is not None:
             charges[literal] += WEIGHT.get(engine, 0)
-    return [(engine, clock) for engine, clock, literal in tasks
-            if engine in WEIGHT and active(literal, reference)
-            and (literal is None or charges[literal] == charges[~literal])]
+    return [
+        (engine, clock)
+        for engine, clock, literal in tasks
+        if engine in WEIGHT
+        and active(literal, reference)
+        and (literal is None or charges[literal] == charges[~literal])
+    ]
 
 
 def release_ceiling(bounds, core, width):
@@ -61,7 +65,7 @@ def replay(directory):
     require(hashlib.sha256(raw).hexdigest() == fixture["source_sha256"], "source digest mismatch")
     source = cp_model_pb2.CpModelProto.FromString(raw)
     reference_data = json.loads(gzip.decompress((directory / "joint-flow-witness.json.gz").read_bytes()))
-    witness, = [w for w in reference_data["witnesses"] if w["label"] == "advance-542"]
+    (witness,) = [w for w in reference_data["witnesses"] if w["label"] == "advance-542"]
     reference = witness["assignment"]
     booleans = {i for i, v in enumerate(source.variables) if list(v.domain) == [0, 1]}
     add_choice_lags(source, booleans)
@@ -76,17 +80,26 @@ def replay(directory):
     bounds, edges = fixed_mode_network(source, booleans, reference)
     anchors = fixture["anchors"]
     sparse = {}
-    for i, name, date, e in zip(anchors["ids"], anchors["clocks"], anchors["min_dates"], anchors["engines"], strict=True):
+    for i, name, date, e in zip(
+        anchors["ids"], anchors["clocks"], anchors["min_dates"], anchors["engines"], strict=True
+    ):
         require(i in active_clocks[e] and source.variables[i].name == name, "wrong service clock")
         require(date == min(width, reference[i]), "wrong reference date")
         sparse[i] = date
     ceilings = {}
-    for label, engines in (("open", ()), ("flow", ("cumul_flow",)), ("load", ("cumul_load",)),
-                           ("flow_load", ("cumul_flow", "cumul_load")), ("ten_anchors", ())):
+    for label, engines in (
+        ("open", ()),
+        ("flow", ("cumul_flow",)),
+        ("load", ("cumul_load",)),
+        ("flow_load", ("cumul_flow", "cumul_load")),
+        ("ten_anchors", ()),
+    ):
         lower = bounds.copy()
-        dates = sparse if label == "ten_anchors" else {
-            i: min(width, reference[i]) for e in engines for i in active_clocks[e]
-        }
+        dates = (
+            sparse
+            if label == "ten_anchors"
+            else {i: min(width, reference[i]) for e in engines for i in active_clocks[e]}
+        )
         for i, date in dates.items():
             lower[i] = max(lower[i], date)
         ceilings[label] = release_ceiling(close_bounds(lower, edges, {}), core, width)
@@ -123,9 +136,17 @@ def replay(directory):
     check_assignment(model, values)
     engines, lanes = calendar((source, roots, ordinary, guards, tasks), symbols, width, values)
     require(lanes == fixture["lanes"] and sum(lanes) == fixture["core"], "startup work differs")
-    return {"release_ceilings": ceilings, "core": sum(lanes), "lanes": lanes, "engines": engines,
-            "encoding": encoding, "variables": len(values), "constraints": len(model.proto.constraints),
-            "assignment_sha256": hashlib.sha256(bytes(values)).hexdigest(), "source_sha256": fixture["source_sha256"]}
+    return {
+        "release_ceilings": ceilings,
+        "core": sum(lanes),
+        "lanes": lanes,
+        "engines": engines,
+        "encoding": encoding,
+        "variables": len(values),
+        "constraints": len(model.proto.constraints),
+        "assignment_sha256": hashlib.sha256(bytes(values)).hexdigest(),
+        "source_sha256": fixture["source_sha256"],
+    }
 
 
 if __name__ == "__main__":

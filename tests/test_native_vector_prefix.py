@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from ortools.sat import cp_model_pb2
@@ -35,6 +36,11 @@ def test_vector_balance_preserves_all_native_service_levels(monkeypatch):
 
 def test_separate_vector_count_detects_weighted_prefix_false_positive():
     # K=0, store credit=64. A partial compiler calendar attains these startup totals.
-    assert 125 + 8 * 72 == 701 >= 691
+    folder = Path(__file__).resolve().parents[1] / "docs/research/native-proof-strength"
+    receipt = json.loads((folder / "startup-service-replay.json").read_text())
+    alu = sum(row["cumul_alu"] for row in receipt["engines"])
+    valu = sum(row["cumul_valu"] for row in receipt["engines"])
+    assert (alu, valu) == (125, 72)
+    assert alu + 8 * valu == receipt["core"] == 701 >= 691
     assert 5273 - 72 - 8 == 5193 > 5190
     assert 907 + 72 == 979
