@@ -344,7 +344,7 @@ mod tests {
     //! A toy two-region problem: the generic check does not depend on the benchmark's regions.
     use super::test_ops::{op, xor};
     use super::*;
-    use crate::types::MemRegion;
+    use crate::types::{Engine, MemRegion};
 
     /// Problem "toy": `src` is `MemRegion::Indices`, `dst` is `MemRegion::Values`.
     struct Toy;
