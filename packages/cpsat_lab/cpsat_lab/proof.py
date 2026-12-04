@@ -49,7 +49,12 @@ def _solve(model: cp_model.CpModel, data: bytes, sense: str, parameters: dict, l
 
     # The callback values may reflect the internal scaled floating-point objective.
     if model.proto.has_objective():
+        objective_kind = "integer"
         solver.best_bound_callback = record_bound
+    elif model.proto.has_floating_point_objective():
+        objective_kind = "floating_point"
+    else:
+        objective_kind = "none"
 
     status = solver.status_name(solver.solve(model))
     response = solver.response_proto
@@ -66,9 +71,14 @@ def _solve(model: cp_model.CpModel, data: bytes, sense: str, parameters: dict, l
         elif status == "UNKNOWN":
             # The response scalar defaults to zero when search never loaded the objective.
             bound = observed_bound
+    scaling_exact = None
+    if objective_kind == "floating_point" and response.has_integer_objective():
+        scaling_exact = response.integer_objective.scaling_was_exact
     return {
         "sha256": hashlib.sha256(data).hexdigest(),
         "status": status,
+        "objective_kind": objective_kind,
+        "objective_scaling_exact": scaling_exact,
         "incumbent": incumbent,
         "best_objective_bound": bound,
         "deterministic_time": response.deterministic_time,

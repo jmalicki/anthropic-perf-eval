@@ -47,6 +47,8 @@ class ProofCases(unittest.TestCase):
         self.assertNotEqual(result["baseline"]["sha256"], result["candidate"]["sha256"])
         for arm in ("baseline", "candidate"):
             self.assertEqual(result[arm]["status"], "OPTIMAL")
+            self.assertEqual(result[arm]["objective_kind"], "integer")
+            self.assertIsNone(result[arm]["objective_scaling_exact"])
             self.assertEqual(result[arm]["incumbent"], 2)
             self.assertEqual(result[arm]["best_objective_bound"], 2)
             self.assertGreaterEqual(result[arm]["deterministic_time"], 0)
@@ -82,6 +84,24 @@ class ProofCases(unittest.TestCase):
         self.assertEqual(result["baseline"]["status"], "OPTIMAL")
         self.assertEqual(result["baseline"]["incumbent"], 0.625)
         self.assertEqual(result["baseline"]["best_objective_bound"], 0.625)
+        self.assertEqual(result["baseline"]["objective_kind"], "floating_point")
+        self.assertIs(result["baseline"]["objective_scaling_exact"], True)
+
+    def test_inexact_floating_point_objective_can_have_an_open_gap_at_optimal_status(self):
+        model = cp_model.CpModel()
+        x = model.new_bool_var("x")
+        y = model.new_bool_var("y")
+        small_coefficient = 1.23456789e-7
+        model.minimize(x - small_coefficient * y)
+
+        arm = compare_proof_effort(model, model, deterministic_budget=1)["baseline"]
+
+        self.assertEqual(arm["status"], "OPTIMAL")
+        self.assertEqual(arm["objective_kind"], "floating_point")
+        self.assertIs(arm["objective_scaling_exact"], False)
+        self.assertEqual(arm["incumbent"], 0)
+        self.assertAlmostEqual(arm["best_objective_bound"], -small_coefficient, places=15)
+        self.assertLess(arm["best_objective_bound"], arm["incumbent"])
 
     def test_feasibility_and_infeasible_reports_have_no_objective_values(self):
         feasible = cp_model.CpModel()
@@ -92,6 +112,8 @@ class ProofCases(unittest.TestCase):
         self.assertEqual(result["baseline"]["status"], "OPTIMAL")
         self.assertEqual(result["candidate"]["status"], "INFEASIBLE")
         for arm in ("baseline", "candidate"):
+            self.assertEqual(result[arm]["objective_kind"], "none")
+            self.assertIsNone(result[arm]["objective_scaling_exact"])
             self.assertIsNone(result[arm]["incumbent"])
             self.assertIsNone(result[arm]["best_objective_bound"])
 
