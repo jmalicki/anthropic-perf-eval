@@ -31,7 +31,30 @@ def replay(raw, lines, original_lines=None):
     actual = {(r.get("v4"), tuple(r.get("modes", ()))) for r in cases}
     if len(cases) != len(expected) or actual != expected:
         raise ValueError("incomplete or duplicated cases")
+    originals = None
+    if original_lines is not None:
+        if not repaired:
+            raise ValueError("original comparison requires repaired cases")
+        prior = [json.loads(line) for line in original_lines if line.strip()]
+        if not prior or prior[0].get("source_sha256") != M["SHA"]:
+            raise ValueError("original receipt source mismatch")
+        original_header = prior[0]
+        if (
+            original_header.get("horizon"),
+            original_header.get("width"),
+            original_header.get("minimum_compulsory_lanes"),
+        ) != (882, 4, 131):
+            raise ValueError("original receipt geometry mismatch")
+        if original_header.get("sites") != [28, 50, 2167]:
+            raise ValueError("original receipt ternary identity mismatch")
+        if any(row.get("status") not in ("FEASIBLE", "OPTIMAL") for row in prior[1:]):
+            raise ValueError("original receipt contains a non-feasible status")
+        originals = {(r.get("v4"), tuple(r.get("modes", ()))): r for r in prior[1:]}
+        if len(prior) != 82 or set(originals) != expected:
+            raise ValueError("incomplete original comparison")
     base, source, symbols, terms, groups = M["build_base"](raw)
+    if originals is not None and original_header.get("source_mode_indices") != groups:
+        raise ValueError("original receipt ternary identity mismatch")
     if not repaired and (header.get("sites") != [28, 50, 2167] or header.get("source_mode_indices") != groups):
         raise ValueError("source ternary identity mismatch")
     original = cp_model_pb2.CpModelProto.FromString(raw)
@@ -46,16 +69,6 @@ def replay(raw, lines, original_lines=None):
     ks = sorted(optional)
     if any(i not in symbols["guards"] for i in ks):
         raise ValueError("unexpected K guard coverage")
-    originals = None
-    if original_lines is not None:
-        if not repaired:
-            raise ValueError("original comparison requires repaired cases")
-        prior = [json.loads(line) for line in original_lines if line.strip()]
-        if not prior or prior[0].get("source_sha256") != M["SHA"]:
-            raise ValueError("original receipt source mismatch")
-        originals = {(r.get("v4"), tuple(r.get("modes", ()))): r for r in prior[1:]}
-        if len(prior) != 82 or set(originals) != expected:
-            raise ValueError("incomplete original comparison")
     k_values = []
     alu_counts = Counter()
     for row in cases:
@@ -76,8 +89,13 @@ def replay(raw, lines, original_lines=None):
         k_value = sum(values[symbols["guards"][i].index] for i in ks)
         k_values.append(k_value)
         if originals is not None:
-            old = list(bytes.fromhex(originals[(row["v4"], tuple(row["modes"]))]["assignment_hex"]))
+            old_row = originals[(row["v4"], tuple(row["modes"]))]
+            old = list(bytes.fromhex(old_row["assignment_hex"]))
             M["check_assignment"](M["case_model"](base, symbols, terms, groups, row["v4"], row["modes"]), old)
+            old_alu = sum(old[x.index] for x in terms["cumul_alu"])
+            old_valu = sum(old[x.index] for x in terms["cumul_valu"])
+            if (old_alu, old_valu) != (old_row.get("alu"), old_row.get("v4")) or (old_alu, old_valu) != (alu, valu):
+                raise ValueError("original receipt service count or repair preservation mismatch")
             diff = {i for i in ks if values[symbols["guards"][i].index] != old[symbols["guards"][i].index]}
             changes = row.get("changed_source_bits")
             if not isinstance(changes, list) or len(changes) != 3 or {x.get("index") for x in changes} != diff:

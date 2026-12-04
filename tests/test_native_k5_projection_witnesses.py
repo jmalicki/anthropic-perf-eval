@@ -53,3 +53,23 @@ def test_repair_producer_reconstructs_first_archived_case():
     state = REPAIR["prepare"](raw)
     produced = REPAIR["repair_one"](state, json.loads(original[1]))
     assert produced == json.loads(repaired[1])
+
+
+@pytest.mark.parametrize(
+    ("location", "field", "value", "message"),
+    [
+        (0, "width", 5, "original receipt geometry"),
+        (0, "sites", [0, 1, 2], "original receipt ternary"),
+        (0, "source_mode_indices", [[0], [1], [2]], "original receipt ternary"),
+        (1, "status", "INFEASIBLE", "original receipt contains"),
+        (1, "alu", -99, "original receipt service count"),
+    ],
+)
+def test_original_comparison_metadata_cannot_be_forged(location, field, value, message):
+    raw, original, repaired = read_inputs()
+    bad = list(original)
+    row = json.loads(bad[location])
+    row[field] = value
+    bad[location] = json.dumps(row)
+    with pytest.raises(ValueError, match=message):
+        REPLAY(raw, repaired, bad)
