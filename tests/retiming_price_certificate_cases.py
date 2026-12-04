@@ -302,3 +302,23 @@ def test_independent_lane_price_can_be_strictly_lower_than_whole_issue_price():
     split = Graph.from_tape(tape, project_valu_shift=True, independent_lanes=True)
     assert verify(whole, price).minimum_priced_work == 8
     assert verify(split, price).minimum_priced_work == 1
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_scratch_renaming_keeps_in_place_raw_and_can_release_memory_order(split):
+    tape = {
+        "instrs": [
+            {"load": [["const", 8, 4]]},
+            {"alu": [["+", 8, 8, 0]]},
+            {"store": [["store", 0, 8]]},
+            {"load": [["load", 16, 0]]},
+            {"load": [["const", 8, 5]]},
+        ]
+    }
+    for scope in ("physical", "renamed", "scratch-dataflow"):
+        model = Graph.from_tape(tape, project_valu_shift=True, independent_lanes=split, dependency_scope=scope)
+        assert (0, 1) in model.predecessors[1]
+        assert (1, 1) in model.predecessors[2]
+        assert ((2, 1) in model.predecessors[3]) == (scope != "scratch-dataflow")
+        assert ((1, 1) in model.predecessors[4]) == (scope == "physical")
+        assert ((2, 0) in model.predecessors[4]) == (scope == "physical")
