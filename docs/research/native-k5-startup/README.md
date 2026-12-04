@@ -21,6 +21,8 @@ The [source clock audit](load-clocks.md) derives forced LOAD and VALU dates
 and the gate occupancy of the first two ticks in all six tight terminal-credit
 branches.
 
+The [producer group analysis](producer-groups.md) audits which instruction choices can affect these early ticks. It also measures how much of the same choice structure CP-SAT can propagate on the full native model.
+
 ## Factoring the prefix floor
 
 The [paired comparison](deficit_compare.py) replaces the original weighted prefix floor with an exact shortfall representation. Let `C` be the first-four-tick compulsory lanes, and `A[t]`, `V[t]` the counted scalar and vector issues at each subsequent tick. The source projection has no optional vector issues before tick 4, and checks that assumption. Given `131 <= C <= 134`, `A[t] <= 12`, and `V[t] <= 6`, the floor `C + sum(A[t] + 8*V[t]) >= 60*W - 109` is equivalent to `V[t] = 6`, nonnegative deficits `d0 = 134 - C`, `d[t] = 12 - A[t]`, and the sparse sum `d0 + sum(d[t]) <= 3`. Each deficit lies in `[0, 3]`. A Z3 regression checks the equivalence at widths 5–7, and the archived W6 witness extends to the new deficit variables.
