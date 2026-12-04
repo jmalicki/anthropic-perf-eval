@@ -17,8 +17,14 @@ SHA = "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
 CLOCK = re.compile(r"(?:c\d+|alu_c\d+_\d+)\Z")
 
 
-def active(lits, hint):
-    return all(hint[x] == 1 if x >= 0 else hint[-x - 1] == 0 for x in lits)
+def active(lits, hint, model):
+    values = []
+    for lit in lits:
+        i = lit if lit >= 0 else -lit - 1
+        if list(model.variables[i].domain) != [hint[i], hint[i]] or hint[i] not in (0, 1):
+            raise ValueError("guard is not fixed to its hinted Boolean value")
+        values.append(hint[i] == (1 if lit >= 0 else 0))
+    return all(values)
 
 
 def build(p, *, redundant=True):
@@ -48,17 +54,16 @@ def build(p, *, redundant=True):
     zero_rows = 0
     rows = list(p.constraints)
     for ct in rows:
-        if (
-            not redundant
-            or not ct.HasField("linear")
-            or len(ct.linear.vars) != 2
-            or not active(ct.enforcement_literal, hint)
-        ):
+        if not redundant or not ct.HasField("linear") or len(ct.linear.vars) != 2:
             continue
         a, b = ct.linear.vars
         ca, cb = ct.linear.coeffs
         if a not in bits or b not in bits or sorted([ca, cb]) != [-1, 1]:
             continue
+        if not active(ct.enforcement_literal, hint, p):
+            continue
+        if len(ct.linear.domain) != 2 or ct.linear.domain[0] > ct.linear.domain[1]:
+            raise ValueError("unsupported linear domain")
         val = ca * hint[a] + cb * hint[b]
         lo, hi = ct.linear.domain
         if val == lo or val == hi:
@@ -66,13 +71,13 @@ def build(p, *, redundant=True):
             row = p.constraints.add(name="zero_slack_advance")
             row.linear.vars.extend([bits[a], bits[b]])
             row.linear.coeffs.extend([-ca, -cb])
-            row.linear.domain.extend(
-                [lo - val if lo > -(1 << 62) else -(1 << 63), hi - val if hi < (1 << 62) else (1 << 63) - 1]
-            )
+            row.linear.domain.extend([max(-(1 << 63), lo - val), min((1 << 63) - 1, hi - val)])
             zero_rows += 1
     boundaries = 0
     for ct in rows:
         if not redundant or not ct.HasField("cumulative") or ct.name == "cumul_scratch":
+            continue
+        if not active(ct.enforcement_literal, hint, p):
             continue
         capacity = ct.cumulative.capacity
         if capacity.vars:
@@ -81,7 +86,7 @@ def build(p, *, redundant=True):
         delta = defaultdict(lambda: defaultdict(int))
         for index, demand in zip(ct.cumulative.intervals, ct.cumulative.demands, strict=True):
             interval = p.constraints[index]
-            if not active(interval.enforcement_literal, hint):
+            if not active(interval.enforcement_literal, hint, p):
                 continue
             st, en, sz = interval.interval.start, interval.interval.end, interval.interval.size
             if (
@@ -96,6 +101,8 @@ def build(p, *, redundant=True):
             ):
                 raise ValueError("unsupported active engine interval")
             clock = st.vars[0]
+            if clock not in bits and list(p.variables[clock].domain) != [hint[clock], hint[clock]]:
+                raise ValueError("engine interval start is neither a bit clock nor fixed")
             tick = hint[clock] + st.offset
             weight = demand.offset
             occupancy[tick] += weight
@@ -138,6 +145,7 @@ def main():
         raise ValueError(error)
     solver = cp_model.CpSolver()
     solver.parameters.num_search_workers = 1
+    solver.parameters.random_seed = 1
     solver.parameters.max_deterministic_time = args.budget
     solver.parameters.max_time_in_seconds = 600
     solver.parameters.linearization_level = 2
@@ -148,6 +156,12 @@ def main():
     report = dict(
         status=solver.status_name(status),
         source_sha256=SHA,
+        deterministic_budget=args.budget,
+        wall_backstop_seconds=600,
+        workers=1,
+        random_seed=1,
+        linearization_level=2,
+        probing_level=2,
         binary_clocks=counts[0],
         zero_slack_rows=counts[1],
         engine_boundary_rows=counts[2],
