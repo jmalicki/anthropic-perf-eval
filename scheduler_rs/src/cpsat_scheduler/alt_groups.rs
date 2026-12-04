@@ -155,6 +155,14 @@ impl Expansion {
                 if imp.outputs.len() != group.outputs.len() {
                     return Err(format!("group {} implementation {}: output count differs", g, k));
                 }
+                if imp
+                    .outputs
+                    .iter()
+                    .zip(&group.outputs)
+                    .any(|(alternate, inline)| alternate.is_vector() != inline.is_vector())
+                {
+                    return Err(format!("group {} implementation {}: output width differs", g, k));
+                }
                 let start = out.len();
                 for op in &imp.ops {
                     if !used_ids.insert(op.id) {
@@ -200,6 +208,21 @@ impl Expansion {
                 }
                 for owner in owners {
                     let Some(&d) = def.get(owner) else { continue };
+                    // A scalar lane of a decomposed vector is a direct use of its
+                    // vector owner. Treat declared group outputs exactly like direct
+                    // vector reads, including the chosen template's dependencies.
+                    if kind.is_none()
+                        && owners.len() == 1
+                        && owner.is_vector()
+                        && !v.is_vector()
+                        && matches!(optional[d], Some(Optional::Impl { g, k: 0 }) if groups[g].outputs.contains(owner))
+                    {
+                        let direct_readers = value_readers.entry(*owner).or_default();
+                        if direct_readers.last() != Some(&i) {
+                            direct_readers.push(i);
+                        }
+                        continue;
+                    }
                     if let Some(Optional::Impl { g, k }) = optional[d] {
                         return Err(format!(
                             "group {} implementation {}: op {} references {:?} through unsupported {} {:?}",
@@ -670,6 +693,21 @@ pub fn apply_resolution(
         super::cse_groups::remap_cse_indices(cse_groups, &old_to_new)?;
     }
     *schedule_constraints = constraints;
+    // Scalar aliases of a decomposed output shared the old vector definer.
+    // Retarget those aliases to the chosen vector definer before removing old ids.
+    if let Some(groups) = vector_group_lanes {
+        let new_defs: HashMap<VReg, usize> = resolved.iter().filter_map(|op| Some((op.dest?, op.id))).collect();
+        for (vector, lanes) in groups {
+            let (Some(&old), Some(&new)) = (vreg_def.get(vector), new_defs.get(vector)) else { continue };
+            if old != new {
+                for lane in lanes {
+                    if vreg_def.get(lane) == Some(&old) {
+                        vreg_def.insert(*lane, new);
+                    }
+                }
+            }
+        }
+    }
     *ops = resolved;
     // Definers follow the choice; entries of absent ops go (vector-group aliases of present
     // definers stay).
@@ -742,6 +780,47 @@ mod tests {
         assert_eq!(exp.min_optional_demand(Engine::Flow), 0);
         assert_eq!(exp.min_optional_demand(Engine::Valu), 0);
         assert_eq!(exp.optional_count(Engine::Valu), 2);
+    }
+
+    #[test]
+    fn alternative_output_width_must_match_the_inline_output() {
+        let (ops, mut group) = program();
+        let scalar = VReg::scalar(102);
+        group.implementations[1].ops[1].dest = Some(scalar);
+        group.implementations[1].outputs[0] = scalar;
+        let error = Expansion::build(&ops, &[group], &is_store, None).unwrap_err();
+        assert!(error.contains("output width differs"), "{error}");
+    }
+
+    #[test]
+    fn decomposed_output_lanes_follow_the_selected_vector_definer() {
+        let (mut ops, group) = program();
+        let vector = VReg::vector(4);
+        let lanes: Vec<_> = (10..18).map(VReg::scalar).collect();
+        let lane_map = HashMap::from([(vector, lanes.clone())]);
+        ops[4] = op(5, Engine::Alu, Opcode::Add, Some(VReg::scalar(20)), &[lanes[0], lanes[0]], &[4]);
+        let exp = Expansion::build(&ops, &[group.clone()], &|o| o.id == 5, Some(&lane_map)).unwrap();
+        assert!(exp.ops[4].dep_ids.contains(&4));
+        assert!(exp.ops[4].dep_ids.contains(&102));
+        assert_eq!(exp.output_reads, vec![(VReg::vector(102), 4)]);
+        let mut definitions = HashMap::from([(vector, 4)]);
+        definitions.extend(lanes.iter().copied().map(|lane| (lane, 4)));
+        let selection = AltResolution { chosen: vec![1], ..Default::default() };
+        apply_resolution(
+            &mut ops,
+            &mut definitions,
+            &[group],
+            Some(&lane_map),
+            &vec![0; exp.ops.len()],
+            Some(&selection),
+            &mut vec![],
+            &mut vec![],
+        )
+        .unwrap();
+        assert_eq!(definitions[&vector], 102);
+        assert!(lanes.iter().all(|lane| definitions.get(lane) == Some(&102)));
+        let reader = ops.iter().find(|o| o.id == 5).unwrap();
+        assert_eq!(reader.dep_ids.iter().copied().collect::<Vec<_>>(), vec![102]);
     }
 
     #[test]
@@ -884,22 +963,19 @@ mod tests {
     }
 
     #[test]
-    fn vector_group_aliases_cannot_read_group_values() {
+    fn assembled_vector_aliases_cannot_read_group_values() {
         let (mut ops, mut group) = program();
         let (vector, lane) = (VReg::vector(4), VReg::scalar(20));
         let aliases = HashMap::from([(vector, vec![lane])]);
-
-        // A lane read refers to the group-defined decomposed vector.
-        ops[4].srcs[0] = Operand::VReg(lane);
-        assert!(Expansion::build(&ops, &[group.clone()], &is_store, Some(&aliases))
-            .unwrap_err()
-            .contains("unsupported vector-group alias"));
 
         // A vector read refers to the group-defined lane of an assembled vector.
         ops[3].dest = Some(lane);
         ops[4].srcs[0] = Operand::VReg(vector);
         group.outputs = vec![lane];
         group.implementations[0].outputs = vec![lane];
+        let alternate = VReg::scalar(102);
+        group.implementations[1].ops[1].dest = Some(alternate);
+        group.implementations[1].outputs = vec![alternate];
         assert!(Expansion::build(&ops, &[group], &is_store, Some(&aliases))
             .unwrap_err()
             .contains("unsupported vector-group alias"));
