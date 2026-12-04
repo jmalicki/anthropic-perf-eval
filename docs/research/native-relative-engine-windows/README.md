@@ -16,6 +16,8 @@ The [audit](audit.py) propagates absolute releases and symbolic tails separately
 
 The FLOW window contains **all 882 potential FLOW intervals**. Without the ternary lag extraction the strongest scanned all-choice FLOW window only excludes the final tick. The strengthened proof excludes the final ten ticks from FLOW starts. With A binary constant encodings choosing FLOW, T₁ ternary sites choosing FLOW and F FMA select encodings, it gives `849 + A + T₁ − F <= M − 10`. At H882 this is `F >= A + T₁ − 23`. With the hint choices, the window is short of being binding by 11 slots. The LOAD window has 55 slots of slack even when every potential LOAD interval is counted.
 
+One limiting FLOW issue is `c11323`. After collapsing zero-lag completion edges, its unit-lag chain is `c11323 → c11324 → c11643 → c11675 → c11677 → c11771 → c11773 → c11867 → c11899 → c11932 → c11995 → makespan`. The [window receipt](window-receipt.json) records the unrestricted proto hash and all 512 probe summaries.
+
 An exhaustive all-window scan under each of the two values of each FMA selector tests 512 conditional FLOW projections. The additional selected-mode propagation increases some window counts by as many as four issues. It produces no newly overfull window beyond the common FLOW count cut, and excludes no individual mode. These are necessary interval projections. Their feasibility for the 883 choice profile does not imply an 882 schedule.
 
 ## Coupling with the startup proof
