@@ -1,0 +1,202 @@
+{
+  "source_sha256": "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34",
+  "ordinary_longest_path_bound": 52,
+  "candidate_mode_edges": 40,
+  "best": {
+    "bound": 54,
+    "pairs": 4,
+    "release": 37,
+    "first_lag": 1,
+    "second_lag": 1,
+    "tail": 13,
+    "numerator": 266,
+    "denominator": 5,
+    "flow_cumulative_row": 8442,
+    "members": [
+      {
+        "clocks": [
+          "c234",
+          "c236"
+        ],
+        "selectors": [
+          "select_choice_234",
+          "select_choice_236"
+        ],
+        "mode_rows": [
+          8155,
+          8157
+        ],
+        "mode_channel_rows": [
+          8154,
+          8156
+        ],
+        "interval_rows": [
+          8039,
+          8044
+        ],
+        "tail_rows": [
+          3869,
+          7860,
+          4349,
+          7867,
+          349,
+          4469,
+          7871,
+          4529,
+          7879,
+          373,
+          4829,
+          7883,
+          4889,
+          7891,
+          397,
+          5189,
+          7895,
+          5219,
+          7899,
+          5429,
+          7903,
+          10965
+        ]
+      },
+      {
+        "clocks": [
+          "c242",
+          "c244"
+        ],
+        "selectors": [
+          "select_choice_242",
+          "select_choice_244"
+        ],
+        "mode_rows": [
+          8167,
+          8169
+        ],
+        "mode_channel_rows": [
+          8166,
+          8168
+        ],
+        "interval_rows": [
+          8053,
+          8058
+        ],
+        "tail_rows": [
+          4019,
+          7862,
+          4379,
+          7868,
+          353,
+          4559,
+          7873,
+          4619,
+          7880,
+          377,
+          4919,
+          7885,
+          4979,
+          7892,
+          400,
+          5249,
+          7896,
+          5279,
+          7900,
+          5459,
+          7904,
+          10966
+        ]
+      },
+      {
+        "clocks": [
+          "c250",
+          "c252"
+        ],
+        "selectors": [
+          "select_choice_250",
+          "select_choice_252"
+        ],
+        "mode_rows": [
+          8179,
+          8181
+        ],
+        "mode_channel_rows": [
+          8178,
+          8180
+        ],
+        "interval_rows": [
+          8067,
+          8072
+        ],
+        "tail_rows": [
+          4169,
+          7864,
+          4409,
+          7869,
+          357,
+          4649,
+          7875,
+          4709,
+          7881,
+          381,
+          5009,
+          7887,
+          5069,
+          7893,
+          403,
+          5309,
+          7897,
+          5339,
+          7901,
+          5489,
+          7905,
+          10967
+        ]
+      },
+      {
+        "clocks": [
+          "c258",
+          "c260"
+        ],
+        "selectors": [
+          "select_choice_258",
+          "select_choice_260"
+        ],
+        "mode_rows": [
+          8191,
+          8193
+        ],
+        "mode_channel_rows": [
+          8190,
+          8192
+        ],
+        "interval_rows": [
+          8081,
+          8086
+        ],
+        "tail_rows": [
+          4319,
+          7866,
+          4439,
+          7870,
+          361,
+          4739,
+          7877,
+          4799,
+          7882,
+          385,
+          5099,
+          7889,
+          5159,
+          7894,
+          406,
+          5369,
+          7898,
+          5399,
+          7902,
+          5519,
+          7906,
+          10968
+        ]
+      }
+    ]
+  }
+}
