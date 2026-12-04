@@ -163,3 +163,9 @@ python "$study/startup_clipped.py" "$study/native-control.pb.gz" --horizon 882 -
 python "$study/startup_choice_cut.py" "$study/native-control.pb.gz" --horizon 882 --budget 3
 python "$study/prefix_idle.py" "$study/native-control.pb.gz" --replay "$study/prefix-idle-receipt.jsonl"
 ```
+
+The matched unrestricted comparison reproduced the archived choice-lag formulation from PR #533, including its original solver measurements and proto hash. The variant added four rows under the 882-cycle makespan guard. Both models returned FEASIBLE with incumbent 883, bound 882, 8,506 branches and zero conflicts. The baseline used 4.004369 deterministic units and the variant used 4.002109. This experiment narrows the possible mode counts at 882 while leaving that horizon unresolved. [Matched unrestricted receipt](startup-compare-receipt.json)
+
+```sh
+PYTHONPATH=packages/cpsat_lab:. python "$study/startup_compare.py" "$study/native-control.pb.gz" --budget 4
+```

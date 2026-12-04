@@ -28,10 +28,7 @@ def build(source, width, idle):
     metadata = {}
     model = project(*source, width, {w: b for w, b in EARLIER.items() if w < width}, artifacts=metadata)
     model.clear_objective()
-    model.add(
-        sum(term for row in metadata["work"].values() for term in row)
-        >= WEIGHTED_CAPACITY * width - idle
-    )
+    model.add(sum(term for row in metadata["work"].values() for term in row) >= WEIGHTED_CAPACITY * width - idle)
     return model, metadata
 
 
@@ -142,7 +139,7 @@ def solve(source, width, idle, budget, previous, wall_seconds, deficits):
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         values = list(solver.response_proto.solution)
         original, _ = build(source, width, idle) if deficits else (model, metadata)
-        values = values[:len(original.proto.variables)]
+        values = values[: len(original.proto.variables)]
         check_assignment(original, values)
         resources, lanes = calendar(source, metadata, width, values)
         realized_idle = WEIGHTED_CAPACITY * width - sum(lanes)
@@ -155,6 +152,25 @@ def solve(source, width, idle, budget, previous, wall_seconds, deficits):
             for name in ("thresholds", "guards", "issues")
         }
     return result, previous
+
+
+def contradicted_choices(source, guard_symbols, values):
+    """Return original exactly-one rows whose entire assignment is exposed."""
+    failures = {}
+    for i, row in enumerate(source.constraints):
+        if row.enforcement_literal or not row.HasField("linear"):
+            continue
+        terms = row.linear
+        if (
+            list(terms.domain) == [1, 1]
+            and terms.vars
+            and all(k == 1 for k in terms.coeffs)
+            and all(j in guard_symbols for j in terms.vars)
+        ):
+            assigned = [values[guard_symbols[j].index] for j in terms.vars]
+            if sum(assigned) != 1:
+                failures[i] = assigned
+    return failures
 
 
 def main():
@@ -185,7 +201,17 @@ def main():
                 "calendar differs",
             )
             require(WEIGHTED_CAPACITY * record["width"] - sum(lanes) == record["idle"], "idle count differs")
-            print(json.dumps({"width": record["width"], "idle": record["idle"], "verified": True}), flush=True)
+            print(
+                json.dumps(
+                    {
+                        "width": record["width"],
+                        "idle": record["idle"],
+                        "verified": True,
+                        "violated_native_exact_one_rows": contradicted_choices(source[0], metadata["guards"], values),
+                    }
+                ),
+                flush=True,
+            )
         return
     previous = dict.fromkeys(("thresholds", "guards", "issues"), {})
     if args.warm_start:
@@ -202,9 +228,7 @@ def main():
         }
     for width in args.widths:
         for idle in args.idles:
-            result, previous = solve(
-                source, width, idle, args.budget, previous, args.wall_seconds, args.deficits
-            )
+            result, previous = solve(source, width, idle, args.budget, previous, args.wall_seconds, args.deficits)
             print(json.dumps(result), flush=True)
 
 
