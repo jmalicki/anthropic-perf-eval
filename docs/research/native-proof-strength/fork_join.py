@@ -10,8 +10,9 @@ from pathlib import Path
 from ortools.sat import cp_model_pb2
 
 from choice_lags import add_choice_lags
-from endpoint import read_model, require, tighten
+from endpoint import close_bounds, objective_cap, read_model, require, tighten
 from prefix import CAPACITY, task_list
+from startup_service import fixed_mode_network
 from cpsat_lab import compare_models, compare_proof_effort
 from scripts.research.cpsat_schedule_crossover import hint_values, verify_assignment
 
@@ -155,6 +156,39 @@ def example_support(model, rows):
     )
 
 
+def short_difference_example(raw, example, horizon):
+    """Check the tight graph-only lag for one concrete set of original guards."""
+    proof = cp_model_pb2.CpModelProto.FromString(raw)
+    hint = hint_values(proof)
+    binary = {i for i, v in enumerate(proof.variables) if list(v.domain) == [0, 1]}
+    add_choice_lags(proof, binary)
+    objective_cap(proof, horizon)
+    n = len(proof.variables)
+    bounds, edges = fixed_mode_network(proof, binary, hint)
+    names = {v.name: i for i, v in enumerate(proof.variables)}
+    producer, join = names[example["producer"]], names[example["join"]]
+    for clock, tick in ((producer, hint[producer]), (join, hint[producer] + example["baseline_lag"])):
+        bounds[clock] = max(bounds[clock], tick)
+        bounds[n + clock] = max(bounds[n + clock], -tick)
+    bounds = close_bounds(bounds, edges, {})
+    potential = bounds[:n]
+    signed = potential + [-v for v in potential]
+    require(all(v >= lo for v, lo in zip(signed, bounds, strict=True)), "signed potential violates a hull")
+    require(
+        all(signed[target] >= signed[origin] + lag for target, terms in edges.items() for origin, lag in terms),
+        "guarded potential violates an active edge",
+    )
+    require(all(potential[i] == hint[i] for i in binary), "original mode changed")
+    return dict(
+        horizon=horizon,
+        source_binary_variables=len(binary),
+        producer=potential[producer],
+        join=potential[join],
+        load_ticks=[potential[r["load_index"]] for r in example["compulsory_load_paths"]],
+        potential_sha256=sha256(json.dumps(potential, separators=(",", ":")).encode()).hexdigest(),
+    )
+
+
 def reduced_controls(directory):
     cases = [
         "cpsat-lab-reduced/native-model.pb.gz",
@@ -178,12 +212,35 @@ def probes(raw, candidate, rows):
     names = [reference.variables[i].name for i in (a, b)]
     metadata = dict(pair=names, checked_donor_dates=[hint[a], hint[b]])
 
-    def measure(left, right, fixes=None):
-        return compare_models(
-            left, right, stage="root", project=names, upper={"makespan": 882}, fix=fixes, deterministic_budget=4
-        ).report
+    def measure(left, right, fixes=None, project=None):
+        match = compare_models(
+            left,
+            right,
+            stage="root",
+            project=project or names,
+            upper={"makespan": 882},
+            fix=fixes,
+            deterministic_budget=4,
+            retain_domains=True,
+        )
+        report = match.report
+        report["clock_domains"] = {
+            label: {name: domain for group in sub["reported_domains"].values() for name, domain in group.items()}
+            for label, sub in match.domains.items()
+        }
+        return report
 
-    print(json.dumps({"probe": "free_H882", "report": measure(reference, candidate), **metadata}), flush=True)
+    affected = sorted({reference.variables[r[key]].name for r in rows for key in ("producer", "join")})
+    print(
+        json.dumps(
+            {
+                "probe": "free_H882",
+                "report": measure(reference, candidate, project="(?:" + "|".join(affected) + ")"),
+                **metadata,
+            }
+        ),
+        flush=True,
+    )
     print(
         json.dumps(
             {
@@ -225,11 +282,13 @@ if __name__ == "__main__":
     raw = read_model(args.reserve or HERE / "native-control.pb.gz")
     expected = RESERVE if args.reserve else SOURCE
     model, rows, count = build(raw, expected)
+    example = example_support(model, rows)
     print(
         json.dumps(
             dict(
                 source_sha256=expected,
-                example=example_support(model, rows),
+                example=example,
+                graph_only_control=short_difference_example(raw, example, 884 if args.reserve else 882),
                 reduced_controls=reduced_controls(HERE.parent),
                 rows=rows,
                 count=count,
