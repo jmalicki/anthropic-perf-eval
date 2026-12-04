@@ -272,11 +272,8 @@ pub fn check_store_legality(ops: &[SsaOp], contract: &MemoryContract, map: &dyn 
             ));
         }
     }
-    let straight_line = ops.iter().enumerate().all(|(index, op)| match op.opcode {
-        Opcode::Jump | Opcode::CondJump => false,
-        Opcode::Halt => index + 1 == ops.len(),
-        _ => true,
-    });
+    // Source order gives no proof that the scheduler puts a halt after every restore.
+    let straight_line = !ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt));
     let mut definitions = None;
     let mut restored = HashMap::new();
     for op in ops.iter() {
