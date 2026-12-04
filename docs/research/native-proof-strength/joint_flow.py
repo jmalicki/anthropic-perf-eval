@@ -98,7 +98,7 @@ def replay(model, values):
                 "peak": max(usage.values(), default=0),
                 "overloaded_ticks": len(overloads),
                 "total_excess": sum(excess for _, excess in overloads),
-                "worst": sorted(overloads, key=lambda pair: (-pair[1], pair[0]))[:5],
+                "worst": [list(item) for item in sorted(overloads, key=lambda pair: (-pair[1], pair[0]))[:5]],
             }
             valid = not overloads
         else:
