@@ -1,0 +1,65 @@
+# Two-hop precedences in a reduced native scheduler model
+
+The cold reduced-ladder compiler instance at height 4, batch 32, and five rounds supplies a scheduling model with 478 SSA operations, 3,338 variables, and 14,859 constraints. The compiler generated the [model](native-model.pb.gz) and [134-cycle kernel](native-kernel.json.gz) from the graded, values-only, mirrored-index, bits-flow configuration at repository commit `252750d5823fd1da5f068be15a38f2f7305604fa`. Its own dataflow replay proved the final stored words match the SSA program, and its reference check passed. The 134 cycles belong to that emitted physical kernel. They are distinct from the model assignments below.
+
+The native model fixes this emission but retains its ordinary scheduling and instruction-encoding choices, including VALU shifts and constant/select choices. Its objective is **minimize makespan**. This experiment adds the same inclusive makespan upper bound of 133 to both arms. It asks whether the exported native model admits an improvement over the validated kernel, not whether any kernel for the semantic problem can do so.
+
+## Implication and root observation
+
+The candidate adds a row for every distinct two-step path of unconditional `prec_raw` unit lower bounds: `c_mid >= c_first + 1` and `c_last >= c_mid + 1` imply `c_last >= c_first + 2`. For example, the existing `c0 → c3 → c7` rows imply `c7 >= c0 + 2`. The script checks the exact row type, coefficients, domain, and absence of enforcement before using an edge. It found 663 such direct edges and added 756 deduplicated two-hop rows. Every added row is implied by the original model, so the full feasible assignment set and objective are unchanged.
+
+CP-SAT Lab removed the objective and hint for its feasibility-preserving root probe, applied `makespan <= 133` to each arm, and projected all 478 named issue clocks and makespan. With OR-Tools 9.15.6755, one worker, seed 0, and a four-unit deterministic budget per arm, both root probes returned `UNKNOWN` after their requested root stop without exhausting their budget. The reported domains were identical for every projected variable. The proposed rows did **not** yield extra visible marginal pruning in this probe. This does not establish equality of correlations or of propagation on other probes. [Summary](profile.json) · [full reported domains](domains.json.gz)
+
+| Root probe | Reported issue-clock domains | Makespan domain | Consumed dtime |
+| --- | --- | --- | ---: |
+| Original | 37,876 total values across 478 clocks | 67–133 | 0.001892 |
+| Plus two-hop rows | Same 37,876 values | 67–133 | 0.001989 |
+
+## Matched target search
+
+Unlike the Lab root probe, these separate solver runs retained the native makespan objective and original hint and each added `makespan <= 133`. They used Python OR-Tools 9.15.6755, one worker, seed 0, interleaved randomized search, linearization/probing level 2, and four configured deterministic units. Both returned a feasible model assignment below 133, so the target decision is feasible in both models; neither proved optimality. [Raw receipt](decision.json)
+
+| Model | Status | Solver-reported feasible makespan | Lower bound | Branches | Consumed dtime |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Original | FEASIBLE | 110 | 79 | 19,295 | 4.000094 |
+| Plus two-hop rows | FEASIBLE | 97 | 79 | 1,202 | 4.000059 |
+
+The times to the first feasible 133 assignment were 1.214252 and 1.206422 deterministic units respectively. The candidate reached its 97 assignment at 3.016431 units; the original reached 110 at 2.891472 units. This is one seed and one finite budget: it is a search observation, not an optimum proof or a general speedup. The 110 value remains a solver-model makespan; it was not lowered. The 97 assignment was independently replayed through the native backend as described below.
+
+
+## Native replay of the 97 assignment
+
+The candidate's 97-makespan assignment was replayed through the original native model, without the added two-hop rows or target row. The backend checked that its regenerated model bytes exactly matched the archived original, fixed all 3,338 variables to the candidate assignment, and accepted them. It then allocated scratch and lowered the result to a 97-bundle, no-pause [kernel](native-97.kernel.json.gz). The generator reported exact dataflow replay of final stored words against SSA for all inputs, a reference output pass, and frame-preserving checks on both header layouts with seeds 123 and 9241. These are correctness observations for this reduced shape; they do not prove optimality or a full-size performance record. [Backend replay log](native-97.replay.log.gz) · [complete assignment](native-97.solution.json.gz)
+
+The uncompressed 97-cycle kernel SHA-256 is `bfaaaa7dc4ec6500406afd3ad40c7bee2c3ac2a4a5ef21c7f2b7512758e99019`; the complete assignment SHA-256 is `ffd7106343268039102a474ababfff100552844bf6ce245758e9722c666985df`. The backend's replay-specific bound was zero and is not an optimization bound.
+
+## Reproduce
+
+The uncompressed model SHA-256 is `31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608`; the generated candidate's uncompressed SHA-256 is `0eb42c43147fb5fb1dcbac94d7eb4ce78fb685616c2e253fa6bca6a968a9f29a`. The kernel's uncompressed SHA-256 is `0459f8b846f24621e351beac65fa4d18c3a053995b7f7bff90a2b9b55ecfb1a9`. The archived files are sufficient to repeat the analysis without rebuilding the native extension. From the repository root, using Python with OR-Tools 9.15.6755 and the packaged `cpsat_lab` on `PYTHONPATH`, choose a fresh output directory and run the following under solver slot S:
+
+```sh
+mkdir -p /tmp/lab-reduced-run
+PYTHONPATH=packages/cpsat_lab:. python docs/research/cpsat-lab-reduced/experiment.py \
+  docs/research/cpsat-lab-reduced/native-model.pb.gz /tmp/lab-reduced-run
+PYTHONPATH=packages/cpsat_lab:. python docs/research/cpsat-lab-reduced/decision.py \
+  docs/research/cpsat-lab-reduced/native-model.pb.gz /tmp/lab-reduced-run/candidate.pb \
+  /tmp/lab-reduced-run/decision.json
+```
+
+For model provenance, the generator command used `--forest-height 4 --n-nodes 31 --batch-size 32 --rounds 5 --execution-contract graded --values-only --merge-hash-stages --index-form mirrored --cached-select bits-flow --select-bit-source path --cpsat-deterministic-time 1 --cpsat-time-limit 300 --cpsat-workers 1 --cpsat-greedy-alap-slack none --cpsat-symmetry-rows none --cpsat-objective makespan`, with `CPSAT_EXPORT_MODEL` set to the model output path. The native backend reported OR-Tools `9.15.9999`; the Python analyses used `9.15.6755`. A regenerated binary can differ; the archived protobuf identifies the exact instance tested. A wall-clock backstop leaves the corresponding run incomplete at its consumed deterministic time.
+
+To replay the archived assignment through the native backend, build the extension from the pinned compiler revision, expand the original model and assignment into a fresh directory as `model.pb` and `solution.json`, and rerun the generator with the exact flags above, replacing `CPSAT_EXPORT_MODEL` with `CPSAT_REPLAY_DIR` pointing at that directory. The backend requires a byte-identical regenerated model before it checks the assignment and runs lowering. For example:
+
+```sh
+mkdir -p /tmp/lab-reduced-native-replay
+gzip -dc docs/research/cpsat-lab-reduced/native-model.pb.gz > /tmp/lab-reduced-native-replay/model.pb
+gzip -dc docs/research/cpsat-lab-reduced/native-97.solution.json.gz > /tmp/lab-reduced-native-replay/solution.json
+CPSAT_REPLAY_DIR=/tmp/lab-reduced-native-replay python generate_ssa_kernel.py \
+  --forest-height 4 --n-nodes 31 --batch-size 32 --rounds 5 \
+  --execution-contract graded --values-only --merge-hash-stages --index-form mirrored \
+  --cached-select bits-flow --select-bit-source path --cpsat-deterministic-time 1 \
+  --cpsat-time-limit 300 --cpsat-workers 1 --cpsat-greedy-alap-slack none \
+  --cpsat-symmetry-rows none --cpsat-objective makespan \
+  --output-json /tmp/lab-reduced-native-replay/schedule.json \
+  --save-kernel /tmp/lab-reduced-native-replay/kernel.json
+```
