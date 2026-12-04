@@ -2481,6 +2481,60 @@ mod ssa_tests {
         assert!(with_row.lb_cycles.unwrap_or(0) <= 5);
     }
 
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_capacity_flow_ignores_forced_fma_selects() {
+        let mut emit = SsaEmitContext::new();
+        let one = emit.emit_const(1);
+        let v = emit.emit_vbroadcast_force(one);
+        let true_value = emit.emit_valu(Opcode::Add, v, v);
+        for _ in 0..5 {
+            emit.emit_select_choice_shared_delta(v, true_value, v, v);
+        }
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+        let config = SsaCpsatConfig {
+            select_choice_mode: SelectChoiceMode::ForceFma,
+            deterministic_time_limit: Some(1.0),
+            force_zero_gap: true,
+            tuning: CpsatTuning { workers: 1, ..Default::default() },
+            ..Default::default()
+        };
+        let solved = schedule_ssa_cpsat(&emit.ops, config, SsaCpsatHints::default(), None)
+            .expect("valid model")
+            .expect("all five selects can use VALU in one cycle");
+        assert_eq!(solved.status, CpsatStatus::Optimal);
+        assert!(solved.makespan < 5, "a forced FMA issues no Flow op");
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_capacity_rows_use_machine_valu_and_alu_slots() {
+        let mut emit = SsaEmitContext::new();
+        let k = emit.emit_const(3);
+        for _ in 0..13 {
+            emit.emit_vbroadcast_force(k);
+        }
+        for _ in 0..25 {
+            emit.emit_alu(Opcode::Add, k, k);
+        }
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+        let config = SsaCpsatConfig {
+            machine: MachineConfig { valu_slots: 13, alu_slots: 25, ..Default::default() },
+            enable_valu_shift: true,
+            deterministic_time_limit: Some(1.0),
+            force_zero_gap: true,
+            tuning: CpsatTuning { workers: 1, ..Default::default() },
+            ..Default::default()
+        };
+        let solved = schedule_ssa_cpsat(&emit.ops, config, SsaCpsatHints::default(), None)
+            .expect("valid model")
+            .expect("issue capacity fits both groups of dependent operations in one cycle");
+        assert_eq!(solved.status, CpsatStatus::Optimal);
+        assert_eq!(solved.makespan, 2);
+    }
+
     /// Under `Optimize` the solver must be able to take the multiply-add path for a delta
     /// select, and then the delta stays live until the multiply-add reads it. Two selects
     /// with precomputed deltas become ready together; the flow engine runs one vselect per

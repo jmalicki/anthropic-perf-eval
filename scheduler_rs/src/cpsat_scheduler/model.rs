@@ -4209,7 +4209,7 @@ pub fn schedule_ssa_cpsat(
         // LIVENESS_SPECIFICATION.md T15: cumulative implies these inequalities (proof uses T14).
         // So every solution feasible without them is feasible with them; propagation-only.
         // Formulas must match the cumulative: VALU ops = valu_count - s + select_valu_contrib (s = number shifted to ALU);
-        // ALU ops = alu_count + 8*s. So 6*makespan >= VALU_ops and 12*makespan >= ALU_ops.
+        // ALU ops = alu_count + VLEN*s. The coefficient of makespan is the machine capacity.
         if add_capacity_valu {
             // VALU ops of the selects on the multiply-add path, per select as lowering emits them
             // (SsaOp::select_fma_valu_ops): 1 with a precomputed delta or a CSE-shared SUB, else
@@ -4231,24 +4231,29 @@ pub fn schedule_ssa_cpsat(
             for v in eliminate_vb_vars.values() {
                 select_valu_contrib = select_valu_contrib - LinearExpr::from(*v);
             }
-            // 6*makespan >= valu_count - s + select_valu_contrib (s = number shifted to ALU; redundant with cumul_valu per T15)
-            let lhs = LinearExpr::from(makespan) * 6 + s.clone() - select_valu_contrib;
+            let lhs = LinearExpr::from(makespan) * valu_cap + s.clone() - select_valu_contrib;
             let rhs = model.new_int_var([(valu_count, valu_count)]);
             let c = model.add_ge(lhs, LinearExpr::from(rhs));
             model.set_constraint_name(c, "capacity_valu");
         }
-        // ALU: 12*makespan >= alu_count + 8*s (s = number shifted to ALU; redundant with cumul_alu per T15)
+        // ALU: alu_cap*makespan >= alu_count + VLEN*s (redundant with cumul_alu per T15).
         if add_capacity_alu {
             let alu_const = model.new_int_var([(alu_count, alu_count)]);
-            let lhs = LinearExpr::from(makespan) * 12 - s.clone() * 8;
+            let lhs = LinearExpr::from(makespan) * alu_cap - s.clone() * VLEN as i64;
             let c = model.add_ge(lhs, LinearExpr::from(alu_const));
             model.set_constraint_name(c, "capacity_alu");
         }
-        // Flow: makespan >= flow_base + sum(const_add_imm) - sum(select_fma)  =>  makespan + z - y >= flow_base
+        // Flow: flow_base includes SelectChoice ops. In Optimize, z removes the ones that
+        // take the FMA path. In ForceFma they all take that path and have no choice literal.
+        let flow_base = if select_choice_mode == SelectChoiceMode::ForceFma {
+            flow_base - select_choice_count
+        } else {
+            flow_base
+        };
         if !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::CapacityFlow)
             && (flow_base > 0 || const_choice_count > 0 || select_choice_count > 0)
         {
-            let lhs = LinearExpr::from(makespan) + z.clone() - y.clone();
+            let lhs = LinearExpr::from(makespan) * flow_cap + z.clone() - y.clone();
             let rhs = model.new_int_var([(flow_base, flow_base)]);
             let c = model.add_ge(lhs, LinearExpr::from(rhs));
             model.set_constraint_name(c, "capacity_flow");
