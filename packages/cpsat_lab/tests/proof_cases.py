@@ -29,6 +29,16 @@ def weighted_independent_set(offset=6):
 
 
 class ProofCases(unittest.TestCase):
+    def test_seed_validation_and_forwarding(self):
+        model = build(expose_capacity=True)
+        for seed in (0, 1, -(2**31), 2**31 - 1):
+            with self.subTest(seed=seed):
+                result = compare_proof_effort(model, model, deterministic_budget=1, random_seed=seed)
+                self.assertEqual(result["parameters"]["random_seed"], seed)
+        for seed in (True, 1.0, "1", None, -(2**31) - 1, 2**31):
+            with self.subTest(seed=seed), self.assertRaises(ValueError):
+                compare_proof_effort(model, model, random_seed=seed)
+
     def test_preserves_optimization_models_and_measures_deterministically(self):
         baseline = build(expose_capacity=False)
         candidate = build(expose_capacity=True)

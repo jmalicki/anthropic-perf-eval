@@ -60,6 +60,7 @@ def loads(model, indices, demands, values):
 def replay(model, values):
     """Evaluate the actual proto algebra, including resource rows and original intervals."""
     require(len(values) == len(model.variables), "assignment length differs from model")
+    require(all(type(value) is int for value in values), "assignment entries must be integers")
     invalid = Counter()
     if not active(model.assumptions, values):
         invalid["assumptions"] += 1

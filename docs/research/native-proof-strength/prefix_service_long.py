@@ -78,7 +78,7 @@ def main():
         "lp_iterations": response.num_lp_iterations,
     }
     if has_solution and response.objective_value < old_hint[objective]:
-        values = list(response.solution[: len(source.variables)])
+        values = list(response.solution)[: len(source.variables)]
         verify_assignment(source, values)
         require(values[objective] == response.objective_value, "original makespan mismatch")
         (args.output / "model.pb").write_bytes(raw)
