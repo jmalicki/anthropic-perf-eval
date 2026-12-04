@@ -60,4 +60,6 @@ python "$study/compare.py" "$source" exact-service.pb --form direct --budget 4
 python "$study/compare_vector.py" "$source" exact-service.pb --budget 16
 ```
 
+The exact-over-exact H882 root comparison reported identical domains for all **16,103** projected variables. This includes the exact P14 domain [691, 5807] and the unchanged source clocks and mode choices. Deterministic work was **0.652957 → 0.651556**, a 0.21% reduction, with zero branches in either root-only query. The earlier 53.9% reduction measured the actual-earliest relaxation. [Matched exact root receipt](exact-root-receipt.json)
+
 Run the comparisons under the solver slot. The vector comparator uses the full unrestricted objective, one worker and seed zero.
