@@ -1,0 +1,24 @@
+# Mandatory LOAD successor capacity
+
+A clock can precede more mandatory LOAD issues than the LOAD engine can service in the remaining window. This gives a makespan-relative deadline from original precedence rows and the engine capacity.
+
+Suppose `x + d <= start(j) <= M - t` for each of `N` distinct mandatory, unit-demand LOAD intervals. At most two start per tick. The interval from `x + d` through `M - t` must have at least `ceil(N / 2)` ticks, so `M - x >= t + d + ceil(N / 2) - 1`. The convention uses actual issue starts for both ends of the window. It applies at any makespan.
+
+The scanner validates the original unit intervals and cumulative capacity. It traces unconditional signed difference rows, including the single-clock arms of unconditional maxima, to prove both sides of the LOAD windows. It sweeps common release lags and tail lags and compares the successful cuts against signed closure at the source hint's makespan. That baseline includes closure across complementary guards. Only the successors in the counted LOAD set have to be mandatory. A reported original issue clock may belong to an optional encoding.
+
+## Five-round native model
+
+The [height-4, batch-32 specimen](../cpsat-lab-reduced/README.md) has 53 mandatory LOAD clocks. At makespan 134, the scanner tightens 1,391 original issue-clock upper bounds and 1,679 original upper bounds in total after subsequent signed closure. For `c0`, there are 31 mandatory LOAD starts after or at `c0 + 38` and by `M - 13`. They require 16 ticks. The resulting inequality `M - c0 >= 66` moves its static upper bound from 83 to 68.
+
+Both the complete original hint at 134 and the independently native-replayed 97 assignment satisfy the original model and every discovered inequality. The [reduced receipt](reduced.json) pins both assignment provenance and source bytes. The three-round batch-16 and batch-32 controls have 14 and 18 mandatory LOAD starts respectively, with no additional bound from this scan. [Control receipts](controls.jsonl)
+
+## Reproduce
+
+Run from the repository root with the project's OR-Tools environment. The optional `--root-clock c0 --budget 1` adds a matched one-worker CP-SAT Lab root probe at fixed makespan 134, with exactly one added inequality and only `c0` projected. Use solver slot S for that probe.
+
+```sh
+PYTHONPATH=docs/research/native-proof-strength:packages/cpsat_lab:. python \
+  docs/research/native-load-fans/study.py \
+  docs/research/cpsat-lab-reduced/native-model.pb.gz \
+  --replay docs/research/cpsat-lab-reduced/native-97.solution.json.gz
+```
