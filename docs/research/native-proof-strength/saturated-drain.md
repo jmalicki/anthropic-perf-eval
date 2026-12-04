@@ -44,3 +44,11 @@ python -m scripts.build_slot run --slot S --who drain-choices --minutes 6 \
   python "$study/saturated_drain.py" "$study/native-control.pb.gz" "$scratch/model.pb" --probe --cross --budget 2
 python -m pytest -q tests/test_native_saturated_drain.py
 ```
+
+For the commands above, set `scratch` to the directory containing the generated two-row `model.pb`. A separate paired decision run keeps all original store dates, mode choices, and startup counts free. Both arms fix only the original makespan to 882 and the derived slack to zero. They solve feasibility with one worker, seed zero, and the same deterministic budget. Supply a fresh output directory for any complete original assignment found.
+
+```sh
+python -m scripts.build_slot run --slot S --who drain-decision --minutes 25 \
+  --purpose 'decide the full 882 zero-slack stratum' -- \
+  python "$study/saturated_decision.py" "$study/native-control.pb.gz" "$scratch/model.pb" "$scratch/decision" --budget 16
+```
