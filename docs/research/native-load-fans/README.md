@@ -14,6 +14,19 @@ Both the complete original hint at 134 and the independently native-replayed 97 
 
 The matched fixed-M134 CP-SAT root probe reports `c0` in [0, 83] for the original and [0, 68] after adding this one row. Both arms took 0.001808 deterministic units, with zero branches, 276 integer propagations and 409 LP iterations. This measures a reported domain change at root.
 
+## Full native root probe
+
+At makespan 883, the static fan scan finds 27,187 tighter original issue-clock upper bounds. The probe adds four of these rows and retains all original mode choices. The original complete hint satisfies every discovered bound.
+
+| Clock | Hint tick at M883 | Original latest at H882 root | Latest with four rows |
+| --- | ---: | ---: | ---: |
+| `c1` | 0 | 678 | 44 |
+| `c155` | 2 | 711 | 85 |
+| `c2` | 18 | 711 | 88 |
+| `c404` | 44 | 745 | 220 |
+
+At H882 both root probes returned UNKNOWN, with zero branches and 1,000 LP iterations. They used 0.195497 and 0.195484 deterministic units respectively. The four clocks have substantial slack in the 883 hint, even under the new bounds. [Static receipt](full-static.json) · [Matched probe](full-root.json)
+
 ## Reproduce
 
 Run from the repository root with the project's OR-Tools environment. The optional `--root-clock c0 --budget 1` adds a matched one-worker CP-SAT Lab root probe at fixed makespan 134, with exactly one added inequality and only `c0` projected. Use solver slot S for that probe.
