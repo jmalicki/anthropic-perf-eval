@@ -22,3 +22,16 @@ PYTHONPATH=docs/research/native-proof-strength:packages/cpsat_lab:. python \
   docs/research/cpsat-lab-reduced/native-model.pb.gz \
   --replay docs/research/cpsat-lab-reduced/native-97.solution.json.gz
 ```
+
+For the full native export, limit the selected inequalities to four clocks. This probe compares the exact same H882 cutoff in both arms.
+
+```sh
+PYTHONPATH=docs/research/native-proof-strength:packages/cpsat_lab:. python \
+  docs/research/native-load-fans/study.py \
+  docs/research/native-proof-strength/native-control.pb.gz --root-horizon 882 \
+  --root-clock c1 --root-clock c155 --root-clock c2 --root-clock c404 --budget 4
+```
+
+To emit just those all-horizon inequalities for a compiler-model replay, replace
+`--root-horizon 882` and `--budget 4` with `--export-only PATH`. The export
+preserves the original objective and hints and adds no horizon cutoff.

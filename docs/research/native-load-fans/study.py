@@ -30,7 +30,7 @@ def ancestors(target, edges):
     return distance
 
 
-def analyze(raw, root_clock=None, budget=1, replay_raw=None):
+def analyze(raw, *, clocks=(), budget=1, replay_raw=None, root_horizon=None, export=None, solve_root=False):
     model = cp_model_pb2.CpModelProto.FromString(raw)
     hint = hint_values(model)
     verify_assignment(model, hint)
@@ -76,6 +76,7 @@ def analyze(raw, root_clock=None, budget=1, replay_raw=None):
                 _, tail, job = fan[cursor]
                 insort(dates, (-tail, job))
                 cursor += 1
+            # An even-sized fan cannot beat its odd prefix on capacity two.
             for i in range(2, len(dates), 2):
                 tail = -dates[i][0]
                 total = tail + delay + i // 2
@@ -95,6 +96,8 @@ def analyze(raw, root_clock=None, budget=1, replay_raw=None):
                 "clock": model.variables[clock].name,
                 "index": clock,
                 "native_issue": clock in issue_clocks,
+                "original_earliest": original[clock],
+                "witness_start": hint[clock],
                 "original_latest": -original[n + clock],
                 "tightened_latest": horizon - lag,
                 "gain": lag - horizon - original[n + clock],
@@ -127,44 +130,58 @@ def analyze(raw, root_clock=None, budget=1, replay_raw=None):
     }
     if replay is not None:
         summary["replay"] = {"assignment_sha256": sha256(replay_raw).hexdigest(), "makespan": replay[goal]}
-    if root_clock:
-        from cpsat_lab import compare_models
-
-        original_model = cp_model_pb2.CpModelProto.FromString(raw)
+    if clocks:
+        selected = {row["clock"]: row for row in records if row["clock"] in clocks}
+        require(set(selected) == set(clocks), "requested clock has no tightening")
         candidate = cp_model_pb2.CpModelProto.FromString(raw)
-        (clock,) = [i for i, v in enumerate(model.variables) if v.name == root_clock]
-        require(clock in cut_lags, "requested clock has no tightening")
-        candidate.constraints.add(name="mandatory_load_fan_deadline").linear.CopyFrom(
-            cp_model_pb2.LinearConstraintProto(
-                vars=[goal, clock], coeffs=[1, -1], domain=[cut_lags[clock], (1 << 63) - 1]
+        for name in clocks:
+            clock = selected[name]["index"]
+            candidate.constraints.add(name=f"mandatory_load_fan_deadline_{name}").linear.CopyFrom(
+                cp_model_pb2.LinearConstraintProto(
+                    vars=[goal, clock], coeffs=[1, -1], domain=[cut_lags[clock], (1 << 63) - 1]
+                )
             )
-        )
         verify_assignment(candidate, hint)
-        comparison = compare_models(
-            original_model,
-            candidate,
-            fix={"makespan": horizon},
-            stage="root",
-            project=root_clock,
-            deterministic_budget=budget,
-            retain_domains=True,
-        )
-        summary["root_pair"] = {"comparison": comparison.report, "domains": comparison.domains}
+        summary["selected_cuts"] = [selected[name] for name in clocks]
+        summary["candidate_sha256"] = sha256(candidate.SerializeToString()).hexdigest()
+        if export:
+            with export.open("xb") as output:
+                output.write(candidate.SerializeToString())
+        if solve_root:
+            from cpsat_lab import compare_models
+
+            limits = {"fix": {"makespan": horizon}} if root_horizon is None else {"upper": {"makespan": root_horizon}}
+            comparison = compare_models(
+                raw, candidate, **limits, stage="root", project=clocks, deterministic_budget=budget, retain_domains=True
+            )
+            summary["root_pair"] = {"comparison": comparison.report, "domains": comparison.domains}
     return summary
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, nargs="+")
-    parser.add_argument("--root-clock")
+    parser.add_argument("--root-clock", action="append", default=[])
+    parser.add_argument("--root-horizon", type=int)
+    parser.add_argument("--export-only", type=Path)
     parser.add_argument("--budget", type=float, default=1)
     parser.add_argument("--replay", type=Path)
     args = parser.parse_args()
-    if args.replay and len(args.source) != 1:
-        parser.error("--replay requires a single source")
+    if (args.replay or args.export_only or args.root_clock) and len(args.source) != 1:
+        parser.error("replay, export, or root probe requires a single source")
+    if (args.export_only or args.root_horizon is not None) and not args.root_clock:
+        parser.error("export or root horizon requires at least one --root-clock")
     replay = read_model(args.replay) if args.replay else None
     for path in args.source:
-        answer = analyze(read_model(path), args.root_clock, args.budget, replay)
+        answer = analyze(
+            read_model(path),
+            clocks=args.root_clock,
+            budget=args.budget,
+            replay_raw=replay,
+            root_horizon=args.root_horizon,
+            export=args.export_only,
+            solve_root=bool(args.root_clock and not args.export_only),
+        )
         print(json.dumps({"path": str(path), **answer}), flush=True)
 
 
