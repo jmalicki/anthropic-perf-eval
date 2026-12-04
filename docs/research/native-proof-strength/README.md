@@ -78,3 +78,18 @@ PYTHONPATH=packages/cpsat_lab:. python -m scripts.build_slot run --slot S --who 
 ```
 
 The [engine-count study](../native-resource-mix/README.md) identifies a remaining obstacle. The hint's encoding mix fits all five engines' individual scheduling windows even at the independently excluded 881 cutoff. The [suffix study](../native-suffix-projection/README.md) proves a final store is necessary at 882, but a translated assignment satisfies every row of the tested suffix-only projections through width 32. The [coordinate experiment](../native-clock-coordinates/README.md) measures the effect of a bijective change of clock coordinates on the same export.
+
+## Explicit prefix workload
+
+The store-credit row can use the number of **core** lanes that actually issue in the first three clocks. The formulation reifies `clock < 3` and conjoins it with the interval's original presence literal when present. It counts mandatory arithmetic and both arms of balanced selectors. Optional, unbalanced intervals remain separate and are charged only when their active windows lie wholly in the middle. A release from the original unrestricted model can rule an interval out of the prefix. Deadlines and the 84-lane upper bound from the capped proof are used only under the makespan guard.
+
+Under `makespan <= H`, let P be the counted prefix, D the weighted credit of the actual endpoint store placements, and O the charged optional middle work. Core drain work is at most D. The middle can hold at most `60(H − 6)` lanes, giving `P + D − O >= 52655 − 60(H − 6)`. The right-hand side at H882 is 95. Store-only uses the weaker consequence obtained by granting P = 84. Both formulations use the same store events and optional charges. All new prefix definitions have an extension for every original assignment, including the 883-cycle incumbent. The inequalities using the capped proof are inactive at larger makespans.
+
+An optional exact factored form uses a common divisor of all drain and optional weights. For a divisor g and residual R define `s = (-R) mod g` and `Q = floor((P + s) / g)`. The guarded row becomes `Q + D/g − O/g >= (R + s)/g`; a linear two-sided bound defines Q everywhere. The integer quotient preserves every assignment even when P is not divisible by g. The [small check](check_prefix_work.py) exhaustively tests prefix membership of either polarity, omitted optional work, an inactive horizon guard, and quotient arithmetic.
+
+Run the paired comparison from the repository root. It checks the complete 883 hint with the newly defined variables fixed, then compares store-only to explicit prefix on the full choices at the same cutoff. Use `--uncut` for the additional matched unrestricted solve and `--factor` to test the quotient encoding.
+
+```sh
+study=docs/research/native-proof-strength
+PYTHONPATH=packages/cpsat_lab:. python "$study/prefix_compare.py" "$study/native-control.pb.gz" --budget 4 --uncut
+```
