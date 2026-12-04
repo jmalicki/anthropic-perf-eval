@@ -15,6 +15,7 @@ from endpoint import WEIGHT, WEIGHTED_CAPACITY, close_bounds, objective_cap, rea
 from global_service import geometry
 from prefix import CAPACITY, project, task_list
 from prefix_idle import SOURCE, add_hints, calendar, check_assignment
+from priced_service import drain_frontier
 from startup_choices import encoding_rows
 from startup_compare import unique_variable
 
@@ -197,6 +198,16 @@ def vector_support(source, optional, ceilings, minimum, maximum):
         yield record
 
 
+def checked_drain_frontier(receipt):
+    require(receipt["source_sha256"] == SOURCE, "different source in terminal frontier")
+    frontier = drain_frontier()
+    require(
+        receipt["scalar_max_for_drain_vector_count"] == {str(vector): scalar for vector, scalar in frontier.items()},
+        "terminal receipt differs from complete drain frontier",
+    )
+    return frontier
+
+
 def shift_support(workload, startup_ceiling, support, frontier):
     """Combine exact prefix vector bounds with the source-certified drain frontier."""
     middle = HORIZON - 5 - 3
@@ -236,8 +247,7 @@ def main():
     raw = read_model(args.source)
     source, optional, promoted, workload = source_projection(raw)
     priced = json.loads(Path(__file__).with_name("priced-service-receipt.json").read_text())
-    require(priced["source_sha256"] == SOURCE, "different source in terminal frontier")
-    frontier = {int(v): a for v, a in priced["scalar_max_for_drain_vector_count"].items()}
+    frontier = checked_drain_frontier(priced)
     print(
         json.dumps(
             {
