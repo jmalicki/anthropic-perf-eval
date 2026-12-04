@@ -18,6 +18,8 @@ The first row gives a lower bound of 882 cycles. At 882 it permits at most five 
 
 The candidate preserves all 71,133 variables and has 345,129 constraints. Removing its last two rows reconstructs the original proto. The original 883 hint passes the complete assignment checker with both rows present. Both solves exhausted the same deterministic budget. The comparison establishes an improved bound on this full compiler export. The last cycle remains unresolved. [Paired solver receipt](global-service-optimization.json)
 
+The feasibility-preserving root probes give the same diagnostic without running optimization search. With the original makespan domain, the two rows raise the reported lower endpoint from 880 to 882. Under the common query `M ≤ 882`, they narrow `M` from [880,882] to [882,882] and `S` from [885,918] to [905,918]. The two full-model root probes under this cap consumed 0.195497 and 0.196496 deterministic units. The four small startup proof runs used a separate 0.214174 deterministic units in total. [Root probes](global-service-domains.json) · [Source proof and deterministic work](global-service-certificate.json)
+
 ## Derivation
 
 For any actual makespan, the source requires 52,655 compulsory arithmetic lanes. The maximum compulsory work in ticks 0–2 is 74 lanes. The last three ticks permit at most 64 compulsory lanes. The intervening `M−6` ticks each offer 60 lanes. Every selected optional vector issue consumes eight additional lanes in that middle. Therefore `52655 + 8K ≤ 74 + 60(M−6) + 64`.
