@@ -32,8 +32,7 @@ def reverse_coordinates(bounds, ordinary, guarded, high):
 
     new_ordinary = {opposite(target): reverse_edges(terms) for target, terms in ordinary.items()}
     new_guarded = {
-        opposite(target): {lit: reverse_edges(terms) for lit, terms in arms.items()}
-        for target, arms in guarded.items()
+        opposite(target): {lit: reverse_edges(terms) for lit, terms in arms.items()} for target, arms in guarded.items()
     }
     return new_bounds, new_ordinary, new_guarded
 
