@@ -20,6 +20,9 @@
 //!
 //! # Rows
 //!
+//! * **Engine load** (`EngineLoad`): total work of the active unit issue intervals fits in
+//!   the elapsed cycles at the configured engine capacity. The interval guards supply the
+//!   coefficients directly, including choice literals and their complements.
 //! * **Static constant row** (`Floor`, `Static`, `FactoredStatic`, `Bucketed`): `makespan >= max over engines and (t, q)
 //!   of t + q + ceil(W_min / cap)`, where `W_min` takes the cheapest encoding of every op
 //!   (shiftable ops count 8 in the joint VALU+ALU row of capacity `8 * VALU + ALU`; selects
@@ -44,7 +47,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 #[cfg(feature = "cpsat")]
-use cp_sat::builder::{BoolVar, CpModelBuilder, IntVar, LinearExpr};
+use cp_sat::builder::{BoolVar, CpModelBuilder, IntVar, IntervalVar, LinearExpr};
 
 #[cfg(feature = "cpsat")]
 use super::config::{ConstChoiceMode, MakespanRows};
@@ -642,6 +645,76 @@ fn factor_static_work(
     definitions
 }
 
+/// Aggregate active unit issues on one engine. The caller supplies intervals that, when
+/// present, start at or after zero and end by makespan. Exterior reservations are excluded.
+#[cfg(feature = "cpsat")]
+pub(crate) struct EngineLoad {
+    engine: Engine,
+    capacity: i64,
+    required: i64,
+    coefficients: BTreeMap<i32, i64>,
+}
+
+#[cfg(feature = "cpsat")]
+impl EngineLoad {
+    pub(crate) fn collect(
+        model: &CpModelBuilder,
+        engine: Engine,
+        capacity: i64,
+        intervals: impl IntoIterator<Item = IntervalVar>,
+    ) -> Self {
+        use cp_sat::proto::constraint_proto::Constraint;
+
+        let mut load = Self { engine, capacity, required: 0, coefficients: BTreeMap::new() };
+        for interval in intervals {
+            let proto = &model.proto().constraints[interval.0 as usize];
+            let Some(Constraint::Interval(interval)) = &proto.constraint else {
+                continue;
+            };
+            if !interval.size.as_ref().is_some_and(|size| size.vars.is_empty() && size.offset == 1) {
+                continue;
+            }
+            match proto.enforcement_literal.as_slice() {
+                [] => load.required += 1,
+                [literal] if *literal >= 0 => *load.coefficients.entry(*literal).or_default() += 1,
+                [literal] => {
+                    // A negated reference -k-1 contributes 1 - x_k.
+                    load.required += 1;
+                    *load.coefficients.entry(!*literal).or_default() -= 1;
+                }
+                _ => {} // A conjunctive guard requires a separate presence indicator.
+            }
+        }
+        load
+    }
+
+    pub(crate) fn add_row(self, model: &mut CpModelBuilder, makespan: IntVar) -> bool {
+        use cp_sat::proto::{constraint_proto::Constraint, ConstraintProto, LinearConstraintProto};
+
+        let (mut vars, mut coeffs): (Vec<_>, Vec<_>) = self
+            .coefficients
+            .into_iter()
+            .filter(|&(_, coeff)| coeff != 0)
+            .map(|(var, coeff)| (var, -coeff))
+            .unzip();
+        if self.required == 0 && vars.is_empty() {
+            return false;
+        }
+        vars.push(makespan.index());
+        coeffs.push(self.capacity);
+        model.proto_mut().constraints.push(ConstraintProto {
+            name: format!("engine_load_{}", self.engine.as_str()),
+            constraint: Some(Constraint::Linear(LinearConstraintProto {
+                vars,
+                coeffs,
+                domain: vec![self.required, i64::MAX],
+            })),
+            ..Default::default()
+        });
+        true
+    }
+}
+
 /// `coeff * work` as terms, and its constant times `coeff`.
 #[cfg(feature = "cpsat")]
 fn work_terms(w: &LinearWork, coeff: i64) -> (Vec<(i64, IntVar)>, i64) {
@@ -928,6 +1001,69 @@ mod tests {
         let mut o = SsaOp::new(id, engine, opcode, Some(VReg::scalar(id as u32)), vec![Operand::VReg(VReg::scalar(1000))]);
         o.dep_ids = deps.iter().copied().collect();
         o
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn engine_load_preserves_presence_and_makespan_assignments() {
+        use cp_sat::proto::{constraint_proto::Constraint, CpSolverStatus, SatParameters};
+        use std::ops::Not;
+
+        let mut template = CpModelBuilder::default();
+        let shifted = template.new_bool_var();
+        let implementation = template.new_bool_var();
+        let makespan = template.new_int_var([(1, 3)]);
+        let intervals: Vec<_> = [
+            None, Some(shifted), Some(shifted.not()), Some(shifted), Some(implementation), Some(implementation),
+        ].into_iter().map(|guard| {
+            let cycle = template.new_int_var([(0, 2)]);
+            template.add_le(LinearExpr::from(cycle) + 1, makespan);
+            match guard {
+                Some(guard) => template.new_optional_fixed_size_interval_var(cycle, 1, guard),
+                None => template.new_fixed_size_interval_var(cycle, 1),
+            }
+        }).collect();
+        // A calendar reservation can outlive makespan. It remains in the cumulative only.
+        let exterior = template.new_fixed_size_interval_var(4, 1);
+        template.add_cumulative(intervals.iter().copied().chain([exterior]), [1; 7], 2);
+
+        let mut candidate = CpModelBuilder::default();
+        *candidate.proto_mut() = template.proto().clone();
+        let load = EngineLoad::collect(&candidate, Engine::Alu, 2, intervals);
+        assert!(load.add_row(&mut candidate, makespan));
+        let generated = candidate.proto().constraints.last().unwrap();
+        let Some(Constraint::Linear(generated)) = &generated.constraint else {
+            panic!("expected a workload inequality");
+        };
+        assert_eq!(generated.vars, [shifted.index(), implementation.index(), makespan.index()]);
+        assert_eq!(generated.coeffs, [-1, -2, 2]);
+        assert_eq!(generated.domain, [2, i64::MAX]);
+        assert_eq!(candidate.proto().variables.len(), template.proto().variables.len());
+
+        let parameters = SatParameters {
+            num_workers: Some(1),
+            max_deterministic_time: Some(1.0),
+            ..Default::default()
+        };
+        for shifted_value in 0..=1 {
+            for implementation_value in 0..=1 {
+                for span in 1..=3 {
+                    let expected = if 2 + shifted_value + 2 * implementation_value <= 2 * span {
+                        CpSolverStatus::Optimal
+                    } else {
+                        CpSolverStatus::Infeasible
+                    };
+                    for arm in [&template, &candidate] {
+                        let mut fixed = CpModelBuilder::default();
+                        *fixed.proto_mut() = arm.proto().clone();
+                        fixed.add_eq(shifted, shifted_value);
+                        fixed.add_eq(implementation, implementation_value);
+                        fixed.add_eq(makespan, span);
+                        assert_eq!(fixed.solve_with_parameters(&parameters).status(), expected);
+                    }
+                }
+            }
+        }
     }
 
     #[cfg(feature = "cpsat")]

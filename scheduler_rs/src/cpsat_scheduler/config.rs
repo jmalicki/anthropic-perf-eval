@@ -123,13 +123,13 @@ impl FromStr for ValuShiftMode {
 pub enum OptionalConstraintGroup {
     /// makespan_ge_load_lb, makespan_ge_store_lb (redundant with domain + cumulatives).
     RedundantLinearBounds,
-    /// Linear constraint: 6*makespan >= valu_count - shift + 2*select_fma.
+    /// VALU work of the chosen encodings fits in makespan at the machine's VALU capacity.
     CapacityValu,
-    /// Linear constraint: 12*makespan - 8*shift >= alu_count.
+    /// Scalar work, including shifted vector lanes, fits at the machine's ALU capacity.
     CapacityAlu,
-    /// Linear constraint: makespan + z - y >= flow_base.
+    /// Flow workload bound accounting for SelectChoice and binary ConstChoice literals.
     CapacityFlow,
-    /// Linear constraint: 2*makespan + y >= load_count.
+    /// Load workload bound accounting for ConstChoice encodings.
     CapacityLoad,
     /// Per-op rows `makespan >= cycle + 1`, enforced by the op's mode literal where it has one
     /// (`makespan_ge_c_*`, `makespan_ge_valu_*`, `makespan_ge_shifted_*`, `makespan_ge_select_*`).
@@ -254,6 +254,9 @@ pub enum MakespanRows {
     /// No extra rows (default).
     #[default]
     None,
+    /// Aggregate the exact selected issue work on each engine against its makespan capacity.
+    /// Replaces the direct linear capacity rows.
+    EngineLoad,
     /// Only the strongest constant head/tail work bound, across engines and windows.
     /// Projects dependency paths and demand when implementations are optional.
     Floor,
