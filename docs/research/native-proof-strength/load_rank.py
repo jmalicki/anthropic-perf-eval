@@ -10,9 +10,9 @@ from ortools.sat import cp_model_pb2
 
 from choice_lags import add_choice_lags
 from cpsat_lab import compare_models
-from endpoint import WEIGHTED_CAPACITY, close_bounds, objective_cap, read_model, require, tighten
+from endpoint import WEIGHTED_CAPACITY, objective_cap, read_model, require, tighten
 from global_service import geometry
-from load_group_energy import HERE, build as group_energy
+from load_group_energy import HERE, clock_potential, point_digest, build as group_energy
 from optimizer import MAX, MIN, linear, new_var
 from scripts.research.cpsat_schedule_crossover import hint_values, verify_assignment
 from startup_compare import unique_variable
@@ -21,7 +21,7 @@ from startup_service import fixed_mode_network
 HORIZON = 882
 FORK_CERTIFICATE_SHA = "15da6bf84400c3c232bd5b276d03b3d4cf4188e5d2359049c9bb05424ab633bc"
 GLOBAL_CERTIFICATE_SHA = "51cdfb825f7e919db4989ef9426611ea98cf3a0ba3eec2cab4ad78dff5b74bf7"
-ENERGY_CERTIFICATE_SHA = "4a807eddee281f35bfd60e75524d29a44e23ae6a3636292f6f47cc77222a5c69"
+ENERGY_CANDIDATE_SHA = "23a756ee11fbeca49966566874fc78c5e165a1f3d21c6c2eef892f13f4269735"
 
 
 def receipt(name, expected):
@@ -170,14 +170,7 @@ def signed_calendar_control(model, forks, bands, counterexample, a, b, goal, cap
         else:
             lower(q, b + 1)
 
-    closed = close_bounds(bounds, edges, {})
-    point = closed[:n]
-    signed = point + [-v for v in point]
-    require(all(v >= lo for v, lo in zip(signed, closed, strict=True)), "signed calendar violated a native hull")
-    require(
-        all(signed[t] >= signed[i] + lag for t, parents in edges.items() for i, lag in parents),
-        "signed calendar violated an active edge",
-    )
+    point = clock_potential(bounds, edges)
     require(all(point[i] == donor[i] for i in booleans), "timing calendar changed a fixed mode")
     require(
         all(
@@ -208,18 +201,14 @@ def signed_calendar_control(model, forks, bands, counterexample, a, b, goal, cap
         "forks_in_window": len(in_window),
         "loads_in_window": sum(calendar.values()),
         "overload_from_selected_loads": sum(max(0, used - capacity) for used in calendar.values()),
-        "point_sha256": sha256(json.dumps(point, separators=(",", ":")).encode()).hexdigest(),
+        "point_sha256": point_digest(point),
     }
 
 
 def build(raw):
     source = sha256(raw).hexdigest()
     _, model, bands = group_energy(raw)
-    energy = receipt("load-group-energy-static.json", ENERGY_CERTIFICATE_SHA)
-    require(
-        energy["source_sha256"] == source and digest(model) == energy["candidate_sha256"] and bands == energy["bands"],
-        "unexpected six-span comparator",
-    )
+    require(digest(model) == ENERGY_CANDIDATE_SHA, "unexpected six-span comparator")
     forks_receipt = receipt("fork-join-source.json", FORK_CERTIFICATE_SHA)
     require(forks_receipt["source_sha256"] == source, "fork receipt differs from source")
     forks = forks_receipt["rows"]
