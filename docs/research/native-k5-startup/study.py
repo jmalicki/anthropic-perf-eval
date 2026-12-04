@@ -19,7 +19,20 @@ from scripts.research.solver_budget import budget_stop
 SHA = "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
 
 
-def build(width, floors, split=False):
+def deficit_budget(model, before, scalars, vectors, width):
+    """Factor the W4 and middle service shortfall into a shared three-lane budget."""
+    deficits = [model.new_int_var(0, 3, "w4_compulsory_deficit")]
+    model.add(sum(before) + deficits[0] == 134)
+    for t in range(4, width):
+        deficit = model.new_int_var(0, 3, f"middle_scalar_deficit_{t}")
+        model.add(sum(vectors[t]) == 6)
+        model.add(sum(scalars[t]) + deficit == 12)
+        deficits.append(deficit)
+    model.add(sum(deficits) <= 3)
+    return deficits
+
+
+def build(width, floors, split=False, *, factor_deficit=False):
     raw = read_model(ROOT / "docs/research/native-proof-strength/native-control.pb.gz")
     require(hashlib.sha256(raw).hexdigest() == SHA, "source mismatch")
     p = cp_model_pb2.CpModelProto.FromString(raw)
@@ -54,6 +67,8 @@ def build(width, floors, split=False):
         if not weight:
             continue
         iscore = lit is None or charge[lit] == charge[~lit]
+        if factor_deficit:
+            require(not (t < 4 and e == "cumul_valu" and lit in kset), "optional vector issue appears before tick 4")
         if iscore or (e == "cumul_valu" and lit in kset):
             by[t].append(weight * v)
             (by_alu if e == "cumul_alu" else by_valu)[t].append(v)
@@ -67,7 +82,10 @@ def build(width, floors, split=False):
     model.add(sum(core4) <= 134)
     model.add(sum(v4) >= 12)
     model.add(sum(v4) <= 14)
-    model.add(sum(x for t in range(width) for x in by[t]) >= 60 * width - 109)
+    if factor_deficit:
+        sym["deficits"] = deficit_budget(model, core4, by_alu, by_valu, width)
+    else:
+        model.add(sum(x for t in range(width) for x in by[t]) >= 60 * width - 109)
     if floors:
         for end in range(5, width + 1):
             model.add(sum(x for t in range(end) for x in by[t]) >= 60 * end - 109)
