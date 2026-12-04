@@ -81,6 +81,8 @@ When working in this repo, read and follow these project-specific skills when th
 
 ## Build & Development Commands
 
+For CP-SAT formulation changes, compare deductions on shared instruction variables and pair the result with a fixed-horizon proof benchmark. The [formulation-strength workflow](docs/research/formulation-strength.md) includes the profiler command, probe design, and interpretation of unresolved decisions.
+
 ### Python Setup
 ```bash
 # Install dependencies (uses uv package manager)
