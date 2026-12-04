@@ -181,6 +181,8 @@ python "$study/startup_signatures.py" "$study/native-control.pb.gz" --horizon 88
 python "$study/startup_clipped.py" "$study/native-control.pb.gz" --horizon 882 --width 3 --target 75 --without-choices --budget 3
 ```
 
+The [middle vacancy and terminal-store study](middle-vacancies.md) combines the startup and drain proofs to derive a rounded store-count inequality and whole-middle ALU and VALU occupancy requirements.
+
 ## Which full native calendars coexist at 882
 
 Two complete variable assignments at 882 satisfy every original row except the full ALU and VALU cumulatives. They satisfy the original FLOW calendar, FLOW no-overlap, STORE, LOAD and scratch cumulatives, all precedence and encoding constraints, and both endpoint arithmetic capacities. The projected model also retains the certified startup, drain and optional-mode inequalities. Scratch peaks at 1,469 of 1,535 in both assignments. Each assignment fails the original ALU and VALU capacities in the middle, so feasibility of the full native model remains open. [Archived assignments](joint-flow-witness.json.gz) · [Completion and row-replay receipts](joint-flow-receipt.json)

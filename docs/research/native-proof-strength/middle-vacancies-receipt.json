@@ -1,0 +1,341 @@
+{
+  "accounting": {
+    "cases": [
+      {
+        "alu_per_middle_tick_lower": 9,
+        "charged": 0,
+        "drain_credit": 24,
+        "drain_required": 21,
+        "final_stores": 1,
+        "penultimate_stores": 0,
+        "prefix_required": 71,
+        "valu_vacancies_upper": 0,
+        "weighted_vacancies_upper": 3
+      },
+      {
+        "alu_per_middle_tick_lower": 0,
+        "charged": 0,
+        "drain_credit": 48,
+        "drain_required": 21,
+        "final_stores": 2,
+        "penultimate_stores": 0,
+        "prefix_required": 47,
+        "valu_vacancies_upper": 3,
+        "weighted_vacancies_upper": 27
+      },
+      {
+        "alu_per_middle_tick_lower": 1,
+        "charged": 0,
+        "drain_credit": 32,
+        "drain_required": 21,
+        "final_stores": 1,
+        "penultimate_stores": 1,
+        "prefix_required": 63,
+        "valu_vacancies_upper": 1,
+        "weighted_vacancies_upper": 11
+      },
+      {
+        "alu_per_middle_tick_lower": 0,
+        "charged": 0,
+        "drain_credit": 56,
+        "drain_required": 21,
+        "final_stores": 2,
+        "penultimate_stores": 1,
+        "prefix_required": 39,
+        "valu_vacancies_upper": 4,
+        "weighted_vacancies_upper": 35
+      },
+      {
+        "alu_per_middle_tick_lower": 0,
+        "charged": 0,
+        "drain_credit": 40,
+        "drain_required": 21,
+        "final_stores": 1,
+        "penultimate_stores": 2,
+        "prefix_required": 55,
+        "valu_vacancies_upper": 2,
+        "weighted_vacancies_upper": 19
+      },
+      {
+        "alu_per_middle_tick_lower": 0,
+        "charged": 0,
+        "drain_credit": 64,
+        "drain_required": 21,
+        "final_stores": 2,
+        "penultimate_stores": 2,
+        "prefix_required": 31,
+        "valu_vacancies_upper": 5,
+        "weighted_vacancies_upper": 43
+      },
+      {
+        "alu_per_middle_tick_lower": 0,
+        "charged": 1,
+        "drain_credit": 48,
+        "drain_required": 29,
+        "final_stores": 2,
+        "penultimate_stores": 0,
+        "prefix_required": 55,
+        "valu_vacancies_upper": 2,
+        "weighted_vacancies_upper": 19
+      },
+      {
+        "alu_per_middle_tick_lower": 9,
+        "charged": 1,
+        "drain_credit": 32,
+        "drain_required": 29,
+        "final_stores": 1,
+        "penultimate_stores": 1,
+        "prefix_required": 71,
+        "valu_vacancies_upper": 0,
+        "weighted_vacancies_upper": 3
+      },
+      {
+        "alu_per_middle_tick_lower": 0,
+        "charged": 1,
+        "drain_credit": 56,
+        "drain_required": 29,
+        "final_stores": 2,
+        "penultimate_stores": 1,
+        "prefix_required": 47,
+        "valu_vacancies_upper": 3,
+        "weighted_vacancies_upper": 27
+      },
+      {
+        "alu_per_middle_tick_lower": 1,
+        "charged": 1,
+        "drain_credit": 40,
+        "drain_required": 29,
+        "final_stores": 1,
+        "penultimate_stores": 2,
+        "prefix_required": 63,
+        "valu_vacancies_upper": 1,
+        "weighted_vacancies_upper": 11
+      },
+      {
+        "alu_per_middle_tick_lower": 0,
+        "charged": 1,
+        "drain_credit": 64,
+        "drain_required": 29,
+        "final_stores": 2,
+        "penultimate_stores": 2,
+        "prefix_required": 39,
+        "valu_vacancies_upper": 4,
+        "weighted_vacancies_upper": 35
+      },
+      {
+        "alu_per_middle_tick_lower": 1,
+        "charged": 2,
+        "drain_credit": 48,
+        "drain_required": 37,
+        "final_stores": 2,
+        "penultimate_stores": 0,
+        "prefix_required": 63,
+        "valu_vacancies_upper": 1,
+        "weighted_vacancies_upper": 11
+      },
+      {
+        "alu_per_middle_tick_lower": 0,
+        "charged": 2,
+        "drain_credit": 56,
+        "drain_required": 37,
+        "final_stores": 2,
+        "penultimate_stores": 1,
+        "prefix_required": 55,
+        "valu_vacancies_upper": 2,
+        "weighted_vacancies_upper": 19
+      },
+      {
+        "alu_per_middle_tick_lower": 9,
+        "charged": 2,
+        "drain_credit": 40,
+        "drain_required": 37,
+        "final_stores": 1,
+        "penultimate_stores": 2,
+        "prefix_required": 71,
+        "valu_vacancies_upper": 0,
+        "weighted_vacancies_upper": 3
+      },
+      {
+        "alu_per_middle_tick_lower": 0,
+        "charged": 2,
+        "drain_credit": 64,
+        "drain_required": 37,
+        "final_stores": 2,
+        "penultimate_stores": 2,
+        "prefix_required": 47,
+        "valu_vacancies_upper": 3,
+        "weighted_vacancies_upper": 27
+      },
+      {
+        "alu_per_middle_tick_lower": 9,
+        "charged": 3,
+        "drain_credit": 48,
+        "drain_required": 45,
+        "final_stores": 2,
+        "penultimate_stores": 0,
+        "prefix_required": 71,
+        "valu_vacancies_upper": 0,
+        "weighted_vacancies_upper": 3
+      },
+      {
+        "alu_per_middle_tick_lower": 1,
+        "charged": 3,
+        "drain_credit": 56,
+        "drain_required": 45,
+        "final_stores": 2,
+        "penultimate_stores": 1,
+        "prefix_required": 63,
+        "valu_vacancies_upper": 1,
+        "weighted_vacancies_upper": 11
+      },
+      {
+        "alu_per_middle_tick_lower": 0,
+        "charged": 3,
+        "drain_credit": 64,
+        "drain_required": 45,
+        "final_stores": 2,
+        "penultimate_stores": 2,
+        "prefix_required": 55,
+        "valu_vacancies_upper": 2,
+        "weighted_vacancies_upper": 19
+      },
+      {
+        "alu_per_middle_tick_lower": 9,
+        "charged": 4,
+        "drain_credit": 56,
+        "drain_required": 53,
+        "final_stores": 2,
+        "penultimate_stores": 1,
+        "prefix_required": 71,
+        "valu_vacancies_upper": 0,
+        "weighted_vacancies_upper": 3
+      },
+      {
+        "alu_per_middle_tick_lower": 1,
+        "charged": 4,
+        "drain_credit": 64,
+        "drain_required": 53,
+        "final_stores": 2,
+        "penultimate_stores": 2,
+        "prefix_required": 63,
+        "valu_vacancies_upper": 1,
+        "weighted_vacancies_upper": 11
+      },
+      {
+        "alu_per_middle_tick_lower": 9,
+        "charged": 5,
+        "drain_credit": 64,
+        "drain_required": 61,
+        "final_stores": 2,
+        "penultimate_stores": 2,
+        "prefix_required": 71,
+        "valu_vacancies_upper": 0,
+        "weighted_vacancies_upper": 3
+      }
+    ],
+    "charged_bounds_hull": [
+      4,
+      846
+    ],
+    "charged_options": 323,
+    "compulsory_lanes": 52655,
+    "drain_upper": 64,
+    "horizon": 882,
+    "launch_projection_width4_lanes": 134,
+    "middle": [
+      3,
+      879
+    ],
+    "middle_capacity": 52560,
+    "owner_candidates": {
+      "880": 32,
+      "881": 32
+    },
+    "owner_credit": {
+      "880": 8,
+      "881": 24
+    },
+    "prefix_upper": 74,
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+  },
+  "suffix": {
+    "arms": [
+      {
+        "arm": "translated_hint",
+        "checked_rows": 43568,
+        "core_work": {
+          "877": 60,
+          "878": 54,
+          "879": 48,
+          "880": 16,
+          "881": 0
+        },
+        "counted_vacancies_at_878": 6,
+        "counted_vacancies_in_877_879": 6,
+        "drain_core": 64,
+        "ticks": {
+          "877": {
+            "cumul_alu": 12,
+            "cumul_valu": 6
+          },
+          "878": {
+            "cumul_alu": 6,
+            "cumul_valu": 6
+          },
+          "879": {
+            "cumul_valu": 6
+          },
+          "880": {
+            "cumul_valu": 2
+          },
+          "881": {}
+        }
+      },
+      {
+        "arm": "replayed_moves",
+        "checked_rows": 43568,
+        "core_work": {
+          "877": 57,
+          "878": 57,
+          "879": 48,
+          "880": 16,
+          "881": 0
+        },
+        "counted_vacancies_at_878": 3,
+        "counted_vacancies_in_877_879": 6,
+        "drain_core": 64,
+        "ticks": {
+          "877": {
+            "cumul_alu": 9,
+            "cumul_valu": 6
+          },
+          "878": {
+            "cumul_alu": 9,
+            "cumul_valu": 6
+          },
+          "879": {
+            "cumul_valu": 6
+          },
+          "880": {
+            "cumul_valu": 2
+          },
+          "881": {}
+        }
+      }
+    ],
+    "moved_from_877_to_878": [
+      "alu_c11928_0",
+      "alu_c11928_1",
+      "alu_c11989_0",
+      "completion_c11989"
+    ],
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+  },
+  "materialized_model": {
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "model_sha256": "07704e2023193129425418c0433c89036357a42c1423e4205274e8e453a5225b",
+    "original_hint_makespan": 883,
+    "added_variables": 65,
+    "added_rows": 131
+  }
+}
