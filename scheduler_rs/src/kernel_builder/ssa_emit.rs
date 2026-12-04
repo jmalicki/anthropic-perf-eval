@@ -95,6 +95,11 @@ impl SsaTickTockKernelBuilder {
             }
         }
 
+        if let Some(table) = self.config.spec.signed_revisit_table() {
+            let saved = self.emit_signed_revisit_setup(table);
+            tree_restores.entry(15).or_default().extend(saved);
+        }
+
         // Main loop
         let tree_height = self.config.spec.tree_height();
         let mut tree_depth = 0;
@@ -2443,6 +2448,25 @@ impl SsaTickTockKernelBuilder {
         let family_terms = family
             .filter(|(table, _, _)| tree_depth == table.depth)
             .map(|(table, _, _)| self.packet_address_terms(table));
+        let signed_revisit = if self.emit.current_round == Some(14) {
+            self.config.spec.signed_revisit_table().map(|table| {
+                let placement = table.bilinear.unwrap();
+                let forest = self.ctx.forest_p.unwrap();
+                let mut pointer = |offset| {
+                    let value = self.emit.emit_const_choice(offset as i64);
+                    let base = self.emit.emit_alu(Opcode::Add, forest, value);
+                    self.emit.emit_vbroadcast(base)
+                };
+                let low = pointer(placement.source_offset);
+                let high = pointer(placement.source_offset + placement.source_stride);
+                let left_step = self.v_constant(placement.strides[1]);
+                let right_step = self.v_constant(placement.strides[0]);
+                let signed_mask = self.v_constant(!1i64);
+                (table, low, high, left_step, right_step, signed_mask)
+            })
+        } else {
+            None
+        };
         let forest_p = self.ctx.forest_p.unwrap();
         // A raw pointer P points at tree[i]-lane; the table entry is
         // values[i-first]. Both bases come from the header on either layout.
@@ -2551,7 +2575,17 @@ impl SsaTickTockKernelBuilder {
                     continue;
                 }
                 if let Some((table, levels)) = group_packet {
-                    if let Some((stride, base)) = packet_terms {
+                    if let Some((signed_table, low, high, left_step, right_step, signed_mask)) = signed_revisit {
+                        let path = &self.ctx.path_bits[g];
+                        let origin = self.emit.emit_vselect(path[0], low, high);
+                        let step = self.emit.emit_vselect(path[1], left_step, right_step);
+                        let lazy = self.ctx.all_val[g].unwrap();
+                        let factor = self.emit.emit_valu(Opcode::Or, lazy, signed_mask);
+                        let addr = self.emit.emit_fma(step, factor, origin);
+                        self.ctx.last_gather_round[g] = Some(14);
+                        self.ctx.packet_address[g] = Some((14, addr));
+                        self.emit_packet_parent(g, signed_table, levels, addr, signed_table.read_location());
+                    } else if let Some((stride, base)) = packet_terms {
                         let round = self.emit.current_round.unwrap();
                         self.ctx.last_gather_round[g] = Some(round);
                         let anchored = self.config.spec.packet_record_uses_anchor(tree_depth, g);

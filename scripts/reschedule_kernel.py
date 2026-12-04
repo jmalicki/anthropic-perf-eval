@@ -83,8 +83,8 @@ from verification.memory_alias import MemLayout, load_kernel, trace_memory  # no
 
 def greedy(g, priority: str = "height", *, project_valu_shift: bool = False) -> list[int]:
     """List-schedule the graph, one co-issue group (usually a single op) at a time.
-    `priority`: "height" (longest path to the end first, ties by original cycle) or
-    "original" (original cycle first, i.e. replay the kernel's own order).
+    `priority`: "height" (longest path to the end first, ties by earliest original cycle),
+    "height-late" (ties by latest original cycle), or "original" (original cycle first).
     Set `project_valu_shift` to allow synchronous scalar encodings in the calendar.
     """
     c = condense(g)
@@ -111,7 +111,8 @@ def greedy(g, priority: str = "height", *, project_valu_shift: bool = False) -> 
         first = c.members[x][0]
         if priority == "original":
             return (g.ops[first].cycle, first)
-        return (-h[first], g.ops[first].cycle, first)
+        cycle = g.ops[first].cycle
+        return (-h[first], -cycle if priority == "height-late" else cycle, first)
 
     waiting: dict[int, list[int]] = collections.defaultdict(list)  # cycle -> groups ready then
     waiting[0] = [x for x in range(m) if remaining[x] == 0]

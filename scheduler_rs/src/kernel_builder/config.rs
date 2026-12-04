@@ -668,6 +668,10 @@ impl ProblemSpec {
     }
 
     /// The packet record table covering round `rnd`, if any.
+    pub(super) fn signed_revisit_table(&self) -> Option<PacketTable> {
+        self.packet_records.iter().find_map(|record| record.signed_revisit_table(self.batch_size))
+    }
+
     pub(super) fn record_visit(&self, rnd: usize) -> Option<(PacketTable, usize, usize)> {
         let depth = self.round_depth(rnd);
         for relative in 0..=3 {
@@ -717,7 +721,7 @@ impl ProblemSpec {
         if self.family_active() { self.family_visit(rnd) } else { self.packet_visit(rnd) }
     }
 
-    /// Whether the emitted linear two-bit carry can replace its tail FMA with FLOW selects.
+    /// Whether the emitted linear carry can replace its tail FMA with FLOW selects.
     pub(crate) fn packet_address_full_bias_eligible(&self, round: usize, group: usize) -> bool {
         round < self.rounds
             && group < self.n_groups()
@@ -735,9 +739,18 @@ impl ProblemSpec {
                         table.depth == source.depth + 2
                     })
             }) || (self.carry_visit(round).is_none()
-                && self.packet_address_reuse_source(round).is_some_and(|(_, old)| {
-                    old.depth + 4 == self.round_depth(round)
-                        && old.shared.is_some_and(|layout| layout.joint_digit_stride.is_some())
+                && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
+                    let depth = self.round_depth(round);
+                    if depth == source.depth + 2 {
+                        // A raw gather has stride one and uses the same four
+                        // biases. Anchored and terminal records have their own carry.
+                        self.raw_gather_site(round, group)
+                            && !source.terminal_two_hop
+                            && source.anchor.is_none_or(|anchor| !anchor.raw_tree)
+                    } else {
+                        depth == source.depth + 4
+                            && source.shared.is_some_and(|layout| layout.joint_digit_stride.is_some())
+                    }
                 })))
     }
 
@@ -1044,7 +1057,7 @@ impl ProblemSpec {
 
         for &(round, group) in &self.packet_address_full_bias_sites {
             if !self.packet_address_full_bias_eligible(round, group) {
-                return Err(format!("packet address full bias needs a two-bit index-backed carry at {round}/{group}"));
+                return Err(format!("packet address full bias needs an eligible index-backed carry at {round}/{group}"));
             }
         }
 
@@ -1555,8 +1568,16 @@ impl ProblemSpec {
         let ordinary_records = self.packet_records.iter().all(|record| {
             record.shared.is_none_or(|layout| layout.uses_signed_lookup()) && record.users.is_none()
         });
+        let valid_pointer_mode = match self.deep_pointer_mode {
+            DeepPointerMode::Off | DeepPointerMode::WindowFlow => true,
+            DeepPointerMode::Window7 => self.memory_contract.layouts == ["frozen7"],
+            DeepPointerMode::Window8 => self.memory_contract.layouts == ["local8"],
+            _ => false,
+        };
+        if !valid_pointer_mode {
+            return Err("packet records need a portable pointer mode or the matching fixed header contract".into());
+        }
         if (carry && !ordinary_records && !self.family_active())
-            || !matches!(self.deep_pointer_mode, DeepPointerMode::Off | DeepPointerMode::WindowFlow)
             || self.enable_partition_stores || self.enable_lazy_partition || self.index_form != IndexForm::Mirrored
             || !self.values_only || self.batch_size == 0 || self.batch_size % crate::types::VLEN != 0
             || self.forest_height >= 29 || self.n_nodes != (1 << (self.forest_height + 1)) - 1
@@ -1569,6 +1590,30 @@ impl ProblemSpec {
         }
         if self.family_active() {
             self.check_records_beside_family()?;
+        }
+        if let Some(record) = self.packet_records.iter().find(|record| record.signed_revisit_tree_offset.is_some()) {
+            let offset = record.signed_revisit_tree_offset.unwrap();
+            // After the normal packet setup the kernel reads these tree
+            // depths only through records. Ordinary deep heap loads start
+            // at D9. The chosen bank and its complete read windows stay
+            // in the protected D6 band; four vector restores cover writes.
+            let compatible = self.forest_height == 10 && self.batch_size == 256 && self.rounds == 16
+                && record.depth == 3 && record.offset == 0 && !record.lease_values
+                && offset >= 72 && offset.is_multiple_of(VLEN) && offset.checked_add(35).is_some_and(|end| end <= 127)
+                && self.packet_records.len() == 3
+                && [3, 5, 7].into_iter().all(|depth| self.packet_records.iter().any(|r| r.depth == depth))
+                && self.packet_records.iter().all(|r| {
+                    r.lookup == RecordLookup::Mirrored && r.users.is_none() && r.anchor.is_none()
+                        && r.shared.is_none() && r.bilinear.is_none() && r.tree_lease.is_none()
+                        && r.tree_resident.is_none() && !r.lookbehind && !r.continue_pointer
+                        && r.anchor_banks.is_empty() && !r.terminal_two_hop
+                        && (r.depth == 3 || r.signed_revisit_tree_offset.is_none())
+                })
+                && record.stride.unwrap_or(3) == 3 && !self.family_active()
+                && self.shallow_scratch_groups.is_empty() && self.encoded_gather_depth.is_none();
+            if !compatible {
+                return Err("signed shallow revisit needs a protected D6 bank on the full native packet family".into());
+            }
         }
         for (i, record) in self.packet_records.iter().enumerate() {
             let capacity = self.batch_size.checked_mul(if record.lease_values { 2 } else { 1 })
