@@ -1,10 +1,13 @@
 """Calendar contraction and local repair using physical operation order."""
 
+from collections import Counter
+from itertools import combinations_with_replacement, product
+
 import pytest
 
 from scripts.research.cold_native_retiming import calendar_counts, cold_retime
 from scripts.research.constant_issue_repair import lift_source
-from scripts.research.constant_issue_search import discover, find_flow_calendar
+from scripts.research.constant_issue_search import discover, find_flow_calendar, unavoidable_overflow
 
 
 def kernel(code):
@@ -94,3 +97,28 @@ def test_flow_seed_checks_the_kind_of_excess():
     times, report = find_flow_calendar(graph, deterministic_time=0)
     assert times is None
     assert report["status"] == "budget_exhausted"
+
+
+def test_interval_work_bound_preserves_all_possible_improvements():
+    intervals = [(lo, hi) for lo in range(3) for hi in range(lo, 3)]
+    for jobs in combinations_with_replacement(intervals, 4):
+        assignments = list(product(*(range(lo, hi + 1) for lo, hi in jobs)))
+        for prices in ((1, 1, 1), (3, 2, 1), (1, 2, 3), (3, 1, 2)):
+            optimum = min(
+                sum(prices[t] * max(0, assignment.count(t) - 1) for t in range(3)) for assignment in assignments
+            )
+            assert unavoidable_overflow(Counter(jobs), 1, prices) <= optimum
+
+
+def test_disjoint_intervals_and_weighted_overflow():
+    assert unavoidable_overflow({(0, 0): 3, (2, 2): 3}, 2, [2, 1, 3]) == 5
+    assert unavoidable_overflow({(0, 1): 3, (1, 1): 1}, 2, [1, 2]) == 0
+
+
+def test_search_skips_unimprovable_flow_windows():
+    source = kernel([{"flow": [["vselect", 32, 0, 8, 16]]}, {"flow": [["vselect", 40, 0, 8, 16]]}])
+    result, report = discover(source, deterministic_time=0.5)
+    assert result is None
+    assert report["screened_windows"] > 0
+    assert report["window_solves"] == 0
+    assert report["status"] == "neighborhoods_exhausted"

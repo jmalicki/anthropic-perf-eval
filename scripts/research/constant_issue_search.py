@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from heapq import heappop, heappush
 import json
 import math
 from pathlib import Path
@@ -135,10 +136,72 @@ def overflow_cost(rows, weights=WEIGHT):
     return sum(weights[engine] * excess for (_, engine), excess in rows.items())
 
 
-def repair_window(problem, times, overflow, begin, end, radius, mode, budget):
+def window_multipliers(begin, end, mode):
+    width = end - begin + 1
+    if mode == "flat":
+        return [1] * width
+    weights = [1 + min(7, offset // 4) for offset in range(width)]
+    return {"left": weights, "right": weights[::-1]}[mode]
+
+
+def unavoidable_overflow(windows, capacity, multipliers):
+    """Lower-bound weighted overflow when each unit of work may move independently."""
+    # Give each unit the cheapest overflow price anywhere inside its time window.
+    # At every price level, match as many eligible units to free slots as possible.
+    # Earliest-deadline matching is maximum-cardinality for interval windows.
+    jobs = [(lo, hi, n, min(multipliers[lo : hi + 1])) for (lo, hi), n in windows.items()]
+    lower = previous = 0
+    for price in sorted({cost for _, _, _, cost in jobs}):
+        arrivals = [[] for _ in multipliers]
+        unmatched = 0
+        for lo, hi, n, cost in jobs:
+            if cost >= price:
+                arrivals[lo].append((hi, n))
+                unmatched += n
+        pending = []
+        for tick, new in enumerate(arrivals):
+            for entry in new:
+                heappush(pending, entry)
+            slots = capacity
+            while pending and slots:
+                deadline, units = heappop(pending)
+                if deadline < tick:
+                    continue
+                placed = min(units, slots)
+                unmatched -= placed
+                slots -= placed
+                if units > placed:
+                    heappush(pending, (deadline, units - placed))
+        lower += (price - previous) * unmatched
+        previous = price
+    return lower
+
+
+def cannot_improve_window(problem, low, high, overflow, begin, end, multipliers):
+    costs = Counter()
+    for (tick, engine), excess in overflow.items():
+        if begin <= tick <= end:
+            costs[engine] += multipliers[tick - begin] * excess
+    active = (np.asarray(low) >= begin) & (np.asarray(high) <= end)
+    for engine, incumbent in costs.items():
+        demand = problem.demand_by_engine[engine]
+        windows = Counter()
+        for group in np.flatnonzero(active & (demand > 0)):
+            windows[low[group] - begin, high[group] - begin] += int(demand[group])
+        if unavoidable_overflow(windows, CAPACITY[engine], multipliers) < incumbent:
+            return False
+    # Every engine is already at its own lower bound, including those with
+    # zero overflow. No positive weighting of these engines can improve.
+    return True
+
+
+def repair_window(problem, times, overflow, begin, end, radius, mode, budget, *, screen_windows=False):
     low = [max(begin, tick - radius) if begin <= tick <= end else tick for tick in times]
     high = [min(end, tick + radius) if begin <= tick <= end else tick for tick in times]
     problem.bounds(low, high)
+    multipliers = window_multipliers(begin, end, mode)
+    if screen_windows and cannot_improve_window(problem, low, high, overflow, begin, end, multipliers):
+        return times, None
     model = cp_model.CpModel()
     cutoff = {}
     rows = defaultdict(list)
@@ -175,8 +238,7 @@ def repair_window(problem, times, overflow, begin, end, radius, mode, budget):
         slack = model.new_int_var(0, upper, "")
         # Penalize violations on the side they should leave. This can walk
         # the overflow through many overlapping windows before it disappears.
-        distance = {"flat": 0, "right": end - tick, "left": tick - begin}[mode]
-        weight = WEIGHT[engine] * (1 + min(7, distance // 4))
+        weight = WEIGHT[engine] * multipliers[tick - begin]
         excess = overflow.get((tick, engine), 0)
         incumbent_cost += weight * excess
         model.add_hint(slack, excess)
@@ -213,7 +275,7 @@ def windows_for_overflow(overflow, horizon, span, reverse):
             yield begin, begin + span - 1
 
 
-def discover(tape, deterministic_time=75.0, edge_width=65):
+def discover(tape, deterministic_time=75.0, edge_width=65, *, screen_windows=True):
     """Return a verified shorter tape (or None) and report actual CP-SAT work."""
     if not math.isfinite(deterministic_time) or deterministic_time < 0:
         raise ValueError("deterministic budget must be finite and nonnegative")
@@ -272,13 +334,17 @@ def discover(tape, deterministic_time=75.0, edge_width=65):
         ]
         return result
 
-    status, result = search_windows(problem, problem.contractions(edge_width), report, remaining, encode)
+    status, result = search_windows(
+        problem, problem.contractions(edge_width), report, remaining, encode, screen_windows=screen_windows
+    )
     return finish(status, result)
 
 
-def search_windows(problem, seeds, report, remaining, accept):
+def search_windows(problem, seeds, report, remaining, accept, *, screen_windows=False):
     """Walk overfull rows through overlapping bounded CP-SAT windows."""
     horizon = max(problem.source)
+    if screen_windows:
+        report["screened_windows"] = 0
     if not seeds:
         return "tight_path", None
     for score, side, cut, kind, seed_times in seeds:
@@ -303,8 +369,18 @@ def search_windows(problem, seeds, report, remaining, accept):
                         break
                     seen.add(window)
                     repaired, work = repair_window(
-                        problem, times, overflow, *window, radius, mode, min(slice_time, remaining())
+                        problem,
+                        times,
+                        overflow,
+                        *window,
+                        radius,
+                        mode,
+                        min(slice_time, remaining()),
+                        screen_windows=screen_windows,
                     )
+                    if work is None:
+                        report["screened_windows"] += 1
+                        continue
                     report["window_solves"] += 1
                     report["calendar_deterministic_time"] += work
                     if repaired == times:
@@ -361,11 +437,17 @@ def main():
     parser.add_argument("--reference", type=Path, help="also prove memory equality against an earlier source tape")
     parser.add_argument("--deterministic-time", type=float, default=75.0, help="combined calendar and encoding budget")
     parser.add_argument("--edge-width", type=int, default=65, help="number of seed cuts scanned at each end")
+    parser.add_argument(
+        "--screen-windows",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="skip local solves with provably minimal overflow",
+    )
     args = parser.parse_args()
     if args.out.exists():
         parser.error(f"output already exists: {args.out}")
     tape = read_json(args.source)
-    result, report = discover(tape, args.deterministic_time, args.edge_width)
+    result, report = discover(tape, args.deterministic_time, args.edge_width, screen_windows=args.screen_windows)
     report["source_sha256"] = instruction_digest(tape["instrs"])
     if result is not None:
         if args.reference:
