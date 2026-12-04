@@ -72,3 +72,45 @@ Path(sys.argv[1]).write_bytes(m.SerializeToString())
     assert report["baseline"]["within_arm"]["x"]["examples"][0]["candidate"] == [3, 3]
     with gzip.open(tmp_path / "variables.json.gz", "rt") as stream:
         assert json.load(stream)["domains"]["candidate"]["reported_domains"]["x"]["x"] == [3, 3]
+
+
+def test_infeasible_arm_still_checks_projected_names(tmp_path):
+    baseline, candidate = tmp_path / "a.pb", tmp_path / "b.pb"
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+from pathlib import Path
+import sys
+from ortools.sat import cp_model_pb2 as pb
+
+for name, path in zip(("x", "y"), sys.argv[1:]):
+    model = pb.CpModelProto()
+    model.variables.add(name=name, domain=[0, 1])
+    if name == "y":
+        model.constraints.add().linear.CopyFrom(pb.LinearConstraintProto(vars=[0], coeffs=[1], domain=[2, 2]))
+    Path(path).write_bytes(model.SerializeToString())
+""",
+            str(baseline),
+            str(candidate),
+        ],
+        check=True,
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.research.propagation_profile",
+            str(baseline),
+            str(candidate),
+            "--project",
+            "x|y",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "different projected variable names" in result.stderr
+    assert not result.stdout

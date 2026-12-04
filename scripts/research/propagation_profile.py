@@ -130,11 +130,14 @@ def profile(path, patterns, fixes, upper, stage, budget):
         "lp_iterations": res.num_lp_iterations,
         "parameters": str(p),
     }
+    raw = {
+        pattern: {name: list(proto.variables[i].domain) for name, i in indices.items()}
+        for pattern, indices in projected.items()
+    }
     if status == "INFEASIBLE" or len(res.tightened_variables) != len(proto.variables):
-        return summary, {}, {}
-    raw, tightened = {}, {}
+        return summary, raw, {}
+    tightened = {}
     for pattern, indices in projected.items():
-        raw[pattern] = {name: list(proto.variables[i].domain) for name, i in indices.items()}
         tightened[pattern] = {}
         for name, i in indices.items():
             var = res.tightened_variables[i]
@@ -185,9 +188,15 @@ def main():
         parser.error(str(exc))
     result = {"stage": args.stage, "fixes": fixes, "upper": upper, "deterministic_budget_per_arm": args.dtime}
     outputs = []
+    baseline_names = {}
     details = {}
     for label, path in (("baseline", args.baseline), ("candidate", args.candidate)):
         summary, raw, domains = profile(path, args.project, fixes, upper, args.stage, args.dtime)
+        selected_names = {key: set(group) for key, group in raw.items()}
+        if label == "baseline":
+            baseline_names = selected_names
+        elif selected_names != baseline_names:
+            raise ValueError("the two inputs select different projected variable names")
         if domains:
             summary["within_arm"] = {key: compare(raw[key], domains[key]) for key in args.project}
         result[label] = summary
