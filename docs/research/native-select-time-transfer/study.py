@@ -17,11 +17,16 @@ from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
 RESEARCH = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(RESEARCH / "native-proof-strength"), str(RESEARCH / "discover-flow-pairs")]
+sys.path[:0] = [
+    str(RESEARCH / "native-proof-strength"),
+    str(RESEARCH / "discover-flow-pairs"),
+    str(RESEARCH.parents[1]),
+]
 from discover import discover
 from endpoint import objective_cap, require, tighten
 from prefix import CAPACITY, task_list
 from startup_choices import encoding_rows
+from scripts.research.cpsat_schedule_crossover import verify_assignment
 
 SOURCE = "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34"
 NATIVE = RESEARCH / "cpsat-lab-three-round"
@@ -477,6 +482,7 @@ def main():
     source = load_source(args.source)
     source_values_raw = gzip.decompress((NATIVE / "native-54.solution.json.gz").read_bytes())
     source_values = json.loads(source_values_raw)
+    verify_assignment(source, source_values)
     require(
         len(source_values) == len(source.variables) and source_values[source.objective.vars[0]] == 54,
         "unexpected archived H54 assignment",
