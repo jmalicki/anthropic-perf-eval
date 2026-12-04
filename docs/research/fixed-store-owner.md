@@ -16,14 +16,17 @@ Both tapes perform all 16 rounds for 256 items at height ten. They share the sam
 | Fixed STORE owner | 16,872 | 94,359 | 4,007 | 274 | 1,160 |
 | Change | −168 | −233 | +64 | −191 | +1,024 |
 
-The FLOW saving is relative to the serial four-field witness. On the fast native 880 graph the existing D4 child path and D5 bias use three FLOW issues for each of 24 ordinary groups. The proposed two FLOW issues fit that per-group allowance. This correspondence assumes the new fields can be delivered by the original D3 packet VLOADs and sequenced with the owner's STORE and LOAD issues.
+These cycle counts measure the emitted serial fixtures. The independently scheduled result in the four-field study and the fast native 880 record use different schedules. The FLOW saving is also relative to the serial four-field witness. On the fast native 880 graph the existing D4 child path and D5 bias use three FLOW issues for each of 24 ordinary groups. The proposed two FLOW issues fit that per-group allowance. This correspondence assumes the new fields can be delivered by the original D3 packet VLOADs and sequenced with the owner's STORE and LOAD issues.
 
 ## Native placement scope
 
 The fast native 504-word layout retains 24 D3, 96 D5 and 384 D7 payload words in the 512-word input slab. Extending the eight D3 records to hold two more fields requires 16 additional words. This owner requires another 24 words that are disjoint from its packet inputs. A static placement that keeps all three native tables live while adding those fields and the owner needs 544 words, 32 beyond the slab. The scope holds the existing table payloads and their overlapping residency. A relocated table or a proved reuse epoch changes the placement question.
 
+The SHA-256 digests of the emitted JSON files are `349ac4a023d464f4964bcbc7948811741e4640f48962e7ff903814bdc1d4690b` for the scratch control and `ccf29c230bcaefedeaef7fc99d2242f8b58af6dbaf71220b2a372802faf7150c` for the STORE owner.
+
 ```sh
 PYTHONPATH=. uv run python docs/research/d3-pointer-pair/witness.py --out "$scratch/control.json"
 PYTHONPATH=. uv run python docs/research/d3-pointer-pair/witness.py --store-owner --out "$scratch/banked.json"
+shasum -a 256 "$scratch/control.json" "$scratch/banked.json"
 uv run pytest -q tests/test_fixed_store_owner.py
 ```
