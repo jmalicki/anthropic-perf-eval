@@ -26,6 +26,10 @@ def test_original_hint_defines_the_full_model_and_prefix_baseline():
     assert list(model.objective.coeffs) == [-1]
     assert model.objective.scaling_factor == -1
     goal = next(i for i, v in enumerate(source.variables) if v.name == "makespan")
+    for name in ("c7132", "c7133"):
+        index = next(i for i, v in enumerate(source.variables) if v.name == name)
+        assert hint[index] >= 34
+        assert list(model.variables[index].domain) == list(source.variables[index].domain)
     assert hint[goal] == 883
     assert list(model.variables[goal].domain) == [883, 883]
     assert not study.to_solver_model(model).validate()
