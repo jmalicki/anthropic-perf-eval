@@ -31,4 +31,6 @@ The first `q` R5 groups use the existing full-bias address form in both arms. Th
 
 The full-bias groups reduce the arithmetic work of the signed program. The resulting 899-cycle schedule saves 112 arithmetic lanes relative to the original 883-cycle control. This measures full-program work and the emitted greedy calendars.
 
+With the bank at +72 and full bias on the last 16 R5 groups (16–31), the greedy calendar reaches 883 cycles, matching the original eight-group reserve. This tape uses 52,671 arithmetic lanes, 845 FLOW, 1,664 LOAD, 103 STORE and 1,348 peak scratch words. Its instruction digest is `432dcba2e61a5a466e7b75aabc2d94eec6598bcc2826f14edd31909173ef0e25`. It passed the same grading, replay and machine-to-SSA checks. The calendar depends on which groups receive full bias as well as how many receive it.
+
 To repeat, set `signed_revisit_tree_offset: 72` in the depth-three `packet_records` entry of the [reserve plan](../studies/stage1-graded-883-plan.json), using the same record options in its build settings. For the R5 sweep set `packet_address_full_bias_sites` to the pairs `[5, group]` for the first `q` groups in both locations. Run the reserve reproduction with that plan.
