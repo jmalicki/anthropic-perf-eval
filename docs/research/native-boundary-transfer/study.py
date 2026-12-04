@@ -1,0 +1,170 @@
+"""Replay fixed-mode native issue and signed-precedence calendars sharing time bins."""
+
+import argparse
+from bisect import bisect_right
+from collections import Counter, defaultdict
+from hashlib import sha256
+import heapq
+import json
+from pathlib import Path
+import sys
+
+RESEARCH = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(RESEARCH / "native-proof-strength"), str(RESEARCH.parents[1])]
+from ortools.sat import cp_model_pb2
+
+from choice_lags import add_choice_lags
+from endpoint import close_bounds, objective_cap, read_model, require, tighten
+from prefix import CAPACITY, task_list
+from scripts.research.cpsat_schedule_crossover import verify_assignment
+
+
+def signed_graph(raw, donor, horizon):
+    model = cp_model_pb2.CpModelProto.FromString(raw)
+    verify_assignment(model, donor)
+    n = len(model.variables)
+    goal = objective_cap(model, horizon)
+    domain = model.variables[goal].domain
+    require(
+        any(lo <= horizon <= hi for lo, hi in zip(domain[::2], domain[1::2], strict=True)),
+        "target outside original makespan domain",
+    )
+    model.variables[goal].domain[:] = [horizon, horizon]
+    bits = {i for i, v in enumerate(model.variables) if list(v.domain) == [0, 1]}
+    add_choice_lags(model, bits)
+    for i in bits:
+        model.variables[i].domain[:] = [donor[i], donor[i]]
+    _, _, bounds, ordinary, guarded, _ = tighten(model)
+    edges = defaultdict(set, {q: set(terms) for q, terms in ordinary.items()})
+    for q, arms in guarded.items():
+        for g, terms in arms.items():
+            if donor[max(g, ~g)] == int(g >= 0):
+                edges[q].update(terms)
+    require(all((q < n) == (p < n) for q, terms in edges.items() for p, _ in terms), "mixed signed coordinates")
+    close_bounds(bounds, edges, {})
+    entries = [(q, r) for r, q, g in task_list(model) if g is None or donor[max(g, ~g)] == int(g >= 0)]
+    jobs = dict(entries)
+    require(len(jobs) == len(entries), "multiple active jobs at the same start clock")
+    return n, goal, bounds, edges, jobs
+
+
+def active_edges(n, bounds, signed, jobs):
+    # The nonnegative slack of a precedence edge is the shortest-path cost.
+    # Traversal stops at the first active issue, so intermediate clocks are
+    # projected out while every distinct active source/target keeps its greatest lag.
+    outgoing = defaultdict(dict)
+    for q, terms in signed.items():
+        if q >= n:
+            continue
+        for p, lag in terms:
+            slack = bounds[q] - bounds[p] - lag
+            require(slack >= 0, "negative path cost")
+            outgoing[p][q] = min(slack, outgoing[p].get(q, slack))
+    for p in jobs:
+        frontier = [(0, p)]
+        lowest = {p: 0}
+        while frontier:
+            cost, q = heapq.heappop(frontier)
+            if cost != lowest[q]:
+                continue
+            if q in jobs and q != p:
+                yield p, q, bounds[q] - bounds[p] - cost
+                continue
+            for v, slack in outgoing.get(q, {}).items():
+                new = cost + slack
+                if v not in lowest or new < lowest[v]:
+                    lowest[v] = new
+                    heapq.heappush(frontier, (new, v))
+
+
+def audit(raw, donor_bytes, date_bytes, horizon, width):
+    require(0 < width < horizon, "expected a positive proper bin width")
+    donor = json.loads(donor_bytes)
+    n, goal, bounds, signed, jobs = signed_graph(raw, donor, horizon)
+    rows = json.loads(date_bytes)
+    require(
+        isinstance(rows, list)
+        and all(isinstance(row, list) and len(row) == 2 and all(type(x) is int for x in row) for row in rows),
+        "expected integer job/date pairs",
+    )
+    dates = dict(rows)
+    require(len(rows) == len(dates) and dates.keys() == jobs.keys(), "wrong active clock identities")
+    require(
+        all(0 <= t < horizon and bounds[q] <= t <= -bounds[n + q] for q, t in dates.items()),
+        "date outside fixed-mode hull",
+    )
+    occupied = Counter((jobs[q], t) for q, t in dates.items())
+    require(all(num <= CAPACITY[r] for (r, _), num in occupied.items()), "resource overload")
+    cuts = list(range(width, horizon, width))
+    cell = {q: bisect_right(cuts, t) for q, t in dates.items()}
+    split = [0, *cuts, horizon]
+    clipped = bounds.copy()
+    for q, i in cell.items():
+        clipped[q] = max(clipped[q], split[i])
+        clipped[n + q] = max(clipped[n + q], 1 - split[i + 1])
+    close_bounds(clipped, signed, {})
+    # Reconstruct a single set of original coordinates and check both signed
+    # arithmetic directions on those same values.
+    values = clipped[:n]
+    signed_values = [*values, *(-v for v in values)]
+    require(
+        all(signed_values[q] >= signed_values[p] + lag for q, terms in signed.items() for p, lag in terms),
+        "bin lift does not satisfy all signed precedences",
+    )
+    require(all(bounds[q] <= v <= -bounds[n + q] for q, v in enumerate(values)), "invalid lift window")
+    require(all(cell[q] == bisect_right(cuts, values[q]) for q in jobs), "lift changes an issue's bin")
+    cross = Counter()
+    failures = Counter()
+    for p, q, lag in active_edges(n, bounds, signed, jobs):
+        same = cell[p] == cell[q]
+        cross[same] += 1
+        if dates[p] + lag > dates[q]:
+            failures[same] += 1
+        # If q has started by b-1, p must have started by b-1-lag.
+        # If p starts at b or later, q cannot start before b+lag.
+        # Only boundaries immediately adjacent to the endpoints can bind.
+        i, j = cell[p], cell[q]
+        require(j == len(cuts) or dates[p] + lag < cuts[j], "early consumer threshold fails")
+        require(i == 0 or dates[q] >= cuts[i - 1] + lag, "late producer threshold fails")
+    require(not failures[False], "cross-bin issue lag fails on the resource dates")
+    counts = {
+        r: [sum(num for (engine, t), num in occupied.items() if engine == r and t < b) for b in cuts] for r in CAPACITY
+    }
+    return {
+        "source_sha256": sha256(raw).hexdigest(),
+        "donor_sha256": sha256(donor_bytes).hexdigest(),
+        "dates_sha256": sha256(date_bytes).hexdigest(),
+        "source_witness_horizon": donor[goal],
+        "horizon": horizon,
+        "width": width,
+        "cuts": cuts,
+        "active_jobs": len(jobs),
+        "engine_counts": dict(Counter(jobs.values())),
+        "cumulative_counts": counts,
+        "valu_deficit_from_full": [
+            b * CAPACITY["cumul_valu"] - c for b, c in zip(cuts, counts["cumul_valu"], strict=True)
+        ],
+        "signed_coordinates": n,
+        "signed_edges_checked": sum(map(len, signed.values())),
+        "same_bin_active_edges": cross[True],
+        "cross_bin_active_edges": cross[False],
+        "violated_same_bin_edges": failures[True],
+        "violated_cross_bin_edges": failures[False],
+        "signed_lift_sha256": sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest(),
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("donor", type=Path)
+    parser.add_argument("dates", type=Path)
+    parser.add_argument("--horizon", required=True, type=int)
+    parser.add_argument("--width", required=True, type=int)
+    args = parser.parse_args()
+    print(
+        json.dumps(
+            audit(read_model(args.source), read_model(args.donor), read_model(args.dates), args.horizon, args.width),
+            indent=2,
+        )
+    )
