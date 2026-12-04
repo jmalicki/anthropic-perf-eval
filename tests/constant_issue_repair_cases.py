@@ -312,3 +312,36 @@ def test_shape_dependent_literals_require_explicit_consistent_metadata():
             verify_reference(tape, invalid)
     with pytest.raises(ValueError, match="identical benchmark shapes"):
         verify_reference(tape, tape | {"rounds": 3})
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_reallocated_tape_tracks_physical_postpass(tmp_path, monkeypatch, compact):
+    import json
+
+    from scripts.research import stored_d9_reallocate
+    from scripts.research.constant_issue_repair import instruction_digest, lift_source
+
+    code = [{"load": [["const", 75, 71]]}]
+    if compact:
+        code.append({"load": [["const", 76, 72]]})
+    source = kernel(code)
+    parent = {"result_instruction_sha256": instruction_digest(source["instrs"])}
+    source["physical_postpass"] = parent
+    _, fixed = lift_source(source)
+    # This miniature tape exercises provenance without simulating the full benchmark.
+    monkeypatch.setattr(stored_d9_reallocate, "check_frame", lambda *args: None)
+
+    output = tmp_path / "reallocated"
+    report = stored_d9_reallocate.reallocate(source, fixed, output, pooled=True, memory_source="test")
+    candidate = json.loads((output / "kernel.json").read_text())
+
+    changed = instruction_digest(candidate["instrs"]) != parent["result_instruction_sha256"]
+    assert changed == compact
+    if compact:
+        assert "physical_postpass" not in candidate
+        assert report["parent_physical_postpass"] == parent
+    else:
+        assert candidate["physical_postpass"] == parent
+        assert "parent_physical_postpass" not in report
+    assert json.loads((output / "result.json").read_text()) == report
+    assert source["physical_postpass"] == parent

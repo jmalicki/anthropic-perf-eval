@@ -21,7 +21,7 @@ The [879-cycle certificate](target-879.json) allows unrestricted issue clocks th
 
 ## Reproduction
 
-The [memory edges](memory.json.gz) and [calendar](clocks.json.gz) index the ordered physical operations in the [source](source.json.gz). The [executable](kernel.json.gz) contains the resulting re-encoded operations and scratch assignments. The [receipt](receipt.json) records the clock, scratch, symbolic and sampled checks. The constructor uses deterministic list scheduling and first-fit scratch allocation.
+The [memory edges](memory.json.gz) and [calendar](clocks.json.gz) index the ordered physical operations in the [source](source.json.gz). The [executable](kernel.json.gz) contains the resulting re-encoded operations and scratch assignments. The [receipt](receipt.json) records the clock, scratch, symbolic and sampled checks. The constructor uses deterministic list scheduling and first-fit scratch allocation. When the instructions change, the report records any input postpass receipt as parent provenance.
 
 ```sh
 dir=docs/research/packed-pooled-880

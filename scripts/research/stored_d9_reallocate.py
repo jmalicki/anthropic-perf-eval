@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from problem import SCRATCH_SIZE
 from scripts.kernel_lift import NON_SHIFTABLE, value_dependency_graph
-from scripts.research.constant_issue_repair import checked_ops
+from scripts.research.constant_issue_repair import checked_ops, instruction_digest
 from scripts.research.core_guided_retiming import ExtendedHeader, check_frame
 from scripts.research.scratch_version_layout import ScratchLayout, allocate
 from scripts.research.scratch_window_release import required_edges
@@ -143,7 +143,10 @@ def reallocate(tape, fixed, output: Path, *, pooled: bool, memory_source: str) -
             "memory_source": memory_source,
             "instruction_sha": sha256(normalized).hexdigest(),
         }
-        (output / "kernel.json").write_text(json.dumps({**tape, "instrs": result}, separators=(",", ":")))
+        candidate = tape | {"instrs": result}
+        if "physical_postpass" in candidate and instruction_digest(result) != instruction_digest(tape["instrs"]):
+            receipt["parent_physical_postpass"] = candidate.pop("physical_postpass")
+        (output / "kernel.json").write_text(json.dumps(candidate, separators=(",", ":")))
         (output / "result.json").write_text(json.dumps(receipt, indent=2) + "\n")
         (output / "clocks.json").write_text(json.dumps(clocks, separators=(",", ":")) + "\n")
         return receipt
