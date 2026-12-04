@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+import math
 
 from ortools.sat import cp_model_pb2
 
@@ -265,6 +266,8 @@ def main():
     parser.add_argument("--check", action="store_true", help="replay and compare the archived static receipt")
     parser.add_argument("--budget", type=float, default=8)
     args = parser.parse_args()
+    if not math.isfinite(args.budget) or args.budget <= 0:
+        parser.error("--budget must be finite and positive")
     raw = read_model(HERE / "native-control.pb.gz")
     baseline, candidate, bands = build(raw)
 
