@@ -1,0 +1,13 @@
+{
+  "bound": 880.0,
+  "branches": 9570,
+  "conflicts": 5,
+  "deterministic_budget": 16.0,
+  "deterministic_time": 16.000624337727228,
+  "integer_propagations": 6166424,
+  "lp_iterations": 41659,
+  "model_sha256": "76bd4cac214687bc51c586f2f5ec5682b28dc024dec28e66c5f837858ce644dc",
+  "objective": null,
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "status": "UNKNOWN"
+}

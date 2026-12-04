@@ -15,11 +15,12 @@ from endpoint import WEIGHT, objective_cap, read_model, require, tighten
 from prefix import CAPACITY, task_list
 
 
-def projection(proto, horizon, width, domain, ordinary, guarded, arms, tasks):
+def projection(proto, horizon, width, domain, ordinary, guarded, arms, tasks, translated=None):
     begin = horizon - width
     n = len(proto.variables)
     model = cp_model.CpModel()
     thresholds, decisions = {}, {}
+    candidate = {}
     bins, work = defaultdict(list), defaultdict(list)
     charge = Counter()
     for resource, _, lit in tasks:
@@ -35,6 +36,9 @@ def projection(proto, horizon, width, domain, ordinary, guarded, arms, tasks):
         key = (clock, tick)
         if key not in thresholds:
             thresholds[key] = model.new_bool_var("")
+            if translated is not None:
+                prior, shift = translated
+                candidate[thresholds[key].index] = int(prior[clock] - shift >= tick)
         return thresholds[key]
 
     def neg(t):
@@ -46,6 +50,8 @@ def projection(proto, horizon, width, domain, ordinary, guarded, arms, tasks):
         i = lit if lit >= 0 else ~lit
         if i not in decisions:
             decisions[i] = model.new_bool_var("")
+            if translated is not None:
+                candidate[decisions[i].index] = translated[0][i]
         return decisions[i] if lit >= 0 else ~decisions[i]
 
     def clause(*terms):
@@ -62,6 +68,10 @@ def projection(proto, horizon, width, domain, ordinary, guarded, arms, tasks):
         for tick in range(lo, hi + 1):
             terms = [ge(clock, tick), neg(ge(clock, tick + 1)), guard]
             issue = model.new_bool_var("")
+            if translated is not None:
+                prior, shift = translated
+                active_now = lit is None or (prior[lit] if lit >= 0 else 1 - prior[~lit])
+                candidate[issue.index] = int(active_now and prior[clock] - shift == tick)
             clause(issue, *(neg(t) for t in terms))
             for term in terms:
                 clause(~issue, term)
@@ -97,7 +107,7 @@ def projection(proto, horizon, width, domain, ordinary, guarded, arms, tasks):
     for (resource, _), issues in bins.items():
         model.add(sum(issues) <= CAPACITY[resource])
     model.maximize(sum(term for terms in work.values() for term in terms))
-    return model
+    return model, candidate
 
 
 def main():
@@ -113,7 +123,7 @@ def main():
     objective_cap(proto, opt.horizon)
     _, _, domain, ordinary, guarded, arms = tighten(proto)
     tasks = task_list(proto)
-    model = projection(proto, opt.horizon, opt.width, domain, ordinary, guarded, arms, tasks)
+    model, _ = projection(proto, opt.horizon, opt.width, domain, ordinary, guarded, arms, tasks)
     print(
         f"projected {len(model.proto.variables)} variables, {len(model.proto.constraints)} rows",
         file=sys.stderr,

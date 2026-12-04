@@ -18,6 +18,23 @@ If none of these owners issues at 881, at most two stores at each earlier tick c
 
 A separate reverse-time projection uses the five engine capacities and guarded scheduling precedences to maximize suffix arithmetic. In four ticks it found a projected assignment with 113 lanes and an upper bound of 148 after 2.061 deterministic units. The previously proved three-tick cap plus one full tick already gives 124. The reverse projection supplies a diagnostic of the relaxation and is unnecessary for the store proof. [Projection receipt](reverse4.json)
 
+## Wider windows and the full solver
+
+At width five, 1,184 potentially late core intervals have a store owner, and eight globals are excluded. The drain requires 131 lanes. The per-owner credits at ticks 878–881 are 8, 24, 32 and 40. This proves `n(878) + 3 n(879) + 4 n(880) + 5 n(881) ≥ 17`. At most two stores can occupy a single tick, so three owners could earn at most 14 normalized units. At least **four** of the 32 stores must issue in these four ticks. [Five-tick certificate](width5.json)
+
+The 883 source hint gives a concrete limit on the reverse projection. Move every issue clock one tick earlier, keep the original choices and set the threshold and issue variables accordingly. The checker verifies each resulting Boolean assignment against every projected clause and integer row, including all five engine capacities. It also evaluates the maximization objective directly.
+
+| Projected width | Rows checked | Witness lanes | Lanes required for H882 after the launch bound |
+|---|---:|---:|---:|
+| 4 | 29,302 | 118 | 71 |
+| 8 | 100,518 | 358 | 311 |
+| 16 | 360,216 | 838 | 791 |
+| 32 | 1,256,745 | 1,798 | 1,751 |
+
+Each window admits 47 more lanes than the capacity argument needs. Further maximization of these projections alone cannot exclude H882. The translated values establish feasibility only for the listed projected models. [Assignment checks](witness.json)
+
+The full 882-cutoff optimization with the four-tick final-store disjunction kept all original instruction choices and store identities. It returned UNKNOWN with no incumbent and a solver lower bound of 880 in 16.000624 deterministic units, using 9,570 branches and five conflicts. The archived matched control also returned UNKNOWN with bound 880, taking 16.002465 units, 9,530 branches and five conflicts. The separate 882 mathematical lower bound continues to apply. [Full solve](full.json) · [Matched control](../native-proof-strength/receipt.json)
+
 ## Reproduction
 
 Run these commands from the project root in the solver slot. Set `scratch` to a new task-owned directory. Both generators read the uncompressed model bytes once. The launch and drain calculations share this snapshot.
@@ -29,6 +46,8 @@ study=docs/research/native-suffix-projection
 uv run python "$study/owners.py" "$src" --width 4 --write-model "$scratch/owner4.pb" > "$scratch/width4.json"
 uv run python "$study/full.py" "$scratch/owner4.pb" "$scratch/width4.json"
 uv run python "$study/study.py" "$src" --width 4 --budget 2
+uv run python "$study/owners.py" "$src" --width 5 --credit-row --write-model "$scratch/owner5.pb"
+uv run python "$study/witness.py" "$src" --width 4 8 16 32
 ```
 
 Add `--credit-row` to the first command to emit the full weighted inequality. Supplying a different width recomputes all owner paths, conditional exclusions, store coefficients and demand. The checker rejects unsupported cases when a necessary ownership or exclusion argument fails.

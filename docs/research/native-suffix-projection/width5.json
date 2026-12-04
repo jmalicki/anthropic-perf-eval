@@ -1,0 +1,142 @@
+{
+  "compulsory": 52655,
+  "cut_model_sha256": "d8c6e45a47b10750f43a22cf68610749d6d61eb02d84521d233ae028a229594e",
+  "eligible": 1192,
+  "exclusions": [
+    {
+      "assumed_release": 877,
+      "capacity": 204,
+      "interval": [
+        879,
+        882
+      ],
+      "required": 512,
+      "variable": "c41"
+    },
+    {
+      "assumed_release": 877,
+      "capacity": 204,
+      "interval": [
+        879,
+        882
+      ],
+      "required": 512,
+      "variable": "c42"
+    },
+    {
+      "assumed_release": 877,
+      "capacity": 204,
+      "interval": [
+        879,
+        882
+      ],
+      "required": 512,
+      "variable": "c43"
+    },
+    {
+      "assumed_release": 877,
+      "capacity": 204,
+      "interval": [
+        879,
+        882
+      ],
+      "required": 512,
+      "variable": "c44"
+    },
+    {
+      "assumed_release": 877,
+      "capacity": 272,
+      "interval": [
+        878,
+        882
+      ],
+      "required": 512,
+      "variable": "c45"
+    },
+    {
+      "assumed_release": 877,
+      "capacity": 272,
+      "interval": [
+        878,
+        882
+      ],
+      "required": 512,
+      "variable": "c46"
+    },
+    {
+      "assumed_release": 877,
+      "capacity": 272,
+      "interval": [
+        878,
+        882
+      ],
+      "required": 512,
+      "variable": "c47"
+    },
+    {
+      "assumed_release": 877,
+      "capacity": 272,
+      "interval": [
+        878,
+        882
+      ],
+      "required": 512,
+      "variable": "c48"
+    }
+  ],
+  "final_owner_clocks": [
+    "c11995",
+    "c11996",
+    "c11997",
+    "c11998",
+    "c11999",
+    "c12000",
+    "c12001",
+    "c12002",
+    "c12003",
+    "c12004",
+    "c12005",
+    "c12006",
+    "c12007",
+    "c12008",
+    "c12009",
+    "c12010",
+    "c12011",
+    "c12012",
+    "c12013",
+    "c12014",
+    "c12015",
+    "c12016",
+    "c12017",
+    "c12018",
+    "c12019",
+    "c12020",
+    "c12021",
+    "c12022",
+    "c12023",
+    "c12024",
+    "c12025",
+    "c12026"
+  ],
+  "head_upper": 84,
+  "horizon": 882,
+  "minimum_drain_work": 131,
+  "owned": 1184,
+  "owner_credit_histograms": {
+    "878": {
+      "8": 32
+    },
+    "879": {
+      "24": 32
+    },
+    "880": {
+      "32": 32
+    },
+    "881": {
+      "40": 32
+    }
+  },
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "upper_if_no_final_owner": 128,
+  "width": 5
+}
