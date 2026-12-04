@@ -139,8 +139,8 @@ def run(arm, model, source, raw, values, goal, shifts, budget, out):
     )
     actual = to_solver_model(model)
     sys.stdout.flush()
-    saved = os.dup(1)
     with (out / f"{arm}.log").open("x+", buffering=1) as log:
+        saved = os.dup(1)
         try:
             os.dup2(log.fileno(), 1)
             status = solver.solve(actual)
@@ -152,6 +152,7 @@ def run(arm, model, source, raw, values, goal, shifts, budget, out):
     response = solver.response_proto
     require(status != cp_model.MODEL_INVALID, response.solution_info)
     fingerprints = re.findall(r"model_fingerprint: (0x[0-9a-f]+)", native_log)
+    cuts = re.search(r"'main':\s+\d+\s+[0-9']+\s+([0-9']+)", native_log.partition("Lp stats")[2])
     result = {
         "arm": arm,
         "matched_makespan_cap": 882,
@@ -166,6 +167,7 @@ def run(arm, model, source, raw, values, goal, shifts, budget, out):
         "binary_propagations": response.num_binary_propagations,
         "integer_propagations": response.num_integer_propagations,
         "lp_iterations": response.num_lp_iterations,
+        "lp_cuts": int(cuts[1].replace("'", "")) if cuts else 0,
         "hint_events": [
             re.sub(r" at [0-9.]+s$", "", line)
             for line in native_log.splitlines()
@@ -180,7 +182,8 @@ def run(arm, model, source, raw, values, goal, shifts, budget, out):
         )
         directory = out / f"{arm}-replay"
         directory.mkdir()
-        (directory / "model.pb").write_bytes(raw)
+        with (directory / "model.pb").open("xb") as output:
+            output.write(raw)
         assignment = (json.dumps(solution) + "\n").encode()
         with (directory / "solution.json").open("xb") as output:
             output.write(assignment)
