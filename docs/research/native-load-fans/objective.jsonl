@@ -1,0 +1,2 @@
+{"arm": "baseline", "status": "FEASIBLE", "incumbent": 883, "bound": 880.0, "dtime": 8.00146320477762, "branches": 11957, "conflicts": 0, "integer_propagations": 9477690, "lp_iterations": 20212}
+{"arm": "candidate", "status": "FEASIBLE", "incumbent": 883, "bound": 880.0, "dtime": 8.000875259906124, "branches": 11940, "conflicts": 0, "integer_propagations": 9470519, "lp_iterations": 20223}

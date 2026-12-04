@@ -27,6 +27,15 @@ At makespan 883, the static fan scan finds 27,187 tighter original issue-clock u
 
 At H882 both root probes returned UNKNOWN, with zero branches and 1,000 LP iterations. They used 0.195497 and 0.195484 deterministic units respectively. The four clocks have substantial slack in the 883 hint, even under the new bounds. [Static receipt](full-static.json) · [Matched probe](full-root.json)
 
+## Matched original optimization
+
+One seed-0 worker optimized each uncapped model with its original hint and an
+eight-unit deterministic budget. Both returned a source-verified 883 incumbent
+and an objective lower bound of 880. The original used 8.001463 deterministic
+units and 11,957 branches. The four-row model used 8.000875 units and 11,940
+branches. Neither arm recorded a conflict. The root domain gain did not improve
+the incumbent or the objective bound under this budget. [Optimization receipt](objective.jsonl)
+
 ## Reproduce
 
 Run from the repository root with the project's OR-Tools environment. The optional `--root-clock c0 --budget 1` adds a matched one-worker CP-SAT Lab root probe at fixed makespan 134, with exactly one added inequality and only `c0` projected. Use solver slot S for that probe.
@@ -50,3 +59,8 @@ PYTHONPATH=docs/research/native-proof-strength:packages/cpsat_lab:. python \
 To emit just those all-horizon inequalities for a compiler-model replay, replace
 `--root-horizon 882` and `--budget 4` with `--export-only PATH`. The export
 preserves the original objective and hints and adds no horizon cutoff.
+
+
+For the matched optimization, run the same export command with `--export-only PATH`.
+Then run `optimization.py ORIGINAL.pb.gz PATH` from the study directory shown
+above with the same `PYTHONPATH`, under solver slot S.
