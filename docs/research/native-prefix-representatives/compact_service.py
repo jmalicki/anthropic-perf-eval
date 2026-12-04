@@ -55,7 +55,7 @@ def make_compact(raw, exact_wire, receipt, *, form="earliest"):
     model.solution_hint.vars.extend(i for i, _ in hint)
     model.solution_hint.values.extend(v for _, v in hint)
     require(digest(model) == construction["baseline_sha256"], "recovered base differs from the archived optimizer")
-    require(form in ("first-write", "earliest"), "expected a compact optimistic prefix form")
+    require(form in ("first-write", "earliest", "direct"), "expected a compact prefix form")
     new_prefix, stats = prefix_form(model, raw, width, form=form)
     if form == "first-write":
         model.variables[new_prefix].name = f"optimistic_prefix_core_work_{width}"
@@ -91,7 +91,7 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("exact_service", type=Path)
     parser.add_argument("--write-model", type=Path)
-    parser.add_argument("--form", choices=("earliest", "first-write"), default="earliest")
+    parser.add_argument("--form", choices=("earliest", "first-write", "direct"), default="earliest")
     args = parser.parse_args()
     receipt = json.loads((NATIVE / "prefix-service-receipt.json").read_text())
     model, report = make_compact(read_model(args.source), read_model(args.exact_service), receipt, form=args.form)

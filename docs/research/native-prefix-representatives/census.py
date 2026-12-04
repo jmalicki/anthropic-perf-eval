@@ -165,6 +165,55 @@ def add_earliest_work(model, source, issues, width):
     }
 
 
+def add_direct_work(model, issues, width):
+    """Count exact guarded issues with one indicator each, without a separate clock Boolean."""
+    weights = Counter()
+    for item in issues:
+        if item.resource in WEIGHT and item.guard is not None:
+            weights[item.guard] += WEIGHT[item.resource]
+    grouped = Counter()
+    for item in issues:
+        if item.resource not in WEIGHT or item.release >= width:
+            continue
+        guard = item.guard
+        if guard is None or weights[guard] == weights[~guard]:
+            grouped[item.start, guard] += WEIGHT[item.resource]
+
+    hint = dict(zip(model.solution_hint.vars, model.solution_hint.values, strict=True))
+    terms = []
+    hinted = 0
+    complete = True
+    for (clock, guard), weight in sorted(
+        grouped.items(), key=lambda item: (item[0][0], item[0][1] is not None, item[0][1] or 0)
+    ):
+        bit = max(guard, ~guard) if guard is not None else None
+        known = clock in hint and (bit is None or bit in hint)
+        early = hint[clock] < width and (bit is None or hint[bit] == int(guard >= 0)) if known else None
+        e = new_var(model, f"direct_prefix_issue_{clock}_{guard}_lt_{width}", 0, 1, early)
+        linear(model, "early_issue_clock", [(clock, 1)], MIN, width - 1, e)
+        if guard is None:
+            linear(model, "late_mandatory_issue", [(clock, 1)], width, MAX, ~e)
+        else:
+            model.constraints.add(name="early_issue_requires_presence").bool_or.literals.extend((~e, guard))
+            row = model.constraints.add(name="late_active_issue", enforcement_literal=[guard, ~e]).linear
+            row.vars.append(clock)
+            row.coeffs.append(1)
+            row.domain.extend((width, MAX))
+        terms.append((e, -weight))
+        complete &= known
+        if early:
+            hinted += weight
+    total = new_var(model, f"direct_prefix_core_work_{width}", 0, sum(grouped.values()), hinted if complete else None)
+    linear(model, "total_direct_prefix_work", [(total, 1), *terms], 0, 0)
+    return total, {
+        "width": width,
+        "issue_terms": len(terms),
+        "guarded_issues": sum(guard is not None for _, guard in grouped),
+        "potential_lanes": sum(grouped.values()),
+        "hinted_lanes": hinted if complete else None,
+    }
+
+
 def prefix_form(model, raw, width, *, form):
     source = pb.CpModelProto.FromString(raw)
     n, rows = len(source.variables), len(source.constraints)
@@ -181,11 +230,13 @@ def prefix_form(model, raw, width, *, form):
     grouping = {}
     if form == "first-write":
         issues, grouping = replace_groups(source, issues, width, bounds, ordinary, guarded)
-    elif form not in ("exact", "earliest"):
+    elif form not in ("exact", "earliest", "direct"):
         raise ValueError(f"invalid prefix form {form}")
     old_variables, old_rows = len(model.variables), len(model.constraints)
     if form == "earliest":
         prefix, stats = add_earliest_work(model, source, issues, width)
+    elif form == "direct":
+        prefix, stats = add_direct_work(model, issues, width)
     else:
         prefix, stats = add_prefix_work(model, issues, width)
     return prefix, stats | grouping | {
@@ -202,7 +253,7 @@ def main():
     args = parser.parse_args()
     raw = read_model(args.model)
     forms = {}
-    for form in ("exact", "first-write", "earliest"):
+    for form in ("exact", "first-write", "earliest", "direct"):
         model = pb.CpModelProto.FromString(raw)
         _, forms[form] = prefix_form(model, raw, args.width, form=form)
     print(json.dumps(forms, indent=2))

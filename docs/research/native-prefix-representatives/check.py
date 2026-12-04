@@ -4,7 +4,7 @@ from itertools import product
 
 from ortools.sat import cp_model_pb2 as pb
 
-from census import NATIVE, add_earliest_work, prefix_form, representative
+from census import NATIVE, add_direct_work, add_earliest_work, prefix_form, representative
 from endpoint import Issue, read_model
 from scripts.research.cpsat_schedule_crossover import verify_assignment
 
@@ -56,6 +56,10 @@ def check_earliest_straddles():
         estimated = 8 * (actual > 0)
         assert values[count] == estimated >= actual
         assert stats["hint_straddle_overcount_lanes"] == estimated - actual
+        verify_assignment(model, values)
+        direct, _ = add_direct_work(model, issues, 14)
+        values = list(model.solution_hint.values)
+        assert values[direct] == actual
         verify_assignment(model, values)
 
 

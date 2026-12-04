@@ -23,6 +23,10 @@ The one-lane probe examines 71 groups whose source windows allow early issues bu
 
 Both compact forms replace all 2,169 potentially early guarded intervals in the 241 shift groups, and retain exact counts for other issues. The actual-earliest estimate still falls 53 lanes short of the H882 requirement when the original startup clocks stay fixed. Complete replay of both extended original hints verified every constraint at makespan 883 without a solve. [First-write construction](compact-receipt.json) · [Actual-earliest construction](earliest-receipt.json)
 
+## Exact direct counting
+
+A smaller exact formulation avoids a separate clock Boolean for each optional issue. Its single indicator implies presence and `clock < 14`. Conversely, an active original presence with the indicator false implies `clock >= 14`. These three rows define an exact conjunction and leave the inactive clock free. Mandatory issue indicators use only the two clock bounds. This encoding adds 3,008 variables and 8,185 rows, preserving the exact early lane count for any assignment, including actual partial straddles. The complete 883 hint also replays in this variant. [Exact direct construction](direct-receipt.json)
+
 ## Reproduce
 
 Use the original native protobuf and the matching exact service export. The compactor verifies both archive hashes, recovers the archived startup-model hash, and checks the old prefix is used in the guarded service floor with coefficient +1 before relinking it. The source's objective, choices, clock constraints and hints are preserved.
@@ -35,6 +39,7 @@ python "$study/check.py"
 python "$study/census.py" "$source"
 python "$study/counterexample.py" "$source" exact-service.pb
 python "$study/compact_service.py" "$source" exact-service.pb --form earliest --write-model compact-service.pb
+python "$study/compact_service.py" "$source" exact-service.pb --form direct --write-model direct-service.pb
 python "$study/compare.py" "$source" exact-service.pb --budget 4
 ```
 
