@@ -209,6 +209,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--case", choices=EXPORTS, default="sorted")
     parser.add_argument("--budget", type=float, default=8)
+    parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     validate_budget(args.budget)
@@ -217,7 +218,7 @@ def main():
         result = {
             "case": args.case,
             "audit": audit,
-            "comparison": compare_proof_effort(raw, candidate, deterministic_budget=args.budget),
+            "comparison": compare_proof_effort(raw, candidate, deterministic_budget=args.budget, random_seed=args.seed),
         }
         json.dump(result, f, indent=2)
         f.write("\n")
