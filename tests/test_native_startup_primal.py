@@ -19,6 +19,8 @@ def test_original_hint_defines_the_full_model_and_prefix_baseline():
     assert source == cp_model_pb2.CpModelProto.FromString(raw)
     assert metadata["source_variables"] == len(source.variables) == 71133
     assert metadata["prefix"]["hinted_lanes"] == 638
+    assert metadata["hint_counts"]["core_alu"] == 86
+    assert metadata["hint_counts"]["core_valu"] == 69
     assert 0 < metadata["free_original_variables"] < len(source.variables)
     assert metadata["calendar"]["resource_intervals_removed"] > 0
     assert len(model.solution_hint.vars) == len(set(model.solution_hint.vars)) == len(model.variables)

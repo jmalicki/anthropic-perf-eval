@@ -1,7 +1,7 @@
 """Optimize a fixed-suffix neighborhood of the native 883-cycle hint."""
 
 import argparse
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 import hashlib
 import json
 from pathlib import Path
@@ -12,8 +12,9 @@ from ortools.sat.python import cp_model
 
 HELPERS = Path(__file__).resolve().parents[1] / "native-proof-strength"
 sys.path.insert(0, str(HELPERS))
-from endpoint import WEIGHT, read_model, resource_issues, tighten  # noqa: E402
+from endpoint import WEIGHT, read_model  # noqa: E402
 from optimizer import prefix_core_expression  # noqa: E402
+from prefix import task_list  # noqa: E402
 from scripts.research.cpsat_incumbent_neighborhood import Operations, enabled, fold_calendar, hint_values
 from scripts.research.cpsat_proto_ops import to_solver_model
 from scripts.research.cpsat_schedule_crossover import verify_assignment
@@ -38,6 +39,29 @@ def references(row):
         return ()
     allrefs = set(refs + literals)
     return tuple(sorted(allrefs)) if len(allrefs) <= 40 else ()
+
+
+def prefix_counts(source, values, width):
+    """Count actual early issues, separately for core and all arithmetic."""
+    tasks = task_list(source)
+    weights = Counter()
+    for engine, _, guard in tasks:
+        if guard is not None:
+            weights[guard] += WEIGHT.get(engine, 0)
+    core, all_arithmetic = Counter(), Counter()
+    for engine, clock, guard in tasks:
+        if engine not in WEIGHT or values[clock] >= width or (guard is not None and not enabled([guard], values)):
+            continue
+        all_arithmetic[engine] += 1
+        if guard is None or weights[guard] == weights[~guard]:
+            core[engine] += 1
+    return {
+        "core_alu": core["cumul_alu"],
+        "core_valu": core["cumul_valu"],
+        "core_weighted": core["cumul_alu"] + 8 * core["cumul_valu"],
+        "all_alu": all_arithmetic["cumul_alu"],
+        "all_valu": all_arithmetic["cumul_valu"],
+    }
 
 
 def build(raw, boundary=34, width=14, release_ops=(7132, 7133)):
@@ -86,6 +110,9 @@ def build(raw, boundary=34, width=14, release_ops=(7132, 7133)):
     model.objective.coeffs.append(-1)
     model.objective.scaling_factor = -1
     calendar = fold_calendar(model)
+    baseline = prefix_counts(source, hint, width)
+    if baseline["core_weighted"] != core_stats["hinted_lanes"]:
+        raise ValueError("hint prefix counts disagree")
     return (
         source,
         model,
@@ -99,6 +126,7 @@ def build(raw, boundary=34, width=14, release_ops=(7132, 7133)):
             "free_original_variables": len(free),
             "source_variables": len(hint),
             "prefix": core_stats,
+            "hint_counts": baseline,
             "calendar": calendar,
         },
     )
@@ -150,22 +178,12 @@ def run(raw, boundary, width, budget, output, release_ops):
         verify_assignment(source, values)
         if values[index_goal := next(i for i, v in enumerate(source.variables) if v.name == "makespan")] != 883:
             raise ValueError("result is not an 883-cycle assignment")
-        # Recount against the original core issue definitions, not the new objective.
-        _, _, bounds, _, _, conditional = tighten(source)
-        issues = resource_issues(source, bounds, conditional)
-        weights = defaultdict(int)
-        for issue in issues:
-            if issue.guard is not None and issue.resource in WEIGHT:
-                weights[issue.guard] += WEIGHT[issue.resource]
-        count = sum(
-            WEIGHT[i.resource]
-            for i in issues
-            if i.resource in WEIGHT
-            and values[i.start] < width
-            and (i.guard is None or (weights[i.guard] == weights[~i.guard] and enabled([i.guard], values)))
-        )
+        # Recount from original issue intervals and their original guards.
+        counts = prefix_counts(source, values, width)
+        count = counts["core_weighted"]
         if count != int(round(r.objective_value)):
             raise ValueError(f"objective {r.objective_value} does not match recounted original work {count}")
+        result["candidate_counts"] = counts
         result["source_verified"] = True
         result["recounted_core_work"] = count
         if count > meta["prefix"]["hinted_lanes"]:
