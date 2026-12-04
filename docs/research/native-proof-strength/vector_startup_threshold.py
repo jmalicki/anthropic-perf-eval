@@ -36,8 +36,11 @@ def prior_bounds(digest):
         if width not in CEILINGS:
             continue
         require(
-            width not in certified and row["source_sha256"] == digest and row["horizon"] == HORIZON
-            and row["status"] == "OPTIMAL" and row["bound"] == row["objective"] == CEILINGS[width],
+            width not in certified
+            and row["source_sha256"] == digest
+            and row["horizon"] == HORIZON
+            and row["status"] == "OPTIMAL"
+            and row["bound"] == row["objective"] == CEILINGS[width],
             "archived ceiling differs",
         )
         certified[width] = {
@@ -51,17 +54,24 @@ def prior_bounds(digest):
 
 def source_shift_indices(source):
     rows = [row for row in source.constraints if row.name == "total_shifted_ops_definition"]
-    require(len(rows) == 1 and rows[0].HasField("linear") and not rows[0].enforcement_literal,
-            "expected unconditional native shift definition")
+    require(
+        len(rows) == 1 and rows[0].HasField("linear") and not rows[0].enforcement_literal,
+        "expected unconditional native shift definition",
+    )
     row = rows[0].linear
     terms = dict(zip(row.vars, row.coeffs, strict=True))
     counts = [i for i, var in enumerate(source.variables) if var.name == "total_shifted_ops"]
-    require(len(counts) == 1 and terms.pop(counts[0], None) == -1 and list(row.domain) == [0, 0],
-            "unexpected native shift total equation")
     require(
-        len(terms) == 3816 and len(row.vars) == 3817
-        and all(k == 1 and source.variables[i].name.startswith("shift_")
-                and list(source.variables[i].domain) == [0, 1] for i, k in terms.items()),
+        len(counts) == 1 and terms.pop(counts[0], None) == -1 and list(row.domain) == [0, 0],
+        "unexpected native shift total equation",
+    )
+    require(
+        len(terms) == 3816
+        and len(row.vars) == 3817
+        and all(
+            k == 1 and source.variables[i].name.startswith("shift_") and list(source.variables[i].domain) == [0, 1]
+            for i, k in terms.items()
+        ),
         "unexpected original shift literals",
     )
     return sorted(terms)
@@ -96,12 +106,15 @@ def threshold_model(raw, shift_class=False):
 
     _, bounded, _ = strengthened_middle_issues(raw, HORIZON)
     optional = [
-        issue for issue in bounded
+        issue
+        for issue in bounded
         if issue.resource == "cumul_valu" and issue.guard is not None and charges[issue.guard] != charges[~issue.guard]
     ]
     optional_guards = sorted({issue.guard for issue in optional})
-    require(len(optional_guards) == len(optional) == 323 and all(i >= 0 for i in optional_guards),
-            "expected 323 distinct positive optional guards")
+    require(
+        len(optional_guards) == len(optional) == 323 and all(i >= 0 for i in optional_guards),
+        "expected 323 distinct positive optional guards",
+    )
     require(set(optional_guards) <= symbols["guards"].keys(), "projection omits a source optional mode")
     require(all(issue.release >= 4 for issue in optional), "uncertified optional vector in first four ticks")
     earliest = {issue.guard: issue.release for issue in optional}
@@ -122,7 +135,8 @@ def threshold_model(raw, shift_class=False):
     optional_raw = OPTIONAL_CERTIFICATE.read_bytes()
     optional_certificate = json.loads(optional_raw)
     require(
-        optional_certificate["source_sha256"] == digest and optional_certificate["horizon"] == HORIZON
+        optional_certificate["source_sha256"] == digest
+        and optional_certificate["horizon"] == HORIZON
         and optional_certificate["optional_count_upper"] == 5
         and optional_certificate["charged_literals"] == len(optional_guards),
         "unexpected H882 optional mode certificate",
@@ -131,19 +145,26 @@ def threshold_model(raw, shift_class=False):
     if shift_class:
         service_raw = VECTOR_SERVICE.read_bytes()
         service = json.loads(service_raw)
-        require(service["source_sha256"] == digest and service["credit_upper"] == 64,
-                "unexpected vector service evidence")
+        require(
+            service["source_sha256"] == digest and service["credit_upper"] == 64, "unexpected vector service evidence"
+        )
         workload = optional_certificate["core_lanes"]
         base_shifts = 905
         middle_ticks = HORIZON - WIDTH - 3
         middle_vector_slots = middle_ticks * CAPACITY["cumul_valu"]
-        exact_drain_vectors = service["core_vector_issues_before_shifts"] - base_shifts - THRESHOLD - middle_vector_slots
-        require(exact_drain_vectors == 8 and exact_drain_vectors * WEIGHT["cumul_valu"] == service["credit_upper"],
-                "tested shift class does not saturate drain")
+        exact_drain_vectors = (
+            service["core_vector_issues_before_shifts"] - base_shifts - THRESHOLD - middle_vector_slots
+        )
+        require(
+            exact_drain_vectors == 8 and exact_drain_vectors * WEIGHT["cumul_valu"] == service["credit_upper"],
+            "tested shift class does not saturate drain",
+        )
         alu_middle_slots = middle_ticks * CAPACITY["cumul_alu"]
-        alu_floor = workload - WEIGHT["cumul_valu"] * (
-            service["core_vector_issues_before_shifts"] - base_shifts
-        ) - alu_middle_slots
+        alu_floor = (
+            workload
+            - WEIGHT["cumul_valu"] * (service["core_vector_issues_before_shifts"] - base_shifts)
+            - alu_middle_slots
+        )
         require(alu_floor == 15, "unexpected initial ALU requirement")
         choices = sum(symbols["guards"][i] for i in optional_guards)
         model.add(choices <= optional_certificate["optional_count_upper"])
@@ -180,7 +201,8 @@ def threshold_model(raw, shift_class=False):
         "minimum_optional_vector_release": min(earliest.values()),
         "optional_modes_eligible_before_tick_7": [
             {"index": i, "name": source.variables[i].name, "release": earliest[i]}
-            for i in optional_guards if earliest[i] < WIDTH
+            for i in optional_guards
+            if earliest[i] < WIDTH
         ],
         "encoding": encoding,
         "choice_lags": lags,
@@ -212,7 +234,9 @@ def validate(model, source_parts, symbols, vector_terms, values, shift_class=Fal
         "total_vectors_by_tick": total,
         "early_active_optional_modes": [
             {"tick": tick, "index": lit, "name": source.variables[lit].name}
-            for tick in range(WIDTH) for var, lit in noncore[tick] if values[var.index]
+            for tick in range(WIDTH)
+            for var, lit in noncore[tick]
+            if values[var.index]
         ],
         "active_optional_source_literals": active_optional,
         "satisfies_source_k_ceiling": active_optional <= 5,
@@ -238,11 +262,43 @@ def validate(model, source_parts, symbols, vector_terms, values, shift_class=Fal
             "needed_absent_true": needed,
             "compatible": compatible,
             "completion_rule": "Set the first needed absent source indices in ascending order true and the rest false."
-            if compatible else None,
+            if compatible
+            else None,
             "chosen_absent_true_index_sha256": sha256(json.dumps(absent[:needed]).encode()).hexdigest()
-            if compatible else None,
+            if compatible
+            else None,
         }
     return report
+
+
+def check_early_export(parts, symbols, construction, values, calendar_data, directory):
+    source, _, _, _, tasks = parts
+    clocks, presence = {}, {}
+    for (index, tick), event in symbols["issues"].items():
+        if values[event.index]:
+            _, clock, literal = tasks[index]
+            require(clock not in clocks or clocks[clock] == tick, "one source clock has two issue dates")
+            clocks[clock] = tick
+            if literal is not None:
+                presence[max(literal, ~literal)] = int(literal >= 0)
+    wanted = {
+        "source_sha256": construction["source_sha256"],
+        "target": HORIZON,
+        "fixed_original": clocks | presence,
+        "early_issue_clocks": clocks,
+        "early_issue_guards": presence,
+    }
+    fixture = json.loads((directory / "vector-startup-w7-early-fixture.json").read_text())
+    require(json.loads(json.dumps(wanted)) == fixture, "early source coordinate export differs")
+    modes = json.loads(gzip.decompress((directory / "vector-startup-w7-original-modes.json.gz").read_bytes()))
+    original_guards = {str(i): values[v.index] for i, v in symbols["guards"].items()}
+    require(modes["projected_original_guards"] == original_guards, "source guard export differs")
+    absent = [i for i in source_shift_indices(source) if i not in symbols["guards"]]
+    selected = calendar_data["projected_shift_total_extension"]["needed_absent_true"]
+    require(
+        modes["absent_source_shift_ids"] == absent and modes["suggested_absent_shift_true_ids"] == absent[:selected],
+        "shift completion export differs",
+    )
 
 
 def main():
@@ -253,6 +309,9 @@ def main():
     parser.add_argument("--wall-seconds", type=float, default=600)
     parser.add_argument("--witness-output", type=Path)
     parser.add_argument("--replay", type=Path)
+    parser.add_argument(
+        "--check-export", action="store_true", help="check the original-coordinate exports for the class witness"
+    )
     args = parser.parse_args()
     model, parts, symbols, vector_terms, construction = threshold_model(read_model(args.source), args.shift_class)
     print(json.dumps({"construction": construction}), flush=True)
@@ -262,6 +321,9 @@ def main():
         require(witness["construction"] == construction, "witness projection differs")
         result = validate(model, parts, symbols, vector_terms, witness["assignment"], args.shift_class)
         require(result == witness["calendar"], "witness calendar differs")
+        if args.check_export:
+            require(args.shift_class, "the coordinate export belongs to the shift-class witness")
+            check_early_export(parts, symbols, construction, witness["assignment"], result, Path(__file__).parent)
         print(json.dumps({"replayed": result}), flush=True)
         return
 
