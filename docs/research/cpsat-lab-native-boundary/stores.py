@@ -26,7 +26,7 @@ def threshold(proto, clock, tick):
     return literal
 
 
-def run(proof, budget):
+def run(proof, budget, bad_store=False):
     horizon, width = 882, 3
     raw = gzip.decompress((proof / "native-control.pb.gz").read_bytes())
     digest = hashlib.sha256(raw).hexdigest()
@@ -48,6 +48,8 @@ def run(proof, budget):
         raise ValueError("unexpected source certificate")
 
     base = cp_model_pb2.CpModelProto.FromString(raw)
+    if base.HasField("floating_point_objective") or base.objective.domain:
+        raise ValueError("cannot drop a constrained or floating objective in the feasibility probe")
     (store,) = [row.cumulative for row in base.constraints if row.name == "cumul_store"]
     clocks = sorted(base.constraints[i].interval.start.vars[0] for i in store.intervals)
     if len(set(clocks)) != len(clocks) or len(clocks) != drain["mandatory_store_intervals"]:
@@ -72,6 +74,29 @@ def run(proof, budget):
     upper.update({name: ticks[0] for name in names[-2:]})
     upper["makespan"] = horizon
     selected = "(?:" + "|".join(names[-2:]) + ")"
+    evidence = dict(source_sha256=digest, residual=residual, store_count=len(names), credit=credit)
+    if bad_store:
+        from cpsat_lab.proof import compare_proof_effort
+
+        for arm in (base, candidate):
+            arm.ClearField("objective")
+            arm.ClearField("solution_hint")
+            indices = {v.name: i for i, v in enumerate(arm.variables)}
+            for name, limit in upper.items():
+                constraint = arm.constraints.add().linear
+                constraint.vars.append(indices[name])
+                constraint.coeffs.append(1)
+                constraint.domain.extend([MIN, limit])
+            bad = arm.constraints.add().linear
+            bad.vars.append(clocks[-2])
+            bad.coeffs.append(1)
+            bad.domain.extend([ticks[0] - 1, ticks[0] - 1])
+        return {
+            "proof": evidence,
+            "bad_value": {names[-2]: ticks[0] - 1},
+            "upper": upper,
+            "paired": compare_proof_effort(base, candidate, deterministic_budget=budget),
+        }
     comparison = compare_models(
         base,
         candidate,
@@ -82,7 +107,7 @@ def run(proof, budget):
         retain_domains=True,
     )
     result = comparison.report
-    result["proof"] = dict(source_sha256=digest, residual=residual, store_count=len(names), credit=credit)
+    result["proof"] = evidence
     result["store_domains"] = {
         label: data["reported_domains"].get(selected, {}) for label, data in comparison.domains.items()
     }
@@ -93,5 +118,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("proof", type=Path)
     parser.add_argument("--budget", type=float, default=8)
+    parser.add_argument("--bad-store", action="store_true", help="test the penultimate owner at the preceding tick")
     args = parser.parse_args()
-    print(json.dumps(run(args.proof, args.budget), indent=2, sort_keys=True))
+    print(json.dumps(run(args.proof, args.budget, args.bad_store), indent=2, sort_keys=True))

@@ -14,6 +14,8 @@ The store probe restricts 93 stores to tick 879 or earlier; the other two, selec
 
 Under that probe, original presolve returned [201,880] for c12025 and [202,880] for c12026. The store-credit row **fixed both clocks to tick 880**, removing 1,357 candidate values. All other 12,025 primary clocks, 30,528 scalar-lane clocks, 3,816 shift choices and the makespan domain were identical. With equal budgets of eight deterministic units, the two presolves consumed 0.174876 and 0.262031 respectively, explored zero branches and returned UNKNOWN. This establishes stronger propagation under the stated restrictions. Whether an 882-cycle schedule exists remains open. [Paired store receipt](stores.json)
 
+A paired feasibility solve adds one equality to that same branch, c12025 = 879. Only c12026 can now contribute any credit, at most eight, below the required 11. With one deterministic unit allowed per arm, the control returned UNKNOWN after 1.012196 units; the strengthened model proved INFEASIBLE in 0.00000013 units. Both had zero branches. This excludes the additional equality under the common probe. The feasibility of the broader two-store branch is still unknown. [Bad-value proof receipt](bad-store.json)
+
 ## Reproduction
 
 Main commit `252750d5` includes the measured lab API and proof checker. The archived uncompressed model has SHA-256 `2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7`. Run the checks from the project root using the solver slot.
@@ -30,4 +32,12 @@ uv run python -m scripts.build_slot run --slot S --who native-boundary-client --
 uv run python -m scripts.build_slot run --slot S --who native-store-client --minutes 3 \
   --purpose 'compare native store-credit propagation' -- \
   uv run python docs/research/cpsat-lab-native-boundary/stores.py "$proof" --budget 8
+```
+
+The bad-value arm uses `cpsat_lab.proof.compare_proof_effort` from commit `84272c5e7143c3b75a2accbb3c0696677375b628`. Set `lab` to the path of that checkout's `packages/cpsat_lab` directory.
+
+```sh
+PYTHONPATH=".:$lab" uv run python -m scripts.build_slot run --slot S --who native-bad-store-client --minutes 2 \
+  --purpose 'compare native bad-value feasibility proof' -- \
+  uv run python docs/research/cpsat-lab-native-boundary/stores.py "$proof" --bad-store --budget 1
 ```
