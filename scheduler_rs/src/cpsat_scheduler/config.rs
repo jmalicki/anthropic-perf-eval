@@ -392,6 +392,10 @@ pub struct CpsatTuning {
     pub makespan_rows: MakespanRows,
     /// Offer exact affine FMA alternatives for Boolean selects of broadcasts.
     pub boolean_select_fma: bool,
+    /// Offer factored two-issue address prefixes on the repeated shallow packet visits.
+    pub factored_shallow_addresses: bool,
+    /// Offer independent full-bias alternatives for proven R5 packet addresses.
+    pub packet_full_bias_choices: bool,
     /// Symmetry-breaking ordering rows (default: the ones emission declares). See [`SymmetryRows`].
     pub symmetry_rows: SymmetryRows,
     /// Seed for CP-SAT (default: `None`, CP-SAT's own default).
@@ -538,6 +542,8 @@ impl Default for CpsatTuning {
             probing_level: 2,
             makespan_rows: MakespanRows::None,
             boolean_select_fma: false,
+            factored_shallow_addresses: false,
+            packet_full_bias_choices: false,
             symmetry_rows: SymmetryRows::Declared,
             random_seed: None,
             choice_restrictions: ChoiceRestrictions::default(),

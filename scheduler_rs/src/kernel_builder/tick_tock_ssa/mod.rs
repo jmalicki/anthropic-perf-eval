@@ -1901,7 +1901,7 @@ impl SsaTickTockKernelBuilder {
                 return Err(error);
             }
         };
-        if cpsat_config.tuning.boolean_select_fma {
+        if cpsat_config.tuning.boolean_select_fma || cpsat_config.tuning.factored_shallow_addresses {
             if window_probe_spec.is_some() {
                 return Err(KernelBuilderError::Other(
                     "Boolean select FMA offers require a whole-kernel solve without a window probe".into(),
@@ -1909,12 +1909,31 @@ impl SsaTickTockKernelBuilder {
             }
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::boolean_select_fma::offer_boolean_select_fma(
-                &mut ctx, first_vreg,
+                &mut ctx, first_vreg, cpsat_config.tuning.boolean_select_fma,
+                cpsat_config.tuning.factored_shallow_addresses,
             ).map_err(KernelBuilderError::Other)?;
             if verbose {
                 eprintln!("  Boolean select FMA: {count} alternative sites");
             }
-            ctx.transform_sites.push(("boolean-select-fma".into(), count));
+            let name = if cpsat_config.tuning.factored_shallow_addresses {
+                "factored-shallow-addresses"
+            } else {
+                "boolean-select-fma"
+            };
+            ctx.transform_sites.push((name.into(), count));
+        }
+        if cpsat_config.tuning.packet_full_bias_choices {
+            if window_probe_spec.is_some() {
+                return Err(KernelBuilderError::Other(
+                    "Packet full-bias offers require a whole-kernel solve without a window probe".into(),
+                ));
+            }
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = crate::kernel_builder::transform::packet_bias_choice::offer_packet_bias_choices(
+                &mut ctx, first_vreg,
+            ).map_err(KernelBuilderError::Other)?;
+            if verbose { eprintln!("  Packet full-bias: {count} alternative sites"); }
+            ctx.transform_sites.push(("packet-full-bias".into(), count));
         }
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
