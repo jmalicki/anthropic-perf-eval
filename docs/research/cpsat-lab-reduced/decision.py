@@ -55,7 +55,7 @@ def solve(path, target, budget, solution_path):
         "target": target,
         "status": status,
         "objective": r.objective_value if status in ("FEASIBLE", "OPTIMAL") else None,
-        "bound": r.best_objective_bound,
+        "bound": r.best_objective_bound if status in ("FEASIBLE", "OPTIMAL") else None,
         "branches": r.num_branches,
         "conflicts": r.num_conflicts,
         "integer_propagations": r.num_integer_propagations,
