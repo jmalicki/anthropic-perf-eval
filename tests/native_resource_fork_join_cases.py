@@ -7,6 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docs/research/native-proof-strength"))
 sys.path.insert(0, str(ROOT / "packages/cpsat_lab"))
+sys.path.insert(0, str(ROOT))
 
 from ortools.sat import cp_model_pb2
 from fork_join import CAPACITY, source_forks
