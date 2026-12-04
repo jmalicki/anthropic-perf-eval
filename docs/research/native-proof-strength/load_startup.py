@@ -30,7 +30,7 @@ def digest(model):
     return sha256(model.SerializeToString(deterministic=True)).hexdigest()
 
 
-def startup_projection(proof, anchor, optional, delay, minimum):
+def startup_projection(proof, anchor, optional, delay, minimum, *, artifacts=None):
     source = cp_model_pb2.CpModelProto()
     source.CopyFrom(proof)
     require(list(source.variables[anchor].domain)[0] == 0, "unexpected LOAD release")
@@ -38,7 +38,7 @@ def startup_projection(proof, anchor, optional, delay, minimum):
     objective_cap(source, 882)
     _, _, bounds, ordinary, guarded, _ = tighten(source)
     tasks = task_list(source)
-    symbols = {}
+    symbols = {} if artifacts is None else artifacts
     # The threshold projection needs no earlier experimental service ceilings.
     model = project(source, bounds, ordinary, guarded, tasks, 5, {}, artifacts=symbols)
     encoding_rows(source, model, symbols["guards"])
@@ -51,6 +51,8 @@ def startup_projection(proof, anchor, optional, delay, minimum):
     # Net service subtracts a selected extra vector only if it does not issue
     # in the first five ticks. Every selected vector is excluded from the drain.
     model.maximize(core + 8 * sum(early) - 8 * total)
+    if artifacts is not None:
+        artifacts.update(tasks=tasks, clock_bounds=bounds, clock_count=len(source.variables))
     return model, core, total, early
 
 
