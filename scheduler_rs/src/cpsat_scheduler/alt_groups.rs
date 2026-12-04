@@ -1137,11 +1137,11 @@ mod cpsat_tests {
     }
 
     #[test]
-    fn optional_groups_keep_their_optimum_under_the_projected_floor() {
+    fn optional_groups_keep_their_optimum_under_supported_makespan_rows() {
         use crate::cpsat_scheduler::{CpsatStatus, CpsatTuning, MakespanRows};
 
         let (ops, groups) = selects(4);
-        for makespan_rows in [MakespanRows::None, MakespanRows::Floor] {
+        for makespan_rows in [MakespanRows::None, MakespanRows::Floor, MakespanRows::EngineLoad] {
             let solved = schedule_ssa_cpsat(
                 &ops,
                 SsaCpsatConfig {
@@ -1175,7 +1175,7 @@ mod cpsat_tests {
                 SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() },
                 None,
             );
-            assert_eq!(result.unwrap_err(), "alternative groups: use --cpsat-makespan-rows floor");
+            assert_eq!(result.unwrap_err(), "alternative groups: use --cpsat-makespan-rows floor or engine_load");
         }
     }
 

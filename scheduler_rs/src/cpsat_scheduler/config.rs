@@ -254,6 +254,9 @@ pub enum MakespanRows {
     /// No extra rows (default).
     #[default]
     None,
+    /// Aggregate the exact selected issue work on each engine against its makespan capacity.
+    /// Replaces the direct linear capacity rows.
+    EngineLoad,
     /// Only the strongest constant head/tail work bound, across engines and windows.
     /// Projects dependency paths and demand when implementations are optional.
     Floor,
