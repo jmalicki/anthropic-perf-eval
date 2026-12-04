@@ -53,7 +53,8 @@ def add_conservation(model, source, symbols, width):
 
 
 def compare(width, hint, budget):
-    previous, values = study.read_hint(hint, width)
+    hint_data = hint.read_bytes()
+    previous, values = study.read_hint_bytes(hint_data, width)
     result = {}
     for name in ("control", "candidate"):
         model, source, symbols, *_ = study.build(width, False)
@@ -90,7 +91,7 @@ def compare(width, hint, budget):
         source_sha256=study.SHA,
         ortools_version=ortools.__version__,
         width=width,
-        hint_sha256=hashlib.sha256(hint.read_bytes()).hexdigest(),
+        hint_sha256=hashlib.sha256(hint_data).hexdigest(),
         deterministic_budget=budget,
         arms=result,
     )

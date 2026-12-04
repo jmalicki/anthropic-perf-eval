@@ -1,6 +1,7 @@
 """Check the K5 issue conservation row construction."""
 
 import gzip
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -44,3 +45,26 @@ def test_archived_w6_witness_satisfies_conservation():
     report = module.add_conservation(model, source, symbols, 6)
     assert report["issue_rows"] > 0 and report["tasks"] > 0
     module.study.check_assignment(model, list(bytes.fromhex(receipt["assignment_hex"])))
+
+
+def test_hint_digest_uses_validated_snapshot(tmp_path, monkeypatch):
+    from ortools.sat.python import cp_model
+
+    spec = importlib.util.spec_from_file_location("k5_conservation_snapshot", FOLDER / "conservation.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    hint = tmp_path / "hint.gz"
+    hint.write_bytes(b"original")
+    symbols = {family: {} for family in ("thresholds", "guards", "issues")}
+
+    def validate(data, width):
+        assert data == b"original" and width == 6
+        hint.write_bytes(b"replacement")
+        return symbols, []
+
+    monkeypatch.setattr(module.study, "read_hint_bytes", validate)
+    monkeypatch.setattr(module.study, "build", lambda *args: (cp_model.CpModel(), None, symbols))
+    monkeypatch.setattr(module.study, "check_assignment", lambda *args: None)
+    monkeypatch.setattr(module, "add_conservation", lambda *args: {})
+    result = module.compare(6, hint, 1)
+    assert result["hint_sha256"] == hashlib.sha256(b"original").hexdigest()
