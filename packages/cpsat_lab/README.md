@@ -47,6 +47,7 @@ Start with an implication you expect the model to discover. Establish that it ho
 | Can a suspicious surviving value occur in a complete solution? | [Single-value probe](docs/witness.md) | A projected witness, a proof of infeasibility, or an unresolved result at the budget. |
 | What bound follows by canceling terms across linear constraints? | [Weighted linear aggregation](docs/linear-aggregation.md) | The selected row sides, exact sum, combined guards, and rounded integer inequality. |
 | Can a fractional point explain a gap in a Boolean projection? | [Explicit Boolean LP](docs/boolean-lp.md) | A static set of LP rows, an exactly checked rational point, and an exact directional bound. |
+| Can two optional groups fit between movable issue dates? | [Optional resource windows](docs/optional-windows.md) | Source resource members and guarded precedence paths proving an extra issue tick. |
 | Can a window overload be exposed as one capacity row? | [Unit-window cover](docs/window-cover.md) | The selected cumulative members, their presence and window indicators, and the implied capacity row. |
 | Does exposing the deduction help CP-SAT close the gap? | [Paired proof effort](docs/proof.md) | Equal-budget solves with the original objectives, incumbents, bounds and deterministic effort. |
 
