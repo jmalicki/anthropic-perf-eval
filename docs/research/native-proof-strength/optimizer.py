@@ -137,7 +137,7 @@ def prefix_quotient(model, work, divisor, residual, hint):
     return quotient, (residual + shift) // divisor
 
 
-def add_cut(model, raw, horizon, events, prefix_work=None, factor=False):
+def certify_cut(raw, horizon):
     require(horizon >= 6, "prefix and drain must be disjoint")
     capped = cp_model_pb2.CpModelProto.FromString(raw)
     objective = objective_cap(capped, horizon)
@@ -148,6 +148,22 @@ def add_cut(model, raw, horizon, events, prefix_work=None, factor=False):
     head = prefix[-1]
     require(head["width"] == 3 and drain["interval"] == [horizon - 3, horizon], "overlapping or unexpected windows")
     optional = interior_optional_work(issues, 3, horizon - 3)
+    return {
+        "source_sha256": hashlib.sha256(raw).hexdigest(),
+        "horizon": horizon,
+        "objective": objective,
+        "drain": drain,
+        "head": head,
+        "prefix_proof_deterministic_time": sum(row["deterministic_time"] for row in prefix),
+        "optional": optional,
+    }
+
+
+def add_cut(model, raw, horizon, events, prefix_work=None, factor=False, certificate=None):
+    proof = certify_cut(raw, horizon) if certificate is None else certificate
+    require(proof["source_sha256"] == hashlib.sha256(raw).hexdigest(), "cut certificate source differs")
+    require(proof["horizon"] == horizon, "cut certificate horizon differs")
+    objective, drain, head, optional = (proof[k] for k in ("objective", "drain", "head", "optional"))
     capacity = WEIGHTED_CAPACITY
     residual = drain["required_arithmetic_lanes"] - head["upper"] - capacity * (horizon - 6)
     hint = dict(zip(model.solution_hint.vars, model.solution_hint.values, strict=True))
@@ -208,7 +224,7 @@ def add_cut(model, raw, horizon, events, prefix_work=None, factor=False):
         "horizon": horizon,
         "core_lanes": drain["required_arithmetic_lanes"],
         "prefix_upper": head["upper"],
-        "prefix_proof_deterministic_time": sum(row["deterministic_time"] for row in prefix),
+        "prefix_proof_deterministic_time": proof["prefix_proof_deterministic_time"],
         "middle_capacity": capacity * (horizon - 6),
         "max_credit": maximum,
         "optional_literals": len(optional),

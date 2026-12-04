@@ -12,7 +12,7 @@ from ortools.sat.python import cp_model
 
 from cpsat_lab import compare_proof_effort
 from endpoint import objective_cap, read_model, require
-from optimizer import add_cut, prefix_core_expression
+from optimizer import add_cut, certify_cut, prefix_core_expression
 from scripts.research.cpsat_proto_ops import to_solver_model
 
 
@@ -23,8 +23,11 @@ def build(raw, horizons, factor=False):
     base_events, candidate_events = {}, {}
     cuts = []
     for h in sorted(horizons):
-        base_cut = add_cut(baseline, raw, h, base_events)
-        live_cut = add_cut(candidate, raw, h, candidate_events, prefix_work=prefix_work, factor=factor)
+        certificate = certify_cut(raw, h)
+        base_cut = add_cut(baseline, raw, h, base_events, certificate=certificate)
+        live_cut = add_cut(
+            candidate, raw, h, candidate_events, prefix_work=prefix_work, factor=factor, certificate=certificate
+        )
         for name in (
             "core_lanes",
             "prefix_upper",
