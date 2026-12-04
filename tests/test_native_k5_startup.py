@@ -31,17 +31,32 @@ def test_w6_witness_satisfies_nested_and_split_floors():
     receipt = json.loads(gzip.decompress((folder / "w6-witness.json.gz").read_bytes()))
     assert receipt["source_sha256"] == study.SHA
     assert receipt["counted_lanes"] == [8, 9, 54, 60, 60, 60]
-    model, *_ = study.build(6, True, True)
-    study.check_assignment(model, bytes.fromhex(receipt["assignment_hex"]))
-    factored, _, symbols, *_ = study.build(6, False, factor_deficit=True)
-    values = list(bytes.fromhex(receipt["assignment_hex"]))
-    for var in symbols["deficits"]:
+    model, (source, _, _, _, tasks), symbols, *_ = study.build(6, True, True)
+    values = bytes.fromhex(receipt["assignment_hex"])
+    study.check_assignment(model, values)
+    issued = {
+        source.variables[tasks[task][1]].name: tick
+        for (task, tick), symbol in symbols["issues"].items()
+        if values[symbol.index]
+    }
+    clocks = json.loads((folder / "load-clocks.json").read_bytes())
+    for name, tick in (clocks["required_load_dates"] | clocks["required_vector_dates"]).items():
+        assert issued[name] == tick
+    for name, tick in clocks["additional_clock_upper_bounds"].items():
+        assert issued[name] <= tick
+    for name, tick in clocks["postponed_clock_lower_bounds"].items():
+        assert issued.get(name, 6) >= tick
+    assert sum(issued.get(name) == 2 for name in clocks["c24_dependent_alu"]) >= 2
+
+    factored, _, factored_symbols, *_ = study.build(6, False, factor_deficit=True)
+    values = list(values)
+    for var in factored_symbols["deficits"]:
         row = next(c.linear for c in factored.proto.constraints if c.has_linear() and var.index in c.linear.vars)
         total = sum(k * values[i] for i, k in zip(row.vars, row.coeffs) if i != var.index)
         values.append(row.domain[0] - total)
-    for var in symbols["deficits"]:
+    for var in factored_symbols["deficits"]:
         assert 0 <= values[var.index] <= 3
-    assert sum(values[var.index] for var in symbols["deficits"]) <= 3
+    assert sum(values[var.index] for var in factored_symbols["deficits"]) <= 3
 
 
 def test_wrong_branch_hint_is_rejected(tmp_path):
