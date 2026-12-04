@@ -194,6 +194,15 @@ def build(raw, archive):
     linear(
         model, "grade_width14_weighted_service", [*weighted_terms, (prefix, 1)], weighted_demand + 60 * (WIDTH + 3), MAX
     )
+    # Bound the literal objective directly. The six vector drops can each
+    # contribute at most seven extra weighted lanes beyond their unit cost.
+    linear(
+        model,
+        "grade_width14_unit_drop_lower",
+        [(goal, 60), (optional_count, -lanes), (terminal, lanes), (prefix, 1), (total, 1)],
+        weighted_demand + 60 * (WIDTH + 3) - (lanes - 1) * len(drop_by_resource[VALU]),
+        MAX,
+    )
     launch_receipt = (HERE / "global-service-certificate.json").read_bytes()
     require(sha256(launch_receipt).hexdigest() == LAUNCH_SHA, "unexpected startup certificate")
     launch = json.loads(launch_receipt)

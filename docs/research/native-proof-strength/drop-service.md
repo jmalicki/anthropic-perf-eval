@@ -1,6 +1,6 @@
 # Drop-aware service for the graded 882-cycle model
 
-The [served overload model](../native-overload-drops/README.md) minimizes 20 Boolean drops on the full native schedule. The [service postpass](drop_service.py) first reconstructs that exact served model and checks its digest. Both comparison arms keep that objective, original clocks and mode choices, and the full 20-drop assignment. The candidate adds five drop-aware service rows. The original 882 feasibility test still corresponds to cost zero.
+The [served overload model](../native-overload-drops/README.md) minimizes 20 Boolean drops on the full native schedule. The [service postpass](drop_service.py) first reconstructs that exact served model and checks its digest. Both comparison arms keep that objective, original clocks and mode choices, and the full 20-drop assignment. The candidate adds six drop-aware service rows. The original 882 feasibility test still corresponds to cost zero.
 
 ## Source and endpoint checks
 
@@ -19,7 +19,7 @@ The total original compulsory ALU and VALU demands are `3239 + 8S` and `6177 −
 6177 − S + K ≤ V₁₄ + 6(M − 17) + C − X + Dᵥ.
 ```
 
-Their weighted sum gives the width-14 weighted row, with one lane of credit for an ALU drop and eight lanes for a VALU drop. The two additional rows use the certified startup ceilings of 74 compulsory lanes in ticks 0–2 and 14 compulsory vectors in ticks 0–3. Every drop contributes only the missing middle service of its own engine.
+Their weighted sum gives the width-14 weighted row, with one lane of credit for an ALU drop and eight lanes for a VALU drop. At most six VALU drops can contribute those seven extra lanes each, so a separate row exposes the lower bound directly on the unit-cost drop counter. The two additional rows use the certified startup ceilings of 74 compulsory lanes in ticks 0–2 and 14 compulsory vectors in ticks 0–3. Every drop contributes only the missing middle service of its own engine.
 
 The archived seed uses `S=904, K=0, P₁₄=638, V₁₄=69`. At this mix the weighted width-14 row requires at least 53 dropped lanes because `C ≤ 8`. The separate vector row requires `Dᵥ ≥ 14−C+X`. Only six vector intervals can be dropped, so the seed mix forces all six, `C=8`, and `X=0`. The scalar row then requires at least five ALU drops. The resulting lower bound of 11 applies to the fixed seed mix with all actual store dates and individual modes free. The four-tick vector row also gives `Dᵥ ≥ 905 + K − S` for any schedule with `M ≤ 882`, so the 904-shift tier needs at least one drop even without fixing the startup counts. The six available VALU drops also force the 904-shift tier to use all 882 cycles. The width-three weighted row gives `Dₐ + 8Dᵥ ≥ 8K − 43` at H882, so choosing six or more optional VALUs also requires some dropped work.
 
