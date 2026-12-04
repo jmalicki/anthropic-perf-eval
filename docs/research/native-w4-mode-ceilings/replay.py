@@ -39,12 +39,17 @@ def replay(raw, receipt):
         M["check_assignment"](model, values)
         alu = sum(values[v.index] for v in terms["cumul_alu"])
         valu = sum(values[v.index] for v in terms["cumul_valu"])
+        if valu != 14:
+            raise ValueError("witness does not have fourteen VALU starts")
         modes = []
         for other in sites:
             present = [k for k, i in other["indices"].items() if values[symbols["guards"][i].index]]
             if len(present) != 1:
                 raise ValueError("invalid source mode choice")
             modes.append(("load", "flow", "alu")[present[0]])
+        site_position = next(i for i, item in enumerate(sites) if item["site"] == row["site"])
+        if modes[site_position] != row["arm"]:
+            raise ValueError("witness does not select the requested arm")
         engines, lanes = M["calendar"](source, symbols, 4, values)
         if (alu, valu, modes, engines, lanes) != (
             witness.get("alu"),

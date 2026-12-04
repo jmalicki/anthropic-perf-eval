@@ -68,7 +68,31 @@ def build_arm(raw, site, arm):
     return model, source, symbols, terms, encoding, lags
 
 
-def solve(raw, site, arm, budget):
+def make_witness(model, source, symbols, terms, values, all_sites):
+    check_assignment(model, values)
+    modes = []
+    for other in all_sites:
+        present = [k for k, i in other["indices"].items() if values[symbols["guards"][i].index]]
+        if len(present) != 1:
+            raise ValueError("invalid source mode choice")
+        modes.append(("load", "flow", "alu")[present[0]])
+    engines, lanes = calendar(source, symbols, 4, values)
+    return {
+        "alu": sum(values[v.index] for v in terms["cumul_alu"]),
+        "valu": sum(values[v.index] for v in terms["cumul_valu"]),
+        "mode_triple": modes,
+        "engine_counts": engines,
+        "core_lanes": lanes,
+        "assignment_hex": bytes(values).hex(),
+    }
+
+
+def write_receipt(output, receipt):
+    with (output / "receipt.json").open("x", encoding="utf-8") as stream:
+        stream.write(json.dumps(receipt, indent=2) + "\n")
+
+
+def solve(raw, site, arm, budget, all_sites):
     model, source, symbols, terms, encoding, lags = build_arm(raw, site, arm)
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
@@ -86,19 +110,9 @@ def solve(raw, site, arm, budget):
     if name in ("OPTIMAL", "FEASIBLE"):
         upper = min(16, math.ceil(r.best_objective_bound))
         values = list(r.solution)
-        check_assignment(model, values)
-        a = sum(values[v.index] for v in terms["cumul_alu"])
-        v = sum(values[v.index] for v in terms["cumul_valu"])
-        if v != round(solver.objective_value):
+        witness = make_witness(model, source, symbols, terms, values, all_sites)
+        if witness["valu"] != round(solver.objective_value):
             raise ValueError("witness objective mismatch")
-        engines, lanes = calendar(source, symbols, 4, values)
-        witness = {
-            "alu": a,
-            "valu": v,
-            "engine_counts": engines,
-            "core_lanes": lanes,
-            "assignment_hex": bytes(values).hex(),
-        }
     return {
         "site": site["site"],
         "arm": ["load", "flow", "alu"][arm],
@@ -130,14 +144,13 @@ def main():
         raise ValueError("source digest mismatch")
     args.output.mkdir()
     results = []
-    for site in sites(raw):
+    all_sites = sites(raw)
+    for site in all_sites:
         for arm in range(3):
-            row = solve(raw, site, arm, args.budget)
+            row = solve(raw, site, arm, args.budget, all_sites)
             results.append(row)
             print(json.dumps({k: v for k, v in row.items() if k != "witness"}), flush=True)
-    (args.output / "receipt.json").write_text(
-        json.dumps({"source_sha256": SHA, "horizon": 882, "width": 4, "arms": results}, indent=2) + "\n"
-    )
+    write_receipt(args.output, {"source_sha256": SHA, "horizon": 882, "width": 4, "arms": results})
 
 
 if __name__ == "__main__":
