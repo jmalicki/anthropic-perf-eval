@@ -16,3 +16,18 @@ python scripts/build_slot.py run --slot S --who k5 --purpose 'K5 startup' --minu
 The checked W5 projection produced `[8, 10, 55, 60, 58]` counted lanes in 7.914314 deterministic units. The W6 run with nested floors transferred 3,290 hints and returned UNKNOWN at 12.018483 units. The matched no-floor arm found the W6 projection `[8, 9, 54, 60, 60, 60]` at 3.697904 units; this assignment also replays against every nested floor. These results demonstrate a reversal for this seed, not a general performance claim. The additional V4=13 branch is UNKNOWN at 24.057896 units. A W7 continuation from the checked W6 hint without nested floors returned UNKNOWN at 24.000609 deterministic units; with nested and split floors it returned UNKNOWN at 24.005739 units. The hints are suggestions, not restrictions on later assignments. No full K5 infeasibility is established.
 
 Each middle tick must issue exactly six counted vector operations and at least nine counted scalar operations: five vectors and twelve scalars reach only 52 lanes. The optional `--split` rows expose that consequence and the corresponding scalar interval floors; they do not restrict any H882 K=5 schedule.
+
+## Factoring the prefix floor
+
+The [paired comparison](deficit_compare.py) replaces the original weighted prefix floor with an exact shortfall representation. Let `C` be the first-four-tick compulsory lanes, and `A[t]`, `V[t]` the counted scalar and vector issues at each subsequent tick. The source projection has no optional vector issues before tick 4, and checks that assumption. Given `131 <= C <= 134`, `A[t] <= 12`, and `V[t] <= 6`, the floor `C + sum(A[t] + 8*V[t]) >= 60*W - 109` is equivalent to `V[t] = 6`, nonnegative deficits `d0 = 134 - C`, `d[t] = 12 - A[t]`, and the sparse sum `d0 + sum(d[t]) <= 3`. Each deficit lies in `[0, 3]`. A Z3 regression checks the equivalence at widths 5–7, and the archived W6 witness extends to the new deficit variables.
+
+Both arms use OR-Tools 9.15.6755, the same source projection, same identity-mapped earlier witness hint, one worker, seed zero, linearization level 2 and 12 deterministic units per arm. The W6 arms use the W5 hint; the W7 arms use the W6 hint. No nested or split floors are added. Feasible assignments are checked against the original weighted projection. `OPTIMAL` here denotes feasibility of this objective-free projection, not optimality of the native schedule.
+
+| Width | Weighted floor | Factored deficit | Branches, weighted / factored |
+| --- | --- | --- | --- |
+| 6 | OPTIMAL, 3.697904 units | UNKNOWN, 12.000488 units | 57,929 / 159,012 |
+| 7 | UNKNOWN, 12.000537 units | UNKNOWN, 12.000380 units | 176,786 / 203,311 |
+
+The two W7 runs do not decide this projection, and neither width establishes a full H882 schedule or rules out K=5. The W6 result shows a seed-specific difference in search behavior for equivalent constraints, not a general speed comparison. [W6 receipt](w6-deficit.json.gz) · [W7 receipt](w7-deficit.json.gz)
+
+Reproduce with `deficit_compare.py docs/research/native-k5-startup/w5-witness.json.gz OUTPUT --width 6 --budget 12` or substitute the W6 witness and `--width 7`, under solver slot S.

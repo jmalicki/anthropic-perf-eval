@@ -14,6 +14,9 @@ A separate [replayer](k5_replay.py) rebuilds each case, checks all projection ro
 
 The initial and repaired gzip SHA-256 values are `dcb22d08fd532627504ae92c59fa5dd0d601d15262226181c8c28bc73d62de4b` and `65472c4e1111e101a71596300a0250a35909d21de32a45ccaad25e16ac56949a` respectively.
 
+The [release-zero choice audit](k5-release-choice.md) explains why the
+V₄=12 and V₄=14 cases require opposite `shift_10` arms at this service threshold.
+
 ## Reproduce
 
 Replay requires no solver. From the project root with the project Python environment:
