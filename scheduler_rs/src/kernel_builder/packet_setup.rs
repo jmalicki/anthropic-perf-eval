@@ -129,6 +129,9 @@ pub struct TreePacketLease {
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PacketAnchor {
+    /// Build later rows from earlier pointers so power-of-two setup increments can be shared.
+    #[serde(default)]
+    pub chain_setup_offsets: bool,
     /// Store addresses into the original heap rather than a descendant packet table.
     #[serde(default)]
     pub raw_tree: bool,
@@ -902,6 +905,7 @@ impl SsaTickTockKernelBuilder {
             self.packet_heap_words(table)
         };
 
+        let mut setup_pointers = std::collections::BTreeMap::new();
         let shared_fields = table.shared.map(SharedRecord::field_map);
         // (block, table word of each lane): a linear table stores its words in order; a
         // bilinear table stores the aligned blocks that hold its records, other lanes zero
@@ -939,15 +943,32 @@ impl SsaTickTockKernelBuilder {
                     let address = self.emit.emit_add_imm(forest, heap);
                     self.emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Tree, heap, heap + 1));
                     self.emit.emit_load_into(address, lane);
-                } else if let Some(child) = pointer.filter(|_| table.anchor.is_some_and(|a| a.raw_tree)) {
-                    let index = (1i64 << (table.depth + 2)) - 1 + (4 * parent + child) as i64;
-                    let offset = self.emit.emit_const_choice(index);
-                    self.emit.emit_alu_into(Opcode::Add, forest, offset, lane);
-                } else if let Some((target, child)) = target.zip(pointer) {
-                    let (region, offset) = target.storage_at(target.stride() * (4 * parent + child));
-                    let offset = offset as i64 - target.read_prefix() as i64;
-                    let constant = self.emit.emit_const_choice(offset);
-                    self.emit.emit_alu_into(Opcode::Add, self.packet_storage_base(region), constant, lane);
+                } else if let Some(child) = pointer {
+                    let anchor = table.anchor.expect("an address field belongs to an anchor");
+                    let (region, offset) = if anchor.raw_tree {
+                        (MemRegion::Tree, (1i64 << (table.depth + 2)) - 1 + (4 * parent + child) as i64)
+                    } else {
+                        let target = target.expect("validated anchor has a target packet table");
+                        let (region, offset) = target.storage_at(target.stride() * (4 * parent + child));
+                        (region, offset as i64 - target.read_prefix() as i64)
+                    };
+                    let mut source = self.packet_storage_base(region);
+                    let mut increment = offset;
+                    if anchor.chain_setup_offsets && parent != 0 {
+                        // Clearing a set bit picks an earlier row a power-of-two distance away.
+                        let prior = parent & (parent - 1);
+                        if let Some(&(old_region, old_offset, old_pointer)) = setup_pointers.get(&(prior, child)) {
+                            if old_region == region {
+                                source = old_pointer;
+                                increment = offset - old_offset;
+                            }
+                        }
+                    }
+                    let constant = self.emit.emit_const_choice(increment);
+                    self.emit.emit_alu_into(Opcode::Add, source, constant, lane);
+                    if anchor.chain_setup_offsets {
+                        setup_pointers.insert((parent, child), (region, offset, lane));
+                    }
                 } else {
                     let record_word = if let Some(fields) = shared_fields {
                         fields.iter().position(|&slot| slot == field)

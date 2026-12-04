@@ -33,3 +33,9 @@ Use a fresh output path whose parent already exists. The recipe writes native in
 The [packed 880 tape](../packed-pooled-880/README.md) issues its R3 D3 loads over ticks 37–693 and its R14 D3 loads over ticks 253–857. The R5 loads already issue over ticks 71–734 and R7 loads over ticks 102–765. On both headers, the finite address sets for each D3 load contain every one of the eight D3 row starts. The overlap rules out an unconditional release of an input D3 row for D5 or D7 on that fixed tape. The restored-tree recipe changes the physical backing for both D3 visits and therefore does not depend on a release interval between them.
 
 Run `PYTHONPATH=. uv run python docs/research/restored-d3-packet-lease/audit_880.py` to reproduce the timing observations on seeds 123 and 9241 and the finite address-set check for all 512 D3 loads under both headers.
+
+### Sharing setup offsets for stored pointers
+
+With `chain_setup_offsets` enabled on a packet anchor, each later pointer field can reuse the same field from a previously emitted row in the same backing region. Clearing the lowest set bit of the row number chooses a power-of-two row distance. For an arithmetic progression of addresses this reduces the number of distinct literal increments to logarithmic in the number of rows. If the earlier field is unavailable or the region differs, the emitter uses the original base address. Packet addresses, fields, memory footprints and runtime consumers retain their original meanings.
+
+The 32-row staged D5 pointer case takes 888 cycles. Against the ordinary 889-cycle setup, LOAD falls from 1,706 to 1,681 and FLOW from 830 to 828. Arithmetic remains 52,959 lanes and both tapes issue 102 STOREs. Machine-to-SSA checking and all eight full reference/frame replays pass. The source variant is `anchor-chain` and its ordered instruction SHA-256 is `05a578471dc381fffb01c89aa38e93e5e1b845440c70b29e55b76bb5526f8b80`.

@@ -6,7 +6,16 @@ from scheduler_rs import build_tick_tock_kernel_ssa
 from tests.test_packet_records import _options, _replay
 
 
-@pytest.mark.parametrize("extra", [{}, {"half_anchors": True}, {"per_descendant": True}, {"direct_words": True}])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"half_anchors": True},
+        {"per_descendant": True},
+        {"direct_words": True},
+        {"half_anchors": True, "chain_setup_offsets": True},
+    ],
+)
 def test_raw_grandchild_addresses(extra, tmp_path):
     options = _options(3, 136)
     anchor = {"field": 3, "target_depth": 5, "raw_tree": True, **extra}
