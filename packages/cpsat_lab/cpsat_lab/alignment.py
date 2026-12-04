@@ -8,7 +8,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .profile import Comparison, _snapshot, compare_models
+from ._model import snapshot
+from .profile import Comparison, compare_models
 
 if TYPE_CHECKING:
     from ortools.sat import cp_model_pb2
@@ -77,7 +78,7 @@ def compare_aligned_models(
 
     patterns = [project] if isinstance(project, str) else list(project)
     compiled = [re.compile(pattern) for pattern in patterns]
-    baseline_data, candidate_data = _snapshot(baseline), _snapshot(candidate)
+    baseline_data, candidate_data = snapshot(baseline), snapshot(candidate)
     result = compare_models(
         _align(baseline_data, baseline_names, compiled, "baseline"),
         _align(candidate_data, candidate_names, compiled, "candidate"),
