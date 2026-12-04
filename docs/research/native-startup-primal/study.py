@@ -143,6 +143,8 @@ def run(raw, boundary, width, budget, output, release_ops):
         "solutions": c.events,
         **meta,
     }
+    # Preserve solver metrics even if the independent source check raises.
+    print(json.dumps({"unverified_solver_summary": result}), file=sys.stderr, flush=True)
     if status in ("FEASIBLE", "OPTIMAL"):
         values = list(r.solution)[: len(hint)]
         verify_assignment(source, values)
