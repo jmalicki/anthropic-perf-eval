@@ -1,9 +1,10 @@
-"""Measure all-horizon resource rows on other native CP-SAT exports."""
+"""Prove all-horizon resource rows for a native CP-SAT export and optionally solve for replay."""
 
 import argparse
 from collections import Counter
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 
 from ortools.sat import cp_model_pb2
@@ -15,6 +16,8 @@ from endpoint import WEIGHT, objective_cap, read_model, require, tighten
 from global_service import relative_bounds
 from optimizer import MAX, linear
 from prefix import CAPACITY, project, task_list
+from scripts.research.cpsat_proto_ops import solve
+from scripts.research.solver_budget import budget_stop
 from startup_choices import encoding_rows
 
 
@@ -199,6 +202,39 @@ def build(raw, budget, tail_width=3):
     }
 
 
+def solve_for_replay(raw, candidate, directory, budget, backstop):
+    """Solve the append-only candidate and write the source-bound compiler replay inputs."""
+    if directory.exists():
+        raise FileExistsError(directory)
+    status, incumbent, bound, response, _ = solve(
+        candidate,
+        dtime=budget,
+        wall=backstop,
+        params={"interleave_search": False, "random_seed": 0, "mip_compute_true_objective_bound": True},
+    )
+    stop = budget_stop(status, response.deterministic_time, budget, response.wall_time, backstop)
+    report = {
+        "status": status,
+        "incumbent": incumbent,
+        "best_objective_bound": bound if incumbent is not None else None,
+        "requested_deterministic_time": budget,
+        "consumed_deterministic_time": response.deterministic_time,
+        "stop": stop,
+        "complete": stop not in ("wall-clock backstop", "early stop"),
+    }
+    if status not in ("FEASIBLE", "OPTIMAL"):
+        raise ValueError(f"No replayable assignment: {json.dumps(report)}")
+    values = list(response.solution)
+    require(len(values) == len(candidate.variables), "solver returned an incomplete assignment")
+    directory.mkdir()
+    # Native replay compares bytes and checks the assignment against every original constraint.
+    (directory / "model.pb").write_bytes(raw)
+    assignment = (json.dumps(values) + "\n").encode("utf-8")
+    (directory / "solution.json").write_bytes(assignment)
+    report["assignment_sha256"] = sha256(assignment).hexdigest()
+    return report
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("source", type=Path)
@@ -206,9 +242,14 @@ def main():
     p.add_argument("--tail-width", type=int, default=3)
     p.add_argument("--export", type=Path)
     p.add_argument("--compare", type=float)
+    p.add_argument("--replay-dir", type=Path, help="write a complete solver assignment and its exact source model")
+    p.add_argument("--solve-budget", type=float, default=2, help="deterministic solve budget for --replay-dir")
+    p.add_argument("--wall-backstop", type=float, default=480, help="wall-clock backstop for --replay-dir in seconds")
     p.add_argument("--check-hint", action="store_true")
     p.add_argument("--witness", type=Path, help="archived gzip-compressed JSON solution array")
     args = p.parse_args()
+    if args.replay_dir and not all(math.isfinite(n) and n > 0 for n in (args.solve_budget, args.wall_backstop)):
+        p.error("replay solve limits must be finite and positive")
     raw = read_model(args.source)
     model, report = build(raw, args.budget, args.tail_width)
     if args.witness:
@@ -229,6 +270,8 @@ def main():
     recovered.CopyFrom(model)
     del recovered.constraints[-2:]
     require(recovered == cp_model_pb2.CpModelProto.FromString(raw), "candidate changed an original row")
+    if args.replay_dir:
+        report["solve"] = solve_for_replay(raw, model, args.replay_dir, args.solve_budget, args.wall_backstop)
     if args.export:
         with args.export.open("xb") as f:
             f.write(model.SerializeToString(deterministic=True))

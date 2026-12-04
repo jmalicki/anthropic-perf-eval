@@ -57,10 +57,34 @@ The full-size variant requires the native release extension, built with the comp
 study=docs/research/native-proof-strength
 scratch=$(mktemp -d)
 export PYTHONPATH=packages/cpsat_lab:.
-python -m scripts.build_slot run --slot S --who native-service-export \
+python -m scripts.build_slot run --slot any-build --who native-service-export \
   --purpose 'Export the alternate reserve address plan' --minutes 4 -- \
   python "$study/export_service_variant.py" "$scratch/model.pb"
 python -m scripts.build_slot run --slot S --who native-service-transfer \
   --purpose 'Compare alternate reserve objectives' --minutes 8 -- \
   python "$study/transfer_service.py" "$scratch/model.pb" --budget 2 --compare 2 --check-hint
 ```
+
+## Lower a strengthened solution through the compiler
+
+Add `--replay-dir` to the transfer checker to solve the strengthened objective once and save all original-index variable values. The directory receives the exact original export as `model.pb`, the complete assignment as `solution.json`, and the solve receipt printed to stdout includes the SHA-256 of the exact assignment bytes. The endpoint proof budget (`--budget`) and the strengthened objective budget (`--solve-budget`) are independent. Both use deterministic time. An unsuccessful proof or a solve without a feasible assignment produces no replay directory.
+
+For the alternate reserve plan, run these commands after the source export above. Use the same native extension for both compiler invocations.
+
+```sh
+python -m scripts.build_slot run --slot S --who native-service-solve \
+  --purpose 'Solve the certified reserve objective for replay' --minutes 8 -- \
+  python "$study/transfer_service.py" "$scratch/model.pb" --budget 2 --solve-budget 2 \
+  --replay-dir "$scratch/replay"
+python -m scripts.build_slot run --slot any-build --who native-service-replay \
+  --purpose 'Lower the certified reserve assignment through the compiler' --minutes 4 -- \
+  python "$study/export_service_variant.py" --replay-dir "$scratch/replay"
+```
+
+The replay command stages its outputs privately, checks exact SSA dataflow, and runs the reference and memory-contract validators. It publishes both validated files together under `compiled/` via a single directory symlink. Keep its relative target alongside it when moving the replay directory. The native backend compares the regenerated source model byte for byte and checks the complete assignment with every variable fixed before allocating and lowering. Its replay status records feasibility. The strengthened solve's bound is recorded in the checker output.
+
+The full-size strengthened solve returned 884 with a lower bound of 882 in 2.052885 deterministic units. The native compiler verified all 71,133 values and lowered the 884-cycle kernel with 1,224 peak live scratch words. Exact dataflow passed for the declared benchmark headers and zero initial indices on both memory layouts. The reference and all four sampled frame checks passed. The replay also passed through the normal generator CLI on the 2,753-variable three-round control, with a 55-cycle schedule and a 52-cycle strengthened bound in 1.000129 deterministic units.
+
+The compiler rejected the small control's replay when the FLOW pair option changed the generated model and when the complete assignment contained an infeasible makespan.
+
+The same handoff works with other supported native builds that perform a single whole-kernel solve. Export the source with `CPSAT_EXPORT_MODEL` on the normal compiler invocation, run the transfer checker with `--replay-dir`, then repeat the compiler invocation using `CPSAT_REPLAY_DIR` and with the export environment variables unset. Use the same model-building options for both compiler calls. If the checker cannot establish the source premises, the ordinary compiler command remains available.
