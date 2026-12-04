@@ -126,3 +126,19 @@ Pass `--write-model` with a new file path to save the strengthened unrestricted 
 The optional issues also admit an exact partition by shared producer. For each producer the source requires at least one selected consumer when the producer is active and zero selected consumers when it is inactive. The 67 consumer sets are disjoint and cover every charged select. Sixty-four groups each have one consumer. The other three each have 64 consumers. With at most six charged issues in total, at most three producers and at most five consumers can be active at 882. These deductions support an exhaustive split on the three shared producer bits, giving eight cases. When all three are off, all 192 of their consumers are off and at most three singleton consumers can issue. When all three are on, exactly one consumer per shared producer must issue and every singleton is off.
 
 Use `--group-summary` to validate the partition and report source owner IDs. Combined with `--write-model`, it also inserts the two family limits under the makespan guard.
+
+The matched unrestricted comparator is the live-prefix formulation from PR #530 at commit `20595241`. Both models retained the 883 assignment with its hint fixed. The candidate added 3,968 direct clock implications and two rounded budget rows across the two horizons. It also charged the larger set of optional issues in the existing store-credit rows. [Matched unrestricted and cutoff receipt](choice-compare-receipt.json)
+
+| Query | Formulation or case | Incumbent | Observed bound | Deterministic units | Branches | Conflicts |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Unrestricted | Live prefix | 883 | 882 | 4.003341 | 8,506 | 0 |
+| Unrestricted | Live prefix with choice lags and budgets | 883 | 882 | 4.004369 | 8,506 | 0 |
+| H882 cutoff | K = 0 | — | 882 | 4.000161 | 8,704 | 0 |
+| H882 cutoff | K > 0 | — | 882 | 4.000132 | 9,107 | 3 |
+
+The unrestricted baseline reproduced its archived proto hash and solver measurements. The strengthened model reached the same incumbent and bound. Both cases of the exhaustive zero-versus-positive split returned UNKNOWN, so feasibility at 882 remains open. The eight shared-group patterns and the separate producer and consumer limits were derived after this experiment.
+
+```sh
+study=docs/research/native-proof-strength
+PYTHONPATH=packages/cpsat_lab:. python "$study/choice_compare.py" "$study/native-control.pb.gz" --budget 4 --split
+```
