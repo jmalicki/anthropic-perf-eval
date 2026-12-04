@@ -20,17 +20,20 @@ For full optimization the driver replaces only the solution hint and adds the ce
 | Tail cut hint repair | Full native | 4 | 4.112783 | UNKNOWN | — | 882 |
 | Startup cut retiming | Temporary proposal | 1.2 | 0.00000306 | INFEASIBLE | — | — |
 | Startup cut hint repair | Full native | 4 | 4.007551 | UNKNOWN | — | 882 |
+| Scheduling LNS | Full native | 4 | 0.195972 | FEASIBLE, early stop | 883 | 882 |
 
-The tail proposal recorded 708,359 branches and 22,818 conflicts. Both full repair solves reported zero branches and returned no solution. The verified 883 incumbent from the original model remains available independently. [Solver receipt](results.json)
+The tail proposal recorded 708,359 branches and 22,818 conflicts. Both full repair solves reported zero branches and returned no solution. The scheduling LNS arm stopped before its requested deterministic budget and returned a verified 883 assignment from a scheduling time-window neighborhood. The verified 883 incumbent from the original model remains available independently. [Solver receipt](results.json)
 
 The startup proposal's infeasibility has a separate capacity explanation. Apply a radius of two around every compressed clock in the selected predecessor cone. Use the original integer domains, retain each issue interval active in the incumbent, keep arithmetic issue clocks centered at 36 or later fixed, and require makespan 882. Closing that temporary model's selected difference bounds yields these shortest overloaded windows.
 
 | Original cumulative row | Resource | Inclusive ticks | Forced issues | Capacity | Guarded issues among them |
 | ---: | --- | --- | ---: | ---: | ---: |
 | 253724 | LOAD | 0–44 | 92 | 90 | 21 |
-| 255102 | FLOW | 1–54 | 55 | 54 | 35 |
+| 255102 | FLOW | 1–54 | 55 | 54 | 38 |
 
-The LOAD guards are constant-encoding controls. The FLOW guards include 11 constant-encoding and 24 select controls. The count of unconditional intervals in either listed subset is below the corresponding capacity. Turning off a guarded interval may activate another interval, so these counts alone give no conclusion about the alternate-encoding case. The window certificate includes each original interval index and guard and the release and deadline derived in the temporary model. Its clock restrictions and selected presences apply only to the proposal. [Window certificate](windows.json)
+The LOAD guards are constant-encoding controls. The FLOW guards include 11 constant-encoding and 27 select controls. The count of unconditional intervals in either listed subset is below the corresponding capacity. Turning off a guarded interval may activate another interval, so these counts alone give no conclusion about the alternate-encoding case. The window certificate includes each original interval index and guard and the release and deadline derived in the temporary model. Its clock restrictions and selected presences apply only to the proposal. [Window certificate](windows.json)
+
+The alternate-encoding proposal restores the complete original constraint set, including the interval choices, RAW edges and scratch capacity. It leaves all 65 mode controls of the 59 operations referenced by these guards at their original domains, including alternative choices of the same operation. It temporarily fixes 4,046 other modes, keeps 15,175 later arithmetic clocks at their compressed values and narrows 3,121 other active clocks to their radius-two envelopes. An assignment from this temporary solve must pass the original model check before it becomes a complete hint for unrestricted optimization.
 
 ## Reproduce
 
@@ -57,4 +60,9 @@ python "$study" "$model" --out /tmp/native-startup-windows \
 python -m scripts.build_slot run --slot S --who native-scheduling-lns --minutes 5 \
   --purpose 'Scheduling LNS from the original native incumbent' -- \
   python "$study" "$model" --out /tmp/native-scheduling-lns --arm lns --budget 4 --backstop 180
+
+python -m scripts.build_slot run --slot S --who native-alternate-encodings --minutes 9 \
+  --purpose 'Open the startup encodings and test a full native hint' -- \
+  python "$study" "$model" --out /tmp/native-alternate-encodings --focus-before 36 \
+  --proposal-budget 0 --open-window-encodings --open-budget 2 --budget 4 --backstop 170
 ```

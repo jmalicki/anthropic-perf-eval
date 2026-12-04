@@ -12,6 +12,7 @@ from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
 from scripts.research.cpsat_incumbent_neighborhood import (
+    Operations,
     enabled,
     hint_values,
     in_domain,
@@ -340,8 +341,81 @@ def complete_hint(source, hint, budget, backstop):
     model.CopyFrom(source)
     model.ClearField("solution_hint")
     for i, value in hint.items():
-        model.variables[i].domain[:] = [value, value]
+        row = model.constraints.add().linear
+        row.vars.append(i)
+        row.coeffs.append(1)
+        row.domain.extend([value, value])
     return solve(to_solver_model(model), budget, backstop)
+
+
+def retime_with_encodings(source, incumbent, goal, target, hint, windows, args):
+    """Open the original encodings in the two overloaded startup windows."""
+    index = Operations.inspect(source)
+    open_operations = set()
+    resource_controls = {}
+    for name, window in windows.items():
+        controls = set()
+        for member in window["members"]:
+            for literal in member["guards"]:
+                i = literal if literal >= 0 else ~literal
+                if i in index.owner and is_mode(source.variables[i].name):
+                    controls.add(i)
+                    open_operations.add(index.owner[i])
+        resource_controls[name] = sorted(source.variables[i].name for i in controls)
+    if not open_operations:
+        raise ValueError(
+            "the temporary window certificate exposes no known encoding controls"
+        )
+
+    model = cp_model_pb2.CpModelProto()
+    model.CopyFrom(source)
+    model.ClearField("solution_hint")
+    model.variables[goal].domain[:] = intersect(
+        source.variables[goal].domain, target, target
+    )
+    resources, _ = pressure_graph(source, incumbent)
+    arithmetic = set(resources["cumul_alu"]) | set(resources["cumul_valu"])
+    fixed_modes = fixed_arithmetic = narrowed_clocks = 0
+    # Keep every original row, including scratch and both arms of every
+    # presence literal. These temporary domains produce only a possible hint.
+    partial = {}
+    for i, value in hint.items():
+        if index.owner.get(i) in open_operations:
+            continue
+        var = model.variables[i]
+        if is_mode(var.name):
+            var.domain[:] = [value, value]
+            fixed_modes += 1
+        elif i in arithmetic and value >= args.focus_before:
+            var.domain[:] = [value, value]
+            fixed_arithmetic += 1
+        elif i != goal:
+            domain = intersect(
+                var.domain, value - args.radius, min(value + args.radius, target - 1)
+            )
+            if not domain:
+                raise ValueError(f"empty alternate-encoding envelope for {var.name}")
+            var.domain[:] = domain
+            narrowed_clocks += 1
+        partial[i] = value
+        model.solution_hint.vars.append(i)
+        model.solution_hint.values.append(value)
+    result, values = solve(to_solver_model(model), args.open_budget, args.backstop)
+    result.update(
+        open_operations=sorted(open_operations),
+        resource_controls=resource_controls,
+        open_controls=sum(
+            is_mode(source.variables[i].name)
+            for op in open_operations
+            for i in index.members[op]
+        ),
+        fixed_modes=fixed_modes,
+        fixed_arithmetic_clocks=fixed_arithmetic,
+        narrowed_clocks=narrowed_clocks,
+        focus_before=args.focus_before,
+        radius=args.radius,
+    )
+    return partial, result, values
 
 
 def main():
@@ -357,6 +431,8 @@ def main():
         help="check issue windows in the temporary proposal",
     )
     parser.add_argument("--completion-budget", type=float, default=1)
+    parser.add_argument("--open-window-encodings", action="store_true")
+    parser.add_argument("--open-budget", type=float, default=2)
     parser.add_argument("--radius", type=int, default=2)
     parser.add_argument("--seam", type=int, action="append")
     parser.add_argument("--around-parent", action="store_true")
@@ -370,6 +446,16 @@ def main():
     args = parser.parse_args()
     if args.proposal_only and args.arm in ("complete", "lns"):
         parser.error("a proposal requires either the hint or repair arm")
+    if args.open_window_encodings:
+        if (
+            args.arm in ("complete", "lns")
+            or args.focus_before is None
+            or args.proposal_only
+        ):
+            parser.error(
+                "the alternate-encoding proposal requires a focused hint or repair arm"
+            )
+        args.window_audit = True
     raw = decompress(args.model.read_bytes())
     digest = sha256(raw).hexdigest()
     receipt = json.loads(RECEIPT.read_text())
@@ -405,6 +491,21 @@ def main():
                 hint = dict(enumerate(completed))
             write(args.out / "report.json", report)
             print(json.dumps(report, sort_keys=True), flush=True)
+        elif args.open_window_encodings:
+            hint, report["encoding_proposal"], completed = retime_with_encodings(
+                source,
+                incumbent,
+                goal,
+                target,
+                hint,
+                report["proposal"]["excluded_resource_windows"],
+                args,
+            )
+            if completed:
+                verify_assignment(source, completed)
+                write(args.out / "proposal-solution.json", completed)
+                hint = dict(enumerate(completed))
+            write(args.out / "report.json", report)
     report["hint_variables"] = len(hint)
     report["full"], values = optimize(source, goal, target, hint, args)
     if values:

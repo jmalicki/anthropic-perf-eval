@@ -1,4 +1,24 @@
 {
+  "lns": {
+    "arm": "lns",
+    "full": {
+      "bound": 882.0,
+      "branches": 0,
+      "configured_dtime": 4.0,
+      "conflicts": 0,
+      "consumed_dtime": 0.19597222199852035,
+      "objective": 883.0,
+      "parameters": "random_seed: 0\nmax_time_in_seconds: 180\nmax_deterministic_time: 4\nlinearization_level: 0\nuse_lns_only: true\ncp_model_probing_level: 0\ninterleave_search: true\nrepair_hint: false\nnum_workers: 1\nignore_subsolvers: \"rnd_*\"\nignore_subsolvers: \"graph_*\"\npush_all_tasks_toward_start: true\nlns_initial_difficulty: 0.03\nlns_initial_deterministic_limit: 0.5",
+      "solver_origin": "scheduling_time_window_lns (d=1.75e-01 s=17 t=0.50 p=1.00 stall=4 h=base) [hint]",
+      "source_assignment_verified": true,
+      "status": "FEASIBLE",
+      "stop": "early stop"
+    },
+    "hint_variables": 71133,
+    "ortools_version": "9.15.6755",
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "target": 882
+  },
   "startup": {
     "arm": "repair",
     "full": {
