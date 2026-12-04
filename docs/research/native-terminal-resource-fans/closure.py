@@ -134,7 +134,25 @@ def analyze(raw, program, limit, spacing=1):
     )
 
 
+def verify_closure(raw, result):
+    source = sha256(raw).hexdigest()
+    require(result["source_sha256"] == source, "closure belongs to a different source")
+    expected = {
+        SOURCE_SHA: ("primary", "b056e8169334d6e2453d070add72c1ee7161e68e6f2b4e28efba3cd7deca6e45"),
+        RESERVE: ("reserve", "b2951a80e6e3267d42483082831d853b4e1cb615910c12fa6e114fa9587a2fc0"),
+    }
+    require(source in expected, "unrecognized source")
+    label, digest = expected[source]
+    payload = gzip.decompress((HERE / ("closure-" + label + ".json.gz")).read_bytes())
+    require(sha256(payload).hexdigest() == digest, "untrusted closure certificate")
+    require(
+        json.loads(json.dumps(result)) == json.loads(payload),
+        "scanner output differs from validated source certificate",
+    )
+
+
 def measurements(raw, receipt):
+    verify_closure(raw, receipt)
     from cpsat_lab import compare_models, compare_proof_effort
 
     reference = cp_model_pb2.CpModelProto.FromString(raw)
@@ -209,9 +227,7 @@ if __name__ == "__main__":
     raw = read_model(a.source)
     result = analyze(raw, a.scanner, a.rounds, a.spacing)
     if a.check:
-        label = "primary" if result["source_sha256"] == SOURCE_SHA else "reserve"
-        archived = json.loads(gzip.decompress((HERE / ("closure-" + label + ".json.gz")).read_bytes()))
-        require(json.loads(json.dumps(result)) == archived, "source closure receipt mismatch")
+        verify_closure(raw, result)
     else:
         print(json.dumps(result), flush=True)
     if a.measure:
