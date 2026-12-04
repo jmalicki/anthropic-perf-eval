@@ -48,3 +48,16 @@ python "$study/compare.py" "$source" exact-service.pb --budget 4
 ```
 
 The small test covers both shift polarities, rejects a predecessor justified only by the opposite arm, and checks each possible number of early shifted lanes including all partial straddles. The comparison probes shared original clocks, mode choices, drain credit, and three-tick exact work under the same H882 cap. It does not equate the exact P14 count with its optimistic replacement.
+
+## Exact-over-exact and vector service
+
+The direct exact counter and the original exact counter preserve the same schedules on the shared source variables. Given original clocks and mode choices, their prefix indicators and sums are fixed by the same predicates. An optional issue counts exactly when its original signed presence is active and its clock is early. Neither encoding constrains the original clock when the issue is absent. Every original assignment admitted by one counter therefore extends to the other with the same prefix count and identical guarded service requirement.
+
+The direct root comparison aligns the two exact P14 names and includes that domain in the projection. The [vector comparator](compare_vector.py) constructs the original vector service through its archived certificate. It checks that every one of its 400 VALU event keys and multiplicities matches the direct port map before copying the guarded transfer inequality. All nonprefix variable references are checked unchanged. Both full 883 hints replay through both encodings.
+
+```sh
+python "$study/compare.py" "$source" exact-service.pb --form direct --budget 4
+python "$study/compare_vector.py" "$source" exact-service.pb --budget 16
+```
+
+Run the comparisons under the solver slot. The vector comparator uses the full unrestricted objective, one worker and seed zero.
