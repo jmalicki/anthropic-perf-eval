@@ -67,7 +67,7 @@ python -m scripts.build_slot run --slot S --who native-service-transfer \
 
 ## Lower a strengthened solution through the compiler
 
-Add `--replay-dir` to the transfer checker to solve the strengthened objective once and save all original-index variable values. The directory receives the exact original export as `model.pb`, the complete assignment as `solution.json`, and a solve receipt is printed to stdout. The endpoint proof budget (`--budget`) and the strengthened objective budget (`--solve-budget`) are independent. Both use deterministic time. An unsuccessful proof or a solve without a feasible assignment produces no replay directory.
+Add `--replay-dir` to the transfer checker to solve the strengthened objective once and save all original-index variable values. The directory receives the exact original export as `model.pb`, the complete assignment as `solution.json`, and the solve receipt printed to stdout includes the SHA-256 of the exact assignment bytes. The endpoint proof budget (`--budget`) and the strengthened objective budget (`--solve-budget`) are independent. Both use deterministic time. An unsuccessful proof or a solve without a feasible assignment produces no replay directory.
 
 For the alternate reserve plan, run these commands after the source export above. Use the same native extension for both compiler invocations.
 
@@ -81,7 +81,7 @@ python -m scripts.build_slot run --slot any-build --who native-service-replay \
   python "$study/export_service_variant.py" --replay-dir "$scratch/replay"
 ```
 
-The replay command writes `schedule.json` and `kernel.json`, checks exact SSA dataflow, and runs the reference and memory-contract validators. The native backend compares the regenerated source model byte for byte and checks the complete assignment with every variable fixed before allocating and lowering. Its replay status records feasibility. The strengthened solve's bound is recorded in the checker output.
+The replay command stages its outputs privately, checks exact SSA dataflow, and runs the reference and memory-contract validators. It publishes the validated `schedule.json` and `kernel.json` at fresh output paths. The native backend compares the regenerated source model byte for byte and checks the complete assignment with every variable fixed before allocating and lowering. Its replay status records feasibility. The strengthened solve's bound is recorded in the checker output.
 
 The full-size strengthened solve returned 884 with a lower bound of 882 in 2.052885 deterministic units. The native compiler verified all 71,133 values and lowered the 884-cycle kernel with 1,224 peak live scratch words. Exact dataflow passed for the declared benchmark headers and zero initial indices on both memory layouts. The reference and all four sampled frame checks passed. The replay also passed through the normal generator CLI on the 2,753-variable three-round control, with a 55-cycle schedule and a 52-cycle strengthened bound in 1.000129 deterministic units.
 

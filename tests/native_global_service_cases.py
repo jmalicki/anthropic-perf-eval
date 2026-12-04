@@ -1,6 +1,9 @@
+from hashlib import sha256
 from itertools import product
 import json
 from pathlib import Path
+
+import pytest
 
 from ortools.sat import cp_model_pb2
 import z3
@@ -45,8 +48,6 @@ def test_integer_service_rows_follow_at_any_makespan():
 
 
 def test_translated_nonnegative_time_cannot_mask_negative_source_work(monkeypatch):
-    import pytest
-
     root = Path(__file__).resolve().parents[1]
     for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
         monkeypatch.syspath_prepend(str(root / folder))
@@ -95,5 +96,60 @@ def test_transferred_solution_keeps_original_coordinates_for_compiler_replay(mon
     report = solve_for_replay(raw, candidate, directory, budget=1, backstop=60)
     assert report["status"] in ("FEASIBLE", "OPTIMAL")
     assert (directory / "model.pb").read_bytes() == raw
-    values = json.loads((directory / "solution.json").read_text())
-    verify_assignment(candidate, values)
+    assignment = (directory / "solution.json").read_bytes()
+    assert report["assignment_sha256"] == sha256(assignment).hexdigest()
+    verify_assignment(candidate, json.loads(assignment))
+
+
+@pytest.mark.parametrize("name", ["schedule.json", "kernel.json"])
+def test_replay_rejects_a_dangling_output_symlink(monkeypatch, tmp_path, name):
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "docs/research/native-proof-strength"))
+    from export_service_variant import replay
+
+    outside = tmp_path / "outside"
+    link = tmp_path / name
+    link.symlink_to(outside)
+    with pytest.raises(FileExistsError):
+        replay(tmp_path, {})
+    assert link.is_symlink()
+    assert not outside.exists()
+    assert set(tmp_path.iterdir()) == {link}
+
+
+@pytest.mark.parametrize("failure", ["validation", "collision", None])
+def test_replay_stages_outputs_and_refuses_replacement(monkeypatch, tmp_path, failure):
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "docs/research/native-proof-strength"))
+    import export_service_variant as driver
+
+    outside = tmp_path / "outside"
+    link = tmp_path / "schedule.json"
+
+    def write_staged(directory, staging, options):
+        assert directory == tmp_path
+        assert staging.stat().st_mode & 0o777 == 0o700
+        (staging / "schedule.json").write_text("schedule")
+        (staging / "schedule.error.json").write_text("native diagnostic")
+        if failure == "validation":
+            raise ValueError("invalid replay")
+        (staging / "kernel.json").write_text("kernel")
+        if failure == "collision":
+            link.symlink_to(outside)
+
+    monkeypatch.setattr(driver, "build_replay", write_staged)
+    if failure == "validation":
+        with pytest.raises(ValueError, match="invalid replay"):
+            driver.replay(tmp_path, {})
+        assert not list(tmp_path.iterdir())
+    elif failure == "collision":
+        with pytest.raises(FileExistsError):
+            driver.replay(tmp_path, {})
+        assert link.is_symlink()
+        assert not outside.exists()
+        assert set(tmp_path.iterdir()) == {link}
+    else:
+        driver.replay(tmp_path, {})
+        assert link.read_text() == "schedule"
+        assert (tmp_path / "kernel.json").read_text() == "kernel"
+        assert {path.name for path in tmp_path.iterdir()} == {"schedule.json", "kernel.json"}

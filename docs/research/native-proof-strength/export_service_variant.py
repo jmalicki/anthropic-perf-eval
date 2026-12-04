@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from kernel_build_args import build_kernel_with_args
 from solver.emission_plan import expand_plan
@@ -58,19 +59,30 @@ def main():
 
 
 def replay(directory, options):
+    outputs = ("schedule.json", "kernel.json")
+    for name in outputs:
+        path = directory / name
+        if os.path.lexists(path):
+            raise FileExistsError(path)
+    with TemporaryDirectory(prefix=".replay-", dir=directory) as staging:
+        staging = Path(staging)
+        build_replay(directory, staging, options)
+        for name in outputs:
+            # Install complete artifacts atomically and refuse existing paths, including symlinks.
+            os.link(staging / name, directory / name)
+
+
+def build_replay(directory, staging, options):
     from generate_ssa_kernel import run_validate_only, save_kernel_to_json
     from verification.kernel_dataflow import check, format_report
 
-    schedule = directory / "schedule.json"
-    kernel = directory / "kernel.json"
-    for path in (schedule, kernel):
-        if path.exists():
-            raise FileExistsError(path)
+    schedule = staging / "schedule.json"
+    kernel = staging / "kernel.json"
     # Native export runs before replay validation. Keep the source model read-only here.
     os.environ.pop("CPSAT_EXPORT_MODEL", None)
     os.environ.pop("CPSAT_EXPORT_MODEL_DIR", None)
     os.environ["CPSAT_REPLAY_DIR"] = str(directory)
-    os.environ["SCHEDULER_EXPORT_ON_ERROR_PATH"] = str(directory / "schedule.error.json")
+    os.environ["SCHEDULER_EXPORT_ON_ERROR_PATH"] = str(staging / "schedule.error.json")
     instrs, _ = build_kernel_with_args(verbose=True, output_json=str(schedule), **options)
     data = json.loads(schedule.read_text())
     report = check(json.loads(json.dumps(instrs)), data)

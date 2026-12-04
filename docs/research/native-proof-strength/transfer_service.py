@@ -229,7 +229,9 @@ def solve_for_replay(raw, candidate, directory, budget, backstop):
     directory.mkdir()
     # Native replay compares bytes and checks the assignment against every original constraint.
     (directory / "model.pb").write_bytes(raw)
-    (directory / "solution.json").write_text(json.dumps(values) + "\n")
+    assignment = (json.dumps(values) + "\n").encode("utf-8")
+    (directory / "solution.json").write_bytes(assignment)
+    report["assignment_sha256"] = sha256(assignment).hexdigest()
     return report
 
 
