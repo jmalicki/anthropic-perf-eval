@@ -1,5 +1,9 @@
+from hashlib import sha256
 from itertools import product
+import json
 from pathlib import Path
+
+import pytest
 
 from ortools.sat import cp_model_pb2
 import z3
@@ -43,9 +47,30 @@ def test_integer_service_rows_follow_at_any_makespan():
     assert solver.check() == z3.unsat
 
 
-def test_translated_nonnegative_time_cannot_mask_negative_source_work(monkeypatch):
-    import pytest
+def test_scalar_transfer_preserves_original_rows_and_archived_witness(monkeypatch):
+    import json
 
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
+        monkeypatch.syspath_prepend(str(root / folder))
+    from endpoint import read_model
+    from scripts.research.cpsat_schedule_crossover import verify_assignment
+    from transfer_service import build
+
+    folder = root / "docs/research/cpsat-lab-three-round"
+    raw = read_model(folder / "native-model.pb.gz")
+    original = cp_model_pb2.CpModelProto.FromString(raw)
+    strengthened, report = build(raw, budget=1, scalar_row=True)
+    values = json.loads(read_model(folder / "native-54.solution.json.gz"))
+    verify_assignment(strengthened, values)
+    assert report["rows"]["scalar"]["head"]["width"] == 4
+    assert strengthened.constraints[-1].name == "transfer_global_scalar_service"
+    assert len(strengthened.constraints) == len(original.constraints) + 3
+    del strengthened.constraints[len(original.constraints) :]
+    assert strengthened == original
+
+
+def test_translated_nonnegative_time_cannot_mask_negative_source_work(monkeypatch):
     root = Path(__file__).resolve().parents[1]
     for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
         monkeypatch.syspath_prepend(str(root / folder))
@@ -78,3 +103,75 @@ def test_translated_nonnegative_time_cannot_mask_negative_source_work(monkeypatc
     verify_assignment(proto, hint_values(proto))
     with pytest.raises(ValueError, match="before tick zero"):
         geometry(proto.SerializeToString(deterministic=True))
+
+
+def test_transferred_solution_keeps_original_coordinates_for_compiler_replay(monkeypatch, tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
+        monkeypatch.syspath_prepend(str(root / folder))
+    from endpoint import read_model
+    from scripts.research.cpsat_schedule_crossover import verify_assignment
+    from transfer_service import build, solve_for_replay
+
+    raw = read_model(root / "docs/research/cpsat-lab-three-round/native-model.pb.gz")
+    candidate, _ = build(raw, budget=1)
+    directory = tmp_path / "replay"
+    report = solve_for_replay(raw, candidate, directory, budget=1, backstop=60)
+    assert report["status"] in ("FEASIBLE", "OPTIMAL")
+    assert (directory / "model.pb").read_bytes() == raw
+    assignment = (directory / "solution.json").read_bytes()
+    assert report["assignment_sha256"] == sha256(assignment).hexdigest()
+    verify_assignment(candidate, json.loads(assignment))
+
+
+def test_replay_rejects_a_dangling_output_symlink(monkeypatch, tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "docs/research/native-proof-strength"))
+    from export_service_variant import replay
+
+    outside = tmp_path / "outside"
+    link = tmp_path / "compiled"
+    link.symlink_to(outside)
+    with pytest.raises(FileExistsError):
+        replay(tmp_path, {})
+    assert link.is_symlink()
+    assert not outside.exists()
+    assert set(tmp_path.iterdir()) == {link}
+
+
+@pytest.mark.parametrize("failure", ["validation", "collision", None])
+def test_replay_stages_outputs_and_refuses_replacement(monkeypatch, tmp_path, failure):
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "docs/research/native-proof-strength"))
+    import export_service_variant as driver
+
+    link = tmp_path / "compiled"
+
+    def write_staged(directory, staging, options):
+        assert directory == tmp_path
+        assert staging.stat().st_mode & 0o777 == 0o700
+        (staging / "schedule.json").write_text("schedule")
+        (staging / "schedule.error.json").write_text("native diagnostic")
+        if failure == "validation":
+            raise ValueError("invalid replay")
+        (staging / "kernel.json").write_text("kernel")
+        if failure == "collision":
+            link.mkdir()
+            (link / "kernel.json").write_text("competing kernel")
+
+    monkeypatch.setattr(driver, "build_replay", write_staged)
+    if failure == "validation":
+        with pytest.raises(ValueError, match="invalid replay"):
+            driver.replay(tmp_path, {})
+        assert not list(tmp_path.iterdir())
+    elif failure == "collision":
+        with pytest.raises(FileExistsError):
+            driver.replay(tmp_path, {})
+        assert (link / "kernel.json").read_text() == "competing kernel"
+        assert not (link / "schedule.json").exists()
+        assert set(tmp_path.iterdir()) == {link}
+    else:
+        driver.replay(tmp_path, {})
+        assert (link / "schedule.json").read_text() == "schedule"
+        assert (link / "kernel.json").read_text() == "kernel"
+        assert {path.name for path in link.iterdir()} == {"schedule.json", "kernel.json"}

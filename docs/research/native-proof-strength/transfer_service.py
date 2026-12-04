@@ -1,9 +1,10 @@
-"""Measure all-horizon resource rows on other native CP-SAT exports."""
+"""Prove all-horizon resource rows for a native CP-SAT export and optionally solve for replay."""
 
 import argparse
 from collections import Counter
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 
 from ortools.sat import cp_model_pb2
@@ -15,6 +16,8 @@ from endpoint import WEIGHT, objective_cap, read_model, require, tighten
 from global_service import relative_bounds
 from optimizer import MAX, linear
 from prefix import CAPACITY, project, task_list
+from scripts.research.cpsat_proto_ops import solve
+from scripts.research.solver_budget import budget_stop
 from startup_choices import encoding_rows
 
 
@@ -79,7 +82,7 @@ def affine_work(issues, weights):
     return constant, {index: value for index, value in coefficients.items() if value}
 
 
-def row_terms(source, coefficients, weights, goal):
+def row_terms(source, coefficients, weights, goal, *, allow_nonunit_shift_terms=False):
     capacity = sum(CAPACITY[resource] * weight for resource, weight in weights.items())
     terms = {index: -value for index, value in coefficients.items()}
     terms[goal] = capacity
@@ -94,15 +97,23 @@ def row_terms(source, coefficients, weights, goal):
     if len(shifts) != 1:
         return sorted(terms.items())
     shift = shifts[0]
-    selectors = [i for i, value in equation if value == 1 and terms.get(i) == 1]
-    if shift not in terms and len(selectors) + 1 == len(equation) and len(set(selectors)) == len(selectors):
+    selectors = [i for i, value in equation if value == 1]
+    if (
+        shift in terms
+        or shift in selectors
+        or len(selectors) + 1 != len(equation)
+        or len(set(selectors)) != len(selectors)
+    ):
+        return sorted(terms.items())
+    selector_terms = {terms.get(i) for i in selectors}
+    if selector_terms == {1} or (allow_nonunit_shift_terms and len(selector_terms) == 1 and None not in selector_terms):
         for selector in selectors:
             del terms[selector]
-        terms[shift] = 1
+        terms[shift] = selector_terms.pop()
     return sorted(terms.items())
 
 
-def build(raw, budget, tail_width=3):
+def build(raw, budget, tail_width=3, *, scalar_row=False):
     require(budget > 0, "expected positive deterministic time")
     source = cp_model_pb2.CpModelProto.FromString(raw)
     geometry = cp_model_pb2.CpModelProto.FromString(raw)
@@ -151,9 +162,19 @@ def build(raw, budget, tail_width=3):
 
     candidate = cp_model_pb2.CpModelProto.FromString(raw)
     rows = {}
-    for name, head_width, weights in (("arithmetic", 3, WEIGHT), ("vector", 4, {"cumul_valu": 1})):
+    resources = [("arithmetic", 3, WEIGHT), ("vector", 4, {"cumul_valu": 1})]
+    if scalar_row:
+        resources.append(("scalar", 4, {"cumul_alu": 1}))
+    for name, head_width, weights in resources:
         head = endpoint_ceiling(geometry, start, tasks, head_width, weights, budget)
-        if drain_credit is None:
+        if name == "scalar" and all(i.deadline < high - 1 for i in relative_issues if i.resource in weights):
+            tail = {
+                "width": tail_width,
+                "upper": CAPACITY["cumul_alu"] * (tail_width - 1),
+                "ceiling_source": "empty_last_scalar_clock",
+                "deterministic_time": 0,
+            }
+        elif drain_credit is None or name == "scalar":
             tail = endpoint_ceiling(geometry, finish, tasks, tail_width, weights, budget)
         else:
             unit = WEIGHT["cumul_valu"] if name == "vector" else 1
@@ -164,7 +185,7 @@ def build(raw, budget, tail_width=3):
                 "deterministic_time": 0,
             }
         constant, coefficients = affine_work(absolute_issues, weights)
-        terms = row_terms(source, coefficients, weights, goal)
+        terms = row_terms(source, coefficients, weights, goal, allow_nonunit_shift_terms=name == "scalar")
         capacity = sum(CAPACITY[resource] * weight for resource, weight in weights.items())
         rhs = constant + capacity * (head_width + tail_width) - head["upper"] - tail["upper"]
         linear(candidate, f"transfer_global_{name}_service", terms, rhs, MAX)
@@ -199,6 +220,39 @@ def build(raw, budget, tail_width=3):
     }
 
 
+def solve_for_replay(raw, candidate, directory, budget, backstop):
+    """Solve the append-only candidate and write the source-bound compiler replay inputs."""
+    if directory.exists():
+        raise FileExistsError(directory)
+    status, incumbent, bound, response, _ = solve(
+        candidate,
+        dtime=budget,
+        wall=backstop,
+        params={"interleave_search": False, "random_seed": 0, "mip_compute_true_objective_bound": True},
+    )
+    stop = budget_stop(status, response.deterministic_time, budget, response.wall_time, backstop)
+    report = {
+        "status": status,
+        "incumbent": incumbent,
+        "best_objective_bound": bound if incumbent is not None else None,
+        "requested_deterministic_time": budget,
+        "consumed_deterministic_time": response.deterministic_time,
+        "stop": stop,
+        "complete": stop not in ("wall-clock backstop", "early stop"),
+    }
+    if status not in ("FEASIBLE", "OPTIMAL"):
+        raise ValueError(f"No replayable assignment: {json.dumps(report)}")
+    values = list(response.solution)
+    require(len(values) == len(candidate.variables), "solver returned an incomplete assignment")
+    directory.mkdir()
+    # Native replay compares bytes and checks the assignment against every original constraint.
+    (directory / "model.pb").write_bytes(raw)
+    assignment = (json.dumps(values) + "\n").encode("utf-8")
+    (directory / "solution.json").write_bytes(assignment)
+    report["assignment_sha256"] = sha256(assignment).hexdigest()
+    return report
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("source", type=Path)
@@ -206,16 +260,22 @@ def main():
     p.add_argument("--tail-width", type=int, default=3)
     p.add_argument("--export", type=Path)
     p.add_argument("--compare", type=float)
+    p.add_argument("--replay-dir", type=Path, help="write a complete solver assignment and its exact source model")
+    p.add_argument("--solve-budget", type=float, default=2, help="deterministic solve budget for --replay-dir")
+    p.add_argument("--wall-backstop", type=float, default=480, help="wall-clock backstop for --replay-dir in seconds")
+    p.add_argument("--scalar-row", action="store_true", help="derive an additional row for all scalar ALU issues")
     p.add_argument("--check-hint", action="store_true")
     p.add_argument("--witness", type=Path, help="archived gzip-compressed JSON solution array")
     args = p.parse_args()
+    if args.replay_dir and not all(math.isfinite(n) and n > 0 for n in (args.solve_budget, args.wall_backstop)):
+        p.error("replay solve limits must be finite and positive")
     raw = read_model(args.source)
-    model, report = build(raw, args.budget, args.tail_width)
+    model, report = build(raw, args.budget, args.tail_width, scalar_row=args.scalar_row)
     if args.witness:
         witness = json.loads(read_model(args.witness))
         require(len(witness) == len(model.variables), "incomplete source witness")
         slacks = {}
-        for row in model.constraints[-2:]:
+        for row in model.constraints[report["constraints"] :]:
             lhs = sum(witness[i] * value for i, value in zip(row.linear.vars, row.linear.coeffs, strict=True))
             slack = lhs - row.linear.domain[0]
             require(slack >= 0, f"archived witness violates {row.name}")
@@ -227,8 +287,10 @@ def main():
         report["hint_check"] = check_hint(model, args.budget)
     recovered = cp_model_pb2.CpModelProto()
     recovered.CopyFrom(model)
-    del recovered.constraints[-2:]
+    del recovered.constraints[report["constraints"] :]
     require(recovered == cp_model_pb2.CpModelProto.FromString(raw), "candidate changed an original row")
+    if args.replay_dir:
+        report["solve"] = solve_for_replay(raw, model, args.replay_dir, args.solve_budget, args.wall_backstop)
     if args.export:
         with args.export.open("xb") as f:
             f.write(model.SerializeToString(deterministic=True))

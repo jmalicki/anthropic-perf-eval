@@ -57,10 +57,59 @@ The full-size variant requires the native release extension, built with the comp
 study=docs/research/native-proof-strength
 scratch=$(mktemp -d)
 export PYTHONPATH=packages/cpsat_lab:.
-python -m scripts.build_slot run --slot S --who native-service-export \
+python -m scripts.build_slot run --slot any-build --who native-service-export \
   --purpose 'Export the alternate reserve address plan' --minutes 4 -- \
   python "$study/export_service_variant.py" "$scratch/model.pb"
 python -m scripts.build_slot run --slot S --who native-service-transfer \
   --purpose 'Compare alternate reserve objectives' --minutes 8 -- \
   python "$study/transfer_service.py" "$scratch/model.pb" --budget 2 --compare 2 --check-hint
+```
+
+## Lower a strengthened solution through the compiler
+
+Add `--replay-dir` to the transfer checker to solve the strengthened objective once and save all original-index variable values. The directory receives the exact original export as `model.pb`, the complete assignment as `solution.json`, and the solve receipt printed to stdout includes the SHA-256 of the exact assignment bytes. The endpoint proof budget (`--budget`) and the strengthened objective budget (`--solve-budget`) are independent. Both use deterministic time. An unsuccessful proof or a solve without a feasible assignment produces no replay directory.
+
+For the alternate reserve plan, run these commands after the source export above. Use the same native extension for both compiler invocations.
+
+```sh
+python -m scripts.build_slot run --slot S --who native-service-solve \
+  --purpose 'Solve the certified reserve objective for replay' --minutes 8 -- \
+  python "$study/transfer_service.py" "$scratch/model.pb" --budget 2 --solve-budget 2 \
+  --replay-dir "$scratch/replay"
+python -m scripts.build_slot run --slot any-build --who native-service-replay \
+  --purpose 'Lower the certified reserve assignment through the compiler' --minutes 4 -- \
+  python "$study/export_service_variant.py" --replay-dir "$scratch/replay"
+```
+
+The replay command stages its outputs privately, checks exact SSA dataflow, and runs the reference and memory-contract validators. It publishes both validated files together under `compiled/` via a single directory symlink. Keep its relative target alongside it when moving the replay directory. The native backend compares the regenerated source model byte for byte and checks the complete assignment with every variable fixed before allocating and lowering. Its replay status records feasibility. The strengthened solve's bound is recorded in the checker output.
+
+The full-size strengthened solve returned 884 with a lower bound of 882 in 2.052885 deterministic units. The native compiler verified all 71,133 values and lowered the 884-cycle kernel with 1,224 peak live scratch words. Exact dataflow passed for the declared benchmark headers and zero initial indices on both memory layouts. The reference and all four sampled frame checks passed. The replay also passed through the normal generator CLI on the 2,753-variable three-round control, with a 55-cycle schedule and a 52-cycle strengthened bound in 1.000129 deterministic units.
+
+The compiler rejected the small control's replay when the FLOW pair option changed the generated model and when the complete assignment contained an infeasible makespan.
+
+The same handoff works with other supported native builds that perform a single whole-kernel solve. Export the source with `CPSAT_EXPORT_MODEL` on the normal compiler invocation, run the transfer checker with `--replay-dir`, then repeat the compiler invocation using `CPSAT_REPLAY_DIR` and with the export environment variables unset. Use the same model-building options for both compiler calls. If the checker cannot establish the source premises, the ordinary compiler command remains available.
+
+## Scalar issue ceiling on the reserve variant
+
+Pass `--scalar-row` to append an all-horizon inequality for the original scalar ALU cumulative. The checker counts every scalar issue, including all three optional ALU presence literals. It uses the same source-derived threshold projection for the first four ticks, which on the reserve variant gives an optimal upper bound of 42 scalar issues. Every original ALU interval is proved to issue before the last tick using the makespan-relative deadlines, so the last three ticks can issue at most 24 ALU operations. The checker uses the reverse projection when the last-tick premise fails.
+
+The reserve variant has 3,239 mandatory ALU issues, eight scalar lanes per selected shift, and one issue for each of the three optional ALU literals. The original shift-count equality compresses the shift terms only when every selector appears in the affine expression with the same coefficient. Writing `A` for the count of those optional issues gives
+
+```text
+3,239 + 8 S + A ≤ 42 + 12 (M − 7) + 24
+12 M − 8 S − A ≥ 3,257
+```
+
+At 882 cycles the row implies at most 915 shifts for all values of `A`. It retains the original variables, constraints, hint, and objective and follows from the emitted resource and precedence constraints at every source makespan.
+
+With makespan fixed at 882 and all choices free, the measured shift domain tightened from [904, 918] to [904, 915]. Both one-worker OR-Tools 9.15.6755 root probes returned UNKNOWN at 0.175848 deterministic units with 0.1 requested per arm. Adding the same constraint `S ≥ 916` to both models left the two-row model UNKNOWN at 0.174816 deterministic units. The three-row model proved infeasibility in 0.00000013 deterministic units. The 884-cycle hint remains feasible.
+
+Reproduce the paired root probe from the exported reserve variant in the solver slot. The checker derives each candidate from the same compiler export.
+
+```sh
+python "$study/transfer_service.py" "$scratch/model.pb" --budget 2 --export "$scratch/two-rows.pb"
+python "$study/transfer_service.py" "$scratch/model.pb" --budget 2 --scalar-row --check-hint \
+  --export "$scratch/three-rows.pb"
+python -m cpsat_lab "$scratch/two-rows.pb" "$scratch/three-rows.pb" \
+  --stage root --dtime 0.1 --fix makespan=882 --project total_shifted_ops
 ```
