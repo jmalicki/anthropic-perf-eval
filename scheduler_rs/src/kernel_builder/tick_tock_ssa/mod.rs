@@ -866,6 +866,11 @@ impl SsaTickTockKernelBuilder {
         Ok(program)
     }
 
+    pub(crate) fn restored_affine_tree(&self) -> Option<crate::types::MemLocation> {
+        self.config.spec.packet_record_at(3).filter(|table| table.tree_resident_restore)
+            .map(|table| table.read_location())
+    }
+
     /// The input of the `tree-access` transform after `build`: the emission options and the
     /// instantiation record, for `PipelineContext::tree_access`. `None` unless that transform
     /// is requested (a builder made by `new_instantiating` keeps its record for its caller).
@@ -973,6 +978,7 @@ impl SsaTickTockKernelBuilder {
 
         let mut ctx = PipelineContext::new(program, config);
         ctx.tree_access = self.take_tree_access_transform_input();
+        ctx.restored_affine_tree = self.restored_affine_tree();
         ctx.memory_contract = Some(self.store_contract());
         ctx.run_greedy_pipeline(self.config.compiler.enable_ssa_dce).map_err(|e| {
             let error = KernelBuilderError::Other(e);
@@ -1137,6 +1143,7 @@ impl SsaTickTockKernelBuilder {
         };
         let mut ctx = PipelineContext::new(program, config);
         ctx.tree_access = self.take_tree_access_transform_input();
+        ctx.restored_affine_tree = self.restored_affine_tree();
         ctx.memory_contract = Some(self.store_contract());
 
         // Phase 1: [Transforms] + Dependencies + DCE + Bounds + Greedy (via pipeline passes)

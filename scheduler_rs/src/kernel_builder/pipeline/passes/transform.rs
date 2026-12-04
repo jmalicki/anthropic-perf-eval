@@ -353,10 +353,8 @@ impl Pass for TransformPass {
                 let batch = batch_size.ok_or("affine packet address requires the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
                     |nodes| MemoryLayout::problem_with_tree(nodes, batch));
-                let restored_tree = ctx.config.spec.packet_record_at(3)
-                    .filter(|table| table.tree_resident_restore).map(|table| table.read_location());
                 rule_outcome(apply_affine_packet_address(program, layout, ctx.config.compiler.affine_packet_limit,
-                    ctx.config.compiler.select_choice_forms, restored_tree)?)
+                    ctx.config.compiler.select_choice_forms, ctx.restored_affine_tree)?)
             } else if t == TransformKind::TwoBitPath {
                 let batch = batch_size.ok_or("two-bit path requires the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
