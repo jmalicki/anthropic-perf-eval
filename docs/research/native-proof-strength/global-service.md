@@ -9,6 +9,15 @@ The compiler model has 71,133 variables. Two aggregate inequalities over existin
 
 The first row gives a lower bound of 882 cycles. At 882 it permits at most five optional vector issues. The second requires at least `905 + K` shifts at 882. The 883-cycle incumbent uses 904 shifts and has `K = 0`. Other emissions have different workload, latency and capacity constraints. [Original graph and physical tapes](README.md)
 
+## Matched full optimization
+
+| Formulation, one worker at seed zero | Incumbent | Lower bound | Branches | Conflicts | Deterministic time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 883 | 880 | 20,200 | 0 | 16.000393 |
+| Original plus the two inequalities | 883 | 882 | 20,096 | 0 | 16.000503 |
+
+The candidate preserves all 71,133 variables and has 345,129 constraints. Removing its last two rows reconstructs the original proto. The original 883 hint passes the complete assignment checker with both rows present. Both solves exhausted the same deterministic budget. The comparison establishes an improved bound on this full compiler export. The last cycle remains unresolved. [Paired solver receipt](global-service-optimization.json)
+
 ## Derivation
 
 For any actual makespan, the source requires 52,655 compulsory arithmetic lanes. The maximum compulsory work in ticks 0–2 is 74 lanes. The last three ticks permit at most 64 compulsory lanes. The intervening `M−6` ticks each offer 60 lanes. Every selected optional vector issue consumes eight additional lanes in that middle. Therefore `52655 + 8K ≤ 74 + 60(M−6) + 64`.
