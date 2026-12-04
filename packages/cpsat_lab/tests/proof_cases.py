@@ -11,7 +11,7 @@ from google.protobuf import text_format
 from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
-from cpsat_lab.proof import compare_proof_effort
+from cpsat_lab import compare_proof_effort
 from examples.service_capacity import build
 
 
@@ -29,6 +29,25 @@ def weighted_independent_set(offset=6):
 
 
 class ProofCases(unittest.TestCase):
+    def test_counters_match_public_solver_response_for_both_arms(self):
+        models = (weighted_independent_set(), build(expose_capacity=True))
+        result = compare_proof_effort(*models, deterministic_budget=0.02)
+        fields = {
+            "binary_propagations": "num_binary_propagations",
+            "integer_propagations": "num_integer_propagations",
+            "lp_iterations": "num_lp_iterations",
+            "restarts": "num_restarts",
+        }
+        for arm, model in zip(("baseline", "candidate"), models):
+            solver = cp_model.CpSolver()
+            for key, value in result["parameters"].items():
+                setattr(solver.parameters, key, value)
+            solver.solve(model)
+            for name, response_field in fields.items():
+                with self.subTest(arm=arm, counter=name):
+                    self.assertEqual(result[arm][name], getattr(solver.response_proto, response_field))
+                    self.assertGreaterEqual(result[arm][name], 0)
+
     def test_seed_validation_and_forwarding(self):
         model = build(expose_capacity=True)
         for seed in (0, 1, -(2**31), 2**31 - 1):
