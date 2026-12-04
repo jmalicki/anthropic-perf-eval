@@ -18,6 +18,8 @@ Because `D ≤ 64`, this implies `S + V ≥ 979 + K`. At `V = 72`, at least 907 
 
 The [emitter](vector_service.py) checks the original source and exact weighted model digests, counts the original compulsory vector intervals, and checks their negative guards algebraically against the source shift-count equality. It checks the original VALU capacity and verifies that each charged choice in the inherited width-14 inequality adds one distinct optional VALU issue. It reuses all 400 relevant existing prefix indicators. One integer count, its equality and the guarded vector inequality are the only additions to the weighted model. The 883 incumbent has a value of 69 for the new variable and keeps its original choices. [Construction receipt](vector-service.json)
 
+In the full root probe at makespan ≤882 and at most 72 startup vector issues, the baseline allowed 885–918 total shifts. The vector inequality raised that range to **907–918**. It removed 22 of the 34 reported shift counts while preserving all original decisions. Both probes stopped at the root with zero branches and consumed 0.658488 and 0.657676 deterministic units respectively. [Matched root diagnostic](vector-service-root.json)
+
 With the width-14 service artifact from the [weighted study](README.md), reproduce the construction and proof checks from the repository root. The optional diagnostic compares the same model and vector definitions with and without the last inequality under identical bounds of 882 cycles and 72 startup vectors.
 
 ```sh
