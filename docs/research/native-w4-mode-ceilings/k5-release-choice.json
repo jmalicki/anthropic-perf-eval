@@ -66,18 +66,76 @@
     "c7124",
     "c7133"
   ],
-  "witness_counts": [
+  "endpoint_requirements_by_v4": {
+    "14": {
+      "shifts": 910,
+      "terminal_shifts": 0,
+      "shift_10": 0,
+      "base_total_alu_minimum": 19
+    },
+    "12": {
+      "shifts": 914,
+      "terminal_shifts": 2,
+      "shift_10": 1,
+      "base_total_alu_minimum": 35
+    }
+  },
+  "ternary_alu_deadlines": {
+    "c2167": 715,
+    "c28": 808,
+    "c50": 683
+  },
+  "selected_ternary_alu_outside_startup": {
+    "c2167": 27,
+    "c28": 27,
+    "c50": 18
+  },
+  "endpoint_examples": [
     {
-      "scope": "endpoint_scalar_requirement",
+      "modes": [
+        0,
+        2,
+        0
+      ],
       "v4": 12,
       "shift_10": 1,
-      "count": 8
+      "compulsory_alu": 35,
+      "early_ternary_alu": {
+        "c50": 2
+      },
+      "total_alu": 36,
+      "required_total_alu": 36,
+      "eligible": true
     },
     {
-      "scope": "endpoint_scalar_requirement",
+      "modes": [
+        0,
+        2,
+        0
+      ],
       "v4": 14,
       "shift_10": 0,
-      "count": 8
+      "compulsory_alu": 19,
+      "early_ternary_alu": {
+        "c50": 2
+      },
+      "total_alu": 20,
+      "required_total_alu": 20,
+      "eligible": true
+    }
+  ],
+  "witness_counts": [
+    {
+      "scope": "endpoint_total_alu_requirement",
+      "v4": 12,
+      "shift_10": 1,
+      "count": 9
+    },
+    {
+      "scope": "endpoint_total_alu_requirement",
+      "v4": 14,
+      "shift_10": 0,
+      "count": 9
     },
     {
       "scope": "projection",

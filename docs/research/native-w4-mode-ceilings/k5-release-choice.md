@@ -71,14 +71,19 @@ with the existing `910 ≤ S ≤ 914` gives
 The [81 archived K=5 startup assignments](k5-witnesses.md) replay against their
 complete projection. At V4=12 all 27 use the scalar arm, and at V4=14 all
 27 use the vector arm. At V4=13, 15 use the vector arm and 12 use the scalar
-arm. Eight archived startup assignments at each endpoint also meet its
-necessary ALU requirement. At S=914, the six terminal vectors leave room for
+arm. Nine archived startup assignments at each endpoint also meet its
+necessary total ALU requirement. At S=914, the six terminal vectors leave room for
 at most 16 terminal ALUs, so startup must supply at least
 `3239 + 8*914 + T2 − 875*12 − 16 = 35 + T2` scalar issues. At S=910, eight
 terminal vectors exhaust the drain budget, so startup must supply at least
-`3239 + 8*910 + T2 − 875*12 = 19 + T2`. Here T2 counts active ternary ALU
-encodings. The middle and terminal calendars remain unverified for these
-startup assignments.
+`3239 + 8*910 + T2 − 875*12 = 19 + T2`. Here T2 counts selected ternary ALU
+encodings across the schedule. The checker adds an encoding to the startup
+ALU tally only when its projected issue flag is true in ticks 0–3. For
+example, the mode tuple (LOAD, ALU, LOAD) issues `c50` at tick 2, giving
+total startup ALU counts of 36 at V4=12 and 20 at V4=14. Each selected
+ternary ALU outside this window would use middle capacity in an extension
+because its source deadline precedes the drain. The middle and terminal
+calendars remain unverified for these startup assignments.
 
 ## Reproduce
 

@@ -194,6 +194,29 @@ def audit_early_valu(source, audit, symbols, binary):
     return {"early_vector_gates": direct, "tick_three_vectors_requiring_c1_at_zero": late}
 
 
+def endpoint_requirements():
+    endpoints = {}
+    for shifts in (910, 914):
+        candidates = []
+        for terminal_shifts in range(3):
+            # The terminal ancestry relation is S - X = 924 - V4.
+            vectors = 924 - shifts + terminal_shifts
+            if 0 <= vectors <= 14 and 42 + 8 * vectors >= 131:
+                candidates.append((vectors, terminal_shifts))
+        ((vectors, terminal_shifts),) = candidates
+        (arm,) = [bit for bit in (0, 1) if vectors <= 14 - bit and 34 + 8 * bit + 8 * vectors >= 131]
+        drain_vectors = 6177 - shifts + 5 - 875 * 6 - vectors
+        require(drain_vectors == 8 - terminal_shifts, "terminal vector count differs from source demand")
+        drain_alu_maximum = 64 - 8 * drain_vectors
+        endpoints[vectors] = {
+            "shifts": shifts,
+            "terminal_shifts": terminal_shifts,
+            "shift_10": arm,
+            "base_total_alu_minimum": 3239 + 8 * shifts - 875 * 12 - drain_alu_maximum,
+        }
+    return endpoints
+
+
 def report(raw, witnesses):
     _, optional, _, _, base, source, symbols, terms, groups = R["prepare"](raw)
     binary = {
@@ -217,7 +240,28 @@ def report(raw, witnesses):
     )
     base.add(sum(symbols["guards"][i] for i in optional) == 5)
     shift = symbols["guards"][audit["source_shift_index"]].index
+    endpoints = endpoint_requirements()
+    proto, bounds, _, _, tasks = source
+    ternary_alu = {group[2] for group in groups}
+    sites = {}
+    deadlines = {}
+    for engine, clock, guard in tasks:
+        if guard in ternary_alu:
+            require(engine == "cumul_alu" and guard not in sites, "unexpected ternary ALU issue")
+            require(-bounds[len(proto.variables) + clock] < 879, "ternary ALU can enter the drain")
+            sites[guard] = proto.variables[clock].name
+            deadlines[sites[guard]] = -bounds[len(proto.variables) + clock]
+    require(sites.keys() == ternary_alu, "missing source ternary ALU issues")
+    core_indices = {symbol.index for symbol in terms["cumul_alu"]}
+    early_ternary = {}
+    for (task, tick), symbol in symbols["issues"].items():
+        engine, _, guard = tasks[task]
+        if engine == "cumul_alu" and symbol.index not in core_indices:
+            require(guard in ternary_alu, "unexpected noncompulsory ALU issue")
+            early_ternary[symbol.index] = (guard, tick)
     patterns = Counter()
+    selected_outside = Counter()
+    selected_examples = []
     for row in rows:
         values = list(bytes.fromhex(row["assignment_hex"]))
         model = M["case_model"](base, symbols, terms, groups, row["v4"], row["modes"])
@@ -227,9 +271,30 @@ def report(raw, witnesses):
         shift_value = values[shift]
         require(alu == row["alu"] and alu <= 34 + 8 * shift_value, "unexpected scalar service")
         require(vector_count <= 14 - shift_value, "unexpected vector service")
-        alu_modes = sum(values[symbols["guards"][group[2]].index] for group in groups)
-        if (vector_count == 12 and alu >= 35 + alu_modes) or (vector_count == 14 and alu >= 19 + alu_modes):
-            patterns["endpoint_scalar_requirement", vector_count, shift_value] += 1
+        alu_modes = {guard for guard in ternary_alu if values[symbols["guards"][guard].index]}
+        issued_early = {guard: tick for i, (guard, tick) in early_ternary.items() if values[i]}
+        require(issued_early.keys() <= alu_modes, "inactive ternary ALU issued")
+        selected_outside.update(sites[guard] for guard in alu_modes - issued_early.keys())
+        if vector_count in endpoints:
+            endpoint = endpoints[vector_count]
+            total_alu = alu + len(issued_early)
+            required_total_alu = endpoint["base_total_alu_minimum"] + len(alu_modes)
+            eligible = total_alu >= required_total_alu
+            if eligible:
+                patterns["endpoint_total_alu_requirement", vector_count, shift_value] += 1
+            if row["modes"] == [0, 2, 0]:
+                selected_examples.append(
+                    {
+                        "modes": row["modes"],
+                        "v4": vector_count,
+                        "shift_10": shift_value,
+                        "compulsory_alu": alu,
+                        "early_ternary_alu": {sites[guard]: tick for guard, tick in issued_early.items()},
+                        "total_alu": total_alu,
+                        "required_total_alu": required_total_alu,
+                        "eligible": eligible,
+                    }
+                )
         patterns["projection", vector_count, shift_value] += 1
     return {
         "source_sha256": M["SHA"],
@@ -239,6 +304,10 @@ def report(raw, witnesses):
         "minimum_compulsory_lanes": 131,
         "projected_k": 5,
         **audit,
+        "endpoint_requirements_by_v4": {str(vectors): endpoint for vectors, endpoint in endpoints.items()},
+        "ternary_alu_deadlines": dict(sorted(deadlines.items())),
+        "selected_ternary_alu_outside_startup": dict(sorted(selected_outside.items())),
+        "endpoint_examples": selected_examples,
         "witness_counts": [
             {"scope": scope, "v4": vector_count, "shift_10": shift_value, "count": count}
             for (scope, vector_count, shift_value), count in sorted(patterns.items())
