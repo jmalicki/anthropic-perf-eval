@@ -34,14 +34,15 @@ On the reference schedule the last four stores are `c12023`, `c12024`, `c12025`,
 
 ## Decisions CP-SAT infers at the root
 
-The four store clocks take the dates above in both probes. All eight terminal modes start free except for the one explicit shift in the second probe. Both arms stop at the root, before branching, and below their budget of two deterministic units each.
+The four store clocks take the dates above in all three probes. All eight terminal modes start free except for the one explicit shift in the second probe. All arms stop at the root, before branching, and below their budget of two deterministic units each.
 
-| Condition at 882 cycles | Reference formulation | Modes newly fixed by pooling | Reference / pooled deterministic units |
+| Condition at 882 cycles | Reference formulation | Modes newly fixed by candidate | Reference / candidate deterministic units |
 | --- | --- | ---: | ---: |
 | No spare vector slots | Definition of `Q` | 8 of 8 | 0.282550 / 0.281621 |
 | One spare slot and `shift_11988 = 1` | 96 individual bounds | 7 of the remaining 7 | 0.282435 / 0.281622 |
+| One spare slot and 13 startup vector issues | Pooled terminal losses and exact startup count | 8 of 8 | 0.286447 / 0.284510 |
 
-Each newly fixed bit becomes zero, so the corresponding operation must issue on the vector unit. The individual constraints in the second probe allow each other mode to spend the same spare slot. Both root queries returned `UNKNOWN` as expected for this stopping stage. Neither result decides whether these store placements extend to a full schedule. [Paired reports](saturated-drain-root.json)
+Each newly fixed bit becomes zero, so the corresponding operation must issue on the vector unit. The individual constraints in the second probe allow each other mode to spend the same spare slot. In the third probe a single added inequality charges an early vacancy to the same budget as a late shift. With 13 of 14 opportunities used at startup, a change near tick zero fixes the mode of eight operations feeding the last stores. All root queries returned `UNKNOWN` as expected for this stopping stage. Neither result decides whether these store placements extend to a full schedule. [Paired reports](saturated-drain-root.json)
 
 ## Reproduce
 
