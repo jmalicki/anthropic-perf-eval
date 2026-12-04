@@ -7,6 +7,7 @@ import gzip
 from hashlib import sha256
 import json
 from pathlib import Path
+import sys
 
 from ortools.sat import cp_model_pb2
 
@@ -263,16 +264,16 @@ def replay(directory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--write", action="store_true", help="write the deterministic receipt and complete guidance point"
-    )
+    parser.add_argument("--emit", choices=("report", "point"), help="emit one regenerated gzip fixture on stdout")
     args = parser.parse_args()
     report, point = replay(HERE)
-    for name, data in [("unconditioned-startup-report", report), ("unconditioned-startup-point", point)]:
-        path = HERE / (name + ".json.gz")
-        payload = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
-        if args.write:
-            path.write_bytes(gzip.compress(payload, mtime=0))
-        else:
+    artifacts = {"report": report, "point": point}
+    if args.emit:
+        data = json.dumps(artifacts[args.emit], sort_keys=True, separators=(",", ":")).encode()
+        sys.stdout.buffer.write(gzip.compress(data, mtime=0))
+    else:
+        for name, data in artifacts.items():
+            payload = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+            path = HERE / ("unconditioned-startup-" + name + ".json.gz")
             require(gzip.decompress(path.read_bytes()) == payload, "archived " + name + " differs")
-    print(json.dumps(report, indent=2))
+        print(json.dumps(report, indent=2))
