@@ -119,5 +119,90 @@
     "variables": 5476,
     "wall_backstop": 600,
     "width": 6
+  },
+  {
+    "branches": 57929,
+    "conflicts": 1155,
+    "constraints": 17039,
+    "core_lanes": [
+      8,
+      9,
+      54,
+      60,
+      52,
+      52
+    ],
+    "core_valu_first4": 14,
+    "counted_lanes": [
+      8,
+      9,
+      54,
+      60,
+      60,
+      60
+    ],
+    "deterministic_budget": 12.0,
+    "deterministic_time": 3.69790447322048,
+    "encoding": {
+      "bool_or": 256,
+      "linear": 393
+    },
+    "engine_counts": [
+      {
+        "cumul_alu": 0,
+        "cumul_flow": 1,
+        "cumul_load": 2,
+        "cumul_store": 0,
+        "cumul_valu": 1
+      },
+      {
+        "cumul_alu": 1,
+        "cumul_flow": 1,
+        "cumul_load": 2,
+        "cumul_store": 0,
+        "cumul_valu": 1
+      },
+      {
+        "cumul_alu": 6,
+        "cumul_flow": 1,
+        "cumul_load": 2,
+        "cumul_store": 0,
+        "cumul_valu": 6
+      },
+      {
+        "cumul_alu": 12,
+        "cumul_flow": 1,
+        "cumul_load": 2,
+        "cumul_store": 0,
+        "cumul_valu": 6
+      },
+      {
+        "cumul_alu": 12,
+        "cumul_flow": 1,
+        "cumul_load": 2,
+        "cumul_store": 0,
+        "cumul_valu": 6
+      },
+      {
+        "cumul_alu": 12,
+        "cumul_flow": 0,
+        "cumul_load": 0,
+        "cumul_store": 0,
+        "cumul_valu": 6
+      }
+    ],
+    "floors": false,
+    "hinted_variables": 3290,
+    "lags": {
+      "guarded": 128,
+      "unconditional": 1280
+    },
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "status": "OPTIMAL",
+    "valu4": null,
+    "variables": 5476,
+    "wall_backstop": 600,
+    "wall_time": 3.013096,
+    "width": 6
   }
 ]
