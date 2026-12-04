@@ -1054,8 +1054,7 @@ def run_validate_only(kernel_path, forest_height, batch_size, rounds, seed, valu
         print(f"  Loaded {len(instrs)} instructions; params from CLI: forest_height={forest_height}, batch_size={batch_size}, rounds={rounds}, seed={seed}")
     expected_shape = perfect_tree_shape(forest_height, batch_size, rounds)
     try:
-        saved_shape = {key: (saved_params or {}).get(key) for key in ("n_nodes", "memory_contract")}
-        require_matching_shape(expected_shape, saved_shape, "saved kernel")
+        require_matching_shape(expected_shape, saved_params or {}, "saved kernel")
         require_matching_shape(expected_shape, {"n_nodes": n_nodes}, "CLI")
     except ValueError as exc:
         print(f"\nREFUSED - {exc}")

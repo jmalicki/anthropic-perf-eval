@@ -167,6 +167,15 @@ def test_validate_only_checks_node_count_and_accepts_bare_tape(tmp_path, monkeyp
     assert accounting.main() == 1
     assert "saved kernel header-matches-shape n_nodes=2 conflicts" in capsys.readouterr().out
 
+    # Without a saved seed validation uses CLI parameters, but any shape fields
+    # the tape supplies must still agree with the simulated input.
+    del saved["seed"], saved["memory_contract"]
+    path.write_text(json.dumps(saved))
+    assert accounting.main() == 0
+    path.write_text(json.dumps({**saved, "forest_height": 2, "n_nodes": 3}))
+    assert accounting.main() == 1
+    assert "saved kernel forest_height=2 conflicts" in capsys.readouterr().out
+
     path.write_text(json.dumps(instrs))
     assert accounting.main() == 0
     monkeypatch.setattr(sys, "argv", cli + ["--n-nodes", "2"])
