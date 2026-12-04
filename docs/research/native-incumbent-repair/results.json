@@ -1,0 +1,83 @@
+{
+  "startup": {
+    "arm": "repair",
+    "full": {
+      "bound": 882.0,
+      "branches": 0,
+      "configured_dtime": 4.0,
+      "conflicts": 0,
+      "consumed_dtime": 4.0075511293308335,
+      "objective": null,
+      "parameters": "random_seed: 0\nmax_time_in_seconds: 150\nmax_deterministic_time: 4\nlinearization_level: 0\ncp_model_probing_level: 0\nhint_conflict_limit: 100000\nrepair_hint: true\nnum_workers: 1",
+      "solver_origin": "",
+      "status": "UNKNOWN",
+      "stop": "dtime"
+    },
+    "hint_variables": 22467,
+    "ortools_version": "9.15.6755",
+    "proposal": {
+      "around_parent": false,
+      "bound": 0.0,
+      "branches": 0,
+      "changed_issue_clocks": 18326,
+      "clock_hints": 18355,
+      "configured_dtime": 1.2,
+      "conflicts": 0,
+      "consumed_dtime": 3.06e-06,
+      "deleted_tick": 1,
+      "focus_before": 36,
+      "hint_origin": "backward precedence sweep",
+      "modeled_clocks": 50575,
+      "objective": null,
+      "parameters": "random_seed: 0\nmax_time_in_seconds: 150\nmax_deterministic_time: 1.2\nlinearization_level: 0\ncp_model_probing_level: 0\nrepair_hint: false\nnum_workers: 1",
+      "pre_retiming_overflow": {
+        "cumul_alu": 0,
+        "cumul_flow": 1,
+        "cumul_load": 2,
+        "cumul_store": 0,
+        "cumul_valu": 4
+      },
+      "radius": 2,
+      "solver_origin": "",
+      "status": "INFEASIBLE",
+      "stop": "proof"
+    },
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "target": 882
+  },
+  "tail": {
+    "arm": "repair",
+    "full": {
+      "bound": 882.0,
+      "branches": 0,
+      "configured_dtime": 4.0,
+      "conflicts": 0,
+      "consumed_dtime": 4.112783067169801,
+      "objective": null,
+      "parameters": "random_seed: 0\nmax_time_in_seconds: 280\nmax_deterministic_time: 4\nlinearization_level: 0\ncp_model_probing_level: 0\nhint_conflict_limit: 100000\nrepair_hint: true\nnum_workers: 1",
+      "solver_origin": "",
+      "status": "UNKNOWN",
+      "stop": "dtime"
+    },
+    "hint_variables": 22467,
+    "ortools_version": "9.15.6755",
+    "proposal": {
+      "bound": 0.0,
+      "branches": 708359,
+      "clock_hints": 18355,
+      "configured_dtime": 1.0,
+      "conflicts": 22818,
+      "consumed_dtime": 1.0000006567895618,
+      "hint_origin": "backward precedence sweep",
+      "modeled_clocks": 50575,
+      "objective": null,
+      "parameters": "random_seed: 0\nmax_time_in_seconds: 280\nmax_deterministic_time: 1\nlinearization_level: 0\ncp_model_probing_level: 0\nrepair_hint: false\nnum_workers: 1",
+      "radius": 2,
+      "solver_origin": "",
+      "status": "UNKNOWN",
+      "stop": "dtime"
+    },
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "target": 882
+  }
+}
