@@ -93,12 +93,20 @@ def mode_lags(proto, ordinary, guarded):
 
 def read_temporal(proto, include_modes):
     n = len(proto.variables)
+    (objective,) = proto.objective.vars
+    if (
+        list(proto.objective.coeffs) != [1]
+        or proto.objective.scaling_factor != 1
+        or proto.objective.offset != 0
+        or proto.variables[objective].name != "makespan"
+    ):
+        raise ValueError("expected the unscaled native makespan objective")
     _, direct, ordinary, guarded = signed_precedences(proto)
     mode_stats = mode_lags(proto, ordinary, guarded) if include_modes else {}
     pairs = complement_rules(guarded)
     release = close_bounds(direct.copy(), ordinary, pairs)
     relative = [float("-inf")] * (2 * n)
-    relative[n + proto.objective.vars[0]] = 0
+    relative[n + objective] = 0
     tail = close_bounds(relative, ordinary, pairs)
     successors = defaultdict(set)
     for target, terms in ordinary.items():
