@@ -1,0 +1,26 @@
+{
+  "source_sha256": "488a6deea03122f894009edb05274efece3964fca92d53f173602712b739c5ef",
+  "row_pattern": "prefix_and_drain_cover_middle",
+  "target": 76533,
+  "name": "prefix_core_work_14",
+  "source_lower": 0,
+  "bound": 691,
+  "input_sides": 1,
+  "max_pairs": 10000,
+  "pairs_tried": 0,
+  "pair_budget_reached": false,
+  "guards": [
+    71323
+  ],
+  "rhs": 755,
+  "target_coefficient": 1,
+  "residual_variables": 129,
+  "sides": [
+    {
+      "row": 362103,
+      "name": "prefix_and_drain_cover_middle",
+      "side": "lower",
+      "weight": 1
+    }
+  ]
+}
