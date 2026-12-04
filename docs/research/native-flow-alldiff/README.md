@@ -43,6 +43,24 @@ The seed-zero root comparison used a three-unit deterministic budget per arm. Al
 The two AllDifferent arms reported about 55% fewer FLOW clock values in aggregate. The root observations leave the makespan bound at 880. [Raw full-root results](full-root.jsonl)
 
 
+## Compare projected counts with CP-SAT Lab
+
+Use the same original decision names in both models. CP-SAT Lab's root feasibility probe supports a full-match expression for an exact named set. In a returned between-arm comparison, `baseline_values` and `candidate_values` sum the per-clock cardinalities, and `baseline_values - removed_values` counts values shared at the same clock.
+
+```python
+import re
+
+from cpsat_lab import compare_models
+
+project = "|".join(re.escape(name) for name in sorted(clock_names))
+result = compare_models(baseline, candidate, stage="root", project=project)
+counts = result.report.get("between_arms", {}).get(project)
+if counts is not None:
+    shared_values = counts["baseline_values"] - counts["removed_values"]
+```
+
+Use `compare_domains` for two existing mappings of original names to inclusive interval endpoints. The table above uses optimization-root responses with the objective and hint retained. It stores total counts and domain hashes, so an exact intersection requires capturing the per-clock interval endpoints.
+
 ## Reproduce
 
 Run from the repository root with OR-Tools 9.15.6755 under solver slot S. The three arms in each run use one worker, randomized search with matched seeds, and zero gap limits.
