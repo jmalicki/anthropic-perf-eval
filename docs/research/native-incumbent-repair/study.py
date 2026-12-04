@@ -36,6 +36,7 @@ RESOURCES = {
     "cumul_store": 2,
 }
 RECEIPT = Path(__file__).resolve().parent.parent / "native-proof-strength" / "receipt.json"
+WINDOW_CERTIFICATE = Path(__file__).with_name("windows.json")
 
 
 def pressure_graph(source, hint):
@@ -522,35 +523,50 @@ def main():
     if args.arm in ("complete", "lns"):
         hint = dict(enumerate(incumbent))
     else:
-        hint, report["proposal"] = propose(source, incumbent, goal, target, args)
+        partial_hint, report["proposal"] = propose(source, incumbent, goal, target, args)
         write(args.out / "report.json", report)
         print(json.dumps(report, sort_keys=True), flush=True)
         if args.proposal_only:
             return
+        complete_assignment = None
         if report["proposal"]["hint_origin"] == "retiming proposal" and args.completion_budget:
-            report["hint_completion"], completed = complete_hint(source, hint, args.completion_budget, args.backstop)
+            report["hint_completion"], completed = complete_hint(
+                source, partial_hint, args.completion_budget, args.backstop
+            )
             report["hint_completion"]["fixed_proposal_goal"] = target
             if completed:
                 verify_assignment(source, completed)
                 write(args.out / "proposal-solution.json", completed)
-                hint = dict(enumerate(completed))
+                complete_assignment = completed
             write(args.out / "report.json", report)
             print(json.dumps(report, sort_keys=True), flush=True)
-        elif args.open_window_encodings:
-            hint, report["encoding_proposal"], completed = retime_with_encodings(
+        if args.open_window_encodings:
+            windows = report["proposal"]["excluded_resource_windows"]
+            control_source = "current_window_audit"
+            if not windows:
+                # A feasible clock projection has no overloaded window of its own.
+                certificate = json.loads(WINDOW_CERTIFICATE.read_text())
+                if certificate["source_sha256"] != digest:
+                    raise ValueError("archived window certificate does not match the source model")
+                windows = certificate["proposal"]["excluded_resource_windows"]
+                control_source = "archived_startup_window_audit"
+            # Only projected clocks and modes belong in the encoding envelope.
+            partial_hint, report["encoding_proposal"], completed = retime_with_encodings(
                 source,
                 incumbent,
                 goal,
                 target,
-                hint,
-                report["proposal"]["excluded_resource_windows"],
+                partial_hint,
+                windows,
                 args,
             )
+            report["encoding_proposal"]["control_source"] = control_source
             if completed:
                 verify_assignment(source, completed)
                 write(args.out / "proposal-solution.json", completed)
-                hint = dict(enumerate(completed))
+                complete_assignment = completed
             write(args.out / "report.json", report)
+        hint = dict(enumerate(complete_assignment)) if complete_assignment is not None else partial_hint
     report["hint_variables"] = len(hint)
     report["full"], values = optimize(source, goal, target, hint, args)
     if values:

@@ -76,3 +76,5 @@ python -m scripts.build_slot run --slot S --who native-alternate-encodings --min
 ```
 
 Add `--prefer-alu-constants` with a fresh output path to test the three ALU hints with the same budgets.
+
+When both clock completion and alternate encodings are requested, the driver runs both stages. The encoding stage uses the projected clocks and original mode hints. If the current clock audit has no overloaded windows, the driver selects encoding controls from the archived startup audit for the same source digest. A verified encoding completion takes precedence as the full optimizer's hint, followed by a verified clock completion and then the partial encoding hint.
