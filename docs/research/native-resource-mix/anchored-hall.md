@@ -42,6 +42,8 @@ Both runs reported zero conflicts. The row ruled out the checked endpoint and mo
 
 ## Reproduce
 
+The Hall tool requires an integer horizon of at least 6. Its half-open window is `[3, horizon - 2)`, which has at least one tick.
+
 The first three commands perform finite arithmetic and difference propagation. Run the final paired solve under solver slot S. Use Python OR-Tools 9.15.6755.
 
 ```sh

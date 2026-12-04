@@ -14,6 +14,15 @@ from optimizer import MAX, MIN, linear, new_var
 from prefix import CAPACITY, task_list
 
 
+def hall_window(horizon):
+    """Return the nonempty half-open VALU window and its capacity."""
+    require(type(horizon) is int and horizon >= 6, "Hall horizon must be an integer of at least 6")
+    start, end = 3, horizon - 2
+    capacity = CAPACITY["cumul_valu"] * (end - start)
+    require(capacity <= MAX, "Hall window capacity exceeds the supported integer range")
+    return start, end, capacity
+
+
 def selected_arcs(proto, hint, exclude_modes):
     _, bounds, ordinary, guarded = signed_precedences(proto)
     outgoing = defaultdict(list)
@@ -60,6 +69,7 @@ def traced_closure(bounds, outgoing, seeds):
 
 def hall_terms(proto, tasks, stages, start, end):
     """Count each active unit-VALU issue whose two proof paths meet the window."""
+    require(0 <= start < end, "Hall window must be nonempty and half-open")
     n = len(proto.variables)
     groups = Counter()
     for engine, clock, literal in tasks:
@@ -77,6 +87,7 @@ def hall_terms(proto, tasks, stages, start, end):
 
 
 def derive(raw, horizon, use_prefix, use_suffix, exclude_modes, *, pin_prefix=True, pin_suffix=True):
+    start, end, capacity = hall_window(horizon)
     proto = cp_model_pb2.CpModelProto.FromString(raw)
     clock = objective_cap(proto, horizon)
     lower = proto.constraints.add().linear
@@ -87,8 +98,7 @@ def derive(raw, horizon, use_prefix, use_suffix, exclude_modes, *, pin_prefix=Tr
     require(clock in hint and 0 < horizon <= hint[clock], "expected an original makespan hint")
     tasks = [task for task in task_list(proto) if enabled(hint, task[2])]
     require(len({clock for _, clock, _ in tasks}) == len(tasks), "active issues must have distinct clocks")
-    prefix, suffix = 3, 4
-    start, end = prefix, horizon - 2
+    prefix, suffix = start, 4
     bounds, graph = selected_arcs(proto, hint, exclude_modes)
     seeds = []
     prefix_clocks = []
@@ -131,7 +141,7 @@ def derive(raw, horizon, use_prefix, use_suffix, exclude_modes, *, pin_prefix=Tr
             "prefix_valu_clocks": sorted(prefix_clocks),
             "suffix_store_clocks": sorted(suffix_stores),
             "compulsory_valu": sum(groups.values()),
-            "capacity": CAPACITY["cumul_valu"] * (end - start),
+            "capacity": capacity,
         },
     )
 
@@ -162,7 +172,12 @@ def presence_sum(counts):
 
 
 def add_hall_cut(model, groups, horizon, capacity):
-    """Add a conditional Hall row to the original unrestricted model."""
+    """Encode an already-proved conditional Hall inequality."""
+    require(type(horizon) is int and 0 < horizon < MAX, "invalid Hall activation horizon")
+    require(type(capacity) is int and 0 <= capacity <= MAX, "invalid Hall capacity")
+    require(all(type(count) is int and count > 0 for count in groups.values()), "invalid Hall issue count")
+    require(sum(groups.values()) <= MAX, "Hall issue count exceeds the supported integer range")
+    scores = score_groups(groups)
     hint = dict(zip(model.solution_hint.vars, model.solution_hint.values, strict=True))
     makespan = model.objective.vars[0]
     nvars, nrows = len(model.variables), len(model.constraints)
@@ -175,7 +190,6 @@ def add_hall_cut(model, groups, horizon, capacity):
     predicates = {}
     total = []
     constant = 0
-    scores = score_groups(groups)
     for facts, counts in sorted(scores.items()):
         offset, terms = presence_sum(counts)
         if not facts:
@@ -213,10 +227,22 @@ def add_hall_cut(model, groups, horizon, capacity):
 
 
 def emit(raw, groups, report):
+    horizon = report["horizon"]
+    start, end, capacity = hall_window(horizon)
+    require(report["window"] == [start, end], "Hall proof window differs from the derived window")
+    require(type(report["capacity"]) is int and report["capacity"] == capacity, "Hall proof capacity differs")
     require(report["source_sha256"] == sha256(raw).hexdigest(), "Hall proof source differs")
     require(report["compulsory_valu"] == sum(groups.values()), "Hall proof count differs")
+    options = [
+        report[key] for key in ("prefix_membership", "suffix_store_membership", "pin_prefix", "pin_suffix_stores")
+    ]
+    require(all(type(option) is bool for option in options), "invalid Hall proof boundary options")
+    require(report["drop_guard_families"] == [""], "Hall emission requires ordinary paths")
+    use_prefix, use_suffix, pin_prefix, pin_suffix = options
+    _, checked, _ = derive(raw, horizon, use_prefix, use_suffix, ("",), pin_prefix=pin_prefix, pin_suffix=pin_suffix)
+    require(groups == checked, "Hall proof groups differ from the source derivation")
     model = cp_model_pb2.CpModelProto.FromString(raw)
-    return model, add_hall_cut(model, groups, report["horizon"], report["capacity"])
+    return model, add_hall_cut(model, checked, horizon, capacity)
 
 
 def compare(raw, candidate, horizon, budget):
@@ -252,7 +278,7 @@ def footprint(groups):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("--horizon", type=int, default=882)
+    parser.add_argument("--horizon", type=int, default=882, help="exact makespan of at least 6 (default: 882)")
     parser.add_argument("--drop-prefix", action="store_true")
     parser.add_argument("--drop-suffix", action="store_true")
     parser.add_argument("--drop-guard-family", action="append", default=[])
@@ -262,6 +288,10 @@ def main():
     parser.add_argument("--write-model", type=Path)
     parser.add_argument("--compare-budget", type=float)
     args = parser.parse_args()
+    try:
+        hall_window(args.horizon)
+    except ValueError as error:
+        parser.error(str(error))
     raw = read_model(args.source)
     exclude_modes = ("",) if args.ordinary_only else tuple(args.drop_guard_family)
     if (args.write_model or args.compare_budget is not None) and exclude_modes != ("",):
