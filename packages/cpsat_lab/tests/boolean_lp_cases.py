@@ -11,6 +11,7 @@ from cpsat_lab.boolean_lp import (
     check_boolean_lp_bound,
     check_boolean_lp_point,
     diagnose_boolean_lp,
+    explain_boolean_lp_bound,
 )
 
 
@@ -73,6 +74,24 @@ class BooleanLpCases(unittest.TestCase):
                 check_boolean_lp_point(lp, invalid)
         with self.assertRaisesRegex(ValueError, "negative multiplier"):
             check_boolean_lp_bound(lp, [-1])
+
+    def test_bound_support_includes_assumptions_and_signed_box_weights(self):
+        model = cp_model.CpModel()
+        x, y, z = [model.new_bool_var(name) for name in "xyz"]
+        model.add(x == y)
+        model.add(x + z <= 1)
+        model.add_assumption(~z)
+        model.minimize(3 * x - y - 2 * z + 1)
+        lp = build_boolean_lp(model)
+        # Lower side of x == y and the assumption z <= 0 have positive weights.
+        proof = explain_boolean_lp_bound(lp, [0, "1/2", 0, 1])
+        self.assertEqual(proof.source_sha256, lp.source_sha256)
+        self.assertEqual(proof.source_constraints, (0,))
+        self.assertEqual(proof.row_weights, ((1, Fraction(1, 2)), (3, 1)))
+        self.assertIsNone(lp.rows[3].source_index)
+        self.assertEqual(proof.box_weights, ((0, Fraction(-5, 2)), (1, Fraction(1, 2)), (2, 1)))
+        self.assertEqual(proof.bound, Fraction(-1, 2))
+        self.assertEqual(proof.bound, check_boolean_lp_bound(lp, [0, "1/2", 0, 1]))
 
     def test_shapes_outside_scope_fail_closed(self):
         model = cp_model.CpModel()

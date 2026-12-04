@@ -140,22 +140,49 @@ def check_boolean_lp_point(lp: BooleanLp, values) -> Fraction:
     return lp.offset + sum(a * values[i] for i, a in lp.objective)
 
 
-def check_boolean_lp_bound(lp: BooleanLp, multipliers) -> Fraction:
-    """Check a box-residual dual certificate and return an exact directional bound."""
+@dataclass(frozen=True)
+class BooleanLpBoundProof:
+    """Exact support for one upper (max) or lower (min) bound on this source."""
+
+    source_sha256: str
+    bound: Fraction
+    row_weights: tuple[tuple[int, Fraction], ...]
+    source_constraints: tuple[int, ...]
+    box_weights: tuple[tuple[int, Fraction], ...]
+
+
+def explain_boolean_lp_bound(lp: BooleanLp, multipliers) -> BooleanLpBoundProof:
+    """Expose the rows and variable bounds used by a checked dual certificate.
+
+    Row indices address lp.rows, including any assumption rows. A positive box
+    weight uses the variable upper bound, a negative weight the lower bound.
+    Weights apply to the objective after it is oriented toward maximization.
+    """
     multipliers = _rational(tuple(multipliers))
     sense = 1 if lp.maximize else -1
     residual = {i: Fraction(sense * a) for i, a in lp.objective}
     bound = Fraction(sense * lp.offset)
-    for weight, row in zip(multipliers, lp.rows, strict=True):
+    weights = []
+    sources = set()
+    for index, (weight, row) in enumerate(zip(multipliers, lp.rows, strict=True)):
         if weight < 0:
             raise ValueError("dual certificate has a negative multiplier")
         if not weight:
             continue
+        weights.append((index, weight))
+        if row.source_index is not None:
+            sources.add(row.source_index)
         bound += weight * row.upper
         for i, a in row.coefficients:
             residual[i] = residual.get(i, 0) - weight * a
-    bound += _box_upper(residual.items(), lp.bounds)
-    return sense * bound
+    box_weights = tuple(sorted((i, weight) for i, weight in residual.items() if weight))
+    bound += _box_upper(box_weights, lp.bounds)
+    return BooleanLpBoundProof(lp.source_sha256, sense * bound, tuple(weights), tuple(sorted(sources)), box_weights)
+
+
+def check_boolean_lp_bound(lp: BooleanLp, multipliers) -> Fraction:
+    """Check a box-residual dual certificate and return an exact directional bound."""
+    return explain_boolean_lp_bound(lp, multipliers).bound
 
 
 def diagnose_boolean_lp(

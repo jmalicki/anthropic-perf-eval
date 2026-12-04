@@ -31,3 +31,20 @@ Name the relaxation before interpreting its bound. The input's linear rows with 
 For a small check, maximize `x + y` for binary `x, y` subject to `2x + 2y <= 3`. Relaxing only the binary domains to `[0, 1]` gives LP optimum 1.5: `(x, y) = (1, 0.5)` attains it and the row bounds the objective by 1.5. The integer optimum is 1, attained by `(1, 0)`, so the additive integrality gap is 0.5. At a threshold of 1.5 the fractional witness satisfies this LP but there is no integer solution. The valid integer cut `x + y <= 1` closes this particular gap; a solver may derive additional information, so do not assume its native LP remains the original row projection.
 
 For an actual experiment, record the rows, variable bounds, objective, solver version and status; retain a checkable fractional assignment and, for an optimum claim, a matching bound or independently checkable dual certificate. For a valid relaxation, LP infeasibility at a threshold rules out an integer solution there; LP feasibility alone does not establish one. A CP-SAT best bound can incorporate presolve, propagation and search as well as LP reasoning, while `num_lp_iterations` only records iterations. Neither establishes the optimum of a specified LP or a fractional witness. A budget-limited run without the relevant certificate leaves that question open. [OR-Tools 9.15 response fields](https://github.com/google/or-tools/blob/v9.15/ortools/sat/cp_model.proto)
+
+## Finding a missing equality in a fractional schedule
+
+Suppose one operation chooses exactly one mode and one start date. Write `p[m]` for its mode indicator, `q[t]` for its date indicator, and `y[m,t]` for the conjunction. A concrete hypothesis to test on the fractional point is whether two modes jointly claim more work on a date than the clock assigns to it.
+
+For example, give each of two modes and each of two dates weight ½. Assign both modes weight ½ on the first date and zero on the second. Each individual conjunction satisfies its usual linear bounds, and the two entries for each mode sum to its mode weight. The first date nevertheless receives a full unit of work from a clock that assigned it only ½.
+
+Summing the cell indicators in each direction recovers both original indicators.
+
+```text
+sum_t y[m,t] = p[m]       for each mode
+sum_m y[m,t] = q[t]       for each date
+```
+
+For this isolated choice, nonnegative cell weights and those equations describe its convex hull. Each cell is the coefficient of the integral choice “use this mode on this date”, and the coefficients sum to one. If the source uses thresholds `F[t] = [start ≤ t]`, the date weight is `F[t] − F[t−1]`. A partial time window needs an outside category to assert the mode equality over all dates. The per-date equality applies within the window whenever the model accounts for every alternative of an operation that must occur. An optional operation needs its absence represented as well.
+
+A practical study can first audit the source for mutually exclusive and exhaustive modes, score the per-date discrepancies in a checked fractional point, and add the identities using existing event variables. Replay the exact bound and inspect which source constraints support it. Measure the resulting native CP-SAT proof separately. For the underlying marginal-consistency equations and the role of alternative formulations in integer optimization, see [Wainwright and Jordan, equation 11.42](https://people.eecs.berkeley.edu/~jordan/papers/WaiJor_ChapterRef_2005.pdf) and [Vielma, *Mixed Integer Linear Programming Formulation Techniques*](https://doi.org/10.1137/130915303).

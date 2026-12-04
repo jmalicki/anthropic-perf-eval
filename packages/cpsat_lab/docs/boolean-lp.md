@@ -44,3 +44,16 @@ assert report["exact_point_objective"] == "3/2"
 ```
 
 The exact point has objective `3/2`. Multiplying the three pairwise inequalities by `1/2` proves the matching upper bound. A source model with auxiliary integers or constraints such as cumulative or interval constraints must first supply an explicit supported Boolean projection.
+
+
+## Which constraints prove the bound?
+
+Use `explain_boolean_lp_bound(lp, report["bound_multipliers"])` to check the bound and recover its support. The result records the source model SHA-256, the exact bound, and three ways to locate each contribution.
+
+| Field | Interpretation |
+| --- | --- |
+| `row_weights` | Pairs of normalized LP inequality index and nonzero rational multiplier. Look up `lp.rows[index]` for coefficients, right-hand side, and source constraint index. Assumptions appear here with source index `None`. |
+| `source_constraints` | Distinct CP-SAT constraint indices used by the certificate, in source order. Use the recorded model SHA-256 when mapping these indices to named constraints or experiment families. |
+| `box_weights` | Pairs of variable index and residual coefficient. Positive coefficients use the upper domain endpoint and negative coefficients use the lower endpoint, after orienting the objective toward maximization. |
+
+For example, a model builder can record the constraint indices it adds for a new formulation and intersect them with `proof.source_constraints`. All constraints outside the support can be omitted together from this explicit LP while retaining the certified bound, provided variable domains, assumptions, the objective and the supported inequalities stay the same. A checked point attaining the bound then proves the same LP optimum after those deletions. Other dual certificates can use different rows. Search performance and safe deletion from the integer model require separate evidence.
