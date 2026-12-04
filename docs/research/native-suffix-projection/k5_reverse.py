@@ -126,8 +126,8 @@ def audit(raw):
     return source, bounds, ordinary, guarded, conditional, sorted(charged), sorted(vectors), report
 
 
-def translated_hint(source, raw, seed_values):
-    if seed_values is None:
+def translated_hint(source, raw, seed_raw):
+    if seed_raw is None:
         return dict(zip(source.solution_hint.vars, source.solution_hint.values, strict=True)), 1
     with gzip.open(ANCHOR, "rt") as stream:
         archive = json.load(stream)
@@ -137,7 +137,7 @@ def translated_hint(source, raw, seed_values):
     )
     (witness,) = [row for row in archive["witnesses"] if row["label"] == "advance-542"]
     hint = dict(enumerate(witness["assignment"][: len(source.variables)]))
-    for key, value in json.loads(seed_values.read_bytes()).items():
+    for key, value in json.loads(seed_raw).items():
         i = int(key)
         require(0 <= i < len(source.variables), "hint update leaves original source")
         domain = list(source.variables[i].domain)
@@ -149,10 +149,10 @@ def translated_hint(source, raw, seed_values):
     return hint, 0
 
 
-def build(raw, width, seed_values=None):
+def build(raw, width, seed_raw=None):
     require(5 <= width <= 10, "expected investigated reverse width 5–10")
     source, bounds, ordinary, guarded, conditional, charged, groups, report = audit(raw)
-    hint, shift = translated_hint(source, raw, seed_values)
+    hint, shift = translated_hint(source, raw, seed_raw)
     tasks = task_list(source)
     symbols = {}
     model, soft = reverse.projection(
@@ -314,7 +314,9 @@ def main():
     parser.add_argument("--direct-seed", action="store_true", help="check the projected seed without solving")
     args = parser.parse_args()
     require(args.budget > 0 and args.wall_seconds > 0, "expected positive solver limits")
-    model, seed, *data = build(read_model(args.source), args.width, args.seed_values)
+    seed_raw = args.seed_values.read_bytes() if args.seed_values is not None else None
+    seed_report = {"seed_override_sha256": sha256(seed_raw).hexdigest()} if seed_raw is not None else {}
+    model, seed, *data = build(read_model(args.source), args.width, seed_raw)
     report = data[-1]
     print(json.dumps({"construction": report}), flush=True)
     if args.replay:
@@ -327,9 +329,7 @@ def main():
     if args.direct_seed:
         assignment = [seed[i] for i in range(len(model.proto.variables))]
         calendar = replay(model, data, assignment)
-        result = {"status": "FEASIBLE_DIRECT_REPLAY", "calendar": calendar}
-        if args.seed_values is not None:
-            result["seed_override_sha256"] = sha256(args.seed_values.read_bytes()).hexdigest()
+        result = {"status": "FEASIBLE_DIRECT_REPLAY", "calendar": calendar, **seed_report}
         if args.witness:
             result["witness_sha256"] = write_witness(args.witness, report, assignment, calendar)
         print(json.dumps({"decision": result}), flush=True)
@@ -354,9 +354,8 @@ def main():
         "deterministic_time": response.deterministic_time,
         "branches": response.num_branches,
         "conflicts": response.num_conflicts,
+        **seed_report,
     }
-    if args.seed_values is not None:
-        result["seed_override_sha256"] = sha256(args.seed_values.read_bytes()).hexdigest()
     if status == cp_model.UNKNOWN and response.wall_time >= args.wall_seconds:
         result["status"] = "INCOMPLETE_WALL_BACKSTOP"
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
