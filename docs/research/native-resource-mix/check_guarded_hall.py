@@ -6,7 +6,7 @@ from itertools import product
 from ortools.sat import cp_model_pb2 as pb
 
 from guarded_hall import add_hall_cut
-from check_prefix_work import valid
+from scripts.research.cpsat_schedule_crossover import verify_assignment
 
 
 def check_factoring():
@@ -29,6 +29,7 @@ def check_factoring():
             model.variables.add(domain=[0, 1 if index == 3 else 3])
             model.solution_hint.vars.append(index)
             model.solution_hint.values.append(value)
+        model.variables[0].name = "makespan"
         model.objective.vars.append(0)
         model.objective.coeffs.append(1)
         model.objective.scaling_factor = 1
@@ -42,10 +43,15 @@ def check_factoring():
             "added_constraints": 14,
         }
         values = list(model.solution_hint.values)
-        assert valid(model, values) == (horizon != 2 or count <= 5)
         if horizon == 2 and count > 5:
+            try:
+                verify_assignment(model, values)
+            except ValueError as error:
+                assert f"violates linear constraint {len(model.constraints) - 1} (" in str(error)
+            else:
+                raise AssertionError("overloaded Hall score accepted")
             model.constraints.pop()
-            assert valid(model, values)
+        verify_assignment(model, values)
 
 
 if __name__ == "__main__":
