@@ -18,6 +18,22 @@ from joint_flow_order import (
 )
 
 
+CALENDAR_DIGESTS = {
+    177: "133445cdbd00db813d374a095851218fe7f4f0af5e7c48f6bf0295703e57a783",
+    542: "7d7715b3caaa09231f442cfb65962d50b9e48c4a85a82c7c73cbb0b644e80778",
+}
+
+
+def read_calendar(file, size, source_digest):
+    raw = file.read_bytes()
+    require(sha256(raw).hexdigest() == CALENDAR_DIGESTS[size], f"{size}-clock calendar digest mismatch")
+    data = json.loads(raw)
+    require(data["source_sha256"] == source_digest, "calendar source mismatch")
+    changed = {int(i): tick for i, tick in data["advanced_active_clocks"].items()}
+    require(len(changed) == size, "calendar size mismatch")
+    return changed
+
+
 def source_terms(model, index):
     row = model.constraints[index]
     if row.enforcement_literal or not row.HasField("linear"):
@@ -161,10 +177,10 @@ def main():
     calendar_breaks = {}
     alternative_paths = {}
     single_comparison_exclusion = {}
-    for size in (177, 542):
-        data = json.loads(args.source.with_name(f"joint-flow-calendar-{size}.json").read_text())
-        require(data["source_sha256"] == sha256(raw).hexdigest(), "calendar source mismatch")
-        changed = {int(i): tick for i, tick in data["advanced_active_clocks"].items()}
+    for size in CALENDAR_DIGESTS:
+        changed = read_calendar(
+            args.source.with_name(f"joint-flow-calendar-{size}.json"), size, sha256(raw).hexdigest()
+        )
         released = [
             (before, after)
             for before, after in comparisons
