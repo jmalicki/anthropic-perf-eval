@@ -25,7 +25,7 @@ HORIZON = 882
 
 
 def setup(source, horizon=HORIZON, overrides=None):
-    raw = read_model(source)
+    raw = source if isinstance(source, bytes) else read_model(source)
     require(sha256(raw).hexdigest() == SOURCE, "unexpected native source")
     p = cp_model_pb2.CpModelProto.FromString(raw)
     true_hint = hint_values(p)

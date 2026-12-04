@@ -1,4 +1,5 @@
 {
+  "prefix_witness_sha256": "439cd4822e5ba88c3f75502a3c0edf43a8aa46afb5290cd8ccf98309d09cd981",
   "prefix_width": 7,
   "pinned_prefix_jobs": 65,
   "prefix_issue_set_upper_by_next_tick": {

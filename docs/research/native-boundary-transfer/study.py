@@ -120,6 +120,22 @@ def audit(raw, donor_bytes, date_bytes, horizon, width=None, boundaries=(), pref
         )
         w = construction["width"]
         require(type(w) is int and 0 < w < min(cuts), "invalid prefix width")
+        from fixed_donor_startup import build as build_startup, replay as replay_startup
+
+        startup, source, tasks, guards, charges, symbols, rebuilt = build_startup(w, raw)
+        require(rebuilt == construction, "prefix proof metadata differs from the reconstructed projection")
+        native = cp_model_pb2.CpModelProto.FromString(raw)
+        require(
+            all(
+                list(source.variables[i].domain) == [donor[i], donor[i]]
+                for i, v in enumerate(native.variables)
+                if list(v.domain) == [0, 1]
+            ),
+            "prefix and calendar use different native modes",
+        )
+        actual = replay_startup(startup, source, tasks, guards, charges, symbols, prefix["assignment"], w)
+        require(actual == prefix["witness"], "projected startup assignment disagrees with recorded events")
+        endpoint_stats["prefix_witness_sha256"] = sha256(prefix_events).hexdigest()
         early = {q: t for q, t in dates.items() if t < w}
         expected = [(ev["source_clock"], ev["tick"], ev["engine"]) for ev in prefix["witness"]["calendar"]]
         require(
