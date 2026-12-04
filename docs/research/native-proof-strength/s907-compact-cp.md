@@ -19,7 +19,9 @@ With repair enabled, the solver consumed the budget trying to repair the infeasi
 ```sh
 study=docs/research/native-proof-strength
 scratch=$(mktemp -d)
-PYTHONPATH=packages/cpsat_lab:. uv run python scripts/build_slot.py run --slot S --who s907-compact --minutes 18 --purpose 'search fixed-tuple issue calendar' -- uv run python "$study/s907_compact_cp.py" --export "$scratch" --solve --dtime 8 --workers 1
+PYTHONPATH=packages/cpsat_lab:. uv run python scripts/build_slot.py run --slot S --who s907-compact --minutes 18 --purpose 'search fixed-tuple issue calendar' -- uv run python "$study/s907_compact_cp.py" --export "$scratch/run" --solve --dtime 8 --workers 1
 ```
 
 `--no-repair` selects ordinary hint handling. The model is serialized before solving. The trial used Python OR-Tools 9.15.6755, one worker and seed zero. An export-only call omits `--solve` and does not require the solver slot.
+
+Each invocation requires a new output directory. The model digest is computed from the in-memory model bytes sent to the archive; an extension checks and records the digest of its input dates and its exact fixed-source model before solving.

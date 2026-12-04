@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from cpsat_lab._model import snapshot, validate_budget
 from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 from s907_guide_replay import DATES_SHA, POINT_SHA, active_edges, read_archive
@@ -75,10 +76,13 @@ def main():
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--no-repair", action="store_true")
     args = parser.parse_args()
+    validate_budget(args.dtime)
+    require(args.workers > 0, "workers must be positive")
+    args.export.mkdir(parents=True, exist_ok=False)
     model, clocks, jobs, edges, original = build()
-    args.export.mkdir(parents=True, exist_ok=True)
-    require(model.export_to_file(str(args.export / "model.pb")), "model export failed")
-    data = (args.export / "model.pb").read_bytes()
+    data = snapshot(model)
+    with (args.export / "model.pb").open("xb") as f:
+        f.write(data)
     metadata = {
         "source_sha256": NATIVE_SOURCE_SHA,
         "model_sha256": sha256(data).hexdigest(),
@@ -128,9 +132,12 @@ def main():
         report["changed_guide_dates"] = sum(dates_int[i] != guide[i] for i in dates_int)
         report["max_guide_displacement"] = max(abs(dates_int[i] - guide[i]) for i in dates_int)
         dates = {str(i): tick for i, tick in dates_int.items()}
-        (args.export / "dates.json").write_text(json.dumps(dates, sort_keys=True))
-        report["dates_sha256"] = sha256((args.export / "dates.json").read_bytes()).hexdigest()
-    (args.export / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+        dates_data = json.dumps(dates, sort_keys=True).encode()
+        with (args.export / "dates.json").open("xb") as f:
+            f.write(dates_data)
+        report["dates_sha256"] = sha256(dates_data).hexdigest()
+    with (args.export / "report.json").open("x") as f:
+        f.write(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report), flush=True)
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         subprocess.run(
@@ -139,7 +146,9 @@ def main():
                 str(HERE / "s907_compact_extend.py"),
                 str(args.export / "dates.json"),
                 "--out",
-                str(args.export / "extension.json"),
+                str(args.export / "extension"),
+                "--dates-sha256",
+                report["dates_sha256"],
                 "--dtime",
                 str(args.dtime),
             ],
