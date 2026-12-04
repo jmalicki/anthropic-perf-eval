@@ -12,6 +12,8 @@ The total shift count also connects decisions at opposite ends of this schedule.
 
 A third original-variable constraint couples scalar and vector service across the entire schedule. It proves that at 882 cycles the shift count plus optional vector choices is at most 919. The derivation uses positive precedence paths inside each possible final store and a four-tick startup bound. A separate scalar-only row caps the shift count at 915 regardless of optional vector choices. [All-horizon inequality and full-model decision](priced-service.md)
 
+At 882 cycles, the first mandatory LOAD must issue by tick 2. Selecting at least four optional vectors forces it to tick 0. Two source-derived constraints expose this connection to CP-SAT on the original clock and mode variables. [Weighted downstream work and five-tick startup proof](load-startup.md)
+
 ## What the model already implies
 
 The extractor finds 52,655 compulsory arithmetic lanes directly in the cumulatives. It counts mandatory unit issues and 3,816 Boolean switches with identical weighted demand on both sides. One vector issue costs eight lanes and one scalar issue costs one. The 39,944 potential arithmetic intervals keep their original presences. Unbalanced switches can add work and make no contribution to this lower bound.
