@@ -14,6 +14,20 @@ The rewritten minimization objective is the sum of the threshold Booleans, the t
 
 For every original assignment the added variables have a unique extension. The original domains and rows remain in their original positions, including sparse makespan domains and feasible makespans above the incumbent. The helper returns the signed index for `m ≤ h` at each band horizon so a caller can use the same Boolean when adding a proved horizon-specific row. It derives any new hint values from the original makespan hint.
 
+## Reduced native result
+
+All four arms used the original 3,338-variable reduced export with its 134-cycle hint and makespan domain of 42–478. The experiment added no cutoff or valid cuts. The independently replayed 97-cycle assignment was used for a separate witness check and was left out of the optimization runs.
+
+| Objective | Search | Status | Makespan | Lower bound | Consumed deterministic units |
+| --- | --- | --- | ---: | ---: | ---: |
+| Original | Default | FEASIBLE | 134 | 67 | 4.000045 |
+| Original | Core | FEASIBLE | 134 | 68 | 4.000120 |
+| Threshold band 95–98 | Default | FEASIBLE | 134 | 67 | 4.000027 |
+| Threshold band 95–98 | Core | FEASIBLE | 134 | 68 | 4.000081 |
+
+At this budget, core search raised the lower bound by one cycle with either objective. The threshold encoding produced the same incumbent and bound as the original under each search setting. [Raw results](threshold-objective-reduced.json)
+
+
 ## Reproduce
 
 Run these commands from the repository root under solver slot S, with Python OR-Tools 9.15.6755 available. Use the same native model for all four arms. The [reduced scheduler archive](../cpsat-lab-reduced/README.md) includes a backend-replayed 97-cycle schedule. The test checks that its complete assignment extends to a 97-value objective in the threshold model.
