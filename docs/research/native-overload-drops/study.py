@@ -114,7 +114,8 @@ def main():
     raw = gzip.decompress(args.model.read_bytes())
     if hashlib.sha256(raw).hexdigest() != SHA:
         raise ValueError("unexpected source model")
-    archive = json.loads(gzip.decompress(args.witness.read_bytes()))
+    witness_bytes = args.witness.read_bytes()
+    archive = json.loads(gzip.decompress(witness_bytes))
     if archive["source_sha256"] != SHA or archive["target"] != 882:
         raise ValueError("witness source or target mismatch")
     source = cp_model_pb2.CpModelProto.FromString(raw)
@@ -143,6 +144,10 @@ def main():
     r = solver.response_proto
     report = dict(
         source_sha256=SHA,
+        witness_gzip_sha256=hashlib.sha256(witness_bytes).hexdigest(),
+        workers=1,
+        random_seed=0,
+        wall_backstop_seconds=600,
         model_sha256=hashlib.sha256(serialized).hexdigest(),
         mode="fixed_hint_check" if args.verify else "optimization",
         budget=args.budget,

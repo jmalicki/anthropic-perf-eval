@@ -5,3 +5,24 @@ The source is the full [native 883 model](../native-proof-strength/README.md), u
 For each overloaded tick, the builder selects exactly the excess number of active unit issue intervals, 20 total. On these intervals only, their occurrence in the corresponding engine cumulative is replaced with a clone guarded by all original presence literals and `not drop`. A drop bit implies each original presence literal. The original interval constraints, all other resource occurrences, every other source constraint, original clock and encoding domains and all choices remain intact. The objective is the sum of the 20 drop bits. It supplies the complete witness with all 20 bits set as a hint. The selected 20 are a minimum set for this witness because its overloaded ticks are disjoint unit-issue slots; that is not a statement about another schedule.
 
 Every original 882 schedule extends to this model with all drop bits zero; conversely any zero-cost assignment satisfies the original 882 model. Thus a certified positive lower bound for the drop objective would exclude the full native 882 decision. Positive-cost assignments are diagnostic relaxations, not legal original schedules. A zero-cost solution still needs independent source-model validation and native replay before being presented as a physical schedule. No clock or mode is fixed by the formulation.
+
+The auxiliary protobuf SHA-256 is `50aa5e7391664f324745b9c5822db49ecc50838d9ccbe63151e4ccc4b5421604`; the archived witness gzip SHA-256 is `d35a4f322572d777d6f2682466a93c170bb7f895f3f8175d4565fb016eee5219`. With every variable fixed to the supplied hint, CP-SAT independently accepted cost 20 in 0.00000001 deterministic units; the resulting fixed-model bound of 20 is only a witness check, not a lower bound on the unrestricted auxiliary model. [Check receipt](witness-check.json) · [selected intervals](selected.json)
+
+In a separate unrestricted one-worker, seed-0 optimization with an eight-unit deterministic budget, CP-SAT returned `UNKNOWN` at 8.002121 deterministic units, 8,936 branches, seven conflicts, 8,160,745 integer propagations and 22,350 LP iterations. Its reported lower bound was −6; nonnegativity of the Boolean sum gives the stronger trivial bound zero. Before presolve CP-SAT accepted the complete 20-drop hint as feasible, but after presolve it reported an incomplete hint and returned no solver incumbent. The separate fixed-hint check above confirms the cost-20 assignment; it is not a reported incumbent from this optimization. There is no positive lower bound, zero-drop contender, native replay, or conclusion about the original 882 decision. [Optimization receipt](optimization.json)
+
+## Reproduce
+
+From the repository root with Python and OR-Tools 9.15.6755, use the shared solver slot. Each output directory must be new and have an existing parent. Both commands use one worker, seed zero and a 600-second wall-clock backstop; interruption by that backstop leaves a run incomplete at its consumed deterministic time.
+
+```sh
+run=$(mktemp -d "${TMPDIR:-/tmp}/native-drops.XXXXXX")
+uv run python scripts/build_slot.py run --slot S --who native-drop-check --purpose 'Check complete drop witness' --minutes 10 -- \
+  uv run python docs/research/native-overload-drops/study.py \
+  docs/research/native-proof-strength/native-control.pb.gz docs/research/native-overload-drops/witness.json.gz \
+  "$run/check" --verify --budget 1
+uv run python scripts/build_slot.py run --slot S --who native-drop-solve --purpose 'Optimize unrestricted drop objective' --minutes 20 -- \
+  uv run python docs/research/native-overload-drops/study.py \
+  docs/research/native-proof-strength/native-control.pb.gz docs/research/native-overload-drops/witness.json.gz \
+  "$run/solve" --budget 8
+python -m pytest -q tests/test_native_overload_drops.py
+```

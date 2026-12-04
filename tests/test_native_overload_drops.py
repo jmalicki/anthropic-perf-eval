@@ -23,6 +23,11 @@ def test_source_witness_selected_intervals_and_structure():
     assert Counter(x["resource"] for x in selected) == {"cumul_alu": 14, "cumul_valu": 6}
     drops = STUDY["transform"](p, vals, selected)
     assert len(drops) == 20
+    implications = {
+        tuple(c.bool_or.literals)
+        for c in p.constraints[len(source.constraints) :]
+        if c.HasField("bool_or") and c.name == "drop_requires_original_presence"
+    }
     for a, b in zip(source.constraints, p.constraints, strict=False):
         if a.name not in STUDY["RESOURCES"]:
             assert a == b
@@ -36,6 +41,9 @@ def test_source_witness_selected_intervals_and_structure():
                     original, clone = source.constraints[old], p.constraints[new]
                     assert original.interval == clone.interval
                     assert list(clone.enforcement_literal[:-1]) == list(original.enforcement_literal)
+                    drop = ~clone.enforcement_literal[-1]
+                    assert drop in drops
+                    assert all((~drop, literal) in implications for literal in original.enforcement_literal)
     assert p.solution_hint.values[-20:] == [1] * 20
 
 
