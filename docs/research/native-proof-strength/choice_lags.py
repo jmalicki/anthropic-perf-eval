@@ -154,13 +154,25 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("--horizon", type=int, required=True)
     parser.add_argument("--write-model", type=Path)
+    parser.add_argument("--group-summary", action="store_true", help="verify and report an exact producer OR partition")
     args = parser.parse_args()
     raw = read_model(args.source)
     proof, report = certify_middle(raw, args.horizon)
+    groups = None
+    if args.group_summary:
+        from choice_groups import add_group_budgets, choice_groups, group_summary
+
+        source = cp_model_pb2.CpModelProto.FromString(raw)
+        groups = choice_groups(source, proof["optional"])
+        unit = next(iter(proof["optional"].values()))
+        report["groups"] = group_summary(source, groups, optional_lane_budget(proof) // unit)
     if args.write_model:
         model = cp_model_pb2.CpModelProto.FromString(raw)
         add_source_lags(model, raw)
-        add_choice_cut(model, raw, args.horizon, {}, proof)
+        horizon_guard = len(model.variables)
+        summary = add_choice_cut(model, raw, args.horizon, {}, proof)
+        if groups is not None:
+            add_group_budgets(model, groups, summary["optional_budget_in_units"], horizon_guard)
         with args.write_model.open("xb") as out:
             out.write(model.SerializeToString())
     print(json.dumps(report, sort_keys=True))

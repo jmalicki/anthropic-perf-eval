@@ -43,6 +43,46 @@ def check_budget():
             assert valid(p, (a, b, c, short)) == expected
 
 
+def check_groups():
+    from choice_groups import add_group_budgets, choice_groups
+
+    p = cp_model_pb2.CpModelProto()
+    for i in range(5):
+        new_var(p, str(i), 0, 1)
+    for owner, members in ((3, (0, 1)), (4, (2,))):
+        terms = [(i, 1) for i in members]
+        linear(p, "need_consumer", terms, 1, MAX, owner)
+        linear(p, "no_consumer", terms, 0, 0, ~owner)
+    charged = dict.fromkeys(range(5), 8)
+    assert choice_groups(p, charged) == {3: {0, 1}, 4: {2}}
+    for values in product(range(2), repeat=5):
+        if valid(p, values):
+            groups = sum(values[3:])
+            consumers = sum(values[:3])
+            assert groups <= consumers
+            assert sum(values) >= 2 * groups
+            assert consumers == 0 or sum(values) >= consumers + 1
+    groups = choice_groups(p, charged)
+    raw = p.SerializeToString()
+    for budget in range(7):
+        augmented = cp_model_pb2.CpModelProto.FromString(raw)
+        guard = new_var(augmented, "short", 0, 1)
+        add_group_budgets(augmented, groups, budget, guard)
+        for assignment in product(range(2), repeat=6):
+            if valid(p, assignment) and (not assignment[5] or sum(assignment[:5]) <= budget):
+                assert valid(augmented, assignment)
+    # An inactive owner excluding fewer consumers fails to establish the OR.
+    p.constraints[1].linear.vars.pop()
+    p.constraints[1].linear.coeffs.pop()
+    try:
+        choice_groups(p, charged)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted incomplete group coverage")
+
+
 if __name__ == "__main__":
     check_lags()
     check_budget()
+    check_groups()

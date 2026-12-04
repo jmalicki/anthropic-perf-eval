@@ -122,3 +122,7 @@ python "$study/choice_lags.py" "$study/native-control.pb.gz" --horizon 882
 ```
 
 Pass `--write-model` with a new file path to save the strengthened unrestricted proto.
+
+The optional issues also admit an exact partition by shared producer. For each producer the source requires at least one selected consumer when the producer is active and zero selected consumers when it is inactive. The 67 consumer sets are disjoint and cover every charged select. Sixty-four groups each have one consumer. The other three each have 64 consumers. With at most six charged issues in total, at most three producers and at most five consumers can be active at 882. These deductions support an exhaustive split on the three shared producer bits, giving eight cases. When all three are off, all 192 of their consumers are off and at most three singleton consumers can issue. When all three are on, exactly one consumer per shared producer must issue and every singleton is off.
+
+Use `--group-summary` to validate the partition and report source owner IDs. Combined with `--write-model`, it also inserts the two family limits under the makespan guard.
