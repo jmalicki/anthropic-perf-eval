@@ -15,12 +15,12 @@ from endpoint import WEIGHT, objective_cap, read_model, require, tighten
 from prefix import CAPACITY, task_list
 
 
-def projection(proto, horizon, width, domain, ordinary, guarded, arms, tasks, translated=None):
+def projection(proto, horizon, width, domain, ordinary, guarded, arms, tasks, translated=None, *, artifacts=None):
     begin = horizon - width
     n = len(proto.variables)
     model = cp_model.CpModel()
     thresholds, decisions = {}, {}
-    candidate = {}
+    candidate, issue_symbols = {}, {}
     bins, work = defaultdict(list), defaultdict(list)
     charge = Counter()
     for resource, _, lit in tasks:
@@ -58,7 +58,7 @@ def projection(proto, horizon, width, domain, ordinary, guarded, arms, tasks, tr
         if not any(t is True for t in terms):
             model.add_bool_or(t for t in terms if t is not False)
 
-    for resource, clock, lit in tasks:
+    for task, (resource, clock, lit) in enumerate(tasks):
         active = arms.get(lit, {})
         lo = max(begin, domain[clock], active.get(clock, domain[clock]))
         hi = min(horizon - 1, -domain[n + clock], -active.get(clock + n, domain[clock + n]))
@@ -68,6 +68,8 @@ def projection(proto, horizon, width, domain, ordinary, guarded, arms, tasks, tr
         for tick in range(lo, hi + 1):
             terms = [ge(clock, tick), neg(ge(clock, tick + 1)), guard]
             issue = model.new_bool_var("")
+            if artifacts is not None:
+                issue_symbols[task, tick] = issue
             if translated is not None:
                 prior, shift = translated
                 active_now = lit is None or (prior[lit] if lit >= 0 else 1 - prior[~lit])
@@ -107,6 +109,8 @@ def projection(proto, horizon, width, domain, ordinary, guarded, arms, tasks, tr
     for (resource, _), issues in bins.items():
         model.add(sum(issues) <= CAPACITY[resource])
     model.maximize(sum(term for terms in work.values() for term in terms))
+    if artifacts is not None:
+        artifacts.update(issues=issue_symbols, guards=decisions, thresholds=thresholds, bins=bins, work=work)
     return model, candidate
 
 
