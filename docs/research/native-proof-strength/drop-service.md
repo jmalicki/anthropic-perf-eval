@@ -23,9 +23,21 @@ Their weighted sum gives the width-14 weighted row, with one lane of credit for 
 
 The archived seed uses `S=904, K=0, P₁₄=638, V₁₄=69`. This fixes `K₁₄=0` as well. At this mix the weighted width-14 row requires at least 53 dropped lanes because `C ≤ 8`. The separate vector row requires `Dᵥ ≥ 14−C+X`. Only six vector intervals can be dropped, so the seed mix forces all six, `C=8`, and `X=0`. The scalar row then requires at least five ALU drops. The resulting lower bound of 11 applies to the fixed seed mix with all actual store dates and individual modes free. The four-tick vector row also gives `Dᵥ ≥ 905 + K − S` for any schedule with `M ≤ 882`, so the 904-shift tier needs at least one drop even without fixing the startup counts. The six available VALU drops also force the 904-shift tier to use all 882 cycles. The width-three weighted row gives `Dₐ + 8Dᵥ ≥ 8K − 43` at H882, so choosing six or more optional VALUs also requires some dropped work.
 
-## Matched measurements
+## Matched root results
 
-The corrected width-14 rows use the certified middle subset. The paired root and unrestricted optimization comparisons are being rerun at four deterministic units per arm.
+Both models use the same served drop encoding, exact counters, source witness, seed zero, and four deterministic units per root arm. Every root run returned `UNKNOWN` with zero branches at the requested stop. [Construction and domain reports](drop-service-roots.json.gz)
+
+| Fixed aggregates | Reported cost range, reference → candidate | Reference deterministic units | Candidate deterministic units |
+| --- | --- | ---: | ---: |
+| Seed mix `S=904, K=0, P₁₄=638, V₁₄=69` | 0–20 → 11–20 | 0.583740 | 0.403982 |
+| Only `S=904` | 0–20 → 1–20 | 0.667958 | 0.452116 |
+| Free mix | 0–20 → 0–20 | 0.668096 | 0.668755 |
+
+The seed-mix candidate fixed all six VALU drop bits and reported at least five ALU drops. Fixing only the shift total left each drop bit individually free. The free-mix root raised the reported makespan lower bound from 880 to 881, the shift lower bound from 885 to 899, and the startup lower bounds from zero to 629 weighted lanes and 55 compulsory vectors. The upper bounds on full optional vector choices and width-14 middle choices narrowed from 36 and 33 to 13 each. The unrestricted drop lower bound remained zero.
+
+## Unrestricted optimization
+
+At four deterministic units per arm, both corrected models returned `FEASIBLE` at cost 20 and replayed the same complete assignment as the original 20-drop seed. The reference consumed 4.000836 deterministic units with 8,654 branches. The service model consumed 4.000421 with 8,586 branches. Neither recorded conflicts or LP iterations. The solver-reported bound moved from −6 to zero, which is also the lower bound implied by the nonnegative objective. Native 882-cycle feasibility remains unresolved. [Paired optimization receipt](drop-service-optimization.json)
 
 ## Reproduce
 
