@@ -234,7 +234,7 @@ def build(raw, archive):
     return baseline, model, mix, summary
 
 
-def optimize(model, budget, output):
+def optimize(model, raw, budget, output):
     solver = cp_model.CpSolver()
     p = solver.parameters
     p.num_workers = 1
@@ -253,6 +253,13 @@ def optimize(model, budget, output):
     if feasible:
         values = list(response.solution)
         require(not replay(model, values)["violations"], "reported optimizer witness failed replay")
+        cost = sum(values[i] for i in model.objective.vars)
+        require(cost == solver.objective_value, "reported cost differs from the drop assignment")
+        if cost == 0:
+            original = cp_model_pb2.CpModelProto.FromString(raw)
+            require(
+                not replay(original, values[: len(original.variables)])["violations"], "zero-drop native replay failed"
+            )
         output.write_text(json.dumps(values) + "\n")
     return {
         "status": name,
@@ -315,7 +322,7 @@ def main():
             print(json.dumps({label: report.report}), flush=True)
     if args.optimize:
         for label, model in (("baseline", baseline), ("candidate", candidate)):
-            result = optimize(model, args.budget, args.output / f"{label}-solution.json")
+            result = optimize(model, raw, args.budget, args.output / f"{label}-solution.json")
             (args.output / f"{label}.json").write_text(json.dumps(result, indent=2) + "\n")
             print(json.dumps({label: result}), flush=True)
 
