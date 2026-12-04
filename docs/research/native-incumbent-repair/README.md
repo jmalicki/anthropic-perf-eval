@@ -14,15 +14,17 @@ For full optimization the driver replaces only the solution hint and adds the ce
 
 ## Results
 
-| Arm | Model | Requested dtime | Consumed dtime | Status | Incumbent | Bound |
+| Arm | Model | Requested dtime | Consumed dtime | Status | Incumbent | Observed bound |
 | --- | --- | ---: | ---: | --- | ---: | ---: |
 | Tail cut retiming | Temporary proposal | 1 | 1.000001 | UNKNOWN | — | — |
-| Tail cut hint repair | Full native | 4 | 4.112783 | UNKNOWN | — | 882 |
+| Tail cut hint repair | Full native | 4 | 4.112783 | UNKNOWN | — | — |
 | Startup cut retiming | Temporary proposal | 1.2 | 0.00000306 | INFEASIBLE | — | — |
-| Startup cut hint repair | Full native | 4 | 4.007551 | UNKNOWN | — | 882 |
+| Startup cut hint repair | Full native | 4 | 4.007551 | UNKNOWN | — | — |
 | Scheduling LNS | Full native | 4 | 0.195972 | FEASIBLE, early stop | 883 | 882 |
+| Open startup encodings | Temporary proposal with original constraints | 2 | 2.000008 | UNKNOWN | — | — |
+| Open-encoding hint repair | Full native | 4 | 4.093752 | UNKNOWN | — | — |
 
-The tail proposal recorded 708,359 branches and 22,818 conflicts. Both full repair solves reported zero branches and returned no solution. The scheduling LNS arm stopped before its requested deterministic budget and returned a verified 883 assignment from a scheduling time-window neighborhood. The verified 883 incumbent from the original model remains available independently. [Solver receipt](results.json)
+The tail proposal recorded 708,359 branches and 22,818 conflicts. Both full repair solves reported zero branches and returned no solution. Every full solve receives the certified input floor of 882. The original repair runs did not instrument bound updates. The scheduling LNS arm stopped before its requested deterministic budget and returned a verified 883 assignment from a scheduling time-window neighborhood. Its reported bound equals the supplied floor. [Solver receipt](results.json)
 
 The startup proposal's infeasibility has a separate capacity explanation. Apply a radius of two around every compressed clock in the selected predecessor cone. Use the original integer domains, retain each issue interval active in the incumbent, keep arithmetic issue clocks centered at 36 or later fixed, and require makespan 882. Closing that temporary model's selected difference bounds yields these shortest overloaded windows.
 
@@ -34,6 +36,10 @@ The startup proposal's infeasibility has a separate capacity explanation. Apply 
 The LOAD guards are constant-encoding controls. The FLOW guards include 11 constant-encoding and 27 select controls. The count of unconditional intervals in either listed subset is below the corresponding capacity. Turning off a guarded interval may activate another interval, so these counts alone give no conclusion about the alternate-encoding case. The window certificate includes each original interval index and guard and the release and deadline derived in the temporary model. Its clock restrictions and selected presences apply only to the proposal. [Window certificate](windows.json)
 
 The alternate-encoding proposal restores the complete original constraint set, including the interval choices, RAW edges and scratch capacity. It leaves all 65 mode controls of the 59 operations referenced by these guards at their original domains, including alternative choices of the same operation. It temporarily fixes 4,046 other modes, keeps 15,175 later arithmetic clocks at their compressed values and narrows 3,121 other active clocks to their radius-two envelopes. An assignment from this temporary solve must pass the original model check before it becomes a complete hint for unrestricted optimization.
+
+The ordinary open-encoding proposal reported 315,449 branches and 68,449 conflicts before its deterministic stop. The full solve on the partial hint reported zero branches and returned no solution. These runs leave the exact model's 882-cycle target unresolved.
+
+The preferred-constant variant supplies the original ALU modes for c28, c50 and c2167 as hint values. The selected interval indices are 235428, 235449 and 235489, respectively. With these three modes substituted, the conditional difference-window audit finds no overloaded window across the five issue resources. The translated starting calendar still overfills four VALU slots, three load slots, and two FLOW slots, so the solve still has to schedule it. The preferred and ordinary variants have identical constraints and domains.
 
 ## Reproduce
 
@@ -66,3 +72,5 @@ python -m scripts.build_slot run --slot S --who native-alternate-encodings --min
   python "$study" "$model" --out /tmp/native-alternate-encodings --focus-before 36 \
   --proposal-budget 0 --open-window-encodings --open-budget 2 --budget 4 --backstop 170
 ```
+
+Add `--prefer-alu-constants` with a fresh output path to test the three ALU hints with the same budgets.

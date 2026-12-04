@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from collections import defaultdict, deque
 from gzip import decompress
 from hashlib import sha256
@@ -212,11 +213,27 @@ def solve(model, budget, wall, *, repair=False, lns=False):
         p.push_all_tasks_toward_start = True
         p.lns_initial_difficulty = 0.03
         p.lns_initial_deterministic_limit = 0.5
+    observed_bound = None
+
+    def record_bound(value):
+        nonlocal observed_bound
+        if math.isfinite(value):
+            observed_bound = value
+
+    optimization = model.proto.has_objective()
+    if optimization:
+        solver.best_bound_callback = record_bound
     status = solver.status_name(solver.solve(model))
     response = solver.response_proto
     if status == "MODEL_INVALID":
         raise ValueError(response.solution_info)
     stop = budget_stop(status, response.deterministic_time, budget, response.wall_time, wall)
+    incumbent = bound = None
+    if optimization:
+        if status in ("OPTIMAL", "FEASIBLE"):
+            incumbent, bound = response.objective_value, response.best_objective_bound
+        elif status == "UNKNOWN":
+            bound = observed_bound
     return {
         "status": status,
         "stop": stop,
@@ -224,8 +241,9 @@ def solve(model, budget, wall, *, repair=False, lns=False):
         "consumed_dtime": response.deterministic_time,
         "branches": response.num_branches,
         "conflicts": response.num_conflicts,
-        "bound": response.best_objective_bound,
-        "objective": response.objective_value if response.solution else None,
+        "objective_kind": "integer" if optimization else "feasibility",
+        "bound": bound,
+        "objective": incumbent,
         "parameters": str(p),
         "solver_origin": response.solution_info,
     }, list(response.solution)
@@ -326,13 +344,15 @@ def optimize(source, goal, floor, hint, args):
     for i, value in sorted(hint.items()):
         full.solution_hint.vars.append(i)
         full.solution_hint.values.append(value)
-    return solve(
+    report, values = solve(
         to_solver_model(full),
         args.budget,
         args.backstop,
         repair=args.arm == "repair",
         lns=args.arm == "lns",
     )
+    report["certified_input_floor"] = floor
+    return report, values
 
 
 def complete_hint(source, hint, budget, backstop):
@@ -346,6 +366,27 @@ def complete_hint(source, hint, budget, backstop):
         row.coeffs.append(1)
         row.domain.extend([value, value])
     return solve(to_solver_model(model), budget, backstop)
+
+
+def scalar_constant_hint(source, index, open_operations):
+    """Prefer the available single-ALU encoding of each opened constant."""
+    preferred = {}
+    for resource in source.constraints:
+        if resource.name != "cumul_alu":
+            continue
+        for j in resource.cumulative.intervals:
+            interval = source.constraints[j]
+            guards = interval.enforcement_literal
+            if len(guards) != 1 or guards[0] < 0:
+                continue
+            guard = guards[0]
+            op = index.owner.get(guard)
+            if op not in open_operations or not source.variables[guard].name.startswith("const_choice_enc_"):
+                continue
+            for i in index.members[op]:
+                if source.variables[i].name.startswith("const_choice_enc_"):
+                    preferred[i] = int(i == guard)
+    return preferred
 
 
 def retime_with_encodings(source, incumbent, goal, target, hint, windows, args):
@@ -394,6 +435,18 @@ def retime_with_encodings(source, incumbent, goal, target, hint, windows, args):
         partial[i] = value
         model.solution_hint.vars.append(i)
         model.solution_hint.values.append(value)
+    preferences = scalar_constant_hint(source, index, open_operations) if args.prefer_alu_constants else {}
+    for i, value in sorted(preferences.items()):
+        partial[i] = value
+        model.solution_hint.vars.append(i)
+        model.solution_hint.values.append(value)
+    calendar_audit = None
+    if preferences:
+        alternative = incumbent.copy()
+        for i, value in preferences.items():
+            alternative[i] = value
+        audit_args = argparse.Namespace(**(vars(args) | {"proposal_budget": 0, "window_audit": True}))
+        _, calendar_audit = propose(source, alternative, goal, target, audit_args)
     result, values = solve(to_solver_model(model), args.open_budget, args.backstop)
     result.update(
         open_operations=sorted(open_operations),
@@ -402,9 +455,13 @@ def retime_with_encodings(source, incumbent, goal, target, hint, windows, args):
         fixed_modes=fixed_modes,
         fixed_arithmetic_clocks=fixed_arithmetic,
         narrowed_clocks=narrowed_clocks,
+        fixed_proposal_goal=target,
         focus_before=args.focus_before,
         radius=args.radius,
+        preferred_controls={source.variables[i].name: value for i, value in preferences.items()},
     )
+    if calendar_audit is not None:
+        result["preferred_calendar_audit"] = calendar_audit
     return partial, result, values
 
 
@@ -423,6 +480,7 @@ def main():
     parser.add_argument("--completion-budget", type=float, default=1)
     parser.add_argument("--open-window-encodings", action="store_true")
     parser.add_argument("--open-budget", type=float, default=2)
+    parser.add_argument("--prefer-alu-constants", action="store_true")
     parser.add_argument("--radius", type=int, default=2)
     parser.add_argument("--seam", type=int, action="append")
     parser.add_argument("--around-parent", action="store_true")
@@ -434,6 +492,8 @@ def main():
     parser.add_argument("--backstop", type=int, default=300)
     parser.add_argument("--arm", choices=["complete", "hint", "repair", "lns"], default="repair")
     args = parser.parse_args()
+    if args.prefer_alu_constants and not args.open_window_encodings:
+        parser.error("ALU constant hints require the alternate-encoding proposal")
     if args.proposal_only and args.arm in ("complete", "lns"):
         parser.error("a proposal requires either the hint or repair arm")
     if args.open_window_encodings:
@@ -469,6 +529,7 @@ def main():
             return
         if report["proposal"]["hint_origin"] == "retiming proposal" and args.completion_budget:
             report["hint_completion"], completed = complete_hint(source, hint, args.completion_budget, args.backstop)
+            report["hint_completion"]["fixed_proposal_goal"] = target
             if completed:
                 verify_assignment(source, completed)
                 write(args.out / "proposal-solution.json", completed)
