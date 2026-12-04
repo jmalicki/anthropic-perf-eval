@@ -33,7 +33,7 @@ def reverse(p, origin=12027):
     return p
 
 
-def solve(proto, budget, output):
+def solve(proto, budget, output, arm):
     model = cp_model.CpModel()
     model.proto.parse_text_format(text_format.MessageToString(proto))
     error = model.validate()
@@ -50,9 +50,11 @@ def solve(proto, budget, output):
     status = solver.solve(model)
     r = solver.response_proto
     result = {
+        "source_sha256": SOURCE,
+        "arm": arm,
         "status": solver.status_name(status),
         "objective": solver.objective_value if status in (cp_model.FEASIBLE, cp_model.OPTIMAL) else None,
-        "bound": solver.best_objective_bound,
+        "bound": solver.best_objective_bound if status in (cp_model.FEASIBLE, cp_model.OPTIMAL) else None,
         "deterministic_time": r.deterministic_time,
         "branches": r.num_branches,
         "conflicts": r.num_conflicts,
@@ -93,7 +95,7 @@ def main():
         output = args.output / name
         output.mkdir()
         print("ARM", name, flush=True)
-        solve(model, args.budget, output)
+        solve(model, args.budget, output, name)
 
 
 if __name__ == "__main__":
