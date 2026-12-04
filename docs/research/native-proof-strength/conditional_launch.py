@@ -12,6 +12,7 @@ from ortools.sat.python import cp_model
 
 from choice_lags import add_choice_lags
 from cpsat_lab import compare_models
+from cpsat_lab._model import validate_budget
 from endpoint import read_model, require, tighten
 from global_service import build as build_global
 from optimizer import MAX, linear, new_var
@@ -211,6 +212,7 @@ def iff_at_least(model, clock, cut, name, hint):
 
 
 def experiment(raw, budget, witness_path=None):
+    validate_budget(budget)
     require(sha256(raw).hexdigest() == SOURCE_SHA, "wrong native source digest")
     baseline, global_proof = build_global(raw, 2)
     require(digest(baseline) == GLOBAL_SHA == global_proof["candidate_sha256"],
@@ -276,16 +278,24 @@ def experiment(raw, budget, witness_path=None):
                               comparison=result.report, domains=result.domains)), flush=True)
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--budget", type=float, default=2)
     parser.add_argument("--write-clipped-witness", type=Path)
     parser.add_argument("--replay-clipped-witness", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    try:
+        validate_budget(args.budget)
+    except ValueError as error:
+        parser.error(f"--budget: {error}")
     raw = read_model(args.source)
     if args.replay_clipped_witness:
         receipt = json.loads((HERE / "conditional-launch-receipt.json").read_text())
         replay_clipped_witness(raw, args.replay_clipped_witness, receipt)
     else:
         experiment(raw, args.budget, args.write_clipped_witness)
+
+
+if __name__ == "__main__":
+    main()

@@ -175,3 +175,26 @@ def test_replay_stages_outputs_and_refuses_replacement(monkeypatch, tmp_path, fa
         assert (link / "schedule.json").read_text() == "schedule"
         assert (link / "kernel.json").read_text() == "kernel"
         assert {path.name for path in link.iterdir()} == {"schedule.json", "kernel.json"}
+
+
+@pytest.mark.parametrize("invalid", ["inf", "-inf", "nan", "0", "-1"])
+def test_conditional_launch_rejects_budget_before_read_or_build(monkeypatch, capsys, invalid):
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
+        monkeypatch.syspath_prepend(str(root / folder))
+    import conditional_launch
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("invalid budget reached input, model construction, or solver")
+
+    raw = b"source"
+    monkeypatch.setattr(conditional_launch, "SOURCE_SHA", sha256(raw).hexdigest())
+    monkeypatch.setattr(conditional_launch, "read_model", unexpected)
+    monkeypatch.setattr(conditional_launch, "build_global", unexpected)
+    monkeypatch.setattr(conditional_launch.cp_model, "CpSolver", unexpected)
+    with pytest.raises(SystemExit) as error:
+        conditional_launch.main(["unused.pb", f"--budget={invalid}"])
+    assert error.value.code == 2
+    assert "finite and positive" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="finite and positive"):
+        conditional_launch.experiment(raw, float(invalid))
