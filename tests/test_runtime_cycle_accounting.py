@@ -141,8 +141,19 @@ def test_saved_kernel_records_only_nonstandard_node_counts(tmp_path):
 def test_validate_only_checks_node_count_and_accepts_bare_tape(tmp_path, monkeypatch, capsys):
     path = tmp_path / "kernel.json"
     instrs = [{"flow": [["halt"]]}]
-    cli = ["generate_ssa_kernel.py", "--validate-only", str(path), "--forest-height", "1", "--batch-size", "0",
-           "--rounds", "1", "--seed", "1"]
+    cli = [
+        "generate_ssa_kernel.py",
+        "--validate-only",
+        str(path),
+        "--forest-height",
+        "1",
+        "--batch-size",
+        "0",
+        "--rounds",
+        "1",
+        "--seed",
+        "1",
+    ]
     monkeypatch.setattr(sys, "argv", cli)
     accounting.save_kernel_to_json(instrs, path, 1, 0, 1, 1, n_nodes=2)
     assert accounting.main() == 1
@@ -166,10 +177,27 @@ def test_validate_only_checks_node_count_and_accepts_bare_tape(tmp_path, monkeyp
 def test_validate_build_refuses_custom_node_count_before_build(tmp_path, monkeypatch, capsys):
     kernel = tmp_path / "kernel.json"
     schedule = tmp_path / "schedule.json"
-    monkeypatch.setattr(sys, "argv", [
-        "generate_ssa_kernel.py", "--validate", "--use-greedy", "--forest-height", "1", "--n-nodes", "2",
-        "--batch-size", "8", "--rounds", "1", "--save-kernel", str(kernel), "--output-json", str(schedule),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "generate_ssa_kernel.py",
+            "--validate",
+            "--use-greedy",
+            "--forest-height",
+            "1",
+            "--n-nodes",
+            "2",
+            "--batch-size",
+            "8",
+            "--rounds",
+            "1",
+            "--save-kernel",
+            str(kernel),
+            "--output-json",
+            str(schedule),
+        ],
+    )
     with pytest.raises(SystemExit) as exc:
         accounting.main()
     assert exc.value.code == 2
