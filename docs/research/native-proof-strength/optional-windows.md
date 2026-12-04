@@ -2,6 +2,8 @@
 
 When two vector instructions sharing a producer and consumer both select their scalar alternatives, their sixteen scalar lanes compete for twelve ALU slots. Even with all absolute issue dates free, the two alternatives can require an extra tick between the producer and consumer. CP-SAT Lab looks for this condition using the original optional intervals, cumulative membership and guarded clock differences. The package API requires no compiler-specific names. [Proof and API](../../../packages/cpsat_lab/docs/optional-windows.md)
 
+The five-round, batch-32 compiler instance now has a proved optimum of **79 cycles**. Twenty implied constraints exposed a 79-cycle schedule at seed zero. The compiler emitted and checked the physical tape, and the original uncapped CP-SAT model proved it optimal with that schedule as a hint. The full-size instance remains between 882 and 883 cycles. [Reduced decision and optimization proofs](optional_pair_optimum_receipt.jsonl) · [Physical replay](optional-pair-native-witness/native-79.replay.json)
+
 ## How often does it matter?
 
 | Compiler export | Windows with a pair conflict | Pair constraints before screening | Pair constraints left after screening |
@@ -40,6 +42,8 @@ A second seed-zero run reproduced the 79-cycle assignment and its deterministic 
 
 The 79-cycle tape closes the previously recorded 79–97 interval on this exact reduced export. In the earlier run the original model had one extra constraint, makespan ≤ 133. Its feasible incumbent of 110 and lower bound of 79 rule out any source schedule below 79 because every such schedule would also satisfy the 133 cutoff. The new tape supplies the matching upper bound. [Earlier bound, original-model arm](../cpsat-lab-reduced/decision.json)
 
+Two direct CP-SAT queries confirm the optimum without using the extra ALU constraints. Adding only makespan ≤ 78 to the original model returned INFEASIBLE with zero branches in 0.00000022 deterministic units. Giving the original, uncapped optimization model the 79-cycle hint returned OPTIMAL with bound 79 in 0.761782868 units and 1,215 branches. Both used the earlier study's level-two linearization and probing settings. The cold matched experiment measures discovery, and these two queries establish optimality. [Direct proof receipts](optional_pair_optimum_receipt.jsonl)
+
 ## Reproduction
 
 From the repository root, use the project's Python environment with OR-Tools 9.15.6755 installed. The first two commands only scan the source. For a model-identity check, the objective driver accepts `--verify-only`.
@@ -53,3 +57,9 @@ python -m scripts.build_slot run --slot S --who optional-windows --purpose 'Nati
 ```
 
 The four-unit comparisons use the same objective driver, once with its default arguments and once with `--screened-only`. For the smaller compiler export, `optional_pair_reduced_calibration.py --case sorted --budget 8 --output result.json` writes a fresh report using the original makespan objective.
+
+Run `optional_pair_native_witness.py --replay "$study/optional-pair-native-witness/witness.json.gz"` to check every original constraint. Run the following under the same solver-slot convention to repeat the two direct optimality queries.
+
+```sh
+python -m scripts.build_slot run --slot S --who optional-optimum --purpose 'Five-round optimum proof' --minutes 5 -- python "$study/optional_pair_optimum.py"
+```
