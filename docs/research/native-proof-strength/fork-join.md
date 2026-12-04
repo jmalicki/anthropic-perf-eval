@@ -23,6 +23,18 @@ Signed clock closure on the uncapped source raises earliest dates on 17,696 dist
 | Original makespan domain | 17,696 | 0 | 3 / 0 | 880 → 880 |
 | Makespan ≤882 | 17,696 | 27,321 | 3 / 6 | 880 → 880 |
 
+## Native CP-SAT comparison
+
+At the H882 root with all original choices and dates free, the solver reported tighter domains on all 128 affected clocks. Lower limits rose for 96 and upper limits fell for 96. For example, c7130 changed from [117,799] to [117,793]. Both feasibility probes stopped at root with zero branches. [Raw reports, per-clock domains and optimization counters](fork-join-probes.jsonl)
+
+| Common root assumption at makespan ≤882 | Original result | With 64 rows | Original / strengthened deterministic time |
+| --- | --- | --- | ---: |
+| No further restrictions | UNKNOWN | UNKNOWN, 128 clock domains narrowed | 0.195497 / 0.195516 |
+| c7130 = 135 | c7771 ∈ [138,802] | c7771 ∈ [141,799] | 0.190396 / 0.190416 |
+| c7771 − c7130 ≤ 5, both dates free | UNKNOWN | INFEASIBLE | 0.195497 / 0.00000013 |
+
+With the original makespan objective, complete native hint, and no cutoff or pair restrictions, both four-deterministic-unit arms returned a feasible 883 schedule and a solver lower bound of 880. Consumption was 4.000378 and 4.001217 deterministic units, respectively. Branches changed from 8,936 to 8,858, LP iterations from 18,437 to 17,693, and integer propagations from 8,056,699 to 6,886,138. Neither arm reported a conflict. The stronger local clock propagation preserved the incumbent and reported objective bound at this budget.
+
 ## Reproduce
 
 From the repository root use the project OR-Tools environment.
