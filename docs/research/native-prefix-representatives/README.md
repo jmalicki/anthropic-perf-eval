@@ -27,6 +27,10 @@ Both compact forms replace all 2,169 potentially early guarded intervals in the 
 
 A smaller exact formulation avoids a separate clock Boolean for each optional issue. Its single indicator implies presence and `clock < 14`. Conversely, an active original presence with the indicator false implies `clock >= 14`. These three rows define an exact conjunction and leave the inactive clock free. Mandatory issue indicators use only the two clock bounds. This encoding adds 3,008 variables and 8,185 rows, preserving the exact early lane count for any assignment, including actual partial straddles. The complete 883 hint also replays in this variant. Call `make_compact(..., form="direct", ports=counts)` with an initially empty dictionary to populate exact per-engine `(indicator, issue multiplicity)` lists. Their sums reuse the same indicators and add no rows. [Exact direct construction](direct-receipt.json)
 
+## Matched H882 root propagation
+
+The actual-earliest counter reduced deterministic work from **0.652957 to 0.301037** units at the root, a 53.9% reduction. Both profiles stopped before branching without deciding H882. They reported identical domains for all **16,102** shared variables projected by the test, including 12,027 issue clocks, 3,816 shift choices, 256 FMA select choices, makespan, exact three-tick work and drain credit. Equal reported marginals do not prove equivalence of the relaxed service rows. [Matched root receipt](root-receipt.json)
+
 ## Reproduce
 
 Use the original native protobuf and the matching exact service export. The compactor verifies both archive hashes, recovers the archived startup-model hash, and checks the old prefix is used in the guarded service floor with coefficient +1 before relinking it. The source's objective, choices, clock constraints and hints are preserved.
