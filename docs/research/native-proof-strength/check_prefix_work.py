@@ -5,7 +5,7 @@ from itertools import product
 from ortools.sat import cp_model_pb2 as pb
 
 from endpoint import Issue
-from optimizer import add_prefix_work, linear, new_var, prefix_core_expression, prefix_quotient
+from optimizer import add_prefix_work, interior_optional_work, linear, new_var, prefix_core_expression, prefix_quotient
 
 
 def valid(model, values):
@@ -69,6 +69,19 @@ def check_factoring():
         assert (values[q] + credit >= rhs) == (work + 8 * credit >= residual)
 
 
+def check_optional_middle():
+    issues = [
+        Issue(0, "cumul_alu", 0, None, 3, 5),
+        Issue(1, "cumul_valu", 1, 2, 3, 5),
+        Issue(2, "cumul_valu", 1, ~2, 3, 5),
+        Issue(3, "cumul_valu", 1, 3, 2, 5),
+        Issue(4, "cumul_alu", 1, ~3, 3, 5),
+        Issue(5, "cumul_valu", 1, 4, 3, 7),
+        Issue(6, "cumul_valu", 1, 5, 3, 6),
+    ]
+    assert interior_optional_work(issues, 3, 7) == {~3: 1, 5: 8}
+
+
 def check_source_binding():
     source = pb.CpModelProto(name="source").SerializeToString()
     target = pb.CpModelProto(name="target")
@@ -82,5 +95,6 @@ def check_source_binding():
 
 if __name__ == "__main__":
     check_source_binding()
+    check_optional_middle()
     check_counter()
     check_factoring()
