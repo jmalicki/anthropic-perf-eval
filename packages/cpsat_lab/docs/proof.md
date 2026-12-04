@@ -1,0 +1,40 @@
+# Deterministic proof effort
+
+`compare_proof_effort(baseline, candidate, *, deterministic_budget=8, random_seed=0)` runs both inputs with one worker, the same signed 32-bit integer seed (zero by default), and the same finite, positive deterministic budget per arm. It uses each model's original objective, constraints, assumptions, decision strategies, and hints. An arm can be a live `CpModel`, a protobuf `CpModelProto`, serialized protobuf bytes, or a path to a binary model.
+
+Provide two models of the same instance and use the same assumptions and objective units. Both arms must be feasibility models or encode the same objective direction. The library checks the direction in the input models. Establish equivalence of the formulations separately, including any objective-domain restrictions. Keep hints and decision strategies equivalent if the experiment isolates a formulation change. Differences in those inputs can also change search effort.
+
+Run this example from the package source directory with `cpsat-lab` installed.
+
+```python
+import json
+
+from cpsat_lab.proof import compare_proof_effort
+from examples.service_capacity import build
+
+result = compare_proof_effort(
+    build(expose_capacity=False),
+    build(expose_capacity=True),
+    deterministic_budget=1,
+)
+print(json.dumps(result, indent=2))
+```
+
+Both service capacity models attain and prove the same maximum of two jobs. The candidate adds an implied upper bound. On this small instance both solves can finish during presolve. [Service capacity example](../examples/service_capacity.py)
+
+## Reading the report
+
+The report includes the OR-Tools version, explicit solver parameters, objective sense, and requested budget. Each arm identifies its input bytes by SHA-256 and reports the solver status, deterministic time consumed, branches, conflicts, and `objective_kind` (`integer`, `floating_point`, or `none`). Deterministic time includes presolve. CP-SAT checks its limit at intervals, so reported consumption can slightly exceed the requested budget. Compare results using the same solver version, parameters, and execution environment. [CP-SAT parameters](https://github.com/google/or-tools/blob/v9.15/ortools/sat/sat_parameters.proto)
+
+| Arm status | Incumbent | Best objective bound |
+| --- | --- | --- |
+| `OPTIMAL` or `FEASIBLE` with an objective | Value of the returned solution | Final bound in the input objective's units |
+| `UNKNOWN` with an integer objective | `null` | Latest finite bound reported through the bound callback, or `null` if no such bound was observed |
+| `UNKNOWN` with a floating-point objective | `null` | `null` |
+| `INFEASIBLE` or any feasibility solve | `null` | `null` |
+
+The bound is a lower bound for minimization and an upper bound for maximization. A tighter bound moves up for minimization and down for maximization. A zero observed through the callback is a valid reported value. An `OPTIMAL` status for a feasibility model indicates a witness. Invalid inputs raise an error. [Response fields and statuses](https://github.com/google/or-tools/blob/v9.15/ortools/sat/cp_model.proto)
+
+For a floating-point objective, `objective_scaling_exact` records whether OR-Tools reports that its internal integer scaling was exact. The field is `null` when scaling information is unavailable or the objective is integer or absent. OR-Tools can return `OPTIMAL` after optimizing a scaled approximation with an open gap in the original objective. Assess floating-point runs using the incumbent and corrected final bound together, at the precision required by the experiment. [OR-Tools floating-point objective postprocessing](https://github.com/google/or-tools/blob/v9.15/ortools/sat/cp_model_solver.cc#L2450-L2507)
+
+Compare deterministic effort to completion when both arms establish the same result. If a solve exhausts its budget, compare the incumbent and bound at that budget. To study progress over several budgets, rerun the pair from the original snapshots at each budget. A run interrupted by an external wall-clock backstop is incomplete. Record its consumed deterministic time when available.
