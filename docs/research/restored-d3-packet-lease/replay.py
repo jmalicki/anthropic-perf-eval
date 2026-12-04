@@ -21,10 +21,14 @@ EXPECTED_CYCLES = {
     "anchor-mirror": 887,
     "anchor-16": 888,
     "anchor": 889,
+    "anchor-chain": 888,
 }
 
 
 def build_options(plan, variant):
+    chain = variant == "anchor-chain"
+    if chain:
+        variant = "anchor"
     options = deepcopy(plan["build_options"])
     if variant != "control":
         shallow, deep, distal = options["packet_records"]
@@ -40,6 +44,8 @@ def build_options(plan, variant):
         if variant == "anchor":
             distal.update(lookup="anchor")
             options["packet_address_reuse_prefix"][7] = 0
+    if chain:
+        options["packet_records"][1]["anchor"]["chain_setup_offsets"] = True
     return options
 
 
@@ -93,11 +99,14 @@ def replay(out, plan, variant, expected_cycles):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--variant", choices=EXPECTED_CYCLES)
     args = parser.parse_args()
     args.out.mkdir()
     plan = json.loads((ROOT / "docs/studies/stage1-graded-883-plan.json").read_bytes())
     results = []
-    for variant, cycles in EXPECTED_CYCLES.items():
+    variants = [args.variant] if args.variant else EXPECTED_CYCLES
+    for variant in variants:
+        cycles = EXPECTED_CYCLES[variant]
         row = replay(args.out / variant, plan, variant, cycles)
         print(json.dumps(row), flush=True)
         results.append(row)
