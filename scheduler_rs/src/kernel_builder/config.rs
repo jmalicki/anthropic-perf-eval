@@ -2267,6 +2267,7 @@ pub enum TransformKind {
     TreeAccess,
     /// Forward a preceding store of the same value width to an in-bounds load.
     MemoryForward,
+    LoadedAddressField,
     /// Share one in-bounds vector read among adjacent scalar loads.
     CoalesceLoads,
     /// Read the header pointers with one vector load from the zero word, and drop `p + 0`
@@ -2316,7 +2317,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 34] = [
+    pub const ALL: [TransformKind; 35] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2331,6 +2332,7 @@ impl TransformKind {
         TransformKind::EarlySelectBit,
         TransformKind::TreeAccess,
         TransformKind::MemoryForward,
+        TransformKind::LoadedAddressField,
         TransformKind::CoalesceLoads,
         TransformKind::MemoryBankSelect,
         TransformKind::MemoryBankSelectForceOne,
@@ -2385,6 +2387,7 @@ impl TransformKind {
             TransformKind::EarlySelectBit => "early-select-bit",
             TransformKind::TreeAccess => "tree-access",
             TransformKind::MemoryForward => "memory-forward",
+            TransformKind::LoadedAddressField => "loaded-address-field",
             TransformKind::CoalesceLoads => "coalesce-loads",
             TransformKind::MemoryBankSelect => "memory-bank-select",
             TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",
