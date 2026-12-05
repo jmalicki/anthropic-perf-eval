@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::pipeline::PipelineContext;
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
+use crate::types::{ConstEncoding, Engine, Opcode, Operand, SsaOp, VReg};
 
 use super::graph::SsaGraph;
 use super::values::{MemoryLayout, ValueFacts};
@@ -106,8 +106,37 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
                 return false;
             }
             let mut checked = op.clone();
-            if matches!(checked.opcode, Opcode::Const | Opcode::ConstChoice) {
-                checked.produces_constant = None;
+            if checked.produces_constant.is_some_and(|word| known(checked.dest.unwrap_or(v)) != Some(word as u32)) {
+                return false;
+            }
+            checked.produces_constant = None;
+            if checked.opcode == Opcode::ConstChoice {
+                let [Operand::Imm(literal)] = checked.srcs.as_slice() else { return false };
+                let expected = *literal as u32;
+                let valid = checked.const_alternatives.as_ref().is_some_and(|encodings| {
+                    !encodings.is_empty()
+                        && encodings.iter().all(|enc| match enc {
+                            ConstEncoding::Load => true,
+                            ConstEncoding::AddImm { value } => *value as u32 == expected,
+                            ConstEncoding::Add { a_value, b_value } => {
+                                (*a_value as u32).wrapping_add(*b_value as u32) == expected
+                            }
+                            ConstEncoding::Sub { a_value, b_value } => {
+                                (*a_value as u32).wrapping_sub(*b_value as u32) == expected
+                            }
+                            ConstEncoding::Mul { a_value, b_value } => {
+                                (*a_value as u32).wrapping_mul(*b_value as u32) == expected
+                            }
+                            ConstEncoding::Shift { base_value, shift_amount } => {
+                                *shift_amount < 32
+                                    && (*base_value as u32).wrapping_shl(*shift_amount as u32) == expected
+                            }
+                        })
+                });
+                if !valid {
+                    return false;
+                }
+                checked.const_alternatives = None;
             }
             if !plain(&checked)
                 || ordered.contains(&op.id)
@@ -317,24 +346,76 @@ mod tests {
         assert_eq!(ctx.alt_groups[0].implementations[1].ops.len(), 2);
         assert_eq!(offer(&mut fixture(true, 1), 0).unwrap(), 0);
         assert_eq!(offer(&mut fixture(false, 3), 0).unwrap(), 0);
+        let mut malformed = fixture(false, 1);
+        let four = malformed
+            .ops
+            .iter_mut()
+            .find(|op| op.opcode == Opcode::ConstChoice && op.srcs == [Operand::Imm(4)])
+            .unwrap();
+        four.const_alternatives.as_mut().unwrap().push(ConstEncoding::AddImm { value: 5 });
+        assert_eq!(offer(&mut malformed, 0).unwrap(), 0);
+        let mut ordered = fixture(false, 1);
+        let store = ordered.ops.iter().find(|op| op.engine == Engine::Store).unwrap().id;
+        let root = ordered.ops.iter_mut().rev().find(|op| op.opcode == Opcode::Vselect).unwrap();
+        root.dep_ids.insert(store);
+        assert_eq!(offer(&mut ordered, 0).unwrap(), 0);
     }
 
     #[test]
     fn both_arms_preserve_full_memory() {
-        use crate::cpsat_scheduler::alt_groups::{resolve, AltResolution};
+        use crate::cpsat_scheduler::alt_groups::{resolve, AltResolution, Optional};
         use crate::kernel_builder::transform::interp;
         let mut ctx = fixture(false, 1);
         assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
         let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
         let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap();
         let cycles = vec![0; expansion.ops.len()];
-        let program = |chosen| SsaProgram {
-            ops: resolve(&expansion, &cycles, &AltResolution { chosen: vec![chosen], ..Default::default() }).unwrap(),
-            vreg_def: HashMap::new(),
-            vreg_count: ctx.vreg_count,
-            const_alternatives: Vec::new(),
-            zero_vreg: ctx.zero_vreg,
-            vector_group_lanes: ctx.vector_group_lanes.clone(),
+        let program = |chosen| {
+            let mut present: Vec<_> = expansion
+                .optional
+                .iter()
+                .map(|o| match o {
+                    None => true,
+                    Some(Optional::Impl { k, .. }) => *k == chosen,
+                    Some(Optional::Producer { .. }) => false,
+                })
+                .collect();
+            loop {
+                let mut changed = false;
+                for (i, op) in expansion.optional.iter().enumerate() {
+                    if let Some(Optional::Producer { readers }) = op {
+                        if !present[i] && readers.iter().any(|&r| present[r]) {
+                            present[i] = true;
+                            changed = true;
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            let absent_producers = expansion
+                .optional
+                .iter()
+                .enumerate()
+                .filter_map(|(i, o)| (matches!(o, Some(Optional::Producer { .. })) && !present[i]).then_some(i))
+                .collect::<std::collections::BTreeSet<_>>();
+            if chosen == 1 {
+                assert!(absent_producers.len() >= 3);
+            }
+            SsaProgram {
+                ops: resolve(
+                    &expansion,
+                    &cycles,
+                    &AltResolution { chosen: vec![chosen], absent_producers, ..Default::default() },
+                )
+                .unwrap(),
+                vreg_def: HashMap::new(),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: Vec::new(),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes.clone(),
+            }
         };
         for seed in [0u32, 1, 0x80000000, u32::MAX] {
             let mut a: Vec<_> = (0..64).map(|i| seed.wrapping_add(i * 7919)).collect();
