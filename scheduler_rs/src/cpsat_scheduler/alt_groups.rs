@@ -23,7 +23,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
 use crate::kernel_builder::round_budget::ScratchAliases;
+use crate::kernel_builder::transform::pure_cse;
 use crate::schedule_constraints::{remap_resolved_constraints, ScheduleConstraint};
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 
@@ -267,6 +269,14 @@ impl Expansion {
                 }
             }
         }
+        if !address_bindings.is_empty() {
+            if out.iter().zip(&optional).any(|(op, presence)| {
+                presence.is_some() && (op.is_memory_op() || crate::kernel_builder::emit_ssa::is_dce_root(op))
+            }) {
+                return Err("address bindings cannot mix with optional effects".into());
+            }
+            materialize_memory_dependencies(&mut out[..n])?;
+        }
         let mut value_readers: HashMap<VReg, Vec<usize>> = HashMap::new();
         let mut readers: Vec<Vec<usize>> = vec![Vec::new(); out.len()];
         for (i, op) in out.iter().enumerate() {
@@ -376,10 +386,10 @@ impl Expansion {
                 if optional[i].is_some()
                     || readers[i].is_empty()
                     || roots(&out[i])
+                    // dep_ids can also carry effect ordering. Only known pure
+                    // definitions may disappear because a binding removes their last use.
                     || (!address_bindings.is_empty()
-                        && (out[i].live_out
-                            || matches!(out[i].engine, Engine::Load | Engine::Store)
-                            || matches!(out[i].opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv)))
+                        && (out[i].live_out || !out[i].dest.is_some_and(|dest| pure_cse::supported(&out[i], dest))))
                     || out[i].keep_live.is_some()
                     || choice
                 {

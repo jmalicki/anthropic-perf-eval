@@ -497,11 +497,14 @@ mod tests {
     #[cfg(feature = "cpsat")]
     #[test]
     fn scheduling_each_bound_arm_preserves_effects_and_full_memory() {
-        use crate::cpsat_scheduler::alt_groups::apply_resolution;
+        use crate::cpsat_scheduler::alt_groups::{apply_resolution, AltGroup, AltImpl, Expansion};
         use crate::cpsat_scheduler::{schedule_ssa_cpsat, CpsatStatus, SsaCpsatHints};
+        use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
         use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
         use crate::kernel_builder::pipeline::PipelineContext;
         use crate::kernel_builder::transform::tests::replay_lowered_fixture;
+        use crate::schedule_constraints::ScheduleConstraint;
+        use crate::types::{SlotVal, SsaOp};
 
         let effects = |ops: &[crate::types::SsaOp]| {
             ops.iter()
@@ -509,11 +512,36 @@ mod tests {
                 .map(|op| (op.id, op.opcode, op.dest, op.mem_loc, op.mem_deps.clone()))
                 .collect::<Vec<_>>()
         };
-        for (choice, expected_cycles) in [(0, 21), (1, 22)] {
+        for (choice, expected_cycles, include_pause) in [(0, 21, false), (1, 22, false), (1, 22, true)] {
             let mut ctx = PipelineContext::new(fixture(Fixture::Equal), comparison_config(false, false));
             ctx.run_unplaced_pipeline(true).unwrap();
             assert_eq!(offer_loaded_address_field(&mut ctx).unwrap(), 1);
-            let original_effects = effects(&ctx.ops);
+            let pause = include_pause.then(|| {
+                let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+                let pack = ctx.alt_groups[0].inline_ops[0];
+                let index = ctx.ops.iter().position(|op| op.id == pack).unwrap();
+                ctx.ops[index].dep_ids.insert(id);
+                ctx.ops.insert(0, SsaOp::new(id, Engine::Flow, Opcode::Pause, None, Vec::new()));
+                id
+            });
+            if let Some(id) = pause {
+                let mut groups = ctx.alt_groups.clone();
+                groups.push(AltGroup {
+                    inline_ops: vec![id],
+                    outputs: Vec::new(),
+                    address_bindings: Vec::new(),
+                    implementations: ["pause", "omit"]
+                        .into_iter()
+                        .map(|name| AltImpl { name: name.into(), ops: Vec::new(), outputs: Vec::new() })
+                        .collect(),
+                });
+                let roots = |op: &SsaOp| op.engine == Engine::Store;
+                let error = Expansion::build(&ctx.ops, &groups, &roots, Some(&ctx.vector_group_lanes)).unwrap_err();
+                assert!(error.contains("cannot mix with optional effects"), "{error}");
+            }
+            let mut original = ctx.ops.clone();
+            materialize_memory_dependencies(&mut original).unwrap();
+            let original_effects = effects(&original);
             let mut solve = schedule_ssa_cpsat(
                 &ctx.ops,
                 ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(ctx.cpsat_scratch_budget()),
@@ -544,9 +572,28 @@ mod tests {
             )
             .unwrap();
             assert_eq!(effects(&ctx.ops), original_effects);
+            assert_eq!(ctx.ops.iter().find(|op| op.opcode == Opcode::Pause).map(|op| op.id), pause);
             for binding in &ctx.alt_groups[0].address_bindings {
-                let op = ctx.ops.iter().find(|op| op.id == binding.reader_id).unwrap();
-                assert_eq!(op.srcs == [Operand::VReg(binding.field)], choice == 1);
+                let reader = ctx.ops.iter().position(|op| op.id == binding.reader_id).unwrap();
+                assert_eq!(ctx.ops[reader].srcs == [Operand::VReg(binding.field)], choice == 1);
+                let packet = ctx
+                    .ops
+                    .iter()
+                    .position(|op| {
+                        op.dest
+                            .and_then(|v| ctx.vector_group_lanes.get(&v))
+                            .is_some_and(|lanes| lanes.contains(&binding.field))
+                    })
+                    .unwrap();
+                assert_eq!(
+                    solve.schedule_constraints.contains(&ScheduleConstraint::Precedence {
+                        consumer_idx: reader,
+                        dep_idx: packet,
+                        result_offset: 1,
+                        dep_is_shifted: false,
+                    }),
+                    choice == 1
+                );
             }
             ctx.final_metrics.cycles = solve.makespan;
             ctx.final_decisions.const_choice_encoding = solve.const_choice_encoding;
@@ -554,8 +601,14 @@ mod tests {
             ctx.run_pass(&LowerToOpsPass).unwrap();
             let lowered = ctx.lowered_ops.as_ref().unwrap();
             assert_eq!(lowered.iter().map(|op| op.cycle).max().unwrap() as usize + 1, expected_cycles);
+            let data_ops: Vec<_> = lowered
+                .iter()
+                .filter(|op| !matches!(&op.slot[0], SlotVal::Str(name) if name == "pause"))
+                .cloned()
+                .collect();
+            assert_eq!(lowered.len() - data_ops.len(), usize::from(include_pause));
             for (mut input, expected) in layouts() {
-                replay_lowered_fixture(lowered, &mut input);
+                replay_lowered_fixture(&data_ops, &mut input);
                 assert_eq!(input, expected);
             }
             eprintln!(

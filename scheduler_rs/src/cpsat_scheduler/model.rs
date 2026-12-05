@@ -5551,7 +5551,7 @@ pub fn schedule_ssa_cpsat(
 
             // Build schedule constraints once (same as CP-SAT; used for active-set binding list and bulk-move).
             // Use final_asap/final_alap so exported Domain bounds match the cycle var domains the solver used.
-            let schedule_constraints = crate::schedule_constraints::build_ssa_schedule_constraints(
+            let mut schedule_constraints = crate::schedule_constraints::build_ssa_schedule_constraints(
                 ops,
                 &op_id_to_idx,
                 &final_asap,
@@ -5562,6 +5562,21 @@ pub fn schedule_ssa_cpsat(
                 &select_fma_op_ids,
                 horizon as i32,
             );
+
+            if let (Some(expansion), Some(vars)) = (&alt_exp, &alt_vars) {
+                for binding in expansion.address_bindings.values() {
+                    if vars.u[binding.group][1].solution_value(&response)
+                        && !ops[binding.reader].dep_ids.contains(&ops[binding.producer].id)
+                    {
+                        schedule_constraints.push(crate::schedule_constraints::ScheduleConstraint::Precedence {
+                            consumer_idx: binding.reader,
+                            dep_idx: binding.producer,
+                            result_offset: 1,
+                            dep_is_shifted: false,
+                        });
+                    }
+                }
+            }
 
             // Makespan active set: which constraints are binding at the solution (hold with equality).
             if verbose {

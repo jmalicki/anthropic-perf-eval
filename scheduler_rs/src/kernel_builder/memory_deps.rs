@@ -240,6 +240,27 @@ pub fn compute_memory_dependencies_with_sinks(
     ops: &mut [SsaOp],
     shape: Option<(usize, usize)>,
 ) -> Result<MemDepStats, String> {
+    compute_memory_edges(ops, shape, true)
+}
+
+/// Preserve every alias edge when data paths may change between implementations.
+/// Keep existing edges too, including any ordering supplied by the caller.
+pub(crate) fn materialize_memory_dependencies(ops: &mut [SsaOp]) -> Result<(), String> {
+    let original: Vec<_> = ops.iter().map(|op| op.mem_deps.clone()).collect();
+    compute_memory_edges(ops, None, false)?;
+    for (op, extra) in ops.iter_mut().zip(original) {
+        op.mem_deps.extend(extra);
+        op.mem_deps.sort_unstable();
+        op.mem_deps.dedup();
+    }
+    Ok(())
+}
+
+fn compute_memory_edges(
+    ops: &mut [SsaOp],
+    shape: Option<(usize, usize)>,
+    prune_implied: bool,
+) -> Result<MemDepStats, String> {
     for op in ops.iter_mut() {
         op.mem_deps.clear();
     }
@@ -338,7 +359,8 @@ pub fn compute_memory_dependencies_with_sinks(
         stats.computed += edges.len();
         let cap = edges.iter().map(|(_, k)| k.latency()).max().unwrap_or(0);
         let floor = edges.iter().map(|&(s, _)| s).min().unwrap_or(tgt);
-        let reach = capped_path_latency_to(ops, &id_to_idx, tgt, floor, cap)?;
+        let reach =
+            if prune_implied { capped_path_latency_to(ops, &id_to_idx, tgt, floor, cap)? } else { HashMap::new() };
         let mut keep: Vec<(usize, MemEdgeKind)> = Vec::new();
         for &(src, kind) in edges {
             let implied = reach.get(&src).map_or(false, |&l| l >= kind.latency());
@@ -809,6 +831,7 @@ mod tests {
         // Implied: vload values[0..8] -> xor -> vstore values[0..8]
         emit.set_next_mem_loc(block(0));
         let loaded = emit.emit_vload(addr);
+        let implied_load = emit.ops.len() - 1;
         let changed = emit.emit_valu(Opcode::Xor, loaded, loaded);
         emit.set_next_mem_loc(block(0));
         emit.emit_vstore(addr, changed);
@@ -831,6 +854,11 @@ mod tests {
         assert!(emit.ops[implied_store].mem_deps.is_empty(), "the xor path implies the WAR edge");
         assert_eq!(emit.ops[kept_store].mem_deps, vec![(emit.ops[kept_load].id, MemEdgeKind::War)]);
         assert_eq!((stats.computed, stats.implied, stats.kept), (2, 1, 1));
+
+        // Alternative binding may remove the XOR dependency path.
+        materialize_memory_dependencies(&mut emit.ops).unwrap();
+        assert_eq!(emit.ops[implied_store].mem_deps, vec![(emit.ops[implied_load].id, MemEdgeKind::War)]);
+        assert_eq!(emit.ops[kept_store].mem_deps, vec![(emit.ops[kept_load].id, MemEdgeKind::War)]);
     }
 
     /// A memory op without a location is an error, never a conservative edge.
