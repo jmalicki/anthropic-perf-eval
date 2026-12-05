@@ -6,48 +6,91 @@
 use std::collections::HashSet;
 
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
-use crate::kernel_builder::emit_ssa::is_dce_root;
 use crate::kernel_builder::pipeline::PipelineContext;
+use crate::kernel_builder::round_budget::ScratchAliases;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 
 use super::graph::SsaGraph;
 use super::pure_cse::supported;
 
-fn minus_one_broadcast(graph: &SsaGraph, vector: VReg) -> Option<usize> {
+fn minus_one_broadcast(graph: &SsaGraph, vector: VReg, ordered: &HashSet<usize>) -> Option<usize> {
     let broadcast = graph.def_index(vector)?;
     let op = &graph.ops[broadcast];
     let (Engine::Valu, Opcode::Vbroadcast, [Operand::VReg(scalar)]) = (op.engine, op.opcode, op.srcs.as_slice()) else {
         return None;
     };
-    if !scalar.is_scalar() || !vector.is_vector() {
+    if !supported(op, vector)
+        || !scalar.is_scalar()
+        || ordered.contains(&op.id)
+        || op.earliest_issue.is_some()
+        || graph.is_kept_live(vector)
+        || !op.fma_only_deps.is_empty()
+        || !op.vselect_only_deps.is_empty()
+    {
         return None;
     }
-    let scalar = &graph.ops[graph.def_index(*scalar)?];
-    matches!(
-        (scalar.engine, scalar.opcode, scalar.srcs.as_slice()),
-        (Engine::Load, Opcode::Const | Opcode::ConstChoice, [Operand::Imm(word)])
-            if *word as u32 == u32::MAX
-    )
-    .then_some(op.id)
+    let literal = graph.def_op(*scalar)?;
+    if graph.const_value(*scalar)? as u32 != u32::MAX
+        || literal.engine != Engine::Load
+        || literal.srcs.len() != 1
+        || literal.keep_live.is_some()
+        || literal.earliest_issue.is_some()
+        || literal.trace_id.is_some()
+        || ordered.contains(&literal.id)
+        || !literal.dep_ids.is_empty()
+        || !literal.fma_only_deps.is_empty()
+        || !literal.vselect_only_deps.is_empty()
+        || !literal.mem_deps.is_empty()
+        || !op.mem_deps.is_empty()
+        || op.dep_ids.len() != 1
+        || !op.dep_ids.contains(&literal.id)
+    {
+        return None;
+    }
+    Some(op.id)
 }
 
-fn observable(op: &SsaOp) -> bool {
-    op.is_memory_op()
-        || is_dce_root(op)
-        || op.live_out
-        || op.trace_id.is_some()
-        || matches!(op.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv)
+fn root(op: &SsaOp) -> bool {
+    // These are the roots in the whole-kernel model and its resolver.
+    op.engine == Engine::Store || op.trace_id.is_some()
 }
 
 pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize, String> {
     // A conditional jump or barrier may name the inline op through sequencing
     // edges that are independent of data uses.
-    if ctx.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Barrier)) {
+    if ctx
+        .ops
+        .iter()
+        .any(|op| op.live_out || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Barrier))
+    {
         return Ok(0);
     }
     let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
-    if !graph.redefined().is_empty() {
+    if !graph.redefined().is_empty()
+        || ctx.zero_vreg.is_some_and(|zero| graph.def_index(zero).is_some() || graph.element_of(zero).is_some())
+    {
         return Ok(0);
+    }
+    // AltGroup remaps reads of a declared output, including decomposed address
+    // lanes. Independent order edges cannot follow that substitution.
+    let aliases = ScratchAliases::new(&ctx.vector_group_lanes, |v| graph.def_index(*v).is_some());
+    let mut ordered = HashSet::new();
+    for reader in &ctx.ops {
+        let value_defs: HashSet<_> = reader
+            .reads()
+            .flat_map(|v| aliases.resolve_owned(v))
+            .filter_map(|owner| graph.def_op(owner).map(|producer| producer.id))
+            .collect();
+        ordered.extend(reader.dep_ids.iter().filter(|id| !value_defs.contains(id)).copied());
+        ordered.extend(reader.mem_deps.iter().map(|&(id, _)| id));
+        ordered.extend(reader.fma_only_deps.iter().chain(&reader.vselect_only_deps).copied());
+        ordered.extend(
+            reader
+                .delta_vreg
+                .into_iter()
+                .flat_map(|v| aliases.resolve_owned(v))
+                .filter_map(|v| graph.def_op(v).map(|producer| producer.id)),
+        );
     }
     let reserved: HashSet<_> = ctx.alt_groups.iter().flat_map(|g| g.inline_ops.iter().copied()).collect();
     let live = graph.live();
@@ -69,8 +112,9 @@ pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Resu
         };
         if !live[index]
             || !supported(op, dest)
-            || observable(op)
             || reserved.contains(&op.id)
+            || ordered.contains(&op.id)
+            || graph.is_kept_live(dest)
             || op.earliest_issue.is_some()
             || !op.mem_deps.is_empty()
             || !op.fma_only_deps.is_empty()
@@ -81,9 +125,9 @@ pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Resu
         {
             continue;
         }
-        let Some((x, multiplier, definer)) = minus_one_broadcast(&graph, *b)
+        let Some((x, multiplier, definer)) = minus_one_broadcast(&graph, *b, &ordered)
             .map(|definer| (*a, *b, definer))
-            .or_else(|| minus_one_broadcast(&graph, *a).map(|definer| (*b, *a, definer)))
+            .or_else(|| minus_one_broadcast(&graph, *a, &ordered).map(|definer| (*b, *a, definer)))
         else {
             continue;
         };
@@ -115,7 +159,7 @@ pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Resu
     let count = groups.len();
     let mut combined = ctx.alt_groups.clone();
     combined.extend(groups);
-    let expansion = Expansion::build(&ctx.ops, &combined, &observable, Some(&ctx.vector_group_lanes))?;
+    let expansion = Expansion::build(&ctx.ops, &combined, &root, Some(&ctx.vector_group_lanes))?;
     if expansion
         .optional
         .iter()
@@ -193,6 +237,26 @@ mod tests {
     }
 
     #[test]
+    fn refuses_mismatched_constants_and_independent_order() {
+        let mut mismatched = fixture(-1, false, true);
+        mismatched.ops.iter_mut().find(|op| op.produces_constant == Some(-1)).unwrap().produces_constant = Some(2);
+        assert_eq!(offer_unit_fma(&mut mismatched, 0).unwrap(), 0);
+
+        let mut late = fixture(-1, false, true);
+        late.ops.iter_mut().find(|op| op.opcode == Opcode::Vbroadcast).unwrap().earliest_issue = Some(4);
+        assert_eq!(offer_unit_fma(&mut late, 0).unwrap(), 0);
+
+        let mut awaited = fixture(-1, false, true);
+        let fma = awaited.ops.iter().find(|op| op.opcode == Opcode::MultiplyAdd).unwrap().id;
+        awaited.ops.iter_mut().find(|op| op.opcode == Opcode::Store).unwrap().dep_ids.insert(fma);
+        assert_eq!(offer_unit_fma(&mut awaited, 0).unwrap(), 0);
+
+        let mut observed = fixture(-1, false, true);
+        observed.ops.iter_mut().find(|op| op.opcode == Opcode::Vbroadcast).unwrap().live_out = true;
+        assert_eq!(offer_unit_fma(&mut observed, 0).unwrap(), 0);
+    }
+
+    #[test]
     fn both_orders_offer_a_subtraction_without_changing_the_inline_program() {
         for reversed in [false, true] {
             let mut ctx = fixture(-1, reversed, true);
@@ -205,8 +269,7 @@ mod tests {
             assert_eq!(baseline.opcode, Opcode::MultiplyAdd);
             assert_eq!(sub.opcode, Opcode::Sub);
             assert_eq!(sub.srcs, [baseline.srcs[2].clone(), baseline.srcs[usize::from(reversed)].clone()]);
-            let expansion =
-                Expansion::build(&ctx.ops, &ctx.alt_groups, &observable, Some(&ctx.vector_group_lanes)).unwrap();
+            let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &root, Some(&ctx.vector_group_lanes)).unwrap();
             let reader = expansion.ops.iter().find(|op| op.opcode == Opcode::Load).unwrap();
             assert!(reader.dep_ids.contains(&baseline.id));
             assert!(reader.dep_ids.contains(&sub.id));

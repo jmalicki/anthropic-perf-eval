@@ -1,10 +1,10 @@
 """Price filling the unused lanes of half-packet selects on the native tape."""
 
 import argparse
+import json
 from collections import Counter, defaultdict
 from functools import cache
 from hashlib import sha256
-import json
 from pathlib import Path
 
 WIDTH = 8
@@ -30,8 +30,14 @@ def dest(op):
 
 def conflicting_lanes(width, parity, left, right):
     """Find spare output lanes whose inputs alias demanded child arguments."""
-    children = {base + lane for base in (left, right) for lane in range(parity, width, 2)}
-    return [lane for lane in range(1 - parity, width, 2) if left + lane in children or right + lane in children]
+    children = {
+        base + lane for base in (left, right) for lane in range(parity, width, 2)
+    }
+    return [
+        lane
+        for lane in range(1 - parity, width, 2)
+        if left + lane in children or right + lane in children
+    ]
 
 
 def audit(archive):
@@ -39,23 +45,40 @@ def audit(archive):
     check(sha256(raw).hexdigest() == SSA_SHA, "different native SSA")
     ssa = json.loads(raw)
     tape = json.loads((archive / "native.kernel.json").read_bytes())["instrs"]
-    check(sha256(json.dumps(tape, separators=(",", ":")).encode()).hexdigest() == TAPE_SHA, "different native tape")
+    check(
+        sha256(json.dumps(tape, separators=(",", ":")).encode()).hexdigest()
+        == TAPE_SHA,
+        "different native tape",
+    )
     definitions = {dest(op): op for op in ssa["ssa_ops"] if op["dest"]}
-    lanes = {int(owner): value for owner, value in ssa["vector_group_lanes"].items() if len(value) == WIDTH}
-    aliases = {lane: (owner, "vector") for owner, group in lanes.items() for lane in group}
+    lanes = {
+        int(owner): value
+        for owner, value in ssa["vector_group_lanes"].items()
+        if len(value) == WIDTH
+    }
+    aliases = {
+        lane: (owner, "vector") for owner, group in lanes.items() for lane in group
+    }
     check(len(aliases) == len(lanes) * WIDTH, "ambiguous scalar alias")
 
     def address(reg):
         number, width = reg
-        return ssa["vreg_to_addr"][f"VReg {{ id: {number}, width: {width.capitalize()} }}"]
+        return ssa["vreg_to_addr"][
+            f"VReg {{ id: {number}, width: {width.capitalize()} }}"
+        ]
 
     def args(op, engine, opcode, count):
-        check((op["engine"], op["opcode"], len(op["srcs"])) == (engine, opcode, count), f"bad op {op['id']}")
+        check(
+            (op["engine"], op["opcode"], len(op["srcs"])) == (engine, opcode, count),
+            f"bad op {op['id']}",
+        )
         return [operand(arg) for arg in op["srcs"]]
 
     def slot(op, engine, code):
         candidates = [
-            instr for instr in tape[op["cycle"]].get(engine, []) if instr[0] == code and instr[1] == address(dest(op))
+            instr
+            for instr in tape[op["cycle"]].get(engine, [])
+            if instr[0] == code and instr[1] == address(dest(op))
         ]
         check(len(candidates) == 1, f"ambiguous physical op {op['id']}")
         return candidates[0]
@@ -74,8 +97,13 @@ def audit(archive):
         ac, av = affine(a)
         bc, bv = affine(b)
         sign = 1 if op["opcode"] == "+" else -1
-        terms = {key: (av.get(key, 0) + sign * bv.get(key, 0)) & MASK for key in av.keys() | bv.keys()}
-        return (ac + sign * bc) & MASK, {key: value for key, value in terms.items() if value}
+        terms = {
+            key: (av.get(key, 0) + sign * bv.get(key, 0)) & MASK
+            for key in av.keys() | bv.keys()
+        }
+        return (ac + sign * bc) & MASK, {
+            key: value for key, value in terms.items() if value
+        }
 
     groups = defaultdict(dict)
     next_loads = defaultdict(list)
@@ -83,11 +111,20 @@ def audit(archive):
         info = op["source_info"]
         if op["opcode"] == "demanded_packet_select" and info["round"] == 6:
             parity = op["srcs"][-1]["Imm"]
-            check(parity in (0, 1) and parity not in groups[info["group"]], "duplicate R6 half")
+            check(
+                parity in (0, 1) and parity not in groups[info["group"]],
+                "duplicate R6 half",
+            )
             groups[info["group"]][parity] = op
-        if op["opcode"] == "vload" and info["round"] == 7 and info["phase"] == "tree_access":
+        if (
+            op["opcode"] == "vload"
+            and info["round"] == 7
+            and info["phase"] == "tree_access"
+        ):
             next_loads[info["group"]].append(op)
-    check(set(groups) == set(next_loads) == set(range(32)), "wrong packet family coverage")
+    check(
+        set(groups) == set(next_loads) == set(range(32)), "wrong packet family coverage"
+    )
     result = []
     for group in sorted(groups):
         check(set(groups[group]) == {0, 1}, "missing half")
@@ -97,7 +134,8 @@ def audit(archive):
         [pack] = {aliases[operand(load["srcs"][0])[0]] for load in next_loads[group]}
         check(len(next_loads[group]) == WIDTH, "incomplete R7 gather")
         check(
-            {operand(load["srcs"][0])[0] for load in next_loads[group]} == set(lanes[pack[0]]),
+            {operand(load["srcs"][0])[0] for load in next_loads[group]}
+            == set(lanes[pack[0]]),
             "wrong R7 argument lanes",
         )
         suffix = definitions[pack]
@@ -107,7 +145,12 @@ def audit(archive):
         cond, true_arm, false_arm = args(high, "flow", "vselect", 3)
         check(cond == predicate, "standalone high select has a different condition")
         check(
-            slot(high, "flow", "vselect") == ["vselect", address(bias), *map(address, (predicate, true_arm, false_arm))],
+            slot(high, "flow", "vselect")
+            == [
+                "vselect",
+                address(bias),
+                *map(address, (predicate, true_arm, false_arm)),
+            ],
             "standalone high select has different physical bindings",
         )
         [true_input] = args(definitions[true_arm], "valu", "vbroadcast", 1)
@@ -115,7 +158,12 @@ def audit(archive):
         a, ta = affine(true_input)
         b, tb = affine(false_input)
         check(ta == tb and a != b, "high bias arms are not provably distinct")
-        record = {"group": group, "bias_select": high["id"], "bias_delta_u32": (a - b) & MASK, "halves": []}
+        record = {
+            "group": group,
+            "bias_select": high["id"],
+            "bias_delta_u32": (a - b) & MASK,
+            "halves": [],
+        }
         for parity, half in enumerate(halves):
             _, _, bound_predicate, left, right = slot(half, "flow", "vselect")
             check(bound_predicate == address(predicate), "different physical predicate")
@@ -123,16 +171,31 @@ def audit(archive):
                 lane = 2 * i + parity
                 load = definitions[operand(arg)]
                 [road] = args(load, "load", "vload", 1)
-                check(road == (lanes[previous[0]][lane], "scalar"), "not the same predecessor")
+                check(
+                    road == (lanes[previous[0]][lane], "scalar"),
+                    "not the same predecessor",
+                )
                 check(load["source_info"]["round"] == 5, "not a D5 producer")
                 _, packet, bound_road = slot(load, "load", "vload")
-                check(bound_road == address(road) and (left + lane, right + lane) == (packet, packet + 1),
-                      "different D5 payload fields")
+                check(
+                    bound_road == address(road)
+                    and (left + lane, right + lane) == (packet, packet + 1),
+                    "different D5 payload fields",
+                )
             blocked = conflicting_lanes(WIDTH, parity, left, right)
-            record["halves"].append({"id": half["id"], "parity": parity, "arms": [left, right], "blocked": blocked})
+            record["halves"].append(
+                {
+                    "id": half["id"],
+                    "parity": parity,
+                    "arms": [left, right],
+                    "blocked": blocked,
+                }
+            )
         result.append(record)
 
-    histogram = Counter(len(half["blocked"]) for row in result for half in row["halves"])
+    histogram = Counter(
+        len(half["blocked"]) for row in result for half in row["halves"]
+    )
     return {
         "ssa_sha256": SSA_SHA,
         "tape_sha256": TAPE_SHA,

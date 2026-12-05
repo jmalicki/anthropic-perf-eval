@@ -1,7 +1,16 @@
 import itertools
+from pathlib import Path
+from runpy import run_path
 
-from check import WIDTH, conflicting_lanes
 from problem import DebugInfo, Machine
+
+STUDY = (
+    Path(__file__).resolve().parents[1]
+    / "docs/research/native-gather-select-fusion/check.py"
+)
+GEOMETRY = run_path(str(STUDY))
+WIDTH = GEOMETRY["WIDTH"]
+conflicting_lanes = GEOMETRY["conflicting_lanes"]
 
 
 def test_interleaved_children_block_every_other_lane():
@@ -22,7 +31,7 @@ def test_disjoint_arms_can_fuse_two_consumers():
     def replay(tape, flags):
         machine = Machine([], tape, DebugInfo(scratch_map={}))
         scratch = machine.cores[0].scratch
-        scratch[pred:pred + WIDTH] = flags
+        scratch[pred : pred + WIDTH] = flags
         for lane in range(WIDTH):
             scratch[left + lane] = 101 + lane if lane % 2 == 0 else yes
             scratch[right + lane] = 301 + lane if lane % 2 == 0 else no

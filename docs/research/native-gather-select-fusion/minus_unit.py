@@ -1,13 +1,14 @@
 """Check and physically replay c + (-1)*x -> c - x on the native address packs."""
 
 import argparse
+import json
+import random
 from collections import Counter, defaultdict
 from hashlib import sha256
-import json
 from pathlib import Path
-import random
 
 from check import MASK, SSA_SHA, TAPE_SHA, check, dest, operand
+
 import problem
 from scripts.inspect_schedule import slot_effects
 from upstream import problem as frozen
@@ -25,7 +26,10 @@ def candidate_sites(ssa):
     for op in ssa["ssa_ops"]:
         shape = op["engine"], op["opcode"]
         srcs = op["srcs"]
-        if shape in (("load", "const"), ("load", "const_choice")) and (srcs[0]["Imm"] & MASK) == MASK:
+        if (
+            shape in (("load", "const"), ("load", "const_choice"))
+            and (srcs[0]["Imm"] & MASK) == MASK
+        ):
             literals.add(dest(op))
         elif shape == ("valu", "vbroadcast"):
             [scalar] = map(operand, srcs)
@@ -51,17 +55,22 @@ def specialize(archive):
 
     def address(reg):
         number, width = reg
-        return ssa["vreg_to_addr"][f"VReg {{ id: {number}, width: {width.capitalize()} }}"]
+        return ssa["vreg_to_addr"][
+            f"VReg {{ id: {number}, width: {width.capitalize()} }}"
+        ]
 
     def bind(op, engine, exact):
         tick = op["cycle"]
-        matches = [i for i, slot in enumerate(tape[tick].get(engine, [])) if slot == exact]
+        matches = [
+            i for i, slot in enumerate(tape[tick].get(engine, [])) if slot == exact
+        ]
         check(len(matches) == 1, f"unbound operation {op['id']}")
         return tick, engine, matches[0]
 
     scalar_key = {v: bind(defs[v], "load", ["const", address(v), -1]) for v in literals}
     broadcast_key = {
-        v: bind(defs[v], "valu", ["vbroadcast", address(v), address(scalar)]) for v, scalar in broadcasts.items()
+        v: bind(defs[v], "valu", ["vbroadcast", address(v), address(scalar)])
+        for v, scalar in broadcasts.items()
     }
     replacements = {}
     multiplier = {}
@@ -70,7 +79,10 @@ def specialize(archive):
         old = ["multiply_add", out, *map(address, map(operand, op["srcs"]))]
         key = bind(op, "valu", old)
         replacements[key] = ["-", out, address(offset), address(x)]
-        multiplier[key] = (broadcast_key[minus_one], set(range(address(minus_one), address(minus_one) + 8)))
+        multiplier[key] = (
+            broadcast_key[minus_one],
+            set(range(address(minus_one), address(minus_one) + 8)),
+        )
 
     # Use physical reaching versions. A freed scratch word can hold another
     # application's literal at a later date. Reads within a bundle see the old word.
@@ -83,11 +95,19 @@ def specialize(archive):
                 key = tick, engine, i
                 if key in multiplier:
                     proved, words = multiplier[key]
-                    check(all(last.get(word) == proved for word in words), "multiplier physical version differs")
+                    check(
+                        all(last.get(word) == proved for word in words),
+                        "multiplier physical version differs",
+                    )
                 if key in broadcast_key.values():
-                    vector = next(reg for reg, binding in broadcast_key.items() if binding == key)
+                    vector = next(
+                        reg for reg, binding in broadcast_key.items() if binding == key
+                    )
                     scalar = broadcasts[vector]
-                    check(last.get(address(scalar)) == scalar_key[scalar], "broadcast scalar version differs")
+                    check(
+                        last.get(address(scalar)) == scalar_key[scalar],
+                        "broadcast scalar version differs",
+                    )
                 next_writes, reads = slot_effects(engine, replacements.get(key, slot))
                 for start, count in reads:
                     for word in range(start, start + count):
@@ -129,15 +149,27 @@ def verify(old, new):
             outputs = []
             cycles = []
             for tape in (old, new):
-                machine = abi.Machine(initial, tape, abi.DebugInfo(scratch_map={}), n_cores=1)
+                machine = abi.Machine(
+                    initial, tape, abi.DebugInfo(scratch_map={}), n_cores=1
+                )
                 machine.enable_debug = machine.enable_pause = False
                 machine.run()
                 outputs.append(machine.mem)
                 cycles.append(machine.cycle)
             first = initial[6]
             check(outputs[0] == outputs[1], "full memory differs")
-            check(outputs[1][first : first + 256] == expected[first : first + 256], "reference values differ")
-            trials.append({"header": initial[4], "seed": seed, "old_cycles": cycles[0], "new_cycles": cycles[1]})
+            check(
+                outputs[1][first : first + 256] == expected[first : first + 256],
+                "reference values differ",
+            )
+            trials.append(
+                {
+                    "header": initial[4],
+                    "seed": seed,
+                    "old_cycles": cycles[0],
+                    "new_cycles": cycles[1],
+                }
+            )
     return trials
 
 
