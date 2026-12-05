@@ -23,6 +23,10 @@ DONOR_SHA = "176c2acc802369222a73c66c611b72a63f19e958bee7281c74bb723811093e47"
 DEADLINE = 670
 SHIFT_NAME = "flow_window_max_offset"
 CHOICES_NAME = "flow_window_net_choices"
+ROOT_STAGE = "root"
+ROOT_UPPER = {"makespan": 882, SHIFT_NAME: 0}
+ROOT_PROJECTIONS = ("makespan", SHIFT_NAME, CHOICES_NAME)
+ROOT_FIXES = {}
 
 
 def wire_digest(model):
@@ -210,6 +214,30 @@ def root_arms(baseline, candidate, hint, constant, fma):
     return arms
 
 
+def check_root_receipt(root, expected_digests):
+    require(isinstance(root, dict), "missing matched root receipt")
+    report, domains = root.get("report"), root.get("domains")
+    require(isinstance(report, dict) and isinstance(domains, dict), "incomplete matched root receipt")
+    require(
+        report.get("schema_version") == 1
+        and report.get("stage") == ROOT_STAGE
+        and report.get("upper") == ROOT_UPPER
+        and report.get("fixes") == ROOT_FIXES
+        and report.get("projections") == list(ROOT_PROJECTIONS),
+        "root query metadata changed",
+    )
+    validate_budget(report.get("deterministic_budget_per_arm"))
+    for label in ("baseline", "candidate"):
+        arm_report, arm_domains = report.get(label), domains.get(label)
+        require(
+            isinstance(arm_report, dict)
+            and isinstance(arm_domains, dict)
+            and {"input_domains", "reported_domains"} <= arm_domains.keys(),
+            f"missing {label} root arm",
+        )
+        require(arm_report.get("sha256") == expected_digests[label], "root input digest changed")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
@@ -229,16 +257,16 @@ def main(argv=None):
     if args.check:
         receipt = json.loads((HERE / "flow-shifted-window-receipt.json").read_bytes())
         require(proof == receipt["construction"], "reconstructed proof changed")
-        if "root" in receipt:
-            for label, arm in zip(("baseline", "candidate"), arms, strict=True):
-                require(wire_digest(arm) == receipt["root"]["report"][label]["sha256"], "root input digest changed")
+        expected = {label: wire_digest(arm) for label, arm in zip(("baseline", "candidate"), arms, strict=True)}
+        check_root_receipt(receipt.get("root"), expected)
     result = {"construction": proof}
     if args.root_budget is not None:
         paired = compare_models(
             *arms,
-            upper={"makespan": 882, SHIFT_NAME: 0},
-            project=["makespan", SHIFT_NAME, CHOICES_NAME],
-            stage="root",
+            upper=ROOT_UPPER,
+            fix=ROOT_FIXES,
+            project=ROOT_PROJECTIONS,
+            stage=ROOT_STAGE,
             deterministic_budget=args.root_budget,
             retain_domains=True,
         )
