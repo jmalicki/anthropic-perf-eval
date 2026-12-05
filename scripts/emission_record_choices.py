@@ -92,11 +92,18 @@ def verify_lookup_edges(schedule, choices):
         parents = {tuple(op["dep_ids"]) for op in reads}
         if len(parents) != 1 or len(next(iter(parents))) != 1:
             return None
-        writer = ops[next(iter(parents))[0]]
-        if writer["opcode"] != "multiply_add" or not writer["dest"].endswith("_v"):
+        writer = ops.get(next(iter(parents))[0], {})
+        if writer.get("opcode") != "multiply_add" or not (writer.get("dest") or "").endswith("_v"):
             return None
         lane_ids = lanes.get(writer["dest"][1:-2], ())
-        if len(set(lane_ids)) != 8 or set(lane_ids) != {input_id(op, 0) for op in reads}:
+        if len(lane_ids) != 8 or len(set(lane_ids)) != 8 or any(type(n) is not int for n in lane_ids):
+            return None
+        if len(writer["srcs"]) != 3 or any(src.get("VReg", {}).get("width") != "vector" for src in writer["srcs"]):
+            return None
+        if any(
+            op["srcs"] != [{"VReg": {"id": lane, "width": "scalar"}}] or not (op.get("dest") or "").endswith("_v")
+            for op, lane in zip(reads, lane_ids, strict=True)
+        ):
             return None
         return writer
 

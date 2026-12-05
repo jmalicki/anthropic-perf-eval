@@ -100,13 +100,25 @@ def test_native_layout_and_lookup_choices(depth, batch, tmp_path):
             actual = json.loads(path.read_text())
             verify_lookup_edges(actual, recipe["packet_records"])
             ops = {op["id"]: op for op in actual["ssa_ops"]}
-            lookup = next(
-                op
-                for op in ops.values()
-                if op["opcode"] == "vload"
-                and op.get("region", {}).get("depth") == depth + 2
-                and op["region"].get("group") == 0
-            )
+            for visit in (depth, depth + 2):
+                reads = [
+                    op
+                    for op in ops.values()
+                    if op["opcode"] == "vload"
+                    and op.get("region", {}).get("depth") == visit
+                    and op["region"].get("group") == 0
+                ]
+                left, right = reads[:2]
+                left["srcs"], right["srcs"] = right["srcs"], left["srcs"]
+                with pytest.raises(ReplayFailure, match="lost its parent cursor"):
+                    verify_lookup_edges(actual, recipe["packet_records"])
+                left["srcs"], right["srcs"] = right["srcs"], left["srcs"]
+                scalar = left["srcs"][0]["VReg"]
+                scalar["width"] = "vector"
+                with pytest.raises(ReplayFailure, match="lost its parent cursor"):
+                    verify_lookup_edges(actual, recipe["packet_records"])
+                scalar["width"] = "scalar"
+                lookup = left
             address = ops[lookup["dep_ids"][0]]
             # Keep every dependency ID but redirect the FMA's actual addend.
             address["srcs"][2] = address["srcs"][0]
