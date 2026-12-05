@@ -1,0 +1,23 @@
+{
+  "model_sha256": "1519bf189ee477c5cdb06e9f283da8a8286a5df38cb135f761f2841a54201062",
+  "cutoff": 55,
+  "issue_clocks": 193,
+  "projection": "OPTIMAL",
+  "completion": "OPTIMAL",
+  "preparation_dtime": 0.0048535639493968484,
+  "prepared_makespan": 55,
+  "direct": {
+    "status": "OPTIMAL",
+    "makespan": 55.0,
+    "bound": 55.0,
+    "dtime": 0.026770992466501473,
+    "branches": 2260
+  },
+  "prepared": {
+    "status": "OPTIMAL",
+    "makespan": 55.0,
+    "bound": 55.0,
+    "dtime": 0.00016463460000000523,
+    "branches": 0
+  }
+}

@@ -157,6 +157,7 @@ pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u3
         groups.push(AltGroup {
             inline_ops: vec![op.id],
             outputs: vec![dest],
+            address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "vselect".into(), ops: Vec::new(), outputs: vec![dest] },
                 AltImpl { name: "affine-fma".into(), ops: vec![fma], outputs: vec![out] },
@@ -209,6 +210,8 @@ mod tests {
     use super::*;
     use crate::cpsat_scheduler::alt_groups::{Expansion, Optional};
     use crate::kernel_builder::pipeline::PipelineConfig;
+    #[cfg(feature = "cpsat")]
+    use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
 
     fn fixture(mask: u32, selects: i64, shared_selects: i64) -> PipelineContext {
@@ -458,58 +461,6 @@ mod tests {
         assert_eq!(fixed_hint, open_hint);
         assert_eq!(fixed_scratch, open_scratch);
         assert_eq!((fixed, open), (15, 9));
-    }
-
-    #[cfg(feature = "cpsat")]
-    fn replay_lowered_fixture(ops: &[crate::types::Op], memory: &mut [u32]) {
-        use crate::types::{SlotVal, VLEN};
-        use std::collections::BTreeMap;
-
-        let mut bundles = BTreeMap::<_, Vec<_>>::new();
-        for op in ops {
-            bundles.entry(op.cycle).or_default().push(op);
-        }
-        let mut scratch = vec![0u32; crate::kernel_builder::config::SCRATCH_SIZE];
-        for bundle in bundles.values() {
-            let input = scratch.clone();
-            for op in bundle {
-                let SlotVal::Str(name) = &op.slot[0] else { panic!("missing opcode") };
-                let arg = |i| match op.slot[i] {
-                    SlotVal::Int(x) => x as usize,
-                    _ => panic!("expected operand"),
-                };
-                let d = arg(1);
-                let lanes = if matches!(op.engine, Engine::Valu | Engine::Store)
-                    || matches!(name.as_str(), "vload" | "vselect")
-                {
-                    VLEN
-                } else {
-                    1
-                };
-                for lane in 0..lanes {
-                    let value = match name.as_str() {
-                        "const" => arg(2) as u32,
-                        "load" | "vload" => memory[input[arg(2)] as usize + lane],
-                        "vbroadcast" => input[arg(2)],
-                        "-" => input[arg(2) + lane].wrapping_sub(input[arg(3) + lane]),
-                        "&" => input[arg(2) + lane] & input[arg(3) + lane],
-                        "multiply_add" => {
-                            input[arg(2) + lane].wrapping_mul(input[arg(3) + lane]).wrapping_add(input[arg(4) + lane])
-                        }
-                        "vselect" => {
-                            let src = if input[arg(2) + lane] != 0 { arg(3) } else { arg(4) };
-                            input[src + lane]
-                        }
-                        "vstore" => {
-                            memory[input[d] as usize + lane] = input[arg(2) + lane];
-                            continue;
-                        }
-                        _ => panic!("unexpected lowered fixture instruction {name}"),
-                    };
-                    scratch[d + lane] = value;
-                }
-            }
-        }
     }
 
     #[test]

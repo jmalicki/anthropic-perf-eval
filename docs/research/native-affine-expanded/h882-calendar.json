@@ -1,0 +1,31 @@
+{
+  "source_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+  "original_hint": 883,
+  "horizon": 882,
+  "ortools": "9.15.6755",
+  "parameters": {
+    "num_workers": 1,
+    "random_seed": 0,
+    "linearization_level": 2
+  },
+  "budget": 8.0,
+  "mode_pins": 4432,
+  "mode_defined_aliases": 256,
+  "projection_active_guarded_rows": 57817,
+  "projection_substituted_rows": 1281,
+  "issue_clocks": 18355,
+  "projection": {
+    "status": "UNKNOWN",
+    "budget": 5.0,
+    "consumed": 5.000232953786326,
+    "variables": 72396,
+    "constraints": 224578,
+    "branches": 6338,
+    "conflicts": 115,
+    "lp_iterations": 17147,
+    "model_sha256": "671e5660252922d8d0fc690ea9436e5ecfeaf8a4a6121cf7d6899aa3699eaa93"
+  },
+  "completion": null,
+  "total_consumed": 5.000232953786326,
+  "source_replayed_witness": null
+}

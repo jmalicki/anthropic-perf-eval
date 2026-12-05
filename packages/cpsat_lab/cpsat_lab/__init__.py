@@ -19,6 +19,7 @@ from .boolean_separator import (
 )
 from .clock_lags import ClockLag, project_bounded_lags
 from .domains import compare_domains
+from .issue_hint import HintPreparation, prepare_issue_hint
 from .linear_aggregation import LinearAggregation, LinearRowSide, add_linear_aggregation
 from .optional_lags import OptionalWindow, find_optional_windows
 from .profile import Comparison, compare_models
@@ -36,6 +37,7 @@ __all__ = [
     "BooleanSeparatorRow",
     "ClockLag",
     "Comparison",
+    "HintPreparation",
     "LinearAggregation",
     "LinearRowSide",
     "OptionalWindow",
@@ -56,6 +58,7 @@ __all__ = [
     "diagnose_boolean_lp",
     "explain_boolean_lp_bound",
     "find_optional_windows",
+    "prepare_issue_hint",
     "probe_value",
     "project_boolean_separator",
     "project_bounded_lags",

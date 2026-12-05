@@ -90,6 +90,7 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             // Not a flag: the plan is the caller's (`tests_tree_access.rs`).
             TransformKind::TreeAccess => {}
             TransformKind::MemoryForward
+            | TransformKind::LoadedAddressField
             | TransformKind::CoalesceLoads
             | TransformKind::MemoryBankSelect
             | TransformKind::MemoryBankSelectForceOne

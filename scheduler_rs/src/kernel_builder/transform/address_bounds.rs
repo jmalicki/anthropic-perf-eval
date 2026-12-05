@@ -204,6 +204,13 @@ const WORD_LIMIT: usize = 4096;
 /// (verification/rewrites.py `STORED_POINTER_STRIDES`, R37-lane-class); 0 is an exact address. A symbolic stride timed out in Z3, so the analysis asserts membership here.
 const PROVED_STRIDES: [i64; 8] = [0, 1, 2, 3, 4, 5, 7, 8];
 
+type Lane = (VReg, usize);
+
+enum ExactAddress {
+    Predicate(Lane),
+    Unsupported,
+}
+
 impl<'a> AddressBounds<'a> {
     pub fn compute(graph: &'a SsaGraph<'a>, facts: &'a ValueFacts, layout: &'a MemoryLayout) -> Self {
         let mut this = Self {
@@ -283,6 +290,13 @@ impl<'a> AddressBounds<'a> {
     fn compute_load_lane(&self, index: usize, lane: i64) -> Option<Bound> {
         let load = &self.graph.ops[index];
         let address = self.reg(load.srcs.first()?.as_vreg()?)?;
+        self.load_lane_at(index, lane, address)
+    }
+
+    /// Bound the stored pointer when this load takes a specified address.
+    /// The caller must prove that address (or an overapproximation of it).
+    fn load_lane_at(&self, index: usize, lane: i64, address: Bound) -> Option<Bound> {
+        let load = &self.graph.ops[index];
         // The Z3 check assumes no wraparound: every word the load can read is in the image
         // on every admitted header layout.
         if !PROVED_STRIDES.contains(&address.stride())
@@ -348,6 +362,106 @@ impl<'a> AddressBounds<'a> {
             }
         }
         (covered.is_superset(&wanted)).then_some(hull?)
+    }
+
+    /// Check one packet field against the load address it would replace.
+    ///
+    /// For each shared predicate assignment, resolve the packet address first, then
+    /// prove the value of that exact memory word. An interval hull of the whole
+    /// packet table would forget which field each predicate assignment selects.
+    pub(super) fn loaded_address_is(&self, packet: usize, field: usize, expected: (VReg, usize)) -> bool {
+        let Some(address) = self.graph.ops[packet].srcs.first().and_then(Operand::as_vreg) else {
+            return false;
+        };
+        self.check_field(packet, field, (address, 0), expected, &mut Vec::new())
+    }
+
+    fn check_field(
+        &self,
+        packet: usize,
+        field: usize,
+        address: Lane,
+        expected: Lane,
+        cases: &mut Vec<(Lane, bool)>,
+    ) -> bool {
+        let result = self.exact_lane(address, cases, 24).and_then(|address| {
+            let expected = self.exact_lane(expected, cases, 24)?;
+            let stored = self.load_lane_at(packet, field as i64, address).ok_or(ExactAddress::Unsupported)?;
+            Ok(stored.lo == stored.hi
+                && expected.lo == expected.hi
+                && stored.base == expected.base
+                && stored.lo as u32 == expected.lo as u32)
+        });
+        match result {
+            Ok(equal) => equal,
+            Err(ExactAddress::Predicate(predicate)) if cases.len() < 2 => {
+                for value in [false, true] {
+                    cases.push((predicate, value));
+                    let equal = self.check_field(packet, field, address, expected, cases);
+                    cases.pop();
+                    if !equal {
+                        return false;
+                    }
+                }
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn exact_lane(&self, (reg, lane): Lane, cases: &[(Lane, bool)], depth: usize) -> Result<Bound, ExactAddress> {
+        if depth == 0 || self.graph.is_redefined(reg) {
+            return Err(ExactAddress::Unsupported);
+        }
+        if let Some(value) = self.facts.value(self.graph, reg) {
+            return Ok(Bound::integer(value));
+        }
+        if let Some(bound) = self.pointer(reg) {
+            return Ok(bound);
+        }
+        let Some(op) = self.graph.def_op(reg) else {
+            let source = self
+                .graph
+                .element_of(reg)
+                .or_else(|| self.graph.group_lanes(reg)?.get(lane).map(|&lane_reg| (lane_reg, 0)))
+                .ok_or(ExactAddress::Unsupported)?;
+            return self.exact_lane(source, cases, depth - 1);
+        };
+        let argument = |operand: &Operand| {
+            let value = operand.as_vreg().ok_or(ExactAddress::Unsupported)?;
+            self.exact_lane((value, if value.is_vector() { lane } else { 0 }), cases, depth - 1)
+        };
+        let scale =
+            |a: Bound, b: Bound| a.point().and_then(|k| b.scale(k)).or_else(|| b.point().and_then(|k| a.scale(k)));
+        let arithmetic = match (op.engine, op.opcode, op.srcs.as_slice()) {
+            (Engine::Valu, Opcode::Vbroadcast, [a]) => Some(argument(a)?),
+            (Engine::Flow, Opcode::AddImm, [a, Operand::Imm(k)]) => argument(a)?.add(Bound::integer(*k)),
+            (Engine::Alu | Engine::Valu, Opcode::Add, [a, b]) => argument(a)?.add(argument(b)?),
+            (Engine::Alu | Engine::Valu, Opcode::Sub, [a, b]) => {
+                let a = argument(a)?;
+                argument(b)?.scale(-1).and_then(|b| a.add(b))
+            }
+            (Engine::Alu | Engine::Valu, Opcode::Mul, [a, b]) => scale(argument(a)?, argument(b)?),
+            (Engine::Valu, Opcode::MultiplyAdd, [a, b, c]) => {
+                let scaled = scale(argument(a)?, argument(b)?).ok_or(ExactAddress::Unsupported)?;
+                scaled.add(argument(c)?)
+            }
+            (Engine::Alu | Engine::Valu, Opcode::And | Opcode::Eq | Opcode::Lt, [a, b])
+                if op.opcode != Opcode::And
+                    || [a, b]
+                        .into_iter()
+                        .any(|src| src.as_vreg().and_then(|v| self.facts.value(self.graph, v)) == Some(1)) =>
+            {
+                let predicate = (reg, lane);
+                return cases
+                    .iter()
+                    .find(|(key, _)| *key == predicate)
+                    .map(|(_, value)| Bound::integer(i64::from(*value)))
+                    .ok_or(ExactAddress::Predicate(predicate));
+            }
+            _ => None,
+        };
+        arithmetic.ok_or(ExactAddress::Unsupported)
     }
 
     /// The bound of a distinguished layout pointer (plus a constant), if `v` is one.

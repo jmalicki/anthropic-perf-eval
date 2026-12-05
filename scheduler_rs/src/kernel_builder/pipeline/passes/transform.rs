@@ -105,6 +105,9 @@ pub fn apply_transform_with(
         TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
         TransformKind::HeaderRead => rule_outcome(apply_header_read(program, layout()?)?),
         TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
+        TransformKind::LoadedAddressField => rule_outcome(
+            crate::kernel_builder::transform::loaded_address_field::apply_loaded_address_field(program, layout()?)?,
+        ),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
         TransformKind::EarlySelectBit => rule_outcome(apply_early_select_bit(program, |_| true)?),
@@ -404,6 +407,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::HeaderRead) => " (no early header load or zero-offset address)".into(),
                         (None, TransformKind::PointerIncrements) => " (no pointer + 8k address to rebase)".into(),
                         (None, TransformKind::MemoryForward) => " (no eligible store-to-load forwarding pair)".into(),
+                        (None, TransformKind::LoadedAddressField) => " (no proved packet field for an exclusive address pack)".into(),
                         (None, TransformKind::HashMerge) => " (already merged, e.g. with --merge-hash-stages?)".into(),
                         (None, TransformKind::PruneIndex) => " (mirrored index or --prune-dead-index?)".into(),
                         (None, TransformKind::ValuesOnly) => " (--values-only already set?)".into(),
