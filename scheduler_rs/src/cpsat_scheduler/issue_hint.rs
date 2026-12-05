@@ -84,7 +84,10 @@ pub(super) fn solve(
     let remaining_wall = || params.max_time_in_seconds.map(|limit| (limit - started.elapsed().as_secs_f64()).max(0.0));
     let (mut projected, clocks) = calendar(source.proto());
     if clocks.is_empty() {
-        let r = source.solve_with_parameters(params);
+        let mut settings = params.clone();
+        settings.max_time_in_seconds = remaining_wall();
+        let mut r = optimize_remaining(source, &mut settings, total);
+        r.wall_time = started.elapsed().as_secs_f64();
         let stats = IssueHintStats {
             target,
             projection: "NoMandatoryIssues".into(),
@@ -92,7 +95,7 @@ pub(super) fn solve(
             projection_time: 0.0,
             completion_time: 0.0,
             final_time: r.deterministic_time,
-            final_started: true,
+            final_started: settings.max_time_in_seconds != Some(0.0),
         };
         return Ok((r, stats));
     }
@@ -222,6 +225,20 @@ mod tests {
             }
             assert_eq!(source.proto(), &original);
         }
+    }
+
+    #[test]
+    fn issue_stage_empty_calendar_obeys_exhausted_wall_backstop() {
+        let mut source = CpModelBuilder::default();
+        let goal = source.new_int_var([(1, 2)]);
+        source.minimize(goal);
+        let settings =
+            SatParameters { max_deterministic_time: Some(0.1), max_time_in_seconds: Some(0.0), ..Default::default() };
+        let (result, phases) = solve(&mut source, goal.index(), None, &settings, false).unwrap();
+        assert_eq!(phases.projection, "NoMandatoryIssues");
+        assert!(!phases.final_started);
+        assert_eq!(result.status(), CpSolverStatus::Unknown);
+        assert_eq!(result.deterministic_time, 0.0);
     }
 
     #[test]

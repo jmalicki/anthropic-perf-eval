@@ -583,6 +583,10 @@ pub fn schedule_ssa_cpsat(
         hint_select_choice_vselect_by_default,
         ref tuning,
     } = config;
+    if tuning.issue_hint_target.is_some() {
+        // Public Rust callers can construct the tuning without the JSON binding's validation.
+        tuning.validate()?;
+    }
 
     let valu_cap: i64 = machine.valu_slots as i64;
     let alu_cap: i64 = machine.alu_slots as i64;
@@ -5213,6 +5217,7 @@ pub fn schedule_ssa_cpsat(
     }
     let (num_variables, num_constraints) = (model.proto().variables.len(), model.proto().constraints.len());
     let replay_dir = std::env::var_os("CPSAT_REPLAY_DIR");
+    let whole_program_search = initial_live.is_none() && window.is_none() && !stop_after_first_solution;
     let mut issue_hint = None;
     let response = if let Some(path) = replay_dir.as_ref() {
         let path = std::path::Path::new(&path);
@@ -5250,7 +5255,7 @@ pub fn schedule_ssa_cpsat(
         response.best_objective_bound = 0.0;
         eprintln!("  CP-SAT replay validated {num_variables} fixed values");
         response
-    } else if let Some(target) = tuning.issue_hint_target.filter(|_| window.is_none() && !stop_after_first_solution) {
+    } else if let Some(target) = tuning.issue_hint_target.filter(|_| whole_program_search) {
         let target = match target {
             super::config::IssueHintTarget::Auto => None,
             super::config::IssueHintTarget::Explicit(n) => Some(i64::from(n)),
