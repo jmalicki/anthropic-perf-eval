@@ -30,7 +30,7 @@ export PYTHONPATH=.:docs/research/native-lease
 study=docs/research/ssa-gather-fields
 python "$study/discover.py" "$NATIVE_AFFINE_ARCHIVE/native.ssa.json"
 python "$study/check_identity.py" "$NATIVE_AFFINE_ARCHIVE/native.ssa.json"
-python -m pytest -q "$study/test_discover.py"
+python -m pytest -q tests/test_ssa_gather_fields.py
 for fields in 1 2 4; do
   python "$study/route_replay.py" "$NATIVE_AFFINE_ARCHIVE" --fields "$fields"
 done
