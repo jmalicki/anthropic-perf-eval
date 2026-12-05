@@ -17,6 +17,14 @@ from scripts.reschedule_kernel import capacity_window_floor, cpsat, emit, greedy
 from verification.memory_alias import KOp
 
 
+# The later route builder added an opt-in padding analysis. The default
+# reconstructs the old tape, which verification still checks arm by arm.
+COMPATIBLE_ROUTE_REPLAY = (
+    "042b139ed008ac4b44d3f1f0e2e7323e3c29368c3035070216f90468bffc4eae",
+    "e6e8f7be96719627225a3c96691f293f0fc8f266f1602a9a9ab382b587191218",
+)
+
+
 def digest(data):
     encoded = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
     return sha256(encoded).hexdigest()
@@ -164,6 +172,12 @@ def check_fields(actual, expected, scope):
         check(key in expected and value == expected[key], f"{scope} mismatch: {key}")
 
 
+def check_route_replay_source(expected, current):
+    check(
+        expected == current or (expected, current) == COMPATIBLE_ROUTE_REPLAY, "receipt mismatch: route_replay_sha256"
+    )
+
+
 def check_solver_receipt(graph, arm, expected):
     """Recompute structural bounds and check solver diagnostics for consistency."""
     solve = expected["solve"]
@@ -213,8 +227,9 @@ def main():
     original, receipt = prepare(args.archive)
     expected = json.loads(args.verify_receipt.read_text()) if args.verify_receipt else None
     if expected is not None:
-        keys = ("memory_mode", "native_tape_sha256", "native_ssa_sha256", "route_replay_sha256", "settings")
+        keys = ("memory_mode", "native_tape_sha256", "native_ssa_sha256", "settings")
         check_fields({key: receipt[key] for key in keys}, expected, "receipt")
+        check_route_replay_source(expected.get("route_replay_sha256"), receipt["route_replay_sha256"])
         check(tuple(row["fields"] for row in expected["arms"]) == field_counts, "unexpected receipt arms")
     else:
         args.out.mkdir()
@@ -292,6 +307,9 @@ def main():
     if expected is None:
         write_json(args.out / "retiming-receipt.json", receipt, indent=2)
     else:
+        if expected["route_replay_sha256"] != receipt["route_replay_sha256"]:
+            print(f"Recorded solve route builder: {expected['route_replay_sha256']}")
+            print(f"Verified reconstruction route builder: {receipt['route_replay_sha256']}")
         print("Verified the physical incumbents and checked the recorded solver diagnostics for consistency.")
 
 

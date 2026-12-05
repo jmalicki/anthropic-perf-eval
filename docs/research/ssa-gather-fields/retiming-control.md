@@ -19,6 +19,8 @@ Each incumbent passed the exact instruction multiset, dependency and issue-limit
 
 The runner records the input tape and SSA digests authenticated by the physical study. It creates a fresh output directory and writes each artifact exclusively. Verification reads an existing directory, rebuilds the graph, recomputes the operation counts and structural floors, checks the digests, and repeats both ABI replays from the recorded issue cycles. Verification checks the reported solver status, objective and bound for consistency with the rebuilt graph and schedule. Search counters, any tighter solver bounds and timing are recorded measurements. The solve command reproduces those measurements. [Solve and replay receipt](retiming-control.json)
 
+The receipt retains the digest of the route builder used for the solves. Verification also accepts its explicitly checked successor from #668, whose added padding analysis is opt-in. In that case it prints both source digests after reconstructing every recorded source tape, schedule, and replay with the successor. The historical solver measurements and their source digest stay in the receipt.
+
 ```sh
 export PYTHONPATH=.:docs/research/native-lease:docs/research/ssa-gather-fields
 uv run python scripts/build_slot.py run --slot S --who full-affine-field-retime \
