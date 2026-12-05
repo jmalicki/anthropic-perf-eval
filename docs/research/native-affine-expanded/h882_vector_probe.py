@@ -136,10 +136,10 @@ def main():
     )
     ap.add_argument("--witness-dir", type=Path, help="save any returned assignments in a fresh directory")
     args = ap.parse_args()
-    if args.witness_dir:
-        args.witness_dir.mkdir()
     budget = args.budget if args.budget is not None else (8 if args.distance_search else 2)
     require(isfinite(budget) and budget > 0, "expected positive finite deterministic budget")
+    if args.witness_dir:
+        args.witness_dir.mkdir()
     forms = args.forms or (
         ("source", "vector") if args.distance_search else ("source", "vector", "substituted", "named_count")
     )
