@@ -24,9 +24,10 @@ The API also accepts an explicit source scratch extent when a diagnostic
 producer uses provisional homes above the machine limit. The output is
 verified against the requested hardware budget before it can be used.
 
-On the archived graded h10/b256/r16 source, scratch span fell from 1,302
+On the [archived graded h10/b256/r16 source](target860-resource/native.kernel.json.gz),
+scratch span fell from 1,302
 to 1,124 words across the same 883 bundles. The certificate checked
-146,316 input lanes and rewrote 18,355 issue operands. Both unchanged
+146,316 input lanes and rewrote scratch operands in 18,355 issue slots. Both unchanged
 simulators produced identical complete memories for seeds 67 and 123
 against the original tape. The comparison included all Indices words.
 
