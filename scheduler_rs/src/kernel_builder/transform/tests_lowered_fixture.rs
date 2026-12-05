@@ -37,7 +37,8 @@ pub(crate) fn replay_lowered_fixture(ops: &[crate::types::Op], memory: &mut [u32
                     "multiply_add" => {
                         input[arg(2) + lane].wrapping_mul(input[arg(3) + lane]).wrapping_add(input[arg(4) + lane])
                     }
-                    "vselect" => {
+                    "add_imm" => input[arg(2)].wrapping_add(arg(3) as u32),
+                    "select" | "vselect" => {
                         let src = if input[arg(2) + lane] != 0 { arg(3) } else { arg(4) };
                         input[src + lane]
                     }
