@@ -175,3 +175,45 @@ def test_replay_stages_outputs_and_refuses_replacement(monkeypatch, tmp_path, fa
         assert (link / "schedule.json").read_text() == "schedule"
         assert (link / "kernel.json").read_text() == "kernel"
         assert {path.name for path in link.iterdir()} == {"schedule.json", "kernel.json"}
+
+
+@pytest.mark.parametrize("invalid", ["inf", "-inf", "nan", "0", "-1"])
+def test_conditional_launch_rejects_budget_before_read_or_build(monkeypatch, capsys, invalid):
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
+        monkeypatch.syspath_prepend(str(root / folder))
+    import conditional_launch
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("invalid budget reached input, model construction, or solver")
+
+    raw = b"source"
+    monkeypatch.setattr(conditional_launch, "SOURCE_SHA", sha256(raw).hexdigest())
+    monkeypatch.setattr(conditional_launch, "read_model", unexpected)
+    monkeypatch.setattr(conditional_launch, "build_global", unexpected)
+    monkeypatch.setattr(conditional_launch.cp_model, "CpSolver", unexpected)
+    with pytest.raises(SystemExit) as error:
+        conditional_launch.main(["unused.pb", f"--budget={invalid}"])
+    assert error.value.code == 2
+    assert "finite and positive" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="finite and positive"):
+        conditional_launch.experiment(raw, float(invalid))
+
+
+def test_joint_launch_drain_rejects_coordinated_first_issue_receipt_mutation(monkeypatch):
+    root = Path(__file__).resolve().parents[1]
+    for folder in ("packages/cpsat_lab", "docs/research/native-proof-strength"):
+        monkeypatch.syspath_prepend(str(root / folder))
+    from joint_launch_drain import check_first_issue_model, digest
+
+    # Simulate a receipt and regenerated model that agree on an altered row.
+    model = cp_model_pb2.CpModelProto()
+    model.variables.add(name="makespan", domain=[878, 12027])
+    row = model.constraints.add(name="first_issue_service_1_0").linear
+    row.vars.append(0)
+    row.coeffs.append(3)
+    row.domain.extend([818, (1 << 63) - 1])
+    receipt = {"candidate_sha256": digest(model), "rows": [{"coeffs_and_rhs": [3, -2, 0, 2, 818]}]}
+    assert digest(model) == receipt["candidate_sha256"]
+    with pytest.raises(ValueError, match="first-issue candidate digest mismatch"):
+        check_first_issue_model(model, receipt)

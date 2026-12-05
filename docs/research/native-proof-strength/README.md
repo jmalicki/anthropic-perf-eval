@@ -16,6 +16,8 @@ A third original-variable constraint couples scalar and vector service across th
 
 At 882 cycles, the first mandatory LOAD must issue by tick 2. Selecting at least four optional vectors forces it to tick 0. Two source-derived constraints expose this connection to CP-SAT on the original clock and mode variables. [Weighted downstream work and five-tick startup proof](load-startup.md)
 
+Binding the original vector service floor forces the first mandatory LOAD to tick zero across the original makespan domain. [Conditional launch service and matched roots](conditional-launch.md)
+
 A model-wide [optional ALU window census and objective comparison](optional-windows.md) checks which hidden timing implications survive unconditional source paths and whether exposing them helps close the last cycle.
 
 ## What the model already implies

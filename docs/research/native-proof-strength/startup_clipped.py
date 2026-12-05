@@ -13,7 +13,7 @@ from endpoint import WEIGHT, objective_cap, read_model, require, tighten
 from prefix import CAPACITY, task_list
 
 
-def clipped_projection(source, width, target, use_choices, vector_only=False):
+def clipped_projection(source, width, target, use_choices, vector_only=False, *, artifacts=None):
     require(width > 1, "clipping must preserve Boolean clock values")
     _, _, bounds, ordinary, guarded, _ = tighten(source)
     n = len(source.variables)
@@ -157,6 +157,8 @@ def clipped_projection(source, width, target, use_choices, vector_only=False):
                 model.add(sum(bit(j) for j in row.linear.vars) == 1)
                 exact.append(i)
     model.add(sum(workload) >= target)
+    if artifacts is not None:
+        artifacts.update(bins=bins, workload=workload, choices=choices)
     return model, exact
 
 
