@@ -83,6 +83,10 @@ pub(crate) fn apply_loaded_address_field(
         return Ok((program, report));
     }
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    if program.zero_vreg.is_some_and(|zero| graph.def_index(zero).is_some() || graph.element_of(zero).is_some()) {
+        report.refused = Some("loaded-address proof requires an immutable reserved zero".into());
+        return Ok((program, report));
+    }
     let packets: Vec<_> = program
         .ops
         .iter()
@@ -111,7 +115,9 @@ pub(crate) fn apply_loaded_address_field(
     for (original, field) in renames {
         edit.replace_uses(original, field);
     }
-    match edit.finish_or_refuse()? {
+    // Equality of the two computed values does not establish that evaluating
+    // either address expression terminates. Keep every potentially faulting op.
+    match edit.finish_preserving_faults()? {
         Finished::Refused(program, reason) => {
             report.refused = Some(reason);
             Ok((program, report))
@@ -140,6 +146,9 @@ mod tests {
         Equal,
         WrongPointer,
         Overwritten,
+        DeadDivision,
+        DeadLoad,
+        WrittenZero,
     }
 
     fn fixture(kind: Fixture) -> SsaProgram {
@@ -186,6 +195,14 @@ mod tests {
         let hi = emit.emit_valu(Opcode::Shr, input, one);
         let hi = emit.emit_valu(Opcode::And, hi, one);
         let lo = emit.emit_valu(Opcode::And, input, one);
+        let constant_record = matches!(kind, Fixture::DeadDivision | Fixture::DeadLoad | Fixture::WrittenZero);
+        let zero = emit.zero_vreg.unwrap();
+        let (hi, lo) = if constant_record {
+            let zero = emit.emit_vbroadcast(zero);
+            (zero, zero)
+        } else {
+            (hi, lo)
+        };
         let stride_hi = emit.emit_const_choice(16);
         let stride_hi = emit.emit_vbroadcast(stride_hi);
         let stride_lo = emit.emit_const_choice(8);
@@ -209,7 +226,27 @@ mod tests {
 
         let tree_start = plus(&mut emit, tree, 48);
         let tree_start = emit.emit_vbroadcast(tree_start);
-        let address_prefix = emit.emit_fma(hi, stride_hi, tree_start);
+        let (target_hi, target_stride) = match kind {
+            Fixture::DeadDivision | Fixture::DeadLoad => {
+                let scalar_one = emit.emit_const_choice(1);
+                let fault = if matches!(kind, Fixture::DeadDivision) {
+                    emit.emit_alu(Opcode::Div, scalar_one, zero)
+                } else {
+                    let outside = emit.emit_const_choice(1024);
+                    emit.emit_load(outside)
+                };
+                let predicate = emit.emit_alu(Opcode::Eq, fault, zero);
+                (emit.emit_vbroadcast(predicate), emit.emit_vbroadcast(zero))
+            }
+            Fixture::WrittenZero => {
+                // The packet address has already read the original reserved zero.
+                let scalar_one = emit.emit_const_choice(1);
+                emit.emit_alu_into(Opcode::Add, zero, scalar_one, zero);
+                (emit.emit_vbroadcast_force(zero), one)
+            }
+            _ => (hi, stride_hi),
+        };
+        let address_prefix = emit.emit_fma(target_hi, target_stride, tree_start);
         let address_pack = emit.emit_fma(lo, stride_lo, address_prefix);
         let address_lanes = emit.decompose_vector(address_pack);
         let (output, output_lanes) = emit.fresh_vector_group();
@@ -293,6 +330,36 @@ mod tests {
             assert!(report.sites.is_empty());
             assert_eq!(fmas(&rewritten), fmas(&original));
         }
+    }
+
+    #[test]
+    fn preserves_faults_and_refuses_a_written_reserved_zero() {
+        let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
+        for kind in [Fixture::DeadDivision, Fixture::DeadLoad] {
+            let original = fixture(kind);
+            let (rewritten, report) = apply_loaded_address_field(clone_program(&original), layout).unwrap();
+            assert!(report.refused.as_deref().is_some_and(|why| why.contains("would drop protected op")), "{report:?}");
+            assert!(report.sites.is_empty());
+            let (input, _) = layouts().next().unwrap();
+            let original_fault = interp::run(&original, &mut input.clone()).unwrap_err();
+            assert_eq!(interp::run(&rewritten, &mut input.clone()).unwrap_err(), original_fault);
+        }
+
+        let original = fixture(Fixture::WrittenZero);
+        let (rewritten, report) = apply_loaded_address_field(clone_program(&original), layout).unwrap();
+        assert_eq!(report.refused.as_deref(), Some("loaded-address proof requires an immutable reserved zero"));
+        assert!(report.sites.is_empty());
+        let (mut input, _) = layouts().next().unwrap();
+        let tree = input[4] as usize;
+        let values = input[6] as usize;
+        let observed = 100 ^ ((tree + 48) as u32) ^ input[tree + 49];
+        let with_original_field = 100 ^ ((tree + 48) as u32) ^ input[tree + 48];
+        assert_ne!(observed, with_original_field);
+        let mut original_memory = input.clone();
+        interp::run(&original, &mut original_memory).unwrap();
+        assert_eq!(original_memory[values + 8..values + 16], [observed; VLEN]);
+        interp::run(&rewritten, &mut input).unwrap();
+        assert_eq!(input, original_memory);
     }
 
     #[cfg(feature = "cpsat")]
