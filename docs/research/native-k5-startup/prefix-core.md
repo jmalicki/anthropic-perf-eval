@@ -107,3 +107,127 @@ PYTHONPATH=docs/research/native-k5-startup python -c \
   'from pathlib import Path; from prefix_core import study; study.read_hint(Path("docs/research/native-k5-startup/w7-witness.json.gz"), 7)'
 python docs/research/native-k5-startup/prefix_implications.py
 ```
+
+## Eight-tick continuation
+
+Both W8 arms use the original necessary startup projection with nested and
+split floors. The hint arm transfers 8,661 W7 thresholds, guards and issue
+values by source identity. Issue dates and modes remain free in both arms.
+
+| Budget | Arm | Result | Deterministic time | Branches | Conflicts |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 4 | Unrestricted | UNKNOWN | 4.000209 | 63,793 | 84 |
+| 4 | Unrestricted, soft W7 hint | UNKNOWN | 4.002713 | 60,829 | 10 |
+| 12 | Unrestricted | UNKNOWN | 12.005285 | 96,051 | 1,887 |
+| 12 | Unrestricted, soft W7 hint | UNKNOWN | 12.000100 | 85,992 | 1,569 |
+
+The comparison uses the same OR-Tools version and parameters as W7. The
+four searches reached their deterministic budgets before finding a W8
+witness. The [four-unit receipt](prefix-extend.jsonl) and
+[twelve-unit receipt](prefix-extend-12.jsonl) record the stops and solver
+counters. Use `--budget 12` to repeat the second comparison.
+
+```sh
+python scripts/build_slot.py run --slot S --who k5-w8-soft-extension \
+  --purpose 'Compare unrestricted W8 searches' --minutes 4 -- \
+  python docs/research/native-k5-startup/prefix_extend.py
+```
+
+### A conditional W8 change bound
+
+With all 67 positive W7 issues in ticks 0–4 fixed, W8 is INFEASIBLE at
+0.060524 deterministic units. Bounded deletion reduced this to 28 issues.
+The 28 hard pins refute W8 without hints at 0.619731 deterministic units.
+The [deletion receipt](prefix-branch.jsonl) identifies the 28 events by
+original clock, resource, signed guard and tick. They include all six
+tick-4 VALUs and seven `c876` scalar lanes, one at tick 3 and six at tick 4.
+
+**If the other 24 core events stay, at least two of tick-4 VALUs
+`c16`, `c26`, `c39` and `c15` must change.** An event changes if its clock
+or its required mode changes. The 28-pin proof excludes retaining all
+four. Separate probes hold the other 27 events and forbid exactly one
+of the four.
+
+| Released tick-4 VALU | Result | Deterministic time |
+| --- | --- | ---: |
+| `c26` | INFEASIBLE | 0.863218 |
+| `c16` | INFEASIBLE | 1.020465 |
+| `c15` | INFEASIBLE | 0.588500 |
+| `c39` | INFEASIBLE | 0.914798 |
+| `c2164` | UNKNOWN | 2.000084 |
+| `c46` | UNKNOWN | 2.000103 |
+
+The [release receipt](prefix-branch-relax.jsonl) also records UNKNOWN
+when allowing changes to the seven `c876` lanes, the two tick-0 modes
+of `c28` and `c29`, or all six tick-4 VALUs.
+
+The [pair receipt](prefix-branch-pairs.jsonl) tests the six pairs among
+`c16,c26,c39,c15` while holding the other 26 core issues. The single-change
+proofs already require both issues in such a pair to change.
+
+| Tick-4 VALUs released | Result | Deterministic time |
+| --- | --- | ---: |
+| `c16,c26` | UNKNOWN | 2.023361 |
+| `c16,c39` | INFEASIBLE | 0.821261 |
+| `c16,c15` | INFEASIBLE | 1.274778 |
+| `c26,c39` | UNKNOWN | 2.000179 |
+| `c26,c15` | UNKNOWN | 2.009549 |
+| `c39,c15` | INFEASIBLE | 1.018333 |
+
+Together these proofs give the stronger conditional cut
+`2*c26 + c16 + c39 + c15 <= 2`, where each clock name denotes its
+signed tick-4 VALU issue indicator. This cut applies when the other 24
+core events hold. Keeping `c26` forces all three others to change.
+Changing `c26` still requires at least one of the others to change. The
+unrestricted W8 projection remains open.
+
+```sh
+python scripts/build_slot.py run --slot S --who k5-w8-hard-branches \
+  --purpose 'Check W8 archives under selected issue pins' --minutes 4 -- \
+  python docs/research/native-k5-startup/prefix_branch.py
+python scripts/build_slot.py run --slot S --who k5-w8-targeted-relaxation \
+  --purpose 'Relax marked issues of the checked W8 core' --minutes 4 -- \
+  python docs/research/native-k5-startup/prefix_branch.py --budget 2 \
+    --relax-receipt docs/research/native-k5-startup/prefix-branch.jsonl
+```
+
+Append `--target-pairs` to the second command to repeat the pair tests.
+
+### Tick-zero routing and the surviving W8 branches
+
+The [alternate W7 witness](w7-route-swap-witness.json.gz) preserves every
+clock date, all other issue choices, and all 311 counted lanes. At tick 0
+it keeps the mandatory LOAD `c1` and replaces LOAD `c29` and FLOW `c28`
+with LOAD `c28` and FLOW `c29`. Recomputing the three affected mode flags
+and four issue flags changes seven Boolean values. The result checks
+against every original W7 row without a solver.
+
+The four [route probes](prefix-route.jsonl) and
+[surviving cases](prefix-route-surviving.jsonl) use the original W8
+projection, one worker, seed 0 and a two-unit deterministic budget each.
+An arm with the swapped route fixes its two tick-0 issues and the other
+22 support events. An arm with the original route fixes all 24 original
+support events. The additional restrictions are listed below and the
+receipts record their exact clock, resource, tick, and signed guard.
+
+| Tick-0 route | Additional W8 restrictions | Result | Deterministic time |
+| --- | --- | --- | ---: |
+| Swapped | Both tick-4 VALUs `c26` and `c16` present | INFEASIBLE | 0.902860 |
+| Swapped | Tick-4 `c26` present and `c16` absent | INFEASIBLE | 0.993918 |
+| Original | Tick-4 `c26` present and `c16,c39,c15` all absent | INFEASIBLE | 0.689450 |
+| Original | Tick-4 `c26` absent and at most two of `c16,c39,c15` present | INFEASIBLE | 1.570588 |
+
+Under either routing, the other 22 events force `c26` to change its tick-4
+issue. For the swapped route the two `c16` branches cover both Boolean
+values. For the original route the conditional cut above leaves precisely
+the two tested alternatives, so **the original 24 support events alone
+give a W8 no-good**. The unrestricted W8 projection remains open.
+
+```sh
+python docs/research/native-k5-startup/prefix_route.py --replay-swap
+python scripts/build_slot.py run --slot S --who k5-w8-route-swap \
+  --purpose 'Check the two tick-zero W8 routes' --minutes 3 -- \
+  python docs/research/native-k5-startup/prefix_route.py
+```
+
+Append `--surviving` to the second command to replay the remaining cases.
