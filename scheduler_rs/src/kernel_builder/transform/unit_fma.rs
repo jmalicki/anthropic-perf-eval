@@ -279,6 +279,14 @@ mod tests {
     }
 
     #[test]
+    fn affine_join_guard_sees_the_unit_fma_offer() {
+        let mut ctx = fixture(-1, false, true);
+        assert_eq!(offer_unit_fma(&mut ctx, 0).unwrap(), 1);
+        assert!(super::super::affine_bit_join::offer(&mut ctx, 0).unwrap_err().contains("cannot yet mix"));
+        assert_eq!(ctx.alt_groups.len(), 1);
+    }
+
+    #[test]
     fn both_orders_offer_a_subtraction_without_changing_the_inline_program() {
         for reversed in [false, true] {
             let mut ctx = fixture(-1, reversed, true);
