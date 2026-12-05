@@ -397,7 +397,7 @@ mod tests {
         use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SymmetryRows};
         use crate::kernel_builder::config::TransformKind;
         use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
-        use crate::kernel_builder::transform::tests::replay_lowered_fixture;
+        use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
 
         let mut scratch = None;
         for rewritten in [false, true] {
