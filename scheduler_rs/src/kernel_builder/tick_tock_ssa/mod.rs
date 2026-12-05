@@ -1940,6 +1940,12 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if cpsat_config.tuning.unit_fma_choice && window_probe_spec.is_none() {
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(&mut ctx, first_vreg)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("unit-fma-choice".into(), count));
+        }
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
             .filter(|lanes| !lanes.is_empty());

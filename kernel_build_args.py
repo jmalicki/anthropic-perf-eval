@@ -158,6 +158,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
+    ("cpsat_unit_fma_choice", "unit_fma_choice"),
     ("cpsat_select_precedence_pairs", "select_precedence_pairs"),
     ("cpsat_flow_pair_bound", "flow_pair_bound"),
     ("cpsat_fork_join_lags", "fork_join_lags"),
@@ -1043,6 +1044,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
     group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
+    group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed", "engine_load"], default=None,
                        help="Extra makespan lower-bound rows (default: none). floor: one proved constant head/tail bound. "
                             "static: the floor plus per-engine head/tail "
