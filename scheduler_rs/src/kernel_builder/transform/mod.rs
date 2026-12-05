@@ -67,6 +67,7 @@ pub mod select_bits;
 pub mod surgery;
 pub mod temporary_memory;
 pub mod tree_access;
+pub(crate) mod unit_scale_fma;
 pub mod values;
 pub mod values_only;
 pub(crate) mod vector_constants;
