@@ -1,16 +1,23 @@
 """Check that preparation consuming the entire comparison allowance prevents another solve."""
 
+import importlib.util
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cpsat_lab import HintPreparation
-from cpsat_lab._model import snapshot
 from ortools.sat.python import cp_model
 
-import study
+from cpsat_lab import HintPreparation
+from cpsat_lab._model import snapshot
+
+ROOT = Path(__file__).resolve().parents[3]
+spec = importlib.util.spec_from_file_location(
+    "issue_hint_study", ROOT / "docs/research/issue-hint-preparation/study.py"
+)
+study = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(study)
 
 
 class ExhaustedBudget(unittest.TestCase):
