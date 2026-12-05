@@ -10,7 +10,7 @@ env:
 jobs:
   focused:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -30,3 +30,14 @@ jobs:
           key: test
       - run: uv sync --locked
       - run: ./scripts/test.sh rust-shallow affine_bit_join -- --nocapture
+      - run: ./scripts/build_scheduler_rs.sh --release
+      - run: uv run pytest tests/test_affine_bit_join_cli.py
+      - name: Compare native packet builds at matched deterministic budgets
+        shell: bash
+        run: |
+          status=0
+          export PYTHONPATH=.
+          for mode in original forced open; do
+            uv run python docs/research/affine_bit_join_eager_compare.py "$mode" "$RUNNER_TEMP/r5-affine-$mode" || status=1
+          done
+          exit "$status"
