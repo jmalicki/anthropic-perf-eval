@@ -26,35 +26,44 @@ For every selected tape, the simulator matched its source's complete final memor
 
 ## Reproduction
 
-The driver uses the per-address pair audit from #673 at revision `01d935e1` and the mandatory-window implementation from #676 at revision `8a6c4b07`. Set `ALIAS_673` to a checkout of the former. The local source frame checker adds a pre-bundle observer to the scatter producer's all-input frame proof. Use OR-Tools 9.15.6755 and the authenticated physical tapes. The output directories must be fresh.
+The default measurements use the per-address pair audit from #673 at revision `01d935e17f3652812f978ef257a0f0a91b643152` and the mandatory-window implementation from #676 at revision `8a6c4b07`. Set `ALIAS_CHECKOUT` to the #673 checkout to reproduce the default. The local source frame checker adds a pre-bundle observer to the scatter producer's all-input frame proof. Use OR-Tools 9.15.6755 and the authenticated physical tapes. The output directories must be fresh.
 
-The optional `--stable-store-slots` uses the source-ordered STORE helper. It lets originally separate possibly overlapping stores issue together when their existing order is preserved within the bundle. Use the checkout containing that helper as `ALIAS_673` when enabling the option. The older helper still reproduces the default measurements above.
+For either optional mode, set `ALIAS_CHECKOUT` to [#684 at revision `6e3c32eb62e0bec1e9844421458bdad205d4aceb`](https://github.com/jmalicki/anthropic-perf-eval/tree/6e3c32eb62e0bec1e9844421458bdad205d4aceb). The `--stable-store-slots` option lets originally separate possibly overlapping stores issue together when their existing order is preserved within the bundle.
 
-The optional `--compact-store-frontier` also enables source-ordered STORE slots. The helper builds fewer memory edges and checks that the graph preserves the same feasible schedules, including strict memory lags. Use the checkout containing both helper options to run this arm.
+The `--compact-store-frontier` option also enables source-ordered STORE slots. The helper builds fewer memory edges and checks that the graph preserves the same feasible schedules, including strict memory lags.
 
-The [native archive](../native-issue-hint-full/README.md) supplies `ORIGINAL_883` as `native.kernel.json`, alongside the SSA needed to reconstruct the aligned producer. The checked-in [1846-cycle tape](https://github.com/jmalicki/anthropic-perf-eval/blob/bd9b06ad/docs/research/scatter-packet-consumers/tape.json.gz) from #677 supplies `SCATTER_1846`. Rebuild `ALIGNED_1839` from a checkout of #679 at revision `ff4b9bf9`. Use absolute input and output paths for the subshell.
+The [native archive](../native-issue-hint-full/README.md) supplies `ORIGINAL_883` as `native.kernel.json`, alongside the SSA needed to reconstruct the aligned producer. The checked-in [1846-cycle tape](https://github.com/jmalicki/anthropic-perf-eval/blob/bd9b06ad/docs/research/scatter-packet-consumers/tape.json.gz) from #677 supplies `SCATTER_1846`. Rebuild `ALIGNED_1839` using the #679 checkout at `ff4b9bf9` and a single-file overlay of the scratch verifier from #675. Fetching main makes the merged #675 object available while the producer checkout stays at its pinned revision. Use absolute input and output paths for the subshell.
 
 ```sh
 (
   cd "$PRODUCER_679"
+  git fetch origin main
+  overlay=$(mktemp -d "${TMPDIR:-/tmp}/scratch-repack-675.XXXXXXXX")
+  git show 496b4088b7e1fb06a8d2c7eb795628444c76dd3c:scripts/research/scratch_repack.py \
+    > "$overlay/scratch_repack.py"
   study=docs/research/scatter-packet-consumers
-  export PYTHONPATH=".:$study:docs/research/ssa-gather-fields:docs/research/native-lease:docs/research/d7-edge-readout:scripts/research"
+  export PYTHONPATH=".:$study:docs/research/ssa-gather-fields:docs/research/native-lease:docs/research/d7-edge-readout:scripts/research:$overlay"
   python - "$NATIVE_ARCHIVE" "$ALIGNED_1839" <<'PY'
 import gzip
+from hashlib import sha256
 import sys
 from pathlib import Path
 from full import build
 from replay import wire
 
 raw, _ = build(Path(sys.argv[1]), aligned=True, uniform_sink=False)
+data = wire(raw)
+expected = "6f301df80a85350d73328c41ee526d1869008a0f70ddb3099583f010ebe4232a"
+if sha256(data).hexdigest() != expected:
+    raise ValueError("unexpected aligned tape digest")
 with Path(sys.argv[2]).open("xb") as artifact:
-    artifact.write(gzip.compress(wire(raw), mtime=0))
+    artifact.write(gzip.compress(data, mtime=0))
 PY
 )
 ```
 
 ```sh
-export PYTHONPATH=".:${ALIAS_673:?}/docs/research/ssa-gather-fields"
+export PYTHONPATH=".:${ALIAS_CHECKOUT:?}/docs/research/ssa-gather-fields"
 study=docs/research/scatter-alias-retiming
 python -m scripts.build_slot run --slot S --who scatter-fixed --minutes 7 \
   --purpose 'Matched fixed scatter retiming' -- \
