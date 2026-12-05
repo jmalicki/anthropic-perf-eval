@@ -384,6 +384,16 @@ def check(tape, mixing, late, seed):
             raise ValueError("incorrect physical output or cycles")
 
 
+def graph_digest(program, bounds):
+    """Identify the common scheduling inputs independently of the CP encoding and horizon."""
+    payload = {
+        "capacities": CAP,
+        "windows": bounds,
+        "ops": [(op.engine, op.slot, sorted(op.pred.items())) for op in program.ops],
+    }
+    return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mixing", type=int, default=0)
@@ -400,6 +410,7 @@ def main():
     arms = {a: compile_arm(a, mixing=args.mixing, late=late) for a in ("scalar", "transpose", "stores")}
     bounds = {name: windows(prog) for name, prog in arms.items()}
     hints = {name: port_hints(prog, CAP, greedy(prog), *bounds[name][:2]) for name, prog in arms.items()}
+    graphs = {name: graph_digest(prog, bounds[name]) for name, prog in arms.items()}
     if args.interval_decision is not None:
         if args.interval_decision < 1:
             parser.error("expected a positive decision horizon")
@@ -415,6 +426,8 @@ def main():
                     encoding="interval-decision",
                     budget=args.budget,
                     mixing=args.mixing,
+                    late=late,
+                    graph_sha256={arm: graphs[arm]},
                     **proof,
                 )
             )
@@ -450,6 +463,7 @@ def main():
             budget=args.budget,
             encoding=args.encoding,
             chosen=name,
+            graph_sha256={arm: graphs[arm] for arm in subset},
             cycles=len(tape),
             scratch_extent=selected.next,
             issues=dict(Counter(o.engine for o in selected.ops)),
