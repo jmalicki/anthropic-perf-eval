@@ -333,6 +333,35 @@ mod tests {
     }
 
     #[test]
+    fn rejects_ambiguous_packet_lane_writers() {
+        let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
+        for across_packets in [false, true] {
+            let mut original = fixture(Fixture::Equal);
+            let packets: Vec<_> = original
+                .ops
+                .iter()
+                .filter(|op| op.opcode == Opcode::Vload)
+                .filter_map(|op| op.dest.filter(|dest| original.vector_group_lanes.contains_key(dest)))
+                .collect();
+            let field = original.vector_group_lanes[&packets[0]][1];
+            let packet = packets[usize::from(across_packets)];
+            original.vector_group_lanes.get_mut(&packet).unwrap()[2] = field;
+            let (rewritten, report) = apply_loaded_address_field(clone_program(&original), layout).unwrap();
+            assert!(
+                report.refused.as_deref().is_some_and(|why| why.contains("multiple implicit vector lane writers")),
+                "{report:?}"
+            );
+            assert!(report.sites.is_empty());
+            let (input, _) = layouts().next().unwrap();
+            let mut original_memory = input.clone();
+            let mut rewritten_memory = input;
+            interp::run(&original, &mut original_memory).unwrap();
+            interp::run(&rewritten, &mut rewritten_memory).unwrap();
+            assert_eq!(rewritten_memory, original_memory);
+        }
+    }
+
+    #[test]
     fn preserves_faults_and_refuses_a_written_reserved_zero() {
         let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
         for kind in [Fixture::DeadDivision, Fixture::DeadLoad] {
