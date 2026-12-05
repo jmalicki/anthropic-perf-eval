@@ -5,6 +5,8 @@ use crate::cpsat_scheduler::alt_groups::{apply_resolution, AltGroup, AltImpl};
 use crate::cpsat_scheduler::{
     schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatTuning, SsaCpsatHints, SymmetryRows,
 };
+use crate::kernel_builder::memory_contract::{benchmark, check_store_legality};
+use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
 use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
 use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
 use crate::kernel_builder::{SsaEmitContext, SsaProgram};
@@ -16,6 +18,7 @@ const NODES: usize = 511;
 const BATCH: usize = 256;
 const ROWS: [usize; 2] = [0, 16];
 const TREE: [i64; 2] = [74, 255];
+const MASK: u32 = 0xB55A4F09;
 // The reduced fragment publishes eight results in a block disjoint from the
 // conservative hull of the inherited full-width D7 reads.
 const OUTPUT: usize = 160;
@@ -25,7 +28,50 @@ fn vector_const(e: &mut SsaEmitContext, value: i64) -> VReg {
     e.emit_vbroadcast(scalar)
 }
 
-fn inputs() -> (SsaProgram, AltGroup) {
+#[derive(Clone, Copy)]
+struct StoredField {
+    target: VReg,
+    offset: i64,
+    backing: VReg,
+    backing_offset: i64,
+    pointer: VReg,
+}
+
+struct Template {
+    ops: Vec<SsaOp>,
+    next_op: usize,
+    next_vreg: u32,
+}
+
+impl Template {
+    fn emit(&mut self, engine: Engine, opcode: Opcode, dest: Option<VReg>, src: &[VReg], loc: Option<MemLocation>) {
+        let mut op = SsaOp::new(self.next_op, engine, opcode, dest, src.iter().copied().map(Operand::VReg).collect());
+        op.mem_loc = loc;
+        self.next_op += 1;
+        self.ops.push(op);
+    }
+
+    fn value(&mut self, engine: Engine, opcode: Opcode, vector: bool, src: &[VReg], loc: Option<MemLocation>) -> VReg {
+        let dest = if vector { VReg::vector(self.next_vreg) } else { VReg::scalar(self.next_vreg) };
+        self.next_vreg += 1;
+        self.emit(engine, opcode, Some(dest), src, loc);
+        dest
+    }
+
+    fn select(&mut self, bit: VReg, yes: VReg, no: VReg) -> VReg {
+        self.value(Engine::Flow, Opcode::Vselect, true, &[bit, yes, no], None)
+    }
+
+    fn fma(&mut self, factor: VReg, stride: VReg, base: VReg) -> VReg {
+        self.value(Engine::Valu, Opcode::MultiplyAdd, true, &[factor, stride, base], None)
+    }
+
+    fn clear(&mut self) -> Vec<SsaOp> {
+        std::mem::take(&mut self.ops)
+    }
+}
+
+fn inputs(staged: bool) -> (SsaProgram, AltGroup, Option<(usize, Vec<[usize; 2]>)>) {
     let mut e = SsaEmitContext::new();
     let zero = e.reserve_zero_vreg();
     let [tree, slab, values] = [4, 5, 6].map(|word| {
@@ -44,10 +90,32 @@ fn inputs() -> (SsaProgram, AltGroup) {
         let addr = e.emit_add_imm(tree, start);
         e.emit_vbroadcast(addr)
     });
+    let mut backing = Vec::new();
+    let mask = staged.then(|| e.emit_const_choice(i64::from(MASK)));
+    if let Some(mask) = mask {
+        for (row, &start) in TREE.iter().enumerate() {
+            let mut fields = Vec::new();
+            for q in 0..4 {
+                let offset = start + 3 + q as i64;
+                let backing_offset = 224 + (4 * row + q) as i64;
+                let target = e.emit_add_imm(tree, offset);
+                let backing = e.emit_add_imm(values, backing_offset);
+                let pointer = e.emit_add_imm(slab, (120 + 3 * (4 * ROWS[row] + 3 - q)) as i64);
+                e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, offset));
+                let old = e.emit_load(target);
+                let encoded = e.emit_alu(Opcode::Xor, old, mask);
+                e.set_next_mem_loc(MemLocation::word(MemRegion::Values, backing_offset));
+                e.emit_store(backing, encoded);
+                fields.push(StoredField { target, offset, backing, backing_offset, pointer });
+            }
+            backing.push(fields);
+        }
+    }
     let ptr = e.emit_vselect(flags[0], row_base[1], row_base[0]);
     let packet_addresses = e.decompose_vector(ptr);
     let carried: [_; 4] = std::array::from_fn(|_| e.fresh_vector_group());
     let mut packets = Vec::new();
+    let first_packet = e.ops.len();
     for (lane, addr) in packet_addresses.into_iter().enumerate() {
         e.set_next_mem_loc(MemLocation {
             region: MemRegion::Tree,
@@ -84,7 +152,8 @@ fn inputs() -> (SsaProgram, AltGroup) {
     let base = e.emit_vselect(flags[0], d7_bases[1], d7_bases[0]);
     let digit = e.emit_fma(flags[1], two, flags[2]);
     let address = e.emit_fma(digit, stride, base);
-    let inline_ops = e.ops[inline_start..].iter().map(|op| op.id).collect();
+    let inline_ops =
+        e.ops[inline_start..].iter().filter(|op| !staged || op.dest != Some(digit)).map(|op| op.id).collect();
     let lanes = e.decompose_vector(address);
     for (lane, addr) in lanes.into_iter().enumerate() {
         e.set_next_mem_loc(MemLocation {
@@ -101,42 +170,81 @@ fn inputs() -> (SsaProgram, AltGroup) {
         e.emit_store(dest, mixed);
     }
 
-    let first_id = e.ops.iter().map(|op| op.id).max().unwrap() + 1;
-    let first_temp = e.next_vreg_id;
-    let [left, right, target] = [first_temp, first_temp + 1, first_temp + 2].map(VReg::vector);
-    let arms = [
-        (left, [flags[2], carried[1].0, carried[0].0]),
-        (right, [flags[2], carried[3].0, carried[2].0]),
-        (target, [flags[1], right, left]),
-    ];
-    let template = arms
-        .into_iter()
-        .enumerate()
-        .map(|(i, (dest, src))| {
-            let mut op =
-                SsaOp::new(first_id + i, Engine::Flow, Opcode::Vselect, Some(dest), src.map(Operand::VReg).to_vec());
-            for reg in src {
-                if let Some(&id) = e.vreg_def.get(&reg) {
+    let mut template = Template {
+        ops: Vec::new(),
+        next_op: e.ops.iter().map(|op| op.id).max().unwrap() + 1,
+        next_vreg: e.next_vreg_id,
+    };
+    let mut implementations = vec![AltImpl { name: "arithmetic".into(), ops: vec![], outputs: vec![address] }];
+    let mut boundaries = Vec::new();
+    let alternatives: &[(&str, &[usize])] = if staged {
+        &[("one-field", &[0]), ("two-fields", &[0, 2]), ("four-fields", &[0, 1, 2, 3])]
+    } else {
+        &[("four-fields", &[0, 1, 2, 3])]
+    };
+    for &(name, fields) in alternatives {
+        for row in &backing {
+            for &field in fields {
+                let source = row[field];
+                template.emit(
+                    Engine::Store,
+                    Opcode::Store,
+                    None,
+                    &[source.target, source.pointer],
+                    Some(MemLocation::word(MemRegion::Tree, source.offset)),
+                );
+            }
+        }
+        let placed = template.ops.len();
+        let out = match fields {
+            [0] => template.fma(digit, stride, carried[0].0),
+            [0, 2] => {
+                let base = template.select(flags[1], carried[2].0, carried[0].0);
+                template.fma(flags[2], stride, base)
+            }
+            _ => {
+                let left = template.select(flags[2], carried[1].0, carried[0].0);
+                let right = template.select(flags[2], carried[3].0, carried[2].0);
+                template.select(flags[1], right, left)
+            }
+        };
+        let retirement = template.ops.len();
+        for row in &backing {
+            for &field in fields {
+                let source = row[field];
+                let encoded = template.value(
+                    Engine::Load,
+                    Opcode::Load,
+                    false,
+                    &[source.backing],
+                    Some(MemLocation::word(MemRegion::Values, source.backing_offset)),
+                );
+                let value = template.value(Engine::Alu, Opcode::Xor, false, &[encoded, mask.unwrap()], None);
+                template.emit(
+                    Engine::Store,
+                    Opcode::Store,
+                    None,
+                    &[source.target, value],
+                    Some(MemLocation::word(MemRegion::Tree, source.offset)),
+                );
+            }
+        }
+        let mut ops = template.clear();
+        let definitions: std::collections::HashMap<_, _> =
+            ops.iter().filter_map(|op| Some((op.dest?, op.id))).collect();
+        for op in &mut ops {
+            for reg in op.reads().collect::<Vec<_>>() {
+                if let Some(&id) = e.vreg_def.get(&reg).or_else(|| definitions.get(&reg)) {
                     op.dep_ids.insert(id);
-                } else if let Some(lanes) = e.vector_group_lanes.get(&reg) {
-                    op.dep_ids.extend(lanes.iter().map(|lane| e.vreg_def[lane]));
                 } else {
-                    assert!(reg == left || reg == right);
-                    op.dep_ids.insert(first_id + usize::from(reg == right));
+                    op.dep_ids.extend(e.vector_group_lanes[&reg].iter().map(|lane| e.vreg_def[lane]));
                 }
             }
-            op
-        })
-        .collect();
-    let group = AltGroup {
-        inline_ops,
-        outputs: vec![address],
-        address_bindings: vec![],
-        implementations: vec![
-            AltImpl { name: "arithmetic".into(), ops: vec![], outputs: vec![address] },
-            AltImpl { name: "packet-fields".into(), ops: template, outputs: vec![target] },
-        ],
-    };
+        }
+        boundaries.push([placed, retirement]);
+        implementations.push(AltImpl { name: name.into(), ops, outputs: vec![out] });
+    }
+    let group = AltGroup { inline_ops, outputs: vec![address], address_bindings: vec![], implementations };
     let program = SsaProgram {
         ops: e.ops,
         vreg_def: e.vreg_def,
@@ -145,10 +253,42 @@ fn inputs() -> (SsaProgram, AltGroup) {
         zero_vreg: e.zero_vreg,
         vector_group_lanes: e.vector_group_lanes,
     };
-    (program, group)
+    (program, group, staged.then_some((first_packet, boundaries)))
 }
 
-fn replay(ops: &[crate::types::Op]) {
+fn guarded_memory_edges(ctx: &mut PipelineContext, mut group: AltGroup, first: usize, cuts: &[[usize; 2]]) -> AltGroup {
+    let common = ctx.ops.len();
+    let common_index: std::collections::HashMap<_, _> = ctx.ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
+    let regions = benchmark::BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
+    let contract = benchmark::frame_preserving();
+    for (implementation, &[placed, retirement]) in group.implementations[1..].iter_mut().zip(cuts) {
+        // Only the original logical placement/restore order is a frame proof.
+        // CP-SAT guards the derived edge by each endpoint's issue presence.
+        let mut projected = Vec::new();
+        projected.extend_from_slice(&ctx.ops[..first]);
+        projected.extend_from_slice(&implementation.ops[..placed]);
+        projected.extend_from_slice(&ctx.ops[first..common]);
+        projected.extend_from_slice(&implementation.ops[retirement..]);
+        check_store_legality(&projected, &contract, &regions).unwrap();
+        materialize_memory_dependencies(&mut projected).unwrap();
+        for op in projected {
+            if let Some(&idx) = common_index.get(&op.id) {
+                let mem_deps = &mut ctx.ops[idx].mem_deps;
+                mem_deps.extend(op.mem_deps);
+                mem_deps.sort_unstable();
+                mem_deps.dedup();
+            } else {
+                // An edge to an absent transaction from another alternative
+                // is never needed in this projected program.
+                let target = implementation.ops.iter_mut().find(|target| target.id == op.id).unwrap();
+                target.mem_deps = op.mem_deps;
+            }
+        }
+    }
+    group
+}
+
+fn replay(ops: &[crate::types::Op], staged: bool) {
     for header in [7, 8] {
         let slab = header + NODES;
         let values = slab + BATCH;
@@ -162,11 +302,20 @@ fn replay(ops: &[crate::types::Op]) {
             for field in 0..3 {
                 memory[tree + field] = memory[slab + 24 + 3 * row + field];
             }
-            for q in 0..4 {
-                memory[tree + 3 + q] = (slab + 120 + 3 * (4 * row + 3 - q)) as u32;
+            if !staged {
+                for q in 0..4 {
+                    memory[tree + 3 + q] = (slab + 120 + 3 * (4 * row + 3 - q)) as u32;
+                }
             }
         }
         let mut expected = memory.clone();
+        if staged {
+            for (row, &tree) in TREE.iter().enumerate() {
+                for field in 0..4 {
+                    expected[values + 224 + 4 * row + field] = memory[header + tree as usize + 3 + field] ^ MASK;
+                }
+            }
+        }
         for lane in 0..VLEN {
             let row = (lane >> 2) & 1;
             let first = (lane >> 1) & 1;
@@ -179,7 +328,7 @@ fn replay(ops: &[crate::types::Op]) {
             expected[values + 16 + lane] = second as u32;
             let tree = header + TREE[row] as usize;
             let child = memory[tree + 1 - first];
-            let target = memory[tree + 3 + 2 * first + second] as usize;
+            let target = slab + 120 + 3 * (4 * ROWS[row] + 3 - (2 * first + second));
             expected[values + OUTPUT + lane] = child ^ memory[target];
         }
         replay_lowered_fixture(ops, &mut memory);
@@ -192,8 +341,18 @@ fn replay(ops: &[crate::types::Op]) {
 #[test]
 #[ignore = "uses deterministic native CP-SAT; run under solver slot"]
 fn solve_packet_lineage_original_forced_and_open() {
-    for choice in [Some([0]), Some([1]), None] {
-        let (program, group) = inputs();
+    solve_choices(false, &[Some([0]), Some([1]), None]);
+}
+
+#[test]
+#[ignore = "uses deterministic native CP-SAT; run under solver slot"]
+fn solve_packet_producer_and_consumer_choices() {
+    solve_choices(true, &[Some([0]), Some([1]), Some([2]), Some([3]), None]);
+}
+
+fn solve_choices(staged: bool, choices: &[Option<[usize; 1]>]) {
+    for &choice in choices {
+        let (program, mut group, producer) = inputs(staged);
         let mut config = PipelineConfig::default();
         config.compiler.enable_valu_shift = false;
         config.cpsat = Some(CpSatPipelineConfig {
@@ -212,6 +371,9 @@ fn solve_packet_lineage_original_forced_and_open() {
         });
         let mut ctx = PipelineContext::new(program, config);
         ctx.run_unplaced_pipeline(false).unwrap();
+        if let Some((first_packet, cuts)) = producer {
+            group = guarded_memory_edges(&mut ctx, group, first_packet, &cuts);
+        }
         ctx.alt_groups.push(group);
         let mut solve = schedule_ssa_cpsat(
             &ctx.ops,
@@ -243,14 +405,21 @@ fn solve_packet_lineage_original_forced_and_open() {
         )
         .unwrap();
         let retention_copies = ctx.ops.iter().filter(|op| op.engine == Engine::Alu && op.opcode == Opcode::Add).count();
-        assert_eq!(retention_copies, usize::from(selected == 1) * 4 * VLEN);
+        let retained = if staged { [0, 1, 2, 4][selected] } else { [0, 4][selected] };
+        assert_eq!(retention_copies, retained * VLEN);
+        let tree_stores = ctx
+            .ops
+            .iter()
+            .filter(|op| op.writes_memory() && op.mem_loc.is_some_and(|loc| loc.region == MemRegion::Tree))
+            .count();
+        assert_eq!(tree_stores, if staged { 4 * retained } else { 0 });
         ctx.final_metrics.cycles = solve.makespan;
         ctx.final_decisions.const_choice_encoding = solve.const_choice_encoding;
         ctx.run_pass(&AssignAddressesPass).unwrap();
         ctx.run_pass(&LowerToOpsPass).unwrap();
-        replay(&ctx.lowered_ops.unwrap());
+        replay(&ctx.lowered_ops.unwrap(), staged);
         eprintln!(
-            "packet interface fixed={choice:?} chosen={selected} retention={retention_copies} cycles={} bound={:?} status={:?} dtime={}",
+            "packet interface staged={staged} fixed={choice:?} chosen={selected} retention={retention_copies} tree_stores={tree_stores} cycles={} bound={:?} status={:?} dtime={}",
             solve.makespan,
             solve.lb_cycles,
             solve.status,
