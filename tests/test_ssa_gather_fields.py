@@ -1,9 +1,11 @@
 """Independent two-level pointer-array SSA with an unrelated stride and flag convention."""
 
+from importlib import import_module
+
 import pytest
 
-from check_identity import verify
-from discover import Affine, Index, families
+gather = import_module("docs.research.ssa-gather-fields.discover")
+verify = import_module("docs.research.ssa-gather-fields.check_identity").verify
 
 
 def program():
@@ -35,20 +37,20 @@ def program():
 
 
 def test_independent_pointer_array():
-    ix = Index(program())
-    [(p, t, bits, rows)] = list(families(ix))
+    ix = gather.Index(program())
+    [(p, t, bits, rows)] = list(gather.families(ix))
     assert [x.offset for x in rows] == [0, 17]
     assert rows[1].terms == (("previous_address", 1),)
     verify(ix, p, t, bits, rows)
     with pytest.raises(ValueError, match="unverified"):
-        verify(ix, p, t, bits, [rows[0], Affine(16, rows[1].terms)])
+        verify(ix, p, t, bits, [rows[0], gather.Affine(16, rows[1].terms)])
 
 
 def test_unbounded_digit_and_ambiguous_lane():
     src = program()
     next(op for op in src["ssa_ops"] if op["dest"] == "v1_s")["srcs"] = [{"Imm": 7}]
-    assert list(families(Index(src))) == []
+    assert list(gather.families(gather.Index(src))) == []
     src = program()
     src["vector_group_lanes"]["15"][3] = src["vector_group_lanes"]["10"][2]
     with pytest.raises(ValueError, match="ambiguous vector lane"):
-        Index(src)
+        gather.Index(src)

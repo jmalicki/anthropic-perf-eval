@@ -9,7 +9,10 @@ from pathlib import Path
 
 import z3
 
-from discover import Index, families, register
+if __package__:
+    from .discover import Index, families, register
+else:
+    from discover import Index, families, register
 
 
 def verify(index, parent, target, bits, rows):

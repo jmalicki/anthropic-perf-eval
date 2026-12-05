@@ -9,7 +9,8 @@
 //! is `preserved`, unless that rule allows a restored borrow and the store is one: the location is
 //! fixed, every possibly overlapping store can be resolved to exact word offsets, and replaying
 //! the affected words in program order (including loads and XORs) leaves their entry values.
-//! This covers save/restore at different access widths and the in-place XOR involution. A borrow leaves the
+//! This covers save/restore at different access widths, existing copies in other locations, and the
+//! in-place XOR involution. A borrow leaves the
 //! entry value in memory at exit on every path (the program is straight-line and memory edges keep
 //! program order between aliasing accesses). Nothing in this module names a region of a particular
 //! problem.
@@ -145,8 +146,13 @@ pub trait RegionMap: Send + Sync {
     fn regions_of(&self, loc: &MemLocation) -> Vec<&'static str>;
 }
 
-/// A word is the XOR of a set of atoms. None denotes this memory word's entry value.
-type Content = BTreeSet<Option<(VReg, u32)>>;
+/// A word is the XOR of a set of SSA values and entry memory words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Atom {
+    Entry(MemRegion, i64),
+    Value(VReg, u32),
+}
+type Content = BTreeSet<Atom>;
 type Definitions = HashMap<VReg, Option<usize>>;
 
 fn xor(a: &Content, b: &Content) -> Content {
@@ -175,38 +181,55 @@ fn access_width(opcode: Opcode, value: VReg) -> Option<u32> {
 struct WordHistory<'a> {
     ops: &'a [SsaOp],
     definitions: &'a Definitions,
-    word: MemLocation,
-    stores: Vec<(usize, VReg, u32)>,
+    stores: &'a [usize],
 }
 
 impl WordHistory<'_> {
-    fn before(&self, position: usize, depth: usize) -> Option<Content> {
-        let stores = self.stores.partition_point(|(store, _, _)| *store < position);
-        if stores == 0 {
-            return Some(BTreeSet::from([None]));
+    fn before(&self, word: MemLocation, position: usize, depth: usize) -> Option<Content> {
+        let end = self.stores.partition_point(|&store| store < position);
+        let mut latest = None;
+        for &index in &self.stores[..end] {
+            let op = &self.ops[index];
+            let access = op.mem_loc?;
+            if !access.may_alias(&word) {
+                continue;
+            }
+            let lane = fixed_lane(access, word)?;
+            let value = op.srcs.get(1)?.as_vreg()?;
+            if access_width(op.opcode, value) != Some(access.width) {
+                return None;
+            }
+            latest = Some((value, lane, index));
         }
-        let (store, value, lane) = self.stores[stores - 1];
-        self.value(value, lane, store, depth)
+        if let Some((value, lane, index)) = latest {
+            return self.value(value, lane, index, depth);
+        }
+        let MemOffset::Const(offset) = word.offset else { return None };
+        Some(BTreeSet::from([Atom::Entry(word.region, offset)]))
     }
 
     fn value(&self, value: VReg, lane: u32, before: usize, depth: usize) -> Option<Content> {
         if depth > 64 {
             return None;
         }
-        let opaque = || Some(BTreeSet::from([Some((value, lane))]));
+        let opaque = || Some(BTreeSet::from([Atom::Value(value, lane)]));
         let Some(definition) = self.definitions.get(&value) else {
             return opaque();
         };
         let index = (*definition).filter(|&index| index < before)?;
         let op = &self.ops[index];
         match op.opcode {
-            Opcode::Load | Opcode::Vload
-                if op.mem_loc.is_some_and(|loc| {
-                    access_width(op.opcode, value) == Some(loc.width)
-                        && fixed_lane(loc, self.word) == Some(lane)
-                }) =>
-            {
-                self.before(index, depth + 1)
+            Opcode::Load | Opcode::Vload => {
+                let Some(loc) = op.mem_loc else { return opaque() };
+                let MemOffset::Const(start) = loc.offset else { return opaque() };
+                if access_width(op.opcode, value) != Some(loc.width)
+                    || lane >= loc.width
+                    || matches!(loc.region, MemRegion::SplitPacket { .. })
+                {
+                    return opaque();
+                }
+                let word = MemLocation::word(loc.region, start.checked_add(i64::from(lane))?);
+                self.before(word, index, depth + 1).or_else(opaque)
             }
             Opcode::Xor => match op.srcs.as_slice() {
                 [Operand::VReg(a), Operand::VReg(b)]
@@ -221,34 +244,20 @@ impl WordHistory<'_> {
             _ => opaque(),
         }
     }
-}
 
-/// Prove each word separately. A wide snapshot can supply its corresponding
-/// restore lane across narrower writes, but a shifted snapshot cannot.
-fn restores_entry(ops: &[SsaOp], definitions: &Definitions, loc: MemLocation) -> bool {
-    let MemOffset::Const(start) = loc.offset else {
-        return false;
-    };
-    if loc.width == 0 || loc.width > VLEN as u32 {
-        return false;
-    }
-    (0..loc.width).all(|lane| {
-        let Some(offset) = start.checked_add(i64::from(lane)) else {
+    /// Prove each word separately. A wide snapshot can supply its corresponding
+    /// restore lane across narrower writes, but a shifted snapshot cannot.
+    fn restores_entry(&self, loc: MemLocation) -> bool {
+        let MemOffset::Const(start) = loc.offset else { return false };
+        if loc.width == 0 || loc.width > VLEN as u32 {
             return false;
-        };
-        let word = MemLocation::word(loc.region, offset);
-        let mut history = WordHistory { ops, definitions, word, stores: Vec::new() };
-        for (index, op) in ops.iter().enumerate().filter(|(_, op)| op.writes_memory()) {
-            let Some(access) = op.mem_loc.filter(|loc| loc.may_alias(&word)) else { continue };
-            let Some(lane) = fixed_lane(access, word) else { return false };
-            let Some(value) = op.srcs.get(1).and_then(Operand::as_vreg) else { return false };
-            if access_width(op.opcode, value) != Some(access.width) {
-                return false;
-            }
-            history.stores.push((index, value, lane));
         }
-        history.before(ops.len(), 0) == Some(BTreeSet::from([None]))
-    })
+        (0..loc.width).all(|lane| {
+            let Some(offset) = start.checked_add(i64::from(lane)) else { return false };
+            let word = MemLocation::word(loc.region, offset);
+            self.before(word, self.ops.len(), 0) == Some(BTreeSet::from([Atom::Entry(loc.region, offset)]))
+        })
+    }
 }
 
 /// Reject a store that can leave a preserved region changed (or touch one that allows no
@@ -274,6 +283,7 @@ pub fn check_store_legality(ops: &[SsaOp], contract: &MemoryContract, map: &dyn 
     // Source order gives no proof that the scheduler puts a halt after every restore.
     let straight_line = !ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt));
     let mut definitions = None;
+    let mut stores = None;
     let mut restored = HashMap::new();
     for op in ops.iter() {
         if !op.writes_memory() {
@@ -301,7 +311,11 @@ pub fn check_store_legality(ops: &[SsaOp], contract: &MemoryContract, map: &dyn 
                 }
                 def
             });
-            if *restored.entry(loc).or_insert_with(|| restores_entry(ops, definitions, loc)) {
+            let stores = stores.get_or_insert_with(|| {
+                ops.iter().enumerate().filter_map(|(index, op)| op.writes_memory().then_some(index)).collect::<Vec<_>>()
+            });
+            let history = WordHistory { ops, definitions, stores };
+            if *restored.entry(loc).or_insert_with(|| history.restores_entry(loc)) {
                 continue;
             }
         }
