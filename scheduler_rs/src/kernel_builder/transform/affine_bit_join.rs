@@ -1,0 +1,299 @@
+//! Optional SSA implementation of a Boolean late-bit affine join.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
+use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
+use crate::kernel_builder::pipeline::PipelineContext;
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
+
+use super::graph::SsaGraph;
+use super::values::{MemoryLayout, ValueFacts};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Affine {
+    base: Option<VReg>,
+    coefficient: u32,
+    offset: u32,
+}
+
+impl Affine {
+    fn atom(v: VReg) -> Self {
+        Self { base: Some(v), coefficient: 1, offset: 0 }
+    }
+    fn constant(v: u32) -> Self {
+        Self { base: None, coefficient: 0, offset: v }
+    }
+    fn add(self, other: Self, subtract: bool) -> Option<Self> {
+        if self.base.is_some() && other.base.is_some() && self.base != other.base {
+            return None;
+        }
+        let sign = if subtract { u32::MAX } else { 1 };
+        let coefficient = self.coefficient.wrapping_add(other.coefficient.wrapping_mul(sign));
+        Some(Self {
+            base: if coefficient == 0 { None } else { self.base.or(other.base) },
+            coefficient,
+            offset: self.offset.wrapping_add(other.offset.wrapping_mul(sign)),
+        })
+    }
+}
+
+fn plain(op: &SsaOp) -> bool {
+    op.trace_id.is_none()
+        && op.keep_live.is_none()
+        && op.delta_vreg.is_none()
+        && op.sub_temp_vreg.is_none()
+        && op.select_choice_parent.is_none()
+        && op.symmetry_hint.is_none()
+        && op.vector_const_alternatives.is_none()
+        && op.const_alternatives.is_none()
+        && op.produces_constant.is_none()
+        && !op.live_out
+        && op.earliest_issue.is_none()
+}
+
+/// Keep every original choice, and add alternatives only when the two shifted
+/// palette vectors already dominate the output and the late bit is proved 0/1.
+pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize, String> {
+    if ctx.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
+        return Ok(0);
+    }
+    let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
+    if !graph.redefined().is_empty() {
+        return Ok(0);
+    }
+    if ctx.zero_vreg.is_some_and(|z| {
+        graph.def_index(z).is_some() || ctx.vector_group_lanes.iter().any(|(v, lanes)| *v == z || lanes.contains(&z))
+    }) {
+        return Ok(0);
+    }
+    let facts = ValueFacts::compute(&graph, ctx.zero_vreg, &MemoryLayout::problem(0), &[]);
+    let known = |v| facts.value(&graph, v).filter(|_| !facts.relies_on_assumption(&graph, v)).map(|v| v as u32);
+    let mut scalar: HashMap<VReg, Affine> = HashMap::new();
+    let mut vectors: HashMap<Affine, VReg> = HashMap::new();
+    let mut groups = Vec::new();
+    let mut next_reg = ctx.vreg_count.max(first_vreg);
+    let mut next_op = ctx.ops.iter().map(|op| op.id).max().map_or(0, |id| id + 1);
+    let mut defs = ctx.vreg_def.clone();
+    let mut used_inline = HashSet::new();
+    for (index, op) in ctx.ops.iter().enumerate() {
+        let Some(dest) = op.dest else { continue };
+        if dest.is_scalar() {
+            let form = |v| scalar.get(&v).copied().unwrap_or_else(|| Affine::atom(v));
+            let expression = known(dest)
+                .map(Affine::constant)
+                .or_else(|| {
+                    let [Operand::VReg(a), Operand::VReg(b)] = op.srcs.as_slice() else { return None };
+                    if op.engine != Engine::Alu {
+                        return None;
+                    }
+                    match op.opcode {
+                        Opcode::Add => form(*a).add(form(*b), false),
+                        Opcode::Sub => form(*a).add(form(*b), true),
+                        _ => None,
+                    }
+                })
+                .unwrap_or_else(|| Affine::atom(dest));
+            scalar.insert(dest, expression);
+            continue;
+        }
+        if let (Engine::Valu, Opcode::Vbroadcast, [Operand::VReg(src)]) = (op.engine, op.opcode, op.srcs.as_slice()) {
+            if let Some(value) = scalar.get(src) {
+                vectors.entry(*value).or_insert(dest);
+            }
+        }
+        if op.engine != Engine::Valu
+            || op.opcode != Opcode::MultiplyAdd
+            || !plain(op)
+            || ctx.greedy_decisions.shifted_ops.contains(&op.id)
+            || used_inline.contains(&op.id)
+        {
+            continue;
+        }
+        let [Operand::VReg(late), Operand::VReg(weight), Operand::VReg(tmp)] = op.srcs.as_slice() else { continue };
+        if !dest.is_vector() || !late.is_vector() || !weight.is_vector() || !tmp.is_vector() {
+            continue;
+        }
+        let Some(late_op) = graph.def_op(*late) else { continue };
+        let [Operand::VReg(l0), Operand::VReg(l1)] = late_op.srcs.as_slice() else { continue };
+        if late_op.engine != Engine::Valu
+            || late_op.opcode != Opcode::And
+            || !l0.is_vector()
+            || !l1.is_vector()
+            || !(known(*l0) == Some(1) || known(*l1) == Some(1))
+        {
+            continue;
+        }
+        let Some(w) = known(*weight) else { continue };
+        let Some(inner_index) = graph.def_index(*tmp) else { continue };
+        let inner = &ctx.ops[inner_index];
+        if inner.engine != Engine::Valu
+            || inner.opcode != Opcode::MultiplyAdd
+            || !plain(inner)
+            || graph.readers(inner_index) != [index]
+            || ctx.vector_group_lanes.contains_key(tmp)
+            || ctx.vector_group_lanes.values().any(|lanes| lanes.contains(tmp))
+            || ctx.greedy_decisions.shifted_ops.contains(&inner.id)
+            || used_inline.contains(&inner.id)
+        {
+            continue;
+        }
+        let [Operand::VReg(a), Operand::VReg(m), Operand::VReg(bias)] = inner.srcs.as_slice() else { continue };
+        if !a.is_vector() || !m.is_vector() || !bias.is_vector() {
+            continue;
+        }
+        let Some(select) = graph.def_op(*bias) else { continue };
+        if select.engine != Engine::Flow || select.opcode != Opcode::Vselect || !plain(select) {
+            continue;
+        }
+        let [Operand::VReg(early), Operand::VReg(yes), Operand::VReg(no)] = select.srcs.as_slice() else { continue };
+        if !early.is_vector() || !yes.is_vector() || !no.is_vector() {
+            continue;
+        }
+        let arm = |v: VReg| -> Option<Affine> {
+            let source = graph.def_op(v)?;
+            let [Operand::VReg(s)] = source.srcs.as_slice() else { return None };
+            if source.engine != Engine::Valu || source.opcode != Opcode::Vbroadcast {
+                return None;
+            }
+            scalar.get(s).copied()
+        };
+        let Some(shifted_yes) =
+            arm(*yes).and_then(|v| v.add(Affine::constant(w), false)).and_then(|v| vectors.get(&v).copied())
+        else {
+            continue;
+        };
+        let Some(shifted_no) =
+            arm(*no).and_then(|v| v.add(Affine::constant(w), false)).and_then(|v| vectors.get(&v).copied())
+        else {
+            continue;
+        };
+        let mut make = |engine, opcode, srcs: &[VReg]| {
+            let reg = VReg::vector(next_reg);
+            let mut new =
+                SsaOp::new(next_op, engine, opcode, Some(reg), srcs.iter().copied().map(Operand::VReg).collect());
+            new.source = op.source;
+            new.source_info = op.source_info.clone();
+            new.region = op.region;
+            new.var_type = op.var_type;
+            defs.insert(reg, next_op);
+            next_reg += 1;
+            next_op += 1;
+            (reg, new)
+        };
+        let (shifted, s1) = make(Engine::Flow, Opcode::Vselect, &[*early, shifted_yes, shifted_no]);
+        let (joined, s2) = make(Engine::Flow, Opcode::Vselect, &[*late, shifted, *bias]);
+        let (result, fma) = make(Engine::Valu, Opcode::MultiplyAdd, &[*a, *m, joined]);
+        groups.push(AltGroup {
+            inline_ops: vec![inner.id, op.id],
+            outputs: vec![dest],
+            address_bindings: Vec::new(),
+            implementations: vec![
+                AltImpl { name: "two-fma".into(), ops: Vec::new(), outputs: vec![dest] },
+                AltImpl { name: "affine-bit-join".into(), ops: vec![s1, s2, fma], outputs: vec![result] },
+            ],
+        });
+        used_inline.insert(inner.id);
+        used_inline.insert(op.id);
+    }
+    if groups.is_empty() {
+        return Ok(0);
+    }
+    let mut templates: Vec<_> = groups.iter_mut().flat_map(|g| g.implementations[1].ops.drain(..)).collect();
+    compute_ssa_dependencies(&mut templates, &defs, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
+    for (group, chunk) in groups.iter_mut().zip(templates.chunks_exact(3)) {
+        group.implementations[1].ops.extend_from_slice(chunk);
+    }
+    let mut all = ctx.alt_groups.clone();
+    all.extend(groups.iter().cloned());
+    let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some() || op.live_out;
+    let expansion = Expansion::build(&ctx.ops, &all, &roots, Some(&ctx.vector_group_lanes))?;
+    if expansion.optional.iter().zip(&expansion.ops).any(|(presence, op)| {
+        presence.is_some()
+            && (op.is_memory_op()
+                || matches!(op.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv)
+                || ctx.greedy_decisions.shifted_ops.contains(&op.id))
+    }) {
+        return Err("affine bit join would make an effect or shifted hint optional".into());
+    }
+    ctx.vreg_def = defs;
+    ctx.vreg_count = next_reg;
+    let count = groups.len();
+    ctx.alt_groups.extend(groups);
+    Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kernel_builder::pipeline::PipelineConfig;
+    use crate::kernel_builder::{SsaEmitContext, SsaProgram};
+
+    fn fixture(mask: i64, palettes: bool, shared: bool) -> PipelineContext {
+        let mut e = SsaEmitContext::new();
+        let zero = e.reserve_zero_vreg();
+        let base = e.emit_load(zero);
+        let input = e.emit_vload(zero);
+        let mask = e.emit_const_choice(mask);
+        let mask = e.emit_vbroadcast(mask);
+        let late = e.emit_valu(Opcode::And, input, mask);
+        let early = late;
+        let c3 = e.emit_const_choice(3);
+        let c5 = e.emit_const_choice(5);
+        let c7 = e.emit_const_choice(7);
+        let c9 = e.emit_const_choice(9);
+        let c4 = e.emit_const_choice(4);
+        let a3 = e.emit_alu(Opcode::Add, base, c3);
+        let a5 = e.emit_alu(Opcode::Add, base, c5);
+        let a7 = e.emit_alu(Opcode::Add, base, c7);
+        let a9 = e.emit_alu(Opcode::Add, base, c9);
+        let yes = e.emit_vbroadcast(a3);
+        let no = e.emit_vbroadcast(a5);
+        if palettes {
+            let sy = e.emit_vbroadcast(a7);
+            let sn = e.emit_vbroadcast(a9);
+            let out = e.emit_const_choice(8);
+            e.emit_vstore(out, sy);
+            let out = e.emit_const_choice(16);
+            e.emit_vstore(out, sn);
+        }
+        let bias = e.emit_vselect(early, yes, no);
+        let weight = e.emit_vbroadcast(c4);
+        let inner = e.emit_fma(input, weight, bias);
+        let result = e.emit_fma(late, weight, inner);
+        let out = e.emit_const_choice(24);
+        e.emit_vstore(out, result);
+        if shared {
+            let out = e.emit_const_choice(32);
+            e.emit_vstore(out, inner);
+        }
+        compute_ssa_dependencies(&mut e.ops, &e.vreg_def, e.zero_vreg, Some(&e.vector_group_lanes));
+        PipelineContext::new(
+            SsaProgram {
+                ops: e.ops,
+                vreg_def: e.vreg_def,
+                vreg_count: e.next_vreg_id,
+                const_alternatives: e.const_alternatives,
+                zero_vreg: e.zero_vreg,
+                vector_group_lanes: e.vector_group_lanes,
+            },
+            PipelineConfig::default(),
+        )
+    }
+
+    #[test]
+    fn offers_only_proved_private_boolean_join_with_existing_palette() {
+        let mut ctx = fixture(1, true, false);
+        assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
+        assert_eq!(ctx.alt_groups.len(), 1);
+        assert_eq!(ctx.alt_groups[0].inline_ops.len(), 2);
+        let alt = &ctx.alt_groups[0].implementations[1].ops;
+        assert_eq!(
+            alt.iter().map(|op| op.opcode).collect::<Vec<_>>(),
+            [Opcode::Vselect, Opcode::Vselect, Opcode::MultiplyAdd]
+        );
+        for (mask, palette, shared) in [(3, true, false), (1, false, false), (1, true, true)] {
+            assert_eq!(offer(&mut fixture(mask, palette, shared), 0).unwrap(), 0);
+        }
+    }
+}
