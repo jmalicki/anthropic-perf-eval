@@ -34,8 +34,21 @@ With both shifted vectors already available, the proposed recipe retains the
 original bias select, deletes one vector FMA and adds two vector selects.
 Recomputing the shifted vectors, shared users of `tmp`, auxiliary aliases,
 trapping/observable producer chains, and lifetime or allocation constraints
-can remove the benefit or make a rewrite illegal. This is a proposal for the
-normal SSA pipeline, not a production transformation.
+can remove the benefit or make a rewrite illegal. An opt-in native whole-kernel
+choice now offers this recipe only when its conservative checks succeed. The
+original two-FMA implementation remains an explicit solver alternative.
+
+The matcher checks typed Boolean `late`, private intermediate dataflow,
+existing live shifted vectors, zero-register integrity, metadata and non-value
+ordering dependencies. It refuses a weight ancestry that carries a potential
+fault or ordering requirement: the alternate no longer reads that weight, even
+when another consumer keeps the producer alive. The expanded alternatives are
+checked against the scheduler's actual effect roots; newly optional memory,
+fault-capable, live-out, ordered, or metadata-sensitive operations are refused.
+Because the current alternative model cannot shift optional operations to ALU,
+the matcher also refuses an offer that would make an original shiftable vector
+producer optional when VALU shifting is enabled. These conservative checks do
+not establish any speedup. The compiler keeps the option off by default.
 
 ## Real compiler graphs
 
