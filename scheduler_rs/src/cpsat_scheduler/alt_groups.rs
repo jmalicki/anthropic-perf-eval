@@ -1157,23 +1157,7 @@ mod cpsat_tests {
             op(7, Engine::Valu, Opcode::Add, Some(v(7)), &[v(3), v(3)], &[3, 6]),
             op(8, Engine::Store, Opcode::Vstore, None, &[s(1), v(7)], &[1, 7]),
         ];
-        let group = AltGroup {
-            inline_ops: vec![7],
-            outputs: vec![v(7)],
-            implementations: vec![
-                AltImpl { name: "reuse".into(), ops: vec![], outputs: vec![v(7)] },
-                AltImpl {
-                    name: "recompute".into(),
-                    ops: vec![
-                        op(9, Engine::Valu, Opcode::Vbroadcast, Some(v(9)), &[s(2)], &[2]),
-                        op(10, Engine::Valu, Opcode::Add, Some(v(10)), &[v(9), v(9)], &[6, 9]),
-                    ],
-                    outputs: vec![v(10)],
-                },
-            ],
-        };
-        let groups = [group];
-        let run = |budget, offers| {
+        let run = |budget| {
             schedule_ssa_cpsat(
                 &ops,
                 SsaCpsatConfig {
@@ -1184,12 +1168,12 @@ mod cpsat_tests {
                     tuning: CpsatTuning { workers: 1, ..Default::default() },
                     ..Default::default()
                 },
-                SsaCpsatHints { alt_groups: offers, ..Default::default() },
+                SsaCpsatHints::default(),
                 None,
             )
             .expect("valid native input")
         };
-        let shared = run(17, None).unwrap();
+        let shared = run(17).unwrap();
         assert!(matches!(shared.status, CpsatStatus::Optimal));
         assert_eq!(shared.makespan, 8);
         // Independent of solver status and of any horizon: every adjacent
@@ -1206,14 +1190,50 @@ mod cpsat_tests {
         assert_eq!(necessary_words, 17);
         // The public scheduler returns None for all unsuccessful statuses.
         // The structural bound above proves infeasibility for this budget.
-        assert!(run(10, None).is_none(), "solver returned a schedule below the proved scratch floor");
-        let chosen = run(10, Some(&groups)).expect("a recomputation schedule exists");
-        assert!(matches!(chosen.status, CpsatStatus::Optimal));
-        assert_eq!(chosen.makespan, 8);
-        let resolution = chosen.alt_resolution.as_ref().unwrap();
-        assert_eq!(resolution.chosen, [1]);
-        let expansion = Expansion::build(&ops, &groups, &|op| op.engine == Engine::Store, None).unwrap();
-        let resolved = resolve(&expansion, &chosen.cycle_assignments, resolution).unwrap();
+        assert!(run(10).is_none(), "solver returned a schedule below the proved scratch floor");
+        // Exercise the ordinary whole-program pass; it must discover the
+        // alternative from the SSA and the measured greedy scratch pressure.
+        use crate::kernel_builder::pipeline::passes::{ComputeBoundsPass, CpSatSchedulePass, GreedySchedulePass};
+        use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
+        use crate::kernel_builder::SsaProgram;
+        let vreg_def = ops.iter().filter_map(|op| op.dest.map(|v| (v, op.id))).collect();
+        let mut ctx = PipelineContext::new(
+            SsaProgram {
+                ops,
+                vreg_def,
+                vreg_count: 9,
+                const_alternatives: Vec::new(),
+                zero_vreg: None,
+                vector_group_lanes: HashMap::new(),
+            },
+            PipelineConfig::default(),
+        );
+        ctx.config.compiler.enable_valu_shift = false;
+        ctx.config.compiler.scratch_size = 10;
+        ctx.config.compiler.cpsat_scratch_constraint = true;
+        ctx.config.cpsat = Some(CpSatPipelineConfig {
+            deterministic_time_limit: Some(1.0),
+            force_zero_gap: true,
+            verbose: false,
+            tuning: CpsatTuning { workers: 1, random_seed: Some(0), ..Default::default() },
+            ..Default::default()
+        });
+        ctx.run_pass(&ComputeBoundsPass).unwrap();
+        ctx.run_pass(&GreedySchedulePass).unwrap();
+        assert_eq!(ctx.greedy_metrics.peak_live, 17);
+        assert_eq!(ctx.cpsat_scratch_budget(), 10);
+        assert!(ctx.alt_groups.is_empty());
+        ctx.run_pass(&CpSatSchedulePass).unwrap();
+        assert!(ctx.alt_groups.is_empty(), "resolved offers contain retired operation IDs");
+        let extra = ctx.cpsat_extra.as_ref().unwrap();
+        let (stats, status) = extra.solve.as_ref().unwrap();
+        assert_eq!(*status, CpsatStatus::Optimal);
+        assert_eq!(ctx.final_metrics.cycles, 8);
+        eprintln!(
+            "automatic broadcast split: greedy peak {}, chosen makespan {}, deterministic time {}",
+            ctx.greedy_metrics.peak_live, ctx.final_metrics.cycles, stats.deterministic_time
+        );
+        let resolved = ctx.ops.clone();
         let ids: Vec<_> = resolved.iter().map(|op| op.id).collect();
         assert_eq!(ids, [1, 2, 3, 4, 5, 6, 9, 10, 8]);
         assert!(resolved.iter().find(|o| o.id == 8).unwrap().dep_ids.contains(&10));
@@ -1227,6 +1247,18 @@ mod cpsat_tests {
         assert!(!addresses.budget_exceeded);
         assert_eq!(addresses.peak_live, 10);
         assert!(verify_no_address_conflicts(&addresses.live_intervals, &addresses.vreg_to_addr).is_empty());
+        let lowered = crate::address_assign::lower_ssa_ops(&resolved, &addresses.vreg_to_addr).unwrap();
+        for first in [0u32, 17, u32::MAX - 1] {
+            let mut memory: Vec<_> = (0..16).map(|i| first.wrapping_add(i)).collect();
+            let mut expected = memory.clone();
+            expected[..8].fill(first.wrapping_mul(2));
+            crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture(&lowered, &mut memory);
+            assert_eq!(memory, expected);
+        }
+        ctx.run_pass(&CpSatSchedulePass).expect("repeat the public pass on its resolved program");
+        assert!(ctx.alt_groups.is_empty());
+        assert_eq!(ctx.final_metrics.cycles, 8);
+        assert_eq!(ctx.ops.iter().map(|op| op.id).collect::<Vec<_>>(), ids);
     }
 
     #[test]

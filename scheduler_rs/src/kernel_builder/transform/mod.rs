@@ -52,12 +52,18 @@ pub mod fused_load_window;
 pub mod hash_merge;
 pub mod interp;
 pub mod memory_bank_select;
+pub(crate) mod loaded_address_field;
 pub mod memory_forward;
 pub mod mirror_index;
 pub mod prune_index;
 pub(crate) mod address_cse;
 pub(crate) mod boolean_select_fma;
 pub(crate) mod pure_cse;
+pub(crate) mod rematerialize;
+#[cfg(all(test,feature="cpsat"))]
+mod tests_stock_rematerialization;
+#[cfg(all(test, feature = "cpsat"))]
+pub(crate) mod tests_lowered_fixture;
 pub(crate) mod pack_xor;
 pub(crate) mod packet_grandchild_bank;
 pub mod report;
