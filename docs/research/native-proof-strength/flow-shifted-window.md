@@ -22,6 +22,13 @@ The comparator and candidate both retain the entire original native scheduling m
 
 The shared feasibility query caps makespan at 882 and D at zero. Every original mode is free. The paired root probe reports the domains of makespan, D and G.
 
+| Arm | Reported G domain | Status | Branches | Deterministic time |
+| --- | --- | --- | ---: | ---: |
+| Native comparator | [−201,33] | UNKNOWN | 0 | 0.191867 |
+| Comparator plus shifted FLOW row | [−201,11] | UNKNOWN | 0 | 0.192512 |
+
+Both probes reported D in [−126,0] and makespan in [880,882]. The measured change is the upper bound on the original FLOW-choice expression at the root. [Source and root replay receipt](flow-shifted-window-receipt.json)
+
 ## Replay
 
 Run from the repository root in the project OR-Tools environment.
