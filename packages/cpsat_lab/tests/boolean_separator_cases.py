@@ -140,6 +140,18 @@ class BooleanSeparatorProjectionCases(unittest.TestCase):
         self.assertEqual(projection.extensions, {(1, 1): (1,)})
         self.assertEqual(projection.infeasible_masks, ((0, 0), (0, 1), (1, 0)))
 
+    def test_wide_multi_interval_row_and_pseudo_boolean_constraint(self):
+        model = cp_model.CpModel()
+        x, y, b = [model.new_bool_var(name) for name in "xyb"]
+        weight = 2**31
+        model.add_linear_expression_in_domain(-weight * x + 4 * y + 4 * b, cp_model.Domain.from_values([8, 8 - weight]))
+        model.add_at_most_one(x, y)
+        projection = project_boolean_separator(model, hidden=[x.index, y.index], boundary=[b.index])
+
+        self.assertTrue(projection.complete)
+        self.assertEqual(projection.extensions, {(1,): (0, 1)})
+        self.assertEqual(projection.infeasible_masks, ((0,),))
+
     def test_empty_bodies_under_guards(self):
         model = cp_model.CpModel()
         h = model.new_bool_var("h")

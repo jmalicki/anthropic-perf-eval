@@ -274,7 +274,8 @@ def project_boolean_separator(
 
     extensions, infeasible, unresolved = {}, [], []
     sat = z3.With(z3.Tactic("sat", ctx), threads=1, random_seed=0)
-    tactic = z3.Then("simplify", "propagate-values", "solve-eqs", "pb2bv", "bit-blast", sat, ctx=ctx)
+    # Lower wide sums before pb2bv processes the remaining pseudo-Boolean rows.
+    tactic = z3.Then("simplify", "propagate-values", "solve-eqs", "bit-blast", "pb2bv", "bit-blast", sat, ctx=ctx)
     for mask in product((0, 1), repeat=len(audit.boundary)):
         solver = tactic.solver()
         if resource_limit is not None:
