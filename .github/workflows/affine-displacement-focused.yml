@@ -30,3 +30,4 @@ jobs:
           key: test
       - run: uv sync --locked
       - run: ./scripts/test.sh rust-shallow affine_displacement -- --nocapture
+      - run: ./scripts/test.sh rust-shallow cpsat_scheduler::alt_groups
