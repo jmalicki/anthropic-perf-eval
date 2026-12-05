@@ -627,6 +627,15 @@ pub fn schedule_ssa_cpsat(
         }
         _ => None,
     };
+    if let Some(fixed) = hints.fixed_alt_choices {
+        let groups = &alt_exp.as_ref().ok_or("fixed alternative choices require a whole-kernel group solve")?.groups;
+        if fixed.len() != groups.len() || fixed.iter().zip(groups).any(|(&k, group)| k >= group.implementations.len()) {
+            return Err("fixed alternative choices must name one implementation per group".into());
+        }
+        if greedy_hints.is_some() && fixed.iter().any(|&k| k != 0) {
+            return Err("cannot use inline greedy schedules when fixing another implementation".into());
+        }
+    }
     let alt_hints_ext: Option<Vec<i32>> = alt_exp.as_ref().and_then(|e| {
         greedy_hints.map(|h| {
             let mut v = h.to_vec();
@@ -1201,7 +1210,13 @@ pub fn schedule_ssa_cpsat(
     let cse_subs = &op_vars.cse_subs;
     // Alternative-group literals and presence (created after every other per-op variable)
     let alt_vars: Option<super::alt_groups::AltVars> =
-        alt_exp.as_ref().map(|e| super::alt_groups::AltVars::create(&mut model, e));
+        alt_exp.as_ref().map(|e| super::alt_groups::AltVars::create(&mut model, e, hints.fixed_alt_choices));
+    if let (Some(vars), Some(fixed)) = (&alt_vars, hints.fixed_alt_choices) {
+        for (g, &k) in fixed.iter().enumerate() {
+            let row = model.add_eq(vars.u[g][k], 1);
+            model.set_constraint_name(row, &format!("fix_alt_{g}_{k}"));
+        }
+    }
     let present_in_hint = |idx: usize| alt_vars.as_ref().is_none_or(|v| v.hinted[idx]);
     let alt_enforce = |model: &mut CpModelBuilder, c: cp_sat::builder::Constraint, idxs: &[usize]| {
         if let Some(v) = &alt_vars {
@@ -1270,6 +1285,14 @@ pub fn schedule_ssa_cpsat(
                 alt_enforce(&mut model, c, &[idx, dep_idx]);
                 model.set_constraint_name(c, &format!("prec_raw_{}_{}", idx, dep_idx));
             }
+        }
+    }
+
+    if let (Some(expansion), Some(vars)) = (&alt_exp, &alt_vars) {
+        for binding in expansion.address_bindings.values() {
+            let c = model.add_ge(times[binding.reader].issue(), times[binding.producer].visible());
+            model.only_enforce_if(c, [vars.u[binding.group][1]]);
+            model.set_constraint_name(c, &format!("prec_bound_address_{}", binding.reader));
         }
     }
 
@@ -2673,6 +2696,16 @@ pub fn schedule_ssa_cpsat(
                 }
             }
         }
+        let address_read_choices: HashMap<(VReg, usize), usize> = alt_exp.as_ref().into_iter()
+            .flat_map(|e| e.address_bindings.values())
+            .map(|b| ((b.owner, b.reader), b.group))
+            .collect();
+        for &(owner, reader) in address_read_choices.keys() {
+            let readers = scratch_readers.entry(owner).or_default();
+            readers.push(reader);
+            readers.sort_unstable();
+            readers.dedup();
+        }
         // Selects that read a value on one form only (the delta on the multiply-add form, the
         // true arm on the vselect form) keep it live only when that form is taken.
         let mut one_form = one_form_readers(ops, &vreg_def_op, hints.vector_group_lanes);
@@ -2689,7 +2722,8 @@ pub fn schedule_ssa_cpsat(
             }
         }
         let always_reads = |vreg, reader: usize| {
-            alt_vars.as_ref().is_none_or(|v| v.presence[reader].is_none())
+            !address_read_choices.contains_key(&(vreg, reader))
+                && alt_vars.as_ref().is_none_or(|v| v.presence[reader].is_none())
                 && match one_form.get(&(vreg, reader)) {
                     None => true,
                     Some(&on_fma) => match times[reader].fma_path() {
@@ -2747,6 +2781,7 @@ pub fn schedule_ssa_cpsat(
                 };
                 readers
                     .iter()
+                    .filter(|&&r| !address_read_choices.contains_key(&(vreg, r)))
                     .filter(|&&r| one_form.get(&(vreg, r)).map_or(true, |&on_fma| hinted_fma(r) == on_fma))
                     .filter_map(|&r| hinted_read_end(r))
                     .chain(dead_end)
@@ -2928,7 +2963,14 @@ pub fn schedule_ssa_cpsat(
                 let alt_def_presence = alt_vars.as_ref().and_then(|v| v.presence[def_idx]);
                 let alt_cond_readers: Vec<(usize, BoolVar)> = readers
                     .iter()
-                    .filter_map(|&r| Some((r, alt_vars.as_ref()?.presence[r]?)))
+                    .filter_map(|&r| {
+                        let vars = alt_vars.as_ref()?;
+                        let guard = address_read_choices
+                            .get(&(*vreg, r))
+                            .map(|&g| vars.u[g][1])
+                            .or(vars.presence[r])?;
+                        Some((r, guard))
+                    })
                     .collect();
                 // Readers that read this value on one form only, with that form (true = FMA).
                 let one_form_here: Vec<(usize, bool)> =
@@ -2968,7 +3010,8 @@ pub fn schedule_ssa_cpsat(
                             let c_off = model.add_eq(LinearExpr::from(t), LinearExpr::default());
                             model.only_enforce_if(c_off, [!p]);
                             model.set_constraint_name(c_off, &format!("scratch_alt_no_read_{}_{}", vreg.id, r));
-                            if let Some(end) = if present_in_hint(r) { hinted_read_end(r) } else { greedy_hints.map(|_| 0) } {
+                            let read_in_hint = present_in_hint(r) && !address_read_choices.contains_key(&(*vreg, r));
+                            if let Some(end) = if read_in_hint { hinted_read_end(r) } else { greedy_hints.map(|_| 0) } {
                                 model.add_hint(t, i64::from(end));
                             }
                             read_ends.push(LinearExpr::from(t));
@@ -5508,7 +5551,7 @@ pub fn schedule_ssa_cpsat(
 
             // Build schedule constraints once (same as CP-SAT; used for active-set binding list and bulk-move).
             // Use final_asap/final_alap so exported Domain bounds match the cycle var domains the solver used.
-            let schedule_constraints = crate::schedule_constraints::build_ssa_schedule_constraints(
+            let mut schedule_constraints = crate::schedule_constraints::build_ssa_schedule_constraints(
                 ops,
                 &op_id_to_idx,
                 &final_asap,
@@ -5519,6 +5562,21 @@ pub fn schedule_ssa_cpsat(
                 &select_fma_op_ids,
                 horizon as i32,
             );
+
+            if let (Some(expansion), Some(vars)) = (&alt_exp, &alt_vars) {
+                for binding in expansion.address_bindings.values() {
+                    if vars.u[binding.group][1].solution_value(&response)
+                        && !ops[binding.reader].dep_ids.contains(&ops[binding.producer].id)
+                    {
+                        schedule_constraints.push(crate::schedule_constraints::ScheduleConstraint::Precedence {
+                            consumer_idx: binding.reader,
+                            dep_idx: binding.producer,
+                            result_offset: 1,
+                            dep_is_shifted: false,
+                        });
+                    }
+                }
+            }
 
             // Makespan active set: which constraints are binding at the solution (hold with equality).
             if verbose {
@@ -5853,7 +5911,8 @@ pub fn schedule_ssa_cpsat(
                     ops.iter().zip(&alt_present).filter(|(_, p)| !**p).map(|(o, _)| o.id).collect();
                 alt_view_ops = ops
                     .iter()
-                    .map(|o| {
+                    .enumerate()
+                    .map(|(index, o)| {
                         let mut o = o.clone();
                         if absent_ids.contains(&o.id) {
                             o.dep_ids.clear();
@@ -5865,6 +5924,12 @@ pub fn schedule_ssa_cpsat(
                             o.vselect_only_deps.retain(|d| !absent_ids.contains(d));
                             o.fma_only_deps.retain(|d| !absent_ids.contains(d));
                             o.mem_deps.retain(|(d, _)| !absent_ids.contains(d));
+                            if let Some(binding) = alt_exp.as_ref().and_then(|exp| exp.address_bindings.get(&index)) {
+                                if alt_resolution.as_ref().is_some_and(|res| res.chosen[binding.group] == 1) {
+                                    o.srcs[0] = Operand::VReg(binding.field);
+                                    o.dep_ids.insert(ops[binding.producer].id);
+                                }
+                            }
                         }
                         o
                     })
@@ -5880,7 +5945,13 @@ pub fn schedule_ssa_cpsat(
                     .iter()
                     .filter(|(_, d, _, _)| alt_present[*d])
                     .map(|(v, d, r, dl)| {
-                        (*v, *d, r.iter().copied().filter(|&x| alt_present[x]).collect(), dl.clone())
+                        let readers = r.iter().copied().filter(|&x| {
+                            alt_present[x] && alt_exp.as_ref()
+                                .and_then(|exp| exp.address_bindings.get(&x))
+                                .filter(|binding| binding.owner == *v)
+                                .is_none_or(|binding| alt_resolution.as_ref().is_some_and(|res| res.chosen[binding.group] == 1))
+                        }).collect();
+                        (*v, *d, readers, dl.clone())
                     })
                     .collect()
             };

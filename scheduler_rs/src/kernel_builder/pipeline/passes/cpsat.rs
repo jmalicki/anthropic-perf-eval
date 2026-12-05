@@ -77,9 +77,6 @@ impl Pass for CpSatSchedulePass {
             .collect();
         let select_hints = if select_hints_set.is_empty() { None } else { Some(&select_hints_set) };
 
-        // Forced shifts
-        let forced_shifts = cpsat_pipeline_config.forced_shifts.as_ref();
-
         let greedy_budget_exceeded =
             ctx.greedy_metrics.budget_exceeded || (scratch_budget > 0 && ctx.greedy_metrics.peak_live > scratch_budget);
 
@@ -100,6 +97,12 @@ impl Pass for CpSatSchedulePass {
                 greedy_budget_exceeded,
             );
         }
+        if cpsat_config.tuning.loaded_address_field_choice && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(ctx)?;
+            ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
+        }
+        let cpsat_pipeline_config = ctx.config.cpsat.as_ref().expect("CP-SAT config");
+        let forced_shifts = cpsat_pipeline_config.forced_shifts.as_ref();
         let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
         let const_add_imm_hints: std::collections::HashSet<usize> = ctx
             .greedy_decisions
