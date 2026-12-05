@@ -256,3 +256,8 @@ export PYTHONPATH=packages/cpsat_lab:.
 python -m scripts.build_slot run --slot S --who prefix-service-long --purpose 'full native objective' \
   --minutes 25 -- python "$study/prefix_service_long.py" "$study/native-control.pb.gz" "$scratch/proof64" --budget 64
 ```
+
+The [expanded affine-select export](../native-affine-expanded/README.md) has a
+separately source-bound 882 floor and mode-aware accounting. Its changed graph
+and endpoint ownership mean the earlier restricted 882 floor cannot simply be
+transferred to it.
