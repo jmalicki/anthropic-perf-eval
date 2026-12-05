@@ -107,3 +107,28 @@ PYTHONPATH=docs/research/native-k5-startup python -c \
   'from pathlib import Path; from prefix_core import study; study.read_hint(Path("docs/research/native-k5-startup/w7-witness.json.gz"), 7)'
 python docs/research/native-k5-startup/prefix_implications.py
 ```
+
+## Eight-tick continuation
+
+Both W8 arms use the original necessary startup projection with nested and
+split floors. The hint arm transfers 8,661 W7 thresholds, guards and issue
+values by source identity. Issue dates and modes remain free in both arms.
+
+| Budget | Arm | Result | Deterministic time | Branches | Conflicts |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 4 | Unrestricted | UNKNOWN | 4.000209 | 63,793 | 84 |
+| 4 | Unrestricted, soft W7 hint | UNKNOWN | 4.002713 | 60,829 | 10 |
+| 12 | Unrestricted | UNKNOWN | 12.005285 | 96,051 | 1,887 |
+| 12 | Unrestricted, soft W7 hint | UNKNOWN | 12.000100 | 85,992 | 1,569 |
+
+The comparison uses the same OR-Tools version and parameters as W7. The
+four searches reached their deterministic budgets before finding a W8
+witness. The [four-unit receipt](prefix-extend.jsonl) and
+[twelve-unit receipt](prefix-extend-12.jsonl) record the stops and solver
+counters. Use `--budget 12` to repeat the second comparison.
+
+```sh
+python scripts/build_slot.py run --slot S --who k5-w8-soft-extension \
+  --purpose 'Compare unrestricted W8 searches' --minutes 4 -- \
+  python docs/research/native-k5-startup/prefix_extend.py
+```
