@@ -126,6 +126,42 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         hidden_reads.extend(op.delta_vreg);
         hidden_reads.extend(op.keep_live.iter().flatten().copied());
     }
+    // The alternate no longer reads the original weight. Even when that
+    // producer remains live for another consumer, dropping its ordering path
+    // is only valid when its entire ancestry is effect- and order-free.
+    let safe_weight = |weight: VReg| {
+        let Some(root) = graph.def_index(weight) else { return false };
+        let mut stack = vec![root];
+        let mut seen = HashSet::new();
+        while let Some(i) = stack.pop() {
+            if !seen.insert(i) {
+                continue;
+            }
+            let op = &ctx.ops[i];
+            if op.is_memory_op()
+                || matches!(op.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv)
+                || op.trace_id.is_some()
+                || op.keep_live.is_some()
+                || op.delta_vreg.is_some()
+                || op.sub_temp_vreg.is_some()
+                || op.select_choice_parent.is_some()
+                || op.symmetry_hint.is_some()
+                || op.earliest_issue.is_some()
+                || op.live_out
+                || op.vector_const_alternatives.is_some()
+                || op.packet_address_alternative
+                || !op.mem_deps.is_empty()
+                || !op.vselect_only_deps.is_empty()
+                || !op.fma_only_deps.is_empty()
+                || fixed_order_sources.contains(&op.id)
+                || has_ordering_inputs.contains(&op.id)
+            {
+                return false;
+            }
+            stack.extend(graph.producers(i));
+        }
+        true
+    };
     for (index, op) in ctx.ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
         if dest.is_scalar() {
@@ -179,6 +215,9 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
             continue;
         }
         let Some(w) = known(*weight) else { continue };
+        if !safe_weight(*weight) {
+            continue;
+        }
         let Some(inner_index) = graph.def_index(*tmp) else { continue };
         let inner = &ctx.ops[inner_index];
         if inner.engine != Engine::Valu
@@ -432,8 +471,32 @@ mod tests {
                     producer.dep_ids.insert(store_id);
                 }
             }
-            assert!(offer(&mut ctx, 0).is_err());
+            assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
             assert!(ctx.alt_groups.is_empty());
+        }
+    }
+
+    #[test]
+    fn refuses_ordered_weight_even_if_another_store_retains_it() {
+        for kind in 0..3 {
+            let mut ctx = fixture(1, true, false, true);
+            let prior = ctx.ops.iter().find(|op| op.opcode == Opcode::Vstore).unwrap().id;
+            let weight =
+                ctx.ops.iter().rev().find(|op| op.opcode == Opcode::MultiplyAdd).unwrap().srcs[1].as_vreg().unwrap();
+            let mut keeper = ctx.ops.iter().rev().find(|op| op.opcode == Opcode::Vstore).unwrap().clone();
+            keeper.id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+            keeper.srcs[1] = Operand::VReg(weight);
+            ctx.ops.push(keeper);
+            compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
+            let scalar = ctx.ops.iter().find(|op| op.dest == Some(weight)).unwrap().srcs[0].as_vreg().unwrap();
+            let target = if kind == 2 { scalar } else { weight };
+            let producer = ctx.ops.iter_mut().find(|op| op.dest == Some(target)).unwrap();
+            if kind == 0 {
+                producer.dep_ids.insert(prior);
+            } else {
+                producer.earliest_issue = Some(1);
+            }
+            assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
         }
     }
 
