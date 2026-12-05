@@ -79,7 +79,8 @@ impl PacketChoice {
             ])
         };
         let offsets = words(0)?.map(|(_, i)| i);
-        if offsets.into_iter().collect::<HashSet<_>>().len() < 4
+        let repeated = offsets.into_iter().collect::<HashSet<_>>().len() < 4;
+        if repeated
             && [root.index, f.index, t.index].into_iter().any(|index| {
                 let op = &graph.ops[index];
                 op.opcode != Opcode::Vselect
@@ -95,11 +96,41 @@ impl PacketChoice {
                     || op.trace_id.is_some()
                     || op.vector_const_alternatives.is_some()
                     || op.const_alternatives.is_some()
+                    || op.produces_constant.is_some()
+                    || op.mem_loc.is_some()
+                    || !op.mem_deps.is_empty()
             })
         {
             return None;
         }
-        if offsets.into_iter().collect::<HashSet<_>>().len() < 4 {
+        if repeated
+            && packs.into_iter().any(|pack| {
+                graph.group_lanes(pack).is_none_or(|lanes| {
+                    lanes.iter().any(|&lane| {
+                        graph.def_op(lane).is_none_or(|op| {
+                            op.earliest_issue.is_some()
+                                || op.live_out
+                                || op.keep_live.is_some()
+                                || op.trace_id.is_some()
+                                || op.delta_vreg.is_some()
+                                || op.sub_temp_vreg.is_some()
+                                || op.select_choice_parent.is_some()
+                                || op.vector_const_alternatives.is_some()
+                                || op.const_alternatives.is_some()
+                                || op.produces_constant.is_some()
+                                || op.mem_loc.is_some()
+                                || !op.mem_deps.is_empty()
+                                || op.packet_address_alternative
+                                || !op.vselect_only_deps.is_empty()
+                                || !op.fma_only_deps.is_empty()
+                        })
+                    })
+                })
+            })
+        {
+            return None;
+        }
+        if repeated {
             let plan = routing_plan(offsets);
             // Keep both predicate computations on the observed result path.
             // A smaller constant/one-predicate plan needs a separate proof of
@@ -736,6 +767,7 @@ mod tests {
                 op.delta_vreg = None;
             }
         }
+        let copy_index = changes[0].0;
         for (index, old, new) in changes {
             let op = &mut repeated.ops[index];
             let source = op.srcs.iter_mut().find(|v| **v == Operand::VReg(old)).unwrap();
@@ -751,6 +783,19 @@ mod tests {
             &[],
         );
         assert!(PacketChoice::find(&graph, &facts, selects[0], unsafe_metadata.zero_vreg.unwrap()).is_none());
+        for live_out in [false, true] {
+            let mut protected_copy = clone_program(&repeated);
+            protected_copy.ops[copy_index].live_out = live_out;
+            protected_copy.ops[copy_index].earliest_issue = (!live_out).then_some(100);
+            let graph = SsaGraph::new(&protected_copy.ops, &protected_copy.vector_group_lanes);
+            let facts = ValueFacts::compute(
+                &graph,
+                protected_copy.zero_vreg,
+                &MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size),
+                &[],
+            );
+            assert!(PacketChoice::find(&graph, &facts, selects[0], protected_copy.zero_vreg.unwrap()).is_none());
+        }
         if original_root.opcode == Opcode::SelectChoice {
             let mut choice = clone_program(&repeated);
             choice.ops[selects[0]] = original_root;
