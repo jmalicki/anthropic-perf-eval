@@ -260,6 +260,7 @@ def physical_producer(
     *,
     destination=stage_destination,
     extra_locations=(),
+    extra_definitions=None,
 ):
     """Check fixed-cycle producer token placements, before any consumer change."""
     stage_keys = {key for key, _ in original.values()}
@@ -280,7 +281,7 @@ def physical_producer(
             row.setdefault("alu", []).extend(anchor_ops[tick])
         prefix.append(row)
 
-    relocated = Calendar(prefix)
+    relocated = Calendar(prefix, calendar.scratch_size)
     _, old_births = observable_words(calendar)
     _, births = observable_words(relocated)
     layout = {}
@@ -294,6 +295,10 @@ def physical_producer(
             if 0 <= row < 32 and ("slab", 4 * row + 3) in extra_locations:
                 [new_token] = relocated.effects[tick, "alu", tuple(slot)][0]
                 layout["slab", 4 * row + 3] = new_token
+
+    for cell, key in (extra_definitions or {}).items():
+        [token] = relocated.effects[remapped[key]][0]
+        layout[cell] = token
 
     def address_for(kind, start):
         _, (token,) = calendar.effects[addresses[kind, start]][1][0]
@@ -369,7 +374,7 @@ def physical_producer(
         stores.append([kind, start, tick, store])
     # Physical machine token identities survive operand/def relocation. They
     # only change when adding or removing a scratch-writing instruction.
-    checked = Calendar(prefix)
+    checked = Calendar(prefix, calendar.scratch_size)
     for kind, start, tick, store in stores:
         _, operands = checked.effects[tick, "store", tuple(store)]
         _, token = address_for(kind, start)
