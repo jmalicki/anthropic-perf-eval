@@ -47,9 +47,13 @@ def mandatory_window_floor(g, groups, heads, tails, shiftable, flexible_alu, *, 
             cuts = []
             witnesses = []
             for engine, jobs in domains.items():
+                movable_jobs = [(head, latest, i) for head, latest, i in jobs if head < latest]
+                if not movable_jobs:
+                    continue
+                # Fixed jobs still consume slots and can saturate a window.
                 for first, last in saturated_windows(jobs, CAP[engine]):
                     window_cuts = []
-                    for head, latest, i in jobs:
+                    for head, latest, i in movable_jobs:
                         if first <= head <= last < latest:
                             window_cuts.append(dict(operations=[i], tick=last, at_or_before=False))
                         elif head < first <= latest <= last:

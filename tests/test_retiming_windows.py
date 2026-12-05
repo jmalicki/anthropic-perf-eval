@@ -76,6 +76,17 @@ def test_shiftable_vector_can_escape_the_apparent_window():
         verify_mandatory_window_proof(graph, false_if_flexible, shiftable={7})
 
 
+def test_fixed_issue_domains_skip_saturated_window_search(monkeypatch):
+    from scripts.research import retiming_windows
+
+    def unexpected_search(jobs, capacity):
+        pytest.fail(f"enumerated windows for {len(jobs)} fixed jobs on capacity {capacity}")
+
+    monkeypatch.setattr(retiming_windows, "saturated_windows", unexpected_search)
+    graph = _graph(["flow"] * 8, [(i, i + 1, 1) for i in range(7)])
+    assert _floor(graph, 8, propagate=True) is None
+
+
 def test_window_uses_each_mandatory_member_of_a_coissue_group():
     graph = _graph(["alu", "flow", "flow", "alu"], [(0, 1, 1), (1, 2, 0), (2, 1, 0), (1, 3, 1)])
     proof = _floor(graph, 3)
