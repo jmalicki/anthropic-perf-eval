@@ -294,6 +294,7 @@ mod tests {
             wall_secs: 1.0,
             deterministic_time: 0.125,
             stop: "wall-clock backstop".into(),
+            issue_hint: None,
         };
         let timeout = subprogram_failure(true, &stats, CpsatStatus::Unknown);
         assert!(

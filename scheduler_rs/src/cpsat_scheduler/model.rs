@@ -5213,6 +5213,7 @@ pub fn schedule_ssa_cpsat(
     }
     let (num_variables, num_constraints) = (model.proto().variables.len(), model.proto().constraints.len());
     let replay_dir = std::env::var_os("CPSAT_REPLAY_DIR");
+    let mut issue_hint = None;
     let response = if let Some(path) = replay_dir.as_ref() {
         let path = std::path::Path::new(&path);
         let exported = std::fs::read(path.join("model.pb")).map_err(|e| format!("CP-SAT replay model: {e}"))?;
@@ -5249,6 +5250,14 @@ pub fn schedule_ssa_cpsat(
         response.best_objective_bound = 0.0;
         eprintln!("  CP-SAT replay validated {num_variables} fixed values");
         response
+    } else if let Some(target) = tuning.issue_hint_target.filter(|_| window.is_none() && !stop_after_first_solution) {
+        let target = match target {
+            super::config::IssueHintTarget::Auto => None,
+            super::config::IssueHintTarget::Explicit(n) => Some(i64::from(n)),
+        };
+        let (response, phases) = super::issue_hint::solve(&mut model, makespan.index(), target, &params, verbose)?;
+        issue_hint = Some(phases);
+        response
     } else {
         model.solve_with_parameters(&params)
     };
@@ -5273,6 +5282,7 @@ pub fn schedule_ssa_cpsat(
         wall_secs: response.wall_time,
         deterministic_time: response.deterministic_time,
         stop: stop.to_string(),
+        issue_hint,
     };
     super::window::LAST_SOLVE.set(Some((solve_stats.clone(), status)));
     if window.is_some() {
