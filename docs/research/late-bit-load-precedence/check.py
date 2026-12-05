@@ -80,14 +80,18 @@ def jobs(model, name):
             continue
         interval = row.interval
         check(
-            row.HasField("interval") and not demand.vars and demand.offset == 1
+            row.HasField("interval")
+            and not demand.vars
+            and demand.offset == 1
             and list(interval.start.coeffs) == list(interval.end.coeffs) == [1]
             and interval.start.vars == interval.end.vars
-            and interval.start.offset == 0 and interval.end.offset == 1
-            and not interval.size.vars and interval.size.offset == 1,
+            and interval.start.offset == 0
+            and interval.end.offset == 1
+            and not interval.size.vars
+            and interval.size.offset == 1,
             "expected a compulsory unit issue on an unshifted clock",
         )
-        clock, = interval.start.vars
+        (clock,) = interval.start.vars
         check(clock not in starts, "duplicate compulsory clock")
         starts[clock] = member
     return starts, cumulative.capacity.offset
@@ -102,8 +106,8 @@ def alternatives(model, expected):
         a, b = row.exactly_one.literals
         group = len(groups)
         check(
-            row.name == f"alt_one_{group}" and
-            [model.variables[v].name for v in (a, b)] == [f"alt_{group}_0", f"alt_{group}_1"],
+            row.name == f"alt_one_{group}"
+            and [model.variables[v].name for v in (a, b)] == [f"alt_{group}_0", f"alt_{group}_1"],
             "unexpected group or signed literal",
         )
         groups.append((a, b))
@@ -126,8 +130,7 @@ def window_bound(loads, absolute, drain, groups, facts, anchors, zero, goal, thr
             tail = close(zero + 1, reverse, goal)
             branches.append((head, tail))
         dates = {
-            c: (max(release, min(head[c] for head, _ in branches)),
-                max(finish, min(tail[c] for _, tail in branches)))
+            c: (max(release, min(head[c] for head, _ in branches)), max(finish, min(tail[c] for _, tail in branches)))
             for c, (release, finish) in dates.items()
         }
     return [loads[c] for c, (release, finish) in dates.items() if release >= 37 and finish >= threshold]
@@ -138,10 +141,12 @@ def prove(data, name, load_clocks):
     check(source_sha == SOURCES[name], "unexpected source digest")
     model = pb.CpModelProto.FromString(data)
     zero = len(model.variables)
-    goal, = model.objective.vars
+    (goal,) = model.objective.vars
     check(
-        list(model.objective.coeffs) == [1] and model.objective.scaling_factor == 1
-        and model.objective.offset == 0 and not model.objective.domain
+        list(model.objective.coeffs) == [1]
+        and model.objective.scaling_factor == 1
+        and model.objective.offset == 0
+        and not model.objective.domain
         and model.variables[goal].name == "makespan",
         "expected source makespan objective",
     )
@@ -161,22 +166,26 @@ def prove(data, name, load_clocks):
         downstream = close(zero + 1, edges, anchor)
         distances = [downstream.get(clock, MIN) for clock in pair]
         tails = [natural[clock] for clock in pair]
-        check(len(set(pair)) == 2 and set(pair) <= flow.keys() and min(distances) >= 1 and min(tails) >= 11,
-              "FLOW pair is not a verified compulsory suffix")
+        check(
+            len(set(pair)) == 2 and set(pair) <= flow.keys() and min(distances) >= 1 and min(tails) >= 11,
+            "FLOW pair is not a verified compulsory suffix",
+        )
         row = (anchor, goal, 13)
         anchors.append(row)
         before = close(zero + 1, [(v, u, lag) for u, v, lag in edges], anchor)
         loads_helped = [c for c in loads if natural[c] == 22 and before.get(c, MIN) >= 10]
         check(len(loads_helped) == 2, "expected two late loads on this suffix")
-        evidence.append({
-            "anchor": model.variables[anchor].name,
-            "flow": [model.variables[c].name for c in pair],
-            "flow_intervals": [flow[c] for c in pair],
-            "flow_distances": distances,
-            "flow_tails": tails,
-            "load_names": [model.variables[c].name for c in loads_helped],
-            "load_distances": [before[c] for c in loads_helped],
-        })
+        evidence.append(
+            {
+                "anchor": model.variables[anchor].name,
+                "flow": [model.variables[c].name for c in pair],
+                "flow_intervals": [flow[c] for c in pair],
+                "flow_distances": distances,
+                "flow_tails": tails,
+                "load_names": [model.variables[c].name for c in loads_helped],
+                "load_distances": [before[c] for c in loads_helped],
+            }
+        )
     improved = close(zero + 1, [(v, u, lag) for u, v, lag in edges + anchors], goal)
     old_band = window_bound(loads, from_zero, natural, groups, facts, [], zero, goal, 22)
     band = window_bound(loads, from_zero, improved, groups, facts, anchors, zero, goal, 23)
@@ -186,7 +195,8 @@ def prove(data, name, load_clocks):
     # A concrete witness for the relaxed model where only the LOAD resource
     # is priced. Every original branch is fixed for this counterexample alone.
     check(
-        len(load_clocks) == len(loads) and all(type(tick) is int for tick in load_clocks)
+        len(load_clocks) == len(loads)
+        and all(type(tick) is int for tick in load_clocks)
         and max(Counter(load_clocks).values()) <= capacity,
         "LOAD witness dates or capacity",
     )
@@ -199,13 +209,22 @@ def prove(data, name, load_clocks):
     complete = close(zero + 1, witness_edges, zero)
     check(all(complete[c] == value for c, value in fixed.items()), "relaxed witness does not extend")
     check(all(complete[v] >= complete[u] + lag for u, v, lag in witness_edges), "relaxed clock constraint")
-    return model, anchors, {
-        "arm": name, "source_sha256": source_sha, "pairs": evidence,
-        "load_capacity": capacity, "release": 37, "tail": 23,
-        "load_intervals": band, "bound": bound,
-        "relaxed_witness_makespan": complete[goal],
-        "relaxed_witness_clock_count": len(complete) - 1,
-    }
+    return (
+        model,
+        anchors,
+        {
+            "arm": name,
+            "source_sha256": source_sha,
+            "pairs": evidence,
+            "load_capacity": capacity,
+            "release": 37,
+            "tail": 23,
+            "load_intervals": band,
+            "bound": bound,
+            "relaxed_witness_makespan": complete[goal],
+            "relaxed_witness_clock_count": len(complete) - 1,
+        },
+    )
 
 
 def write_anchor_model(model, anchors, path):
