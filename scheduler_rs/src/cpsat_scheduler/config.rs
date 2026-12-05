@@ -418,6 +418,8 @@ pub struct CpsatTuning {
     pub affine_select: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
+    /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
+    pub unit_fma_choice: bool,
     /// Symmetry-breaking ordering rows (default: the ones emission declares). See [`SymmetryRows`].
     pub symmetry_rows: SymmetryRows,
     /// Seed for CP-SAT (default: `None`, CP-SAT's own default).
@@ -571,6 +573,7 @@ impl Default for CpsatTuning {
             affine_bit_join: false,
             affine_select: false,
             loaded_address_field_choice: false,
+            unit_fma_choice: false,
             symmetry_rows: SymmetryRows::Declared,
             random_seed: None,
             choice_restrictions: ChoiceRestrictions::default(),

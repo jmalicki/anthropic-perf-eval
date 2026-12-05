@@ -60,6 +60,8 @@ pub(crate) mod address_cse;
 pub(crate) mod boolean_select_fma;
 pub(crate) mod affine_bit_join;
 pub(crate) mod affine_select;
+#[cfg(feature = "cpsat")]
+pub(crate) mod unit_fma;
 pub(crate) mod pure_cse;
 pub(crate) mod rematerialize;
 #[cfg(all(test,feature="cpsat"))]

@@ -21,6 +21,29 @@ All three reroutings passed full-memory replay and comparison against the refere
 
 Keeping fewer fields helps twice. Capturing a single field across eight packet loads costs eight scalar copies per group, versus 32 for four fields. The compact layout also makes it cheaper to locate each packet. Even the one-field form adds **762 arithmetic lanes** over the original tape and has 925 FLOW instructions, each needing its own issue cycle. The 925-cycle floor applies to retiming these fixed physical instructions. Changing field placement, instruction choice, scratch layout or restoration strategy requires new accounting. The expanded native graph's independent 882 lower bound has its own choice scope. [Full-size target screen](https://github.com/jmalicki/anthropic-perf-eval/pull/659)
 
+## Demand of native packet words
+
+A backwards pass over the physical tape tracks the scratch versions that affect memory, executed memory addresses, divisions, and any declared final scratch observations. A demanded select lane propagates to its predicate and both arms. The pass reads the state before the entire bundle, so an overwrite in the same bundle never kills another slot's input. Unsupported effects and overlapping writes fail closed. This applies to straight-line programs under the machine's unsigned word contract. [Demand pass](../../../verification/scratch_lane_demand.py)
+
+All **1,024** native D3, D5, D7 and D14 tree packet loads demand only lanes zero through two. A direct-read scan sees padding reads at 23 of these sites, including four D5 reads of lane seven. The later results of those reads are dead. The audit checks each SSA packet against its authenticated physical VLOAD and records both masks. [Per-site masks](packet-demand-audit.json)
+
+| Packet round | Physical VLOADs | Sites with a physical padding read | Sites with demanded padding |
+| --- | ---: | ---: | ---: |
+| D3 | 256 | 2 | 0 |
+| D5 | 256 | 4 | 0 |
+| D7 | 256 | 11 | 0 |
+| D14 | 256 | 6 | 0 |
+
+The opt-in D5 replay rebinds all 256 VLOADs in place. Each of the three field variants saves four VLOADs and four cycles on the diagnostic tape. Memory images, reference outputs and all 256 new pointer words agree in all 12 replays across the two seeds and ABIs. The run tests only the D5 table transformation. [Opt-in tape hashes and replays](measured-lane-demand.json)
+
+| Retained pointer fields | LOAD issues | Arithmetic lanes | FLOW issues | Replayed cycles |
+| --- | ---: | ---: | ---: | ---: |
+| One | 1,698 | 53,417 | 925 | 1,374 |
+| Two | 1,708 | 53,441 | 1,008 | 1,442 |
+| Four | 1,713 | 54,935 | 1,154 | 1,720 |
+
+These variants still exceed the 860-cycle resource capacities. Reading only three meaningful words also identifies where a different packet layout could place additional fields. The audit covers the current scratch layout and the eight-word writes still take place.
+
 ## Reproduction
 
 Use the full native affine archive from the [ordinary compiler experiment](https://github.com/jmalicki/anthropic-perf-eval/pull/654). The physical driver checks both source digests. Address identities can also be checked on another well-formed compiler SSA export. The two-bit limit bounds the discovery grammar and leaves the original program available.
@@ -30,8 +53,10 @@ export PYTHONPATH=.:docs/research/native-lease
 study=docs/research/ssa-gather-fields
 python "$study/discover.py" "$NATIVE_AFFINE_ARCHIVE/native.ssa.json"
 python "$study/check_identity.py" "$NATIVE_AFFINE_ARCHIVE/native.ssa.json"
-python -m pytest -q tests/test_ssa_gather_fields.py
+python -m pytest -q tests/test_ssa_gather_fields.py tests/test_scratch_lane_demand.py
+python "$study/audit_packet_demand.py" "$NATIVE_AFFINE_ARCHIVE"
 for fields in 1 2 4; do
   python "$study/route_replay.py" "$NATIVE_AFFINE_ARCHIVE" --fields "$fields"
+  python "$study/route_replay.py" "$NATIVE_AFFINE_ARCHIVE" --fields "$fields" --lane-demand
 done
 ```

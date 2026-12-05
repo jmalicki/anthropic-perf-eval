@@ -247,7 +247,20 @@ def anchor_schedule(code, home, *, direct_d5=False):
     return anchors, dict(extra)
 
 
-def physical_producer(code, calendar, original, addresses, raw_packs, raw_edits, anchor_ops, home, schedule):
+def physical_producer(
+    code,
+    calendar,
+    original,
+    addresses,
+    raw_packs,
+    raw_edits,
+    anchor_ops,
+    home,
+    schedule,
+    *,
+    destination=stage_destination,
+    extra_locations=(),
+):
     """Check fixed-cycle producer token placements, before any consumer change."""
     stage_keys = {key for key, _ in original.values()}
     prefix = []
@@ -274,11 +287,11 @@ def physical_producer(code, calendar, original, addresses, raw_packs, raw_edits,
     for word, (_, token) in original.items():
         [new_token] = relocated.effects[remapped[old_births[token]]][0]
         assert not relocated.uses[new_token]
-        layout[stage_destination(word)] = new_token
+        layout[destination(word)] = new_token
     for tick, slots in anchor_ops.items():
         for slot in slots:
             row = slot[1] - home - 24
-            if 0 <= row < 32:
+            if 0 <= row < 32 and ("slab", 4 * row + 3) in extra_locations:
                 [new_token] = relocated.effects[tick, "alu", tuple(slot)][0]
                 layout["slab", 4 * row + 3] = new_token
 
@@ -316,8 +329,8 @@ def physical_producer(code, calendar, original, addresses, raw_packs, raw_edits,
     groups = []
     for (kind, start), tick in schedule.items():
         if kind != "restore":
-            tokens = [layout[kind, w] for w in range(start, start + 8)]
-            groups.append((min(births[token][0] for token in tokens), tick, kind, start, tokens))
+            tokens = [layout.get((kind, w)) for w in range(start, start + 8)]
+            groups.append((min(births[token][0] for token in tokens if token is not None), tick, kind, start, tokens))
     moves = {}
     group_homes = {}
     for first, tick, kind, start, tokens in sorted(groups):
@@ -330,6 +343,8 @@ def physical_producer(code, calendar, original, addresses, raw_packs, raw_edits,
             return {"packing_failure": [kind, start, first, tick]}
         group_homes[kind, start] = base
         for lane, token in enumerate(tokens):
+            if token is None:
+                continue
             moves[token] = base + lane
             for moment in range(births[token][0], tick + 1):
                 occupied[moment].add(base + lane)
@@ -362,9 +377,9 @@ def physical_producer(code, calendar, original, addresses, raw_packs, raw_edits,
         expected = (
             relocated.effects[remapped[raw_packs[start]]][0]
             if kind == "restore"
-            else [layout[kind, w] for w in range(start, start + 8)]
+            else [layout.get((kind, w)) for w in range(start, start + 8)]
         )
-        assert tuple(expected) == operands[1][1]
+        assert all(want is None or want == got for want, got in zip(expected, operands[1][1], strict=True))
     return {
         "packing_failure": None,
         "packing_max_scratch_word": max(group_homes.values()) + 7,
@@ -375,8 +390,8 @@ def physical_producer(code, calendar, original, addresses, raw_packs, raw_edits,
     }
 
 
-def build_producer(code, report):
-    """Apply producer and D3/D14 address edits to the exact original tape."""
+def assemble_producer(code, report):
+    """Apply token-checked staging and restoration edits to the original tape."""
     physical = report["physical_producer"]
     if physical["packing_failure"] is not None:
         raise ValueError(f"Producer packing failed: {physical['packing_failure']}")
@@ -404,6 +419,12 @@ def build_producer(code, report):
         assembled.append(row)
     for _, _, tick, store in physical["store_inserts"]:
         assembled[tick].setdefault("store", []).append(list(store))
+    return assembled
+
+
+def build_producer(code, report):
+    """Apply producer and D3/D14 address edits to the exact original tape."""
+    assembled = assemble_producer(code, report)
     apply_d3_route(assembled, report["retained_address_scratch"][0])
     if report.get("direct_d5"):
         apply_direct_d5(assembled, report["anchor_scratch"][0], report["direct_d5_fold_sites"])
@@ -697,6 +718,7 @@ def main():
                     anchor_ops,
                     home,
                     scheduled,
+                    extra_locations={("slab", 4 * row + 3) for row in range(32)},
                 )
     staged = build_producer(code, report)
     verify_d3_prefix(code, staged, report)
