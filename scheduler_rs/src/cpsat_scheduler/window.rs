@@ -529,6 +529,18 @@ impl WindowProbeSpec {
     }
 }
 
+/// Deterministic work spent preparing an optional hint and solving the free source model.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct IssueHintStats {
+    pub target: Option<i64>,
+    pub projection: String,
+    pub completion: Option<String>,
+    pub projection_time: f64,
+    pub completion_time: f64,
+    pub final_time: f64,
+    pub final_started: bool,
+}
+
 /// Model size and termination of one native CP-SAT solve.
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct WindowSolveStats {
@@ -542,6 +554,8 @@ pub struct WindowSolveStats {
     /// "wall-clock backstop", "early stop", "invalid model", "fixed replay",
     /// or "first solution". An unexplained unproved stop is incomplete.
     pub stop: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue_hint: Option<IssueHintStats>,
 }
 
 /// See [`WindowSolveStats`].

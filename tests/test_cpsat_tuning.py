@@ -80,6 +80,7 @@ def test_defaults_come_from_rust_and_are_recorded():
     assert defaults["workers"] == 8
     assert defaults["interleave_search"] is True
     assert defaults["compact_precedence"] is True
+    assert defaults["issue_hint_target"] is None
     assert defaults["subsolvers"] == [] and defaults["extra_subsolvers"] == [] and defaults["ignore_subsolvers"] == []
 
     kwargs = kernel_build_args.args_to_build_kwargs(_parse([]), use_git_sha=False)
