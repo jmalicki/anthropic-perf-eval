@@ -110,6 +110,10 @@ above refer to the shared expanded model, not an asserted exact projection of
 the raw solver model. The source-level alternative retains the original code;
 its scheduling-model relationship needs separate checking.
 
+The [source models, receipt and drivers](late-bit-affine-join/README.md)
+record the exact reduced options, selector fixes, response vectors, and native
+replay. They include commands for repeating the comparison under solver slot S.
+
 For one checked 134-cycle original calendar, fixing all 1,412 shared SSA clocks
 and asking for model completion succeeded in both directions: raw → offered
 forced-original in 0.00000630 deterministic units and the reverse in
