@@ -1925,15 +1925,6 @@ impl SsaTickTockKernelBuilder {
             }
             ctx.transform_sites.push(("boolean-select-fma".into(), count));
         }
-        if cpsat_config.tuning.affine_bit_join {
-            if window_probe_spec.is_some() {
-                return Err(KernelBuilderError::Other("affine bit join requires a whole-kernel solve".into()));
-            }
-            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
-            let count = crate::kernel_builder::transform::affine_bit_join::offer(&mut ctx, first_vreg)
-                .map_err(KernelBuilderError::Other)?;
-            ctx.transform_sites.push(("affine-bit-join".into(), count));
-        }
         if window_probe_spec.is_none() && cse_groups.is_empty() {
             crate::kernel_builder::transform::rematerialize::offer(
                 &ctx.ops,
@@ -1948,6 +1939,16 @@ impl SsaTickTockKernelBuilder {
             let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(&mut ctx)
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
+        }
+        // Validate this offer against all earlier proposal families together.
+        if cpsat_config.tuning.affine_bit_join {
+            if window_probe_spec.is_some() {
+                return Err(KernelBuilderError::Other("affine bit join requires a whole-kernel solve".into()));
+            }
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = crate::kernel_builder::transform::affine_bit_join::offer(&mut ctx, first_vreg)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("affine-bit-join".into(), count));
         }
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
