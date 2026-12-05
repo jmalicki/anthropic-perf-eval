@@ -504,7 +504,7 @@ mod tests {
                 let Some(result) = result else {
                     writeln!(
                         std::io::stderr().lock(),
-                        "affine-select pressure={pressure} fixed={fixed:?} status=UNKNOWN no incumbent"
+                        "affine-select pressure={pressure} fixed={fixed:?} no incumbent (status unavailable)"
                     )
                     .unwrap();
                     all_optimal = false;
