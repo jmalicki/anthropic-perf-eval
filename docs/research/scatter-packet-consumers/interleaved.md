@@ -16,10 +16,17 @@ The same P3 formula handles rounds 11–13 before the round-14 gather. The consu
 | Interleaved page, original R9 arithmetic | 1658 | 1089 | 10464 | 5252 | 1696 | 394 | 784 | 52480 |
 | Interleaved page, all 32 single-arithmetic R9 groups | 1724 | 1144 | 10464 | 5222 | 1698 | 394 | 848 | 52240 |
 
-Compared with the prior all-site R5/R9 palette tape, the last row spends three more pooled arithmetic lanes while removing 109 FLOW issues. Every nonarithmetic engine count fits 860 cycles; the 52240 arithmetic lanes exceed that budget by 640. The fixed assignment requires at least 872 cycles from both scalar and vector arithmetic. The constructed schedules remain slower than the 883-cycle ordinary source.
+Compared with the prior all-site R5/R9 palette tape, the last row spends three more pooled arithmetic lanes while removing 109 FLOW issues. Every nonarithmetic engine count fits 860 cycles; the 52240 arithmetic lanes exceed that budget by 640. The fixed assignment requires at least 872 cycles for scalar arithmetic and 871 for vector arithmetic. The constructed schedules remain slower than the 883-cycle ordinary source.
 
 The pass identifies the lazy hash and self-equality mask source in the original SSA and requires eight gather operations to name the same pointer producer for each group. It prices either the scalar or vector OR actually issued. A whole-program scratch-use pass retains all memory accesses and potentially faulting divides. In the former slim control the same pass removes one unused broadcast, five literal loads and two FLOW additions. Thus the interleaved change saves 181 pooled lanes against the equally cleaned slim control, or 189 against its published instruction stream.
 
 All 256 preexisting branch-mask lanes remain in rounds 0, 1, 3, 11 and 12. The signed OR handles the late digit in rounds 2, 4 and 13. Eight old mask lanes in group 2 of round 2 still reach one staging VSTORE and eight in group 4 of round 4 reach two staging VSTOREs. They are fully charged, as are all newly issued ORs. No old round-13 masks survive.
 
-Run interleaved.py with the original source archive and the import paths in README.md. Pass --write-joint with a new path to save the complete 1724-bundle joint tape. The four records in interleaved.jsonl contain canonical hashes, per-round mask retention, scratch-version verification, exact protected-frame provenance on both headers and four full reference executions per header per tape.
+Use the [original source archive](../ssa-gather-fields/README.md#reproduction) and run from the repository root with assertions enabled.
+
+```sh
+export PYTHONPATH=.:docs/research/ssa-gather-fields:docs/research/native-lease:docs/research/d7-edge-readout:scripts/research
+python docs/research/scatter-packet-consumers/interleaved.py "$NATIVE_AFFINE_ARCHIVE"
+```
+
+Pass `--write-joint` with a new path to save the complete 1724-bundle joint tape. The [four receipts](interleaved.jsonl) contain canonical hashes, per-round mask retention, scratch-version verification, exact protected-frame provenance on both headers, and four full reference executions per header per tape. [Producer details](../d3-d5-interleaved-producer.md)
