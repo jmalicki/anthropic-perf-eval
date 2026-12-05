@@ -692,11 +692,13 @@ mod tests {
     #[cfg(feature = "cpsat")]
     #[test]
     fn cached_calibration_addresses_win_for_a_horner_probe() {
-        use crate::cpsat_scheduler::alt_groups::apply_resolution;
+        use crate::cpsat_scheduler::alt_groups::{apply_resolution, AddressBinding};
         use crate::cpsat_scheduler::{schedule_ssa_cpsat, CpsatStatus, SsaCpsatHints};
+        use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
         use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
         use crate::kernel_builder::pipeline::PipelineContext;
         use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
+        use crate::schedule_constraints::ScheduleConstraint;
 
         // Four signed channel classes select calibration samples at polynomial
         // offsets. The packet already supplies the sample address to a checksum.
@@ -827,22 +829,65 @@ mod tests {
             }
         };
 
+        let config = |open| {
+            let mut config = comparison_config(false, open);
+            config.compiler.transform_n_nodes = Some(nodes);
+            config
+        };
+        let memory_effects = |ops: &[crate::types::SsaOp]| {
+            ops.iter()
+                .filter(|op| op.is_memory_op())
+                .map(|op| (op.id, op.opcode, op.dest, op.mem_loc, op.mem_deps.clone()))
+                .collect::<Vec<_>>()
+        };
+        let mut baseline = PipelineContext::new(program(), config(false));
+        baseline.run_unplaced_pipeline(true).unwrap();
+        assert_eq!(offer_loaded_address_field(&mut baseline).unwrap(), 1);
+        let bindings = &baseline.alt_groups[0].address_bindings;
+        assert_eq!(bindings.len(), VLEN);
+        materialize_memory_dependencies(&mut baseline.ops).unwrap();
+        let original_effects = memory_effects(&baseline.ops);
+        let verify =
+            |ctx: &PipelineContext, bindings: &[AddressBinding], constraints: &[ScheduleConstraint], selected| {
+                assert_eq!(memory_effects(&ctx.ops), original_effects);
+                for binding in bindings {
+                    let reader = ctx.ops.iter().position(|op| op.id == binding.reader_id).unwrap();
+                    assert_eq!(ctx.ops[reader].srcs == [Operand::VReg(binding.field)], selected == 1);
+                    let packet = ctx
+                        .ops
+                        .iter()
+                        .position(|op| {
+                            op.dest
+                                .and_then(|dest| ctx.vector_group_lanes.get(&dest))
+                                .is_some_and(|lanes| lanes.contains(&binding.field))
+                        })
+                        .unwrap();
+                    assert_eq!(
+                        constraints.contains(&ScheduleConstraint::Precedence {
+                            consumer_idx: reader,
+                            dep_idx: packet,
+                            result_offset: 1,
+                            dep_is_shifted: false,
+                        }),
+                        selected == 1
+                    );
+                    if selected == 1 {
+                        assert!(ctx.ops[packet].cycle < ctx.ops[reader].cycle);
+                    }
+                }
+                let lowered = ctx.lowered_ops.as_ref().unwrap();
+                assert_eq!(lowered.iter().map(|op| op.cycle).max().unwrap() as usize + 1, ctx.final_metrics.cycles);
+                for (mut memory, expected) in inputs() {
+                    replay_lowered_fixture(lowered, &mut memory);
+                    assert_eq!(memory, expected);
+                }
+            };
+
         let mut results = Vec::new();
         for fixed in [Some(0), Some(1), None] {
-            let mut config = comparison_config(false, false);
-            config.compiler.transform_n_nodes = Some(nodes);
-            let mut ctx = PipelineContext::new(program(), config);
+            let mut ctx = PipelineContext::new(program(), config(false));
             ctx.run_unplaced_pipeline(true).unwrap();
             assert_eq!(offer_loaded_address_field(&mut ctx).unwrap(), 1);
-            let bindings = ctx.alt_groups[0].address_bindings.clone();
-            assert_eq!(bindings.len(), VLEN);
-            let memory_effects = |ops: &[crate::types::SsaOp]| {
-                ops.iter()
-                    .filter(|op| op.is_memory_op())
-                    .map(|op| (op.id, op.opcode, op.dest, op.mem_loc))
-                    .collect::<Vec<_>>()
-            };
-            let original_effects = memory_effects(&ctx.ops);
             let budget = ctx.cpsat_scratch_budget();
             let mut solve = schedule_ssa_cpsat(
                 &ctx.ops,
@@ -878,17 +923,7 @@ mod tests {
             ctx.final_decisions.const_choice_encoding = solve.const_choice_encoding;
             ctx.run_pass(&AssignAddressesPass).unwrap();
             ctx.run_pass(&LowerToOpsPass).unwrap();
-            let lowered = ctx.lowered_ops.as_ref().unwrap();
-            assert_eq!(lowered.iter().map(|op| op.cycle).max().unwrap() as usize + 1, solve.makespan);
-            for (mut memory, expected) in inputs() {
-                replay_lowered_fixture(lowered, &mut memory);
-                assert_eq!(memory, expected);
-            }
-            assert_eq!(memory_effects(&ctx.ops), original_effects);
-            for binding in &bindings {
-                let read = ctx.ops.iter().find(|op| op.id == binding.reader_id).unwrap();
-                assert_eq!(read.srcs == [Operand::VReg(binding.field)], selected == 1);
-            }
+            verify(&ctx, bindings, &solve.schedule_constraints, selected);
             let fmas = ctx.ops.iter().filter(|op| op.opcode == Opcode::MultiplyAdd).count();
             let deterministic_time = solve.solve_stats.unwrap().deterministic_time;
             eprintln!("calibration lookup fixed={fixed:?} selected={selected} cycles={} bound={:?} scratch={budget} fmas={fmas} det_time={deterministic_time:.9}",
@@ -896,5 +931,23 @@ mod tests {
             results.push((solve.makespan, budget, fmas));
         }
         assert_eq!(results, [(30, 1535, 19), (23, 1535, 2), (23, 1535, 2)]);
+
+        let mut pipeline = PipelineContext::new(program(), config(true));
+        pipeline.run_cpsat_pipeline(true).unwrap();
+        assert!(pipeline
+            .transform_sites
+            .iter()
+            .any(|(rule, count)| rule == "loaded-address-field-choice" && *count == 1));
+        let metrics = pipeline.cpsat_extra.as_ref().unwrap();
+        let (stats, status) = metrics.solve.as_ref().unwrap();
+        assert_eq!(*status, CpsatStatus::Optimal);
+        assert_eq!(metrics.lb_cycles, Some(23));
+        assert_eq!(pipeline.final_metrics.cycles, 23);
+        assert_eq!(metrics.cpsat_scratch_budget, Some(1535));
+        verify(&pipeline, bindings, &metrics.schedule_constraints, 1);
+        eprintln!(
+            "calibration lookup public pipeline selected=1 cycles=23 bound=23 scratch=1535 det_time={:.9}",
+            stats.deterministic_time
+        );
     }
 }

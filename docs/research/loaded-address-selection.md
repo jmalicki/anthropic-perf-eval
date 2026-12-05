@@ -35,7 +35,7 @@ The fixed controls check that the original operation IDs, destinations, memory a
 
 A second program evaluates a degree-16 calibration polynomial at a signed channel class for each of eight inputs. The class is `(input & 3) - 1`, giving four sample offsets of 127, 129, 169 and 328441 from the sample base. The output adds the packet payload, the stored absolute sample address and the sample word. Both implementations already read the packets and keep both fields for this calculation. The arithmetic implementation uses Horner's rule to compute the address independently. An oracle evaluates the polynomial as a sum of powers and checks the entire memory image, including packet initialization and outputs.
 
-The ordinary compiler offered one group containing all eight address operands. The fixed and open solves used the same 1,535-word scratch budget, four-unit deterministic cap, one worker, seed 0, fixed LOAD constants and disabled VALU shifts.
+The production matcher offered one group containing all eight address operands. The fixed and open solves used the same 1,535-word scratch budget, four-unit deterministic cap, one worker, seed 0, fixed LOAD constants and disabled VALU shifts.
 
 | Choice | Selected operands | Objective and bound | Lowered cycles | Vector FMAs | Deterministic time consumed |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -43,4 +43,4 @@ The ordinary compiler offered one group containing all eight address operands. T
 | Fixed fields | Loaded fields | 23 | 23 | 2 | 0.124617 |
 | Open | Loaded fields | 23 | 23 | 2 | 0.168173 |
 
-All three schedules preserved the original memory operations and passed full-memory replay on four inputs under each header width. The reused field removes 17 vector FMAs, including the dependent Horner evaluations and the final address pack. Here their latency costs more than waiting for the packet read, so the scheduler selects reuse. The two fixtures establish different profitable choices under the same machine and budget.
+All three schedules preserved the original memory operations and their ordering and passed full-memory replay on four inputs under each header width. The loaded arms also preserved each packet-to-target dependency in the exported schedule. A separate run through the public opt-in pipeline selected loaded fields and proved and replayed 23 cycles in 0.213124 deterministic units. The reused field removes 17 vector FMAs, including the dependent Horner evaluations and the final address pack. Here their latency costs more than waiting for the packet read, so the scheduler selects reuse. The two fixtures establish different profitable choices under the same machine and budget.
