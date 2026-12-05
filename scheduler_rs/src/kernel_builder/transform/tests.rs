@@ -1801,7 +1801,11 @@ mod surgery_fault_regressions {
             1 => e.emit_alu(Opcode::Div, x, zero),
             _ => e.emit_alu(Opcode::Add, x, x),
         };
-        let chain = e.emit_alu(Opcode::Xor, value, x);
+        let chain = if mode == 2 {
+            e.emit_alu(Opcode::Add, value, zero)
+        } else {
+            e.emit_alu(Opcode::Xor, value, x)
+        };
         let chain_index = e.ops.len() - 1;
         e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
         e.emit_store(dst, chain);
@@ -1820,7 +1824,7 @@ mod surgery_fault_regressions {
             },
             chain_index,
             chain,
-            x,
+            if mode == 2 { value } else { x },
         )
     }
 
@@ -1854,10 +1858,17 @@ mod surgery_fault_regressions {
             }
         }
         let (p, index, old, replacement) = program(2, false);
-        let mut surgery = Surgery::new(p).unwrap();
+        let mut surgery = Surgery::new(clone_program(&p)).unwrap();
         surgery.replace_uses(old, replacement);
         surgery.remove(index);
-        assert!(matches!(surgery.finish_preserving_faults().unwrap(), Finished::Done(..)));
+        let Finished::Done(q, _) = surgery.finish_preserving_faults().unwrap() else {
+            panic!("wrapping arithmetic should be accepted");
+        };
+        let mut before = vec![0; 64];
+        let mut after = before.clone();
+        interp::run(&p, &mut before).unwrap();
+        interp::run(&q, &mut after).unwrap();
+        assert_eq!(before, after);
     }
 }
 
