@@ -8,6 +8,8 @@ The address-pack fixture checks the original and the open scheduler under the sa
 
 The pinned full native tape contains 32 such R9 FMAs and one exclusive multiplier broadcast. The existing fixed-calendar proof retired that broadcast and its literal, saving eight arithmetic lanes and one LOAD at the original 883-cycle makespan. We independently reproduced the published native input and output tape digests and replayed whole memory under both ABIs at seeds 123 and 9241. The native offer models the broadcast saving while retaining both implementations. The fixed-calendar result also includes literal retirement. A full native schedule or speedup with the open choice has not been established. [Fixed-calendar proof and native greedy experiment](../calendar-unit-fma.md)
 
+To compare on the full reserve plan, use the existing full-kernel driver and set `cpsat_unit_fma_choice` to `False` or `True` in its `options` dictionary. Keep the worker, seed and deterministic budget the same on both runs. [Native CP-SAT driver](../native-883-cpsat.md)
+
 ```sh
 ./scripts/test.sh rust-shallow unit_fma -- --nocapture
 ```
