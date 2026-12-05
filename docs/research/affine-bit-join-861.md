@@ -1,0 +1,89 @@
+# A generic Boolean affine join suggested by the 861
+
+The [861 packet trace](../studies/packet-fma-recurrence.md) follows actual
+node operands and their load addresses: at depth 5 its reference address is
+`P3 - (24 - 8*b3)*(1+b4)`, one FMA after selecting a factor. The traced
+895 compiler tape uses two FMAs per item there. The two programs' packet
+representations and frame contracts differ, so this correspondence does not
+establish an interchangeable physical layout or an additive cycle saving.
+
+A layout-preserving **SSA** opportunity is visible in the compiler's own
+address graph:
+
+```text
+  bias = select(early, c1, c0)
+  tmp  = m*a + bias
+  out  = tmp + w*late
+```
+
+For a 0/1 `late`, all operations wrapping modulo 2^32, it equals
+
+```text
+  shifted = select(early, c1+w, c0+w)
+  joined  = select(late, shifted, bias)
+  out     = m*a + joined
+```
+
+The early predicate need only obey the original select's nonzero semantics.
+The bit-vector checker in [affine_bit_join_audit.py](affine_bit_join_audit.py)
+proves the identity for arbitrary 32-bit operands and gives a counterexample
+when `late` is not Boolean: with `late=2`, `early=0`, `m*a=0`, `c0=5`,
+`c1=9` and `w=3`, the old result is 11 and the proposed result is 8.
+
+With both shifted vectors already available, the proposed recipe retains the
+original bias select, deletes one vector FMA and adds two vector selects.
+Recomputing the shifted vectors, shared users of `tmp`, auxiliary aliases,
+trapping/observable producer chains, and lifetime or allocation constraints
+can remove the benefit or make a rewrite illegal. This is a proposal for the
+normal SSA pipeline, not a production transformation.
+
+## Real compiler graphs
+
+The read-only prototype scans full exported SSA rather than a synthetic graph.
+It identifies select → FMA → FMA structure, proves the late operand is an
+AND with a known one, and uses a conservative affine value-numbering screen
+to find earlier vector values equal to the two shifted arms. It counts explicit
+SSA readers only. Hidden uses, alternative encodings, fault retention and
+future scratch placement still require the compiler's native graph and surgery
+checks before any match may be rewritten.
+
+| Compiler input | SSA ops | Structural chains | Late AND-one | Both shifted vectors and private explicit reads |
+|---|---:|---:|---:|---:|
+| h10/b256/r16, graded 884 plan | 12,030 | 88 | 88 | 24 |
+| h10/b256/r9, first 9 plan rounds | 7,138 | 56 | 56 | 24 |
+
+All 24 conservative palette matches in each build are round-5 sites; the
+full graph's other chains are 32 in round 7 and 32 in round 9. On the full
+graph one example is select SSA 4031 → FMA 4032 → FMA 4033. The existing
+shifted vector candidates are v8017 and v8015. These are **screened
+opportunities**, not 24 proven legal rewrites or 24 measured savings.
+
+The related [881 physical-tape study](joint-packet-bias.md) has an independent
+matcher with 56 eligible groups and 32 missing palette cases; it produced one
+strictly replayed 881-cycle placement. That study is a physical fixed-calendar
+result. It neither installs this generic SSA choice nor measures the 24-site
+proposal above. Reverse factoring of XOR around selection was also examined:
+the compiler already provides the factored form before its `pack-xor` lowering,
+and its alternative data packing changes the work and resource demand.
+
+## Reproduction and provenance
+
+Both graphs used the same previously built compiler extension, SHA-256
+`ce01f3bc71b78f2e10349af7075910694eed60a5df88a5e4ad40341516fad109`,
+against checkout `c6cbad607fc2d2a8bc2c55edb12885f3f6c64c48`. It contains
+an export-only CP-SAT debugging hook; that hook was inactive for these greedy
+builds. The h10/b256/r9 input truncates the 16-round plan and its round-indexed
+options to nine; it is an independent compiler build, not an extracted slice.
+The full and reduced outputs had uncompressed JSON SHA-256 respectively
+`505d0b5ac3e409c0c376e227e5e7e729f112f87c8698e8fe21c5d951c948de2b` and
+`5b7dae252b38dabbadd7f264832a1004f13e98b13d781d37ef9c251caad5eb89`.
+The exporter streams gzip through a separate process to avoid a large temporary
+uncompressed file. Greedy schedule ticks were 889 and 507 respectively;
+they are context, not measurements of this candidate.
+
+```sh
+python docs/research/export_greedy_compact.py --repo /path/to/compiler --out /tmp/full.ssa.json.gz
+python docs/research/export_greedy_compact.py --repo /path/to/compiler --rounds 9 --out /tmp/r9.ssa.json.gz
+python docs/research/affine_bit_join_audit.py /tmp/full.ssa.json.gz
+python docs/research/affine_bit_join_audit.py /tmp/r9.ssa.json.gz
+```
