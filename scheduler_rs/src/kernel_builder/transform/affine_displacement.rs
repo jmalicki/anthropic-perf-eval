@@ -84,7 +84,11 @@ impl Discovery {
                 }
             }
             let literal = match (op.engine, op.opcode, op.srcs.as_slice()) {
-                (Engine::Load, Opcode::Const, [Operand::Imm(value)]) if dest.is_scalar() => Some(*value as u32),
+                (Engine::Load, Opcode::Const, [Operand::Imm(value)])
+                    if dest.is_scalar() && op.produces_constant.is_none_or(|known| known == *value) =>
+                {
+                    Some(*value as u32)
+                }
                 (Engine::Load, Opcode::ConstChoice, [Operand::Imm(_)]) if dest.is_scalar() => word(dest),
                 _ => None,
             };

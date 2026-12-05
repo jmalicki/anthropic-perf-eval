@@ -383,6 +383,10 @@ impl Expansion {
             uses.sort_unstable();
             uses.dedup();
         }
+        // Track which arms need each conditional producer. A common input may
+        // be reached through different chains of optional producers in the
+        // different arms, even when no two template ops read it directly.
+        let mut covered_arms = vec![BTreeMap::<usize, BTreeSet<usize>>::new(); out.len()];
         loop {
             let mut changed = false;
             for i in 0..out.len() {
@@ -400,20 +404,29 @@ impl Expansion {
                 {
                     continue;
                 }
-                // Read by every implementation of one group: present whatever the choice.
+                if readers[i].iter().any(|&r| optional[r].is_none()) {
+                    continue;
+                }
                 let mut covered: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
                 for &r in &readers[i] {
-                    if let Some(Optional::Impl { g, k }) = optional[r] {
-                        covered.entry(g).or_default().insert(k);
+                    match optional[r].as_ref().expect("every reader is optional") {
+                        Optional::Impl { g, k } => {
+                            covered.entry(*g).or_default().insert(*k);
+                        }
+                        Optional::Producer { .. } => {
+                            for (&g, arms) in &covered_arms[r] {
+                                covered.entry(g).or_default().extend(arms);
+                            }
+                        }
                     }
                 }
+                // Required by every implementation of one group.
                 if covered.iter().any(|(&g, ks)| ks.len() == groups[g].implementations.len()) {
                     continue;
                 }
-                if readers[i].iter().all(|&r| optional[r].is_some()) {
-                    optional[i] = Some(Optional::Producer { readers: readers[i].clone() });
-                    changed = true;
-                }
+                covered_arms[i] = covered;
+                optional[i] = Some(Optional::Producer { readers: readers[i].clone() });
+                changed = true;
             }
             if !changed {
                 break;
