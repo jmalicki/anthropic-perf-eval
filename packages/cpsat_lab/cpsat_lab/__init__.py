@@ -17,6 +17,7 @@ from .boolean_separator import (
     audit_boolean_separator,
     project_boolean_separator,
 )
+from .choice_windows import choice_window_bound
 from .clock_lags import ClockLag, project_bounded_lags
 from .domains import compare_domains
 from .issue_hint import HintPreparation, prepare_issue_hint
@@ -51,6 +52,7 @@ __all__ = [
     "build_boolean_lp",
     "check_boolean_lp_bound",
     "check_boolean_lp_point",
+    "choice_window_bound",
     "compare_aligned_models",
     "compare_domains",
     "compare_models",

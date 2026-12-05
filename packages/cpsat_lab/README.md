@@ -49,6 +49,7 @@ Start with an implication you expect the model to discover. Establish that it ho
 | Can a fractional point explain a gap in a Boolean projection? | [Explicit Boolean LP](docs/boolean-lp.md) | A static set of LP rows, an exactly checked rational point, and an exact directional bound. |
 | Can a hidden group of Booleans be expressed through a small boundary? | [Boolean separator projection](docs/boolean-separator.md) | Touching constraints, outside references, exact boundary masks, and checked hidden extensions. |
 | Can two optional groups fit between movable issue dates? | [Optional resource windows](docs/optional-windows.md) | Source resource members and guarded precedence paths proving an extra issue tick. |
+| Can all implementations imply a common resource bottleneck through different precedence paths? | [Choice-conditioned timing windows](docs/choice-windows.md) | A source-bound lower bound on the end clock, with the qualifying resource members and choice rows. |
 | Can a window overload be exposed as one capacity row? | [Unit-window cover](docs/window-cover.md) | The selected cumulative members, their presence and window indicators, and the implied capacity row. |
 | Does exposing the deduction help CP-SAT close the gap? | [Paired proof effort](docs/proof.md) | Equal-budget solves with the original objectives, incumbents, bounds and deterministic effort. |
 
