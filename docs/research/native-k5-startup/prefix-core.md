@@ -132,3 +132,63 @@ python scripts/build_slot.py run --slot S --who k5-w8-soft-extension \
   --purpose 'Compare unrestricted W8 searches' --minutes 4 -- \
   python docs/research/native-k5-startup/prefix_extend.py
 ```
+
+### A conditional W8 change bound
+
+With all 67 positive W7 issues in ticks 0–4 fixed, W8 is INFEASIBLE at
+0.060524 deterministic units. Bounded deletion reduced this to 28 issues.
+The 28 hard pins refute W8 without hints at 0.619731 deterministic units.
+The [deletion receipt](prefix-branch.jsonl) identifies the 28 events by
+original clock, resource, signed guard and tick. They include all six
+tick-4 VALUs and seven `c876` scalar lanes, one at tick 3 and six at tick 4.
+
+**If the other 24 core events stay, at least two of tick-4 VALUs
+`c16`, `c26`, `c39` and `c15` must change.** An event changes if its clock
+or its required mode changes. The 28-pin proof excludes retaining all
+four. Separate probes hold the other 27 events and forbid exactly one
+of the four.
+
+| Released tick-4 VALU | Result | Deterministic time |
+| --- | --- | ---: |
+| `c26` | INFEASIBLE | 0.863218 |
+| `c16` | INFEASIBLE | 1.020465 |
+| `c15` | INFEASIBLE | 0.588500 |
+| `c39` | INFEASIBLE | 0.914798 |
+| `c2164` | UNKNOWN | 2.000084 |
+| `c46` | UNKNOWN | 2.000103 |
+
+The [release receipt](prefix-branch-relax.jsonl) also records UNKNOWN
+when allowing changes to the seven `c876` lanes, the two tick-0 modes
+of `c28` and `c29`, or all six tick-4 VALUs.
+
+The [pair receipt](prefix-branch-pairs.jsonl) tests the six pairs among
+`c16,c26,c39,c15` while holding the other 26 core issues. The single-change
+proofs already require both issues in such a pair to change.
+
+| Tick-4 VALUs released | Result | Deterministic time |
+| --- | --- | ---: |
+| `c16,c26` | UNKNOWN | 2.023361 |
+| `c16,c39` | INFEASIBLE | 0.821261 |
+| `c16,c15` | INFEASIBLE | 1.274778 |
+| `c26,c39` | UNKNOWN | 2.000179 |
+| `c26,c15` | UNKNOWN | 2.009549 |
+| `c39,c15` | INFEASIBLE | 1.018333 |
+
+Together these proofs give the stronger conditional cut
+`2*c26 + c16 + c39 + c15 <= 2`, where each clock name denotes its
+signed tick-4 VALU issue indicator. This cut applies when the other 24
+core events hold. Keeping `c26` forces all three others to change.
+Changing `c26` still requires at least one of the others to change. The
+unrestricted W8 projection remains open.
+
+```sh
+python scripts/build_slot.py run --slot S --who k5-w8-hard-branches \
+  --purpose 'Check W8 archives under selected issue pins' --minutes 4 -- \
+  python docs/research/native-k5-startup/prefix_branch.py
+python scripts/build_slot.py run --slot S --who k5-w8-targeted-relaxation \
+  --purpose 'Relax marked issues of the checked W8 core' --minutes 4 -- \
+  python docs/research/native-k5-startup/prefix_branch.py --budget 2 \
+    --relax-receipt docs/research/native-k5-startup/prefix-branch.jsonl
+```
+
+Append `--target-pairs` to the second command to repeat the pair tests.
