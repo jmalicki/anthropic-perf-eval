@@ -22,6 +22,7 @@ from prefix_idle import check_assignment
 from startup_choices import encoding_rows
 
 SOURCE_SHA = "bf81aeb99714e6f6367d2ba326a7f83079e3b78beff29257b252249983a6f05b"
+SOURCE_LAUNCH_MAX = 14  # Pinned to the eight archived solves of this exact source.
 HERE = Path(__file__).resolve().parent
 
 
@@ -121,6 +122,7 @@ def construct(raw, receipt):
         require(row["status"] == "OPTIMAL" and row["incumbent"] == row["bound"], "incomplete mask certificate")
         require(row["bound"] == int(row["bound"]), "noninteger mask bound")
     zero_bound = next(int(r["bound"]) for r in rows if r["mask"] == [0, 0, 0])
+    require(zero_bound == SOURCE_LAUNCH_MAX, "launch maximum differs from source-bound certificate")
     require(all(r["bound"] == zero_bound - sum(r["mask"]) for r in rows), "launch loss is not additive")
     maximum = max(int(r["bound"]) + sum(r["mask"]) for r in rows)
     original = cp_model_pb2.CpModelProto.FromString(raw)

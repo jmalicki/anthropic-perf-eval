@@ -27,5 +27,15 @@ except ValueError:
     pass
 else:
     raise RuntimeError('mutated mask proof was accepted')
+coherent = copy.deepcopy(receipt['masks'])
+for row in coherent['masks']:
+    row['incumbent'] -= 143
+    row['bound'] -= 143
+try:
+    construct(raw, coherent)
+except ValueError:
+    pass
+else:
+    raise RuntimeError('coherently forged mask maxima were accepted')
 """
     subprocess.run([sys.executable, "-c", program, str(root)], cwd=root, check=True)
