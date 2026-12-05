@@ -48,6 +48,11 @@ fn plain(op: &SsaOp) -> bool {
         && op.vector_const_alternatives.is_none()
         && op.const_alternatives.is_none()
         && op.produces_constant.is_none()
+        && op.mem_loc.is_none()
+        && op.mem_deps.is_empty()
+        && !op.packet_address_alternative
+        && op.vselect_only_deps.is_empty()
+        && op.fma_only_deps.is_empty()
         && !op.live_out
         && op.earliest_issue.is_none()
 }
@@ -76,6 +81,20 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     let mut next_op = ctx.ops.iter().map(|op| op.id).max().map_or(0, |id| id + 1);
     let mut defs = ctx.vreg_def.clone();
     let mut used_inline = HashSet::new();
+    let mut fixed_order_sources = HashSet::new();
+    let mut hidden_reads = HashSet::new();
+    let mut has_ordering_inputs = HashSet::new();
+    for (i, op) in ctx.ops.iter().enumerate() {
+        let value_deps: HashSet<_> = graph.producers(i).into_iter().map(|p| ctx.ops[p].id).collect();
+        if op.dep_ids.iter().any(|id| !value_deps.contains(id)) {
+            has_ordering_inputs.insert(op.id);
+        }
+        fixed_order_sources.extend(op.dep_ids.iter().copied().filter(|id| !value_deps.contains(id)));
+        fixed_order_sources.extend(op.vselect_only_deps.iter().chain(&op.fma_only_deps).copied());
+        fixed_order_sources.extend(op.mem_deps.iter().map(|(id, _)| *id));
+        hidden_reads.extend(op.delta_vreg);
+        hidden_reads.extend(op.keep_live.iter().flatten().copied());
+    }
     for (index, op) in ctx.ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
         if dest.is_scalar() {
@@ -105,6 +124,10 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         if op.engine != Engine::Valu
             || op.opcode != Opcode::MultiplyAdd
             || !plain(op)
+            || fixed_order_sources.contains(&op.id)
+            || has_ordering_inputs.contains(&op.id)
+            || hidden_reads.contains(&dest)
+            || graph.group_lanes(dest).is_some_and(|lanes| lanes.iter().any(|v| hidden_reads.contains(v)))
             || ctx.greedy_decisions.shifted_ops.contains(&op.id)
             || used_inline.contains(&op.id)
         {
@@ -130,6 +153,9 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         if inner.engine != Engine::Valu
             || inner.opcode != Opcode::MultiplyAdd
             || !plain(inner)
+            || fixed_order_sources.contains(&inner.id)
+            || has_ordering_inputs.contains(&inner.id)
+            || hidden_reads.contains(tmp)
             || graph.readers(inner_index) != [index]
             || ctx.vector_group_lanes.contains_key(tmp)
             || ctx.vector_group_lanes.values().any(|lanes| lanes.contains(tmp))
@@ -326,5 +352,19 @@ mod tests {
             interp::run(&b, &mut right).unwrap();
             assert_eq!(left, right);
         }
+    }
+
+    #[test]
+    fn refuses_nonvalue_ordering_edges() {
+        let mut ctx = fixture(1, true, false);
+        let store_id = ctx.ops.iter().find(|op| op.opcode == Opcode::Vstore).unwrap().id;
+        let outer = ctx.ops.iter_mut().rev().find(|op| op.opcode == Opcode::MultiplyAdd).unwrap();
+        outer.dep_ids.insert(store_id);
+        assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
+
+        let mut ctx = fixture(1, true, false);
+        let inner_id = ctx.ops.iter().find(|op| op.opcode == Opcode::MultiplyAdd).unwrap().id;
+        ctx.ops.iter_mut().rev().find(|op| op.opcode == Opcode::Vstore).unwrap().dep_ids.insert(inner_id);
+        assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
     }
 }
