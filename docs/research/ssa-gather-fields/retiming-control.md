@@ -17,7 +17,7 @@ The fixed issue floors follow from the operation counts regardless of memory ord
 
 Each incumbent passed the exact instruction multiset, dependency and issue-limit checks. Both ABI simulators matched the entire memory image of the original tape at seeds 123 and 9241. The output values also matched the corresponding reference program. The largest referenced scratch word plus one was 1302, 1420, 1412 and 1493 for the four arms.
 
-The runner authenticates the input tape and SSA using the physical study's archive checks. It records source and result tape digests and the per-operation issue-cycle digest for each arm. Receipt verification rebuilds the graph, checks the digests, re-emits the tape from the recorded issue cycles and repeats both ABI replays without solving. [Solve and replay receipt](retiming-control.json)
+The runner records the input tape and SSA digests authenticated by the physical study. It creates a fresh output directory and writes each artifact exclusively. Verification reads an existing directory, rebuilds the graph, recomputes the operation counts and structural floors, checks the digests, and repeats both ABI replays from the recorded issue cycles. Verification checks the reported solver status, objective and bound for consistency with the rebuilt graph and schedule. Search counters, any tighter solver bounds and timing are recorded measurements. The solve command reproduces those measurements. [Solve and replay receipt](retiming-control.json)
 
 ```sh
 export PYTHONPATH=.:docs/research/native-lease:docs/research/ssa-gather-fields

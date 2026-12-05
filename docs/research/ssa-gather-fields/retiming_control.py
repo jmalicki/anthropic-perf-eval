@@ -5,13 +5,15 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 from hashlib import sha256
 import json
+from math import isfinite
 from pathlib import Path
 import random
 
 import route_replay
+from route_replay import check
 from scripts.inspect_schedule import slot_effects
-from scripts.kernel_lift import CAP, Graph, check_schedule, scratch_edges
-from scripts.reschedule_kernel import cpsat, emit, greedy
+from scripts.kernel_lift import CAP, Graph, asap, check_schedule, condense, heights, scratch_edges
+from scripts.reschedule_kernel import capacity_window_floor, cpsat, emit, greedy
 from verification.memory_alias import KOp
 
 
@@ -38,14 +40,13 @@ def conservative_graph(tape):
     for tick, bundle in enumerate(tape):
         issued_writes = set()
         for engine, slots in bundle.items():
-            assert engine in CAP, (tick, engine)
-            assert len(slots) <= CAP[engine], (tick, engine)
+            check(engine in CAP and len(slots) <= CAP[engine], f"invalid {engine} issue group at cycle {tick}")
             for slot in slots:
-                assert slot[0] not in {"halt", "pause", "jump", "cond_jump"}, slot
+                check(slot[0] not in {"halt", "pause", "jump", "cond_jump"}, f"control-flow operation: {slot}")
                 write_ranges, read_ranges = slot_effects(engine, slot)
                 writes, inputs = words(write_ranges), words(read_ranges)
-                assert all(0 <= word < 1536 for word in writes + inputs)
-                assert not (issued_writes & set(writes))
+                check(all(0 <= word < 1536 for word in writes + inputs), f"scratch address out of range: {slot}")
+                check(not (issued_writes & set(writes)), f"overlapping scratch writes at cycle {tick}")
                 issued_writes.update(writes)
                 op = KOp(len(ops), tick, engine, list(slot), inputs, writes)
                 ops.append(op)
@@ -78,7 +79,7 @@ def operations(tape):
 
 
 def verify(tape, reference_tape, source_tape):
-    assert operations(tape) == operations(source_tape)
+    check(operations(tape) == operations(source_tape), "retimed tape changed the physical operation multiset")
     results = []
     for abi in (route_replay.upstream, route_replay.local):
         for seed in (123, 9241):
@@ -89,23 +90,26 @@ def verify(tape, reference_tape, source_tape):
             expected, _, _ = route_replay.run(abi, reference_tape, memory, {})
             source, _, _ = route_replay.run(abi, source_tape, memory, {})
             actual, _, cycles = route_replay.run(abi, tape, memory, {})
-            assert source == expected == actual, (memory[4], seed)
+            check(source == expected == actual, f"memory mismatch for header {memory[4]}, seed {seed}")
             ref = memory[:]
             for _ in abi.reference_kernel2(ref, {}):
                 pass
             start = memory[6]
-            assert actual[start : start + 256] == ref[start : start + 256]
+            check(
+                actual[start : start + 256] == ref[start : start + 256],
+                f"reference mismatch for header {memory[4]}, seed {seed}",
+            )
             results.append(dict(header=memory[4], seed=seed, cycles=cycles))
     return results
 
 
-def prepare(archive, out):
+def prepare(archive):
     from ortools import __version__
 
     kernel, identity = route_replay.load_study(archive)
     receipt = dict(
         memory_mode="ordered-commits",
-        native_kernel_sha256=sha256((archive / "native.kernel.json").read_bytes()).hexdigest(),
+        native_tape_sha256=identity["tape_sha256"],
         native_ssa_sha256=identity["ssa_sha256"],
         route_replay_sha256=sha256(Path(route_replay.__file__).read_bytes()).hexdigest(),
         ortools_version=__version__,
@@ -119,17 +123,18 @@ def prepare(archive, out):
         ),
         arms=[],
     )
-    out.mkdir(parents=True, exist_ok=True)
     return kernel["instrs"], receipt
 
 
-def retime(graph, original_ticks):
-    assert not check_schedule(graph, original_ticks)
+def choose_hint(graph, original_ticks):
+    check(not check_schedule(graph, original_ticks), "source tape violates the retiming graph")
     greedy_ticks = greedy(graph)
-    assert not check_schedule(graph, greedy_ticks)
-    initial = max(original_ticks) + 1
-    greedy_bound = max(greedy_ticks) + 1
-    hint = greedy_ticks if greedy_bound < initial else original_ticks
+    check(not check_schedule(graph, greedy_ticks), "greedy schedule violates the retiming graph")
+    greedy_cycles = max(greedy_ticks) + 1
+    return (greedy_ticks if greedy_cycles < max(original_ticks) + 1 else original_ticks), greedy_cycles
+
+
+def retime(graph, hint):
     schedule, shifted, info = cpsat(
         graph,
         hint,
@@ -140,68 +145,118 @@ def retime(graph, original_ticks):
         seed=0,
         record_first_incumbent=True,
     )
-    assert not shifted
+    check(not shifted, "fixed retiming changed a physical encoding")
+    check(schedule is not None or info["status"] == "UNKNOWN", f"retiming failed: {info['status']}")
     return schedule if schedule is not None else hint, dict(
-        greedy_cycles=greedy_bound,
-        hint_cycles=max(hint) + 1,
         solve=info,
         incumbent_source="CP-SAT" if schedule is not None else "verified hint",
     )
+
+
+def write_json(path, value, **format_options):
+    with path.open("x", encoding="utf-8") as output:
+        json.dump(value, output, **format_options)
+        output.write("\n")
+
+
+def check_fields(actual, expected, scope):
+    for key, value in actual.items():
+        check(key in expected and value == expected[key], f"{scope} mismatch: {key}")
+
+
+def check_solver_receipt(graph, arm, expected):
+    """Recompute structural bounds and check solver diagnostics for consistency."""
+    solve = expected["solve"]
+    condensed = condense(graph)
+    heads, tails = asap(graph, condensed), heights(graph, condensed)
+    critical_path = max(head + tail for head, tail in zip(heads, tails, strict=True))
+    floor = capacity_window_floor(graph, heads, tails, set())
+    check_fields(
+        dict(critical_path=critical_path, capacity_floor=floor, horizon=arm["hint_cycles"], encoding="fixed"),
+        solve,
+        "solver structure",
+    )
+    check(
+        isfinite(solve["deterministic_time"]) and solve["deterministic_time"] >= 0,
+        "invalid consumed deterministic time",
+    )
+    status = solve["status"]
+    bound = solve["bound"]
+    if expected["incumbent_source"] == "CP-SAT":
+        check(status in {"FEASIBLE", "OPTIMAL"}, "solver incumbent requires a feasible status")
+        check(solve["objective"] == arm["physical_cycles"], "solver objective differs from physical cycles")
+        structural_lower_bound = max(arm["resource_floor"], critical_path, floor["bound"])
+        check(
+            structural_lower_bound <= bound <= solve["objective"],
+            "solver bound is inconsistent with the verified graph and schedule",
+        )
+        if status == "OPTIMAL":
+            check(bound == solve["objective"], "optimal status requires equal bound and objective")
+    else:
+        check(expected["incumbent_source"] == "verified hint", "invalid incumbent source")
+        check(status == "UNKNOWN" and solve["objective"] is None, "a hint-only receipt requires an incomplete solve")
+        check(arm["physical_cycles"] == arm["hint_cycles"], "hint-only receipt differs from verified hint length")
+        check(0 <= bound <= arm["physical_cycles"], "solver bound is inconsistent with the verified hint")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--verify-receipt", type=Path, help="verify existing emitted schedules without solving")
+    parser.add_argument("--verify-receipt", type=Path, help="verify schedule data without solving")
     args = parser.parse_args()
-    original, receipt = prepare(args.archive, args.out)
+    field_counts = (0, 1, 2, 4)
+    if args.verify_receipt is not None:
+        check(args.out.is_dir() and not args.out.is_symlink(), "verification requires an existing output directory")
+    else:
+        check(not args.out.exists() and not args.out.is_symlink(), "solving requires a fresh output directory")
+    original, receipt = prepare(args.archive)
     expected = json.loads(args.verify_receipt.read_text()) if args.verify_receipt else None
     if expected is not None:
-        for key in ("memory_mode", "native_kernel_sha256", "native_ssa_sha256", "route_replay_sha256", "settings"):
-            assert receipt[key] == expected[key], f"receipt mismatch: {key}"
+        keys = ("memory_mode", "native_tape_sha256", "native_ssa_sha256", "route_replay_sha256", "settings")
+        check_fields({key: receipt[key] for key in keys}, expected, "receipt")
+        check(tuple(row["fields"] for row in expected["arms"]) == field_counts, "unexpected receipt arms")
+    else:
+        args.out.mkdir()
 
-    for fields in (0, 1, 2, 4):
+    for fields in field_counts:
         if fields:
             _, tape, _, sites, reported_scratch = route_replay.make(args.archive, fields)
         else:
             tape, sites, reported_scratch = original, {}, None
         graph, store_groups = conservative_graph(tape)
         original_ticks = [op.cycle for op in graph.ops]
+        hint, greedy_cycles = choose_hint(graph, original_ticks)
         source_digest = digest(tape)
         path = args.out / f"retimed-{fields}.json"
         ticks_path = args.out / f"ticks-{fields}.json"
         if expected is not None:
             expected_arm = next(row for row in expected["arms"] if row["fields"] == fields)
-            assert source_digest == expected_arm["source_tape_sha256"], f"source tape digest mismatch: {fields}"
+            check(source_digest == expected_arm["source_tape_sha256"], f"source tape digest mismatch: {fields}")
             physical_ticks = json.loads(ticks_path.read_text())
-            assert digest(physical_ticks) == expected_arm["issue_cycles_sha256"], (
-                f"issue cycle digest mismatch: {fields}"
+            check(
+                digest(physical_ticks) == expected_arm["issue_cycles_sha256"], f"issue cycle digest mismatch: {fields}"
             )
         else:
-            physical_ticks, measured = retime(graph, original_ticks)
+            physical_ticks, measured = retime(graph, hint)
 
-        assert len(physical_ticks) == graph.n and all(type(tick) is int and tick >= 0 for tick in physical_ticks)
-        assert not check_schedule(graph, physical_ticks)
+        check(
+            len(physical_ticks) == graph.n and all(type(tick) is int and tick >= 0 for tick in physical_ticks),
+            f"invalid issue cycle list: {fields}",
+        )
+        check(not check_schedule(graph, physical_ticks), f"invalid retimed schedule: {fields}")
         physical_incumbent = emit(graph, physical_ticks, preserve_empty_ticks=True)
         physical_digest = digest(physical_incumbent)
         if expected is not None:
-            assert physical_digest == expected_arm["physical_tape_sha256"], f"emitted tape digest mismatch: {fields}"
-            assert digest(json.loads(path.read_text())) == physical_digest, f"stored tape digest mismatch: {fields}"
+            check(physical_digest == expected_arm["physical_tape_sha256"], f"emitted tape digest mismatch: {fields}")
+            check(digest(json.loads(path.read_text())) == physical_digest, f"stored tape digest mismatch: {fields}")
         replay = verify(physical_incumbent, original, tape)
-        assert all(run["cycles"] == len(physical_incumbent) for run in replay)
-        if expected is not None:
-            assert len(physical_incumbent) == expected_arm["physical_cycles"], f"physical cycle mismatch: {fields}"
-            assert replay == expected_arm["replay"], f"replay mismatch: {fields}"
-            print(f"{fields} fields: verified {len(physical_incumbent)} cycles under both ABIs", flush=True)
-            continue
+        check(all(run["cycles"] == len(physical_incumbent) for run in replay), f"actual cycle count differs: {fields}")
 
         counts = Counter(op.engine for op in graph.ops)
         resources = max((counts[e] + cap - 1) // cap for e, cap in CAP.items())
         scratch = max(word for op in graph.ops for word in op.reads + op.writes) + 1
-        assert reported_scratch is None or scratch <= reported_scratch
-        path.write_text(json.dumps(physical_incumbent, separators=(",", ":")))
-        ticks_path.write_text(json.dumps(physical_ticks, separators=(",", ":")))
+        check(reported_scratch is None or scratch <= reported_scratch, f"route scratch bound exceeded: {fields}")
         arm = dict(
             fields=fields,
             sites=sites,
@@ -219,11 +274,25 @@ def main():
             physical_tape_sha256=physical_digest,
             issue_cycles_sha256=digest(physical_ticks),
             replay=replay,
-            **measured,
+            greedy_cycles=greedy_cycles,
+            hint_cycles=max(hint) + 1,
         )
+        if expected is not None:
+            check_fields(arm, expected_arm, f"{fields}-field arm")
+            check_solver_receipt(graph, arm, expected_arm)
+            print(f"{fields} fields: verified {len(physical_incumbent)} cycles under both ABIs", flush=True)
+            continue
+
+        write_json(path, physical_incumbent, separators=(",", ":"))
+        write_json(ticks_path, physical_ticks, separators=(",", ":"))
+        arm.update(measured)
         receipt["arms"].append(arm)
-        (args.out / "retiming-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
         print(json.dumps(arm), flush=True)
+
+    if expected is None:
+        write_json(args.out / "retiming-receipt.json", receipt, indent=2)
+    else:
+        print("Verified the physical incumbents and checked the recorded solver diagnostics for consistency.")
 
 
 if __name__ == "__main__":
