@@ -31,6 +31,8 @@ from weighted_landmark import build_weighted
 HERE = Path(__file__).resolve().parent
 H, K, SHIFTS = 882, 3, 915
 CASES = ((1, 4, 76), (2, 5, 100))
+FIRST_ISSUE_SHA = "ffaf132f48d30fcbdb3fa6b5ef2458514ae6c204ffb1a0770dbf3c308b19fd9a"
+FULL_COMPARATOR_SHA = "60ad54b7c3e4a4c7a478138af48b02d224cd77bd84df7258cbac190140d4f01e"
 
 
 def archive(name):
@@ -138,6 +140,13 @@ def model_copy(model):
     return copied
 
 
+def check_first_issue_model(model, receipt):
+    require(
+        digest(model) == FIRST_ISSUE_SHA == receipt["candidate_sha256"],
+        "first-issue candidate digest mismatch",
+    )
+
+
 def comparator(raw, source, goal, shifts, optional, proofs, launch):
     hint = hint_values(source)
     c1 = unique_variable(source, "c1")
@@ -203,7 +212,7 @@ def comparator(raw, source, goal, shifts, optional, proofs, launch):
         rm, rs, rk, rb, rhs = coefficients[tuple(selected)]
         terms = [(goal, rm), (shifts, rs), (bit, rb), *((i, rk) for i in optional)]
         linear(baseline, f"first_issue_service_{selected[0]}_{selected[1]}", [(i, k) for i, k in terms if k], rhs, MAX)
-    require(digest(baseline) == first["candidate_sha256"], "first-issue candidate digest mismatch")
+    check_first_issue_model(baseline, first)
 
     load = proofs["load"]
     landmark, report = build_weighted(raw)
@@ -228,6 +237,7 @@ def comparator(raw, source, goal, shifts, optional, proofs, launch):
     baseline.constraints.extend(launch_model.constraints[native_count + 2 :])
     baseline.solution_hint.CopyFrom(launch_model.solution_hint)
     donor = [*hint, int(hint[c1] >= 1)]
+    require(digest(baseline) == FULL_COMPARATOR_SHA, "full comparator digest mismatch")
     verify_assignment(baseline, donor)
     return baseline, donor
 
