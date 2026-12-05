@@ -88,21 +88,37 @@ def check_tape(work, case, assignment, makespan):
     )
 
 
+def witnesses(solver_output):
+    if solver_output is not None:
+        files = sorted(solver_output.glob("*.assignment.json"))
+        require(bool(files), "no assignments found")
+        for file in files:
+            name = file.name.removesuffix(".assignment.json")
+            result = json.loads((solver_output / (name + ".json")).read_bytes())
+            yield name, result, file.read_bytes()
+        return
+
+    study = Path(__file__).resolve().parent
+    receipts = json.loads((study / "floor-decision-results.json").read_bytes())
+    with gzip.open(study / "floor-decision-assignments.json.gz", "rt") as stream:
+        assignments = json.load(stream)
+    for key, record in receipts["physical"].items():
+        values = json.dumps(assignments[key]).encode()
+        require(sha256(values).hexdigest() == key, "archived assignment differs")
+        for name in record["runs"]:
+            yield name, receipts["runs"][name], values
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("solver_output", type=Path, help="directory created by floor_decision_search.py")
+    ap.add_argument("solver_output", type=Path, nargs="?", help="fresh search directory (default: committed witnesses)")
     ap.add_argument("output", type=Path, help="new directory for tapes and receipts")
     args = ap.parse_args()
     out = args.output.resolve()
     out.mkdir()
     report = {}
-    files = sorted(args.solver_output.glob("*.assignment.json"))
-    require(bool(files), "no assignments found")
-    for file in files:
-        name = file.name.removesuffix(".assignment.json")
-        result = json.loads((args.solver_output / (name + ".json")).read_bytes())
+    for name, result, values in witnesses(args.solver_output):
         case = result["case"]
-        values = file.read_bytes()
         identity = sha256(values).hexdigest()
         require(
             result["calls"][-1]["assignment_sha256"] == identity and result["lower"] == result["upper"],
@@ -148,6 +164,10 @@ def main():
             )
         report[identity] = check_tape(work, case, json.loads(values), result["upper"])
         report[identity]["runs"] = [name]
+    if args.solver_output is None:
+        study = Path(__file__).resolve().parent
+        archived = json.loads((study / "floor-decision-results.json").read_bytes())
+        require(report == archived["physical"], "physical replay differs from the archived receipt")
     (out / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

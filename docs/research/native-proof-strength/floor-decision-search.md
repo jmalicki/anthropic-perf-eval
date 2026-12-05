@@ -15,7 +15,7 @@ An infeasibility proof for a target raises the makespan floor by one, since ever
 | Three rounds, batch 16, seed 0 | 53 / 53 | 53 / 53 | 0.281702 |
 | Three rounds, batch 16, seed 1 | 53 / 53 | 53 / 53 | 0.281719 |
 
-The five-round floor comes from 32 mandatory LOADs, two ports, an earliest issue of 51 and a minimum lag of 13 to completion. The distance-guided runs changed 33 and 39 mode bits, respectively. Both pure feasibility queries returned UNKNOWN at their budget, leaving the original 134-cycle schedule as incumbent. Earlier unrestricted staged search proved 79 at seed zero in 3.092584 deterministic units but finished at 134/79 at seed one. The new method trades some work at seed zero for closure at seed one. On the three-round export, every arm ruled out the static floor of 52 before finding a 53-tick schedule. The earlier makespan optimizer solved that graph in about 0.02 deterministic units, substantially less work. [Earlier staged comparison](staged-compiler-proof.md)
+The five-round floor comes from 32 mandatory LOADs, two ports, an earliest issue of 51 and a minimum lag of 13 to completion. The distance-guided runs changed 33 and 39 mode bits, respectively. CP-SAT reported 8.000023 and 8.000680 deterministic units consumed at the configured eight-unit limit. Both pure feasibility queries returned UNKNOWN, leaving the original 134-cycle schedule as incumbent. Earlier unrestricted staged search proved 79 at seed zero in 3.092584 deterministic units but finished at 134/79 at seed one. The new method trades some work at seed zero for closure at seed one. On the three-round export, every arm ruled out the static floor of 52 before finding a 53-tick schedule. The earlier makespan optimizer solved that graph in about 0.02 deterministic units, substantially less work. [Earlier staged comparison](staged-compiler-proof.md)
 
 The native compiler regenerated each original protobuf byte-for-byte and accepted every coordinate of the three distinct winning assignments. Each lowered tape passed the symbolic kernel-to-SSA stored-value check, the reference calculation, and the sampled frame check under two headers and two input seeds. The proof applies to the original compiler graph with its modeled instruction choices; the source floor has to be recomputed when the graph changes. [Exact source-indexed assignments](floor-decision-assignments.json.gz)
 
@@ -30,4 +30,11 @@ python -m scripts.build_slot run --slot S --who floor-search --purpose "Matched 
   python "$study/floor_decision_search.py" new-search
 python -m scripts.build_slot run --slot S --who floor-lowering --purpose "Physically replay new witnesses" --minutes 2 -- \
   python "$study/floor_decision_replay.py" new-search new-lowering
+```
+
+To replay the committed assignments directly, omit the search directory. This compares the complete regenerated physical receipt with the archived one.
+
+```sh
+python -m scripts.build_slot run --slot S --who archive-replay --purpose "Replay three archived programs" --minutes 2 -- \
+  python "$study/floor_decision_replay.py" new-archive-lowering
 ```
