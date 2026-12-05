@@ -22,7 +22,7 @@ def test_rejects_changed_source_before_parsing():
 
 
 def test_source_bound_certificates():
-    for script in ("expanded_setup_recovery.py", "setup_conditional.py"):
+    for script in ("expanded_setup_recovery.py", "setup_conditional.py", "offer_ablation.py"):
         subprocess.run([sys.executable, str(STUDY / script)], cwd=ROOT, check=True)
 
 

@@ -128,6 +128,21 @@ This again demonstrates the solver reporting the supplied bound; the remaining
 881/882 question is resolved by the source argument, while 882 versus 883 is
 still open.
 
+A further restricted arm uses that exact 882-row model plus one experimental
+row requiring the sum of the 124 new offer guards to equal zero. All other
+choices, scratch variables and clocks remain free. With the same 4-unit
+parameters, it returned FEASIBLE at 883/882 after 4.002814 deterministic
+units, with 8,820 branches, zero conflicts and 17,097 LP iterations. Its
+source-bound model digest is
+`64b9af49ba4326e933a4fb297ba2810a90fec790ece1121312b4fbeb688dae17`.
+The archived solution replays against all constraints: relative to the
+original 883 hint, 126 coordinates differ, while no resource issue changes
+presence and no active issue moves. This is a restricted experimental
+control; the added offer-disabling row is not a valid global cut and its
+branch count is not a wall-time comparison. `offer_ablation.py` reconstructs
+the exact model and checks the archived assignment; `--run` repeats this one
+arm using the shared solver slot. See `offer-ablation.json` for the receipt.
+
 A separate, non-interleaved 8-unit staged feasibility query at 881 returned
 UNKNOWN after 8.001492 deterministic units, without a witness. Its different
 settings and query digest are in `staged-floor-d8.json`; it is not a matched
@@ -142,6 +157,7 @@ export PYTHONPATH=.:packages/cpsat_lab:docs/research/native-proof-strength
 python docs/research/native-affine-expanded/expanded_floor.py
 python docs/research/native-affine-expanded/expanded_setup_recovery.py
 python docs/research/native-affine-expanded/setup_conditional.py
+python docs/research/native-affine-expanded/offer_ablation.py
 ```
 
 These commands reconstruct the static checks and compare the archived receipts;
