@@ -1,0 +1,156 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "base_sha256": "86d5ca9962919e5de5ea2b51ecd6daa1fd84d461b2bf3a2f554835ff2ad2abb9",
+  "candidate_sha256": "33039784d9eee2f6fd56ee381c3b29ae8352108504dafa8842f433b59db78d63",
+  "proofs": [
+    {
+      "mask": [
+        0,
+        0,
+        0
+      ],
+      "vectors": 14,
+      "status": "OPTIMAL",
+      "budget": 2,
+      "deterministic_time": 0.0429792915172975,
+      "model_sha256": "a7b5776bb9463ee7ce6dafa632271f3be6dcb9161d6294ae755d53e10daf5161",
+      "assignment_sha256": "c507adfe8ff1d5ece41bd0612d166547d33710f5e3892e35c17920645bdb0212"
+    },
+    {
+      "mask": [
+        0,
+        0,
+        1
+      ],
+      "vectors": 13,
+      "status": "OPTIMAL",
+      "budget": 2,
+      "deterministic_time": 0.02719983930609331,
+      "model_sha256": "3495f7b1319fc7d303b2c73e4c892a676a46eb0696baf85746bd785f9b04271a",
+      "assignment_sha256": "5865e64588c2fd0add3c20950009ae51e173b4a3d61341e0aafe9dfc2b3c9e34"
+    },
+    {
+      "mask": [
+        0,
+        1,
+        0
+      ],
+      "vectors": 13,
+      "status": "OPTIMAL",
+      "budget": 2,
+      "deterministic_time": 0.035404372097807675,
+      "model_sha256": "be125e3a9e5138e0629f8709d38d180d133caac0f9c2d142efd3fd15bd2fe407",
+      "assignment_sha256": "461a0339b286186e23cb40ae5c5977a9372bf6cd5ff556958e837d1915874b89"
+    },
+    {
+      "mask": [
+        0,
+        1,
+        1
+      ],
+      "vectors": 12,
+      "status": "OPTIMAL",
+      "budget": 2,
+      "deterministic_time": 0.023745830089359935,
+      "model_sha256": "3e3e8367f1a2e8e4ebacf191cb89a9185c1d0d40f23bc8e51cfc723f31b2ea68",
+      "assignment_sha256": "f14941974a279dbe9d58c61537206ca135d955c1f30467ecd50969de81773612"
+    },
+    {
+      "mask": [
+        1,
+        0,
+        0
+      ],
+      "vectors": 13,
+      "status": "OPTIMAL",
+      "budget": 2,
+      "deterministic_time": 0.04660435569989782,
+      "model_sha256": "5a0c4ec1fd416db8bf46e99278c6f357f0e63ec96b167d87aceb82b7aa6913d7",
+      "assignment_sha256": "9ba7f82fd3d7744a8bd00b922afdfc12d21535d9576c8888f3557c8ece1f395c"
+    },
+    {
+      "mask": [
+        1,
+        0,
+        1
+      ],
+      "vectors": 12,
+      "status": "OPTIMAL",
+      "budget": 2,
+      "deterministic_time": 0.0369052011686678,
+      "model_sha256": "c9010096a250c91e968bcfb3cb2871f5764e4faad48dcfc64d5c5ad1a0f383c5",
+      "assignment_sha256": "5e34e1896bc2fb354437cc1d227f90a89d7b1d6ccc2cddc98d49f23d12a9064a"
+    },
+    {
+      "mask": [
+        1,
+        1,
+        0
+      ],
+      "vectors": 12,
+      "status": "OPTIMAL",
+      "budget": 2,
+      "deterministic_time": 0.03934318395206196,
+      "model_sha256": "9de362e9d17a33dd87d3bd20510437a33e1cb93a061f5e629ca49ad7587f275d",
+      "assignment_sha256": "c197867aab064b787f9900db8ea6ba2656a6e92a9d9be289fa8d1b81c1f5accf"
+    },
+    {
+      "mask": [
+        1,
+        1,
+        1
+      ],
+      "vectors": 11,
+      "status": "OPTIMAL",
+      "budget": 2,
+      "deterministic_time": 0.031311257036264,
+      "model_sha256": "c7db2b98cc492dc6e9db499d444f851fb58b855bb1f7b6f166686c9672eefeb9",
+      "assignment_sha256": "cb92dfa0b6c2acf761bb7221ca13ad73ac514e228bfb937279bb2e28129d38c2"
+    }
+  ],
+  "count_model_sha256": "7c5f1696c498435f1398ca0a55e2339296abdc8aa67141ae2301750e8b70ceb9",
+  "companion_prices": [
+    {
+      "price": "scalar",
+      "maximum": 26,
+      "mask": [
+        0,
+        1,
+        1
+      ],
+      "alu": 34,
+      "valu": 1,
+      "budget": 3,
+      "deterministic_time": 0.20068268621835236,
+      "model_sha256": "ce11d64c2d34435ee55ffe081ab48fdfb9ed42ea95dfb0610c48bbcf4a19c6f4"
+    },
+    {
+      "price": "vector",
+      "maximum": 14,
+      "mask": [
+        0,
+        1,
+        1
+      ],
+      "alu": 16,
+      "valu": 12,
+      "budget": 3,
+      "deterministic_time": 0.12281518031556028,
+      "model_sha256": "1fc5d4edfac70f86b8d308f7550b059a74b35ace8ec9637fa7aeb45700294c8d"
+    },
+    {
+      "price": "mixed",
+      "maximum": 82,
+      "mask": [
+        0,
+        1,
+        1
+      ],
+      "alu": 34,
+      "valu": 12,
+      "budget": 3,
+      "deterministic_time": 0.23456980005111652,
+      "model_sha256": "5f79bc9b9bdef2b01ebe4e09ab3b554edd91f4ec5ef0d9119da18f2de8916bbe"
+    }
+  ]
+}

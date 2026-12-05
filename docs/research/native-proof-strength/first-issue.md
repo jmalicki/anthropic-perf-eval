@@ -62,3 +62,5 @@ python -m scripts.build_slot run --slot S --who first-issue --minutes 8 \
   python "$study/first_issue_cut.py" "$study/native-control.pb.gz" \
   "$scratch/joint-export.pb" "$scratch/scalar.pb" "$scratch/first-issue.json.gz" --probe 2
 ```
+
+The [three-operation launch proof](launch-vector-loss.md) measures shifts 10, 11 and 12 jointly and derives their additive price on vector capacity.
