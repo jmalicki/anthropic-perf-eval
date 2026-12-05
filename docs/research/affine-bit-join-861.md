@@ -81,6 +81,35 @@ proposal above. Reverse factoring of XOR around selection was also examined:
 the compiler already provides the factored form before its `pack-xor` lowering,
 and its alternative data packing changes the work and resource demand.
 
+## Matched reduced compiler control
+
+An independently generated h7/b64/r7 compiler build has seven admitted
+alternatives. The comparison uses the same ordinary input, a 3-deterministic-
+unit budget per arm, one worker, seed zero, VALU shifting disabled, original
+constants fixed to LOAD and select choices fixed to VSELECT. The three offered
+arms use identical expanded model bytes and differ only in the seven alternative
+selectors; raw original is the compiler's model without the offer.
+
+| Arm | Status | Incumbent / bound | Consumed deterministic units |
+|---|---|---:|---:|
+| Raw original | FEASIBLE | 134 / 117 | 3.000489 |
+| Offered, all original | FEASIBLE | 134 / 116 | 3.000691 |
+| Offered, open | FEASIBLE, 0/7 joins chosen | 134 / 116 | 3.000626 |
+| Offered, all joins | UNKNOWN | — / 116 | 3.008810 |
+
+All three incumbents were lowered and replayed at 134 cycles; symbolic SSA
+dataflow and two seeds on each of the two supported headers passed. UNKNOWN
+does not establish infeasibility. This run shows no improvement at its budget.
+
+The raw and offered original models are not byte-identical: all 1,412 original
+clock names match, but the offered marginal domains are wider, including a
+makespan domain of [116,1433] versus [117,1412] for raw. A domain comparison
+is not a global proof that the raw model equals the projection of the offered
+model with its original implementations selected. The forced/open comparisons
+above refer to the shared expanded model, not an asserted exact projection of
+the raw solver model. The source-level alternative retains the original code;
+its scheduling-model relationship needs separate checking.
+
 ## Reproduction and provenance
 
 Both graphs used the same previously built compiler extension, SHA-256
