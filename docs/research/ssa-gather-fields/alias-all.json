@@ -1,0 +1,239 @@
+[
+  {
+    "arm": "original",
+    "memory_mode": "two-ABI-footprint",
+    "source_sha256": "cfb6c2e08b918c64122935d0be3497cf0120ec9c7c4595d99d5c83ffa3a8dac5",
+    "ticks_sha256": "ac109496706fd1f289e5e4d2864927c17fad6876d15d808b172d8be99edc0080",
+    "tape_sha256": "5d9919e809af96d36a91d8bbe2973f834f56680b1d896a44c15b378a5909d676",
+    "source_ticks": 883,
+    "greedy_ticks": 912,
+    "hint_ticks": 883,
+    "physical_ticks": 883,
+    "ops": 18355,
+    "edges": 150130,
+    "store_groups": 75,
+    "counts": {
+      "load": 1655,
+      "flow": 861,
+      "valu": 5273,
+      "alu": 10471,
+      "store": 95
+    },
+    "resource_floor": 879,
+    "same_tick_war": {
+      "scratch_pairs": 13477,
+      "memory_pairs": 0
+    },
+    "solve": {
+      "status": "OPTIMAL",
+      "objective": 883.0,
+      "bound": 883.0,
+      "deterministic_time": 0.04777223499999783,
+      "wall_seconds": 7.2,
+      "hit_wall_clock": false,
+      "stop": "proof",
+      "horizon": 883,
+      "encoding": "fixed",
+      "model_variables": 18356,
+      "model_constraints": 168496,
+      "branches": 0,
+      "critical_path": 882,
+      "capacity_floor": {
+        "bound": 883,
+        "side": "tail",
+        "threshold": 180,
+        "engine": "flow",
+        "work": 703,
+        "capacity": 1
+      },
+      "first_incumbent": {
+        "objective": 883,
+        "deterministic_time": 0.04777223499999783
+      }
+    },
+    "replay": [
+      {
+        "header": 7,
+        "seed": 123,
+        "cycles": 883,
+        "different_index_words": 0
+      },
+      {
+        "header": 7,
+        "seed": 9241,
+        "cycles": 883,
+        "different_index_words": 0
+      },
+      {
+        "header": 8,
+        "seed": 123,
+        "cycles": 883,
+        "different_index_words": 0
+      },
+      {
+        "header": 8,
+        "seed": 9241,
+        "cycles": 883,
+        "different_index_words": 0
+      }
+    ]
+  },
+  {
+    "arm": "direct",
+    "memory_mode": "two-ABI-footprint",
+    "source_sha256": "e992d36fc57c482c732f443eed05d863a30698f4dceaf8573222c8c817dffcd7",
+    "ticks_sha256": "55cd6da66cdc1def63b9d2e4a0927e5047d31ffc7791694a28e2559ea9359cd0",
+    "tape_sha256": "6861350e6aad01660458cb94893f83b909dfd220e1c5ac3e623f11f5e14dd607",
+    "source_ticks": 1173,
+    "greedy_ticks": 927,
+    "hint_ticks": 927,
+    "physical_ticks": 927,
+    "ops": 18642,
+    "edges": 153223,
+    "store_groups": 76,
+    "counts": {
+      "load": 1657,
+      "valu": 5275,
+      "flow": 829,
+      "alu": 10779,
+      "store": 102
+    },
+    "resource_floor": 899,
+    "same_tick_war": {
+      "scratch_pairs": 12996,
+      "memory_pairs": 0
+    },
+    "solve": {
+      "status": "FEASIBLE",
+      "objective": 927.0,
+      "bound": 902.0,
+      "deterministic_time": 5.4210019211104425,
+      "wall_seconds": 15.7,
+      "hit_wall_clock": false,
+      "stop": "dtime",
+      "horizon": 927,
+      "encoding": "fixed",
+      "model_variables": 18643,
+      "model_constraints": 171879,
+      "branches": 17773,
+      "critical_path": 883,
+      "capacity_floor": {
+        "bound": 902,
+        "side": "tail",
+        "threshold": 109,
+        "engine": "alu",
+        "work": 9505,
+        "capacity": 12
+      },
+      "first_incumbent": {
+        "objective": 927,
+        "deterministic_time": 0.010446589999979092
+      }
+    },
+    "replay": [
+      {
+        "header": 7,
+        "seed": 123,
+        "cycles": 927,
+        "different_index_words": 253
+      },
+      {
+        "header": 7,
+        "seed": 9241,
+        "cycles": 927,
+        "different_index_words": 253
+      },
+      {
+        "header": 8,
+        "seed": 123,
+        "cycles": 927,
+        "different_index_words": 253
+      },
+      {
+        "header": 8,
+        "seed": 9241,
+        "cycles": 927,
+        "different_index_words": 253
+      }
+    ]
+  },
+  {
+    "arm": "banked",
+    "memory_mode": "two-ABI-footprint",
+    "source_sha256": "ad32ce7de7e9f32927211533c36913f89ff0e6891b377f3961412e78916fe949",
+    "ticks_sha256": "ae18d8cfbc9426293dff0b620868d81843a1124bc17ac21bbb360ee145396293",
+    "tape_sha256": "c4cc0c0d7e8260d2adbf8f6fa96298aa6aba133e01e4f2e2b14f9cc25486bf4d",
+    "source_ticks": 1226,
+    "greedy_ticks": 931,
+    "hint_ticks": 931,
+    "physical_ticks": 931,
+    "ops": 18696,
+    "edges": 164977,
+    "store_groups": 333,
+    "counts": {
+      "load": 1693,
+      "valu": 5275,
+      "flow": 845,
+      "alu": 10523,
+      "store": 360
+    },
+    "resource_floor": 880,
+    "same_tick_war": {
+      "scratch_pairs": 12996,
+      "memory_pairs": 0
+    },
+    "solve": {
+      "status": "FEASIBLE",
+      "objective": 931.0,
+      "bound": 897.0,
+      "deterministic_time": 5.371222443470363,
+      "wall_seconds": 20.7,
+      "hit_wall_clock": false,
+      "stop": "dtime",
+      "horizon": 931,
+      "encoding": "fixed",
+      "model_variables": 18697,
+      "model_constraints": 183689,
+      "branches": 17539,
+      "critical_path": 885,
+      "capacity_floor": {
+        "bound": 897,
+        "side": "tail",
+        "threshold": 881,
+        "engine": "flow",
+        "work": 16,
+        "capacity": 1
+      },
+      "first_incumbent": {
+        "objective": 931,
+        "deterministic_time": 0.010736185999978241
+      }
+    },
+    "replay": [
+      {
+        "header": 7,
+        "seed": 123,
+        "cycles": 931,
+        "different_index_words": 253
+      },
+      {
+        "header": 7,
+        "seed": 9241,
+        "cycles": 931,
+        "different_index_words": 253
+      },
+      {
+        "header": 8,
+        "seed": 123,
+        "cycles": 931,
+        "different_index_words": 253
+      },
+      {
+        "header": 8,
+        "seed": 9241,
+        "cycles": 931,
+        "different_index_words": 253
+      }
+    ]
+  }
+]
