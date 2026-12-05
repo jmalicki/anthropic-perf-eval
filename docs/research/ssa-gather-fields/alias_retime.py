@@ -18,8 +18,7 @@ def footprints(tape, graph, base):
     if base == 8:
         header.append(value + 256)
     memory = [constant(x) for x in header] + [
-        constant(0) if index <= a < value else Word(origin=a)
-        for a in range(base, value + 256)
+        constant(0) if index <= a < value else Word(origin=a) for a in range(base, value + 256)
     ]
     scratch = [constant(0)] * N
     by_tick = defaultdict(list)
@@ -29,9 +28,7 @@ def footprints(tape, graph, base):
     for tick, bundle in enumerate(tape):
         for op in by_tick[tick]:
             if op.engine == "store" or (op.engine == "load" and op.slot[0] != "const"):
-                event = bundle_effect(
-                    {op.engine: [op.slot]}, scratch, memory, tick=tick
-                )
+                event = bundle_effect({op.engine: [op.slot]}, scratch, memory, tick=tick)
                 result[op.index] = (event.reads, event.stores)
         event = bundle_effect(bundle, scratch, memory, tick=tick)
         commit(event, scratch, memory)
@@ -79,11 +76,7 @@ def audit_graph(graph, traces):
     """Independent quadratic enumeration of every potentially conflicting pair."""
     if len(traces) != 2:
         raise ValueError("expected both ABI traces")
-    expected = {
-        op.index
-        for op in graph.ops
-        if op.engine == "store" or (op.engine == "load" and op.slot[0] != "const")
-    }
+    expected = {op.index for op in graph.ops if op.engine == "store" or (op.engine == "load" and op.slot[0] != "const")}
     counts = []
     for trace in traces:
         if set(trace) != expected:
@@ -105,18 +98,11 @@ def audit_graph(graph, traces):
                 ca, cb = graph.ops[a].cycle, graph.ops[b].cycle
                 if ca == cb:
                     same_tick += 1
-                    required = (
-                        [(a, b, 0), (b, a, 0)]
-                        if wa and wb
-                        else ([(b, a, 0)] if wa else [(a, b, 0)])
-                    )
+                    required = [(a, b, 0), (b, a, 0)] if wa and wb else ([(b, a, 0)] if wa else [(a, b, 0)])
                 else:
                     required = [(a, b, int(bool(wa)))]
                 for first, second, lag in required:
-                    if (
-                        graph.memory.get((first, second), -1) < lag
-                        or graph.edges.get((first, second), -1) < lag
-                    ):
+                    if graph.memory.get((first, second), -1) < lag or graph.edges.get((first, second), -1) < lag:
                         raise ValueError(
                             (
                                 "missing conflicting memory precedence",

@@ -89,9 +89,7 @@ def replay(original, source, output):
                 actual[: memory[5]] == native[: memory[5]] == memory[: memory[5]],
                 "header/tree mismatch",
             )
-            check(
-                actual[values:] == native[values:], "Values or trailing memory mismatch"
-            )
+            check(actual[values:] == native[values:], "Values or trailing memory mismatch")
             expected = memory[:]
             for _ in abi.reference_kernel2(expected, {}):
                 pass
@@ -105,10 +103,7 @@ def replay(original, source, output):
                     "seed": seed,
                     "cycles": cycles,
                     "different_index_words": sum(
-                        a != b
-                        for a, b in zip(
-                            native[memory[5] : values], actual[memory[5] : values]
-                        )
+                        a != b for a, b in zip(native[memory[5] : values], actual[memory[5] : values])
                     ),
                 }
             )
@@ -130,16 +125,12 @@ def main():
         if label == "original":
             source = tape
         else:
-            source, points, peak = route(
-                tape, ssa, report, fold_suffix=True, bank=label == "banked"
-            )
+            source, points, peak = route(tape, ssa, report, fold_suffix=True, bank=label == "banked")
             print(
                 json.dumps(
                     {
                         "arm": label,
-                        "source_replay": measure(
-                            tape, source, points, fold_suffix=True
-                        ),
+                        "source_replay": measure(tape, source, points, fold_suffix=True),
                         "peak": peak,
                     }
                 ),
@@ -185,9 +176,7 @@ def main():
             "edges": len(graph.edges),
             "store_groups": stores,
             "counts": dict(counts),
-            "resource_floor": max(
-                (counts[e] + cap - 1) // cap for e, cap in CAP.items()
-            ),
+            "resource_floor": max((counts[e] + cap - 1) // cap for e, cap in CAP.items()),
             "same_tick_war": war,
             "solve": info,
             "replay": replay(tape, source, emitted),

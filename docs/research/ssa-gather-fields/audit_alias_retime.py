@@ -25,9 +25,7 @@ def main():
         tape = (
             original
             if label == "original"
-            else route(original, ssa, report, fold_suffix=True, bank=label == "banked")[
-                0
-            ]
+            else route(original, ssa, report, fold_suffix=True, bank=label == "banked")[0]
         )
         graph, traces = make_graph(tape)
         rows.append(
