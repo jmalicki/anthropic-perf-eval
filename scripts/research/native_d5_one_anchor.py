@@ -23,7 +23,8 @@ class Layout:
 
     d3: tuple[int, ...]
     d5: tuple[int, ...]
-    banks: tuple[int, int]
+    banks: tuple[int, ...]
+    fields: int = 4
 
     def destination(self, word):
         if word < 24:
@@ -45,24 +46,20 @@ class Layout:
 
     def restore_packs(self):
         cells = [start + field for start in self.d3 for field in range(3)]
-        cells += [start + field for start in self.d5 for field in range(4)]
+        cells += [start + field for start in self.d5 for field in range(self.fields)]
         if (
-            len(cells) != 152
+            self.fields not in (4, 5)
+            or len(cells) != 24 + 32 * self.fields
             or len(set(cells)) != len(cells)
             or min(cells) < 7
             or max(cells) >= 511
         ):
             raise ValueError("Invalid or overlapping D3 and D5 fields")
-        if len(self.d3) != 8 or len(self.d5) != 32 or len(set(self.banks)) != 2:
+        if len(self.d3) != 8 or len(self.d5) != 32 or len(set(self.banks)) != len(self.banks) or len(self.banks) < 2:
             raise ValueError("Unexpected logical row or bank count")
         stores = {7 + (cell - 7) // 8 * 8 for cell in cells}
-        if any(
-            offset < 7 or offset >= 511 or (offset - 7) % 8 or offset in stores
-            for offset in self.banks
-        ):
-            raise ValueError(
-                "Banks must be distinct original raw packs outside the staged fields"
-            )
+        if any(offset < 7 or offset >= 511 or (offset - 7) % 8 or offset in stores for offset in self.banks):
+            raise ValueError("Banks must be distinct original raw packs outside the staged fields")
         return stores, stores.union(self.banks)
 
 
@@ -100,12 +97,8 @@ def install_routes(code, raw_pointers, folds):
 
 def build(archive, *, layout=ORDINARY, install_address_routes=True):
     if install_address_routes and layout != ORDINARY:
-        raise ValueError(
-            "The existing direct address route requires the ordinary layout"
-        )
-    original = compact.read_pinned(archive / "native.kernel.json", compact.KERNEL_SHA)[
-        "instrs"
-    ]
+        raise ValueError("The existing direct address route requires the ordinary layout")
+    original = compact.read_pinned(archive / "native.kernel.json", compact.KERNEL_SHA)["instrs"]
     export = compact.read_pinned(archive / "native.ssa.json", compact.SSA_SHA)
     schedule = compact.Schedule(export)
     owners = {}
@@ -122,10 +115,7 @@ def build(archive, *, layout=ORDINARY, install_address_routes=True):
     raw, last = seven.scan_raw(original, 7, offsets)
     assert seven.scan_raw(original, 8, offsets) == (raw, last)
     assert not any(
-        token in observed
-        for sites in packets.values()
-        for key, _ in sites
-        for token in calendar.effects[key][0][3:]
+        token in observed for sites in packets.values() for key, _ in sites for token in calendar.effects[key][0][3:]
     )
 
     addresses = {("slab", word): stage[word][0] for word in range(0, 504, 8)}
@@ -137,38 +127,33 @@ def build(archive, *, layout=ORDINARY, install_address_routes=True):
     shared = set()
     anchors = {}
     for row in range(32):
-        _, (token,) = calendar.effects[addresses["slab", 16 * row + 8]][1][0]
-        shared.add(token)
-        birth = births[token]
-        assert len(calendar.effects[birth][0]) == 1 and birth[0] <= 54
-        anchors["tree", layout.d5[row] + 3] = birth
-    assert len(shared) == len(anchors) == 32
+        for field in range(3, layout.fields):
+            offset = 16 * row + (8 if field == 3 else 0)
+            _, (token,) = calendar.effects[addresses["slab", offset]][1][0]
+            shared.add(token)
+            birth = births[token]
+            assert len(calendar.effects[birth][0]) == 1 and birth[0] <= 54
+            anchors["tree", layout.d5[row] + field] = birth
+    assert len(shared) == len(anchors) == 32 * (layout.fields - 3)
 
     demand = defaultdict(list)
     for r, sites in packets.items():
         for key, starts in sites:
             for old in starts:
                 region, base = layout.packet_start(r, old)
-                for lane in range(5, 8) if r == 7 else range(4 if r == 5 else 3):
+                for lane in range(5, 8) if r == 7 else range(layout.fields if r == 5 else 3):
                     demand[region, base + lane].append(key[0])
     assert all(max(demand["slab", w], default=-1) < tick for w, tick in finals.items())
-    ready = {
-        layout.destination(w): births[token][0] + 1 for w, (_, token) in stage.items()
-    }
+    ready = {layout.destination(w): births[token][0] + 1 for w, (_, token) in stage.items()}
     ready.update({field: key[0] + 1 for field, key in anchors.items()})
-    capacity = [
-        compact.isa.SLOT_LIMITS["store"] - len(bundle.get("store", ()))
-        for bundle in original
-    ]
+    capacity = [compact.isa.SLOT_LIMITS["store"] - len(bundle.get("store", ())) for bundle in original]
     for key in {site for site, _ in stage.values()}:
         capacity[key[0]] += 1
     windows = {}
     for (region, start), key in addresses.items():
         words = range(start, start + 8)
         if region == "restore":
-            release = max(
-                (t + 1 for w in words for t in demand["tree", w]), default=860
-            )
+            release = max((t + 1 for w in words for t in demand["tree", w]), default=860)
             windows[region, start] = release, len(original) - 1
             continue
         entry = last if region == "tree" else values
@@ -200,9 +185,7 @@ def build(archive, *, layout=ORDINARY, install_address_routes=True):
     )
     if physical["packing_failure"] is not None:
         raise ValueError(physical["packing_failure"])
-    body = compact.assemble_producer(
-        original, {"anchor_alu": setup, "physical_producer": physical}
-    )
+    body = compact.assemble_producer(original, {"anchor_alu": setup, "physical_producer": physical})
     folds = [
         (tick, slot)
         for (tick, engine, slot), owner in owners.items()
@@ -215,29 +198,16 @@ def build(archive, *, layout=ORDINARY, install_address_routes=True):
     assert len(folds) == 24
     if install_address_routes:
         install_routes(body, raw_pointers, folds)
-    assert all(
-        len(slots) <= compact.isa.SLOT_LIMITS[engine]
-        for bundle in body
-        for engine, slots in bundle.items()
-    )
+    assert all(len(slots) <= compact.isa.SLOT_LIMITS[engine] for bundle in body for engine, slots in bundle.items())
     report = {
         "source_words": ARENA,
         "bank_offsets": list(layout.banks),
         "bank_pointers": {w: raw_pointers[w] for w in layout.banks},
-        "tree_stage_stores": [
-            (offset, assignments["tree", offset]) for offset in sorted(staged_packs)
-        ],
-        "shared_slab_bases": 32,
+        "tree_stage_stores": [(offset, assignments["tree", offset]) for offset in sorted(staged_packs)],
+        "shared_slab_bases": len(shared),
         "anchor_formation_issues": 0,
         "scratch_packed_stage_max": physical["packing_max_scratch_word"],
-        "setup_counts": dict(
-            Counter(
-                engine
-                for bundle in body
-                for engine, slots in bundle.items()
-                for _ in slots
-            )
-        ),
+        "setup_counts": dict(Counter(engine for bundle in body for engine, slots in bundle.items() for _ in slots)),
         "restores": {w: t for (kind, w), t in assignments.items() if kind == "restore"},
         "extended_slab_pointers": len(extended),
     }
