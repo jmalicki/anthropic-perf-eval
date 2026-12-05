@@ -6,7 +6,27 @@ use super::report::RuleReport;
 use super::surgery::{Finished, Surgery};
 use super::values::{MemoryLayout, ValueFacts};
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, Opcode, Operand, VReg, VLEN};
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
+
+/// Structural contract shared with the scheduler's address binding validation.
+pub(crate) fn replaceable_address_producer(op: &SsaOp) -> bool {
+    let Some(dest) = op.dest else { return false };
+    if op.live_out
+        || op.trace_id.is_some()
+        || op.keep_live.is_some()
+        || op.earliest_issue.is_some()
+        || op.packet_address_alternative
+    {
+        return false;
+    }
+    match (op.engine, op.opcode, dest.is_vector()) {
+        (Engine::Valu, Opcode::MultiplyAdd, true) => true,
+        (Engine::Alu, Opcode::Add | Opcode::Sub, false) | (Engine::Flow, Opcode::AddImm, false) => {
+            super::pure_cse::supported(op, dest)
+        }
+        _ => false,
+    }
+}
 
 fn replacements(
     graph: &SsaGraph,
@@ -15,15 +35,8 @@ fn replacements(
     packets: &[(usize, VReg)],
 ) -> Option<Vec<(usize, VReg, VReg)>> {
     let op = &graph.ops[pack];
-    let vector = op.dest?;
-    if (op.engine, op.opcode) != (Engine::Valu, Opcode::MultiplyAdd)
-        || !vector.is_vector()
-        || !graph.is_live(pack)
-        || graph.is_kept_live(vector)
-        || op.keep_live.is_some()
-        || op.trace_id.is_some()
-        || op.live_out
-    {
+    let address_value = op.dest?;
+    if !replaceable_address_producer(op) || !graph.is_live(pack) || graph.is_kept_live(address_value) {
         return None;
     }
     let readers = graph.readers(pack);
@@ -44,16 +57,23 @@ fn replacements(
             let [Operand::VReg(address)] = load.srcs.as_slice() else {
                 return None;
             };
-            let (owner, lane) = graph.element_of(*address)?;
-            if owner != vector || graph.def_index(*address).is_some() {
+            let lane = if address_value.is_vector() {
+                let (owner, lane) = graph.element_of(*address)?;
+                if owner != address_value || graph.def_index(*address).is_some() {
+                    return None;
+                }
+                lane
+            } else if *address == address_value {
+                0
+            } else {
                 return None;
-            }
+            };
             for &(packet, value) in packets.iter().filter(|(packet, _)| *packet < reader) {
                 let lanes = graph.group_lanes(value)?;
                 for (field, &reg) in lanes.iter().enumerate() {
                     if graph.def_index(reg).is_none()
                         && graph.element_of(reg) == Some((value, field))
-                        && bounds.loaded_address_is(packet, field, (vector, lane))
+                        && bounds.loaded_address_is(packet, field, (address_value, lane))
                     {
                         return Some((reader, *address, reg));
                     }
@@ -130,6 +150,8 @@ pub(crate) fn apply_loaded_address_field(
             return Ok((program, report));
         }
     };
+    let site_kind =
+        if program.ops[pack.index].dest.is_some_and(|v| v.is_vector()) { "address pack" } else { "scalar address" };
     match rewrite_pack(program, &pack)? {
         Finished::Refused(program, reason) => {
             report.refused = Some(reason);
@@ -137,7 +159,7 @@ pub(crate) fn apply_loaded_address_field(
         }
         Finished::Done(program, edits) => {
             report.surgery = edits;
-            report.sites.insert("address pack", 1);
+            report.sites.insert(site_kind, 1);
             report.add_facts(&[layout.fact()]);
             Ok((program, report))
         }
@@ -346,6 +368,114 @@ mod tests {
 
     fn fmas(program: &SsaProgram) -> usize {
         program.ops.iter().filter(|op| op.opcode == Opcode::MultiplyAdd).count()
+    }
+
+    fn scalar_cursor(wrong_field: bool, shared_cursor: bool) -> (SsaProgram, VReg, VReg) {
+        let mut emit = SsaEmitContext::new();
+        emit.reserve_zero_vreg();
+        let mut header = |word| {
+            let addr = emit.emit_const_choice(word);
+            emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, word));
+            emit.emit_load(addr)
+        };
+        let tree = header(4);
+        let indices = header(5);
+        let values = header(6);
+        let one = emit.emit_const_choice(1);
+        let cursor_slot = emit.emit_alu(Opcode::Add, indices, one);
+        let offset = emit.emit_const_choice(48 + i64::from(wrong_field));
+        let stored_cursor = emit.emit_alu(Opcode::Add, tree, offset);
+        let tag = emit.emit_const_choice(73);
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Indices, 0));
+        emit.emit_store(indices, tag);
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Indices, 1));
+        emit.emit_store(cursor_slot, stored_cursor);
+
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 0, VLEN as u32));
+        let packet = emit.emit_vload(indices);
+        let fields = emit.decompose_vector(packet);
+        let tag_and_cursor = emit.emit_alu(Opcode::Xor, fields[0], fields[1]);
+        let offset = emit.emit_const_choice(32);
+        let mut computed_cursor = emit.emit_alu(Opcode::Add, tree, offset);
+        for _ in 0..16 {
+            computed_cursor = emit.emit_alu(Opcode::Add, computed_cursor, one);
+        }
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Tree, 48));
+        let sampled = emit.emit_load(computed_cursor);
+        let result = emit.emit_alu(Opcode::Xor, tag_and_cursor, sampled);
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
+        emit.emit_store(values, result);
+        if shared_cursor {
+            let next_output = emit.emit_alu(Opcode::Add, values, one);
+            emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, 1));
+            emit.emit_store(next_output, computed_cursor);
+        }
+        let program = SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: emit.zero_vreg,
+            vector_group_lanes: emit.vector_group_lanes,
+        };
+        (program, computed_cursor, fields[1])
+    }
+
+    #[test]
+    fn scalar_cursor_reuse_requires_equality_and_exclusive_address_consumers() {
+        for (wrong_field, shared_cursor, matches) in [(false, false, true), (true, false, false), (false, true, false)]
+        {
+            let (original, computed, field) = scalar_cursor(wrong_field, shared_cursor);
+            let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
+            let (rewritten, report) = apply_loaded_address_field(clone_program(&original), layout).unwrap();
+            assert_eq!(report.n_sites(), usize::from(matches));
+            let load =
+                rewritten.ops.iter().find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Tree, 48))).unwrap();
+            assert_eq!(load.srcs, [Operand::VReg(if matches { field } else { computed })]);
+            for (mut input, _) in layouts() {
+                let mut expected = input.clone();
+                interp::run(&original, &mut expected).unwrap();
+                interp::run(&rewritten, &mut input).unwrap();
+                assert_eq!(input, expected);
+            }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn native_scheduler_can_choose_a_live_scalar_cursor() {
+        use crate::kernel_builder::pipeline::PipelineContext;
+        use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
+
+        let mut objectives = Vec::new();
+        for (rewritten, open) in [(false, false), (true, false), (false, true)] {
+            let (original, computed, field) = scalar_cursor(false, false);
+            let mut ctx = PipelineContext::new(clone_program(&original), comparison_config(rewritten, open));
+            ctx.run_cpsat_pipeline(true).unwrap();
+            let metrics = ctx.cpsat_extra.as_ref().unwrap();
+            let (stats, status) = metrics.solve.as_ref().unwrap();
+            let sampled = ctx.ops.iter().find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Tree, 48))).unwrap();
+            assert_eq!(sampled.srcs, [Operand::VReg(if rewritten || open { field } else { computed })]);
+            if open {
+                assert!(ctx
+                    .transform_sites
+                    .iter()
+                    .any(|(rule, count)| rule == "loaded-address-field-choice" && *count == 1));
+            }
+            for (mut input, _) in layouts() {
+                let mut expected = input.clone();
+                interp::run(&original, &mut expected).unwrap();
+                replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut input);
+                assert_eq!(input, expected);
+            }
+            objectives.push(ctx.final_metrics.cycles);
+            eprintln!(
+                "scalar cursor forced={rewritten} open={open} cycles={} bound={:?} status={status:?} deterministic_time={:.9}",
+                ctx.final_metrics.cycles, metrics.lb_cycles, stats.deterministic_time
+            );
+        }
+        assert!(objectives[1] < objectives[0]);
+        assert_eq!(objectives[2], objectives[1]);
     }
 
     fn layouts() -> impl Iterator<Item = (Vec<u32>, Vec<u32>)> {
