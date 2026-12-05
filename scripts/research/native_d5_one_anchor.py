@@ -142,6 +142,7 @@ def build(archive):
     assert all(len(slots) <= compact.isa.SLOT_LIMITS[engine] for bundle in body for engine, slots in bundle.items())
     report = {
         "source_words": ARENA,
+        "bank_pointers": {w: raw_pointers[w] for w in (159, 167)},
         "shared_slab_bases": 32,
         "anchor_formation_issues": 0,
         "scratch_packed_stage_max": physical["packing_max_scratch_word"],
