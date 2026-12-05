@@ -31,4 +31,16 @@ The four-record fixture fixes each binding implementation inside the choice mode
 
 The fixed controls check that the original operation IDs, destinations, memory annotations and memory edges survive selection. The selected packet dependency also survives export for schedule compaction. A separate forced control preserves a pause with explicit memory edges and rejects an offer if it could drop a non-data precedence reaching the pack through its original address computation, including a shared setup instruction that survives. The loaded arm removes the address pack and three exclusive setup operations. All three choices replay the entire final memory image under both supported header widths. The matcher retains its negative fixtures for wrong or overwritten fields, ambiguous lane writers, reserved zero writes and trapping operations.
 
-No benefit from reusing a loaded field is established in this fixture. Measuring a positive case calls for a program where independent VALU use makes the removed arithmetic more expensive than the additional packet dependency.
+## Calibration lookup with a longer address dependency
+
+A second program evaluates a degree-16 calibration polynomial at a signed channel class for each of eight inputs. The class is `(input & 3) - 1`, giving four sample offsets of 127, 129, 169 and 328441 from the sample base. The output adds the packet payload, the stored absolute sample address and the sample word. Both implementations already read the packets and keep both fields for this calculation. The arithmetic implementation uses Horner's rule to compute the address independently. An oracle evaluates the polynomial as a sum of powers and checks the entire memory image, including packet initialization and outputs.
+
+The ordinary compiler offered one group containing all eight address operands. The fixed and open solves used the same 1,535-word scratch budget, four-unit deterministic cap, one worker, seed 0, fixed LOAD constants and disabled VALU shifts.
+
+| Choice | Selected operands | Objective and bound | Lowered cycles | Vector FMAs | Deterministic time consumed |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fixed arithmetic | Arithmetic | 30 | 30 | 19 | 0.059117 |
+| Fixed fields | Loaded fields | 23 | 23 | 2 | 0.124617 |
+| Open | Loaded fields | 23 | 23 | 2 | 0.168173 |
+
+All three schedules preserved the original memory operations and passed full-memory replay on four inputs under each header width. The reused field removes 17 vector FMAs, including the dependent Horner evaluations and the final address pack. Here their latency costs more than waiting for the packet read, so the scheduler selects reuse. The two fixtures establish different profitable choices under the same machine and budget.

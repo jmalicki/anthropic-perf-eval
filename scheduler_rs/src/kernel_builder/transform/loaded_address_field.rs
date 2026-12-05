@@ -688,4 +688,213 @@ mod tests {
             );
         }
     }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn cached_calibration_addresses_win_for_a_horner_probe() {
+        use crate::cpsat_scheduler::alt_groups::apply_resolution;
+        use crate::cpsat_scheduler::{schedule_ssa_cpsat, CpsatStatus, SsaCpsatHints};
+        use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
+        use crate::kernel_builder::pipeline::PipelineContext;
+        use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
+
+        // Four signed channel classes select calibration samples at polynomial
+        // offsets. The packet already supplies the sample address to a checksum.
+        // The original sample reads nevertheless derive it from the program's
+        // coefficient representation.
+        const COEFFICIENTS: [i64; 17] = [3, 2, 1, 3, 4, 2, 3, 1, 2, 2, 3, 4, 1, 3, 2, 4, 1];
+        const ORIGIN: i64 = 128;
+        let offsets: [i64; 4] = std::array::from_fn(|class| {
+            let x = class as i64 - 1;
+            ORIGIN
+                + COEFFICIENTS
+                    .iter()
+                    .rev()
+                    .enumerate()
+                    .map(|(degree, coefficient)| coefficient * x.pow(degree as u32))
+                    .sum::<i64>()
+        });
+        let nodes = offsets.iter().copied().max().unwrap() as usize + 1;
+        let inputs = || {
+            [7, 8].into_iter().flat_map(|header| {
+                (0..4).map(move |seed| {
+                    let records = header + nodes;
+                    let values = records + BATCH;
+                    let mut in_memory: Vec<_> = (0..values + BATCH)
+                        .map(|word| (word as u32).wrapping_mul(0x9e3779b9).wrapping_add(seed))
+                        .collect();
+                    in_memory[4..7].copy_from_slice(&[header as u32, records as u32, values as u32]);
+                    let mut expected = in_memory.clone();
+                    for (class, &offset) in offsets.iter().enumerate() {
+                        expected[records + 8 * class] = 51 + class as u32;
+                        expected[records + 8 * class + 1] = (header as i64 + offset) as u32;
+                    }
+                    for lane in 0..VLEN {
+                        let class = (in_memory[values + lane] & 3) as usize;
+                        let sample = (header as i64 + offsets[class]) as usize;
+                        expected[values + 8 + lane] =
+                            (51 + class as u32).wrapping_add(sample as u32).wrapping_add(in_memory[sample]);
+                    }
+                    (in_memory, expected)
+                })
+            })
+        };
+        let program = || {
+            let mut emit = SsaEmitContext::new();
+            emit.reserve_zero_vreg();
+            let mut header = |word| {
+                let addr = emit.emit_const_choice(word);
+                emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, word));
+                emit.emit_load(addr)
+            };
+            let samples = header(4);
+            let records = header(5);
+            let values = header(6);
+            let scalar_offset = |emit: &mut SsaEmitContext, base, offset| {
+                let constant = emit.emit_const_choice(offset);
+                emit.emit_alu(Opcode::Add, base, constant)
+            };
+            for (class, &sample_offset) in offsets.iter().enumerate() {
+                let record = 8 * class as i64;
+                let cell = scalar_offset(&mut emit, records, record);
+                let field = scalar_offset(&mut emit, records, record + 1);
+                let payload = emit.emit_const_choice(51 + class as i64);
+                let pointer = scalar_offset(&mut emit, samples, sample_offset);
+                emit.set_next_mem_loc(MemLocation::word(MemRegion::Indices, record));
+                emit.emit_store(cell, payload);
+                emit.set_next_mem_loc(MemLocation::word(MemRegion::Indices, record + 1));
+                emit.emit_store(field, pointer);
+            }
+
+            emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+            let channels = emit.emit_vload(values);
+            let vector_constant = |emit: &mut SsaEmitContext, value| {
+                let constant = emit.emit_const_choice(value);
+                emit.emit_vbroadcast(constant)
+            };
+            let one = vector_constant(&mut emit, 1);
+            let two = vector_constant(&mut emit, 2);
+            let eight = vector_constant(&mut emit, 8);
+            let high_bit = emit.emit_valu(Opcode::Shr, channels, one);
+            let high_bit = emit.emit_valu(Opcode::And, high_bit, one);
+            let low_bit = emit.emit_valu(Opcode::And, channels, one);
+            let classes = emit.emit_fma(high_bit, two, low_bit);
+            let record_base = emit.emit_vbroadcast(records);
+            let packet_start = emit.emit_fma(classes, eight, record_base);
+            let packet_addresses = emit.decompose_vector(packet_start);
+            let mut checksum_terms = Vec::new();
+            for address in packet_addresses {
+                emit.set_next_mem_loc(MemLocation {
+                    region: MemRegion::Indices,
+                    offset: MemOffset::Range { lo: 0, hi: 25 },
+                    width: VLEN as u32,
+                });
+                let packet = emit.emit_vload(address);
+                let fields = emit.decompose_vector(packet);
+                checksum_terms.push(emit.emit_alu(Opcode::Add, fields[0], fields[1]));
+            }
+
+            let x = emit.emit_valu(Opcode::Sub, classes, one);
+            let mut polynomial = vector_constant(&mut emit, COEFFICIENTS[0]);
+            for &coefficient in &COEFFICIENTS[1..] {
+                let addend = vector_constant(&mut emit, coefficient);
+                polynomial = emit.emit_fma(polynomial, x, addend);
+            }
+            let sample_origin = scalar_offset(&mut emit, samples, ORIGIN);
+            let sample_origin = emit.emit_vbroadcast(sample_origin);
+            let pack = emit.emit_fma(polynomial, one, sample_origin);
+            let sample_addresses = emit.decompose_vector(pack);
+            let (result, result_lanes) = emit.fresh_vector_group();
+            for ((sample, term), lane) in sample_addresses.into_iter().zip(checksum_terms).zip(result_lanes) {
+                emit.set_next_mem_loc(MemLocation {
+                    region: MemRegion::Tree,
+                    offset: MemOffset::Range { lo: offsets.iter().copied().min().unwrap(), hi: nodes as i64 },
+                    width: 1,
+                });
+                let sample = emit.emit_load(sample);
+                emit.emit_alu_into(Opcode::Add, term, sample, lane);
+            }
+            let result_base = scalar_offset(&mut emit, values, 8);
+            emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 8, VLEN as u32));
+            emit.emit_vstore(result_base, result);
+            SsaProgram {
+                ops: emit.ops,
+                vreg_def: emit.vreg_def,
+                vreg_count: emit.next_vreg_id,
+                const_alternatives: emit.const_alternatives,
+                zero_vreg: emit.zero_vreg,
+                vector_group_lanes: emit.vector_group_lanes,
+            }
+        };
+
+        let mut results = Vec::new();
+        for fixed in [Some(0), Some(1), None] {
+            let mut config = comparison_config(false, false);
+            config.compiler.transform_n_nodes = Some(nodes);
+            let mut ctx = PipelineContext::new(program(), config);
+            ctx.run_unplaced_pipeline(true).unwrap();
+            assert_eq!(offer_loaded_address_field(&mut ctx).unwrap(), 1);
+            let bindings = ctx.alt_groups[0].address_bindings.clone();
+            assert_eq!(bindings.len(), VLEN);
+            let memory_effects = |ops: &[crate::types::SsaOp]| {
+                ops.iter()
+                    .filter(|op| op.is_memory_op())
+                    .map(|op| (op.id, op.opcode, op.dest, op.mem_loc))
+                    .collect::<Vec<_>>()
+            };
+            let original_effects = memory_effects(&ctx.ops);
+            let budget = ctx.cpsat_scratch_budget();
+            let mut solve = schedule_ssa_cpsat(
+                &ctx.ops,
+                ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(budget),
+                SsaCpsatHints {
+                    vector_group_lanes: Some(&ctx.vector_group_lanes),
+                    zero_reserved: ctx.zero_vreg.is_some(),
+                    alt_groups: Some(&ctx.alt_groups),
+                    fixed_alt_choices: fixed.as_ref().map(std::slice::from_ref),
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(solve.status, CpsatStatus::Optimal);
+            assert_eq!(solve.lb_cycles, Some(solve.makespan));
+            let resolution = solve.alt_resolution.as_ref().unwrap();
+            let selected = resolution.chosen[0];
+            assert_eq!(selected, fixed.unwrap_or(1));
+            apply_resolution(
+                &mut ctx.ops,
+                &mut ctx.vreg_def,
+                &ctx.alt_groups,
+                Some(&ctx.vector_group_lanes),
+                &solve.cycle_assignments,
+                Some(resolution),
+                &mut solve.schedule_constraints,
+                &mut Vec::new(),
+            )
+            .unwrap();
+            ctx.final_metrics.cycles = solve.makespan;
+            ctx.final_decisions.const_choice_encoding = solve.const_choice_encoding;
+            ctx.run_pass(&AssignAddressesPass).unwrap();
+            ctx.run_pass(&LowerToOpsPass).unwrap();
+            let lowered = ctx.lowered_ops.as_ref().unwrap();
+            assert_eq!(lowered.iter().map(|op| op.cycle).max().unwrap() as usize + 1, solve.makespan);
+            for (mut memory, expected) in inputs() {
+                replay_lowered_fixture(lowered, &mut memory);
+                assert_eq!(memory, expected);
+            }
+            assert_eq!(memory_effects(&ctx.ops), original_effects);
+            for binding in &bindings {
+                let read = ctx.ops.iter().find(|op| op.id == binding.reader_id).unwrap();
+                assert_eq!(read.srcs == [Operand::VReg(binding.field)], selected == 1);
+            }
+            let fmas = ctx.ops.iter().filter(|op| op.opcode == Opcode::MultiplyAdd).count();
+            let deterministic_time = solve.solve_stats.unwrap().deterministic_time;
+            eprintln!("calibration lookup fixed={fixed:?} selected={selected} cycles={} bound={:?} scratch={budget} fmas={fmas} det_time={deterministic_time:.9}",
+                solve.makespan, solve.lb_cycles);
+            results.push((solve.makespan, budget, fmas));
+        }
+        assert_eq!(results, [(30, 1535, 19), (23, 1535, 2), (23, 1535, 2)]);
+    }
 }
