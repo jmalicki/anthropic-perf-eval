@@ -59,6 +59,8 @@ pub(crate) mod address_cse;
 pub(crate) mod boolean_select_fma;
 pub(crate) mod pure_cse;
 pub(crate) mod rematerialize;
+#[cfg(all(test,feature="cpsat"))]
+mod tests_stock_rematerialization;
 #[cfg(all(test, feature = "cpsat"))]
 pub(crate) mod tests_lowered_fixture;
 pub(crate) mod pack_xor;
