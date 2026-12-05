@@ -52,6 +52,9 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     if !graph.redefined().is_empty() {
         return Ok(0);
     }
+    if ctx.zero_vreg.is_none() {
+        return Ok(0);
+    }
     if ctx.zero_vreg.is_some_and(|z| {
         !z.is_scalar()
             || graph.def_index(z).is_some()
@@ -346,6 +349,9 @@ mod tests {
         assert_eq!(ctx.alt_groups[0].implementations[1].ops.len(), 2);
         assert_eq!(offer(&mut fixture(true, 1), 0).unwrap(), 0);
         assert_eq!(offer(&mut fixture(false, 3), 0).unwrap(), 0);
+        let mut no_zero = fixture(false, 1);
+        no_zero.zero_vreg = None;
+        assert_eq!(offer(&mut no_zero, 0).unwrap(), 0);
         let mut malformed = fixture(false, 1);
         let four = malformed
             .ops
@@ -432,5 +438,54 @@ mod tests {
             interp::run(&program(1), &mut b).unwrap();
             assert_eq!(a, b);
         }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn original_forced_and_open_are_scheduled_on_the_same_expansion() {
+        use crate::cpsat_scheduler::{
+            schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SelectChoiceMode,
+            SsaCpsatConfig, SsaCpsatHints,
+        };
+        let mut ctx = fixture(false, 1);
+        assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
+        let mut outcomes = Vec::new();
+        for fixed in [Some(0usize), Some(1), None] {
+            let choice = fixed.map(|v| vec![v]);
+            let result = schedule_ssa_cpsat(
+                &ctx.ops,
+                SsaCpsatConfig {
+                    const_choice_mode: ConstChoiceMode::ForceLoad,
+                    select_choice_mode: SelectChoiceMode::ForceVselect,
+                    enable_valu_shift: false,
+                    deterministic_time_limit: Some(2.0),
+                    tuning: CpsatTuning {
+                        workers: 1,
+                        random_seed: Some(0),
+                        objective: CpsatObjective::Makespan,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                SsaCpsatHints {
+                    alt_groups: Some(&ctx.alt_groups),
+                    fixed_alt_choices: choice.as_deref(),
+                    vector_group_lanes: Some(&ctx.vector_group_lanes),
+                    zero_reserved: true,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(result.status, CpsatStatus::Optimal);
+            assert_eq!(result.lb_cycles, Some(result.makespan));
+            eprintln!(
+                "affine-select fixed={fixed:?} status={:?} objective={} bound={:?} stats={:?}",
+                result.status, result.makespan, result.lb_cycles, result.solve_stats
+            );
+            outcomes.push(result.makespan);
+        }
+        assert_eq!(outcomes[2], outcomes[0].min(outcomes[1]));
     }
 }
