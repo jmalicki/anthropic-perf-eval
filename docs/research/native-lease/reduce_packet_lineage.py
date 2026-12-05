@@ -4,6 +4,7 @@ Cut each data-dependent '& 1' at its Boolean output, then exhaust the cut
 inputs. Independence of those cuts overapproximates the reachable paths. Use
 only entry header loads and proven supported address arithmetic in the cone.
 """
+
 import argparse
 from functools import lru_cache
 import hashlib
@@ -17,7 +18,7 @@ VLEN = 8
 
 def reg(encoded):
     value = encoded["VReg"]
-    return f'v{value["id"]}_{value["width"][0]}'
+    return f"v{value['id']}_{value['width'][0]}"
 
 
 def fail(message):
@@ -32,13 +33,9 @@ class Reduced:
             fail("The reduced archive must reserve scalar zero")
         self.first_store = min(op["cycle"] for op in self.ops if op["engine"] == "store")
         self.groups = {
-            f"v{key}_v": [f"v{lane}_s" for lane in lanes]
-            for key, lanes in archive["vector_group_lanes"].items()
+            f"v{key}_v": [f"v{lane}_s" for lane in lanes] for key, lanes in archive["vector_group_lanes"].items()
         }
-        self.alias = {
-            lane: (vector, i) for vector, lanes in self.groups.items()
-            for i, lane in enumerate(lanes)
-        }
+        self.alias = {lane: (vector, i) for vector, lanes in self.groups.items() for i, lane in enumerate(lanes)}
         if len(self.alias) != sum(map(len, self.groups.values())):
             fail("Nonunique scalar packet aliases")
         self.users = {}
@@ -71,8 +68,7 @@ class Reduced:
             return arg(0, 0)
         if code in ("load", "vload"):
             source = arg(0, 0)
-            if (source[0] != "word" or not (4 <= source[1] + lane <= 6)
-                    or op["cycle"] >= self.first_store):
+            if source[0] != "word" or not (4 <= source[1] + lane <= 6) or op["cycle"] >= self.first_store:
                 fail(f"Unsupported memory input for address proof in op {op['id']}")
             return ("header", source[1] + lane)
         if code == "vbroadcast":
@@ -133,19 +129,32 @@ class Reduced:
 def apply(op, values):
     a, b, *c = values
     match op:
-        case "+": value = a + b
-        case "-": value = a - b
-        case "*": value = a * b
-        case "<<": value = a << b if b < 32 else 0
-        case ">>": value = a >> b if b < 32 else 0
-        case "==": value = int(a == b)
-        case "<": value = int(a < b)
-        case "&": value = a & b
-        case "|": value = a | b
-        case "^": value = a ^ b
-        case "multiply_add": value = a * b + c[0]
-        case "vselect" | "select" | "select_choice": value = b if a else c[0]
-        case _: fail(f"Unknown operation {op}")
+        case "+":
+            value = a + b
+        case "-":
+            value = a - b
+        case "*":
+            value = a * b
+        case "<<":
+            value = a << b if b < 32 else 0
+        case ">>":
+            value = a >> b if b < 32 else 0
+        case "==":
+            value = int(a == b)
+        case "<":
+            value = int(a < b)
+        case "&":
+            value = a & b
+        case "|":
+            value = a | b
+        case "^":
+            value = a ^ b
+        case "multiply_add":
+            value = a * b + c[0]
+        case "vselect" | "select" | "select_choice":
+            value = b if a else c[0]
+        case _:
+            fail(f"Unknown operation {op}")
     return value & MASK
 
 
@@ -203,8 +212,12 @@ def reduce(archive, child_round, groups_requested):
         for lane, d7 in target["d7"]:
             d5, predicate, port = target["d5"][lane]
             support = sorted(bits(d5) | bits(d7), key=lambda bit: bit[3])
-            if (len(support) != 7 or len(bits(d5)) != 5 or len(bits(d7) - bits(d5)) != 2
-                    or [bit[3] for bit in support] != list(range(child_round + 1))):
+            if (
+                len(support) != 7
+                or len(bits(d5)) != 5
+                or len(bits(d7) - bits(d5)) != 2
+                or [bit[3] for bit in support] != list(range(child_round + 1))
+            ):
                 fail(f"Unexpected D5/D7 Boolean support at group {group} lane {lane}: {support}")
             if predicate not in bits(d7) - bits(d5) or predicate[3] != child_round - 1 or port != 0:
                 fail("D6 demanded predicate must orient the first D7 child digit")
@@ -235,9 +248,14 @@ def reduce(archive, child_round, groups_requested):
                 fail(f"Incomplete finite table at group {group}, lane {lane}")
     if len(digit_orders) != 4 or sorted(q for _, _, q in digit_orders) != [0, 1, 2, 3]:
         fail(f"Nonuniform child order {sorted(digit_orders)}")
-    return {"groups": sorted(groups), "lanes": len(groups) * VLEN, "both_headers_cases": cases,
-            "row_offsets": "24 + 3*r", "pointer_offsets": "120 + 3*(4*r+3-q)",
-            "digit_order_demanded_predicate_tail_q": sorted(digit_orders)}
+    return {
+        "groups": sorted(groups),
+        "lanes": len(groups) * VLEN,
+        "both_headers_cases": cases,
+        "row_offsets": "24 + 3*r",
+        "pointer_offsets": "120 + 3*(4*r+3-q)",
+        "digit_order_demanded_predicate_tail_q": sorted(digit_orders),
+    }
 
 
 def main():
