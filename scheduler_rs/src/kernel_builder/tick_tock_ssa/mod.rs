@@ -1811,6 +1811,8 @@ impl SsaTickTockKernelBuilder {
         };
 
         let full_kernel_scratch_budget = cpsat_config.scratch_budget;
+        let greedy_budget_exceeded = greedy_budget_exceeded
+            || (full_kernel_scratch_budget > 0 && ctx.greedy_metrics.peak_live > full_kernel_scratch_budget);
 
         // Shift hints describe the merged incumbent, including shifts chosen by section repair.
         let shift_hints = (enable_valu_shift && !current_shifted.is_empty()).then_some(&current_shifted);
@@ -1922,6 +1924,16 @@ impl SsaTickTockKernelBuilder {
                 eprintln!("  Boolean select FMA: {count} alternative sites");
             }
             ctx.transform_sites.push(("boolean-select-fma".into(), count));
+        }
+        if window_probe_spec.is_none() && cse_groups.is_empty() {
+            crate::kernel_builder::transform::rematerialize::offer(
+                &ctx.ops,
+                &ctx.vector_group_lanes,
+                &mut ctx.vreg_count,
+                &mut ctx.alt_groups,
+                &cpsat_config,
+                greedy_budget_exceeded,
+            );
         }
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)

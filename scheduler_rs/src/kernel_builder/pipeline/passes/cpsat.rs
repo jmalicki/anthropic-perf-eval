@@ -80,7 +80,8 @@ impl Pass for CpSatSchedulePass {
         // Forced shifts
         let forced_shifts = cpsat_pipeline_config.forced_shifts.as_ref();
 
-        let greedy_budget_exceeded = ctx.greedy_metrics.budget_exceeded;
+        let greedy_budget_exceeded =
+            ctx.greedy_metrics.budget_exceeded || (scratch_budget > 0 && ctx.greedy_metrics.peak_live > scratch_budget);
 
         // Reset cycles before CP-SAT
         for op in &mut ctx.ops {
@@ -89,6 +90,16 @@ impl Pass for CpSatSchedulePass {
 
         let enable_cse = cpsat_pipeline_config.enable_cse_groups;
         let mut cse_groups = if enable_cse { build_cse_groups(&ctx.ops) } else { vec![] };
+        if ctx.subprogram.is_none() && cse_groups.is_empty() {
+            crate::kernel_builder::transform::rematerialize::offer(
+                &ctx.ops,
+                &ctx.vector_group_lanes,
+                &mut ctx.vreg_count,
+                &mut ctx.alt_groups,
+                &cpsat_config,
+                greedy_budget_exceeded,
+            );
+        }
         let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
         let const_add_imm_hints: std::collections::HashSet<usize> = ctx
             .greedy_decisions
