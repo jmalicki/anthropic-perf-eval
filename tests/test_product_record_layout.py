@@ -30,3 +30,19 @@ def test_native_signed_digit_matches_row_for_any_input_word():
         solver = z3.Solver()
         solver.add(raw & 1 == bit, (-factor) * native + addend != factor * (2 - bit) + addend)
         assert solver.check() == z3.unsat
+
+
+def test_relative_region_widths_lease_and_native_digits():
+    from solver.count_bounds.record_region import place_relative_records
+
+    # Both materializers own the full blocks they write, including padding.
+    for parents, wp, wc in ((3, 1, 2), (8, 3, 4), (16, 3, 3)):
+        region = place_relative_records(parents, wp, wc, 2048)
+        p = {region.parent(i) + j for i in range(parents) for j in range(wp)}
+        starts = [region.child(i, high, low) for i in range(parents) for high in range(2) for low in range(2)]
+        c = {start + j for start in starts for j in range(wc)}
+        assert len(p) == parents * wp and len(c) == 4 * parents * wc
+        assert not {w // 8 for w in p} & {w // 8 for w in c}
+        size = max(5 * region.band, max(starts) + 8)
+        assert place_relative_records(parents, wp, wc, size) == region
+        assert place_relative_records(parents, wp, wc, size - 1) is None
