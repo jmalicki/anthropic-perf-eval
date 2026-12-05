@@ -1138,8 +1138,8 @@ mod cpsat_tests {
 
     /// A shared broadcast feeds an early store and a later arithmetic use. Three
     /// ordered memory operations keep another vector live between those uses.
-    /// The optional arm recomputes the same captured scalar, even though the
-    /// early store has since overwritten the memory from which it was loaded.
+    /// Both broadcasts read the same SSA scalar. The early store writes
+    /// that scalar back into the first lane of the memory it updates.
     #[test]
     fn pure_recomputation_preserves_early_use_and_releases_shared_vector() {
         use crate::cpsat_scheduler::{CpsatStatus, CpsatTuning};
@@ -1192,7 +1192,21 @@ mod cpsat_tests {
         let shared = run(17, None).unwrap();
         assert!(matches!(shared.status, CpsatStatus::Optimal));
         assert_eq!(shared.makespan, 8);
-        assert!(run(10, None).is_none(), "shared result, middle vector and pointer need 17 words");
+        // Independent of solver status and of any horizon: every adjacent
+        // operation has a strict precedence. Thus at the middle vector write
+        // all prefix definitions with a strict suffix reader are live.
+        assert!(ops.windows(2).all(|pair| pair[1].dep_ids.contains(&pair[0].id)));
+        let middle = ops.iter().position(|op| op.opcode == Opcode::Vload).unwrap();
+        let later_reads: BTreeSet<_> =
+            ops[middle + 1..].iter().flat_map(|op| op.srcs.iter().filter_map(Operand::as_vreg)).collect();
+        let overlapping: BTreeSet<_> =
+            ops[..=middle].iter().filter_map(|op| op.dest).filter(|value| later_reads.contains(value)).collect();
+        assert_eq!(overlapping, BTreeSet::from([s(1), v(3), v(5)]));
+        let necessary_words: usize = overlapping.iter().map(|value| value.size()).sum();
+        assert_eq!(necessary_words, 17);
+        // The public scheduler returns None for all unsuccessful statuses.
+        // The structural bound above proves infeasibility for this budget.
+        assert!(run(10, None).is_none(), "solver returned a schedule below the proved scratch floor");
         let chosen = run(10, Some(&groups)).expect("a recomputation schedule exists");
         assert!(matches!(chosen.status, CpsatStatus::Optimal));
         assert_eq!(chosen.makespan, 8);

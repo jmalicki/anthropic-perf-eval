@@ -12,7 +12,7 @@ Grouping the consumer gives each arm an actual definer for the group's output. A
 
 ## Independent optimum and scratch oracle
 
-The fixture has an eight-operation dependence chain. It initializes a pointer, loads a scalar, broadcasts it into an eight-word vector, stores that vector, loads and stores a middle vector, adds the broadcast vector to itself and stores the result. The original operation order constraints are kept on both implementations of the late add. Recomputing broadcasts the captured scalar again. In particular, it preserves the scalar observed before the early store writes memory. For any input word the last store writes its doubled value to every lane under native word arithmetic.
+The fixture has an eight-operation dependence chain. It initializes a pointer, loads a scalar, broadcasts it into an eight-word vector, stores that vector, loads and stores a middle vector, adds the broadcast vector to itself and stores the result. The original operation order constraints are kept on both implementations of the late add. Recomputing broadcasts the captured scalar again. The early store writes the original scalar back to the first memory lane. For any input word the last store writes its doubled value to every lane under native word arithmetic.
 
 Every schedule takes at least eight ticks. At eight ticks the chain issues at 0 through 7. Shared values occupy scratch from write through the tick before their final read, allowing read-then-write reuse within a tick. The shared vector, the middle vector and the still-live pointer overlap on the middle load in **every** shared schedule, requiring 17 words regardless of makespan. Recomputing introduces one freely scheduled broadcast. It reads the scalar after tick 1 and supplies the add at tick 6. All four candidate issue ticks fit the available VALU lanes.
 
@@ -28,7 +28,7 @@ At tick 5 the middle vector has its last read, releasing its eight words for the
 | Share, 10 words | INFEASIBLE | — | 0 | 0.0000252061 |
 | Share or recompute, 10 words | OPTIMAL | 8 | 22 | 0.0000706184 |
 
-Each solve used one worker, a one-unit deterministic budget and zero optimality gap. The last arm selected recomputation; its resolved native operations passed the real scratch allocator at ten usable words, with zero reserved words and no conflicting addresses. The regression checks SSA scheduling and allocation. It does not lower or simulate a physical machine tape.
+The table records the native solver response from the measured run. The scheduling API returns `None` for multiple unsuccessful statuses. Independently of that return value, the regression checks the actual operation dependence chain, intersects prefix definitions with strict suffix reads at the middle vector write, and asserts a 17-word lower bound. Each solve used one worker, a one-unit deterministic budget and zero optimality gap. The last arm selected recomputation; its resolved native operations passed the real scratch allocator at ten usable words, with zero reserved words and no conflicting addresses. The regression checks SSA scheduling and allocation. It does not lower or simulate a physical machine tape.
 
 Run the focused test from the repository root in the configured Rust and OR-Tools environment.
 
