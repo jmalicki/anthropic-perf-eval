@@ -7,8 +7,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-
-import scheduler_rs
+import re
 from kernel_build_args import build_kernel_with_args
 from solver.count_bounds.replay import simulate_samples
 from solver.emission_plan import expand_plan
@@ -99,7 +98,19 @@ def run_arm(path, options, emission_plan, target):
     return receipt
 
 
+def initial_model_matches(arms):
+    hashes = []
+    for name in ("direct", "auto"):
+        model_sha = arms[name].get("source_sha256")
+        if not isinstance(model_sha, str) or re.fullmatch(r"[0-9a-f]{64}", model_sha) is None:
+            raise ValueError(f"{name} arm has no valid model export SHA-256")
+        hashes.append(model_sha)
+    return hashes[0] == hashes[1]
+
+
 def main():
+    import scheduler_rs
+
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("archive", type=Path)
     ap.add_argument("out", type=Path)
@@ -125,7 +136,7 @@ def main():
         "native_extension_sha256": digest(Path(scheduler_rs.__file__).read_bytes()),
         "requested_deterministic_budget_per_arm": 4,
         "options": options,
-        "same_initial_model": arms["direct"].get("source_sha256") == arms["auto"].get("source_sha256"),
+        "same_initial_model": initial_model_matches(arms),
         "arms": arms,
     }
     (args.out / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")

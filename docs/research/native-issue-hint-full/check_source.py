@@ -10,11 +10,18 @@ from pathlib import Path
 from ortools.sat import cp_model_pb2
 
 
-def read(path):
+ARCHIVE_SHA = "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0"
+CURRENT_SHA = "ef502c987c432457e1b2f676d18f2b86905951070e0beb2ecee50f79cc794835"
+
+
+def read(path, expected_sha):
     raw = path.read_bytes()
     if raw.startswith(b"\x1f\x8b"):
         raw = gzip.decompress(raw)
-    return cp_model_pb2.CpModelProto.FromString(raw), sha256(raw).hexdigest()
+    model_sha = sha256(raw).hexdigest()
+    if model_sha != expected_sha:
+        raise ValueError(f"{path}: expected model SHA-256 {expected_sha}, got {model_sha}")
+    return cp_model_pb2.CpModelProto.FromString(raw)
 
 
 def terms(row, rename, extra, extra_terms):
@@ -35,9 +42,8 @@ def terms(row, rename, extra, extra_terms):
 
 
 def check(archive, current):
-    old, old_sha = read(archive)
-    new, new_sha = read(current)
-    assert old_sha == "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0"
+    old = read(archive, ARCHIVE_SHA)
+    new = read(current, CURRENT_SHA)
     (extra,) = [i for i, v in enumerate(new.variables) if v.name == "total_shifted_ops"]
     assert list(new.variables[:extra]) + list(new.variables[extra + 1 :]) == list(old.variables)
     rename = lambda i: i - (i > extra)
@@ -89,8 +95,8 @@ def check(archive, current):
     groups = [row for row in old.constraints if row.name.startswith("alt_one_")]
     assert len(groups) == 124 and all(row.HasField("exactly_one") for row in groups)
     return {
-        "archive_sha256": old_sha,
-        "current_sha256": new_sha,
+        "archive_sha256": ARCHIVE_SHA,
+        "current_sha256": CURRENT_SHA,
         "same_projected_feasible_set": True,
         "archive_objective_unchanged": True,
         "initial_hint_on_all_original_variables_equal": True,
