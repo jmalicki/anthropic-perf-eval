@@ -55,11 +55,7 @@ def run(root):
     source, expanded = (pb.CpModelProto.FromString(data) for data in (raw, offered))
 
     def clocks(model):
-        return {
-            v.name: i
-            for i, v in enumerate(model.variables)
-            if re.fullmatch(r"c[0-9]+", v.name)
-        }
+        return {v.name: i for i, v in enumerate(model.variables) if re.fullmatch(r"c[0-9]+", v.name)}
 
     a, b = clocks(source), clocks(expanded)
     if len(a) != 1412 or not a.keys() <= b.keys():
@@ -85,11 +81,7 @@ def run(root):
             event = expanded.constraints[idx]
             start = event.interval.start
             if not event.enforcement_literal:
-                if (
-                    list(start.coeffs) != [1]
-                    or start.offset != 0
-                    or len(start.vars) != 1
-                ):
+                if list(start.coeffs) != [1] or start.offset != 0 or len(start.vars) != 1:
                     raise ValueError("unexpected engine clock expression")
                 mandatory.add(start.vars[0])
     if len(mandatory) != 1398:

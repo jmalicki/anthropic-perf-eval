@@ -34,13 +34,9 @@ def run(mode, directory, offer, shifting):
     )
     if mode == "export":
         directory.mkdir()
-        os.environ.update(
-            CPSAT_EXPORT_MODEL=str(directory / "model.pb"), CPSAT_EXPORT_ONLY="1"
-        )
+        os.environ.update(CPSAT_EXPORT_MODEL=str(directory / "model.pb"), CPSAT_EXPORT_ONLY="1")
         try:
-            build_kernel_with_args(
-                **options, verbose=True, output_json=str(directory / "partial.json")
-            )
+            build_kernel_with_args(**options, verbose=True, output_json=str(directory / "partial.json"))
         except (ValueError, RuntimeError) as exc:
             if "export-only: model written" not in str(exc):
                 raise
@@ -50,9 +46,7 @@ def run(mode, directory, offer, shifting):
         schedule = directory / "schedule.json"
         kernel = directory / "kernel.json"
         os.environ["CPSAT_REPLAY_DIR"] = str(directory)
-        instructions, stats = build_kernel_with_args(
-            **options, verbose=True, output_json=str(schedule)
-        )
+        instructions, stats = build_kernel_with_args(**options, verbose=True, output_json=str(schedule))
         save_kernel_to_json(
             instructions,
             str(kernel),

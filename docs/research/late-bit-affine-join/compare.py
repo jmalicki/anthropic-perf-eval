@@ -21,8 +21,7 @@ def implementations(model):
             row.name != f"alt_one_{group}"
             or row.enforcement_literal
             or not row.HasField("exactly_one")
-            or [model.variables[i].name for i in indices]
-            != [f"alt_{group}_0", f"alt_{group}_1"]
+            or [model.variables[i].name for i in indices] != [f"alt_{group}_0", f"alt_{group}_1"]
         ):
             raise ValueError(f"unexpected alternative shape at {row.name}")
         result.append(indices)
