@@ -296,4 +296,35 @@ mod tests {
             assert_eq!(offer(&mut fixture(mask, palette, shared), 0).unwrap(), 0);
         }
     }
+
+    #[test]
+    fn both_implementations_preserve_full_memory() {
+        use crate::cpsat_scheduler::alt_groups::{resolve, AltResolution};
+        use crate::kernel_builder::transform::interp;
+
+        let mut ctx = fixture(1, true, false);
+        assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
+        let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some() || op.live_out;
+        let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap();
+        let cycles = vec![0; expansion.ops.len()];
+        let program = |chosen| SsaProgram {
+            ops: resolve(&expansion, &cycles, &AltResolution { chosen: vec![chosen], ..Default::default() }).unwrap(),
+            vreg_def: HashMap::new(),
+            vreg_count: ctx.vreg_count,
+            const_alternatives: Vec::new(),
+            zero_vreg: ctx.zero_vreg,
+            vector_group_lanes: ctx.vector_group_lanes.clone(),
+        };
+        let (a, b) = (program(0), program(1));
+        for seed in [0u32, 1, u32::MAX, 0x87345abc] {
+            let mut left: Vec<_> = (0..64).map(|i| seed.wrapping_add(i * 7919)).collect();
+            let mut right = left.clone();
+            // The first scalar input also serves as an address; keep it valid.
+            left[0] = seed % 32;
+            right[0] = left[0];
+            interp::run(&a, &mut left).unwrap();
+            interp::run(&b, &mut right).unwrap();
+            assert_eq!(left, right);
+        }
+    }
 }
