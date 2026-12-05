@@ -15,6 +15,7 @@ from one_tick_retiming import strongest_path, unconditional_arcs
 from physical880_lineage import (
     DONOR_TAPE_SHA,
     HERE,
+    NATIVE_SCHEDULE_SHA,
     NATIVE_TAPE_SHA,
     SOURCE_SHA,
     bind_source_slots,
@@ -152,11 +153,8 @@ def audit(source_path, tape_path, schedule_path, donor_path, window_path):
     donor, _ = load_tape(donor_path, DONOR_TAPE_SHA)
     require(max(t for t, _, _ in donor) == 879, "different physical donor horizon")
     schedule_raw = read_model(schedule_path)
-    source_receipt = json.loads((HERE / "physical880-lineage.json").read_bytes())
-    require(
-        sha256(schedule_raw).hexdigest() == source_receipt["native_schedule_sha256"],
-        "different original scheduler output",
-    )
+    schedule_digest = sha256(schedule_raw).hexdigest()
+    require(schedule_digest == NATIVE_SCHEDULE_SHA, "different original scheduler output")
     clocks, _ = bind_source_slots(model, native, json.loads(schedule_raw), values)
     match, native_slots, late_evidence = role_matcher(native, donor, model, clocks, layout)
     native_raw, donor_raw = physical_raw(native), physical_raw(donor)
@@ -195,6 +193,7 @@ def audit(source_path, tape_path, schedule_path, donor_path, window_path):
     return {
         "source_model_sha256": SOURCE_SHA,
         "native_tape_sha256": NATIVE_TAPE_SHA,
+        "native_schedule_sha256": schedule_digest,
         "donor_tape_sha256": DONOR_TAPE_SHA,
         "screened_window_keys_sha256": KEYS_SHA,
         "late_clause_operations": {f"c{i}": late_evidence(i) for i in LATE_PAIRS},
