@@ -13,7 +13,7 @@ The [stock pooled compiler](../packed-pooled-880/README.md) schedules the scratc
 
 The adapter verifies the original memory footprints independently for the two header layouts and passes the exact [compact ordered STORE frontier](https://github.com/jmalicki/anthropic-perf-eval/tree/6e3c32eb62e0bec1e9844421458bdad205d4aceb) to the pooled allocator. It proves equality of the scheduling graph to that frontier plus scratch dependencies. Each result checks every original scratch read at its new binding and proves symbolic equality to its own physical source for all written memory addresses and values on both ABIs. Four seeds per ABI also check the whole protected frame and reference output. There was no CP-SAT solve.
 
-The three optional VALU shifts in the 887-cycle raw interleaved result change the counts to 10,488 ALU and 5,219 VALU. The 885-cycle ordinal rebound keeps the original 10,464 ALU and 5,222 VALU. Both spend 52,240 pooled arithmetic lanes, with 1,698 LOAD, 394 STORE and 848 FLOW. The dual16 ordinal result spends 52,120 lanes, with 1,715 LOAD, 541 STORE and 860 FLOW. Its 120 fewer arithmetic lanes did not yield fewer cycles than the best rebound schedule. At 860 cycles these two representations still exceed pooled arithmetic capacity by 640 and 520 lanes, respectively. The compilers used here only convert eligible VALU issues to ALU, so each representation also retains at least 10,464 ALU issues, a separate 872-cycle capacity floor.
+The three optional VALU shifts in the 887-cycle raw interleaved result change the counts to 10,488 ALU and 5,219 VALU. The 885-cycle ordinal rebound keeps the original 10,464 ALU and 5,222 VALU. Both spend 52,240 pooled arithmetic lanes, with 1,698 LOAD, 394 STORE and 848 FLOW. The dual16 ordinal result spends 52,120 lanes, with 1,715 LOAD, 541 STORE and 860 FLOW. Its 120 fewer arithmetic lanes did not yield fewer cycles than the best rebound schedule. At 860 cycles these two representations still exceed pooled arithmetic capacity by 640 and 520 lanes, respectively. The compilers used here only convert eligible VALU issues to ALU, so each representation also retains at least 10,464 ALU issues, a separate 872-cycle capacity floor. The earlier 880-cycle lower bound applies to the specific fixed scratch assignment in the rebound study.
 
 ## Reproduce
 
@@ -32,4 +32,11 @@ python "$study/compare.py" docs/research/interleaved-scratch-rebinding/schedule.
 
 Use `--policy stock` for the original #506 proposal policy. The dual16 source is the `raw` arm of `five_fields.py` at [#695 revision 06838cae](https://github.com/jmalicki/anthropic-perf-eval/tree/06838cae488a3692b28ae2427231e55bd7548f7e). Build it through `full.build` with `slim=native_d5_five_fields`, `aligned=True`, `stream_anchor=True`, `interleaved=True`, `d9_groups=range(32)`, `two_anchor_groups=ARMS["dual16"][0]` and `dual_reload=True`. Write the tape with that study's `replay.wire`. Its pinned digest is `864cb9aef6c4bd13bb65d361e16e1a6c823bba0a44b027686fc81b2add8c3c0f`.
 
-[Matched receipts](receipts.json) · [885-cycle tape](rebound-885.json.gz) · [Source-indexed 885-cycle clocks](rebound-clocks.json.gz)
+[Matched receipts](receipts.json)
+
+| Ordinal witness | Emitted instructions | Source-indexed clocks |
+|---|---|---|
+| Ordinary | [883 cycles](ordinary-883.json.gz) | [Clocks](ordinary-clocks.json.gz) |
+| Interleaved joint R9 | [887 cycles](joint-887.json.gz) | [Clocks](joint-clocks.json.gz) |
+| Rebound | [885 cycles](rebound-885.json.gz) | [Clocks](rebound-clocks.json.gz) |
+| Dual16 | [887 cycles](dual16-887.json.gz) | [Clocks](dual16-clocks.json.gz) |

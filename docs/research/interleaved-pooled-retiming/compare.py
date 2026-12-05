@@ -110,6 +110,7 @@ def run(source, digest, output, mode):
         "emitted_issues": issue_counts(candidate),
         "emitted_ordered_sha256": instruction_digest(candidate["instrs"]),
         "emitted_canonical_sha256": sha256(normalized).hexdigest(),
+        "clock_vector_sha256": sha256((output / "clocks.json").read_bytes()).hexdigest(),
         "memory_rows": len(graph.memory),
         "memory_receipt_sha256": memory_sha,
         "memory_audit": audit,
