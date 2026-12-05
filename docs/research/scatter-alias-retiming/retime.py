@@ -47,7 +47,7 @@ def read_tape(path, expected):
     return tape
 
 
-def source_graph(tape, *, stable_store_slots=False):
+def source_graph(tape, *, stable_store_slots=False, compact_store_frontier=False):
     ops = []
     by_tick = defaultdict(list)
     for tick, bundle in enumerate(tape):
@@ -81,7 +81,9 @@ def source_graph(tape, *, stable_store_slots=False):
             check((reads, stores) == (want_reads, want_stores), f"per-slot footprint coverage at {tick}")
         traces.append(precise)
     edges, raw = scratch_edges(ops)
-    order_options = {"stable_store_slots": True} if stable_store_slots else {}
+    order_options = {"stable_store_slots": True} if stable_store_slots or compact_store_frontier else {}
+    if compact_store_frontier:
+        order_options["frontier"] = True
     memory = memory_edges(ops, traces, **order_options)
     for pair, lag in memory.items():
         edges[pair] = max(edges.get(pair, 0), lag)
@@ -125,8 +127,10 @@ def replay(original, candidate, changed):
     return receipts
 
 
-def prepare(original, candidate, out, label, *, stable_store_slots=False):
-    graph, traces, frames, conflicts = source_graph(candidate, stable_store_slots=stable_store_slots)
+def prepare(original, candidate, out, label, *, stable_store_slots=False, compact_store_frontier=False):
+    graph, traces, frames, conflicts = source_graph(
+        candidate, stable_store_slots=stable_store_slots, compact_store_frontier=compact_store_frontier
+    )
     source_ticks = [op.cycle for op in graph.ops]
     hints = {"source": source_ticks, **{p: greedy(graph, p) for p in ("height", "original")}}
     for name, ticks in hints.items():
@@ -143,7 +147,8 @@ def prepare(original, candidate, out, label, *, stable_store_slots=False):
         "pooled_lanes": counts["alu"] + 8 * counts["valu"],
         "capacity_floors": {e: (counts[e] + cap - 1) // cap for e, cap in CAP.items()},
         "highest_scratch_word_plus_one": 1 + max(word for op in graph.ops for word in op.reads + op.writes),
-        "stable_store_slots": stable_store_slots,
+        "stable_store_slots": stable_store_slots or compact_store_frontier,
+        "compact_store_frontier": compact_store_frontier,
         "edges": len(graph.edges),
         "memory_edges": len(graph.memory),
         "memory_slots_per_abi": [len(t) for t in traces],
@@ -172,6 +177,11 @@ def main():
         action="store_true",
         help="let possibly aliasing stores share a later bundle in their original slot order",
     )
+    parser.add_argument(
+        "--compact-store-frontier",
+        action="store_true",
+        help="use the exactly equivalent compact memory graph with source-ordered stores",
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--arm", choices=("original", "scatter", "both"), default="both")
     args = parser.parse_args()
@@ -187,7 +197,14 @@ def main():
         if args.arm not in ("both", arm):
             continue
         label = args.scatter_label if arm == "scatter" else arm
-        graph, hint, notes = prepare(original, candidate, args.out, label, stable_store_slots=args.stable_store_slots)
+        graph, hint, notes = prepare(
+            original,
+            candidate,
+            args.out,
+            label,
+            stable_store_slots=args.stable_store_slots,
+            compact_store_frontier=args.compact_store_frontier,
+        )
         if not args.prepare_only:
             starts, shifted, info = cpsat(
                 graph,

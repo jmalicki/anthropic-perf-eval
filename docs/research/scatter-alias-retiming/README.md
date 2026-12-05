@@ -30,6 +30,8 @@ The driver uses the per-address pair audit from #673 at revision `01d935e1` and 
 
 The optional `--stable-store-slots` uses the source-ordered STORE helper. It lets originally separate possibly overlapping stores issue together when their existing order is preserved within the bundle. Use the checkout containing that helper as `ALIAS_673` when enabling the option. The older helper still reproduces the default measurements above.
 
+The optional `--compact-store-frontier` also enables source-ordered STORE slots. The helper builds fewer memory edges and checks that the graph preserves the same feasible schedules, including strict memory lags. Use the checkout containing both helper options to run this arm.
+
 The [native archive](../native-issue-hint-full/README.md) supplies `ORIGINAL_883` as `native.kernel.json`, alongside the SSA needed to reconstruct the aligned producer. The checked-in [1846-cycle tape](https://github.com/jmalicki/anthropic-perf-eval/blob/bd9b06ad/docs/research/scatter-packet-consumers/tape.json.gz) from #677 supplies `SCATTER_1846`. Rebuild `ALIGNED_1839` from a checkout of #679 at revision `ff4b9bf9`. Use absolute input and output paths for the subshell.
 
 ```sh
