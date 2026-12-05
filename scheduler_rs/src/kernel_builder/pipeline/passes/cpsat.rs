@@ -25,6 +25,11 @@ impl Pass for CpSatSchedulePass {
         let cpsat_pipeline_config =
             ctx.config.cpsat.as_ref().ok_or_else(|| "CpSatSchedulePass requires cpsat config".to_string())?;
 
+        if cpsat_pipeline_config.tuning.loaded_address_field_choice && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(ctx)?;
+            ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
+        }
+        let cpsat_pipeline_config = ctx.config.cpsat.as_ref().expect("CP-SAT config");
         let enable_valu_shift = ctx.config.compiler.enable_valu_shift;
         // A cut sub-program's live-ins at declared addresses hold those words throughout, as
         // address assignment reserves them (`fixed_vregs`): they come off the budget instead of

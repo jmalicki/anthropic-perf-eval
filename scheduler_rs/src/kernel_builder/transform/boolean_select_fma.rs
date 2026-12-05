@@ -157,6 +157,7 @@ pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u3
         groups.push(AltGroup {
             inline_ops: vec![op.id],
             outputs: vec![dest],
+            address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "vselect".into(), ops: Vec::new(), outputs: vec![dest] },
                 AltImpl { name: "affine-fma".into(), ops: vec![fma], outputs: vec![out] },
