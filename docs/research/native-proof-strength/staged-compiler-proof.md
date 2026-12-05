@@ -24,6 +24,12 @@ On the five-round export, 32 compulsory LOADs certify a floor of 79. At seed zer
 
 On the three-round export, the strongest mandatory-window floor was 52 from STORE capacity. The graph had 28 optional-group rows and a 63-cycle original hint. The first solver found and proved 53 at both seeds. Both arms reported the same deterministic work for a given seed. These two graphs come from the same compiler workload family. They demonstrate one end-to-end closure and a transfer control, while cross-workload performance remains open.
 
+## Ordinary compiler export
+
+The existing scheduler option `--cpsat-makespan-rows floor` already emits the independently certified five-round bound. The stock compiler's `none` mode reproduced the original source bytes. Its `floor` export appended exactly one unguarded constraint on the original makespan and had SHA-256 `72d0021bf3a528dd083b70916c25d3eaae3a7fd2c9a52d4e4af5f29dcaf82a32`. The driver checked that removing the appended row recovered the entire source proto. This includes every original mode, constraint, objective and hint.
+
+We repeated both seeds using the actual compiler export for the proof stage and appended the optional-group rows to that export for the joint arm. The results were again 79/79 staged versus 80/79 joint at seed zero, and 134/79 in both arms at seed one. The independent certificate explains a bound the existing compiler already knows how to express. The improvement at seed zero came from how the compiler's proof and search models exchanged a newly found schedule. [Stock export run](staged-compiler-proof-native.json)
+
 ## Compiler scope
 
 The experiment changes the representation and use of scheduling constraints after the program graph has been selected. It leaves the set of instruction choices unchanged between arms. A bound over this graph covers exactly those choices. If an earlier SSA transformation introduces new legal alternatives, its output needs its own proof that the bound still holds. The compiler can carry a verified schedule forward as a hint whenever it replays on the receiving model. [Compiler stages](../../ARCHITECTURE.md) · [Count relaxation and exact scheduling](../general_decomposition_method.md)
@@ -35,3 +41,5 @@ study=docs/research/native-proof-strength
 python -m scripts.build_slot run --slot S --who staged-proof --purpose "Measure both unrestricted formulations" --minutes 4 -- \
   env PYTHONPATH=packages/cpsat_lab:. python "$study/staged_compiler_proof.py" new-results.json
 ```
+
+To exercise the production path, export the five-round program with the source recipe and the additional `--cpsat-makespan-rows floor` option. Pass `--case native --floor-model path/to/floor.pb` to the driver. [Native export recipe](../cpsat-lab-reduced/README.md)

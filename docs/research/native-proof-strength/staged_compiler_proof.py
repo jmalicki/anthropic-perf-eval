@@ -11,7 +11,7 @@ from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
 from cpsat_lab._model import load_model
-from endpoint import require
+from endpoint import read_model, require
 from joint_flow import hint_values, replay
 from mandatory_issue_window import certify
 from optimizer import MAX, linear
@@ -74,7 +74,27 @@ def bounded(model, goal, floor):
     return out
 
 
-def experiment(case, seed, budget):
+def checked_floor_export(source, path, goal, floor):
+    """Authenticate the exported delta against the independently derived floor."""
+    model = cp_model_pb2.CpModelProto.FromString(read_model(path))
+    require(len(model.constraints) == len(source.constraints) + 1, "expected one extra floor row")
+    row = model.constraints[-1]
+    require(
+        row.HasField("linear")
+        and not row.enforcement_literal
+        and list(row.linear.vars) == [goal]
+        and list(row.linear.coeffs) == [1]
+        and list(row.linear.domain) == [floor, MAX],
+        "production floor differs from the checked source consequence",
+    )
+    prefix = cp_model_pb2.CpModelProto()
+    prefix.CopyFrom(model)
+    del prefix.constraints[-1]
+    require(prefix == source, "removing the floor did not recover the exact source")
+    return model
+
+
+def experiment(case, seed, budget, floor_path=None):
     raw, search, pair_audit = make_candidate(case)
     source = cp_model_pb2.CpModelProto.FromString(raw)
     goal = makespan_index(source)
@@ -89,7 +109,14 @@ def experiment(case, seed, budget):
     best = max(certificates, key=lambda c: c["floor"])
     floor = best["floor"]
 
-    joint, joint_values = optimize(bounded(search, goal, floor), budget, seed)
+    verification_model = bounded(source, goal, floor)
+    joint_model = bounded(search, goal, floor)
+    if floor_path is not None:
+        verification_model = checked_floor_export(source, floor_path, goal, floor)
+        joint_model = cp_model_pb2.CpModelProto()
+        joint_model.CopyFrom(verification_model)
+        joint_model.constraints.extend(search.constraints[len(source.constraints) :])
+    joint, joint_values = optimize(joint_model, budget, seed)
     search_run, values = optimize(search, budget, seed, target=floor)
     for answer in (joint_values, values):
         if answer:
@@ -98,7 +125,8 @@ def experiment(case, seed, budget):
     check_run = None
     consumed = search_run["consumed"]
     if search_run["status"] != "OPTIMAL" and values and values[goal] == floor and consumed < budget:
-        final = bounded(source, goal, floor)
+        final = cp_model_pb2.CpModelProto()
+        final.CopyFrom(verification_model)
         final.ClearField("solution_hint")
         final.solution_hint.vars.extend(range(len(values)))
         final.solution_hint.values.extend(values)
@@ -117,6 +145,7 @@ def experiment(case, seed, budget):
         "seed": seed,
         "source_sha256": sha256(raw).hexdigest(),
         "original_hint": hint_values(source)[goal],
+        **({"compiler_floor_export_sha256": model_hash(verification_model)} if floor_path is not None else {}),
         "optional_lag_rows": len(search.constraints) - len(source.constraints),
         "search_model_sha256": pair_audit["candidate_sha256"],
         "certificate": {k: best[k] for k in ("engine", "release", "finish_lag", "count", "capacity", "floor")},
@@ -138,13 +167,15 @@ def main():
     parser.add_argument("--budget", type=float, default=8)
     parser.add_argument("--seed", type=int, nargs="+", default=[0, 1])
     parser.add_argument("--case", choices=EXPORTS, nargs="+", default=["native", "sorted"])
+    parser.add_argument("--floor-model", type=Path, help="use a compiler floor export for a single matching case")
     args = parser.parse_args()
+    require(args.floor_model is None or len(args.case) == 1, "one compiler floor export requires a single case")
     require(args.budget > 0 and math.isfinite(args.budget), "expected positive finite deterministic budget")
     require(not args.output.exists(), "output path already exists")
     results = []
     for case in args.case:
         for seed in args.seed:
-            result = experiment(case, seed, args.budget)
+            result = experiment(case, seed, args.budget, args.floor_model)
             results.append(result)
             print(
                 case,
