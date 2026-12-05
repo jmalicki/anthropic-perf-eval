@@ -1,0 +1,155 @@
+"""Lower certified-floor witnesses with the ordinary compiler and check their physical execution."""
+
+import argparse
+from collections import Counter
+import gzip
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from endpoint import require
+from optional_pair_reduced_calibration import EXPORTS
+from solver.count_bounds.replay import simulate_samples
+
+ROOT = Path(__file__).resolve().parents[3]
+RECIPES = {
+    "native": [
+        "--forest-height",
+        "4",
+        "--n-nodes",
+        "31",
+        "--batch-size",
+        "32",
+        "--rounds",
+        "5",
+        "--execution-contract",
+        "graded",
+        "--values-only",
+        "--merge-hash-stages",
+        "--index-form",
+        "mirrored",
+        "--cached-select",
+        "bits-flow",
+        "--select-bit-source",
+        "path",
+        "--cpsat-greedy-alap-slack",
+        "none",
+        "--cpsat-symmetry-rows",
+        "none",
+    ],
+    "sorted": [
+        "--forest-height",
+        "4",
+        "--batch-size",
+        "16",
+        "--rounds",
+        "3",
+        "--cpsat-lane-model",
+        "sorted",
+        "--cpsat-random-seed",
+        "0",
+    ],
+}
+
+
+def check_tape(work, case, assignment, makespan):
+    kernel_path = work / "kernel.json"
+    tape = json.loads(kernel_path.read_bytes())
+    schedule = json.loads((work / "schedule.json").read_bytes())
+    log = (work / "log.txt").read_text()
+    require(f"CP-SAT replay validated {len(assignment)} fixed values" in log, "missing native assignment validation")
+    require(
+        "PROVED - final stored words match the SSA program for all inputs" in log, "missing symbolic dataflow proof"
+    )
+    require("PASSED - memory contract frame-preserving holds on 4 samples" in log, "missing sampled frame replay")
+    require(schedule["total_cycles"] == makespan and not schedule["budget_exceeded"], "unexpected native schedule")
+    bundle_count = len(tape["instrs"])
+    samples = simulate_samples(tape)
+    require(all(sample["cycles"] == bundle_count for sample in samples["samples"]), "unexpected physical path length")
+    counts = Counter()
+    for bundle in tape["instrs"]:
+        counts.update({engine: len(slots) for engine, slots in bundle.items()})
+    return dict(
+        case=case,
+        model_sha256=sha256((work / "model.pb").read_bytes()).hexdigest(),
+        assignment_sha256=sha256((work / "solution.json").read_bytes()).hexdigest(),
+        kernel_sha256=sha256(kernel_path.read_bytes()).hexdigest(),
+        scheduled_ticks=makespan,
+        bundles=bundle_count,
+        pause_instructions=sum(slot[0] == "pause" for b in tape["instrs"] for slot in b.get("flow", [])),
+        issue_counts=dict(sorted(counts.items())),
+        peak_live_words=schedule["peak_live_words"],
+        symbolic_dataflow="proved",
+        frame_samples="passed",
+        simulator=samples,
+    )
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("solver_output", type=Path, help="directory created by floor_decision_search.py")
+    ap.add_argument("output", type=Path, help="new directory for tapes and receipts")
+    args = ap.parse_args()
+    out = args.output.resolve()
+    out.mkdir()
+    report = {}
+    files = sorted(args.solver_output.glob("*.assignment.json"))
+    require(bool(files), "no assignments found")
+    for file in files:
+        name = file.name.removesuffix(".assignment.json")
+        result = json.loads((args.solver_output / (name + ".json")).read_bytes())
+        case = result["case"]
+        values = file.read_bytes()
+        identity = sha256(values).hexdigest()
+        require(
+            result["calls"][-1]["assignment_sha256"] == identity and result["lower"] == result["upper"],
+            "expected the checked optimum assignment",
+        )
+        if identity in report:
+            require(
+                report[identity]["case"] == case and report[identity]["scheduled_ticks"] == result["upper"],
+                "assignment reused on different source or horizon",
+            )
+            report[identity]["runs"].append(name)
+            continue
+        work = out / name
+        work.mkdir()
+        source_file, expected = EXPORTS[case]
+        model = gzip.decompress(source_file.read_bytes())
+        require(sha256(model).hexdigest() == result["source_sha256"] == expected, "source digest differs")
+        (work / "model.pb").write_bytes(model)
+        (work / "solution.json").write_bytes(values)
+        cmd = [
+            sys.executable,
+            str(ROOT / "generate_ssa_kernel.py"),
+            *RECIPES[case],
+            "--cpsat-workers",
+            "1",
+            "--cpsat-deterministic-time",
+            "1",
+            "--cpsat-objective",
+            "makespan",
+            "--output-json",
+            str(work / "schedule.json"),
+            "--save-kernel",
+            str(work / "kernel.json"),
+        ]
+        with (work / "log.txt").open("w") as log:
+            subprocess.run(
+                cmd,
+                check=True,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                cwd=ROOT,
+                env={**os.environ, "CPSAT_REPLAY_DIR": str(work)},
+            )
+        report[identity] = check_tape(work, case, json.loads(values), result["upper"])
+        report[identity]["runs"] = [name]
+    (out / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()
