@@ -21,6 +21,8 @@ def stream(
     bank_pointers=None,
     extend=False,
     bank_offsets=(159, 167),
+    two_anchor_groups=frozenset(),
+    dual_reload=False,
 ):
     after = defaultdict(list, {t: list(bs) for t, bs in prefix.items()})
     before = defaultdict(list)
@@ -52,6 +54,22 @@ def stream(
         setup += [{"load": [["const", tree, 4]]}, {"load": [["load", tree, tree]]}]
         for k in range(16):
             setup.append({"flow": [["add_imm", banks[k // 8][k % 8], tree, bank_offsets[k // 8] + k % 8]]})
+    if two_anchor_groups:
+        check(not embed and len(bank_offsets) == 3, "two-anchor memory requires two real banks and a backed sink")
+        sink = extra.reg()
+        scalar = extra.reg(1)
+        if dual_reload:
+            delta = extra.reg()
+            alternate = extra.reg()
+            setup += [
+                {"load": [["const", scalar, bank_offsets[2] - bank_offsets[0]]]},
+                {"valu": [["vbroadcast", delta, scalar]]},
+                {"valu": [["+", alternate, banks[0][0], delta]]},
+            ]
+        else:
+            setup += [{"flow": [["add_imm", scalar, tree, bank_offsets[2]]]}, {"valu": [["vbroadcast", sink, scalar]]}]
+        extra.captures = set()
+        zero = extra.reg(1)
     coeff = {}
     if negative_four is not None:
         coeff[-4] = negative_four
@@ -95,7 +113,8 @@ def stream(
         check(bool(available), "more live gather packs than backed banks")
         bank = min(available, key=lambda j: until[j]) if embed else available[0]
         reservations.append((group, bank, first, last))
-        until[bank] = last
+        until[bank] = max(last, group[2][1] + 1) if group[0] in two_anchor_groups and not dual_reload else last
+    alt_end = -1
     for index, ((g, parents, high, target, low), bank, first, last) in enumerate(reservations):
         ops = [
             o
@@ -111,10 +130,19 @@ def stream(
         deadline = min(hs["cycle"], next_owner) - 1
         anchor = extra.reg()
         reload_date = last
+        temporaries = []
         for lane, parent in enumerate(parents):
             ptr = slot(parent)[1] + 3
             tick = parent["cycle"]
             operation = ["store", banks[bank][lane], ptr]
+            if g in two_anchor_groups and dual_reload:
+                check(alt_end < first, "alternate bank occupied")
+                after[tick].append({"store": [["store", alternate + lane, ptr + 1]]})
+            elif g in two_anchor_groups:
+                temp = extra.reg(1)
+                extra.captures.add(temp)
+                temporaries.append(temp)
+                after[tick].append({"alu": [["+", temp, ptr + 1, zero]]})
             placed = False
             if embed:
                 for date in range(tick + 1, deadline + 1):
@@ -133,6 +161,37 @@ def stream(
                         break
             if not placed:
                 after[tick].append({"store": [operation]})
+        if g in two_anchor_groups:
+            gate = max(last, high[1] + 1)
+            check(gate < hs["cycle"], "bank conditional not early")
+            check(
+                all(
+                    a + n <= high[0] or a >= high[0] + 8
+                    for date in range(gate + 1, hs["cycle"])
+                    for eng, slots in staged[date].items()
+                    for op in slots
+                    for a, n in slot_effects(eng, op)[0]
+                ),
+                "high predicate was overwritten",
+            )
+            selected = extra.reg()
+            if dual_reload:
+                alt_end = last
+                loaded = extra.reg()
+                after[last].append({"load": [["vload", selected, alternate], ["vload", loaded, banks[bank][0]]]})
+                after[gate].append({"flow": [["vselect", anchor, high[0], selected, loaded]]})
+                edits(hs, None)
+                edits(mid, None)
+                edits(lo, ["multiply_add", target, low[0], coeff[-4], anchor])
+                continue
+            after[gate].append({"flow": [["vselect", selected, high[0], banks[bank][0], sink]]})
+            for i in range(0, 8, 2):
+                after[gate].append({"store": [["store", selected + j, temporaries[j]] for j in (i, i + 1)]})
+            after[gate].append({"load": [["vload", anchor, banks[bank][0]]]})
+            edits(hs, None)
+            edits(mid, None)
+            edits(lo, ["multiply_add", target, low[0], coeff[-4], anchor])
+            continue
         reload = ["vload", anchor, banks[bank][0]]
         open_load = (
             next(
@@ -228,3 +287,40 @@ def extend_bits(code, gates, extra):
     for t, i in sorted(removals, reverse=True):
         recolored[t]["flow"].pop(i)
     return recolored
+
+
+def forward_captures(code, extra):
+    """Forward the actual loaded pointer version when the relaid slot survives."""
+    births = {v[1]: t for t, b in enumerate(code) for v in b.get("alu", ()) if v[1] in extra.captures}
+    check(set(births) == extra.captures, "missing capture")
+    n = extra.next
+    layout = ScratchLayout(code, n)
+    bases = {r: c.origin for r, c in layout.components.items()}
+    roots = set()
+    for _, eng, sl, operands in layout.slots:
+        if eng == "alu" and sl[1] in births:
+            roots.add(layout.root(next(v for f, v, _ in operands if f == 2)))
+    for r in sorted(roots):
+        bases[r] = extra.reg(layout.components[r].width)
+    out = layout.lower(bases)
+    verify_versions(code, out, n, extra.next)
+    survived = 0
+    for tick, b in enumerate(out):
+        for op in b.get("store", ()):
+            if op[0] != "store" or op[2] not in births:
+                continue
+            home = op[2]
+            t = births[home]
+            (copy,) = [v for v in out[t]["alu"] if v[1] == home]
+            if any(
+                start <= copy[2] < start + width
+                for j in range(t, tick)
+                for e, slots in out[j].items()
+                for v in slots
+                for start, width in slot_effects(e, v)[0]
+            ):
+                survived += 1
+            else:
+                op[2] = copy[2]
+                out[t]["alu"].remove(copy)
+    return [b for b in out if any(b.values())], survived

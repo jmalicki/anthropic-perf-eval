@@ -8,13 +8,16 @@ from scripts.research.scratch_reuse_distance import trace
 from discover import register
 
 
-def check_layout(layout):
-    check(tuple(layout.banks) == (31, 71), "different bank regions")
+DEFAULT_PARAMS = (71, 4, 16, 24, -40, 40)
+
+
+def check_layout(layout, params=DEFAULT_PARAMS):
+    a, delta, sx, sy, kx, ky = params
     for r in range(32):
         h0, h1, h2 = (int(b) for b in f"{7 - r // 4:03b}")
         h3, h4 = (int(b) for b in f"{3 - r % 4:02b}")
-        p3 = 7 + 64 + 4 * h0 + (-24 if h1 else -16) * (-2 + h2)
-        p5 = p3 + (-40 if h3 else 40) * (-2 + h4)
+        p3 = a + delta * h0 + (-sy if h1 else -sx) * (-2 + h2)
+        p5 = p3 + (-ky if h3 else -kx) * (-2 + h4)
         check(layout.d3[r // 4] == p3 and layout.d5[r] == p5, "row-coordinate mismatch")
 
 
@@ -108,7 +111,8 @@ def dce(code):
     return result[::-1], removed
 
 
-def rewrite(code, extra, ports, retained):
+def rewrite(code, extra, ports, retained, params=DEFAULT_PARAMS):
+    a, delta, sx, sy, kx, ky = params
     ids = {id(sl): (t, e, i) for t, b in enumerate(code) for e, ss in b.items() for i, sl in enumerate(ss)}
     finals = {}
     for g in range(32):
@@ -139,11 +143,11 @@ def rewrite(code, extra, ports, retained):
     tree = extra.reg(1)
     setup += [block("load", ["const", tree, 4]), block("load", ["load", tree, tree])]
     vec = {}
-    for k in (71, 75, -16, -24, 40, -40, -2):
+    for k in (a, a + delta, -sx, -sy, -kx, -ky, -2):
         s = extra.reg(1)
         v = extra.reg()
         vec[k] = v
-        if k in (71, 75):
+        if k in (a, a + delta):
             setup.append(block("flow", ["add_imm", s, tree, k]))
         else:
             setup.append(block("load", ["const", s, k & 0xFFFFFFFF]))
@@ -184,13 +188,13 @@ def rewrite(code, extra, ports, retained):
                 base = extra.reg()
                 scale = extra.reg()
                 check(max(tx, ty) < t, "early coordinate decisions not ready")
-                after[tx].append(block("flow", ["vselect", base, x, vec[75], vec[71]]))
-                after[ty].append(block("flow", ["vselect", scale, y, vec[-24], vec[-16]]))
+                after[tx].append(block("flow", ["vselect", base, x, vec[a + delta], vec[a]]))
+                after[ty].append(block("flow", ["vselect", scale, y, vec[-sy], vec[-sx]]))
             else:
                 x, tx, _ = bits(g, rs[0])
                 scale = extra.reg()
                 check(tx < t, "R5 high digit not ready")
-                after[tx].append(block("flow", ["vselect", scale, x, vec[-40], vec[40]]))
+                after[tx].append(block("flow", ["vselect", scale, x, vec[-ky], vec[-kx]]))
                 p3 = finals[g, 3]
                 base = locate(p3)[1]
                 for date in range(p3[0] + 1, t):
