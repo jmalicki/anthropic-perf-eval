@@ -30,6 +30,8 @@ The existing scheduler option `--cpsat-makespan-rows floor` already emits the in
 
 We repeated both seeds using the actual compiler export for the proof stage and appended the optional-group rows to that export for the joint arm. The results were again 79/79 staged versus 80/79 joint at seed zero, and 134/79 in both arms at seed one. The independent certificate explains a bound the existing compiler already knows how to express. The improvement at seed zero came from how the compiler's proof and search models exchanged a newly found schedule. [Stock export run](staged-compiler-proof-native.json)
 
+After the run, replacing the stock floor model's hint with the previously lowered 79-cycle assignment reconstructed the exact verification input hash `49978f876f4bb0ab4a3860decf8152e9a550e60d7edfb2c2b0d5abdb769c2242`. Because the serialized hint contains all 3,338 coordinates, this ties the newly discovered schedule to the compiler's existing physical tape and replay. The archived witness was used only for this retrospective identity check. [Physical lowering and replay](optional-windows.md#reduced-compiler-objective)
+
 ## Compiler scope
 
 The experiment changes the representation and use of scheduling constraints after the program graph has been selected. It leaves the set of instruction choices unchanged between arms. A bound over this graph covers exactly those choices. If an earlier SSA transformation introduces new legal alternatives, its output needs its own proof that the bound still holds. The compiler can carry a verified schedule forward as a hint whenever it replays on the receiving model. [Compiler stages](../../ARCHITECTURE.md) · [Count relaxation and exact scheduling](../general_decomposition_method.md)
