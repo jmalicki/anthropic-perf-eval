@@ -90,10 +90,10 @@ whole program.
 
 Run from the repository with the exact pinned native tape and SSA export.
 The checker validates both input hashes before tracing and writes its
-outputs to new paths only.
+outputs into a new directory. With `--diagnostic` it also writes the tape.
 
 ```sh
 python -m scripts.research.native_raw_d5_restore \
   "$NATIVE_DIR/native.kernel.json" "$NATIVE_DIR/native.ssa.json" \
-  --output "$OUT/receipt.json" --diagnostic-tape "$OUT/restore-tape.json"
+  --output-dir "$OUT" --diagnostic
 ```

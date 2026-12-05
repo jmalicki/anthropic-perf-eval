@@ -120,7 +120,7 @@ def coverage(setup, banks):
     return words, selected
 
 
-def run(tape_path, ssa_path, diagnostic_path=None):
+def run(tape_path, ssa_path, diagnostic=False):
     tape_bytes, ssa_bytes = tape_path.read_bytes(), ssa_path.read_bytes()
     if sha256(tape_bytes).hexdigest() != TAPE_SHA or sha256(ssa_bytes).hexdigest() != SSA_SHA:
         raise ValueError("the diagnostic requires the pinned native tape and SSA export")
@@ -230,9 +230,10 @@ def run(tape_path, ssa_path, diagnostic_path=None):
         ],
     }
 
-    if diagnostic_path is not None:
-        result["diagnostic"] = run_diagnostic(native, rows, edits, diagnostic_path)
-    return result
+    tape_bytes = None
+    if diagnostic:
+        result["diagnostic"], tape_bytes = run_diagnostic(native, rows, edits)
+    return result, tape_bytes
 
 
 def symbolic_state(abi, kernel):
@@ -323,7 +324,7 @@ def record_fields():
     return fields
 
 
-def run_diagnostic(kernel, rows, edits, output_path):
+def run_diagnostic(kernel, rows, edits):
     """Insert a D5 lease and raw restore into a copy of the captured native tape."""
     original = kernel["instrs"]
     captured = deepcopy(original)
@@ -381,8 +382,7 @@ def run_diagnostic(kernel, rows, edits, output_path):
             if candidate[values : values + kernel["batch_size"]] != reference[values : values + kernel["batch_size"]]:
                 raise ValueError(f"{abi.__name__}/{seed}: reference Values differ")
             samples.append({"abi": abi.__name__, "seed": seed, "full_memory_matches": True})
-    with output_path.open("x") as output:
-        json.dump(kernel | {"instrs": code}, output, separators=(",", ":"))
+    tape_bytes = json.dumps(kernel | {"instrs": code}, separators=(",", ":")).encode()
     return {
         "description": "fixed-tape diagnostic; original D5 consumers keep their existing locations",
         "base_ticks": len(original),
@@ -394,9 +394,9 @@ def run_diagnostic(kernel, rows, edits, output_path):
         "highest_scratch": pointer,
         "phase_peaks": [max(row[i] for row in live) for i in range(2)],
         "symbolic_restore": restores_proved,
-        "diagnostic_sha256": sha256(output_path.read_bytes()).hexdigest(),
+        "diagnostic_sha256": sha256(tape_bytes).hexdigest(),
         "samples": samples,
-    }
+    }, tape_bytes
 
 
 def replay_memory(abi, code, memory, cuts):
@@ -419,11 +419,17 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("tape", type=Path)
     ap.add_argument("ssa", type=Path)
-    ap.add_argument("--output", type=Path, required=True)
-    ap.add_argument("--diagnostic-tape", type=Path)
+    ap.add_argument("--output-dir", type=Path, required=True, help="new directory for the receipt and optional tape")
+    ap.add_argument("--diagnostic", action="store_true")
     args = ap.parse_args()
-    result = run(args.tape, args.ssa, args.diagnostic_tape)
-    with args.output.open("x") as output:
+    if args.output_dir.exists() or args.output_dir.is_symlink():
+        ap.error("--output-dir must be new")
+    result, tape_bytes = run(args.tape, args.ssa, args.diagnostic)
+    args.output_dir.mkdir()
+    if tape_bytes is not None:
+        with (args.output_dir / "restore-tape.json").open("xb") as output:
+            output.write(tape_bytes)
+    with (args.output_dir / "receipt.json").open("x") as output:
         json.dump(result, output, indent=2)
         output.write("\n")
 
