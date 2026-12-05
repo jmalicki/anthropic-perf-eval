@@ -50,12 +50,24 @@ def main():
         emit(options)
         source = json.loads(out.read_text())
         problem, recipes, scope = discover(source, rows=rows, options=options)
-        selection = choose(problem)
+        if problem is None:
+            recipes = {"native": {"packet_records": []}}
+            selection = {
+                "status": "NO_MATCH",
+                "objective": None,
+                "objective_lower": None,
+                "deterministic_time": 0.0,
+                "covers": [],
+            }
+        else:
+            selection = choose(problem)
         open_names = [name for name in recipes if any(name in cover for cover in selection["covers"])]
         arms = []
         trials = list(recipes.items())
         if args.cpsat:
-            trials = [(name, recipes[name]) for name in ("native", "packed/mirrored", "relative/parent-cursor")]
+            requested = ("native", "packed/mirrored", "relative/parent-cursor")
+            arms.extend({"name": name, "status": "unavailable"} for name in requested if name not in recipes)
+            trials = [(name, recipes[name]) for name in requested if name in recipes]
             trials += [("open:" + name, recipes[name]) for name in open_names]
         for name, recipe in trials:
             trial = options | recipe
@@ -78,6 +90,11 @@ def main():
                 arms.append(
                     {"name": name, "status": "scratch_budget_exceeded", "reason": str(exc), "unplaced_issues": counts}
                 )
+                continue
+            except RuntimeError as exc:
+                if not args.cpsat or "CP-SAT scheduling failed (Unknown, deterministic budget," not in str(exc):
+                    raise
+                arms.append({"name": name, "status": "unknown", "reason": str(exc), "unplaced_issues": counts})
                 continue
             result = verify(out, source, recipe["packet_records"], tape, ctx, trial)
             extra = (
