@@ -502,7 +502,7 @@ mod tests {
         use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
         use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
         use crate::kernel_builder::pipeline::PipelineContext;
-        use crate::kernel_builder::transform::tests::replay_lowered_fixture;
+        use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
         use crate::schedule_constraints::ScheduleConstraint;
         use crate::types::{SlotVal, SsaOp};
 
@@ -518,13 +518,19 @@ mod tests {
             assert_eq!(offer_loaded_address_field(&mut ctx).unwrap(), 1);
             let pause = include_pause.then(|| {
                 let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
-                let pack = ctx.alt_groups[0].inline_ops[0];
-                let index = ctx.ops.iter().position(|op| op.id == pack).unwrap();
-                ctx.ops[index].dep_ids.insert(id);
                 ctx.ops.insert(0, SsaOp::new(id, Engine::Flow, Opcode::Pause, None, Vec::new()));
                 id
             });
             if let Some(id) = pause {
+                let roots = |op: &SsaOp| op.engine == Engine::Store;
+                let pack = ctx.alt_groups[0].inline_ops[0];
+                let prefix = ctx.ops.iter().find(|op| op.id == pack).unwrap().srcs[2].as_vreg().unwrap();
+                let mut ordered = ctx.ops.clone();
+                ordered.iter_mut().find(|op| op.dest == Some(prefix)).unwrap().dep_ids.insert(id);
+                let error =
+                    Expansion::build(&ordered, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap_err();
+                assert!(error.contains("would remove explicit precedence"), "{error}");
+
                 let mut groups = ctx.alt_groups.clone();
                 groups.push(AltGroup {
                     inline_ops: vec![id],
@@ -535,7 +541,6 @@ mod tests {
                         .map(|name| AltImpl { name: name.into(), ops: Vec::new(), outputs: Vec::new() })
                         .collect(),
                 });
-                let roots = |op: &SsaOp| op.engine == Engine::Store;
                 let error = Expansion::build(&ctx.ops, &groups, &roots, Some(&ctx.vector_group_lanes)).unwrap_err();
                 assert!(error.contains("cannot mix with optional effects"), "{error}");
             }
@@ -623,7 +628,7 @@ mod tests {
     fn schedules_and_physically_replays_fixed_and_open_programs() {
         use crate::cpsat_scheduler::CpsatStatus;
         use crate::kernel_builder::pipeline::PipelineContext;
-        use crate::kernel_builder::transform::tests::replay_lowered_fixture;
+        use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
 
         let mut scratch = None;
         for (rewritten, open) in [(false, false), (true, false), (false, true)] {

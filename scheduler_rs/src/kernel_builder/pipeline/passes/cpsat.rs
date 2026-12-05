@@ -25,11 +25,6 @@ impl Pass for CpSatSchedulePass {
         let cpsat_pipeline_config =
             ctx.config.cpsat.as_ref().ok_or_else(|| "CpSatSchedulePass requires cpsat config".to_string())?;
 
-        if cpsat_pipeline_config.tuning.loaded_address_field_choice && ctx.subprogram.is_none() {
-            let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(ctx)?;
-            ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
-        }
-        let cpsat_pipeline_config = ctx.config.cpsat.as_ref().expect("CP-SAT config");
         let enable_valu_shift = ctx.config.compiler.enable_valu_shift;
         // A cut sub-program's live-ins at declared addresses hold those words throughout, as
         // address assignment reserves them (`fixed_vregs`): they come off the budget instead of
@@ -82,10 +77,8 @@ impl Pass for CpSatSchedulePass {
             .collect();
         let select_hints = if select_hints_set.is_empty() { None } else { Some(&select_hints_set) };
 
-        // Forced shifts
-        let forced_shifts = cpsat_pipeline_config.forced_shifts.as_ref();
-
-        let greedy_budget_exceeded = ctx.greedy_metrics.budget_exceeded;
+        let greedy_budget_exceeded =
+            ctx.greedy_metrics.budget_exceeded || (scratch_budget > 0 && ctx.greedy_metrics.peak_live > scratch_budget);
 
         // Reset cycles before CP-SAT
         for op in &mut ctx.ops {
@@ -94,6 +87,22 @@ impl Pass for CpSatSchedulePass {
 
         let enable_cse = cpsat_pipeline_config.enable_cse_groups;
         let mut cse_groups = if enable_cse { build_cse_groups(&ctx.ops) } else { vec![] };
+        if ctx.subprogram.is_none() && cse_groups.is_empty() {
+            crate::kernel_builder::transform::rematerialize::offer(
+                &ctx.ops,
+                &ctx.vector_group_lanes,
+                &mut ctx.vreg_count,
+                &mut ctx.alt_groups,
+                &cpsat_config,
+                greedy_budget_exceeded,
+            );
+        }
+        if cpsat_config.tuning.loaded_address_field_choice && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(ctx)?;
+            ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
+        }
+        let cpsat_pipeline_config = ctx.config.cpsat.as_ref().expect("CP-SAT config");
+        let forced_shifts = cpsat_pipeline_config.forced_shifts.as_ref();
         let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
         let const_add_imm_hints: std::collections::HashSet<usize> = ctx
             .greedy_decisions
@@ -188,6 +197,12 @@ impl Pass for CpSatSchedulePass {
             &mut cpsat_result.schedule_constraints,
             &mut cse_groups,
         )?;
+
+        // The offers describe pre-resolution operation IDs. A later pass
+        // must discover its alternatives against the resolved SSA.
+        if cpsat_result.alt_resolution.is_some() {
+            ctx.alt_groups.clear();
+        }
 
         let cycles = cpsat_result.makespan;
 

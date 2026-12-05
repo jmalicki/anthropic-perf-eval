@@ -211,7 +211,7 @@ mod tests {
     use crate::cpsat_scheduler::alt_groups::{Expansion, Optional};
     use crate::kernel_builder::pipeline::PipelineConfig;
     #[cfg(feature = "cpsat")]
-    use crate::kernel_builder::transform::tests::replay_lowered_fixture;
+    use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
 
     fn fixture(mask: u32, selects: i64, shared_selects: i64) -> PipelineContext {
