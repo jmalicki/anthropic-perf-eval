@@ -197,6 +197,9 @@ pub fn apply_transform_with(
             rule_outcome((program, report))
         }
         TransformKind::AffinePacketAddress => rule_outcome(apply_affine_packet_address(program, layout()?, None, false, None)?),
+        TransformKind::AffineDisplacement => rule_outcome(
+            crate::kernel_builder::transform::affine_displacement::apply(program)?,
+        ),
         TransformKind::TreeAccess => {
             return Err("transform tree-access needs the emitter's instantiation record: it runs only in \
                         TransformPass, first, on a program from the kernel builder"

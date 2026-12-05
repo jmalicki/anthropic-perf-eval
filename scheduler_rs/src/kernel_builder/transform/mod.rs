@@ -40,6 +40,7 @@
 
 pub mod apply;
 pub mod address_forms;
+pub(crate) mod affine_displacement;
 pub(crate) mod affine_packet_address;
 pub(crate) mod two_bit_path;
 pub(crate) mod coalesce_loads;

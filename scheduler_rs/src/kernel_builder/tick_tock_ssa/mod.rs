@@ -1940,6 +1940,17 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if cpsat_config.tuning.affine_displacement_choice {
+            if window_probe_spec.is_some() {
+                return Err(KernelBuilderError::Other(
+                    "Affine displacement offers require a whole-kernel solve without a window probe".into(),
+                ));
+            }
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = crate::kernel_builder::transform::affine_displacement::offer(&mut ctx, first_vreg)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("affine-displacement-choice".into(), count));
+        }
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
             .filter(|lanes| !lanes.is_empty());

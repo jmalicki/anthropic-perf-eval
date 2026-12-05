@@ -409,6 +409,11 @@ impl Surgery {
         &self.program.vector_group_lanes
     }
 
+    /// Reserve consecutive VReg IDs for operations built outside the editor.
+    pub(super) fn reserve_vregs(&mut self, count: u32) {
+        self.next_vreg_id += count;
+    }
+
     /// A VReg never used before.
     ///
     /// # Arguments
