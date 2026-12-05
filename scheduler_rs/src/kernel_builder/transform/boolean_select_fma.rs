@@ -457,7 +457,7 @@ mod tests {
         let (open, open_hint, open_scratch) = solve(true);
         assert_eq!(fixed_hint, open_hint);
         assert_eq!(fixed_scratch, open_scratch);
-        assert!(open <= fixed, "the original fixed-instruction optimum remains available");
+        assert_eq!((fixed, open), (15, 9));
     }
 
     #[cfg(feature = "cpsat")]
