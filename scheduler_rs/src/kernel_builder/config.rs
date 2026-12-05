@@ -2287,6 +2287,8 @@ pub enum TransformKind {
     FusedLoadWindow,
     /// Compute a terminal packed-tree address through flow selects of shared offsets.
     AffinePacketAddress,
+    /// Force proven Boolean affine joins before scheduling.
+    AffineBitJoin,
     /// Compute a two-bit path update through vector flow selects.
     TwoBitPath,
     /// Discover legal bank route sites without changing SSA.
@@ -2317,7 +2319,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 35] = [
+    pub const ALL: [TransformKind; 36] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2340,6 +2342,7 @@ impl TransformKind {
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
         TransformKind::AffinePacketAddress,
+        TransformKind::AffineBitJoin,
         TransformKind::TwoBitPath,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
@@ -2395,6 +2398,7 @@ impl TransformKind {
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",
             TransformKind::AffinePacketAddress => "affine-packet-address",
+            TransformKind::AffineBitJoin => "affine-bit-join",
             TransformKind::TwoBitPath => "two-bit-path",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
@@ -2709,7 +2713,8 @@ impl KernelConfig {
                 TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::PointerIncrements
-                    | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
+                    | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit
+                    | TransformKind::AffineBitJoin));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }

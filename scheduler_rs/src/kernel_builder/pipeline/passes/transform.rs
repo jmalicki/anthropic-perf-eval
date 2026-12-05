@@ -197,6 +197,7 @@ pub fn apply_transform_with(
             rule_outcome((program, report))
         }
         TransformKind::AffinePacketAddress => rule_outcome(apply_affine_packet_address(program, layout()?, None, false, None)?),
+        TransformKind::AffineBitJoin => rule_outcome(crate::kernel_builder::transform::affine_bit_join::force(program)?),
         TransformKind::TreeAccess => {
             return Err("transform tree-access needs the emitter's instantiation record: it runs only in \
                         TransformPass, first, on a program from the kernel builder"
@@ -258,14 +259,17 @@ impl Pass for TransformPass {
         let mut transforms = ctx.config.compiler.transforms.clone();
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
         let address_cse = transforms.contains(&TransformKind::AddressCse);
-        transforms.retain(|&transform| !matches!(transform, TransformKind::LatePureCse | TransformKind::AddressCse));
+        let affine_join = transforms.contains(&TransformKind::AffineBitJoin);
+        transforms.retain(|&transform| !matches!(
+            transform, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::AffineBitJoin
+        ));
         let ordinal = ctx.config.compiler.route_lane_site;
         if ordinal.is_some() && !matches!(
             transforms.last(), Some(TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne)
         ) {
             return Err("route_lane_site requires a terminal one-site lane routing transform".into());
         }
-        if transforms.is_empty() && !late_cse && !address_cse && ctx.config.compiler.address_forms.is_empty() {
+        if transforms.is_empty() && !late_cse && !address_cse && !affine_join && ctx.config.compiler.address_forms.is_empty() {
             return Ok("none".into());
         }
         if transforms.iter().rev().skip(1).any(|t| {
@@ -438,6 +442,7 @@ impl Pass for TransformPass {
                         ) => String::new(),
                         (None, TransformKind::TwoBitPath) => " (no live proven two-bit index update)".into(),
                         (None, TransformKind::AffinePacketAddress) => " (no exclusive three-bit packet address)".into(),
+                        (None, TransformKind::AffineBitJoin) => " (no private affine join with reusable bias operands)".into(),
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
                         (None, TransformKind::EarlySelectBit) => " (no qualifying branch bit for a live cached select predicate)".into(),
@@ -569,6 +574,30 @@ impl Pass for TransformPass {
             ctx.zero_vreg = p.zero_vreg;
             ctx.vector_group_lanes = p.vector_group_lanes;
             ctx.transform_sites.push(("address-cse".into(), outcome.sites));
+            summaries.push(outcome.summary);
+        }
+        if affine_join {
+            // Deferred equal addresses can expose affine chains even when
+            // the earlier emitted pointer uses a different representation.
+            let program = SsaProgram {
+                ops: ctx.ops.clone(),
+                vreg_def: ctx.vreg_def.clone(),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: ctx.const_alternatives.clone(),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes.clone(),
+            };
+            let (program, outcome) = apply_transform_with(program, TransformKind::AffineBitJoin, batch_size, n_nodes)?;
+            if ctx.config.verbose || ctx.config.greedy_verbose {
+                eprintln!("[transform] {}", outcome.summary);
+            }
+            ctx.ops = program.ops;
+            ctx.vreg_def = program.vreg_def;
+            ctx.vreg_count = program.vreg_count;
+            ctx.const_alternatives = program.const_alternatives;
+            ctx.zero_vreg = program.zero_vreg;
+            ctx.vector_group_lanes = program.vector_group_lanes;
+            ctx.transform_sites.push(("affine-bit-join".into(), outcome.sites));
             summaries.push(outcome.summary);
         }
         Ok(summaries.join("; "))

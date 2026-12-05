@@ -2,13 +2,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
+use crate::cpsat_scheduler::alt_groups::{resolve, AltGroup, AltImpl, AltResolution, Expansion};
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
-use crate::kernel_builder::pipeline::PipelineContext;
+use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
+use crate::kernel_builder::SsaProgram;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 
 use super::graph::SsaGraph;
+use super::report::{dce_counts, RuleReport};
 use super::values::{MemoryLayout, ValueFacts};
+use super::Surgery;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Affine {
@@ -394,16 +397,73 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     Ok(count)
 }
 
+/// Select the same proven implementation before greedy or CP-SAT scheduling.
+/// The normal dependency and DCE passes run again after the transform.
+pub(crate) fn force(program: SsaProgram) -> Result<(SsaProgram, RuleReport), String> {
+    let mut report = RuleReport { rule: "affine-bit-join", ..Default::default() };
+    if let Err(reason) = Surgery::check(&program) {
+        report.refused = Some(reason);
+        return Ok((program, report));
+    }
+    let before = dce_counts(&program);
+    let mut cfg = PipelineConfig::default();
+    // Eager selection removes the matched partial FMA by request. Surviving
+    // shiftable producers are still scheduled under the caller's configuration.
+    cfg.compiler.enable_valu_shift = false;
+    let mut ctx = PipelineContext::new(program, cfg);
+    compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
+    let sites = offer(&mut ctx, 0)?;
+    let ops = if sites > 0 {
+        let selection = AltResolution { chosen: vec![1; sites], ..Default::default() };
+        let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
+        let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes))?;
+        report.sites.insert("late-bit affine join", sites);
+        resolve(&expansion, &[], &selection)?
+    } else {
+        ctx.ops
+    };
+    let ids: HashMap<_, _> = ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
+    let mut ops = ops;
+    let mut vreg_def = HashMap::new();
+    for (index, op) in ops.iter_mut().enumerate() {
+        op.id = index;
+        op.select_choice_parent = op.select_choice_parent.and_then(|parent| ids.get(&parent).copied());
+        op.dep_ids.clear();
+        op.vselect_only_deps.clear();
+        op.fma_only_deps.clear();
+        if let Some(dest) = op.dest {
+            vreg_def.insert(dest, index);
+        }
+    }
+    let program = SsaProgram {
+        ops,
+        vreg_def,
+        vreg_count: ctx.vreg_count,
+        const_alternatives: ctx.const_alternatives,
+        zero_vreg: ctx.zero_vreg,
+        vector_group_lanes: ctx.vector_group_lanes,
+    };
+    if sites > 0 {
+        match before.and_then(|before| Ok((before, dce_counts(&program)?))) {
+            Ok((before, after)) => report.close(&before, &after),
+            Err(reason) => report.cost_error = Some(reason),
+        }
+    }
+    Ok((program, report))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel_builder::pipeline::PipelineConfig;
-    use crate::kernel_builder::{SsaEmitContext, SsaProgram};
+    use crate::kernel_builder::SsaEmitContext;
+    use crate::types::{MemLocation, MemRegion};
 
     fn fixture(mask: i64, palettes: bool, shared: bool, separate_weight: bool) -> PipelineContext {
         let mut e = SsaEmitContext::new();
         let zero = e.reserve_zero_vreg();
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, 0));
         let base = e.emit_load(zero);
+        e.set_next_mem_loc(MemLocation::block(MemRegion::Tree, 0, 8));
         let input = e.emit_vload(zero);
         let mask = e.emit_const_choice(mask);
         let mask = e.emit_vbroadcast(mask);
@@ -424,8 +484,10 @@ mod tests {
             let sy = e.emit_vbroadcast(a7);
             let sn = e.emit_vbroadcast(a9);
             let out = e.emit_const_choice(8);
+            e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
             e.emit_vstore(out, sy);
             let out = e.emit_const_choice(16);
+            e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 8, 8));
             e.emit_vstore(out, sn);
         }
         let bias = e.emit_vselect(early, yes, no);
@@ -434,9 +496,11 @@ mod tests {
         let inner = e.emit_fma(input, inner_weight, bias);
         let result = e.emit_fma(late, weight, inner);
         let out = e.emit_const_choice(24);
+        e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 16, 8));
         e.emit_vstore(out, result);
         if shared {
             let out = e.emit_const_choice(32);
+            e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 24, 8));
             e.emit_vstore(out, inner);
         }
         compute_ssa_dependencies(&mut e.ops, &e.vreg_def, e.zero_vreg, Some(&e.vector_group_lanes));
@@ -453,6 +517,84 @@ mod tests {
             },
             config,
         )
+    }
+
+    fn unplaced_fixture(palettes: bool, shared: bool) -> SsaProgram {
+        let mut ctx = fixture(1, palettes, shared, false);
+        for op in &mut ctx.ops {
+            op.dep_ids.clear();
+        }
+        SsaProgram {
+            ops: ctx.ops,
+            vreg_def: ctx.vreg_def,
+            vreg_count: ctx.vreg_count,
+            const_alternatives: ctx.const_alternatives,
+            zero_vreg: ctx.zero_vreg,
+            vector_group_lanes: ctx.vector_group_lanes,
+        }
+    }
+
+    #[test]
+    fn eager_transform_uses_the_existing_recipe_and_keeps_unmatched_values() {
+        let (rewritten, report) = force(unplaced_fixture(true, false)).unwrap();
+        assert_eq!(report.n_sites(), 1);
+        assert_eq!(rewritten.ops.iter().filter(|op| op.opcode == Opcode::MultiplyAdd).count(), 1);
+        assert_eq!(rewritten.ops.iter().filter(|op| op.opcode == Opcode::Vselect).count(), 3);
+        Surgery::check(&rewritten).unwrap();
+        for (palette, shared) in [(false, false), (true, true)] {
+            let (original, report) = force(unplaced_fixture(palette, shared)).unwrap();
+            assert_eq!(report.n_sites(), 0);
+            assert_eq!(original.ops.iter().filter(|op| op.opcode == Opcode::MultiplyAdd).count(), 2);
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn original_eager_and_open_compile_and_replay_at_the_same_budget() {
+        use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, CpsatTuning};
+        use crate::kernel_builder::config::TransformKind;
+        use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+        use crate::kernel_builder::transform::{interp, tests_lowered_fixture::replay_lowered_fixture};
+
+        for (mode, eager, open) in [("original", false, false), ("forced", true, false), ("open", false, true)] {
+            let mut cfg = PipelineConfig::default();
+            cfg.compiler.enable_valu_shift = false;
+            if eager {
+                cfg.compiler.transforms.push(TransformKind::AffineBitJoin);
+            }
+            cfg.cpsat = Some(CpSatPipelineConfig {
+                const_choice_mode: ConstChoiceMode::ForceLoad,
+                deterministic_time_limit: Some(0.2),
+                force_zero_gap: true,
+                verbose: false,
+                tuning: CpsatTuning {
+                    affine_bit_join: open,
+                    workers: 1,
+                    random_seed: Some(0),
+                    objective: CpsatObjective::Makespan,
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+            let mut ctx = PipelineContext::new(unplaced_fixture(true, false), cfg);
+            ctx.run_cpsat_pipeline(true).unwrap();
+            if eager || open {
+                assert!(ctx.transform_sites.iter().any(|(rule, count)| rule == "affine-bit-join" && *count == 1));
+            }
+            for seed in [0u32, 1, u32::MAX] {
+                let mut actual: Vec<_> = (0u32..64).map(|i| seed.wrapping_add(i.wrapping_mul(0x9e37_0001))).collect();
+                let mut expected = actual.clone();
+                interp::run(&unplaced_fixture(true, false), &mut expected).unwrap();
+                replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut actual);
+                assert_eq!(actual, expected, "{mode}");
+            }
+            let metrics = ctx.cpsat_extra.as_ref().unwrap();
+            let (stats, status) = metrics.solve.as_ref().unwrap();
+            eprintln!(
+                "affine bit join {mode} cycles={} bound={:?} status={status:?} deterministic_time={:.9}",
+                ctx.final_metrics.cycles, metrics.lb_cycles, stats.deterministic_time
+            );
+        }
     }
 
     #[test]
