@@ -110,6 +110,20 @@ above refer to the shared expanded model, not an asserted exact projection of
 the raw solver model. The source-level alternative retains the original code;
 its scheduling-model relationship needs separate checking.
 
+For one checked 134-cycle original calendar, fixing all 1,412 shared SSA clocks
+and asking for model completion succeeded in both directions: raw → offered
+forced-original in 0.00000630 deterministic units and the reverse in
+0.00000336, with zero branches. This checks that one calendar extends to both
+models; it is not a universal two-way projection proof.
+
+A separate constructive control fixed all seven alternatives and doubled the
+baseline dates of 1,398 mandatory clocks. It found a complete 267-tick model
+assignment in 0.000070783 deterministic units. Lowering and packing that
+assignment produced a 149-cycle tape, which passed symbolic values-only proof
+and replay on two seeds for both headers. The model horizon and packed physical
+cycle count are distinct measures. This witness proves feasibility, not
+optimality, and does not replace the matched forced-all UNKNOWN result above.
+
 ## Reproduction and provenance
 
 Both graphs used the same previously built compiler extension, SHA-256
