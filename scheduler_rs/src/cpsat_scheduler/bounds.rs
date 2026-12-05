@@ -586,6 +586,9 @@ pub struct SsaCpsatHints<'a> {
     pub zero_reserved: bool,
     /// Alternative groups offered to the solver (alt_groups.rs); whole-kernel solves only.
     pub alt_groups: Option<&'a [super::alt_groups::AltGroup]>,
+    /// Fix the implementation of every offered group for a matched scheduling control.
+    /// Supply no inline greedy hint when fixing a non-inline implementation.
+    pub fixed_alt_choices: Option<&'a [usize]>,
 }
 
 /// Result from SSA CP-SAT scheduling with VALU shift decisions

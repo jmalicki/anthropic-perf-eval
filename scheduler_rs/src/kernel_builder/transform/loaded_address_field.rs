@@ -13,7 +13,7 @@ fn replacements(
     bounds: &AddressBounds,
     pack: usize,
     packets: &[(usize, VReg)],
-) -> Option<Vec<(VReg, VReg)>> {
+) -> Option<Vec<(usize, VReg, VReg)>> {
     let op = &graph.ops[pack];
     let vector = op.dest?;
     if (op.engine, op.opcode) != (Engine::Valu, Opcode::MultiplyAdd)
@@ -55,7 +55,7 @@ fn replacements(
                         && graph.element_of(reg) == Some((value, field))
                         && bounds.loaded_address_is(packet, field, (vector, lane))
                     {
-                        return Some((*address, reg));
+                        return Some((reader, *address, reg));
                     }
                 }
             }
@@ -64,28 +64,24 @@ fn replacements(
         .collect()
 }
 
-pub(crate) fn apply_loaded_address_field(
-    program: SsaProgram,
-    layout: MemoryLayout,
-) -> Result<(SsaProgram, RuleReport), String> {
-    let mut report = RuleReport { rule: "loaded-address-field", ..Default::default() };
+struct AddressPack {
+    index: usize,
+    replacements: Vec<(usize, VReg, VReg)>,
+}
+
+fn find_address_pack(program: &SsaProgram, layout: MemoryLayout) -> Result<Option<AddressPack>, String> {
     if layout.n_nodes.is_none()
         || program
             .ops
             .iter()
             .any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt) || !valid_operand_kinds(op))
     {
-        report.refused = Some("loaded addresses need a known image shape and supported straight-line SSA".into());
-        return Ok((program, report));
+        return Err("loaded addresses need a known image shape and supported straight-line SSA".into());
     }
-    if let Err(reason) = Surgery::check(&program) {
-        report.refused = Some(reason);
-        return Ok((program, report));
-    }
+    Surgery::check(program)?;
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     if program.zero_vreg.is_some_and(|zero| graph.def_index(zero).is_some() || graph.element_of(zero).is_some()) {
-        report.refused = Some("loaded-address proof requires an immutable reserved zero".into());
-        return Ok((program, report));
+        return Err("loaded-address proof requires an immutable reserved zero".into());
     }
     let packets: Vec<_> = program
         .ops
@@ -101,23 +97,40 @@ pub(crate) fn apply_loaded_address_field(
         })
         .collect();
     if packets.is_empty() {
-        return Ok((program, report));
+        return Ok(None);
     }
     let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
     let bounds = AddressBounds::compute(&graph, &facts, &layout);
-    let Some((pack, renames)) =
-        (0..program.ops.len()).find_map(|pack| replacements(&graph, &bounds, pack, &packets).map(|r| (pack, r)))
-    else {
-        return Ok((program, report));
-    };
+    Ok((0..program.ops.len()).find_map(|index| {
+        replacements(&graph, &bounds, index, &packets).map(|replacements| AddressPack { index, replacements })
+    }))
+}
+
+fn rewrite_pack(program: SsaProgram, pack: &AddressPack) -> Result<Finished, String> {
     let mut edit = Surgery::new(program)?;
-    edit.remove(pack);
-    for (original, field) in renames {
+    edit.remove(pack.index);
+    for &(_, original, field) in &pack.replacements {
         edit.replace_uses(original, field);
     }
     // Equality of the two computed values does not establish that evaluating
     // either address expression terminates. Keep every potentially faulting op.
-    match edit.finish_preserving_faults()? {
+    edit.finish_preserving_faults()
+}
+
+pub(crate) fn apply_loaded_address_field(
+    program: SsaProgram,
+    layout: MemoryLayout,
+) -> Result<(SsaProgram, RuleReport), String> {
+    let mut report = RuleReport { rule: "loaded-address-field", ..Default::default() };
+    let pack = match find_address_pack(&program, layout) {
+        Ok(Some(pack)) => pack,
+        Ok(None) => return Ok((program, report)),
+        Err(reason) => {
+            report.refused = Some(reason);
+            return Ok((program, report));
+        }
+    };
+    match rewrite_pack(program, &pack)? {
         Finished::Refused(program, reason) => {
             report.refused = Some(reason);
             Ok((program, report))
@@ -129,6 +142,64 @@ pub(crate) fn apply_loaded_address_field(
             Ok((program, report))
         }
     }
+}
+
+#[cfg(feature = "cpsat")]
+pub(crate) fn offer_loaded_address_field(
+    ctx: &mut crate::kernel_builder::pipeline::PipelineContext,
+) -> Result<usize, String> {
+    use crate::cpsat_scheduler::alt_groups::{AddressBinding, AltGroup, AltImpl, Expansion};
+
+    let compiler = &ctx.config.compiler;
+    let (Some(nodes), Some(batch)) = (compiler.transform_n_nodes, compiler.transform_batch_size) else {
+        return Ok(0);
+    };
+    // The proof and surgery read an unplaced SSA program. The live program's
+    // computed edges and stable op IDs remain in place for scheduling.
+    let mut program = SsaProgram {
+        ops: ctx.ops.clone(),
+        vreg_def: ctx.vreg_def.clone(),
+        vreg_count: ctx.vreg_count,
+        const_alternatives: ctx.const_alternatives.clone(),
+        zero_vreg: ctx.zero_vreg,
+        vector_group_lanes: ctx.vector_group_lanes.clone(),
+    };
+    for op in &mut program.ops {
+        op.dep_ids.clear();
+        op.mem_deps.clear();
+    }
+    let Ok(Some(pack)) = find_address_pack(&program, MemoryLayout::problem_with_tree(nodes, batch)) else {
+        return Ok(0);
+    };
+    let group = AltGroup {
+        inline_ops: vec![program.ops[pack.index].id],
+        outputs: Vec::new(),
+        address_bindings: pack
+            .replacements
+            .iter()
+            .map(|&(reader, _, field)| AddressBinding { reader_id: program.ops[reader].id, field })
+            .collect(),
+        implementations: ["computed-addresses", "loaded-addresses"]
+            .into_iter()
+            .map(|name| AltImpl { name: name.into(), ops: Vec::new(), outputs: Vec::new() })
+            .collect(),
+    };
+    if matches!(rewrite_pack(program, &pack)?, Finished::Refused(..)) {
+        return Ok(0);
+    }
+    ctx.alt_groups.push(group);
+    let roots = |op: &crate::types::SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
+    let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes));
+    if !expansion.is_ok_and(|exp| {
+        exp.optional
+            .iter()
+            .zip(&exp.ops)
+            .all(|(presence, op)| presence.is_none() || !ctx.greedy_decisions.shifted_ops.contains(&op.id))
+    }) {
+        ctx.alt_groups.pop();
+        return Ok(0);
+    }
+    Ok(1)
 }
 
 #[cfg(test)]
@@ -392,39 +463,207 @@ mod tests {
     }
 
     #[cfg(feature = "cpsat")]
-    #[test]
-    fn schedules_and_physically_replays_both_fixed_programs() {
-        use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SymmetryRows};
+    fn comparison_config(rewritten: bool, open: bool) -> crate::kernel_builder::pipeline::PipelineConfig {
+        use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, CpsatTuning, SymmetryRows};
         use crate::kernel_builder::config::TransformKind;
-        use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
+        use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig};
+
+        let mut config = PipelineConfig::default();
+        config.compiler.enable_valu_shift = false;
+        config.compiler.transform_batch_size = Some(BATCH);
+        config.compiler.transform_n_nodes = Some(NODES);
+        if rewritten {
+            config.compiler.transforms = vec![TransformKind::LoadedAddressField];
+        }
+        config.cpsat = Some(CpSatPipelineConfig {
+            const_choice_mode: ConstChoiceMode::ForceLoad,
+            force_zero_gap: true,
+            deterministic_time_limit: Some(4.0),
+            verbose: false,
+            tuning: CpsatTuning {
+                workers: 1,
+                random_seed: Some(0),
+                objective: CpsatObjective::Makespan,
+                loaded_address_field_choice: open,
+                greedy_alap_slack: None,
+                symmetry_rows: SymmetryRows::None,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        config
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn scheduling_each_bound_arm_preserves_effects_and_full_memory() {
+        use crate::cpsat_scheduler::alt_groups::{apply_resolution, AltGroup, AltImpl, Expansion};
+        use crate::cpsat_scheduler::{schedule_ssa_cpsat, CpsatStatus, SsaCpsatHints};
+        use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
+        use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
+        use crate::kernel_builder::pipeline::PipelineContext;
+        use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
+        use crate::schedule_constraints::ScheduleConstraint;
+        use crate::types::{MemEdgeKind, SlotVal, SsaOp};
+
+        let effects = |ops: &[crate::types::SsaOp]| {
+            ops.iter()
+                .filter(|op| matches!(op.opcode, Opcode::Load | Opcode::Vload | Opcode::Store | Opcode::Vstore))
+                .map(|op| (op.id, op.opcode, op.dest, op.mem_loc, op.mem_deps.clone()))
+                .collect::<Vec<_>>()
+        };
+        for (choice, expected_cycles, include_pause) in [(0, 21, false), (1, 22, false), (1, 22, true)] {
+            let mut ctx = PipelineContext::new(fixture(Fixture::Equal), comparison_config(false, false));
+            ctx.run_unplaced_pipeline(true).unwrap();
+            assert_eq!(offer_loaded_address_field(&mut ctx).unwrap(), 1);
+            let pause = include_pause.then(|| {
+                let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+                ctx.ops.insert(0, SsaOp::new(id, Engine::Flow, Opcode::Pause, None, Vec::new()));
+                id
+            });
+            if let Some(id) = pause {
+                let roots = |op: &SsaOp| op.engine == Engine::Store;
+                let pack = ctx.alt_groups[0].inline_ops[0];
+                let prefix = ctx.ops.iter().find(|op| op.id == pack).unwrap().srcs[2].as_vreg().unwrap();
+                for shared in [false, true] {
+                    for memory_edge in [false, true] {
+                        let mut ordered = ctx.ops.clone();
+                        let producer = ordered.iter_mut().find(|op| op.dest == Some(prefix)).unwrap();
+                        if memory_edge {
+                            producer.mem_deps.push((id, MemEdgeKind::Waw));
+                        } else {
+                            producer.dep_ids.insert(id);
+                        }
+                        if shared {
+                            // An independent mandatory consumer keeps the prefix
+                            // live even when the selected target addresses stop reading it.
+                            ordered.last_mut().unwrap().keep_live = Some(vec![prefix]);
+                        }
+                        let error = Expansion::build(&ordered, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes))
+                            .unwrap_err();
+                        assert!(error.contains("would remove explicit precedence"), "{error}");
+                    }
+                }
+
+                let mut groups = ctx.alt_groups.clone();
+                groups.push(AltGroup {
+                    inline_ops: vec![id],
+                    outputs: Vec::new(),
+                    address_bindings: Vec::new(),
+                    implementations: ["pause", "omit"]
+                        .into_iter()
+                        .map(|name| AltImpl { name: name.into(), ops: Vec::new(), outputs: Vec::new() })
+                        .collect(),
+                });
+                let error = Expansion::build(&ctx.ops, &groups, &roots, Some(&ctx.vector_group_lanes)).unwrap_err();
+                assert!(error.contains("cannot mix with optional effects"), "{error}");
+            }
+            let mut original = ctx.ops.clone();
+            materialize_memory_dependencies(&mut original).unwrap();
+            let original_effects = effects(&original);
+            let mut solve = schedule_ssa_cpsat(
+                &ctx.ops,
+                ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(ctx.cpsat_scratch_budget()),
+                SsaCpsatHints {
+                    vector_group_lanes: Some(&ctx.vector_group_lanes),
+                    zero_reserved: true,
+                    alt_groups: Some(&ctx.alt_groups),
+                    fixed_alt_choices: Some(&[choice]),
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(solve.status, CpsatStatus::Optimal);
+            assert_eq!(solve.makespan, expected_cycles);
+            assert_eq!(solve.lb_cycles, Some(expected_cycles));
+            assert_eq!(solve.alt_resolution.as_ref().unwrap().chosen, [choice]);
+            apply_resolution(
+                &mut ctx.ops,
+                &mut ctx.vreg_def,
+                &ctx.alt_groups,
+                Some(&ctx.vector_group_lanes),
+                &solve.cycle_assignments,
+                solve.alt_resolution.as_ref(),
+                &mut solve.schedule_constraints,
+                &mut Vec::new(),
+            )
+            .unwrap();
+            assert_eq!(effects(&ctx.ops), original_effects);
+            assert_eq!(ctx.ops.iter().find(|op| op.opcode == Opcode::Pause).map(|op| op.id), pause);
+            for binding in &ctx.alt_groups[0].address_bindings {
+                let reader = ctx.ops.iter().position(|op| op.id == binding.reader_id).unwrap();
+                assert_eq!(ctx.ops[reader].srcs == [Operand::VReg(binding.field)], choice == 1);
+                let packet = ctx
+                    .ops
+                    .iter()
+                    .position(|op| {
+                        op.dest
+                            .and_then(|v| ctx.vector_group_lanes.get(&v))
+                            .is_some_and(|lanes| lanes.contains(&binding.field))
+                    })
+                    .unwrap();
+                assert_eq!(
+                    solve.schedule_constraints.contains(&ScheduleConstraint::Precedence {
+                        consumer_idx: reader,
+                        dep_idx: packet,
+                        result_offset: 1,
+                        dep_is_shifted: false,
+                    }),
+                    choice == 1
+                );
+            }
+            ctx.final_metrics.cycles = solve.makespan;
+            ctx.final_decisions.const_choice_encoding = solve.const_choice_encoding;
+            ctx.run_pass(&AssignAddressesPass).unwrap();
+            ctx.run_pass(&LowerToOpsPass).unwrap();
+            let lowered = ctx.lowered_ops.as_ref().unwrap();
+            assert_eq!(lowered.iter().map(|op| op.cycle).max().unwrap() as usize + 1, expected_cycles);
+            let data_ops: Vec<_> = lowered
+                .iter()
+                .filter(|op| !matches!(&op.slot[0], SlotVal::Str(name) if name == "pause"))
+                .cloned()
+                .collect();
+            assert_eq!(lowered.len() - data_ops.len(), usize::from(include_pause));
+            for (mut input, expected) in layouts() {
+                replay_lowered_fixture(&data_ops, &mut input);
+                assert_eq!(input, expected);
+            }
+            eprintln!(
+                "fixed address binding {choice}, cycles={expected_cycles}, det_time={:.9}",
+                solve.solve_stats.unwrap().deterministic_time
+            );
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn schedules_and_physically_replays_fixed_and_open_programs() {
+        use crate::cpsat_scheduler::CpsatStatus;
+        use crate::kernel_builder::pipeline::PipelineContext;
         use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
 
         let mut scratch = None;
-        for rewritten in [false, true] {
-            let mut config = PipelineConfig::default();
-            config.compiler.enable_valu_shift = false;
-            config.compiler.transform_batch_size = Some(BATCH);
-            config.compiler.transform_n_nodes = Some(NODES);
-            if rewritten {
-                config.compiler.transforms = vec![TransformKind::LoadedAddressField];
-            }
-            config.cpsat = Some(CpSatPipelineConfig {
-                const_choice_mode: ConstChoiceMode::ForceLoad,
-                force_zero_gap: true,
-                deterministic_time_limit: Some(4.0),
-                verbose: false,
-                tuning: CpsatTuning {
-                    workers: 1,
-                    random_seed: Some(0),
-                    objective: CpsatObjective::Makespan,
-                    greedy_alap_slack: None,
-                    symmetry_rows: SymmetryRows::None,
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
-            let mut context = PipelineContext::new(fixture(Fixture::Equal), config);
+        for (rewritten, open) in [(false, false), (true, false), (false, true)] {
+            let program = fixture(Fixture::Equal);
+            let proof = find_address_pack(&program, MemoryLayout::problem_with_tree(NODES, BATCH)).unwrap().unwrap();
+            let original_addresses: Vec<_> =
+                proof.replacements.iter().map(|&(reader, address, _)| (program.ops[reader].id, address)).collect();
+            let mut context = PipelineContext::new(program, comparison_config(rewritten, open));
             context.run_cpsat_pipeline(true).unwrap();
+            if open {
+                assert!(context
+                    .transform_sites
+                    .iter()
+                    .any(|(rule, count)| rule == "loaded-address-field-choice" && *count == 1));
+                assert_eq!(original_addresses.len(), VLEN);
+                for (reader_id, address) in original_addresses {
+                    let op = context.ops.iter().find(|op| op.id == reader_id).unwrap();
+                    assert_eq!(op.opcode, Opcode::Load);
+                    assert_eq!(op.srcs, [Operand::VReg(address)]);
+                }
+            }
             let metrics = context.cpsat_extra.as_ref().unwrap();
             let (stats, status) = metrics.solve.as_ref().unwrap();
             assert_eq!(*status, CpsatStatus::Optimal);
@@ -444,7 +683,7 @@ mod tests {
                 assert_eq!(input, expected);
             }
             eprintln!(
-                "loaded address field rewritten={rewritten} makespan={makespan} scratch={budget} det_time={:.9}",
+                "loaded address field rewritten={rewritten} open={open} makespan={makespan} scratch={budget} det_time={:.9}",
                 stats.deterministic_time
             );
         }

@@ -112,6 +112,7 @@ pub(crate) fn discover(ops: &[SsaOp], lanes: &HashMap<VReg, Vec<VReg>>, first_re
         let group = AltGroup {
             inline_ops: vec![reader.id],
             outputs: vec![out],
+            address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "share".into(), ops: Vec::new(), outputs: vec![out] },
                 AltImpl { name: "rematerialize".into(), ops: vec![copy, use_copy], outputs: vec![new_output] },

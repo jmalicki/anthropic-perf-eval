@@ -23,9 +23,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
 use crate::kernel_builder::round_budget::ScratchAliases;
+use crate::kernel_builder::transform::pure_cse;
 use crate::schedule_constraints::{remap_resolved_constraints, ScheduleConstraint};
-use crate::types::{SsaOp, VReg};
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 
 /// One implementation of a group.
 #[derive(Clone, Debug)]
@@ -39,6 +41,22 @@ pub struct AltImpl {
     pub outputs: Vec<VReg>,
 }
 
+/// Rebind the address operand of an existing memory read in implementation 1.
+#[derive(Clone, Copy, Debug)]
+pub struct AddressBinding {
+    pub reader_id: usize,
+    pub field: VReg,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ExpandedAddressBinding {
+    pub group: usize,
+    pub reader: usize,
+    pub field: VReg,
+    pub owner: VReg,
+    pub producer: usize,
+}
+
 /// A group: the inline ops it replaces and its implementations (implementation 0 = inline).
 #[derive(Clone, Debug)]
 pub struct AltGroup {
@@ -49,6 +67,8 @@ pub struct AltGroup {
     pub outputs: Vec<VReg>,
     /// Implementations; `implementations[0].ops` is empty and its outputs equal `outputs`
     pub implementations: Vec<AltImpl>,
+    /// Bind selected existing scalar memory-read operands instead of defining an output.
+    pub address_bindings: Vec<AddressBinding>,
 }
 
 /// Why an op of the expanded list may be absent.
@@ -73,6 +93,8 @@ pub struct Expansion {
     /// Extra reads of outputs: (template output VReg, reader index) for every outside reader of
     /// the group output it stands for (the reader's srcs name the inline VReg)
     pub output_reads: Vec<(VReg, usize)>,
+    /// Target read indexes with address uses guarded by an implementation literal.
+    pub(crate) address_bindings: BTreeMap<usize, ExpandedAddressBinding>,
     /// Groups, as given
     pub groups: Vec<AltGroup>,
 }
@@ -189,6 +211,77 @@ impl Expansion {
         // group's output in any implementation, regardless of the order of the group table.
         let aliases = vector_group_lanes
             .map_or_else(ScratchAliases::default, |groups| ScratchAliases::new(groups, |v| def.contains_key(v)));
+        let mut address_bindings = BTreeMap::new();
+        for (g, group) in groups.iter().enumerate() {
+            if group.address_bindings.is_empty() {
+                continue;
+            }
+            if !group.outputs.is_empty()
+                || group.implementations.len() != 2
+                || !group.implementations[1].ops.is_empty()
+                || group.inline_ops.len() != 1
+            {
+                return Err(format!("group {g}: address bindings require one inline pack and an empty alternate"));
+            }
+            let pack = id_to_idx[&group.inline_ops[0]];
+            if (out[pack].engine, out[pack].opcode) != (Engine::Valu, Opcode::MultiplyAdd)
+                || out[pack].live_out
+                || out[pack].trace_id.is_some()
+                || out[pack].keep_live.is_some()
+            {
+                return Err(format!("group {g}: address binding inline op must be an address pack"));
+            }
+            for binding in &group.address_bindings {
+                let reader = id_to_idx
+                    .get(&binding.reader_id)
+                    .copied()
+                    .ok_or_else(|| format!("group {g}: bound read {} is missing", binding.reader_id))?;
+                let op = &out[reader];
+                let [Operand::VReg(original)] = op.srcs.as_slice() else {
+                    return Err(format!("group {g}: bound read requires one scratch address"));
+                };
+                let [owner] = aliases.resolve(&binding.field) else {
+                    return Err(format!("group {g}: address field has no unique owner"));
+                };
+                let producer =
+                    def.get(owner).copied().ok_or_else(|| format!("group {g}: address field has no producer"))?;
+                if op.engine != Engine::Load
+                    || !matches!(op.opcode, Opcode::Load | Opcode::Vload)
+                    || op.keep_live.is_some()
+                    || op.delta_vreg.is_some()
+                    || op.trace_id.is_some()
+                    || !original.is_scalar()
+                    || !binding.field.is_scalar()
+                    || aliases.resolve(original) != [out[pack].dest.ok_or("address pack has no result")?]
+                    || !op.dep_ids.contains(&out[pack].id)
+                    || producer >= reader
+                    || out[producer].engine != Engine::Load
+                    || out[producer].opcode != Opcode::Vload
+                    || optional[producer].is_some()
+                    || optional[reader].is_some()
+                {
+                    return Err(format!("group {g}: invalid inline address or existing packet field"));
+                }
+                let expanded =
+                    ExpandedAddressBinding { group: g, reader, field: binding.field, owner: *owner, producer };
+                if address_bindings.insert(reader, expanded).is_some() {
+                    return Err(format!("group {g}: address of read {} already bound", op.id));
+                }
+            }
+        }
+        if !address_bindings.is_empty() {
+            if out.iter().zip(&optional).any(|(op, presence)| {
+                presence.is_some()
+                    && (op.is_memory_op()
+                        || crate::kernel_builder::emit_ssa::is_dce_root(op)
+                        || op.live_out
+                        || op.trace_id.is_some()
+                        || matches!(op.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv))
+            }) {
+                return Err("address bindings cannot mix with optional effects".into());
+            }
+            materialize_memory_dependencies(&mut out[..n])?;
+        }
         let mut value_readers: HashMap<VReg, Vec<usize>> = HashMap::new();
         let mut readers: Vec<Vec<usize>> = vec![Vec::new(); out.len()];
         for (i, op) in out.iter().enumerate() {
@@ -208,6 +301,15 @@ impl Expansion {
                 }
                 for owner in owners {
                     let Some(&d) = def.get(owner) else { continue };
+                    // The inline pack's ordinary RAW edge already covers this
+                    // operand when the pack is present. No template defines it.
+                    if kind.is_none()
+                        && address_bindings.get(&i).is_some_and(
+                            |binding| matches!(optional[d], Some(Optional::Impl { g, k: 0 }) if g == binding.group),
+                        )
+                    {
+                        continue;
+                    }
                     // A scalar lane of a decomposed vector is a direct use of its
                     // vector owner. Treat declared group outputs exactly like direct
                     // vector reads, including the chosen template's dependencies.
@@ -289,6 +391,10 @@ impl Expansion {
                 if optional[i].is_some()
                     || readers[i].is_empty()
                     || roots(&out[i])
+                    // dep_ids can also carry effect ordering. Only known pure
+                    // definitions may disappear because a binding removes their last use.
+                    || (!address_bindings.is_empty()
+                        && (out[i].live_out || !out[i].dest.is_some_and(|dest| pure_cse::supported(&out[i], dest))))
                     || out[i].keep_live.is_some()
                     || choice
                 {
@@ -313,7 +419,46 @@ impl Expansion {
                 break;
             }
         }
-        Ok(Expansion { ops: out, program_len: n, optional, output_reads, groups: groups.to_vec() })
+        if !address_bindings.is_empty() {
+            let template_edges: BTreeSet<_> =
+                output_reads.iter().map(|(value, reader)| (*reader, out[def[value]].id)).collect();
+            // Rebinding can detach any ancestor of the arithmetic output,
+            // even one still needed by an unrelated mandatory reader.
+            let mut ancestors = BTreeSet::new();
+            let mut pending: Vec<_> = groups
+                .iter()
+                .filter(|group| !group.address_bindings.is_empty())
+                .map(|group| idx_of[&group.inline_ops[0]])
+                .collect();
+            while let Some(index) = pending.pop() {
+                if ancestors.insert(index) {
+                    pending.extend(
+                        out[index]
+                            .dep_ids
+                            .iter()
+                            .chain(&out[index].fma_only_deps)
+                            .filter_map(|id| idx_of.get(id).copied()),
+                    );
+                }
+            }
+            for (reader, op) in out.iter().enumerate() {
+                let can_lose_order = |id| {
+                    ancestors.contains(&reader)
+                        || optional[reader].is_some()
+                        || idx_of.get(&id).is_some_and(|&producer| optional[producer].is_some())
+                };
+                let data_edges: BTreeSet<_> =
+                    aliases.reads(op).filter_map(|value| def.get(&value).map(|&producer| out[producer].id)).collect();
+                let removes_explicit = op.dep_ids.iter().find(|&&id| {
+                    can_lose_order(id) && !data_edges.contains(&id) && !template_edges.contains(&(reader, id))
+                });
+                let removes_memory = op.mem_deps.iter().find(|&&(id, _)| can_lose_order(id)).map(|(id, _)| id);
+                if let Some(id) = removes_explicit.or(removes_memory) {
+                    return Err(format!("address binding would remove explicit precedence {id} -> {}", op.id));
+                }
+            }
+        }
+        Ok(Expansion { ops: out, program_len: n, optional, output_reads, address_bindings, groups: groups.to_vec() })
     }
 
     /// Shared SUB timing and scratch model reads fixed SSA definitions. Those
@@ -410,7 +555,11 @@ impl AltVars {
     /// Create the literals, their constraints (exactly one implementation per group; an optional
     /// producer is present iff one of its readers is) and their hint (implementation 0, every
     /// producer present iff a reader is present in the hint).
-    pub(crate) fn create(model: &mut cp_sat::builder::CpModelBuilder, exp: &Expansion) -> AltVars {
+    pub(crate) fn create(
+        model: &mut cp_sat::builder::CpModelBuilder,
+        exp: &Expansion,
+        fixed: Option<&[usize]>,
+    ) -> AltVars {
         use cp_sat::builder::LinearExpr;
         let u: Vec<Vec<_>> = exp
             .groups
@@ -426,7 +575,7 @@ impl AltVars {
             let c = model.add_exactly_one(lits.iter().copied());
             model.set_constraint_name(c, &format!("alt_one_{}", g));
             for (k, &b) in lits.iter().enumerate() {
-                model.add_hint(b, i64::from(k == 0));
+                model.add_hint(b, i64::from(k == fixed.map_or(0, |choices| choices[g])));
             }
         }
         let mut presence: Vec<Option<cp_sat::builder::BoolVar>> = vec![None; exp.ops.len()];
@@ -435,7 +584,7 @@ impl AltVars {
             match o {
                 Some(Optional::Impl { g, k }) => {
                     presence[i] = Some(u[*g][*k]);
-                    hinted[i] = *k == 0;
+                    hinted[i] = *k == fixed.map_or(0, |choices| choices[*g]);
                 }
                 Some(Optional::Producer { .. }) => {
                     presence[i] = Some(model.new_bool_var_with_name(format!("alt_present_{}", i)));
@@ -600,6 +749,10 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
         op.dep_ids.retain(is_present);
         op.vselect_only_deps.retain(is_present);
         op.fma_only_deps.retain(is_present);
+        if let Some(binding) = exp.address_bindings.get(&i).filter(|binding| res.chosen[binding.group] == 1) {
+            op.srcs[0] = Operand::VReg(binding.field);
+            op.dep_ids.insert(exp.ops[binding.producer].id);
+        }
         for v in op.reads().collect::<Vec<_>>() {
             if let Some(&id) = def_of_output.get(&v) {
                 op.dep_ids.insert(id);
@@ -746,6 +899,7 @@ mod tests {
         let group = AltGroup {
             inline_ops: vec![4],
             outputs: vec![v(4)],
+            address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "vselect".into(), ops: vec![], outputs: vec![v(4)] },
                 AltImpl {
@@ -1069,6 +1223,7 @@ mod cpsat_tests {
             groups.push(AltGroup {
                 inline_ops: vec![sel],
                 outputs: vec![v(sel as u32)],
+                address_bindings: Vec::new(),
                 implementations: vec![
                     AltImpl { name: "vselect".into(), ops: vec![], outputs: vec![v(sel as u32)] },
                     AltImpl {
@@ -1377,6 +1532,7 @@ mod cpsat_tests {
         let group = AltGroup {
             inline_ops: vec![1],
             outputs: vec![v(1)],
+            address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "inline".into(), ops: vec![], outputs: vec![v(1)] },
                 AltImpl { name: "template".into(), ops: vec![template], outputs: vec![v(101)] },
@@ -1415,6 +1571,7 @@ mod cpsat_tests {
             groups.push(AltGroup {
                 inline_ops,
                 outputs: vec![output_vreg],
+                address_bindings: Vec::new(),
                 implementations: vec![
                     AltImpl { name: "inline".into(), ops: vec![], outputs: vec![output_vreg] },
                     AltImpl {
