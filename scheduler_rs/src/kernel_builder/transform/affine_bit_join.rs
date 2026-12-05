@@ -126,6 +126,27 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         hidden_reads.extend(op.delta_vreg);
         hidden_reads.extend(op.keep_live.iter().flatten().copied());
     }
+    let id_to_index: HashMap<usize, usize> = ctx.ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
+    let ancestors = |root: usize| {
+        let mut seen = HashSet::new();
+        let mut stack = vec![root];
+        while let Some(i) = stack.pop() {
+            if !seen.insert(i) {
+                continue;
+            }
+            stack.extend(graph.producers(i));
+            let op = &ctx.ops[i];
+            stack.extend(
+                op.dep_ids
+                    .iter()
+                    .chain(&op.vselect_only_deps)
+                    .chain(&op.fma_only_deps)
+                    .filter_map(|id| id_to_index.get(id).copied()),
+            );
+            stack.extend(op.mem_deps.iter().filter_map(|(id, _)| id_to_index.get(id).copied()));
+        }
+        seen
+    };
     // The alternate no longer reads the original weight. Even when that
     // producer remains live for another consumer, dropping its ordering path
     // is only valid when its entire ancestry is effect- and order-free.
@@ -267,6 +288,34 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         // Never activate a previously dead producer cone (which could contain
         // an observable fault); these palette values must already be live.
         if [shifted_yes, shifted_no].iter().any(|v| !graph.def_index(*v).is_some_and(|i| graph.is_live(i))) {
+            continue;
+        }
+        let original_ancestors = ancestors(index);
+        let palette_safe = [shifted_yes, shifted_no].iter().all(|v| {
+            let Some(root) = graph.def_index(*v) else { return false };
+            ancestors(root).into_iter().all(|i| {
+                let source = &ctx.ops[i];
+                let sensitive = source.is_memory_op()
+                    || matches!(source.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv)
+                    || source.trace_id.is_some()
+                    || source.keep_live.is_some()
+                    || source.delta_vreg.is_some()
+                    || source.sub_temp_vreg.is_some()
+                    || source.select_choice_parent.is_some()
+                    || source.symmetry_hint.is_some()
+                    || source.earliest_issue.is_some()
+                    || source.live_out
+                    || source.vector_const_alternatives.is_some()
+                    || source.packet_address_alternative
+                    || !source.mem_deps.is_empty()
+                    || !source.vselect_only_deps.is_empty()
+                    || !source.fma_only_deps.is_empty()
+                    || fixed_order_sources.contains(&source.id)
+                    || has_ordering_inputs.contains(&source.id);
+                !sensitive || original_ancestors.contains(&i)
+            })
+        });
+        if !palette_safe {
             continue;
         }
         let mut make = |engine, opcode, srcs: &[VReg]| {
@@ -506,6 +555,46 @@ mod tests {
         let mut ctx = fixture(1, true, false, false);
         let final_store = ctx.ops.iter().rev().find(|op| op.opcode == Opcode::Vstore).unwrap().id;
         ctx.ops.retain(|op| op.opcode != Opcode::Vstore || op.id == final_store);
+        assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
+    }
+
+    #[test]
+    fn refuses_new_ordered_palette_ancestor() {
+        let mut ctx = fixture(1, true, false, false);
+        let shifted = ctx
+            .ops
+            .iter_mut()
+            .filter(|op| op.opcode == Opcode::Vbroadcast && op.produces_constant.is_none())
+            .nth(2)
+            .unwrap();
+        shifted.earliest_issue = Some(1);
+        assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
+    }
+
+    #[test]
+    fn refuses_new_faulting_palette_ancestor() {
+        let mut ctx = fixture(1, true, false, false);
+        let zero = ctx.zero_vreg.unwrap();
+        let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let value = VReg::scalar(ctx.vreg_count);
+        ctx.vreg_count += 1;
+        ctx.vreg_def.insert(value, id);
+        ctx.ops.insert(2, SsaOp::new(id, Engine::Load, Opcode::Load, Some(value), vec![Operand::VReg(zero)]));
+        ctx.ops.push(SsaOp::new(
+            id + 1,
+            Engine::Store,
+            Opcode::Store,
+            None,
+            vec![Operand::VReg(zero), Operand::VReg(value)],
+        ));
+        compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
+        let shifted = ctx
+            .ops
+            .iter_mut()
+            .filter(|op| op.opcode == Opcode::Vbroadcast && op.produces_constant.is_none())
+            .nth(2)
+            .unwrap();
+        shifted.dep_ids.insert(id);
         assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
     }
 
