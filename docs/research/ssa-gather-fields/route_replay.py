@@ -12,6 +12,7 @@ from physical import instrument_records, local, upstream
 from recoverable_windows import load_study, inspect, compare
 from scripts.inspect_schedule import slot_effects
 from scripts.research.frame_provenance import constant, Word, bundle_effect, commit
+from verification.scratch_lane_demand import load_demand
 
 N = 1536
 V = 8
@@ -134,7 +135,7 @@ def certified_packet_families(index, tape, addr, first, last):
     return [f for f in candidates if f[0] in eligible]
 
 
-def make(archive, retained):
+def make(archive, retained, *, use_lane_demand=False):
     kernel, report = load_study(archive)
     tape = kernel["instrs"]
     raw = (archive / "native.ssa.json").read_bytes()
@@ -184,7 +185,8 @@ def make(archive, retained):
     body = [{e: [list(s) for s in ss] for e, ss in b.items()} for b in tape]
     before = defaultdict(list)
     after = defaultdict(list)
-    eff = [effects(b) for b in tape]
+    demand = load_demand(tape) if use_lane_demand else None
+    eff = [effects(b) for b in tape] if demand is None else []
     extra = Extra()
     zero = extra.reg(1)
     va = extra.reg()
@@ -271,15 +273,18 @@ def make(archive, retained):
             check(
                 body[t]["load"].count(original) == 1 and old == addr(parent) + lane, "gather physical binding mismatch"
             )
-            live = set(range(dest + 3, dest + V))
-            extra_reads = False
-            for w, r in eff[t + 1 :]:
-                if live & r:
-                    extra_reads = True
-                    break
-                live -= w
-                if not live:
-                    break
+            if demand is not None:
+                extra_reads = bool(demand[t, dest] >> 3)
+            else:
+                live = set(range(dest + 3, dest + V))
+                extra_reads = False
+                for w, r in eff[t + 1 :]:
+                    if live & r:
+                        extra_reads = True
+                        break
+                    live -= w
+                    if not live:
+                        break
             if extra_reads:
                 dest = extra.reg()
                 after[t].append({"load": [["vload", dest, ptr + lane]]})
@@ -424,8 +429,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("archive", type=Path)
     p.add_argument("--fields", type=int, choices=[1, 2, 4], required=True)
+    p.add_argument("--lane-demand", action="store_true", help="rebind loads with no demanded padding lanes")
     args = p.parse_args()
-    kernel, changed, edges, counts, peak = make(args.archive, args.fields)
+    kernel, changed, edges, counts, peak = make(args.archive, args.fields, use_lane_demand=args.lane_demand)
     checks = []
     for abi in (upstream, local):
         for seed in (123, 9241):
