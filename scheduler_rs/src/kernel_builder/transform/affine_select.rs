@@ -447,6 +447,7 @@ mod tests {
             schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SelectChoiceMode,
             SsaCpsatConfig, SsaCpsatHints,
         };
+        use std::io::Write;
         let mut ctx = fixture(false, 1);
         assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
         let mut outcomes = Vec::new();
@@ -480,10 +481,15 @@ mod tests {
             .unwrap();
             assert_eq!(result.status, CpsatStatus::Optimal);
             assert_eq!(result.lb_cycles, Some(result.makespan));
-            eprintln!(
+            writeln!(
+                std::io::stderr().lock(),
                 "affine-select fixed={fixed:?} status={:?} objective={} bound={:?} stats={:?}",
-                result.status, result.makespan, result.lb_cycles, result.solve_stats
-            );
+                result.status,
+                result.makespan,
+                result.lb_cycles,
+                result.solve_stats
+            )
+            .unwrap();
             outcomes.push(result.makespan);
         }
         assert_eq!(outcomes[2], outcomes[0].min(outcomes[1]));
