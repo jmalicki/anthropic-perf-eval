@@ -422,18 +422,39 @@ impl Expansion {
         if !address_bindings.is_empty() {
             let template_edges: BTreeSet<_> =
                 output_reads.iter().map(|(value, reader)| (*reader, out[def[value]].id)).collect();
+            // Rebinding can detach any ancestor of the arithmetic output,
+            // even one still needed by an unrelated mandatory reader.
+            let mut ancestors = BTreeSet::new();
+            let mut pending: Vec<_> = groups
+                .iter()
+                .filter(|group| !group.address_bindings.is_empty())
+                .map(|group| idx_of[&group.inline_ops[0]])
+                .collect();
+            while let Some(index) = pending.pop() {
+                if ancestors.insert(index) {
+                    pending.extend(
+                        out[index]
+                            .dep_ids
+                            .iter()
+                            .chain(&out[index].fma_only_deps)
+                            .filter_map(|id| idx_of.get(id).copied()),
+                    );
+                }
+            }
             for (reader, op) in out.iter().enumerate() {
+                let can_lose_order = |id| {
+                    ancestors.contains(&reader)
+                        || optional[reader].is_some()
+                        || idx_of.get(&id).is_some_and(|&producer| optional[producer].is_some())
+                };
                 let data_edges: BTreeSet<_> =
                     aliases.reads(op).filter_map(|value| def.get(&value).map(|&producer| out[producer].id)).collect();
-                for &id in &op.dep_ids {
-                    if let Some(&producer) = idx_of.get(&id) {
-                        if (optional[reader].is_some() || optional[producer].is_some())
-                            && !data_edges.contains(&id)
-                            && !template_edges.contains(&(reader, id))
-                        {
-                            return Err(format!("address binding would remove explicit precedence {id} -> {}", op.id));
-                        }
-                    }
+                let removes_explicit = op.dep_ids.iter().find(|&&id| {
+                    can_lose_order(id) && !data_edges.contains(&id) && !template_edges.contains(&(reader, id))
+                });
+                let removes_memory = op.mem_deps.iter().find(|&&(id, _)| can_lose_order(id)).map(|(id, _)| id);
+                if let Some(id) = removes_explicit.or(removes_memory) {
+                    return Err(format!("address binding would remove explicit precedence {id} -> {}", op.id));
                 }
             }
         }

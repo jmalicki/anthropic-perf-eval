@@ -504,7 +504,7 @@ mod tests {
         use crate::kernel_builder::pipeline::PipelineContext;
         use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
         use crate::schedule_constraints::ScheduleConstraint;
-        use crate::types::{SlotVal, SsaOp};
+        use crate::types::{MemEdgeKind, SlotVal, SsaOp};
 
         let effects = |ops: &[crate::types::SsaOp]| {
             ops.iter()
@@ -525,11 +525,25 @@ mod tests {
                 let roots = |op: &SsaOp| op.engine == Engine::Store;
                 let pack = ctx.alt_groups[0].inline_ops[0];
                 let prefix = ctx.ops.iter().find(|op| op.id == pack).unwrap().srcs[2].as_vreg().unwrap();
-                let mut ordered = ctx.ops.clone();
-                ordered.iter_mut().find(|op| op.dest == Some(prefix)).unwrap().dep_ids.insert(id);
-                let error =
-                    Expansion::build(&ordered, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap_err();
-                assert!(error.contains("would remove explicit precedence"), "{error}");
+                for shared in [false, true] {
+                    for memory_edge in [false, true] {
+                        let mut ordered = ctx.ops.clone();
+                        let producer = ordered.iter_mut().find(|op| op.dest == Some(prefix)).unwrap();
+                        if memory_edge {
+                            producer.mem_deps.push((id, MemEdgeKind::Waw));
+                        } else {
+                            producer.dep_ids.insert(id);
+                        }
+                        if shared {
+                            // An independent mandatory consumer keeps the prefix
+                            // live even when the selected target addresses stop reading it.
+                            ordered.last_mut().unwrap().keep_live = Some(vec![prefix]);
+                        }
+                        let error = Expansion::build(&ordered, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes))
+                            .unwrap_err();
+                        assert!(error.contains("would remove explicit precedence"), "{error}");
+                    }
+                }
 
                 let mut groups = ctx.alt_groups.clone();
                 groups.push(AltGroup {
