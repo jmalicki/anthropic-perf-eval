@@ -1,0 +1,128 @@
+{
+  "ortools_version": "9.15.6755",
+  "budget": 8,
+  "workers": 1,
+  "seed": 0,
+  "status": "FEASIBLE",
+  "incumbent": 79.0,
+  "bound": 67.0,
+  "deterministic_time": 8.000017121978377,
+  "branches": 113336,
+  "conflicts": 24341,
+  "lp_iterations": 31630,
+  "witness_sha256": "4fc1f9f9b6d310eda263d545878fae2a5e1fe7e0419eb28a4c10181a5d3c2b94",
+  "verification": {
+    "source_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608",
+    "candidate_sha256": "fa2668544588eb807ce9f72d890d75ecb3af8a61d3be084af0f93cd8544f3d36",
+    "objective": 79,
+    "variables": 3338,
+    "source_replay": {
+      "violations": {},
+      "resources": {
+        "cumul_valu": {
+          "capacity": 6,
+          "peak": 6,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "cumul_alu": {
+          "capacity": 12,
+          "peak": 12,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "cumul_load": {
+          "capacity": 2,
+          "peak": 2,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "cumul_store": {
+          "capacity": 2,
+          "peak": 2,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "cumul_flow": {
+          "capacity": 1,
+          "peak": 1,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "no_overlap_flow": {
+          "capacity": 1,
+          "peak": 1,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "cumul_scratch": {
+          "capacity": 1535,
+          "peak": 756,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        }
+      }
+    },
+    "candidate_replay": {
+      "violations": {},
+      "resources": {
+        "cumul_valu": {
+          "capacity": 6,
+          "peak": 6,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "cumul_alu": {
+          "capacity": 12,
+          "peak": 12,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "cumul_load": {
+          "capacity": 2,
+          "peak": 2,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "cumul_store": {
+          "capacity": 2,
+          "peak": 2,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "cumul_flow": {
+          "capacity": 1,
+          "peak": 1,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "no_overlap_flow": {
+          "capacity": 1,
+          "peak": 1,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        },
+        "cumul_scratch": {
+          "capacity": 1535,
+          "peak": 756,
+          "overloaded_ticks": 0,
+          "total_excess": 0,
+          "worst": []
+        }
+      }
+    }
+  }
+}

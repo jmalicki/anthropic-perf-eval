@@ -16,6 +16,8 @@ A third original-variable constraint couples scalar and vector service across th
 
 At 882 cycles, the first mandatory LOAD must issue by tick 2. Selecting at least four optional vectors forces it to tick 0. Two source-derived constraints expose this connection to CP-SAT on the original clock and mode variables. [Weighted downstream work and five-tick startup proof](load-startup.md)
 
+A model-wide [optional ALU window census and objective comparison](optional-windows.md) checks which hidden timing implications survive unconditional source paths and whether exposing them helps close the last cycle.
+
 ## What the model already implies
 
 The extractor finds 52,655 compulsory arithmetic lanes directly in the cumulatives. It counts mandatory unit issues and 3,816 Boolean switches with identical weighted demand on both sides. One vector issue costs eight lanes and one scalar issue costs one. The 39,944 potential arithmetic intervals keep their original presences. Unbalanced switches can add work and make no contribution to this lower bound.

@@ -20,10 +20,12 @@ from .boolean_separator import (
 from .clock_lags import ClockLag, project_bounded_lags
 from .domains import compare_domains
 from .linear_aggregation import LinearAggregation, LinearRowSide, add_linear_aggregation
+from .optional_lags import OptionalWindow, find_optional_windows
 from .profile import Comparison, compare_models
 from .proof import compare_proof_effort
 from .suites import Probe, SuiteResult, run_suite
 from .window_cover import WindowCover, add_unit_window_cover
+from .window_screen import OptionalWindowScreen, screen_optional_windows
 from .witness import probe_value
 
 __all__ = [
@@ -36,6 +38,8 @@ __all__ = [
     "Comparison",
     "LinearAggregation",
     "LinearRowSide",
+    "OptionalWindow",
+    "OptionalWindowScreen",
     "Probe",
     "SuiteResult",
     "WindowCover",
@@ -51,8 +55,10 @@ __all__ = [
     "compare_proof_effort",
     "diagnose_boolean_lp",
     "explain_boolean_lp_bound",
+    "find_optional_windows",
     "probe_value",
     "project_boolean_separator",
     "project_bounded_lags",
     "run_suite",
+    "screen_optional_windows",
 ]
