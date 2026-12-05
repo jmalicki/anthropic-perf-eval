@@ -24,3 +24,15 @@ The open late-coordinate solve reached the forced optimum with one fold. The six
 uv run python docs/research/affine_displacement_probe.py
 ./scripts/test.sh rust-shallow affine_displacement -- --nocapture
 ```
+
+## Native compiler comparison
+
+The focused Rust run used one worker, seed zero and a 0.5 deterministic-time budget. Every arm lowered and replayed at allocated scratch addresses on three inputs. The runtime-scale control offered zero sites. [Hosted native test and solver logs](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47576205233)
+
+| Native fixture | Original cycles / bound | Forced cycles / bound | Open cycles / bound | Folds selected in open | Original / forced / open deterministic time |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Shared readers, six groups | 21 / 21 | 23 / 23 | 22 / 20 | 0 of 6 | 0.038844426 / 0.049284613 / 0.500016369 |
+| Shared readers and longer coordinate chain, six groups | 21 / 21 | 23 / 23 | 28 / 20 | 1 of 6 | 0.192154576 / 0.276551648 / 0.500050655 |
+| Runtime scale | 21 / 21 | 21 / 21 | 21 / 21 | 0 of 0 | 0.036953896 / 0.036953896 / 0.036953896 |
+
+The two open six-group solves consumed the deterministic budget and returned feasible schedules. Both had the original implementation available, and both left a wider gap than the original solve closed. The longer chain's open solve exercised a mixture of original and folded implementations in the same allocated program.
