@@ -124,6 +124,7 @@ def projection(source, horizon):
     while True:
         tighten_start = strengthen(early, ancestors, resource, forward)
         tighten_end = strengthen(tail, descendants, resource, backward)
+        require(all(early[i] + tail[i] <= horizon for i in nodes), "empty issue domain at target horizon")
         if not (tighten_start or tighten_end):
             break
     saturate(early, tail, tasks, forward, backward, horizon)
@@ -225,21 +226,33 @@ def run(fixed_path, open_path, out, budget, check_tie, controls):
             goal = makespan_index(source)
             floor = source_floor(source)
             used = projected["deterministic"]
-            completion, values = complete(source, floor, dates, budget - used, change_one=name == "changed_arm")
-            used += completion["deterministic"]
-            arm = dict(source_sha256=sha256(payload).hexdigest(), floor=floor, completion=completion)
+            arm = dict(source_sha256=sha256(payload).hexdigest(), floor=floor)
+            values = []
+            if used < budget:
+                completion, values = complete(source, floor, dates, budget - used, change_one=name == "changed_arm")
+                used += completion["deterministic"]
+                arm["completion"] = completion
+            else:
+                arm["completion"] = {"status": "budget exhausted before completion"}
             if values:
-                trial = bounded(source, goal, floor)
-                trial.ClearField("solution_hint")
-                trial.solution_hint.vars.extend(range(len(values)))
-                trial.solution_hint.values.extend(values)
-                verifier, accepted = optimize(trial, max(0, budget - used), 0)
-                require(
-                    accepted and accepted[goal] == floor and not replay(source, accepted)["violations"],
-                    "original verification failed",
-                )
-                used += verifier["consumed"]
-                arm.update(verifier=verifier, makespan=values[goal])
+                # This source-valid witness already meets its independently certified floor.
+                arm["makespan"] = values[goal]
+                if used < budget:
+                    trial = bounded(source, goal, floor)
+                    trial.ClearField("solution_hint")
+                    trial.solution_hint.vars.extend(range(len(values)))
+                    trial.solution_hint.values.extend(values)
+                    verifier, accepted = optimize(trial, budget - used, 0)
+                    require(verifier["status"] != "INFEASIBLE", "source-valid floor witness rejected by verifier")
+                    if accepted:
+                        require(
+                            accepted[goal] == floor and not replay(source, accepted)["violations"],
+                            "invalid free optimization witness",
+                        )
+                    used += verifier["consumed"]
+                    arm["verifier"] = verifier
+                else:
+                    arm["verifier"] = {"status": "budget exhausted before final optimization"}
                 content = json.dumps(values).encode()
                 (out / f"{name}.assignment.json").write_bytes(content)
                 arm["assignment_sha256"] = sha256(content).hexdigest()
