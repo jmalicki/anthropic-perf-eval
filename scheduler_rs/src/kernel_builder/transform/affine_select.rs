@@ -322,9 +322,11 @@ mod tests {
             // implementation while the original selects use FLOW. A separate
             // result chain makes delayed selection visible in the objective.
             for stream in 0..6 {
+                let factor = e.emit_const_choice(stream + 2);
+                let factor = e.emit_vbroadcast(factor);
                 let mut value = input;
                 for _ in 0..8 {
-                    value = e.emit_fma(value, c1, input);
+                    value = e.emit_fma(value, factor, input);
                 }
                 let address = e.emit_const_choice(48 + 8 * stream);
                 e.emit_vstore(address, value);
