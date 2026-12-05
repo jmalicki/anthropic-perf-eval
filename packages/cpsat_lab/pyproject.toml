@@ -10,6 +10,9 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["ortools>=9.15.6755,<9.16", "protobuf>=6.33.1"]
 
+[project.optional-dependencies]
+separator = ["z3-solver>=4.15,<5"]
+
 [project.scripts]
 cpsat-lab = "cpsat_lab.cli:main"
 cpsat-lab-suite = "cpsat_lab.suite_cli:main"
