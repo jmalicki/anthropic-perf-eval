@@ -324,6 +324,15 @@ pub const KNOWN_FULL_SUBSOLVERS: [&str; 41] = [
 /// Largest `num_workers` OR-Tools 9.15 accepts (`kMaxReasonableParallelism`).
 pub const MAX_CPSAT_WORKERS: i32 = 10_000;
 
+/// A trial cutoff used only for preparing a hint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IssueHintTarget {
+    Auto,
+    #[serde(untagged)]
+    Explicit(i32),
+}
+
 /// Switchable CP-SAT configuration and modelling choices for the full-kernel solve.
 ///
 /// `CpsatTuning::default()` supplies the full-kernel solve defaults. Per-section
@@ -399,6 +408,8 @@ pub struct CpsatTuning {
     pub flow_pair_bound: bool,
     /// Add implied mandatory unit-job fork/join capacity lags (default: off).
     pub fork_join_lags: bool,
+    /// Trial makespan for a private compulsory-issue calendar and exact hint completion.
+    pub issue_hint_target: Option<IssueHintTarget>,
     /// Offer exact affine FMA alternatives for Boolean selects of broadcasts.
     pub boolean_select_fma: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
@@ -551,6 +562,7 @@ impl Default for CpsatTuning {
             select_precedence_pairs: false,
             flow_pair_bound: false,
             fork_join_lags: false,
+            issue_hint_target: None,
             boolean_select_fma: false,
             loaded_address_field_choice: false,
             symmetry_rows: SymmetryRows::Declared,
@@ -592,6 +604,11 @@ impl CpsatTuning {
     /// # Returns
     /// `Err` naming the offending field when a value cannot be passed to the solver.
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(target) = self.issue_hint_target {
+            if matches!(target, IssueHintTarget::Explicit(n) if n < 0) || self.objective != CpsatObjective::Makespan {
+                return Err("issue_hint_target requires a nonnegative target and the makespan objective".into());
+            }
+        }
         if self.workers < 1 {
             return Err(format!("cpsat tuning: workers must be at least 1, got {}", self.workers));
         }

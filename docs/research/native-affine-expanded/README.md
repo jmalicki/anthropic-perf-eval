@@ -168,3 +168,5 @@ to the first or `--rerun` to the last to repeat their small solver runs.
 overwriting an existing file. `replay_match.py` defaults to the 882 arm; `--floor 881` selects the earlier
 arm. Both are full measured runs; reserve the machine's shared solver slot
 before running either.
+
+The [882-cycle vector capacity proof](h882-vector-envelope.md) derives a necessary change in physical instruction selection with all affine alternatives free. It includes targeted propagation measurements and a matched whole-model search.
