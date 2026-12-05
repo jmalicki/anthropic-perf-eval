@@ -12,6 +12,8 @@ The same conservation argument raises the reported bound from 878 to 882 on a se
 
 The total shift count also connects decisions at opposite ends of this schedule. In an 882-cycle root probe with the same four terminal stores as the reference, missing one vector opportunity at startup can spend the last available slot. Accounting for that vacancy fixes eight named terminal instruction modes before branching. Separate queries leave every store date and mode free to test whether the stronger deductions help decide the zero-slack case. [Native choices, proof and paired probes](saturated-drain.md)
 
+The drain capacity also admits a bound before any store owner is selected. Five linear constraints count the terminal instructions that remain in vector mode. With 905 shifts and zero optional vectors at 882 cycles, four distinct owners need their short-path vector and at least two need all three vectors. [Free-owner projection and matched native probes](terminal-owner-prices.md)
+
 A third original-variable constraint couples scalar and vector service across the entire schedule. It proves that at 882 cycles the shift count plus optional vector choices is at most 919. The derivation uses positive precedence paths inside each possible final store and a four-tick startup bound. A separate scalar-only row caps the shift count at 915 regardless of optional vector choices. [All-horizon inequality and full-model decision](priced-service.md)
 
 At 882 cycles, the first mandatory LOAD must issue by tick 2. Selecting at least four optional vectors forces it to tick 0. Two source-derived constraints expose this connection to CP-SAT on the original clock and mode variables. [Weighted downstream work and five-tick startup proof](load-startup.md)
