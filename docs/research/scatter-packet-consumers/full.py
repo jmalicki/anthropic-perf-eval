@@ -71,6 +71,7 @@ def build(
     embed=False,
     extend=False,
     d9_groups=(),
+    r5_groups=(),
 ):
     tape, ssa, staged, prefix, report = (
         slim.build(archive) if slim else producer.build(archive, aligned=True) if aligned else producer.build(archive)
@@ -82,6 +83,12 @@ def build(
         slots[slots.index(old)] = redirected
     if d9_groups and (slim is None or not aligned or not stream_anchor or extend):
         raise ValueError("joint D9 requires the aligned slim streamed source")
+    if r5_groups:
+        if slim is None or not aligned or not stream_anchor or extend:
+            raise ValueError("joint R5 requires the aligned slim streamed source")
+        from joint_r5 import source_sites
+
+        r5_reference, r5_sites = source_sites(ssa, staged, slim.NEGATIVE_FOUR, r5_groups)
     d9_sites = r9(tape, ssa, staged, int(aligned))
     idx = Index(ssa)
     cases = [
@@ -103,10 +110,15 @@ def build(
         after[0] = list(prefix)
 
     def pack(code, extra):
+        d9_selected = [d9_sites[i] for i in d9_groups]
+        if r5_groups:
+            from joint_r5 import rewrite as lift_r5
+
+            code, d9_selected = lift_r5(code, extra, r5_reference, r5_sites, d9_selected)
         if d9_groups:
             from joint_d9 import rewrite
 
-            code = rewrite(code, extra, [d9_sites[i] for i in d9_groups])
+            code = rewrite(code, extra, d9_selected)
         layout = ScratchLayout(code, extra.next)
         physical = layout.lower(allocate(layout, 1536, repack_one=True))
         verify_versions(code, physical, extra.next, 1536)
