@@ -89,6 +89,8 @@ def replay(model, values):
             valid = expression(r.target, values) == max(expression(e, values) for e in r.exprs)
         elif kind == "bool_or":
             valid = any(active([i], values) for i in row.bool_or.literals)
+        elif kind == "exactly_one":
+            valid = sum(active([lit], values) for lit in row.exactly_one.literals) == 1
         elif kind == "bool_and":
             valid = active(row.bool_and.literals, values)
         elif kind in ("cumulative", "no_overlap"):

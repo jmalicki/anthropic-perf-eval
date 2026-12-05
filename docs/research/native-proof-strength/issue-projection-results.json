@@ -1,0 +1,306 @@
+{
+  "ortools": "9.15.6755",
+  "search": {
+    "budget_per_arm": 8,
+    "fixed_projection": {
+      "status": "OPTIMAL",
+      "deterministic": 0.33071632825496233,
+      "branches": 27694,
+      "conflicts": 1366
+    },
+    "arms": {
+      "fixed": {
+        "source_sha256": "8a292626f36e3896141708672d5969f200f23549c2bb40b1cf3dddcaeeb31894",
+        "floor": 77,
+        "completion": {
+          "status": "OPTIMAL",
+          "deterministic": 1.7499999999999932e-06,
+          "branches": 0,
+          "conflicts": 0,
+          "matched": 536
+        },
+        "verifier": {
+          "model_sha256": "fb9a84e552c5a20280acbda290b50e0323649449640725ab57460728dbafdd9d",
+          "status": "OPTIMAL",
+          "budget": 7.669281921745037,
+          "consumed": 0.005321402000002359,
+          "incumbent": 77.0,
+          "bound": 77.0,
+          "incumbent_events": [
+            77.0
+          ],
+          "bound_events": [
+            77.0
+          ],
+          "branches": 0,
+          "conflicts": 0,
+          "lp_iterations": 0
+        },
+        "makespan": 77,
+        "assignment_sha256": "b367a2fe241102aa97f91061463f4888c6c0ca8e2a83499aae6e9e9a6358a707",
+        "deterministic_total": 0.3360394802549647
+      },
+      "open": {
+        "source_sha256": "8ec0e8b28bbc47f8d3d810513a8c509b1cbe2d46a562a7a30db9c8f69b38dbbe",
+        "floor": 77,
+        "completion": {
+          "status": "OPTIMAL",
+          "deterministic": 0.0004351640000000008,
+          "branches": 66,
+          "conflicts": 0,
+          "matched": 536
+        },
+        "verifier": {
+          "model_sha256": "612c9a78dc396fd78c6c354ae77790b83b44d35f1c077d492bef7d92957a0487",
+          "status": "OPTIMAL",
+          "budget": 7.668848507745038,
+          "consumed": 0.005952779000003019,
+          "incumbent": 77.0,
+          "bound": 77.0,
+          "incumbent_events": [
+            77.0
+          ],
+          "bound_events": [
+            77.0
+          ],
+          "branches": 0,
+          "conflicts": 0,
+          "lp_iterations": 0
+        },
+        "makespan": 77,
+        "assignment_sha256": "e70756d98e78e3e0e9520a0689d7ab3ca7e55ef1d044aad31c74bffe03dc32ef",
+        "deterministic_total": 0.33710427125496534
+      },
+      "changed_arm": {
+        "source_sha256": "8ec0e8b28bbc47f8d3d810513a8c509b1cbe2d46a562a7a30db9c8f69b38dbbe",
+        "floor": 77,
+        "completion": {
+          "status": "OPTIMAL",
+          "deterministic": 0.0003013480000000017,
+          "branches": 57,
+          "conflicts": 0,
+          "matched": 536
+        },
+        "verifier": {
+          "model_sha256": "62a9e88d52fed9805b602b187f5970da6f14f743accf31b57b8cf9cdc425e118",
+          "status": "OPTIMAL",
+          "budget": 7.668982323745038,
+          "consumed": 0.005952779000003019,
+          "incumbent": 77.0,
+          "bound": 77.0,
+          "incumbent_events": [
+            77.0
+          ],
+          "bound_events": [
+            77.0
+          ],
+          "branches": 0,
+          "conflicts": 0,
+          "lp_iterations": 0
+        },
+        "makespan": 77,
+        "assignment_sha256": "ce0babf436ad6d7115b9f4fc65105fae39165a0cc21dc9bb90b0438c2029e449",
+        "deterministic_total": 0.33697045525496533
+      }
+    },
+    "controls": {
+      "fixed": {
+        "source": {
+          "model_sha256": "8a292626f36e3896141708672d5969f200f23549c2bb40b1cf3dddcaeeb31894",
+          "status": "FEASIBLE",
+          "budget": 8,
+          "consumed": 8.063368839908081,
+          "incumbent": 78.0,
+          "bound": 65.0,
+          "incumbent_events": [
+            110.0,
+            109.0,
+            78.0
+          ],
+          "bound_events": [
+            65.0
+          ],
+          "branches": 186515,
+          "conflicts": 49636,
+          "lp_iterations": 15913
+        },
+        "with_floor": {
+          "model_sha256": "1e771e594ba36187c2f162a9b591d1413a7eb18615763125ba9acc07151b12f3",
+          "status": "OPTIMAL",
+          "budget": 8,
+          "consumed": 2.086372249981055,
+          "incumbent": 77.0,
+          "bound": 77.0,
+          "incumbent_events": [
+            110.0,
+            109.0,
+            81.0,
+            80.0,
+            79.0,
+            77.0
+          ],
+          "bound_events": [
+            77.0
+          ],
+          "branches": 84389,
+          "conflicts": 4901,
+          "lp_iterations": 10801
+        }
+      },
+      "open": {
+        "source": {
+          "model_sha256": "8ec0e8b28bbc47f8d3d810513a8c509b1cbe2d46a562a7a30db9c8f69b38dbbe",
+          "status": "FEASIBLE",
+          "budget": 8,
+          "consumed": 8.000069506585112,
+          "incumbent": 77.0,
+          "bound": 67.0,
+          "incumbent_events": [
+            110.0,
+            109.0,
+            92.0,
+            78.0,
+            77.0
+          ],
+          "bound_events": [
+            65.0,
+            67.0
+          ],
+          "branches": 137315,
+          "conflicts": 19675,
+          "lp_iterations": 9725
+        },
+        "with_floor": {
+          "model_sha256": "e1796aa77b21335be74ebb9632012d6f5e4cfebbac98af48fbea507f7451a3eb",
+          "status": "FEASIBLE",
+          "budget": 8,
+          "consumed": 8.000094339489811,
+          "incumbent": 79.0,
+          "bound": 77.0,
+          "incumbent_events": [
+            110.0,
+            109.0,
+            107.0,
+            85.0,
+            84.0,
+            83.0,
+            82.0,
+            81.0,
+            80.0,
+            79.0
+          ],
+          "bound_events": [
+            77.0
+          ],
+          "branches": 130051,
+          "conflicts": 44118,
+          "lp_iterations": 8339
+        }
+      }
+    }
+  },
+  "physical": {
+    "fixed": {
+      "cycles": 77,
+      "selected_fmas": 0,
+      "peak_live_words": 325,
+      "tape_sha256": "3b5bc5696b75deee5e5808770abdedf985ace3b7333baf5102e2f05d016839f4",
+      "replay": {
+        "cycles": 77,
+        "samples": [
+          {
+            "layout": "problem",
+            "seed": 123,
+            "cycles": 77
+          },
+          {
+            "layout": "problem",
+            "seed": 9241,
+            "cycles": 77
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 77
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 77
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst",
+        "values_only": true,
+        "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+      }
+    },
+    "open": {
+      "cycles": 77,
+      "selected_fmas": 0,
+      "peak_live_words": 325,
+      "tape_sha256": "3b5bc5696b75deee5e5808770abdedf985ace3b7333baf5102e2f05d016839f4",
+      "replay": {
+        "cycles": 77,
+        "samples": [
+          {
+            "layout": "problem",
+            "seed": 123,
+            "cycles": 77
+          },
+          {
+            "layout": "problem",
+            "seed": 9241,
+            "cycles": 77
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 77
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 77
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst",
+        "values_only": true,
+        "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+      }
+    },
+    "changed_arm": {
+      "cycles": 77,
+      "selected_fmas": 1,
+      "peak_live_words": 325,
+      "tape_sha256": "811d7db8b1d8f153d3750e01da5088a92494aa05dc4aaaa264543ee46dd11051",
+      "replay": {
+        "cycles": 77,
+        "samples": [
+          {
+            "layout": "problem",
+            "seed": 123,
+            "cycles": 77
+          },
+          {
+            "layout": "problem",
+            "seed": 9241,
+            "cycles": 77
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 77
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 77
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst",
+        "values_only": true,
+        "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+      }
+    }
+  }
+}
