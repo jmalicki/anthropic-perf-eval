@@ -470,6 +470,7 @@ mod tests {
     #[cfg(feature = "cpsat")]
     #[test]
     fn original_forced_and_open_are_scheduled_on_the_same_expansion() {
+        use crate::cpsat_scheduler::alt_groups::Optional;
         use crate::cpsat_scheduler::{
             schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SelectChoiceMode,
             SsaCpsatConfig, SsaCpsatHints,
@@ -478,6 +479,8 @@ mod tests {
         for pressure in [false, true] {
             let mut ctx = fixture(false, 1, pressure);
             assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
+            let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
+            let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap();
             let mut outcomes = Vec::new();
             let mut all_optimal = true;
             for fixed in [Some(0usize), Some(1), None] {
@@ -520,9 +523,29 @@ mod tests {
                 if result.status == CpsatStatus::Optimal {
                     assert_eq!(result.lb_cycles, Some(result.makespan));
                 }
+                let resolution = result.alt_resolution.as_ref().unwrap();
+                let mut slots = HashMap::new();
+                let mut peak = HashMap::new();
+                for (i, op) in expansion.ops.iter().enumerate() {
+                    let present = match &expansion.optional[i] {
+                        None => true,
+                        Some(Optional::Impl { g, k }) => resolution.chosen[*g] == *k,
+                        Some(Optional::Producer { .. }) => !resolution.absent_producers.contains(&i),
+                    };
+                    if !present || result.eliminated_vbroadcast_ops.contains(&op.id) {
+                        continue;
+                    }
+                    let cycle = result.cycle_assignments[i];
+                    assert!(cycle >= 0);
+                    let count = slots.entry((cycle, op.engine)).or_insert(0usize);
+                    *count += 1;
+                    assert!(*count <= op.engine.slot_limit());
+                    let high = peak.entry(op.engine).or_insert(0usize);
+                    *high = (*high).max(*count);
+                }
                 writeln!(
                     std::io::stderr().lock(),
-                    "affine-select pressure={pressure} fixed={fixed:?} status={:?} objective={} bound={:?} stats={:?}",
+                    "affine-select pressure={pressure} fixed={fixed:?} status={:?} objective={} bound={:?} peak={peak:?} stats={:?}",
                     result.status,
                     result.makespan,
                     result.lb_cycles,
