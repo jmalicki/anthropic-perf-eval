@@ -4,6 +4,8 @@ The cold reduced-ladder compiler instance at height 4, batch 32, and five rounds
 
 The native model fixes this emission but retains its ordinary scheduling and instruction-encoding choices, including VALU shifts and constant/select choices. Its objective is **minimize makespan**. This experiment adds the same inclusive makespan upper bound of 133 to both arms. The cutoff asks whether the exported native model admits an improvement over the validated kernel.
 
+A later formulation study closes this export at **79 cycles**. The native backend emitted a checked 79-bundle tape, matching the lower bound in the original-model arm below. [Optional ALU windows and physical replay](../native-proof-strength/optional-windows.md)
+
 ## Implication and root observation
 
 The candidate adds a row for every distinct two-step path of unconditional `prec_raw` unit lower bounds. The inequalities `c_mid >= c_first + 1` and `c_last >= c_mid + 1` imply `c_last >= c_first + 2`. For example, the existing `c0 → c3 → c7` rows imply `c7 >= c0 + 2`. The script checks the exact row type, coefficients, domain, and absence of enforcement before using an edge. It found 663 such direct edges and added 756 deduplicated two-hop rows. Every added row is implied by the original model, so the full feasible assignment set and objective are unchanged.

@@ -1,0 +1,28 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "model_sha256": "625c454a329f0691666bba63bdcdcde5207d03598039ca9d48866d8a450eb348",
+  "active_clocks": 18376,
+  "projected_edges": 98188,
+  "resource_counts": {
+    "cumul_valu": 5270,
+    "cumul_alu": 10495,
+    "cumul_load": 1655,
+    "cumul_store": 95,
+    "cumul_flow": 861
+  },
+  "horizon": 882,
+  "fixed_endpoints": 253,
+  "guide": "repaired, hint only",
+  "distance_restrictions": false,
+  "status": "UNKNOWN",
+  "deterministic_budget": 8.0,
+  "deterministic_time": 8.000057985862274,
+  "wall_time": 30.077373,
+  "branches": 44046,
+  "conflicts": 1871,
+  "binary_propagations": 237253,
+  "integer_propagations": 38855097,
+  "lp_iterations": 0,
+  "repair_hint": false,
+  "hint_conflict_limit": 10
+}
