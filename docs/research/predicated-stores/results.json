@@ -6,6 +6,9 @@
     "budget": 16.0,
     "encoding": "time-index",
     "chosen": "scalar",
+    "graph_sha256": {
+      "scalar": "dbc70808fd91a2f45cc477c0ea396616c006deedae0a34cf21a14f2ecfcc1435"
+    },
     "cycles": 35,
     "scratch_extent": 150,
     "issues": {
@@ -38,6 +41,9 @@
     "budget": 16.0,
     "encoding": "time-index",
     "chosen": "transpose",
+    "graph_sha256": {
+      "transpose": "f6281318cbb705b5e883db81ba57f49805d4bd84a0d7a2479820f70ca9090476"
+    },
     "cycles": 15,
     "scratch_extent": 198,
     "issues": {
@@ -71,6 +77,9 @@
     "budget": 16.0,
     "encoding": "time-index",
     "chosen": "stores",
+    "graph_sha256": {
+      "stores": "18f864536061deaa9f56f21b45f01e8f0c03c49e6ee8dd8e07e7040ac7d181db"
+    },
     "cycles": 38,
     "scratch_extent": 190,
     "issues": {
@@ -108,6 +117,10 @@
     "budget": 16.0,
     "encoding": "time-index",
     "chosen": "transpose",
+    "graph_sha256": {
+      "scalar": "dbc70808fd91a2f45cc477c0ea396616c006deedae0a34cf21a14f2ecfcc1435",
+      "transpose": "f6281318cbb705b5e883db81ba57f49805d4bd84a0d7a2479820f70ca9090476"
+    },
     "cycles": 15,
     "scratch_extent": 198,
     "issues": {
@@ -141,6 +154,11 @@
     "budget": 16.0,
     "encoding": "time-index",
     "chosen": "transpose",
+    "graph_sha256": {
+      "scalar": "dbc70808fd91a2f45cc477c0ea396616c006deedae0a34cf21a14f2ecfcc1435",
+      "transpose": "f6281318cbb705b5e883db81ba57f49805d4bd84a0d7a2479820f70ca9090476",
+      "stores": "18f864536061deaa9f56f21b45f01e8f0c03c49e6ee8dd8e07e7040ac7d181db"
+    },
     "cycles": 15,
     "scratch_extent": 198,
     "issues": {
@@ -174,6 +192,9 @@
     "budget": 16.0,
     "encoding": "time-index",
     "chosen": "scalar",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189"
+    },
     "cycles": 44,
     "scratch_extent": 606,
     "issues": {
@@ -207,6 +228,9 @@
     "budget": 16.0,
     "encoding": "time-index",
     "chosen": "transpose",
+    "graph_sha256": {
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e"
+    },
     "cycles": 46,
     "scratch_extent": 654,
     "issues": {
@@ -240,6 +264,9 @@
     "budget": 16.0,
     "encoding": "time-index",
     "chosen": "stores",
+    "graph_sha256": {
+      "stores": "f79604b13a40f0458ed3d379685078dd923934dc14a319e83455d829d0c5d93a"
+    },
     "cycles": 43,
     "scratch_extent": 646,
     "issues": {
@@ -278,6 +305,10 @@
     "budget": 16.0,
     "encoding": "time-index",
     "chosen": "scalar",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189",
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e"
+    },
     "cycles": 44,
     "scratch_extent": 606,
     "issues": {
@@ -311,6 +342,11 @@
     "budget": 16.0,
     "encoding": "time-index",
     "chosen": "stores",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189",
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e",
+      "stores": "f79604b13a40f0458ed3d379685078dd923934dc14a319e83455d829d0c5d93a"
+    },
     "cycles": 43,
     "scratch_extent": 646,
     "issues": {
@@ -349,6 +385,9 @@
     "budget": 16.0,
     "encoding": "interval",
     "chosen": "scalar",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189"
+    },
     "cycles": 44,
     "scratch_extent": 606,
     "issues": {
@@ -375,6 +414,9 @@
     "budget": 16.0,
     "encoding": "interval",
     "chosen": "transpose",
+    "graph_sha256": {
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e"
+    },
     "cycles": 46,
     "scratch_extent": 654,
     "issues": {
@@ -401,6 +443,9 @@
     "budget": 16.0,
     "encoding": "interval",
     "chosen": "stores",
+    "graph_sha256": {
+      "stores": "f79604b13a40f0458ed3d379685078dd923934dc14a319e83455d829d0c5d93a"
+    },
     "cycles": 43,
     "scratch_extent": 646,
     "issues": {
@@ -427,6 +472,10 @@
     "budget": 16.0,
     "encoding": "interval",
     "chosen": "scalar",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189",
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e"
+    },
     "cycles": 44,
     "scratch_extent": 606,
     "issues": {
@@ -453,6 +502,11 @@
     "budget": 16.0,
     "encoding": "interval",
     "chosen": "stores",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189",
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e",
+      "stores": "f79604b13a40f0458ed3d379685078dd923934dc14a319e83455d829d0c5d93a"
+    },
     "cycles": 43,
     "scratch_extent": 646,
     "issues": {
@@ -478,6 +532,10 @@
     "encoding": "interval-decision",
     "budget": 16.0,
     "mixing": 18,
+    "late": true,
+    "graph_sha256": {
+      "stores": "f79604b13a40f0458ed3d379685078dd923934dc14a319e83455d829d0c5d93a"
+    },
     "status": "UNKNOWN",
     "deterministic": 16.144347753322
   }
