@@ -74,8 +74,9 @@ pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Resu
     // AltGroup remaps reads of a declared output, including decomposed address
     // lanes. Independent order edges cannot follow that substitution.
     let aliases = ScratchAliases::new(&ctx.vector_group_lanes, |v| graph.def_index(*v).is_some());
+    let templates = || ctx.alt_groups.iter().flat_map(|g| g.implementations.iter().flat_map(|imp| &imp.ops));
     let mut ordered = HashSet::new();
-    for reader in &ctx.ops {
+    for reader in ctx.ops.iter().chain(templates()) {
         let value_defs: HashSet<_> = reader
             .reads()
             .flat_map(|v| aliases.resolve_owned(v))
@@ -88,19 +89,14 @@ pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Resu
             reader
                 .delta_vreg
                 .into_iter()
+                .chain(reader.keep_live.iter().flatten().copied())
                 .flat_map(|v| aliases.resolve_owned(v))
                 .filter_map(|v| graph.def_op(v).map(|producer| producer.id)),
         );
     }
     let reserved: HashSet<_> = ctx.alt_groups.iter().flat_map(|g| g.inline_ops.iter().copied()).collect();
     let live = graph.live();
-    let next_op = ctx
-        .ops
-        .iter()
-        .chain(ctx.alt_groups.iter().flat_map(|g| g.implementations.iter().flat_map(|imp| &imp.ops)))
-        .map(|op| op.id)
-        .max()
-        .map_or(0, |id| id + 1);
+    let next_op = ctx.ops.iter().chain(templates()).map(|op| op.id).max().map_or(0, |id| id + 1);
     let next_vreg = first_vreg.max(ctx.vreg_count);
     let mut groups = Vec::new();
     for (index, op) in ctx.ops.iter().enumerate() {
@@ -196,9 +192,10 @@ mod tests {
         let lane = emit.decompose_vector(address_pack)[0];
         emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Header, 1, 3));
         let gathered = emit.emit_load(lane);
+        let collected = emit.emit_alu(Opcode::Add, gathered, zero);
         let output = emit.emit_const_choice(24);
         emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 24));
-        emit.emit_store(output, gathered);
+        emit.emit_store(output, collected);
         compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, Some(&emit.vector_group_lanes));
         let program = SsaProgram {
             ops: emit.ops,
@@ -254,6 +251,31 @@ mod tests {
         let mut observed = fixture(-1, false, true);
         observed.ops.iter_mut().find(|op| op.opcode == Opcode::Vbroadcast).unwrap().live_out = true;
         assert_eq!(offer_unit_fma(&mut observed, 0).unwrap(), 0);
+    }
+
+    #[test]
+    fn respects_independent_order_from_an_existing_alternative() {
+        let mut ctx = fixture(-1, false, true);
+        let fma = ctx.ops.iter().find(|op| op.opcode == Opcode::MultiplyAdd).unwrap().id;
+        let inline = ctx.ops.iter().find(|op| op.opcode == Opcode::Add).unwrap();
+        let dest = inline.dest.unwrap();
+        let alternate = VReg::scalar(ctx.vreg_count);
+        let mut template = inline.clone();
+        template.id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        template.dest = Some(alternate);
+        template.dep_ids.insert(fma);
+        ctx.vreg_count += 1;
+        ctx.alt_groups.push(AltGroup {
+            inline_ops: vec![inline.id],
+            outputs: vec![dest],
+            address_bindings: Vec::new(),
+            implementations: vec![
+                AltImpl { name: "inline".into(), ops: Vec::new(), outputs: vec![dest] },
+                AltImpl { name: "ordered".into(), ops: vec![template], outputs: vec![alternate] },
+            ],
+        });
+        assert_eq!(offer_unit_fma(&mut ctx, 0).unwrap(), 0);
+        assert_eq!(ctx.alt_groups.len(), 1);
     }
 
     #[test]
