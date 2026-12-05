@@ -441,6 +441,7 @@ impl Pass for TransformPass {
                         ) => String::new(),
                         (None, TransformKind::TwoBitPath) => " (no live proven two-bit index update)".into(),
                         (None, TransformKind::AffinePacketAddress) => " (no exclusive three-bit packet address)".into(),
+                        (None, TransformKind::AffineDisplacement) => " (no affine FMA with a translated input and a shiftable intercept)".into(),
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
                         (None, TransformKind::EarlySelectBit) => " (no qualifying branch bit for a live cached select predicate)".into(),
