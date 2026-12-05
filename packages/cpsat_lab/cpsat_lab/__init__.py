@@ -10,6 +10,13 @@ from .boolean_lp import (
     diagnose_boolean_lp,
     explain_boolean_lp_bound,
 )
+from .boolean_separator import (
+    BooleanSeparatorAudit,
+    BooleanSeparatorProjection,
+    BooleanSeparatorRow,
+    audit_boolean_separator,
+    project_boolean_separator,
+)
 from .clock_lags import ClockLag, project_bounded_lags
 from .domains import compare_domains
 from .linear_aggregation import LinearAggregation, LinearRowSide, add_linear_aggregation
@@ -24,6 +31,9 @@ from .witness import probe_value
 __all__ = [
     "BooleanLp",
     "BooleanLpBoundProof",
+    "BooleanSeparatorAudit",
+    "BooleanSeparatorProjection",
+    "BooleanSeparatorRow",
     "ClockLag",
     "Comparison",
     "LinearAggregation",
@@ -35,6 +45,7 @@ __all__ = [
     "WindowCover",
     "add_linear_aggregation",
     "add_unit_window_cover",
+    "audit_boolean_separator",
     "build_boolean_lp",
     "check_boolean_lp_bound",
     "check_boolean_lp_point",
@@ -46,6 +57,7 @@ __all__ = [
     "explain_boolean_lp_bound",
     "find_optional_windows",
     "probe_value",
+    "project_boolean_separator",
     "project_bounded_lags",
     "run_suite",
     "screen_optional_windows",
