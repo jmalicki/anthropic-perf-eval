@@ -122,15 +122,17 @@ def _scan(source, hidden, boundary):
         if body is not None:
             variables.update(_body_variables(body, interval_variables))
         if variables & hidden_set:
+            literals = tuple(body.literals) if body is not None and kind in _BOOLEAN_ROWS else ()
+            linear_row = kind == "linear" and all(ref >= 0 for ref in row.linear.vars)
             rows.append(
                 BooleanSeparatorRow(
                     index,
                     kind,
                     tuple(sorted(variables)),
                     guards,
-                    tuple(body.literals) if kind in _BOOLEAN_ROWS else (),
+                    literals,
                     tuple(sorted(variables - scope)),
-                    kind in _BOOLEAN_ROWS or (kind == "linear" and all(ref >= 0 for ref in body.vars)),
+                    kind in _BOOLEAN_ROWS or linear_row,
                 )
             )
     objective_refs = (*proto.objective.vars, *proto.floating_point_objective.vars)
