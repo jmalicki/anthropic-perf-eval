@@ -1778,6 +1778,96 @@ fn test_surgery_refuses_to_lose_a_trace_id() {
     }
 }
 
+mod surgery_fault_regressions {
+    use super::*;
+    use crate::kernel_builder::transform::interp;
+    use crate::kernel_builder::transform::surgery::{Finished, Surgery};
+    use crate::kernel_builder::{SsaEmitContext, SsaProgram};
+    use crate::types::{MemLocation, MemRegion, Opcode, VReg};
+
+    // The observable store reads an otherwise disposable predicate chain.
+    // mode 0 = out-of-range load, 1 = divide by zero, 2 = wrapping arithmetic.
+    fn program(mode: u8, shared: bool) -> (SsaProgram, usize, VReg, VReg) {
+        let mut e = SsaEmitContext::new();
+        e.reserve_zero_vreg();
+        let dst = e.emit_const_choice(4);
+        let x = e.emit_const_choice(-1);
+        let zero = e.emit_const_choice(0);
+        let value = match mode {
+            0 => {
+                let bad = e.emit_const_choice(200);
+                e.emit_load(bad)
+            }
+            1 => e.emit_alu(Opcode::Div, x, zero),
+            _ => e.emit_alu(Opcode::Add, x, x),
+        };
+        let chain = if mode == 2 { e.emit_alu(Opcode::Add, value, zero) } else { e.emit_alu(Opcode::Xor, value, x) };
+        let chain_index = e.ops.len() - 1;
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
+        e.emit_store(dst, chain);
+        if shared {
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 1));
+            e.emit_store(dst, value);
+        }
+        (
+            SsaProgram {
+                ops: e.ops,
+                vreg_def: e.vreg_def,
+                vreg_count: e.next_vreg_id,
+                const_alternatives: e.const_alternatives,
+                zero_vreg: e.zero_vreg,
+                vector_group_lanes: e.vector_group_lanes,
+            },
+            chain_index,
+            chain,
+            if mode == 2 { value } else { x },
+        )
+    }
+
+    #[test]
+    fn rejects_last_live_fault_but_accepts_retained_fault_and_wrapping_cone() {
+        for mode in [0, 1] {
+            let (p, index, old, replacement) = program(mode, false);
+            let mut unguarded = Surgery::new(p).unwrap();
+            unguarded.replace_uses(old, replacement);
+            unguarded.remove(index);
+            let Finished::Done(q, _) = unguarded.finish_or_refuse().unwrap() else {
+                panic!("existing surgery behavior changed");
+            };
+            assert!(interp::run(&q, &mut vec![0; 64]).is_ok());
+            for shared in [false, true] {
+                let (p, index, old, replacement) = program(mode, shared);
+                let mut surgery = Surgery::new(clone_program(&p)).unwrap();
+                surgery.replace_uses(old, replacement);
+                surgery.remove(index);
+                match surgery.finish_preserving_faults().unwrap() {
+                    Finished::Refused(q, why) if !shared => {
+                        assert!(why.contains("protected op"));
+                        assert!(interp::run(&p, &mut vec![0; 64]).is_err());
+                        assert!(interp::run(&q, &mut vec![0; 64]).is_err());
+                    }
+                    Finished::Done(q, _) if shared => {
+                        assert!(interp::run(&q, &mut vec![0; 64]).is_err());
+                    }
+                    _ => panic!("incorrect fault preservation, mode={mode}, shared={shared}"),
+                }
+            }
+        }
+        let (p, index, old, replacement) = program(2, false);
+        let mut surgery = Surgery::new(clone_program(&p)).unwrap();
+        surgery.replace_uses(old, replacement);
+        surgery.remove(index);
+        let Finished::Done(q, _) = surgery.finish_preserving_faults().unwrap() else {
+            panic!("wrapping arithmetic should be accepted");
+        };
+        let mut before = vec![0; 64];
+        let mut after = before.clone();
+        interp::run(&p, &mut before).unwrap();
+        interp::run(&q, &mut after).unwrap();
+        assert_eq!(before, after);
+    }
+}
+
 #[test]
 fn test_surgery_refuses_an_incomplete_kept_live_alias() {
     use super::surgery::{Finished, Surgery};
@@ -2009,4 +2099,61 @@ fn test_mirrored_gather_base_must_be_a_level_end() {
     assert!(err.contains("not a level-end index"), "{}", err);
     let err = check(6).unwrap_err();
     assert!(err.contains("the address base is level 2"), "{}", err);
+}
+
+#[cfg(feature = "cpsat")]
+pub(super) fn replay_lowered_fixture(ops: &[crate::types::Op], memory: &mut [u32]) {
+    use crate::types::{Engine, SlotVal, VLEN};
+    use std::collections::BTreeMap;
+
+    let mut bundles = BTreeMap::<_, Vec<_>>::new();
+    for op in ops {
+        bundles.entry(op.cycle).or_default().push(op);
+    }
+    let mut scratch = vec![0u32; crate::kernel_builder::config::SCRATCH_SIZE];
+    for bundle in bundles.values() {
+        let input = scratch.clone();
+        let mut writes = Vec::new();
+        for op in bundle {
+            let SlotVal::Str(name) = &op.slot[0] else { panic!("missing opcode") };
+            let arg = |i| match op.slot[i] {
+                SlotVal::Int(x) => x as usize,
+                _ => panic!("expected operand"),
+            };
+            let d = arg(1);
+            let lanes = if op.engine == Engine::Valu || matches!(name.as_str(), "vload" | "vselect" | "vstore") {
+                VLEN
+            } else {
+                1
+            };
+            for lane in 0..lanes {
+                let value = match name.as_str() {
+                    "const" => arg(2) as u32,
+                    "load" | "vload" => memory[input[arg(2)] as usize + lane],
+                    "vbroadcast" => input[arg(2)],
+                    "-" => input[arg(2) + lane].wrapping_sub(input[arg(3) + lane]),
+                    "&" => input[arg(2) + lane] & input[arg(3) + lane],
+                    "+" => input[arg(2) + lane].wrapping_add(input[arg(3) + lane]),
+                    ">>" => input[arg(2) + lane].checked_shr(input[arg(3) + lane]).unwrap_or(0),
+                    "^" => input[arg(2) + lane] ^ input[arg(3) + lane],
+                    "multiply_add" => {
+                        input[arg(2) + lane].wrapping_mul(input[arg(3) + lane]).wrapping_add(input[arg(4) + lane])
+                    }
+                    "vselect" => {
+                        let src = if input[arg(2) + lane] != 0 { arg(3) } else { arg(4) };
+                        input[src + lane]
+                    }
+                    "store" | "vstore" => {
+                        writes.push((input[d] as usize + lane, input[arg(2) + lane]));
+                        continue;
+                    }
+                    _ => panic!("unexpected lowered fixture instruction {name}"),
+                };
+                scratch[d + lane] = value;
+            }
+        }
+        for (address, value) in writes {
+            memory[address] = value;
+        }
+    }
 }
