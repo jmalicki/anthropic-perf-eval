@@ -195,6 +195,12 @@ impl Pass for CpSatSchedulePass {
             &mut cse_groups,
         )?;
 
+        // The offers describe pre-resolution operation IDs. A later pass
+        // must discover its alternatives against the resolved SSA.
+        if cpsat_result.alt_resolution.is_some() {
+            ctx.alt_groups.clear();
+        }
+
         let cycles = cpsat_result.makespan;
 
         // Populate final decisions from CP-SAT result
