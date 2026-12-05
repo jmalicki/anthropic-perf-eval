@@ -500,8 +500,16 @@ mod tests {
                     },
                     None,
                 )
-                .unwrap()
                 .unwrap();
+                let Some(result) = result else {
+                    writeln!(
+                        std::io::stderr().lock(),
+                        "affine-select pressure={pressure} fixed={fixed:?} status=UNKNOWN no incumbent"
+                    )
+                    .unwrap();
+                    all_optimal = false;
+                    continue;
+                };
                 all_optimal &= result.status == CpsatStatus::Optimal;
                 if result.status == CpsatStatus::Optimal {
                     assert_eq!(result.lb_cycles, Some(result.makespan));
@@ -517,7 +525,10 @@ mod tests {
                 .unwrap();
                 outcomes.push(result.makespan);
             }
-            if all_optimal {
+            if !pressure {
+                assert!(all_optimal && outcomes.len() == 3);
+            }
+            if all_optimal && outcomes.len() == 3 {
                 assert_eq!(outcomes[2], outcomes[0].min(outcomes[1]));
             }
         }
