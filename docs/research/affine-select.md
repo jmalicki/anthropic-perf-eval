@@ -31,7 +31,12 @@ seed zero and a 2d limit proved original 8/8 at .023836d, forced affine 6/6 at
 .000014748d, and open 6/6 at .002989d. On an earlier VALU-pressure fixture in
 which the affine arm removed three Adds, original was 20/20 at .029433d,
 forced 18/18 at .033723d and open 18/18 at .067817d. Both original/affine
-program pairs passed full-memory interpreter replay. These are fixed native
-SSA programs, not compiled full packet kernels. The revised pressure fixture
-retains all four original arm computations for independent consumers; its
-result remains to be measured. [Original hosted log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47581578746/job/145867072503)
+program pairs passed full-memory interpreter replay. A revised pressure case
+retaining all four original arm computations also favored the alternate:
+original 20/20 at .050049d, forced 18/18 at .055022d, and open 18/18 at
+.060109d, all optimal. Each schedule passed per-tick engine-capacity checks;
+the original reached all six VALU slots and the single FLOW slot.
+These are fixed native SSA programs, not compiled full packet kernels. A new
+pressure variant whose stream continuations consume the selected result remains
+to be measured. [First hosted log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47581578746/job/145867072503),
+[all-arms-live log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47582985976/job/145871564674).

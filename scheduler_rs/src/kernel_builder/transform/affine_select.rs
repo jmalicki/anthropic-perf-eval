@@ -334,6 +334,12 @@ mod tests {
                 for _ in 0..8 {
                     value = e.emit_fma(value, factor, input);
                 }
+                // Every stream's long continuation consumes the selected value.
+                // The original FLOW tree can overlap the first VALU phase;
+                // the affine choice must compete for those same issue slots.
+                for _ in 0..12 {
+                    value = e.emit_fma(value, factor, result);
+                }
                 let address = e.emit_const_choice(48 + 8 * stream);
                 e.emit_vstore(address, value);
             }
