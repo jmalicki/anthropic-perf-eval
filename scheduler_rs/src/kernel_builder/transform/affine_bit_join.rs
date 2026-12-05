@@ -264,6 +264,11 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         else {
             continue;
         };
+        // Never activate a previously dead producer cone (which could contain
+        // an observable fault); these palette values must already be live.
+        if [shifted_yes, shifted_no].iter().any(|v| !graph.def_index(*v).is_some_and(|i| graph.is_live(i))) {
+            continue;
+        }
         let mut make = |engine, opcode, srcs: &[VReg]| {
             let reg = VReg::vector(next_reg);
             let mut new =
@@ -470,10 +475,38 @@ mod tests {
 
     #[test]
     fn refuses_to_remove_original_shift_choices() {
-        let mut ctx = fixture(1, true, false, false);
+        let mut admitted = fixture(1, true, false, false);
+        admitted.config.compiler.enable_valu_shift = true;
+        assert_eq!(offer(&mut admitted, 0).unwrap(), 1);
+
+        let mut ctx = fixture(1, true, false, true);
+        let outer = ctx.ops.iter().rposition(|op| op.opcode == Opcode::MultiplyAdd).unwrap();
+        let inner = ctx.ops.iter().position(|op| op.opcode == Opcode::MultiplyAdd).unwrap();
+        let late = ctx.ops[outer].srcs[0].as_vreg().unwrap();
+        let one = ctx.ops.iter().find(|op| op.dest == Some(late)).unwrap().srcs[1].as_vreg().unwrap();
+        let three = ctx.ops[inner].srcs[1].as_vreg().unwrap();
+        let derived = VReg::vector(ctx.vreg_count);
+        ctx.vreg_count += 1;
+        let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let add =
+            SsaOp::new(id, Engine::Valu, Opcode::Add, Some(derived), vec![Operand::VReg(one), Operand::VReg(three)]);
+        ctx.vreg_def.insert(derived, id);
+        ctx.ops.insert(outer, add);
+        ctx.ops[outer + 1].srcs[1] = Operand::VReg(derived);
+        compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
         ctx.config.compiler.enable_valu_shift = true;
         assert!(offer(&mut ctx, 0).unwrap_err().contains("shift choices"));
         assert!(ctx.alt_groups.is_empty());
+        ctx.config.compiler.enable_valu_shift = false;
+        assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
+    }
+
+    #[test]
+    fn refuses_to_activate_dead_palette_cones() {
+        let mut ctx = fixture(1, true, false, false);
+        let final_store = ctx.ops.iter().rev().find(|op| op.opcode == Opcode::Vstore).unwrap().id;
+        ctx.ops.retain(|op| op.opcode != Opcode::Vstore || op.id == final_store);
+        assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
     }
 
     #[test]
