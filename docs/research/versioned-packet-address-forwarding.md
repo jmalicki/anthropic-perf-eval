@@ -40,3 +40,29 @@ python -m scripts.lane_role_attribution "$NATIVE_AFFINE_883" "$PUBLIC_861" \
 ```
 
 The canonical native and public instruction-list digests are `4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b` and `e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4`. To check source membership, select native `tree_access` `multiply_add` SSA operations in rounds 7 and 9. Join their ordered positions to the corresponding `c{i}` clocks by archived hint date, then count only those with an unguarded unit-size, unit-demand interval in `cumul_valu`. Each of the two rounds yields 64 intervals. [Lane tracer](../../scripts/lane_role_attribution.py)
+
+## Relative-field and lease screen
+
+The archived records occupy relative offsets `[0,24)`, `[24,120)`, and `[120,504)` for D3, D5, and D7. Their three payload words per row fill every position in those ranges. Including all eight words of each possible read extends the footprint through offset 508. The last D5 read ends at offset 125, so its existing VLOADs cannot deliver a tail sidecar. A new machine word per D5 row needs 32 words, 24 beyond the eight positions outside the payload. The 32 possible five-bit row ordinals can be packed into five words. Five words fit only if some read padding is reused, and this still requires a new delivery and decode. A separate LOAD on each of the 256 paths exceeds the fixed 860-cycle LOAD budget by 191 issues, even granting one LOAD per decoded ordinal.
+
+The archive completes its packet stores by tick 103. The first and last D3, D5 and D7 read ticks are 38–697, 71–738 and 104–769, and the second D3 visit continues through tick 859. Moving whole fields between the three table regions would require a more precise version or range proof than retiring one entire table before loading the next. The capacity result holds while the original table contents and visible readouts are retained. It leaves row-specific retirement or a different regional calendar to a separate experiment.
+
+The native D7 address can use the earlier address `p5 = I + 24 + 3r` and a shared branch correction `3(2h+l)` in `p7 = 4*p5 - 3I + 33 - 3(2h+l)`, where `I` is the indices pointer on the current header. The four branch corrections fit in one word as four nibbles. The checker exercises all 256 combinations of row, two branch bits and two headers against the source expression and checks the complete original VLOAD window. No row-specific address word is needed for this representation.
+
+### Fixed-calendar storage diagnostic
+
+A hand-placed scalar descriptor store and reload fit in the unused tail at Values offset 253, which is input-slab offset 509. The lease begins after the initial-input phase and ends before the first final value store. The additional operations are two literal LOADs at ticks 103 and 108, a scalar ADD at 150, a STORE at 151 and a scalar reload at 411. The final output overwrites the borrowed word. The probe checks the original scratch binding and uses four previously unused scratch words. Both the seven- and eight-word headers, each with seeds 123 and 9241, replay the complete final memory unchanged at 883 cycles.
+
+This is a storage and cost diagnostic. It carries an otherwise unused scalar descriptor, with one ALU, three LOAD and one STORE issue charged. Only 15 of the 32 source R7 bias selectors issue after the reload. Every VALU slot between the reload and the lease end is occupied. A late FLOW address setup would start at tick 747, after the last available in-lease LOAD slot at 617. A compiler provider needs a proved lease and must cost its address, delivery and register lifetime before claiming savings from any dependent rewrite.
+
+### Fixed-body resource screen
+
+The shared full-bias form uses one VALU and three FLOW issues per R7 group. Relative to the source's two VALUs and one FLOW, it saves eight arithmetic lanes and adds two FLOW issues. Its two extra scalar biases each charge a SUB and a broadcast, 18 arithmetic lanes in total. An alternative builds the two-bit rank and bias with VALU and then forms the address. It uses three VALUs and no FLOW per group. The source contains no matching ready rank FMA for these R7 predicate pairs.
+
+Holding every other issue fixed, enumerating the two relative forms across the 32 groups gives the cheapest 860-cycle FLOW-feasible mix at **eight more arithmetic lanes**. At 883, the minimum is **70 fewer arithmetic lanes** from 11 full-bias sites including shared setup. Applying full bias to all 32 groups would require 925 FLOW issues. These are aggregate counts with issue dates and scratch placement granted. The borrowed-word calendar above has the opposite scope of a fixed placement, before any dependent address rewrite.
+
+Run the exact finite and replay screen on the archived full affine native run.
+
+```sh
+python -m scripts.research.packet_relative_field_screen "$NATIVE_AFFINE_ARCHIVE"
+```
