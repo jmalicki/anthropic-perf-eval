@@ -2287,6 +2287,8 @@ pub enum TransformKind {
     FusedLoadWindow,
     /// Compute a terminal packed-tree address through flow selects of shared offsets.
     AffinePacketAddress,
+    /// Fold translated affine inputs into scalar intercepts and select arms.
+    AffineDisplacement,
     /// Compute a two-bit path update through vector flow selects.
     TwoBitPath,
     /// Discover legal bank route sites without changing SSA.
@@ -2317,7 +2319,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 35] = [
+    pub const ALL: [TransformKind; 36] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2340,6 +2342,7 @@ impl TransformKind {
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
         TransformKind::AffinePacketAddress,
+        TransformKind::AffineDisplacement,
         TransformKind::TwoBitPath,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
@@ -2395,6 +2398,7 @@ impl TransformKind {
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",
             TransformKind::AffinePacketAddress => "affine-packet-address",
+            TransformKind::AffineDisplacement => "affine-displacement",
             TransformKind::TwoBitPath => "two-bit-path",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",

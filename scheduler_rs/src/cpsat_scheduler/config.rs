@@ -416,6 +416,8 @@ pub struct CpsatTuning {
     pub affine_bit_join: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
+    /// Offer original and displacement-folded affine FMA implementations.
+    pub affine_displacement_choice: bool,
     /// Symmetry-breaking ordering rows (default: the ones emission declares). See [`SymmetryRows`].
     pub symmetry_rows: SymmetryRows,
     /// Seed for CP-SAT (default: `None`, CP-SAT's own default).
@@ -568,6 +570,7 @@ impl Default for CpsatTuning {
             boolean_select_fma: false,
             affine_bit_join: false,
             loaded_address_field_choice: false,
+            affine_displacement_choice: false,
             symmetry_rows: SymmetryRows::Declared,
             random_seed: None,
             choice_restrictions: ChoiceRestrictions::default(),
