@@ -43,7 +43,11 @@ def inspect(tape, header, first, last):
         event = bundle_effect(bundle, scratch, memory, tick=tick)
         commit(event, scratch, memory)
         if tick == first - 1:
-            candidates = existing_copies(memory, tree, slab)
+            candidates = {
+                i: pairs
+                for i, pairs in existing_copies(memory, tree, slab).items()
+                if memory[tree + i] == Word(origin=tree + i)
+            }
             for r in range(32):
                 for j, node in enumerate((63 + 2 * r, 64 + 2 * r, 31 + r)):
                     if memory[slab + 24 + 3 * r + j] != Word(origin=tree + node, mask=0xB55A4F09):
@@ -130,8 +134,12 @@ def affine_record_placement(slots, rows, fields, slab_size):
     }
 
 
-def source_report(archive):
-    tape = json.loads((archive / "native.kernel.json").read_bytes())["instrs"]
+def load_study(archive):
+    kernel = json.loads((archive / "native.kernel.json").read_bytes())
+    for key, value in {"forest_height": 10, "batch_size": 256, "rounds": 16, "values_only": True}.items():
+        if type(kernel.get(key)) is not type(value) or kernel[key] != value:
+            raise ValueError(f"unexpected kernel metadata {key}")
+    tape = kernel["instrs"]
     if sha256(json.dumps(tape, separators=(",", ":")).encode()).hexdigest() != TAPE_SHA:
         raise ValueError("unexpected tape")
     data = (archive / "native.ssa.json").read_bytes()
@@ -171,13 +179,14 @@ def source_report(archive):
     report["placement_backing"] = {
         word: slots[word] for lo, hi in report["placement"]["tree_words"] for word in range(lo, hi)
     }
-    return report
+    return kernel, report
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("archive", type=Path)
-    print(json.dumps(source_report(ap.parse_args().archive), indent=2))
+    _, report = load_study(ap.parse_args().archive)
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

@@ -6,15 +6,13 @@ for a kernel that consumes the new records.
 """
 
 import argparse
+from collections import Counter
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import random
 
-
-from collections import Counter
-from dataclasses import dataclass
-
-from recoverable_windows import minimum_reads, source_report
+from recoverable_windows import load_study, minimum_reads
 
 import problem as local
 from scripts.inspect_schedule import slot_effects
@@ -284,8 +282,7 @@ def main():
     parser.add_argument("archive", type=Path)
     parser.add_argument("--seed", type=int, action="append")
     args = parser.parse_args()
-    report = source_report(args.archive)
-    kernel = json.loads((args.archive / "native.kernel.json").read_bytes())
+    kernel, report = load_study(args.archive)
     backing = report["placement_backing"]
     fields = record_fields(report["placement"])
     after, restore_after = report["first_lookup"] - 1, report["last_lookup"]
