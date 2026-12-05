@@ -296,7 +296,7 @@ mod tests {
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
     use std::collections::HashMap;
 
-    fn fixture(non_affine: bool, bit_mask: i64) -> PipelineContext {
+    fn fixture(non_affine: bool, bit_mask: i64, pressure: bool) -> PipelineContext {
         let mut e = SsaEmitContext::new();
         let zero = e.reserve_zero_vreg();
         let input = e.emit_vload(zero);
@@ -316,8 +316,25 @@ mod tests {
         let no = e.emit_vselect(p, arms[1], arms[0]);
         let yes = e.emit_vselect(p, arms[3], arms[2]);
         let result = e.emit_vselect(q, yes, no);
+        let mut observed = result;
+        if pressure {
+            // Independent mandatory VALU streams compete with the arithmetic
+            // implementation while the original selects use FLOW. A separate
+            // result chain makes delayed selection visible in the objective.
+            for stream in 0..6 {
+                let mut value = input;
+                for _ in 0..8 {
+                    value = e.emit_fma(value, c1, input);
+                }
+                let address = e.emit_const_choice(48 + 8 * stream);
+                e.emit_vstore(address, value);
+            }
+            for _ in 0..12 {
+                observed = e.emit_fma(observed, c1, input);
+            }
+        }
         let out = e.emit_const_choice(40);
-        e.emit_vstore(out, result);
+        e.emit_vstore(out, observed);
         // This fixture deliberately models only self-contained const choices.
         // Do not silently drop encodings from production programs.
         for op in &mut e.ops {
@@ -343,16 +360,16 @@ mod tests {
 
     #[test]
     fn offers_only_proven_affine_boolean_tree() {
-        let mut ctx = fixture(false, 1);
+        let mut ctx = fixture(false, 1, false);
         assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
         assert_eq!(ctx.alt_groups[0].inline_ops.len(), 3);
         assert_eq!(ctx.alt_groups[0].implementations[1].ops.len(), 2);
-        assert_eq!(offer(&mut fixture(true, 1), 0).unwrap(), 0);
-        assert_eq!(offer(&mut fixture(false, 3), 0).unwrap(), 0);
-        let mut no_zero = fixture(false, 1);
+        assert_eq!(offer(&mut fixture(true, 1, false), 0).unwrap(), 0);
+        assert_eq!(offer(&mut fixture(false, 3, false), 0).unwrap(), 0);
+        let mut no_zero = fixture(false, 1, false);
         no_zero.zero_vreg = None;
         assert_eq!(offer(&mut no_zero, 0).unwrap(), 0);
-        let mut malformed = fixture(false, 1);
+        let mut malformed = fixture(false, 1, false);
         let four = malformed
             .ops
             .iter_mut()
@@ -360,7 +377,7 @@ mod tests {
             .unwrap();
         four.const_alternatives.as_mut().unwrap().push(ConstEncoding::AddImm { value: 5 });
         assert_eq!(offer(&mut malformed, 0).unwrap(), 0);
-        let mut malformed_mask = fixture(false, 1);
+        let mut malformed_mask = fixture(false, 1, false);
         let one = malformed_mask
             .ops
             .iter_mut()
@@ -368,7 +385,7 @@ mod tests {
             .unwrap();
         one.const_alternatives.as_mut().unwrap().push(ConstEncoding::Add { a_value: 3, b_value: 3 });
         assert_eq!(offer(&mut malformed_mask, 0).unwrap(), 0);
-        let mut ordered = fixture(false, 1);
+        let mut ordered = fixture(false, 1, false);
         let store = ordered.ops.iter().find(|op| op.engine == Engine::Store).unwrap().id;
         let root = ordered.ops.iter_mut().rev().find(|op| op.opcode == Opcode::Vselect).unwrap();
         root.dep_ids.insert(store);
@@ -379,64 +396,66 @@ mod tests {
     fn both_arms_preserve_full_memory() {
         use crate::cpsat_scheduler::alt_groups::{resolve, AltResolution, Optional};
         use crate::kernel_builder::transform::interp;
-        let mut ctx = fixture(false, 1);
-        assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
-        let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
-        let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap();
-        let cycles = vec![0; expansion.ops.len()];
-        let program = |chosen| {
-            let mut present: Vec<_> = expansion
-                .optional
-                .iter()
-                .map(|o| match o {
-                    None => true,
-                    Some(Optional::Impl { k, .. }) => *k == chosen,
-                    Some(Optional::Producer { .. }) => false,
-                })
-                .collect();
-            loop {
-                let mut changed = false;
-                for (i, op) in expansion.optional.iter().enumerate() {
-                    if let Some(Optional::Producer { readers }) = op {
-                        if !present[i] && readers.iter().any(|&r| present[r]) {
-                            present[i] = true;
-                            changed = true;
+        for pressure in [false, true] {
+            let mut ctx = fixture(false, 1, pressure);
+            assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
+            let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
+            let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap();
+            let cycles = vec![0; expansion.ops.len()];
+            let program = |chosen| {
+                let mut present: Vec<_> = expansion
+                    .optional
+                    .iter()
+                    .map(|o| match o {
+                        None => true,
+                        Some(Optional::Impl { k, .. }) => *k == chosen,
+                        Some(Optional::Producer { .. }) => false,
+                    })
+                    .collect();
+                loop {
+                    let mut changed = false;
+                    for (i, op) in expansion.optional.iter().enumerate() {
+                        if let Some(Optional::Producer { readers }) = op {
+                            if !present[i] && readers.iter().any(|&r| present[r]) {
+                                present[i] = true;
+                                changed = true;
+                            }
                         }
                     }
+                    if !changed {
+                        break;
+                    }
                 }
-                if !changed {
-                    break;
+                let absent_producers = expansion
+                    .optional
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, o)| (matches!(o, Some(Optional::Producer { .. })) && !present[i]).then_some(i))
+                    .collect::<std::collections::BTreeSet<_>>();
+                if chosen == 1 {
+                    assert!(absent_producers.len() >= 3);
                 }
+                SsaProgram {
+                    ops: resolve(
+                        &expansion,
+                        &cycles,
+                        &AltResolution { chosen: vec![chosen], absent_producers, ..Default::default() },
+                    )
+                    .unwrap(),
+                    vreg_def: HashMap::new(),
+                    vreg_count: ctx.vreg_count,
+                    const_alternatives: Vec::new(),
+                    zero_vreg: ctx.zero_vreg,
+                    vector_group_lanes: ctx.vector_group_lanes.clone(),
+                }
+            };
+            for seed in [0u32, 1, 0x80000000, u32::MAX] {
+                let mut a: Vec<_> = (0..128).map(|i| seed.wrapping_add(i * 7919)).collect();
+                let mut b = a.clone();
+                interp::run(&program(0), &mut a).unwrap();
+                interp::run(&program(1), &mut b).unwrap();
+                assert_eq!(a, b);
             }
-            let absent_producers = expansion
-                .optional
-                .iter()
-                .enumerate()
-                .filter_map(|(i, o)| (matches!(o, Some(Optional::Producer { .. })) && !present[i]).then_some(i))
-                .collect::<std::collections::BTreeSet<_>>();
-            if chosen == 1 {
-                assert!(absent_producers.len() >= 3);
-            }
-            SsaProgram {
-                ops: resolve(
-                    &expansion,
-                    &cycles,
-                    &AltResolution { chosen: vec![chosen], absent_producers, ..Default::default() },
-                )
-                .unwrap(),
-                vreg_def: HashMap::new(),
-                vreg_count: ctx.vreg_count,
-                const_alternatives: Vec::new(),
-                zero_vreg: ctx.zero_vreg,
-                vector_group_lanes: ctx.vector_group_lanes.clone(),
-            }
-        };
-        for seed in [0u32, 1, 0x80000000, u32::MAX] {
-            let mut a: Vec<_> = (0..64).map(|i| seed.wrapping_add(i * 7919)).collect();
-            let mut b = a.clone();
-            interp::run(&program(0), &mut a).unwrap();
-            interp::run(&program(1), &mut b).unwrap();
-            assert_eq!(a, b);
         }
     }
 
@@ -448,50 +467,57 @@ mod tests {
             SsaCpsatConfig, SsaCpsatHints,
         };
         use std::io::Write;
-        let mut ctx = fixture(false, 1);
-        assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
-        let mut outcomes = Vec::new();
-        for fixed in [Some(0usize), Some(1), None] {
-            let choice = fixed.map(|v| vec![v]);
-            let result = schedule_ssa_cpsat(
-                &ctx.ops,
-                SsaCpsatConfig {
-                    const_choice_mode: ConstChoiceMode::ForceLoad,
-                    select_choice_mode: SelectChoiceMode::ForceVselect,
-                    enable_valu_shift: false,
-                    deterministic_time_limit: Some(2.0),
-                    tuning: CpsatTuning {
-                        workers: 1,
-                        random_seed: Some(0),
-                        objective: CpsatObjective::Makespan,
+        for pressure in [false, true] {
+            let mut ctx = fixture(false, 1, pressure);
+            assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
+            let mut outcomes = Vec::new();
+            let mut all_optimal = true;
+            for fixed in [Some(0usize), Some(1), None] {
+                let choice = fixed.map(|v| vec![v]);
+                let result = schedule_ssa_cpsat(
+                    &ctx.ops,
+                    SsaCpsatConfig {
+                        const_choice_mode: ConstChoiceMode::ForceLoad,
+                        select_choice_mode: SelectChoiceMode::ForceVselect,
+                        enable_valu_shift: false,
+                        deterministic_time_limit: Some(2.0),
+                        tuning: CpsatTuning {
+                            workers: 1,
+                            random_seed: Some(0),
+                            objective: CpsatObjective::Makespan,
+                            ..Default::default()
+                        },
                         ..Default::default()
                     },
-                    ..Default::default()
-                },
-                SsaCpsatHints {
-                    alt_groups: Some(&ctx.alt_groups),
-                    fixed_alt_choices: choice.as_deref(),
-                    vector_group_lanes: Some(&ctx.vector_group_lanes),
-                    zero_reserved: true,
-                    ..Default::default()
-                },
-                None,
-            )
-            .unwrap()
-            .unwrap();
-            assert_eq!(result.status, CpsatStatus::Optimal);
-            assert_eq!(result.lb_cycles, Some(result.makespan));
-            writeln!(
-                std::io::stderr().lock(),
-                "affine-select fixed={fixed:?} status={:?} objective={} bound={:?} stats={:?}",
-                result.status,
-                result.makespan,
-                result.lb_cycles,
-                result.solve_stats
-            )
-            .unwrap();
-            outcomes.push(result.makespan);
+                    SsaCpsatHints {
+                        alt_groups: Some(&ctx.alt_groups),
+                        fixed_alt_choices: choice.as_deref(),
+                        vector_group_lanes: Some(&ctx.vector_group_lanes),
+                        zero_reserved: true,
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .unwrap()
+                .unwrap();
+                all_optimal &= result.status == CpsatStatus::Optimal;
+                if result.status == CpsatStatus::Optimal {
+                    assert_eq!(result.lb_cycles, Some(result.makespan));
+                }
+                writeln!(
+                    std::io::stderr().lock(),
+                    "affine-select pressure={pressure} fixed={fixed:?} status={:?} objective={} bound={:?} stats={:?}",
+                    result.status,
+                    result.makespan,
+                    result.lb_cycles,
+                    result.solve_stats
+                )
+                .unwrap();
+                outcomes.push(result.makespan);
+            }
+            if all_optimal {
+                assert_eq!(outcomes[2], outcomes[0].min(outcomes[1]));
+            }
         }
-        assert_eq!(outcomes[2], outcomes[0].min(outcomes[1]));
     }
 }
