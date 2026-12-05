@@ -12,7 +12,7 @@ The archived ordinary SSA also contains 24 private R5 select → FMA → FMA cha
 
 The existing affine-bit-join matcher uses `select(early, C1, C0)`, then `m*a+bias`, then `w*late+partial`. For Boolean `late`, it can replace the partial FMA with a selection of `C1+w` and `C0+w` and a selection between that shifted bias and the original one. The final FMA consumes the chosen bias. It trades one VALU for two FLOW issues and reuses the existing vector biases. No packet data, addressing convention, or memory version changes. The same shape can also occur in other rounds. [Identity and earlier open-model study](affine-bit-join-861.md)
 
-Use `--transform affine-bit-join` to apply the matcher before scheduling, or `--cpsat-affine-bit-join` to offer both implementations. Omit both flags to compile the original. The eager and open modes use the same matcher and operation templates.
+Use `--transform affine-bit-join` to apply the matcher after deferred packet addresses are installed and before scheduling, or `--cpsat-affine-bit-join` to offer both implementations. Omit both flags to compile the original. The eager and open modes use the same matcher and operation templates.
 
 ```sh
 python -S -m scripts.research.r5_retained_address_work "$ORDINARY" "$PUBLIC_861" "$SLIM"
