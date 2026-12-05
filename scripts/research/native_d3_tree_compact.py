@@ -6,7 +6,9 @@ import heapq
 import json
 from collections import defaultdict
 from pathlib import Path
+from random import Random
 
+import problem
 from problem import Input, Tree, build_mem_image
 from scripts.inspect_schedule import Schedule
 from scripts.research.frame_provenance import N, Word, bundle_effect, commit, constant
@@ -504,6 +506,26 @@ def verify_direct_d5_addresses(original, staged, owners):
         assert dict(count) == {3: 256, 5: 256, 14: 256}
 
 
+def verify_tail_read_witness(code):
+    """Show that the first native R7 tick can really request the last row."""
+    seed = 67
+    starts_by_header = {}
+    for abi in (isa, problem):
+        rng = Random(seed)
+        tree = abi.Tree(10, [rng.randint(0, 2**30 - 1) for _ in range(2047)])
+        inputs = abi.Input([0] * 256, [rng.randint(0, 2**30 - 1) for _ in range(256)], 16)
+        memory = abi.build_mem_image(tree, inputs)
+        machine = abi.Machine(memory, code, abi.DebugInfo({}))
+        [core] = machine.cores
+        for bundle in code[:104]:
+            machine.step(bundle, core)
+        starts = [core.scratch[slot[2]] - memory[5] for slot in code[104]["load"]]
+        assert starts == [426, 501]
+        assert packet_start(7, starts[1]) == ("slab", 504)
+        starts_by_header[memory[4]] = starts
+    return {"seed": seed, "tick": 104, "original_starts_by_header": starts_by_header}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
@@ -679,6 +701,7 @@ def main():
     staged = build_producer(code, report)
     verify_d3_prefix(code, staged, report)
     report["d3_prefix_both_abis"] = "passed"
+    report["tail_read_witness"] = verify_tail_read_witness(code)
     if args.direct_d5:
         verify_direct_d5_addresses(code, staged, owners)
         report["direct_d5_both_abis_fixed_loads"] = "passed"

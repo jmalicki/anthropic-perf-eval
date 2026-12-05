@@ -25,14 +25,16 @@ All existing input and output data accesses retain their issue ticks. D3
 setup stores issue at ticks 30–31, after the last original raw access at tick
 25 and before the first D3 packet at tick 38. D3 remains staged through the
 last R14 packet at tick 859. The original three raw Tree loads are retained
-in scratch and restored with three VSTOREs at ticks 860–862. No restoration
-load or unmask is needed.
+in scratch. The patch schedules three VSTOREs at ticks 860–862 for
+restoration, with no new restoration load or unmask. The token audit checks
+their source lanes and address operands.
 
 The last input Values VLOAD and the new slab VSTORE to [504, 512) must share
 tick 103 in this calendar. The simulator reads the bundle's initial memory
 before committing its stores. Requiring a full tick between the input read
 and this overwrite makes the window empty since the first R7 load is tick
-104 and can use the last row. Every remapped R7 footprint ends its lifetime
+104. Seed 67 on both native ABIs reaches the last row at that tick. Every
+remapped R7 footprint ends its lifetime
 before the first final Values store, at ticks 769 and 770 respectively.
 
 The audited issue patch removes 63 stage stores and introduces 67 stage plus
@@ -48,8 +50,8 @@ shared selector biases, and changes the 24 final single-bit folds from a
 stride of 3 to 4. This arm adds nine setup ALU issues and one VALU in native
 slack, uses scratch [1373, 1389), and adds zero recurrent issues. Its
 independent address audit feeds the original logical load values to both
-address streams and verifies the R3, R5, and R14 possible starts for each
-load on both ABI headers.
+address streams and checks the set of possible start addresses for each R3, R5, and R14 load
+on both ABI headers.
 
 Run the study with the directory containing the pinned `native.kernel.json`
 and `native.ssa.json` exports.
@@ -62,5 +64,9 @@ python -m scripts.research.native_d3_tree_compact PATH_TO_ARCHIVE --direct-d5
 `build_producer(code, report)` applies the checked staging and restoration
 patches, the D3/R14 address route, and the optional direct D5 route. The
 remaining D7 consumer reordering and downstream address compensation are
-separate from this producer study. The emitted schedule patches and logical
-load address audit are diagnostics tied to the archived tape.
+separate from this producer study. Use the emitted patches as inputs to that
+integration. In a producer-only replay with seed 123, the first unconverted
+consumer leaves the valid address range at tick 71 in the default arm and
+tick 104 in the direct D5 arm on each ABI. Both runs end before the scheduled
+restore, so end-to-end execution and frame restoration require the consumer
+patches.
