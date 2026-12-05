@@ -5,6 +5,8 @@
 //! amount has its result shifted by that amount, for any predicate.
 
 use std::collections::HashMap;
+#[cfg(feature = "cpsat")]
+use std::collections::HashSet;
 
 use crate::kernel_builder::SsaProgram;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
@@ -69,13 +71,38 @@ impl Discovery {
         let facts = ValueFacts::compute(&graph, zero, &MemoryLayout::problem(0), &[]);
         let word = |v| facts.value(&graph, v).map(|k| k as u32);
         let mut translations = HashMap::new();
+        let mut pure_words: HashMap<VReg, u32> = zero.into_iter().map(|reg| (reg, 0)).collect();
         for (index, op) in ops.iter().enumerate() {
             let Some(dest) = op.dest else { continue };
-            if has_observation(op) || op.packet_address_alternative {
+            if preserve_operation(op) || !op.mem_deps.is_empty() || op.packet_address_alternative {
                 continue;
             }
+            if !op.dep_ids.is_empty() {
+                let producers = graph.producers(index);
+                if op.dep_ids.iter().any(|id| !producers.iter().any(|&i| ops[i].id == *id)) {
+                    continue;
+                }
+            }
+            let literal = match (op.engine, op.opcode, op.srcs.as_slice()) {
+                (Engine::Load, Opcode::Const, [Operand::Imm(value)]) if dest.is_scalar() => Some(*value as u32),
+                (Engine::Load, Opcode::ConstChoice, [Operand::Imm(_)]) if dest.is_scalar() => word(dest),
+                _ => None,
+            };
+            // The displacement is bypassed completely. Prove its constant
+            // from effect-free inputs even when general constant propagation
+            // would also infer it from an absorbing zero and an unknown input.
+            let pure_word = literal.or_else(|| {
+                if matches!(op.engine, Engine::Alu | Engine::Valu) && op.reads().all(|v| pure_words.contains_key(&v)) {
+                    word(dest)
+                } else {
+                    None
+                }
+            });
+            if let Some(k) = pure_word {
+                pure_words.insert(dest, k);
+            }
             let shape = match (op.engine, op.opcode, dest.is_vector()) {
-                (Engine::Load, Opcode::Const | Opcode::ConstChoice, false) => word(dest).map(|k| {
+                (Engine::Load, Opcode::Const | Opcode::ConstChoice, false) => literal.map(|k| {
                     out.literals.entry(k).or_insert((index, dest));
                     Bias::Literal(k)
                 }),
@@ -110,7 +137,7 @@ impl Discovery {
             match op.opcode {
                 Opcode::Add | Opcode::Sub => {
                     let Some([a, b]) = reg_args(op, true) else { continue };
-                    let translation = match (word(a), word(b), op.opcode) {
+                    let translation = match (pure_words.get(&a).copied(), pure_words.get(&b).copied(), op.opcode) {
                         (None, Some(k), Opcode::Add) => (a, k),
                         (Some(k), None, Opcode::Add) => (b, k),
                         (None, Some(k), Opcode::Sub) => (a, k.wrapping_neg()),
@@ -126,7 +153,8 @@ impl Discovery {
                     let Some((input_slot, base, correction)) =
                         [(a, b), (b, a)].into_iter().enumerate().find_map(|(slot, (input, factor))| {
                             let &(base, shift) = translations.get(&input)?;
-                            Some((slot, base, shift.wrapping_mul(word(factor)?)))
+                            let factor = pure_words.get(&factor).copied().or_else(|| word(factor))?;
+                            Some((slot, base, shift.wrapping_mul(factor)))
                         })
                     else {
                         continue;
@@ -301,7 +329,7 @@ pub(crate) fn offer(
     first_vreg: u32,
 ) -> Result<usize, String> {
     use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
-    use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, is_dce_root};
+    use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 
     let discovery = Discovery::new(&ctx.ops, &ctx.vector_group_lanes, ctx.zero_vreg);
     let mut builder = Builder {
@@ -357,24 +385,54 @@ pub(crate) fn offer(
     }
     let old_ops = ctx.ops.len();
     let old_groups = ctx.alt_groups.len();
+    let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
+    let previously_optional: HashSet<usize> = if old_groups == 0 {
+        HashSet::new()
+    } else {
+        let baseline = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes))?;
+        baseline.optional[..old_ops]
+            .iter()
+            .zip(&ctx.ops)
+            .filter_map(|(presence, op)| presence.as_ref().map(|_| op.id))
+            .collect()
+    };
     ctx.ops.extend(setup);
     ctx.alt_groups.extend(groups);
-    let roots = |op: &SsaOp| is_dce_root(op) || op.trace_id.is_some();
     let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes));
     // The generic model makes pure ancestry optional. Preserve an original
     // operation that could fault or has an external observation, and preserve
-    // shift hints where the scheduler cannot place an optional shifted producer.
+    // shift and constant encodings where the scheduler requires an unconditional producer.
     let safe = expansion.is_ok_and(|exp| {
         let originals = &ctx.ops[..old_ops];
-        let optional_ids: std::collections::HashSet<_> = exp.optional[..old_ops]
+        let optional_ids: HashSet<_> = exp.optional[..old_ops]
             .iter()
             .zip(originals)
-            .filter_map(|(presence, op)| presence.as_ref().map(|_| op.id))
+            .filter_map(|(presence, op)| (presence.is_some() && !previously_optional.contains(&op.id)).then_some(op.id))
             .collect();
+        let first_literal_producers =
+            originals.iter().filter_map(|op| Some((op.produces_constant?, op.id))).rev().collect::<HashMap<_, _>>();
         let graph = SsaGraph::new(originals, &ctx.vector_group_lanes);
         originals.iter().enumerate().all(|(index, op)| {
             let optional = optional_ids.contains(&op.id);
-            if optional && (preserve_operation(op) || ctx.greedy_decisions.shifted_ops.contains(&op.id)) {
+            if optional
+                && (preserve_operation(op)
+                    || ctx.greedy_decisions.shifted_ops.contains(&op.id)
+                    || (ctx.config.compiler.enable_valu_shift
+                        && op.engine == Engine::Valu
+                        && op.opcode.can_shift_to_alu())
+                    || op.vector_const_alternatives.is_some()
+                    || op.symmetry_hint.is_some()
+                    || op.packet_address_alternative)
+            {
+                return false;
+            }
+            if op
+                .const_alternatives
+                .iter()
+                .flatten()
+                .flat_map(|encoding| encoding.dependencies())
+                .any(|word| first_literal_producers.get(&word).is_some_and(|id| optional_ids.contains(id)))
+            {
                 return false;
             }
             if op.mem_deps.iter().any(|(dep, _)| optional || optional_ids.contains(dep)) {
@@ -437,7 +495,7 @@ mod tests {
         }
     }
 
-    fn fixture(dynamic_factor: bool, independent_readers: bool) -> SsaProgram {
+    fn fixture(dynamic_factor: bool, independent_readers: bool, coordinate_tail: usize) -> SsaProgram {
         let mut emit = SsaEmitContext::new();
         emit.reserve_zero_vreg();
         let origin = input(&mut emit, MemRegion::Tree, 2, false);
@@ -457,7 +515,10 @@ mod tests {
         let scale = emit.emit_vbroadcast(scale);
         for group in 0..GROUPS {
             let offset = VLEN + STRIDE * group;
-            let value = input(&mut emit, MemRegion::Tree, offset, true);
+            let mut value = input(&mut emit, MemRegion::Tree, offset, true);
+            for _ in 0..coordinate_tail {
+                value = emit.emit_fma(value, scale, scale);
+            }
             let pred = input(&mut emit, MemRegion::Tree, offset + VLEN, true);
             let bias = emit.emit_vselect(pred, yes, no);
             let translated = if group % 2 == 0 {
@@ -516,7 +577,7 @@ mod tests {
     fn signed_displacements_fold_through_nested_biases_and_preserve_other_readers() {
         use crate::kernel_builder::transform::tests::clone_program;
 
-        let original = fixture(false, true);
+        let original = fixture(false, true, 0);
         let (rewritten, report) = apply(clone_program(&original)).unwrap();
         assert_eq!(report.n_sites(), GROUPS);
         assert_eq!(rewritten.ops.iter().filter(|op| op.engine == Engine::Valu && op.opcode == Opcode::Sub).count(), 1);
@@ -531,11 +592,35 @@ mod tests {
 
     #[test]
     fn does_not_fold_a_runtime_scale() {
-        let original = fixture(true, false);
+        let original = fixture(true, false, 0);
         let n_ops = original.ops.len();
         let (unchanged, report) = apply(original).unwrap();
         assert_eq!(report.n_sites(), 0);
         assert_eq!(unchanged.ops.len(), n_ops);
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn only_unordered_displacements_share_conditional_setup() {
+        use crate::cpsat_scheduler::alt_groups::{Expansion, Optional};
+        use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
+
+        let mut cfg = PipelineConfig::default();
+        cfg.compiler.enable_valu_shift = false;
+        let mut ctx = PipelineContext::new(fixture(false, true, 0), cfg);
+        ctx.run_unplaced_pipeline(true).unwrap();
+        let ordered = ctx.ops.iter().position(|op| op.engine == Engine::Valu && op.opcode == Opcode::Sub).unwrap();
+        let order_source = ctx.ops.iter().find(|op| op.opcode == Opcode::Load).unwrap().id;
+        ctx.ops[ordered].dep_ids.insert(order_source);
+        let n = ctx.ops.len();
+        assert_eq!(offer(&mut ctx, 0).unwrap(), GROUPS - 1);
+        let roots = |op: &SsaOp| op.engine == Engine::Store;
+        let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap();
+        assert_eq!(ctx.ops[n..].iter().filter(|op| op.opcode == Opcode::Const).count(), 4);
+        assert!(expansion.optional[n..ctx.ops.len()]
+            .iter()
+            .all(|presence| matches!(presence, Some(Optional::Producer { .. }))));
+        assert!(expansion.optional[ordered].is_none());
     }
 
     #[cfg(feature = "cpsat")]
@@ -546,7 +631,7 @@ mod tests {
         use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
         use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
 
-        for dynamic_factor in [false, true] {
+        for (dynamic_factor, coordinate_tail) in [(false, 0), (false, 8), (true, 0)] {
             for (mode, forced, open) in [("original", false, false), ("forced", true, false), ("open", false, true)] {
                 let mut cfg = PipelineConfig::default();
                 cfg.compiler.enable_valu_shift = false;
@@ -567,7 +652,7 @@ mod tests {
                     },
                     ..Default::default()
                 });
-                let mut ctx = PipelineContext::new(fixture(dynamic_factor, true), cfg);
+                let mut ctx = PipelineContext::new(fixture(dynamic_factor, true, coordinate_tail), cfg);
                 ctx.run_cpsat_pipeline(true).unwrap();
                 if forced || open {
                     let rule = if forced { "affine-displacement" } else { "affine-displacement-choice" };
@@ -577,14 +662,17 @@ mod tests {
                 let lowered = ctx.lowered_ops.as_ref().unwrap();
                 for mut input in memories() {
                     let mut expected = input.clone();
-                    interp::run(&fixture(dynamic_factor, true), &mut expected).unwrap();
+                    interp::run(&fixture(dynamic_factor, true, coordinate_tail), &mut expected).unwrap();
                     replay_lowered_fixture(lowered, &mut input);
-                    assert_eq!(input, expected, "{mode} with dynamic_factor={dynamic_factor}");
+                    assert_eq!(
+                        input, expected,
+                        "{mode} with dynamic_factor={dynamic_factor}, coordinate_tail={coordinate_tail}"
+                    );
                 }
                 let metrics = ctx.cpsat_extra.as_ref().unwrap();
                 let (stats, status) = metrics.solve.as_ref().unwrap();
                 eprintln!(
-                    "affine displacement {mode} dynamic_factor={dynamic_factor} cycles={} bound={:?} status={status:?} deterministic_time={:.9}",
+                    "affine displacement {mode} dynamic_factor={dynamic_factor} coordinate_tail={coordinate_tail} cycles={} bound={:?} status={status:?} deterministic_time={:.9}",
                     ctx.final_metrics.cycles, metrics.lb_cycles, stats.deterministic_time
                 );
             }
