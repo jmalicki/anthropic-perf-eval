@@ -26,6 +26,8 @@ def consume(
     restore,
     *,
     bank_saved=False,
+    uniform_sink=False,
+    late_setup=False,
     relayout=None,
 ):
     # Scratch operands at and above Extra's base are symbolic until place().
@@ -51,8 +53,11 @@ def consume(
     D = extra.reg()
     saved = [extra.reg(), extra.reg()]
     setup += [{"load": [["const", root, 4]]}, {"load": [["load", root, root]]}]
-    for j in range(16):
+    for j in range(9 if uniform_sink else 16):
         setup.append({"flow": [["add_imm", (D if j >= 8 else B) + j % 8, root, bank_offset + j]]})
+    if uniform_sink:
+        check(bank_saved, "uniform sink requires integral producer restoration")
+        setup.append({"valu": [["vbroadcast", D, D]]})
     if not bank_saved:
         setup.append({"load": [["vload", saved[0], B], ["vload", saved[1], D]]})
     restores = [{"store": [["vstore", B, saved[0]], ["vstore", D, saved[1]]]}]
@@ -125,7 +130,11 @@ def consume(
             + stores(HL, [p + 6 for p in packets])
         )
         after[t] += [{"load": [["vload", low_ptr, B]]}]
-    combined = list(setup)
+    if late_setup:
+        check(bank_saved, "late setup requires producer-owned saved regions")
+        first_transaction = min(t for t, bs in before.items() if bs)
+        before[first_transaction][:0] = setup
+    combined = [] if late_setup else list(setup)
     for t, b in enumerate(body):
         combined += before[t]
         if any(b.values()):

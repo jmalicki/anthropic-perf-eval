@@ -13,7 +13,7 @@ from scratch_repack import verify
 from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
 
 
-def r9(tape, ssa, staged):
+def r9(tape, ssa, staged, pointer_delta=0):
     definitions = {o["dest"]: o for o in ssa["ssa_ops"]}
     physical = {o["id"]: o for o in ssa["ops"]}
 
@@ -39,7 +39,7 @@ def r9(tape, ssa, staged):
         a, b = src(mid, 1), src(lo, 1)
         for op, c in ((a, -1537), (b, -1535)):
             const = src(op, 0)
-            edits[const["id"]] = const, ["const", sl(const)[1], c & 0xFFFFFFFF]
+            edits[const["id"]] = const, ["const", sl(const)[1], (c - pointer_delta) & 0xFFFFFFFF]
         for k in (1, 2):
             bc = src(hs, k)
             sub = src(bc, 0)
@@ -56,14 +56,14 @@ def r9(tape, ssa, staged):
         staged[o["cycle"]][o["engine"]].remove(sl(o))
 
 
-def build(archive, layout=None):
-    tape, ssa, staged, prefix, report = producer.build(archive)
+def build(archive, layout=None, *, aligned=False, uniform_sink=False):
+    tape, ssa, staged, prefix, report = producer.build(archive, aligned=True) if aligned else producer.build(archive)
     for t, e, i, old, new in readout_patch(tape, ssa):
         # D7 late banks occupy a fresh virtual interval, later globally recolored.
         redirected = [new[0], *(v - 1400 + 1900 if 1400 <= v < 1484 else v for v in new[1:])]
         slots = staged[t][e]
         slots[slots.index(old)] = redirected
-    r9(tape, ssa, staged)
+    r9(tape, ssa, staged, int(aligned))
     idx = Index(ssa)
     cases = [
         f
@@ -78,7 +78,10 @@ def build(archive, layout=None):
     extra = Extra()
     before = defaultdict(list)
     after = defaultdict(list)
-    after[0] = list(prefix)
+    if aligned:
+        after.update({t: list(bs) for t, bs in prefix.items()})
+    else:
+        after[0] = list(prefix)
 
     def pack(code, extra):
         layout = ScratchLayout(code, extra.next)
@@ -102,6 +105,8 @@ def build(archive, layout=None):
         [],
         [],
         bank_saved=True,
+        uniform_sink=uniform_sink,
+        late_setup=aligned,
         relayout=layout or pack,
     )
 
