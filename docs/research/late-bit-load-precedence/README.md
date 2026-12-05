@@ -58,8 +58,8 @@ aggregate bound in this budget.
 
 Run from the project root using the archived compressed protobufs and
 OR-Tools 9.15.6755. Each checker prints a JSON receipt. Only the last command
-uses a solver. Set `OUT` to an existing writable directory with no
-`open-anchors-results` subdirectory.
+uses a solver. Set `OUT` to an existing writable directory. Both
+`open-anchors.pb` and `open-anchors-results` must be fresh paths.
 
 ```sh
 study=docs/research/late-bit-load-precedence

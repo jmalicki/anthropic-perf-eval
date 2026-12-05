@@ -208,6 +208,21 @@ def prove(data, name, load_clocks):
     }
 
 
+def write_anchor_model(model, anchors, path):
+    augmented = pb.CpModelProto()
+    augmented.CopyFrom(model)
+    for anchor, end, lag in anchors:
+        row = augmented.constraints.add()
+        row.name = f"proved_flow_pair_{anchor}"
+        row.linear.vars.extend([end, anchor])
+        row.linear.coeffs.extend([1, -1])
+        row.linear.domain.extend([lag, MAX])
+    data = augmented.SerializeToString(deterministic=True)
+    with path.open("xb") as output:
+        output.write(data)
+    return sha256(data).hexdigest()
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("arm", choices=SOURCES)
@@ -218,15 +233,7 @@ def main():
     clocks = json.loads((export / "load-122.json").read_text())
     model, anchors, receipt = prove(gzip.decompress(source.read_bytes()), args.arm, clocks)
     if args.export_anchors:
-        for anchor, end, lag in anchors:
-            row = model.constraints.add()
-            row.name = f"proved_flow_pair_{anchor}"
-            row.linear.vars.extend([end, anchor])
-            row.linear.coeffs.extend([1, -1])
-            row.linear.domain.extend([lag, MAX])
-        data = model.SerializeToString(deterministic=True)
-        args.export_anchors.write_bytes(data)
-        receipt["model_with_anchor_rows_sha256"] = sha256(data).hexdigest()
+        receipt["model_with_anchor_rows_sha256"] = write_anchor_model(model, anchors, args.export_anchors)
     print(json.dumps(receipt))
 
 
