@@ -101,6 +101,11 @@ impl Pass for CpSatSchedulePass {
             let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(ctx)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if cpsat_config.tuning.unit_fma_choice && ctx.subprogram.is_none() {
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(ctx, first_vreg)?;
+            ctx.transform_sites.push(("unit-fma-choice".into(), count));
+        }
         if cpsat_config.tuning.affine_bit_join && ctx.subprogram.is_none() {
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::affine_bit_join::offer(ctx, first_vreg)?;
