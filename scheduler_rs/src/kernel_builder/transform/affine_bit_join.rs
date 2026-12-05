@@ -57,9 +57,43 @@ fn plain(op: &SsaOp) -> bool {
         && op.earliest_issue.is_none()
 }
 
+fn ancestors(
+    ops: &[SsaOp],
+    graph: &SsaGraph<'_>,
+    by_id: &HashMap<usize, usize>,
+    root: usize,
+    unconditional: bool,
+) -> HashSet<usize> {
+    let mut seen = HashSet::new();
+    let mut stack = vec![root];
+    while let Some(i) = stack.pop() {
+        if !seen.insert(i) {
+            continue;
+        }
+        let op = &ops[i];
+        if unconditional {
+            stack.extend(op.hard_deps().filter_map(|id| by_id.get(&id).copied()));
+        } else {
+            stack.extend(graph.producers(i));
+            stack.extend(
+                op.dep_ids
+                    .iter()
+                    .chain(&op.vselect_only_deps)
+                    .chain(&op.fma_only_deps)
+                    .filter_map(|id| by_id.get(id).copied()),
+            );
+            stack.extend(op.mem_deps.iter().filter_map(|(id, _)| by_id.get(id).copied()));
+        }
+    }
+    seen
+}
+
 /// Keep every original choice, and add alternatives only when the two shifted
 /// palette vectors already dominate the output and the late bit is proved 0/1.
 pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize, String> {
+    if !ctx.alt_groups.is_empty() {
+        return Err("affine bit join cannot yet mix with other alternative groups".into());
+    }
     if ctx.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
         return Ok(0);
     }
@@ -79,19 +113,8 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     let mut scalar: HashMap<VReg, Affine> = HashMap::new();
     let mut vectors: HashMap<Affine, VReg> = HashMap::new();
     let mut groups = Vec::new();
-    let templates: Vec<_> = ctx.alt_groups.iter().flat_map(|g| &g.implementations).flat_map(|imp| &imp.ops).collect();
-    let max_template_reg = templates
-        .iter()
-        .flat_map(|op| {
-            op.dest.into_iter().chain(op.reads()).chain(op.delta_vreg).chain(op.keep_live.iter().flatten().copied())
-        })
-        .map(|v| v.id)
-        .max();
     let mut next_reg = ctx.vreg_count.max(first_vreg);
-    if let Some(id) = max_template_reg {
-        next_reg = next_reg.max(id.checked_add(1).ok_or("alternative VReg id overflow")?);
-    }
-    let max_op = ctx.ops.iter().chain(templates.iter().copied()).map(|op| op.id).max();
+    let max_op = ctx.ops.iter().map(|op| op.id).max();
     let mut next_op = match max_op {
         Some(id) => id.checked_add(1).ok_or("alternative op id overflow")?,
         None => 0,
@@ -106,15 +129,6 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     let mut fixed_order_sources = HashSet::new();
     let mut hidden_reads = HashSet::new();
     let mut has_ordering_inputs = HashSet::new();
-    for template in templates {
-        // Existing templates do not belong to this graph's producer view.
-        // Conservatively keep every inline source they explicitly depend on.
-        fixed_order_sources.extend(template.dep_ids.iter().copied());
-        fixed_order_sources.extend(template.vselect_only_deps.iter().chain(&template.fma_only_deps).copied());
-        fixed_order_sources.extend(template.mem_deps.iter().map(|(id, _)| *id));
-        hidden_reads.extend(template.delta_vreg);
-        hidden_reads.extend(template.keep_live.iter().flatten().copied());
-    }
     for (i, op) in ctx.ops.iter().enumerate() {
         let value_deps: HashSet<_> = graph.producers(i).into_iter().map(|p| ctx.ops[p].id).collect();
         if op.dep_ids.iter().any(|id| !value_deps.contains(id)) {
@@ -127,26 +141,6 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         hidden_reads.extend(op.keep_live.iter().flatten().copied());
     }
     let id_to_index: HashMap<usize, usize> = ctx.ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
-    let ancestors = |root: usize| {
-        let mut seen = HashSet::new();
-        let mut stack = vec![root];
-        while let Some(i) = stack.pop() {
-            if !seen.insert(i) {
-                continue;
-            }
-            stack.extend(graph.producers(i));
-            let op = &ctx.ops[i];
-            stack.extend(
-                op.dep_ids
-                    .iter()
-                    .chain(&op.vselect_only_deps)
-                    .chain(&op.fma_only_deps)
-                    .filter_map(|id| id_to_index.get(id).copied()),
-            );
-            stack.extend(op.mem_deps.iter().filter_map(|(id, _)| id_to_index.get(id).copied()));
-        }
-        seen
-    };
     // The alternate no longer reads the original weight. Even when that
     // producer remains live for another consumer, dropping its ordering path
     // is only valid when its entire ancestry is effect- and order-free.
@@ -290,10 +284,10 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         if [shifted_yes, shifted_no].iter().any(|v| !graph.def_index(*v).is_some_and(|i| graph.is_live(i))) {
             continue;
         }
-        let original_ancestors = ancestors(index);
+        let original_ancestors = ancestors(&ctx.ops, &graph, &id_to_index, index, true);
         let palette_safe = [shifted_yes, shifted_no].iter().all(|v| {
             let Some(root) = graph.def_index(*v) else { return false };
-            ancestors(root).into_iter().all(|i| {
+            ancestors(&ctx.ops, &graph, &id_to_index, root, false).into_iter().all(|i| {
                 let source = &ctx.ops[i];
                 let sensitive = source.is_memory_op()
                     || matches!(source.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv)
@@ -599,6 +593,26 @@ mod tests {
     }
 
     #[test]
+    fn conditional_predecessor_does_not_prove_unconditional_order() {
+        let mut ctx = fixture(1, true, false, false);
+        let zero = ctx.zero_vreg.unwrap();
+        let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let value = VReg::scalar(ctx.vreg_count);
+        ctx.vreg_count += 1;
+        ctx.vreg_def.insert(value, id);
+        ctx.ops.insert(2, SsaOp::new(id, Engine::Load, Opcode::Load, Some(value), vec![Operand::VReg(zero)]));
+        let select = ctx.ops.iter_mut().find(|op| op.opcode == Opcode::Vselect).unwrap();
+        select.opcode = Opcode::SelectChoice;
+        select.dep_ids.insert(id);
+        select.vselect_only_deps.insert(id);
+        let root = ctx.ops.iter().rposition(|op| op.opcode == Opcode::MultiplyAdd).unwrap();
+        let by_id: HashMap<_, _> = ctx.ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
+        let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
+        assert!(ancestors(&ctx.ops, &graph, &by_id, root, false).contains(&by_id[&id]));
+        assert!(!ancestors(&ctx.ops, &graph, &by_id, root, true).contains(&by_id[&id]));
+    }
+
+    #[test]
     fn refuses_optional_weight_with_observable_or_ordering_metadata() {
         for kind in 0..3 {
             let mut ctx = fixture(1, true, false, true);
@@ -644,7 +658,7 @@ mod tests {
     }
 
     #[test]
-    fn allocates_template_ids_after_existing_alternatives() {
+    fn refuses_coexistence_with_existing_alternatives() {
         let mut ctx = fixture(1, true, false, false);
         let source = ctx
             .ops
@@ -656,7 +670,6 @@ mod tests {
         let mut alternate = source.clone();
         alternate.id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
         alternate.dest = Some(VReg::vector(ctx.vreg_count + 10));
-        let reserved_id = alternate.id;
         let reserved_reg = alternate.dest.unwrap();
         ctx.alt_groups.push(AltGroup {
             inline_ops: vec![source.id],
@@ -667,8 +680,7 @@ mod tests {
                 AltImpl { name: "same".into(), ops: vec![alternate], outputs: vec![reserved_reg] },
             ],
         });
-        assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
-        let added = &ctx.alt_groups[1].implementations[1].ops;
-        assert!(added.iter().all(|op| op.id > reserved_id && op.dest.unwrap().id > reserved_reg.id));
+        assert!(offer(&mut ctx, 0).unwrap_err().contains("cannot yet mix"));
+        assert_eq!(ctx.alt_groups.len(), 1);
     }
 }

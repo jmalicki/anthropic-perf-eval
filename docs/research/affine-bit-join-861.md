@@ -48,7 +48,9 @@ fault-capable, live-out, ordered, or metadata-sensitive operations are refused.
 Because the current alternative model cannot shift optional operations to ALU,
 the matcher also refuses an offer that would make an original shiftable vector
 producer optional when VALU shifting is enabled. These conservative checks do
-not establish any speedup. The compiler keeps the option off by default.
+not establish any speedup. To avoid unproved conditional ancestry interactions,
+the offer currently refuses to coexist with other alternative groups. The
+compiler keeps the option off by default.
 
 ## Real compiler graphs
 
