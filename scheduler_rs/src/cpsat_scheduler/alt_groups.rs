@@ -1136,6 +1136,85 @@ mod cpsat_tests {
         }
     }
 
+    /// A shared broadcast feeds an early store and a later arithmetic use. Three
+    /// ordered memory operations keep another vector live between those uses.
+    /// The optional arm recomputes the same captured scalar, even though the
+    /// early store has since overwritten the memory from which it was loaded.
+    #[test]
+    fn pure_recomputation_preserves_early_use_and_releases_shared_vector() {
+        use crate::cpsat_scheduler::{CpsatStatus, CpsatTuning};
+        let s = VReg::scalar;
+        let v = VReg::vector;
+        let mut address = op(1, Engine::Load, Opcode::Const, Some(s(1)), &[], &[]);
+        address.srcs.push(Operand::Imm(0));
+        let ops = vec![
+            address,
+            op(2, Engine::Load, Opcode::Load, Some(s(2)), &[s(1)], &[1]),
+            op(3, Engine::Valu, Opcode::Vbroadcast, Some(v(3)), &[s(2)], &[2]),
+            op(4, Engine::Store, Opcode::Vstore, None, &[s(1), v(3)], &[1, 3]),
+            op(5, Engine::Load, Opcode::Vload, Some(v(5)), &[s(1)], &[1, 4]),
+            op(6, Engine::Store, Opcode::Vstore, None, &[s(1), v(5)], &[1, 5]),
+            op(7, Engine::Valu, Opcode::Add, Some(v(7)), &[v(3), v(3)], &[3, 6]),
+            op(8, Engine::Store, Opcode::Vstore, None, &[s(1), v(7)], &[1, 7]),
+        ];
+        let group = AltGroup {
+            inline_ops: vec![7],
+            outputs: vec![v(7)],
+            implementations: vec![
+                AltImpl { name: "reuse".into(), ops: vec![], outputs: vec![v(7)] },
+                AltImpl {
+                    name: "recompute".into(),
+                    ops: vec![
+                        op(9, Engine::Valu, Opcode::Vbroadcast, Some(v(9)), &[s(2)], &[2]),
+                        op(10, Engine::Valu, Opcode::Add, Some(v(10)), &[v(9), v(9)], &[6, 9]),
+                    ],
+                    outputs: vec![v(10)],
+                },
+            ],
+        };
+        let groups = [group];
+        let run = |budget, offers| {
+            schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig {
+                    deterministic_time_limit: Some(1.0),
+                    scratch_budget: budget,
+                    verbose: false,
+                    force_zero_gap: true,
+                    tuning: CpsatTuning { workers: 1, ..Default::default() },
+                    ..Default::default()
+                },
+                SsaCpsatHints { alt_groups: offers, ..Default::default() },
+                None,
+            )
+            .expect("valid native input")
+        };
+        let shared = run(17, None).unwrap();
+        assert!(matches!(shared.status, CpsatStatus::Optimal));
+        assert_eq!(shared.makespan, 8);
+        assert!(run(10, None).is_none(), "shared result, middle vector and pointer need 17 words");
+        let chosen = run(10, Some(&groups)).expect("a recomputation schedule exists");
+        assert!(matches!(chosen.status, CpsatStatus::Optimal));
+        assert_eq!(chosen.makespan, 8);
+        let resolution = chosen.alt_resolution.as_ref().unwrap();
+        assert_eq!(resolution.chosen, [1]);
+        let expansion = Expansion::build(&ops, &groups, &|op| op.engine == Engine::Store, None).unwrap();
+        let resolved = resolve(&expansion, &chosen.cycle_assignments, resolution).unwrap();
+        let ids: Vec<_> = resolved.iter().map(|op| op.id).collect();
+        assert_eq!(ids, [1, 2, 3, 4, 5, 6, 9, 10, 8]);
+        assert!(resolved.iter().find(|o| o.id == 8).unwrap().dep_ids.contains(&10));
+        assert!(resolved.iter().find(|o| o.id == 4).unwrap().dep_ids.contains(&3));
+        // There is no reserved zero register in this fixture. Check actual
+        // physical placement after the conditional reader has been removed.
+        use crate::address_assign::{assign_addresses, verify_no_address_conflicts, AddressAssignConfig};
+        let addresses =
+            assign_addresses(&resolved, &AddressAssignConfig { start_addr: 0, budget: 10, ..Default::default() })
+                .expect("valid allocated schedule");
+        assert!(!addresses.budget_exceeded);
+        assert_eq!(addresses.peak_live, 10);
+        assert!(verify_no_address_conflicts(&addresses.live_intervals, &addresses.vreg_to_addr).is_empty());
+    }
+
     #[test]
     fn optional_groups_keep_their_optimum_under_supported_makespan_rows() {
         use crate::cpsat_scheduler::{CpsatStatus, CpsatTuning, MakespanRows};
