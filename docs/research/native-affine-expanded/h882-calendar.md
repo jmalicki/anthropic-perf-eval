@@ -28,7 +28,13 @@ The separate diagnostic specializes the same physical mode selection and counts 
 
 The independently solved startup projection returns OPTIMAL at 14 in 0.006562 deterministic units. The drain checker assigns all 544 potentially late arithmetic instances to mandatory stores. Its limits are 16 weighted lanes for owners on the penultimate tick and 48 for owners on the final tick. This accounting uses the expanded model and its fixed active setup intervals. The 64 weighted lanes permit at most eight VALU issues. The one-vector deficit rules out the pinned selection at H882. The staged timeout makes no contribution to this proof.
 
-The diagnostic fixes every physical mode from the hint. A next test can reduce that assumption by checking which mode substitutions enter the four-tick threshold projection and by deriving the drain credit under a smaller condition on active old arms and common setup. The 5,272 ceiling here applies to the complete original selection. An 882-cycle solution with a different selection or its exclusion would settle the open optimum.
+## A cut over the original physical mode bits
+
+Let `D` be the sum of the physical mode bits that differ from their values in the 883-cycle hint. For each original zero bit the term is the bit itself, and for each original one bit the term is one minus the bit. This count uses all 4,432 physical mode bits. The latency copies are already determined by source equalities.
+
+The unrestricted floor and the fixed-mode proof imply `makespan + D ≥ 883`. If `D = 0`, the vector-service proof requires at least 883 cycles. If `D ≥ 1`, the unrestricted floor of 882 supplies the inequality. In general, a global floor `L` and a floor `B > L` under a complete binary assignment imply `makespan + (B − L)D ≥ B` for its mismatch count.
+
+At H882 the cut requires at least one changed bit. Removing terms from `D` strengthens the cut and requires certifying the obstruction under the remaining mode assumptions. The measured 5,272 ceiling here applies to the complete original selection. A smaller proof can examine which mode substitutions enter the four-tick threshold projection and whether the drain credit follows from a weaker condition on active old arms and common setup.
 
 ## Reproduce
 
