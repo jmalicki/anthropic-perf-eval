@@ -20,8 +20,18 @@ every encoding is a direct load or an exact add-immediate. ALU-derived choices
 are rejected until their potentially conditional supplier chains are proved;
 the transform never removes an original encoding to create eligibility.
 
-The draft includes an emitter-constructed SSA fixture, non-affine and non-Boolean negative
-cases, and a full-memory interpreter comparison of both implementations. A
-standalone 432-case wrapping-arithmetic identity check passed. Native build,
-matched original/forced/open scheduling, and an original-winning independent
-case remain to be checked; no performance claim is made.
+The draft includes emitter-constructed SSA fixtures, non-affine and
+non-Boolean negative cases, and full-memory interpreter comparisons of both
+implementations. The fixtures restrict their own constant encodings to direct
+loads and add-immediates; production inputs are never changed for eligibility.
+A standalone 432-case wrapping-arithmetic identity check passed.
+
+On the first expanded SSA fixture, a matched native CP-SAT run with one worker,
+seed zero and a 2d limit proved original 8/8 at .023836d, forced affine 6/6 at
+.000014748d, and open 6/6 at .002989d. On an earlier VALU-pressure fixture in
+which the affine arm removed three Adds, original was 20/20 at .029433d,
+forced 18/18 at .033723d and open 18/18 at .067817d. Both original/affine
+program pairs passed full-memory interpreter replay. These are fixed native
+SSA programs, not compiled full packet kernels. The revised pressure fixture
+retains all four original arm computations for independent consumers; its
+result remains to be measured. [Original hosted log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47581578746/job/145867072503)

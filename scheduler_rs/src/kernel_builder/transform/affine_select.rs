@@ -311,7 +311,13 @@ mod tests {
             let v = e.emit_vbroadcast(c);
             let address = e.emit_const_choice((8 * (j + 1)) as i64);
             e.emit_vstore(address, v); // Retain each real constant producer.
-            arms.push(e.emit_valu(Opcode::Add, input, v));
+            let arm = e.emit_valu(Opcode::Add, input, v);
+            if pressure {
+                // Independent readers keep all original arm computations live.
+                let address = e.emit_const_choice((96 + 8 * j) as i64);
+                e.emit_vstore(address, arm);
+            }
+            arms.push(arm);
         }
         let no = e.emit_vselect(p, arms[1], arms[0]);
         let yes = e.emit_vselect(p, arms[3], arms[2]);
@@ -434,7 +440,7 @@ mod tests {
                     .enumerate()
                     .filter_map(|(i, o)| (matches!(o, Some(Optional::Producer { .. })) && !present[i]).then_some(i))
                     .collect::<std::collections::BTreeSet<_>>();
-                if chosen == 1 {
+                if chosen == 1 && !pressure {
                     assert!(absent_producers.len() >= 3);
                 }
                 SsaProgram {
