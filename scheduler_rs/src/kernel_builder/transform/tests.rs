@@ -1801,11 +1801,7 @@ mod surgery_fault_regressions {
             1 => e.emit_alu(Opcode::Div, x, zero),
             _ => e.emit_alu(Opcode::Add, x, x),
         };
-        let chain = if mode == 2 {
-            e.emit_alu(Opcode::Add, value, zero)
-        } else {
-            e.emit_alu(Opcode::Xor, value, x)
-        };
+        let chain = if mode == 2 { e.emit_alu(Opcode::Add, value, zero) } else { e.emit_alu(Opcode::Xor, value, x) };
         let chain_index = e.ops.len() - 1;
         e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
         e.emit_store(dst, chain);
