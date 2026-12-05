@@ -68,7 +68,9 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         return Ok(0);
     }
     if ctx.zero_vreg.is_some_and(|z| {
-        graph.def_index(z).is_some() || ctx.vector_group_lanes.iter().any(|(v, lanes)| *v == z || lanes.contains(&z))
+        !z.is_scalar()
+            || graph.def_index(z).is_some()
+            || ctx.vector_group_lanes.iter().any(|(v, lanes)| *v == z || lanes.contains(&z))
     }) {
         return Ok(0);
     }
@@ -77,13 +79,42 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     let mut scalar: HashMap<VReg, Affine> = HashMap::new();
     let mut vectors: HashMap<Affine, VReg> = HashMap::new();
     let mut groups = Vec::new();
+    let templates: Vec<_> = ctx.alt_groups.iter().flat_map(|g| &g.implementations).flat_map(|imp| &imp.ops).collect();
+    let max_template_reg = templates
+        .iter()
+        .flat_map(|op| {
+            op.dest.into_iter().chain(op.reads()).chain(op.delta_vreg).chain(op.keep_live.iter().flatten().copied())
+        })
+        .map(|v| v.id)
+        .max();
     let mut next_reg = ctx.vreg_count.max(first_vreg);
-    let mut next_op = ctx.ops.iter().map(|op| op.id).max().map_or(0, |id| id + 1);
+    if let Some(id) = max_template_reg {
+        next_reg = next_reg.max(id.checked_add(1).ok_or("alternative VReg id overflow")?);
+    }
+    let max_op = ctx.ops.iter().chain(templates.iter().copied()).map(|op| op.id).max();
+    let mut next_op = match max_op {
+        Some(id) => id.checked_add(1).ok_or("alternative op id overflow")?,
+        None => 0,
+    };
+    let maximum_new = ctx.ops.len().checked_mul(3).ok_or("alternative count overflow")?;
+    next_op.checked_add(maximum_new).ok_or("alternative op id overflow")?;
+    next_reg
+        .checked_add(u32::try_from(maximum_new).map_err(|_| "alternative VReg count overflow")?)
+        .ok_or("alternative VReg id overflow")?;
     let mut defs = ctx.vreg_def.clone();
     let mut used_inline = HashSet::new();
     let mut fixed_order_sources = HashSet::new();
     let mut hidden_reads = HashSet::new();
     let mut has_ordering_inputs = HashSet::new();
+    for template in templates {
+        // Existing templates do not belong to this graph's producer view.
+        // Conservatively keep every inline source they explicitly depend on.
+        fixed_order_sources.extend(template.dep_ids.iter().copied());
+        fixed_order_sources.extend(template.vselect_only_deps.iter().chain(&template.fma_only_deps).copied());
+        fixed_order_sources.extend(template.mem_deps.iter().map(|(id, _)| *id));
+        hidden_reads.extend(template.delta_vreg);
+        hidden_reads.extend(template.keep_live.iter().flatten().copied());
+    }
     for (i, op) in ctx.ops.iter().enumerate() {
         let value_deps: HashSet<_> = graph.producers(i).into_iter().map(|p| ctx.ops[p].id).collect();
         if op.dep_ids.iter().any(|id| !value_deps.contains(id)) {
@@ -232,13 +263,29 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     }
     let mut all = ctx.alt_groups.clone();
     all.extend(groups.iter().cloned());
-    let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some() || op.live_out;
+    // Match the exact roots used by the scheduler and materializer.
+    let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
     let expansion = Expansion::build(&ctx.ops, &all, &roots, Some(&ctx.vector_group_lanes))?;
     if expansion.optional.iter().zip(&expansion.ops).any(|(presence, op)| {
         presence.is_some()
             && (op.is_memory_op()
                 || matches!(op.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv)
-                || ctx.greedy_decisions.shifted_ops.contains(&op.id))
+                || ctx.greedy_decisions.shifted_ops.contains(&op.id)
+                || op.live_out
+                || op.earliest_issue.is_some()
+                || op.symmetry_hint.is_some()
+                || op.keep_live.is_some()
+                || op.delta_vreg.is_some()
+                || op.sub_temp_vreg.is_some()
+                || op.select_choice_parent.is_some()
+                || op.vector_const_alternatives.is_some()
+                || op.produces_constant.is_some()
+                || op.packet_address_alternative
+                || !op.mem_deps.is_empty()
+                || !op.vselect_only_deps.is_empty()
+                || !op.fma_only_deps.is_empty()
+                || fixed_order_sources.contains(&op.id)
+                || has_ordering_inputs.contains(&op.id))
     }) {
         return Err("affine bit join would make an effect or shifted hint optional".into());
     }
@@ -255,7 +302,7 @@ mod tests {
     use crate::kernel_builder::pipeline::PipelineConfig;
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
 
-    fn fixture(mask: i64, palettes: bool, shared: bool) -> PipelineContext {
+    fn fixture(mask: i64, palettes: bool, shared: bool, separate_weight: bool) -> PipelineContext {
         let mut e = SsaEmitContext::new();
         let zero = e.reserve_zero_vreg();
         let base = e.emit_load(zero);
@@ -263,7 +310,7 @@ mod tests {
         let mask = e.emit_const_choice(mask);
         let mask = e.emit_vbroadcast(mask);
         let late = e.emit_valu(Opcode::And, input, mask);
-        let early = late;
+        let early = e.emit_valu(Opcode::Shr, input, mask);
         let c3 = e.emit_const_choice(3);
         let c5 = e.emit_const_choice(5);
         let c7 = e.emit_const_choice(7);
@@ -285,7 +332,8 @@ mod tests {
         }
         let bias = e.emit_vselect(early, yes, no);
         let weight = e.emit_vbroadcast(c4);
-        let inner = e.emit_fma(input, weight, bias);
+        let inner_weight = if separate_weight { e.emit_vbroadcast(c3) } else { weight };
+        let inner = e.emit_fma(input, inner_weight, bias);
         let result = e.emit_fma(late, weight, inner);
         let out = e.emit_const_choice(24);
         e.emit_vstore(out, result);
@@ -309,7 +357,7 @@ mod tests {
 
     #[test]
     fn offers_only_proved_private_boolean_join_with_existing_palette() {
-        let mut ctx = fixture(1, true, false);
+        let mut ctx = fixture(1, true, false, false);
         assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
         assert_eq!(ctx.alt_groups.len(), 1);
         assert_eq!(ctx.alt_groups[0].inline_ops.len(), 2);
@@ -319,7 +367,7 @@ mod tests {
             [Opcode::Vselect, Opcode::Vselect, Opcode::MultiplyAdd]
         );
         for (mask, palette, shared) in [(3, true, false), (1, false, false), (1, true, true)] {
-            assert_eq!(offer(&mut fixture(mask, palette, shared), 0).unwrap(), 0);
+            assert_eq!(offer(&mut fixture(mask, palette, shared, false), 0).unwrap(), 0);
         }
     }
 
@@ -328,7 +376,7 @@ mod tests {
         use crate::cpsat_scheduler::alt_groups::{resolve, AltResolution};
         use crate::kernel_builder::transform::interp;
 
-        let mut ctx = fixture(1, true, false);
+        let mut ctx = fixture(1, true, false, false);
         assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
         let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some() || op.live_out;
         let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap();
@@ -356,15 +404,65 @@ mod tests {
 
     #[test]
     fn refuses_nonvalue_ordering_edges() {
-        let mut ctx = fixture(1, true, false);
+        let mut ctx = fixture(1, true, false, false);
         let store_id = ctx.ops.iter().find(|op| op.opcode == Opcode::Vstore).unwrap().id;
         let outer = ctx.ops.iter_mut().rev().find(|op| op.opcode == Opcode::MultiplyAdd).unwrap();
         outer.dep_ids.insert(store_id);
         assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
 
-        let mut ctx = fixture(1, true, false);
+        let mut ctx = fixture(1, true, false, false);
         let inner_id = ctx.ops.iter().find(|op| op.opcode == Opcode::MultiplyAdd).unwrap().id;
         ctx.ops.iter_mut().rev().find(|op| op.opcode == Opcode::Vstore).unwrap().dep_ids.insert(inner_id);
         assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
+    }
+
+    #[test]
+    fn refuses_optional_weight_with_observable_or_ordering_metadata() {
+        for kind in 0..3 {
+            let mut ctx = fixture(1, true, false, true);
+            let store_id = ctx.ops.iter().find(|op| op.opcode == Opcode::Vstore).unwrap().id;
+            let weight =
+                ctx.ops.iter().rev().find(|op| op.opcode == Opcode::MultiplyAdd).unwrap().srcs[1].as_vreg().unwrap();
+            let producer = ctx.ops.iter_mut().find(|op| op.dest == Some(weight)).unwrap();
+            producer.produces_constant = None; // Isolate the metadata under test.
+            match kind {
+                0 => producer.live_out = true,
+                1 => producer.earliest_issue = Some(1),
+                _ => {
+                    producer.dep_ids.insert(store_id);
+                }
+            }
+            assert!(offer(&mut ctx, 0).is_err());
+            assert!(ctx.alt_groups.is_empty());
+        }
+    }
+
+    #[test]
+    fn allocates_template_ids_after_existing_alternatives() {
+        let mut ctx = fixture(1, true, false, false);
+        let source = ctx
+            .ops
+            .iter()
+            .find(|op| op.opcode == Opcode::Vbroadcast && op.produces_constant.is_none())
+            .unwrap()
+            .clone();
+        let original = source.dest.unwrap();
+        let mut alternate = source.clone();
+        alternate.id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        alternate.dest = Some(VReg::vector(ctx.vreg_count + 10));
+        let reserved_id = alternate.id;
+        let reserved_reg = alternate.dest.unwrap();
+        ctx.alt_groups.push(AltGroup {
+            inline_ops: vec![source.id],
+            outputs: vec![original],
+            address_bindings: Vec::new(),
+            implementations: vec![
+                AltImpl { name: "original".into(), ops: Vec::new(), outputs: vec![original] },
+                AltImpl { name: "same".into(), ops: vec![alternate], outputs: vec![reserved_reg] },
+            ],
+        });
+        assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
+        let added = &ctx.alt_groups[1].implementations[1].ops;
+        assert!(added.iter().all(|op| op.id > reserved_id && op.dest.unwrap().id > reserved_reg.id));
     }
 }
