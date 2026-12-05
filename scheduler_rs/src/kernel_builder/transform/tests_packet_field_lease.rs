@@ -16,6 +16,9 @@ const NODES: usize = 511;
 const BATCH: usize = 256;
 const ROWS: [usize; 2] = [0, 16];
 const TREE: [i64; 2] = [74, 255];
+// The reduced fragment publishes eight results in a block disjoint from the
+// conservative hull of the inherited full-width D7 reads.
+const OUTPUT: usize = 160;
 
 fn vector_const(e: &mut SsaEmitContext, value: i64) -> VReg {
     let scalar = e.emit_const_choice(value);
@@ -92,7 +95,7 @@ fn inputs() -> (SsaProgram, AltGroup) {
         let descendant = e.emit_vload(addr);
         let child = e.decompose_vector(descendant)[0];
         let mixed = e.emit_alu(Opcode::Xor, selected_words[lane], child);
-        let offset = 24 + lane as i64;
+        let offset = (OUTPUT + lane) as i64;
         let dest = e.emit_add_imm(values, offset);
         e.set_next_mem_loc(MemLocation::word(MemRegion::Values, offset));
         e.emit_store(dest, mixed);
@@ -177,7 +180,7 @@ fn replay(ops: &[crate::types::Op]) {
             let tree = header + TREE[row] as usize;
             let child = memory[tree + 1 - first];
             let target = memory[tree + 3 + 2 * first + second] as usize;
-            expected[values + 24 + lane] = child ^ memory[target];
+            expected[values + OUTPUT + lane] = child ^ memory[target];
         }
         replay_lowered_fixture(ops, &mut memory);
         assert_eq!(memory, expected);

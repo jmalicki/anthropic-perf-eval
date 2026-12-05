@@ -52,6 +52,8 @@ available. The scheduler test `solve_packet_lineage_original_forced_and_open` us
 demanded parities and the derived D7 address function. It offers arithmetic or an explicit
 field selection using four early copies per lane and the ordinary packet scratch edges.
 The reduced input starts at the same already populated two-row interface for both choices.
+Its synthetic output block lies beyond the conservative address hull of the full-width
+D7 reads, which keeps those reads independent of output stores.
 The opening experiment compares consumer choices in a single native model. The time needed
 to place or restore the table belongs to the separate producer and whole-program tests.
 
