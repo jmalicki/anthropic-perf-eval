@@ -31,6 +31,38 @@ identical-graph controls. Neither example improves the greedy cycle count.
 The result shows reduced work, not an optimality or general speedup claim.
 Sharing may extend live ranges and can change allocation and scheduling.
 
+## Fixed-instruction rescheduling
+
+The compiler also saved the physical tape for each build. After removing its
+two boundary pause bundles, the existing `prefix_fixed_native` comparator
+lifted each tape against both memory layouts and retimed its exact instructions
+and allocated scratch addresses. It checked instruction identity and graph
+legality and sample-replayed each result. With a budget of 2 deterministic
+units per arm, one worker and seed 0, all four proved optimal:
+
+| Batch, rounds | CSE | Optimal active-tape ticks | Deterministic time | Branches |
+|---|---|---:|---:|---:|
+| 32, 3 | off | 67 | 0.00120 | 0 |
+| 32, 3 | on | 68 | 0.00244 | 0 |
+| 16, 5 | off | 105 | 0.09247 | 986 |
+| 16, 5 | on | 105 | 0.09588 | 983 |
+
+The transformed b32/r3 fixed tape therefore needs one more tick in this
+model, and b16/r5 ties. This is an optimum for each *allocated fixed tape*,
+including its scratch-induced dependencies. It is not a bound on the compiler
+with free instruction selection or a different allocation; the two tapes need
+not share an identical allocation. Replay samples are not an all-input proof.
+
+To distinguish the fixed scratch ordering from the value graph, the existing
+`slice_realloc` utility removed physical scratch anti- and output dependencies,
+greedily rescheduled the value/memory graph, and allocated fresh scratch. For
+b32/r3 it produced off/on candidates of 62/61 ticks using 330/290 scratch
+words; both passed the same two-layout sampled replay. The transformed program
+thus has a sample-validated 61-tick candidate with a different allocation,
+evidence that scratch reuse contributes to the fixed-tape result. This does not
+establish an all-input proof of the reallocated tape or an optimum for free
+allocation. The utility compresses empty bundles before replay.
+
 The existing temporal SSA checker proved the two programs equivalent for each
 shape on both the frozen seven-word and local eight-word header layouts. It
 compared output values and memory outside indices under its documented input
@@ -53,11 +85,17 @@ inputs and report actual output with any installed compatible build.
 python docs/research/pure_cse_cross_shape.py
 ```
 
+For the CP-SAT comparison, lease the shared solver slot and add `--fixed-cpsat`.
+The retimer itself runs in a separate process from the native compiler module.
+Add `--reallocate` to reproduce the greedy scratch-reallocation check.
+
 The script builds all four schedules into a new temporary directory and runs
 the temporal checker on each pair. It prints the generated-file SHA-256 hashes,
-operation counts, peak live words, exported schedule cycles including the two
-pause bundles, and checker output. The table uses the compiler's reported
-cycles excluding pauses. The archived run
+operation counts, peak live words, native schedule ticks including empty ticks
+but excluding boundary pauses, and checker output. The table uses the
+compiler's reported count of nonempty bundles including boundary pauses. For
+example, b16/r5 has 117 native ticks and 115 nonempty wrapped bundles; these
+are different clock conventions. The archived run
 had the following schedule JSON digests, in table order:
 
 ```text
