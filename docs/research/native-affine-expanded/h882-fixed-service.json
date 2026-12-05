@@ -1,0 +1,50 @@
+{
+  "source_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+  "horizon": 882,
+  "original_hint_makespan": 883,
+  "fixed_issue_mode_bits": 4432,
+  "fixed_vector_demand": 5273,
+  "source_bound_drain": {
+    "balanced_boolean_switches": 0,
+    "potential_core_intervals": 15744,
+    "required_arithmetic_lanes": 52655,
+    "interval": [
+      12150,
+      12153
+    ],
+    "mandatory_store_intervals": 95,
+    "initial_drain_candidate_intervals": 544,
+    "owned_drain_candidate_intervals": 544,
+    "conditional_exclusions": [],
+    "store_clock_limits": {
+      "12151": {
+        "owner_credit_histogram": {
+          "8": 32
+        },
+        "store_capacity": 2,
+        "arithmetic_upper": 16
+      },
+      "12152": {
+        "owner_credit_histogram": {
+          "24": 32
+        },
+        "store_capacity": 2,
+        "arithmetic_upper": 48
+      }
+    },
+    "three_clock_arithmetic_upper": 64
+  },
+  "drain_vector_upper": 8,
+  "middle_vector_upper": 5250,
+  "prefix_projection_sha256": "5128d446689399f3ff9c2bcbd1e328d71bc9fd30eaa908f52dcc14f1a3222804",
+  "prefix_width": 4,
+  "prefix_vectors": 14.0,
+  "prefix_upper": 14,
+  "prefix_status": "OPTIMAL",
+  "ortools": "9.15.6755",
+  "prefix_dtime_budget": 1.0,
+  "prefix_dtime": 0.006562243015154881,
+  "total_study_dtime": 5.006795196801481,
+  "total_vector_upper": 5272,
+  "fixed_modes_ruled_out": true
+}
