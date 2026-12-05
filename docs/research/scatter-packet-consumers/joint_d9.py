@@ -2,8 +2,51 @@
 
 from collections import defaultdict
 from scripts.inspect_schedule import slot_effects
-from scripts.research.scratch_version_layout import ScratchLayout, verify_versions
+from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
 from route_replay import check
+from frame import prove
+from scripts.research.scratch_reuse_distance import trace
+
+
+def check_source(code, sites, layout, size):
+    issues, _, _, _, operands = trace(code, scratch_size=size)
+    sources = iter(operands)
+    ports = []
+    identifiers = {}
+    for issue_id, issue in enumerate(issues):
+        identifiers[issue.tick, issue.engine, issue.slot_number] = issue_id
+        ports.append([next(sources) for _ in slot_effects(issue.engine, issue.slot)[1]])
+    checks = defaultdict(list)
+    mids = set()
+    expected_reads = {}
+    for hs, mid, lo in sites:
+        high, add, sub = (identifiers[site] for site in (hs, mid, lo))
+        check([issues[x].slot[0] for x in (high, add, sub)] == ["vselect", "+", "-"], "R9 source opcodes")
+        check(ports[add][1] == tuple((high, lane) for lane in range(8)), "wrong reaching high-bias select")
+        check(ports[sub][0] == tuple((add, lane) for lane in range(8)), "wrong reaching intermediate")
+        mids.add(add)
+        expected_reads[sub] = add
+        checks[hs[0]].append((hs[1], hs[2], ((2, {0, 1}), (3, {(-1538) & 0xFFFFFFFF}), (4, {(-1536) & 0xFFFFFFFF}))))
+        checks[lo[0]].append((lo[1], lo[2], ((3, {0, 1}),)))
+    for issue_id, args in enumerate(ports):
+        for arg, refs in enumerate(args):
+            for writer, lane in refs:
+                if writer in mids:
+                    check(
+                        arg == 0 and expected_reads.get(issue_id) == writer, "removed intermediate has another reader"
+                    )
+    physical = layout.lower(allocate(layout, 1536, repack_one=True))
+    verify_versions(code, physical, size, 1536)
+
+    def inspect(t, b, scratch):
+        for engine, index, roles in checks.get(t, ()):
+            slot = b[engine][index]
+            for field, allowed in roles:
+                for word in scratch[slot[field] : slot[field] + 8]:
+                    check(bool(word.values) and word.values <= allowed, "unproved R9 Boolean or palette operand")
+
+    for header in (7, 8):
+        prove(physical, header, before_bundle=inspect)
 
 
 def rewrite(code, extra, groups):
@@ -15,6 +58,7 @@ def rewrite(code, extra, groups):
     sites = [[binds[id(v)] for v in group] for group in groups]
     old_size = extra.next
     layout = ScratchLayout(code, old_size)
+    check_source(code, sites, layout, old_size)
     assign = {root: c.origin for root, c in layout.components.items()}
     mids = {id(mid) for _, mid, _ in groups}
     roots = set()
@@ -43,18 +87,6 @@ def rewrite(code, extra, groups):
         c, e, i = lo
         sub = out[c][e][i]
         check(sel[0] == "vselect" and old[0] == "+" and sub[0] == "-" and a < b < c, "R9 coordinate signature")
-        live = set(range(old[1], old[1] + 8))
-        for tick in range(b + 1, len(out)):
-            writes = set()
-            for eng, slots in out[tick].items():
-                for op in slots:
-                    w, r = slot_effects(eng, op)
-                    if any(x in live for start, n in r for x in range(start, start + n)):
-                        check(op is sub, "removed intermediate has another reader")
-                    writes.update(x for start, n in w for x in range(start, start + n))
-            live -= writes
-            if not live:
-                break
         pointer, first_bias = old[2:]
         check(sel[1] == first_bias and sub[2] == old[1], "R9 operands")
         # The pointer and earlier bias must retain their reaching versions
