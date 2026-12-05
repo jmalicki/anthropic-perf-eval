@@ -9,7 +9,18 @@ from scripts.research.scratch_version_layout import ScratchLayout, verify_versio
 
 
 def stream(
-    staged, ssa, extra, groups, prefix, pack, *, negative_four=None, embed=False, bank_pointers=None, extend=False
+    staged,
+    ssa,
+    extra,
+    groups,
+    prefix,
+    pack,
+    *,
+    negative_four=None,
+    embed=False,
+    bank_pointers=None,
+    extend=False,
+    bank_offsets=(159, 167),
 ):
     after = defaultdict(list, {t: list(bs) for t, bs in prefix.items()})
     before = defaultdict(list)
@@ -34,13 +45,13 @@ def stream(
     banks = [[base + i for i in range(8)] for base in (extra.reg(), extra.reg())]
     if bank_pointers:
         for k, bank in enumerate(banks):
-            bank[0] = bank_pointers[159 + 8 * k]
+            bank[0] = bank_pointers[bank_offsets[k]]
             for i in range(1, 8):
                 setup.append({"flow": [["add_imm", bank[i], bank[0], i]]})
     else:
         setup += [{"load": [["const", tree, 4]]}, {"load": [["load", tree, tree]]}]
         for k in range(16):
-            setup.append({"flow": [["add_imm", banks[k // 8][k % 8], tree, 159 + k]]})
+            setup.append({"flow": [["add_imm", banks[k // 8][k % 8], tree, bank_offsets[k // 8] + k % 8]]})
     coeff = {}
     if negative_four is not None:
         coeff[-4] = negative_four

@@ -72,6 +72,7 @@ def build(
     extend=False,
     d9_groups=(),
     r5_groups=(),
+    interleaved=False,
 ):
     tape, ssa, staged, prefix, report = (
         slim.build(archive) if slim else producer.build(archive, aligned=True) if aligned else producer.build(archive)
@@ -89,6 +90,11 @@ def build(
         from joint_r5 import source_sites
 
         r5_reference, r5_sites = source_sites(ssa, staged, slim.NEGATIVE_FOUR, r5_groups)
+    if interleaved:
+        from interleaved import mark, check_layout
+
+        check_layout(slim.LAYOUT)
+        interleaved_sites = mark(ssa, staged)
     d9_sites = r9(tape, ssa, staged, int(aligned))
     idx = Index(ssa)
     cases = [
@@ -111,6 +117,10 @@ def build(
 
     def pack(code, extra):
         d9_selected = [d9_sites[i] for i in d9_groups]
+        if interleaved:
+            from interleaved import rewrite as stage_tables
+
+            code, removed, d9_selected = stage_tables(code, extra, interleaved_sites, d9_selected)
         if r5_groups:
             from joint_r5 import rewrite as lift_r5
 
@@ -122,7 +132,10 @@ def build(
         layout = ScratchLayout(code, extra.next)
         physical = layout.lower(allocate(layout, 1536, repack_one=True))
         verify_versions(code, physical, extra.next, 1536)
-        return physical, verify(code, physical, source_words=extra.next, budget=1536)
+        cert = verify(code, physical, source_words=extra.next, budget=1536)
+        if interleaved:
+            cert["interleaved"] = removed
+        return physical, cert
 
     if stream_anchor:
         if not aligned:
@@ -139,6 +152,7 @@ def build(
             negative_four=slim.NEGATIVE_FOUR if slim else None,
             embed=embed,
             bank_pointers=report.get("bank_pointers") if embed else None,
+            bank_offsets=tuple(sorted(report["bank_pointers"])) if interleaved else (159, 167),
             extend=extend,
         )
     return consume(
