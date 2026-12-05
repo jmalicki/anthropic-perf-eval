@@ -1,0 +1,153 @@
+{
+  "source_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+  "maximum_makespan": 882,
+  "relaxed_launch": {
+    "model_sha256": "d7fb8c46f2c04ea36f74c629e0284410ed5215ed813d33b35f276851b8befa3a",
+    "upper": 17,
+    "optimum": [
+      [
+        0,
+        "c10"
+      ],
+      [
+        0,
+        "c12028"
+      ],
+      [
+        0,
+        "c2166"
+      ],
+      [
+        0,
+        "c2172"
+      ],
+      [
+        1,
+        "c11"
+      ],
+      [
+        1,
+        "c7"
+      ],
+      [
+        2,
+        "c12"
+      ],
+      [
+        2,
+        "c21"
+      ],
+      [
+        2,
+        "c26"
+      ],
+      [
+        2,
+        "c30"
+      ],
+      [
+        2,
+        "c7125"
+      ],
+      [
+        2,
+        "c7127"
+      ],
+      [
+        3,
+        "c13"
+      ],
+      [
+        3,
+        "c14"
+      ],
+      [
+        3,
+        "c19"
+      ],
+      [
+        3,
+        "c23"
+      ],
+      [
+        3,
+        "c34"
+      ]
+    ],
+    "status": "OPTIMAL",
+    "deterministic": 0.07917117078571734,
+    "joint_threshold_clauses": 0,
+    "exactly_one_groups": 124
+  },
+  "strengthened_launch": {
+    "model_sha256": "90d0eafe99b0e5b533098da983c4e6fd23aab6e03aa341a107c262e267d6d0ce",
+    "upper": 14,
+    "optimum": [
+      [
+        0,
+        "c10"
+      ],
+      [
+        1,
+        "c11"
+      ],
+      [
+        1,
+        "c21"
+      ],
+      [
+        1,
+        "c26"
+      ],
+      [
+        1,
+        "c9"
+      ],
+      [
+        2,
+        "c12"
+      ],
+      [
+        2,
+        "c23"
+      ],
+      [
+        2,
+        "c7127"
+      ],
+      [
+        3,
+        "c12028"
+      ],
+      [
+        3,
+        "c13"
+      ],
+      [
+        3,
+        "c14"
+      ],
+      [
+        3,
+        "c19"
+      ],
+      [
+        3,
+        "c7"
+      ],
+      [
+        3,
+        "c7125"
+      ]
+    ],
+    "status": "OPTIMAL",
+    "deterministic": 0.1362606472525208,
+    "joint_threshold_clauses": 1004,
+    "exactly_one_groups": 124
+  },
+  "middle_capacity": 5250,
+  "drain_capacity": 8,
+  "vector_ceiling": 5272,
+  "vector_offset": 6175,
+  "vector_guard_terms": 4266
+}
