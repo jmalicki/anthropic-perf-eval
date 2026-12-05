@@ -632,16 +632,22 @@ mod tests {
 
         let mut scratch = None;
         for (rewritten, open) in [(false, false), (true, false), (false, true)] {
-            let mut context = PipelineContext::new(fixture(Fixture::Equal), comparison_config(rewritten, open));
+            let program = fixture(Fixture::Equal);
+            let proof = find_address_pack(&program, MemoryLayout::problem_with_tree(NODES, BATCH)).unwrap().unwrap();
+            let original_addresses: Vec<_> =
+                proof.replacements.iter().map(|&(reader, address, _)| (program.ops[reader].id, address)).collect();
+            let mut context = PipelineContext::new(program, comparison_config(rewritten, open));
             context.run_cpsat_pipeline(true).unwrap();
             if open {
-                assert_eq!(context.alt_groups.len(), 1);
-                let bindings = &context.alt_groups[0].address_bindings;
-                assert_eq!(bindings.len(), VLEN);
-                for binding in bindings {
-                    let op = context.ops.iter().find(|op| op.id == binding.reader_id).unwrap();
+                assert!(context
+                    .transform_sites
+                    .iter()
+                    .any(|(rule, count)| rule == "loaded-address-field-choice" && *count == 1));
+                assert_eq!(original_addresses.len(), VLEN);
+                for (reader_id, address) in original_addresses {
+                    let op = context.ops.iter().find(|op| op.id == reader_id).unwrap();
                     assert_eq!(op.opcode, Opcode::Load);
-                    assert_ne!(op.srcs, [Operand::VReg(binding.field)]);
+                    assert_eq!(op.srcs, [Operand::VReg(address)]);
                 }
             }
             let metrics = context.cpsat_extra.as_ref().unwrap();
