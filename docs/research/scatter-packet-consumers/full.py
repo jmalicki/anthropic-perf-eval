@@ -56,8 +56,21 @@ def r9(tape, ssa, staged, pointer_delta=0):
         staged[o["cycle"]][o["engine"]].remove(sl(o))
 
 
-def build(archive, layout=None, *, aligned=False, uniform_sink=False, pointer_fields=4, stream_anchor=False):
-    tape, ssa, staged, prefix, report = producer.build(archive, aligned=True) if aligned else producer.build(archive)
+def build(
+    archive,
+    layout=None,
+    *,
+    aligned=False,
+    uniform_sink=False,
+    pointer_fields=4,
+    stream_anchor=False,
+    slim=None,
+    embed=False,
+    extend=False,
+):
+    tape, ssa, staged, prefix, report = (
+        slim.build(archive) if slim else producer.build(archive, aligned=True) if aligned else producer.build(archive)
+    )
     for t, e, i, old, new in readout_patch(tape, ssa):
         # D7 late banks occupy a fresh virtual interval, later globally recolored.
         redirected = [new[0], *(v - 1400 + 1900 if 1400 <= v < 1484 else v for v in new[1:])]
@@ -94,7 +107,18 @@ def build(archive, layout=None, *, aligned=False, uniform_sink=False, pointer_fi
             raise ValueError("streamed anchor requires aligned fields")
         from stream import stream
 
-        return stream(staged, ssa, extra, groups, prefix, layout or pack)
+        return stream(
+            staged,
+            ssa,
+            extra,
+            groups,
+            prefix,
+            layout or pack,
+            negative_four=slim.NEGATIVE_FOUR if slim else None,
+            embed=embed,
+            bank_pointers=report.get("bank_pointers") if embed else None,
+            extend=extend,
+        )
     return consume(
         staged,
         tape,
