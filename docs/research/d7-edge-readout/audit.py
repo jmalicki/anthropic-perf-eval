@@ -48,7 +48,8 @@ def analyze(tape, ssa, private, details=False):
             src[k] = [[(i, a, baseline.get(a)) for i, a in reads] for reads in needed[k]]
             for d, n in events[k][1]:
                 for lane in range(n):
-                    assert d + lane not in writes
+                    if not (d + lane not in writes):
+                        raise ValueError("verification failed: d + lane not in writes")
                     writes[d + lane] = k, lane
         baseline.update(writes)
     source = {r["id"]: r for r in ssa["ops"]}
@@ -72,11 +73,13 @@ def analyze(tape, ssa, private, details=False):
     redirections = {}
     banks = []
     for g, ks in sorted(groups.items()):
-        assert len(ks) == 8
+        if not (len(ks) == 8):
+            raise ValueError("verification failed: len(ks) == 8")
         for parity in (0, 1):
             items = ks[parity::2]
             ds = [events[j][0][1] for j in items]
-            assert ds == [ds[0] + 2 * i for i in range(4)]
+            if not (ds == [ds[0] + 2 * i for i in range(4)]):
+                raise ValueError("verification failed: ds == [ds[0] + 2 * i for i in range(4)]")
             consumed = defaultdict(list)
             for item in items:
                 for k, op, i, a, token in readers[item]:
@@ -90,20 +93,25 @@ def analyze(tape, ssa, private, details=False):
                 else:
                     banks[bank] = end
                 base = 1406 + bank * 14
-                assert base + 7 < ssa["scratch_size"]
+                if not (base + 7 < ssa["scratch_size"]):
+                    raise ValueError("verification failed: base + 7 < ssa['scratch_size']")
             shift = base - ds[0]
             xors = {}
             for (k, op), uses in consumed.items():
                 if any(tok[1] == 2 for _, a, tok in uses):
-                    assert len(uses) == 1 and events[k][0][0] == "^"
+                    if not (len(uses) == 1 and events[k][0][0] == "^"):
+                        raise ValueError("verification failed: len(uses) == 1 and events[k][0][0] == '^'")
                     _, a, (load, lane) = uses[0]
                     xors[load] = k
                     redirections[k, op] = shift - 3
                 else:
-                    assert events[k][0][0] == "vselect"
-                    assert len(uses) == len(src[k][op])
+                    if not (events[k][0][0] == "vselect"):
+                        raise ValueError("verification failed: events[k][0][0] == 'vselect'")
+                    if not (len(uses) == len(src[k][op])):
+                        raise ValueError("verification failed: len(uses) == len(src[k][op])")
                     redirections[k, op] = shift
-            assert len(xors) == 4
+            if not (len(xors) == 4):
+                raise ValueError("verification failed: len(xors) == 4")
             for j, rev in zip(items, reversed(items)):
                 placements[j] = rev
                 shifts[j] = shift
@@ -113,8 +121,10 @@ def analyze(tape, ssa, private, details=False):
     target = defaultdict(list)
     for k in events:
         target[placements.get(k, k)[0]].append(k)
-    assert len(set(placements.values())) == len(placements)
-    assert set(placements) == set(placements.values())
+    if not (len(set(placements.values())) == len(placements)):
+        raise ValueError("verification failed: len(set(placements.values())) == len(placements)")
+    if not (set(placements) == set(placements.values())):
+        raise ValueError("verification failed: set(placements) == set(placements.values())")
     for keys in target.values():
         keys.sort(key=lambda k: placements.get(k, k)[1:])
     scratch = {}
@@ -155,10 +165,15 @@ def analyze(tape, ssa, private, details=False):
                         examples.setdefault("concurrent write", (t, a, k, writes[a]))
                     writes[a] = token
         scratch.update(writes)
-    assert all(
-        {e: len(v) for e, v in old.items() if v} == {e: len(v) for e, v in new.items()}
-        for old, new in zip(tape, patched)
-    )
+    if not (
+        all(
+            {e: len(v) for e, v in old.items() if v} == {e: len(v) for e, v in new.items()}
+            for old, new in zip(tape, patched)
+        )
+    ):
+        raise ValueError(
+            "verification failed: all(({e: len(v) for e, v in old.items() if v} == {e: len(v) for e, v in new.items()} for old, new in zip(tape, patched)))"
+        )
     if details:
         if bad:
             raise ValueError(f"readout changes demanded scratch versions: {bad}")
@@ -174,14 +189,24 @@ def analyze(tape, ssa, private, details=False):
 
 def readout_patch(tape, ssa):
     """List (tick, engine, slot index, original slot, replacement slot) on the native source."""
+    parts = [ssa.get(k) for k in ("ops", "ssa_ops", "scratch_size")]
+    for data, expected in (
+        (tape, "cfb6c2e08b918c64122935d0be3497cf0120ec9c7c4595d99d5c83ffa3a8dac5"),
+        (parts, "dc1e77abc82a8ed6d7535bce46a7c3ada55d28e363b458255232d23b6f0219dd"),
+    ):
+        if sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest() != expected:
+            raise ValueError("readout patch requires the original graded tape and SSA")
     patched, _ = analyze(tape, ssa, {29, 30, 31}, details=True)
-    return [
+    changes = [
         (t, e, i, slot, patched[t][e][i])
         for t, bundle in enumerate(tape)
         for e, slots in bundle.items()
         for i, slot in enumerate(slots)
         if slot != patched[t][e][i]
     ]
+    if Counter(e for _, e, _, _, _ in changes) != {"load": 256, "alu": 256, "flow": 6}:
+        raise ValueError("incorrect readout substitution counts")
+    return changes
 
 
 def apply_readout(target, patch):

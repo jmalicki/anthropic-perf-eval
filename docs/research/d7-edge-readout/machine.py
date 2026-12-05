@@ -31,11 +31,15 @@ def reduced(model):
     formed = compact(old)
     for i in range(128):
         addr = 123 + 3 * i
-        assert 0 <= addr and addr + 8 <= 512
+        if not (0 <= addr and addr + 8 <= 512):
+            raise ValueError("verification failed: 0 <= addr and addr + 8 <= 512")
         program = [{"load": [["const", 0, addr]]}, {"load": [["vload", 1, 0]]}]
         machine = model.Machine(formed, program, model.DebugInfo({}), n_cores=1)
         machine.run()
-        assert machine.cores[0].scratch[6:9] == [122 + 3 * i, 120 + 3 * i, 121 + 3 * i]
+        if not (machine.cores[0].scratch[6:9] == [122 + 3 * i, 120 + 3 * i, 121 + 3 * i]):
+            raise ValueError(
+                "verification failed: machine.cores[0].scratch[6:9] == [122 + 3 * i, 120 + 3 * i, 121 + 3 * i]"
+            )
 
 
 def four_record_bank(model):
@@ -56,8 +60,12 @@ def four_record_bank(model):
             scratch[40 + item] = 0x7A5A0000 + item
         machine.run()
         for item, record in enumerate(records):
-            assert scratch[48 + item] == (122 + 3 * record) ^ (0x7A5A0000 + item)
-            assert scratch[64 + 2 * item] == 120 + 3 * record + (1 - ((mask >> item) & 1))
+            if not (scratch[48 + item] == (122 + 3 * record) ^ (0x7A5A0000 + item)):
+                raise ValueError("verification failed: scratch[48 + item] == 122 + 3 * record ^ 2052718592 + item")
+            if not (scratch[64 + 2 * item] == 120 + 3 * record + (1 - ((mask >> item) & 1))):
+                raise ValueError(
+                    "verification failed: scratch[64 + 2 * item] == 120 + 3 * record + (1 - (mask >> item & 1))"
+                )
 
 
 def replay(model, tape, ssa, seed):
@@ -83,7 +91,8 @@ def replay(model, tape, ssa, seed):
         backing = machine.mem
         old = core.scratch[ptr]
         row, rem = divmod(old - slab - 120, 3)
-        assert rem == 0 and 0 <= row < 128
+        if not (rem == 0 and 0 <= row < 128):
+            raise ValueError("verification failed: rem == 0 and 0 <= row < 128")
         machine.mem = compact(backing[slab : slab + 512])
         core.scratch[ptr] = old - slab + 3
         try:
@@ -96,9 +105,12 @@ def replay(model, tape, ssa, seed):
     machine.load = read
     machine.run()
     gold = list(model.reference_kernel2(image))[-1]
-    assert machine.mem[:slab] == gold[:slab]
-    assert machine.mem[slab + 256 :] == gold[slab + 256 :]
-    assert loads == 256 and machine.cycle == 883
+    if not (machine.mem[:slab] == gold[:slab]):
+        raise ValueError("verification failed: machine.mem[:slab] == gold[:slab]")
+    if not (machine.mem[slab + 256 :] == gold[slab + 256 :]):
+        raise ValueError("verification failed: machine.mem[slab + 256:] == gold[slab + 256:]")
+    if not (loads == 256 and machine.cycle == 883):
+        raise ValueError("verification failed: loads == 256 and machine.cycle == 883")
     return {
         "layout": model.__name__,
         "seed": seed,
