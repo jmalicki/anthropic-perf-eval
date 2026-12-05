@@ -409,7 +409,6 @@ pub struct CpsatTuning {
     /// Add implied mandatory unit-job fork/join capacity lags (default: off).
     pub fork_join_lags: bool,
     /// Trial makespan for a private compulsory-issue calendar and exact hint completion.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub issue_hint_target: Option<IssueHintTarget>,
     /// Offer exact affine FMA alternatives for Boolean selects of broadcasts.
     pub boolean_select_fma: bool,
