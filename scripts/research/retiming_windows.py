@@ -99,10 +99,17 @@ def mandatory_window_floor(g, groups, heads, tails, shiftable, flexible_alu, *, 
     return witness
 
 
+def _require_integer_fields(row, *fields):
+    for field in fields:
+        if type(row[field]) is not int:
+            raise ValueError(f"invalid window proof: {field} must be an integer")
+
+
 def verify_mandatory_window_proof(g, proof, *, shiftable=(), flexible_alu=()):
     """Verify a bound using the graph and the model's encoding exclusions."""
+    _require_integer_fields(proof, "target", "bound")
     target = proof["target"]
-    if proof["bound"] != target + 1:
+    if target < 0 or proof["bound"] != target + 1:
         raise ValueError("invalid window bound")
     groups = condense(g)
     lows = asap(g, groups)
@@ -110,6 +117,7 @@ def verify_mandatory_window_proof(g, proof, *, shiftable=(), flexible_alu=()):
     excluded = set(shiftable) | set(flexible_alu)
 
     def window(row, members, saturated):
+        _require_integer_fields(row, "first_tick", "last_tick")
         engine = row["engine"]
         first, last = row["first_tick"], row["last_tick"]
         capacity = CAP[engine] * (last - first + 1)
@@ -142,6 +150,7 @@ def verify_mandatory_window_proof(g, proof, *, shiftable=(), flexible_alu=()):
             members = set(row["members"])
             engine, first, last = window(row, row["members"], True)
             for cut in row["cutoffs"]:
+                _require_integer_fields(cut, "tick")
                 (i,) = cut["operations"]
                 if not (0 <= i < g.n and i not in excluded and i not in members and g.ops[i].engine == engine):
                     raise ValueError("cutoff does not apply to an external mandatory operation")
@@ -154,6 +163,7 @@ def verify_mandatory_window_proof(g, proof, *, shiftable=(), flexible_alu=()):
                 cuts.append(cut)
         lows, highs = price_issue_domains(groups, lows, highs, cuts)
     if "empty_operation" in proof:
+        _require_integer_fields(proof, "earliest", "latest")
         i = proof["empty_operation"]
         if not (0 <= i < g.n and lows[i] == proof["earliest"] > proof["latest"] == highs[i]):
             raise ValueError("operation still has a legal issue tick")
@@ -161,6 +171,7 @@ def verify_mandatory_window_proof(g, proof, *, shiftable=(), flexible_alu=()):
         members = [item["index"] for item in proof["operations"]]
         window(proof, members, False)
         for item in proof["operations"]:
+            _require_integer_fields(item, "head", "tail")
             i = item["index"]
             if item["head"] != lows[i] or item["tail"] != target - highs[i]:
                 raise ValueError("reported issue domain differs from the derived domain")
