@@ -951,3 +951,62 @@ def test_flow_pair_bound_export(tmp_path, shape):
     else:
         assert proof is None
     assert candidate == baseline
+
+
+@pytest.mark.parametrize("rounds,batch,floor", [(5, 32, 79), (1, 16, 17)])
+def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
+    """The existing static floor adds one implied row to the ordinary solver model."""
+    from ortools.sat import cp_model_pb2
+
+    flags = [
+        "--forest-height",
+        "4",
+        "--n-nodes",
+        "31",
+        "--rounds",
+        str(rounds),
+        "--batch-size",
+        str(batch),
+        "--execution-contract",
+        "graded",
+        "--values-only",
+        "--merge-hash-stages",
+        "--index-form",
+        "mirrored",
+        "--cached-select",
+        "bits-flow",
+        "--select-bit-source",
+        "path",
+        "--cpsat-workers",
+        "1",
+        "--cpsat-objective",
+        "makespan",
+        "--cpsat-greedy-alap-slack",
+        "none",
+        "--cpsat-symmetry-rows",
+        "none",
+        "--no-validate",
+    ]
+    models = []
+    for mode in ("none", "floor"):
+        path = tmp_path / f"{mode}.pb"
+        env = dict(os.environ, CPSAT_EXPORT_ONLY="1", CPSAT_EXPORT_MODEL=str(path))
+        result = subprocess.run(
+            [sys.executable, os.path.join(ROOT, "generate_ssa_kernel.py"), *flags, "--cpsat-makespan-rows", mode],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=110,
+        )
+        assert "CP-SAT export-only" in result.stderr, result.stdout + result.stderr
+        models.append(cp_model_pb2.CpModelProto.FromString(path.read_bytes()))
+
+    original, candidate = models
+    (row_index,) = [idx for idx, row in enumerate(candidate.constraints) if row.name == "makespan_ge_static_headtail"]
+    row = candidate.constraints.pop(row_index)
+    assert list(row.linear.domain) == [floor, (1 << 63) - 1]
+    assert not row.enforcement_literal
+    assert list(row.linear.vars) == list(original.objective.vars)
+    assert list(row.linear.coeffs) == [1]
+    assert candidate == original
