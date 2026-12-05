@@ -101,7 +101,7 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             | TransformKind::HeaderRead
             | TransformKind::PointerIncrements => panic!("memory rewrite has no equivalent emission flag"),
             TransformKind::TwoBitPath | TransformKind::AffinePacketAddress | TransformKind::FusedLoadWindow | TransformKind::EarlyBranchBit | TransformKind::EarlySelectBit => {}
-            TransformKind::HashTailFold => {}
+            TransformKind::HashTailFold | TransformKind::AffineBitJoin => {}
             TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::PackXor | TransformKind::PacketGrandchildBank => {}
             TransformKind::VectorConstants | TransformKind::VectorConstantsChoice => {}
         }
