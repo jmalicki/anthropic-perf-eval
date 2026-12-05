@@ -29,11 +29,21 @@ def compare(raw, cutoff, output):
         report["prepared_makespan"] = values[hint.objective.vars[0]]
         (output / "hint.json").write_text(json.dumps(values))
     for arm, model, charge in (("direct", raw, 0.0), ("prepared", prepared.model, prepared.deterministic_time)):
+        remaining = 2 - charge
+        if remaining <= 0:
+            report[arm] = {
+                "status": "BUDGET_EXHAUSTED",
+                "makespan": None,
+                "bound": None,
+                "dtime": 0.0,
+                "branches": 0,
+            }
+            continue
         solver = cp_model.CpSolver()
         solver.parameters.num_workers = 1
         solver.parameters.random_seed = 0
         solver.parameters.linearization_level = 2
-        solver.parameters.max_deterministic_time = 2 - charge
+        solver.parameters.max_deterministic_time = remaining
         status = solver.solve(load_model(pb.CpModelProto.FromString(model)))
         report[arm] = {
             "status": solver.status_name(status),
