@@ -69,3 +69,7 @@ The baseline left three jobs in its reported domain. The single-value probe prov
 ## Develop independently
 
 This directory contains the package, build configuration, example, documentation and tests. From a source checkout with the package installed, run `python -m unittest discover -s tests -p '*_cases.py'`. The initial compatibility target is OR-Tools 9.15. The distribution name and version are provisional.
+
+## Prepare a complete scheduling hint
+
+For a single makespan minimization, `prepare_issue_hint(source, objective_limit=target, projection_budget=p, completion_budget=c)` schedules compulsory unit issues first and checks the proposed dates on a private copy of the full model. Optimize the returned `model` with the remaining deterministic budget after subtracting `deterministic_time`. The preparation statuses describe its private models. [Experiment and failure controls](../../docs/research/issue-hint-preparation/README.md)
