@@ -1224,8 +1224,7 @@ mod cpsat_tests {
         assert_eq!(ctx.cpsat_scratch_budget(), 10);
         assert!(ctx.alt_groups.is_empty());
         ctx.run_pass(&CpSatSchedulePass).unwrap();
-        assert_eq!(ctx.alt_groups.len(), 1);
-        assert_eq!(ctx.alt_groups[0].inline_ops, [7]);
+        assert!(ctx.alt_groups.is_empty(), "resolved offers contain retired operation IDs");
         let extra = ctx.cpsat_extra.as_ref().unwrap();
         let (stats, status) = extra.solve.as_ref().unwrap();
         assert_eq!(*status, CpsatStatus::Optimal);
@@ -1234,7 +1233,7 @@ mod cpsat_tests {
             "automatic broadcast split: greedy peak {}, chosen makespan {}, deterministic time {}",
             ctx.greedy_metrics.peak_live, ctx.final_metrics.cycles, stats.deterministic_time
         );
-        let resolved = ctx.ops;
+        let resolved = ctx.ops.clone();
         let ids: Vec<_> = resolved.iter().map(|op| op.id).collect();
         assert_eq!(ids, [1, 2, 3, 4, 5, 6, 9, 10, 8]);
         assert!(resolved.iter().find(|o| o.id == 8).unwrap().dep_ids.contains(&10));
@@ -1256,6 +1255,10 @@ mod cpsat_tests {
             crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture(&lowered, &mut memory);
             assert_eq!(memory, expected);
         }
+        ctx.run_pass(&CpSatSchedulePass).expect("repeat the public pass on its resolved program");
+        assert!(ctx.alt_groups.is_empty());
+        assert_eq!(ctx.final_metrics.cycles, 8);
+        assert_eq!(ctx.ops.iter().map(|op| op.id).collect::<Vec<_>>(), ids);
     }
 
     #[test]

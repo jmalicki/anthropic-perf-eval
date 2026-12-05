@@ -2046,6 +2046,10 @@ impl SsaTickTockKernelBuilder {
             return Err(error);
         }
 
+        if cpsat_result.alt_resolution.is_some() {
+            ctx.alt_groups.clear();
+        }
+
         // Post-solve check: every vstore must be scheduled after its value's producer (cycle[vstore] >= cycle[producer] + 1).
         // If this fires, the solver returned an invalid solution or the precedence constraint was missing.
         let op_id_to_idx: HashMap<usize, usize> = ctx.ops.iter().enumerate().map(|(i, o)| (o.id, i)).collect();
