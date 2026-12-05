@@ -192,3 +192,42 @@ python scripts/build_slot.py run --slot S --who k5-w8-targeted-relaxation \
 ```
 
 Append `--target-pairs` to the second command to repeat the pair tests.
+
+### Tick-zero routing and the surviving W8 branches
+
+The [alternate W7 witness](w7-route-swap-witness.json.gz) preserves every
+clock date, all other issue choices, and all 311 counted lanes. At tick 0
+it keeps the mandatory LOAD `c1` and replaces LOAD `c29` and FLOW `c28`
+with LOAD `c28` and FLOW `c29`. Recomputing the three affected mode flags
+and four issue flags changes seven Boolean values. The result checks
+against every original W7 row without a solver.
+
+The four [route probes](prefix-route.jsonl) and
+[surviving cases](prefix-route-surviving.jsonl) use the original W8
+projection, one worker, seed 0 and a two-unit deterministic budget each.
+An arm with the swapped route fixes its two tick-0 issues and the other
+22 support events. An arm with the original route fixes all 24 original
+support events. The additional restrictions are listed below and the
+receipts record their exact clock, resource, tick, and signed guard.
+
+| Tick-0 route | Additional W8 restrictions | Result | Deterministic time |
+| --- | --- | --- | ---: |
+| Swapped | Both tick-4 VALUs `c26` and `c16` present | INFEASIBLE | 0.902860 |
+| Swapped | Tick-4 `c26` present and `c16` absent | INFEASIBLE | 0.993918 |
+| Original | Tick-4 `c26` present and `c16,c39,c15` all absent | INFEASIBLE | 0.689450 |
+| Original | Tick-4 `c26` absent and at most two of `c16,c39,c15` present | INFEASIBLE | 1.570588 |
+
+Under either routing, the other 22 events force `c26` to change its tick-4
+issue. For the swapped route the two `c16` branches cover both Boolean
+values. For the original route the conditional cut above leaves precisely
+the two tested alternatives, so **the original 24 support events alone
+give a W8 no-good**. The unrestricted W8 projection remains open.
+
+```sh
+python docs/research/native-k5-startup/prefix_route.py --replay-swap
+python scripts/build_slot.py run --slot S --who k5-w8-route-swap \
+  --purpose 'Check the two tick-zero W8 routes' --minutes 3 -- \
+  python docs/research/native-k5-startup/prefix_route.py
+```
+
+Append `--surviving` to the second command to replay the remaining cases.
