@@ -209,6 +209,8 @@ mod tests {
     use super::*;
     use crate::cpsat_scheduler::alt_groups::{Expansion, Optional};
     use crate::kernel_builder::pipeline::PipelineConfig;
+    #[cfg(feature = "cpsat")]
+    use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
 
     fn fixture(mask: u32, selects: i64, shared_selects: i64) -> PipelineContext {
@@ -459,9 +461,6 @@ mod tests {
         assert_eq!(fixed_scratch, open_scratch);
         assert_eq!((fixed, open), (15, 9));
     }
-
-    #[cfg(feature = "cpsat")]
-    use super::super::tests_lowered_fixture::replay_lowered_fixture;
 
     #[test]
     fn wider_predicate_is_not_proved_boolean() {

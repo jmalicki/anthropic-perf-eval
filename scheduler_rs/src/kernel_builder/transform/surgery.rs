@@ -321,21 +321,23 @@ impl Surgery {
                 ));
             }
         }
-        // A vector with its own definer whose lanes are also listed as a group (a decomposed
-        // vector, read lane by lane) must not have a lane written by another op: its value would
-        // then be two things, and no rule's analysis (which reads the vector's definer) sees the
-        // lane write. Keys are checked in sorted order so the message is deterministic.
+        // A decomposed vector writes its scalar lane names implicitly. A lane must
+        // have a single writer, whether an explicit op or a vector lane. An assembled
+        // vector has no defining op and only reads its lane names.
         let mut keys: Vec<&VReg> = program.vector_group_lanes.keys().collect();
         keys.sort_by_key(|v| (v.id, v.is_vector()));
-        for key in keys {
-            if !defined.contains(key) {
-                continue;
-            }
-            if let Some(lane) = program.vector_group_lanes[key].iter().find(|l| defined.contains(l)) {
-                return Err(format!(
-                    "{:?} is defined as a vector and its lane {:?} is written separately: a lane written twice",
-                    key, lane
-                ));
+        let mut lane_writers = HashSet::new();
+        for key in keys.into_iter().filter(|key| defined.contains(*key)) {
+            for lane in &program.vector_group_lanes[key] {
+                if defined.contains(lane) {
+                    return Err(format!(
+                        "{:?} is defined as a vector and its lane {:?} is written separately: a lane written twice",
+                        key, lane
+                    ));
+                }
+                if !lane_writers.insert(*lane) {
+                    return Err(format!("{:?} has multiple implicit vector lane writers", lane));
+                }
             }
         }
         check_def_before_use(&program.ops, program)
@@ -676,6 +678,21 @@ impl Surgery {
     /// `Finished::Done` as `finish`, `Finished::Refused` with the original program and the
     /// reason, or an error for an inconsistency.
     pub fn finish_or_refuse(self) -> Result<Finished, String> {
+        self.finish_protecting(|_| false)
+    }
+
+    /// Refuse removal of any original instruction that may fault. This checks
+    /// identities after cascading cleanup; callers must separately prove that
+    /// retained operations keep equivalent operands and fault ordering.
+    /// The ordinary pipeline dead-code elimination is unchanged.
+    pub(crate) fn finish_preserving_faults(self) -> Result<Finished, String> {
+        self.finish_protecting(|op| matches!(op.opcode,
+            Opcode::Load | Opcode::Vload | Opcode::LoadOffset | Opcode::Store | Opcode::Vstore
+                | Opcode::Div | Opcode::Mod | Opcode::Cdiv))
+    }
+
+    /// Apply the edit only if every original op selected by `protect` survives.
+    pub(super) fn finish_protecting(self, protect: impl Fn(&SsaOp) -> bool) -> Result<Finished, String> {
         let Surgery { mut program, next_vreg_id, removed, mut before, mut after, moved, rename, new_decompositions, foreign, .. } = self;
         // Every rename chain must end (resolve below then terminates).
         for &start in rename.keys() {
@@ -833,6 +850,9 @@ impl Surgery {
             }
             if why.is_none() {
                 let survived: BTreeSet<usize> = kept.iter().filter_map(|(_, o)| *o).collect();
+                if let Some(i) = (0..program.ops.len()).find(|&i| !survived.contains(&i) && protect(&program.ops[i])) {
+                    why = Some(format!("the edit would drop protected op {} ({:?})", i, program.ops[i].opcode));
+                }
                 // A dropped traced op is refused unless a live op of the result carries its
                 // trace id (hash-merge moves the id of the XOR it replaces to the new XOR). An
                 // already-dead carrier does not count: pipeline dead code elimination removes it.

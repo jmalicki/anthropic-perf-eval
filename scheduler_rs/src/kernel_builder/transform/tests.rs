@@ -1778,6 +1778,96 @@ fn test_surgery_refuses_to_lose_a_trace_id() {
     }
 }
 
+mod surgery_fault_regressions {
+    use super::*;
+    use crate::kernel_builder::transform::interp;
+    use crate::kernel_builder::transform::surgery::{Finished, Surgery};
+    use crate::kernel_builder::{SsaEmitContext, SsaProgram};
+    use crate::types::{MemLocation, MemRegion, Opcode, VReg};
+
+    // The observable store reads an otherwise disposable predicate chain.
+    // mode 0 = out-of-range load, 1 = divide by zero, 2 = wrapping arithmetic.
+    fn program(mode: u8, shared: bool) -> (SsaProgram, usize, VReg, VReg) {
+        let mut e = SsaEmitContext::new();
+        e.reserve_zero_vreg();
+        let dst = e.emit_const_choice(4);
+        let x = e.emit_const_choice(-1);
+        let zero = e.emit_const_choice(0);
+        let value = match mode {
+            0 => {
+                let bad = e.emit_const_choice(200);
+                e.emit_load(bad)
+            }
+            1 => e.emit_alu(Opcode::Div, x, zero),
+            _ => e.emit_alu(Opcode::Add, x, x),
+        };
+        let chain = if mode == 2 { e.emit_alu(Opcode::Add, value, zero) } else { e.emit_alu(Opcode::Xor, value, x) };
+        let chain_index = e.ops.len() - 1;
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
+        e.emit_store(dst, chain);
+        if shared {
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 1));
+            e.emit_store(dst, value);
+        }
+        (
+            SsaProgram {
+                ops: e.ops,
+                vreg_def: e.vreg_def,
+                vreg_count: e.next_vreg_id,
+                const_alternatives: e.const_alternatives,
+                zero_vreg: e.zero_vreg,
+                vector_group_lanes: e.vector_group_lanes,
+            },
+            chain_index,
+            chain,
+            if mode == 2 { value } else { x },
+        )
+    }
+
+    #[test]
+    fn rejects_last_live_fault_but_accepts_retained_fault_and_wrapping_cone() {
+        for mode in [0, 1] {
+            let (p, index, old, replacement) = program(mode, false);
+            let mut unguarded = Surgery::new(p).unwrap();
+            unguarded.replace_uses(old, replacement);
+            unguarded.remove(index);
+            let Finished::Done(q, _) = unguarded.finish_or_refuse().unwrap() else {
+                panic!("existing surgery behavior changed");
+            };
+            assert!(interp::run(&q, &mut vec![0; 64]).is_ok());
+            for shared in [false, true] {
+                let (p, index, old, replacement) = program(mode, shared);
+                let mut surgery = Surgery::new(clone_program(&p)).unwrap();
+                surgery.replace_uses(old, replacement);
+                surgery.remove(index);
+                match surgery.finish_preserving_faults().unwrap() {
+                    Finished::Refused(q, why) if !shared => {
+                        assert!(why.contains("protected op"));
+                        assert!(interp::run(&p, &mut vec![0; 64]).is_err());
+                        assert!(interp::run(&q, &mut vec![0; 64]).is_err());
+                    }
+                    Finished::Done(q, _) if shared => {
+                        assert!(interp::run(&q, &mut vec![0; 64]).is_err());
+                    }
+                    _ => panic!("incorrect fault preservation, mode={mode}, shared={shared}"),
+                }
+            }
+        }
+        let (p, index, old, replacement) = program(2, false);
+        let mut surgery = Surgery::new(clone_program(&p)).unwrap();
+        surgery.replace_uses(old, replacement);
+        surgery.remove(index);
+        let Finished::Done(q, _) = surgery.finish_preserving_faults().unwrap() else {
+            panic!("wrapping arithmetic should be accepted");
+        };
+        let mut before = vec![0; 64];
+        let mut after = before.clone();
+        interp::run(&p, &mut before).unwrap();
+        interp::run(&q, &mut after).unwrap();
+        assert_eq!(before, after);
+    }
+}
+
 #[test]
 fn test_surgery_refuses_an_incomplete_kept_live_alias() {
     use super::surgery::{Finished, Surgery};

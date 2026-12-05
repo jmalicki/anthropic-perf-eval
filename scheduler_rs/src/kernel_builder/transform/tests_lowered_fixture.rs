@@ -19,12 +19,11 @@ pub(crate) fn replay_lowered_fixture(ops: &[crate::types::Op], memory: &mut [u32
                 _ => panic!("expected operand"),
             };
             let d = arg(1);
-            let lanes =
-                if matches!(op.engine, Engine::Valu | Engine::Store) || matches!(name.as_str(), "vload" | "vselect") {
-                    VLEN
-                } else {
-                    1
-                };
+            let lanes = if op.engine == Engine::Valu || matches!(name.as_str(), "vload" | "vselect" | "vstore") {
+                VLEN
+            } else {
+                1
+            };
             for lane in 0..lanes {
                 let value = match name.as_str() {
                     "const" => arg(2) as u32,
@@ -33,6 +32,8 @@ pub(crate) fn replay_lowered_fixture(ops: &[crate::types::Op], memory: &mut [u32
                     "+" => input[arg(2) + lane].wrapping_add(input[arg(3) + lane]),
                     "-" => input[arg(2) + lane].wrapping_sub(input[arg(3) + lane]),
                     "&" => input[arg(2) + lane] & input[arg(3) + lane],
+                    ">>" => input[arg(2) + lane].checked_shr(input[arg(3) + lane]).unwrap_or(0),
+                    "^" => input[arg(2) + lane] ^ input[arg(3) + lane],
                     "multiply_add" => {
                         input[arg(2) + lane].wrapping_mul(input[arg(3) + lane]).wrapping_add(input[arg(4) + lane])
                     }
@@ -40,7 +41,7 @@ pub(crate) fn replay_lowered_fixture(ops: &[crate::types::Op], memory: &mut [u32
                         let src = if input[arg(2) + lane] != 0 { arg(3) } else { arg(4) };
                         input[src + lane]
                     }
-                    "vstore" => {
+                    "store" | "vstore" => {
                         memory[input[d] as usize + lane] = input[arg(2) + lane];
                         continue;
                     }
