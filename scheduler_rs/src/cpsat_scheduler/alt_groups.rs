@@ -221,15 +221,13 @@ impl Expansion {
                 || !group.implementations[1].ops.is_empty()
                 || group.inline_ops.len() != 1
             {
-                return Err(format!("group {g}: address bindings require one inline pack and an empty alternate"));
+                return Err(format!(
+                    "group {g}: address bindings require one inline address producer and an empty alternate"
+                ));
             }
             let pack = id_to_idx[&group.inline_ops[0]];
-            if (out[pack].engine, out[pack].opcode) != (Engine::Valu, Opcode::MultiplyAdd)
-                || out[pack].live_out
-                || out[pack].trace_id.is_some()
-                || out[pack].keep_live.is_some()
-            {
-                return Err(format!("group {g}: address binding inline op must be an address pack"));
+            if !crate::kernel_builder::transform::loaded_address_field::replaceable_address_producer(&out[pack]) {
+                return Err(format!("group {g}: address binding inline op must be a pure address producer"));
             }
             for binding in &group.address_bindings {
                 let reader = id_to_idx
