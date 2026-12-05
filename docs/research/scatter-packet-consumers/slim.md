@@ -17,3 +17,9 @@ In 22 groups the original high operand’s register is reused before the chosen 
 The fixed issue floor is 879 cycles, from 5274 VALU instructions at six per tick. At 860 the binding exceeds scalar capacity by 157 and vector capacity by 114, a total of 1069 pooled scalar-equivalent lanes. The final arm leaves 33 LOAD slots at that horizon. These measurements include setup stores, both bank backups/restorations and all 32 groups. The two headers’ full protected-memory provenance checks and eight reference-output Machine executions per arm are recorded in slim.jsonl.
 
 Run slim.py using the same original archive and import paths as anchors.py. The optional --write-stream and --write-embedded destinations must be new files. They respectively export the 1222-bundle serial case and 925-bundle version-extended case as canonical JSON gzip archives.
+
+The dynamic index/address lane profile agrees between the original 883 and
+the serialized 1222-bundle slim arm for seeds 123 and 9241. Those runs keep
+448 lanes in R5, 512 in R7, and 512 in R9. The public 861 trace uses 256, 0,
+and 256 in the same rounds and seeds. This separates the shape’s smaller
+bank issue count from changes to the address arithmetic itself.
