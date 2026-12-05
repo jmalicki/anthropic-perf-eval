@@ -414,6 +414,8 @@ pub struct CpsatTuning {
     pub boolean_select_fma: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
+    /// Offer arithmetic implementations for proven common-base select trees.
+    pub affine_select: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
     /// Symmetry-breaking ordering rows (default: the ones emission declares). See [`SymmetryRows`].
@@ -567,6 +569,7 @@ impl Default for CpsatTuning {
             issue_hint_target: None,
             boolean_select_fma: false,
             affine_bit_join: false,
+            affine_select: false,
             loaded_address_field_choice: false,
             symmetry_rows: SymmetryRows::Declared,
             random_seed: None,
