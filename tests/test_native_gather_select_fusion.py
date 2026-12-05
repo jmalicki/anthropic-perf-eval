@@ -4,10 +4,7 @@ from runpy import run_path
 
 from problem import DebugInfo, Machine
 
-STUDY = (
-    Path(__file__).resolve().parents[1]
-    / "docs/research/native-gather-select-fusion/check.py"
-)
+STUDY = Path(__file__).resolve().parents[1] / "docs/research/native-gather-select-fusion/check.py"
 GEOMETRY = run_path(str(STUDY))
 WIDTH = GEOMETRY["WIDTH"]
 conflicting_lanes = GEOMETRY["conflicting_lanes"]

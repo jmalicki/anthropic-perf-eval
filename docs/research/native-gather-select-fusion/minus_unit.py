@@ -26,10 +26,7 @@ def candidate_sites(ssa):
     for op in ssa["ssa_ops"]:
         shape = op["engine"], op["opcode"]
         srcs = op["srcs"]
-        if (
-            shape in (("load", "const"), ("load", "const_choice"))
-            and (srcs[0]["Imm"] & MASK) == MASK
-        ):
+        if shape in (("load", "const"), ("load", "const_choice")) and (srcs[0]["Imm"] & MASK) == MASK:
             literals.add(dest(op))
         elif shape == ("valu", "vbroadcast"):
             [scalar] = map(operand, srcs)
@@ -55,22 +52,17 @@ def specialize(archive):
 
     def address(reg):
         number, width = reg
-        return ssa["vreg_to_addr"][
-            f"VReg {{ id: {number}, width: {width.capitalize()} }}"
-        ]
+        return ssa["vreg_to_addr"][f"VReg {{ id: {number}, width: {width.capitalize()} }}"]
 
     def bind(op, engine, exact):
         tick = op["cycle"]
-        matches = [
-            i for i, slot in enumerate(tape[tick].get(engine, [])) if slot == exact
-        ]
+        matches = [i for i, slot in enumerate(tape[tick].get(engine, [])) if slot == exact]
         check(len(matches) == 1, f"unbound operation {op['id']}")
         return tick, engine, matches[0]
 
     scalar_key = {v: bind(defs[v], "load", ["const", address(v), -1]) for v in literals}
     broadcast_key = {
-        v: bind(defs[v], "valu", ["vbroadcast", address(v), address(scalar)])
-        for v, scalar in broadcasts.items()
+        v: bind(defs[v], "valu", ["vbroadcast", address(v), address(scalar)]) for v, scalar in broadcasts.items()
     }
     replacements = {}
     multiplier = {}
@@ -100,9 +92,7 @@ def specialize(archive):
                         "multiplier physical version differs",
                     )
                 if key in broadcast_key.values():
-                    vector = next(
-                        reg for reg, binding in broadcast_key.items() if binding == key
-                    )
+                    vector = next(reg for reg, binding in broadcast_key.items() if binding == key)
                     scalar = broadcasts[vector]
                     check(
                         last.get(address(scalar)) == scalar_key[scalar],
@@ -149,9 +139,7 @@ def verify(old, new):
             outputs = []
             cycles = []
             for tape in (old, new):
-                machine = abi.Machine(
-                    initial, tape, abi.DebugInfo(scratch_map={}), n_cores=1
-                )
+                machine = abi.Machine(initial, tape, abi.DebugInfo(scratch_map={}), n_cores=1)
                 machine.enable_debug = machine.enable_pause = False
                 machine.run()
                 outputs.append(machine.mem)
