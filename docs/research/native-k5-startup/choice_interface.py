@@ -8,84 +8,9 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native-proof-strength"))
 
 from ortools.sat import cp_model_pb2
+from cpsat_lab import project_boolean_separator
 from cpsat_lab._model import load_model, snapshot
 from endpoint import require
-
-
-def row_indices(row):
-    if row.HasField("linear"):
-        terms = row.linear.vars
-    elif row.HasField("bool_or"):
-        terms = (max(x, ~x) for x in row.bool_or.literals)
-    else:
-        raise ValueError("expected a linear row or a clause in the Boolean prefix")
-    return set(terms) | {max(x, ~x) for x in row.enforcement_literal}
-
-
-def support(component, boundary, hidden):
-    """Classify every boundary assignment on the extracted Boolean rows."""
-    import z3
-
-    indices = sorted(hidden | set(boundary))
-    bits = {i: z3.Bool(f"x{i}") for i in indices}
-
-    def literal(i):
-        return bits[i] if i >= 0 else z3.Not(bits[~i])
-
-    clauses = []
-    for row in component:
-        if row.HasField("bool_or"):
-            body = z3.Or([literal(i) for i in row.bool_or.literals])
-        else:
-            expr = row.linear
-            require(len(expr.domain) == 2, "expected a contiguous selector row")
-            terms = [
-                (bits[v] if c > 0 else z3.Not(bits[v]), abs(c))
-                for v, c in zip(expr.vars, expr.coeffs, strict=True)
-                if c
-            ]
-            offset = sum(c for c in expr.coeffs if c < 0)
-            maximum = sum(weight for _, weight in terms)
-            lo, hi = (x - offset for x in expr.domain)
-            if lo == hi:
-                body = z3.PbEq(terms, lo)
-            else:
-                sides = []
-                if lo > 0:
-                    sides.append(z3.PbGe(terms, lo))
-                if hi < maximum:
-                    sides.append(z3.PbLe(terms, hi))
-                body = z3.And(sides)
-        clauses.append(z3.Implies(z3.And([literal(i) for i in row.enforcement_literal]), body))
-    extensions = {}
-    for mask in product((0, 1), repeat=len(boundary)):
-        # Simplify equalities separately under each assignment before SAT search.
-        solver = z3.Then("simplify", "propagate-values", "solve-eqs", "pb2bv", "sat").solver()
-        solver.add(*clauses, *(bits[i] == bool(v) for i, v in zip(boundary, mask, strict=True)))
-        status = solver.check()
-        require(status in (z3.sat, z3.unsat), f"unresolved selector interface {mask}")
-        if status == z3.sat:
-            solution = solver.model()
-            extensions[mask] = tuple(
-                int(z3.is_true(solution.eval(bits[i], model_completion=True))) for i in sorted(hidden)
-            )
-            values = dict(zip(sorted(hidden), extensions[mask], strict=True))
-            values.update(zip(boundary, mask, strict=True))
-
-            def selected(lit):
-                return values[lit] if lit >= 0 else 1 - values[~lit]
-
-            for row in component:
-                if not all(selected(lit) for lit in row.enforcement_literal):
-                    continue
-                if row.HasField("bool_or"):
-                    valid = any(selected(lit) for lit in row.bool_or.literals)
-                else:
-                    expr = row.linear
-                    total = sum(c * values[v] for v, c in zip(expr.vars, expr.coeffs, strict=True))
-                    valid = expr.domain[0] <= total <= expr.domain[-1]
-                require(valid, "Z3 extension failed integer replay of a removed row")
-    return extensions
 
 
 def compress(model, source, symbols):
@@ -108,15 +33,17 @@ def compress(model, source, symbols):
     require(
         all(list(proto.variables[i].domain) == [0, 1] for i in hidden | set(boundary)), "expected Boolean component"
     )
-    retained, component = [], []
-    for row in proto.constraints:
-        indices = row_indices(row)
-        if indices & hidden:
-            require(indices <= hidden | set(boundary), "late selectors interact with another prefix coordinate")
-            component.append(row)
-        else:
-            retained.append(row)
-    extensions = support(component, boundary, hidden)
+    # Removing rows renumbers them. This projection uses no constraint-index references.
+    require(
+        all(row.WhichOneof("constraint") in {"linear", "bool_or"} for row in proto.constraints),
+        "expected a linear row or a clause in the Boolean prefix",
+    )
+    projection = project_boolean_separator(proto, hidden=hidden, boundary=boundary)
+    require(projection.complete, f"unresolved selector interface masks {projection.unresolved_masks}")
+    component = projection.audit.rows
+    removed = {row.index for row in component}
+    retained = [row for index, row in enumerate(proto.constraints) if index not in removed]
+    extensions = projection.extensions
     require(set(extensions) == {m for m in product((0, 1), repeat=3) if 1 <= sum(m) <= 2}, "unexpected interface")
     candidate = cp_model_pb2.CpModelProto()
     candidate.CopyFrom(proto)
@@ -137,7 +64,7 @@ def compress(model, source, symbols):
             "hidden_variables": len(hidden),
             "component_rows": len(component),
             "boundary_indices": list(boundary),
-            "rows_by_type": dict(Counter(row.WhichOneof("constraint") for row in component)),
+            "rows_by_type": dict(Counter(row.kind for row in component)),
             "masks": ["".join(map(str, m)) for m in sorted(extensions)],
         },
     )
