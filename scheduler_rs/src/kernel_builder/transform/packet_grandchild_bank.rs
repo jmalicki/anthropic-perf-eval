@@ -32,6 +32,7 @@ struct PacketChoice {
     first: VReg,
     /// Order indexed by (second predicate, first predicate).
     payloads: [Vec<VReg>; 4],
+    offsets: [usize; 4],
 }
 
 impl PacketChoice {
@@ -78,8 +79,36 @@ impl PacketChoice {
             ])
         };
         let offsets = words(0)?.map(|(_, i)| i);
-        if offsets.into_iter().collect::<HashSet<_>>().len() != 4 {
+        if offsets.into_iter().collect::<HashSet<_>>().len() < 4
+            && [root.index, f.index, t.index].into_iter().any(|index| {
+                let op = &graph.ops[index];
+                op.opcode != Opcode::Vselect
+                    || op.earliest_issue.is_some()
+                    || op.live_out
+                    || op.delta_vreg.is_some()
+                    || op.sub_temp_vreg.is_some()
+                    || op.select_choice_parent.is_some()
+                    || op.packet_address_alternative
+                    || !op.vselect_only_deps.is_empty()
+                    || !op.fma_only_deps.is_empty()
+                    || op.keep_live.is_some()
+                    || op.trace_id.is_some()
+                    || op.vector_const_alternatives.is_some()
+                    || op.const_alternatives.is_some()
+            })
+        {
             return None;
+        }
+        if offsets.into_iter().collect::<HashSet<_>>().len() < 4 {
+            let plan = routing_plan(offsets);
+            // Keep both predicate computations on the observed result path.
+            // A smaller constant/one-predicate plan needs a separate proof of
+            // effect and fault ordering for the removed condition cone.
+            if !plan.iter().any(|(mask, _)| matches!(*mask, 10 | 8))
+                || !plan.iter().any(|(mask, _)| matches!(*mask, 12 | 8))
+            {
+                return None;
+            }
         }
         let mut loads = HashSet::new();
         for lane in 0..VLEN {
@@ -92,8 +121,45 @@ impl PacketChoice {
                 return None;
             }
         }
-        Some(Self { root, first: f.cond, payloads })
+        Some(Self { root, first: f.cond, payloads, offsets })
     }
+}
+
+/// Find a shortest causal last-writer plan over the first, second, and joint
+/// predicate masks. Mask case order is FF, TF, FT, TT. Equal packet offsets
+/// represent equal input words, even when their SSA lane packs are distinct.
+fn routing_plan(offsets: [usize; 4]) -> Vec<(u8, usize)> {
+    if offsets.into_iter().collect::<HashSet<_>>().len() == 4 {
+        return vec![(15, 0), (10, 1), (12, 2), (8, 3)];
+    }
+    let mut best: Option<((usize, usize), Vec<(u8, usize)>)> = None;
+    for default in 0..4 {
+        for length in 0..=3 {
+            let choices = 12_usize.pow(length);
+            for mut code in 0..choices {
+                let mut plan = vec![(15, default)];
+                for _ in 0..length {
+                    let digit = code % 12;
+                    code /= 12;
+                    plan.push(([10, 12, 8][digit / 4], digit % 4));
+                }
+                if (0..4).any(|case| {
+                    let last = plan.iter().rev().find(|(mask, _)| mask & (1 << case) != 0).unwrap().1;
+                    offsets[last] != offsets[case]
+                }) {
+                    continue;
+                }
+                let first = plan.iter().any(|(mask, _)| matches!(*mask, 10 | 8));
+                let second = plan.iter().any(|(mask, _)| *mask == 12);
+                let both = plan.iter().any(|(mask, _)| *mask == 8);
+                let cost = (usize::from(first) + usize::from(second) + usize::from(both), plan.len());
+                if best.as_ref().is_none_or(|(old, _)| cost < *old) {
+                    best = Some((cost, plan));
+                }
+            }
+        }
+    }
+    best.expect("four-case selector basis is complete").1
 }
 
 #[derive(Clone, Copy)]
@@ -150,34 +216,37 @@ fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addres
         );
         dest
     };
-    // The bank receives default FF, TF on the first predicate, FT on the second
-    // predicate, and TT only on both. Every other write goes to the lane's sink.
-    let first = child_route.unwrap_or_else(|| choose(site.first, shared.bank_lanes));
-    let second = choose(site.root.cond, shared.bank_lanes);
-    let both = choose(site.root.cond, first);
-    write_and_reload(
-        edit,
-        at,
-        &stamp,
-        pair,
-        shared.bank,
-        [shared.bank_lanes, first, second, both],
-        site.payloads,
-        Some(site.root.dest),
-    );
+    let plan = routing_plan(site.offsets);
+    let needs_first = plan.iter().any(|(mask, _)| matches!(*mask, 10 | 8));
+    let needs_second = plan.iter().any(|(mask, _)| *mask == 12);
+    let first = needs_first.then(|| child_route.unwrap_or_else(|| choose(site.first, shared.bank_lanes)));
+    let second = needs_second.then(|| choose(site.root.cond, shared.bank_lanes));
+    let both = plan.iter().any(|(mask, _)| *mask == 8).then(|| choose(site.root.cond, first.unwrap()));
+    let targets: Vec<_> = plan
+        .iter()
+        .map(|(mask, _)| match mask {
+            15 => shared.bank_lanes,
+            10 => first.unwrap(),
+            12 => second.unwrap(),
+            8 => both.unwrap(),
+            _ => unreachable!("invalid routing mask"),
+        })
+        .collect();
+    let payloads = plan.iter().map(|(_, field)| site.payloads[*field].clone()).collect::<Vec<_>>();
+    write_and_reload(edit, at, &stamp, pair, shared.bank, targets, payloads, Some(site.root.dest));
     edit.remove(at);
 }
 
 /// Every lane receives a default value first. Later stores overwrite its bank
 /// or disappear into its sink. The full-vector load observes the selected words.
-fn write_and_reload<const N: usize>(
+fn write_and_reload(
     edit: &mut Surgery,
     at: usize,
     stamp: &Stamp,
     pair: BankPair,
     bank_pointer: VReg,
-    targets: [VReg; N],
-    payloads: [Vec<VReg>; N],
+    targets: impl IntoIterator<Item = VReg>,
+    payloads: impl IntoIterator<Item = Vec<VReg>>,
     dest: Option<VReg>,
 ) -> VReg {
     let region = pair.bank.location.region;
@@ -464,6 +533,8 @@ pub(crate) fn apply(
         }
     }
     let mut private_window: Option<Window> = None;
+    let has_repeated_fields =
+        selected.iter().any(|(site, _)| site.offsets.into_iter().collect::<HashSet<_>>().len() < 4);
     let mut private_first = usize::MAX;
     let mut joint = Vec::new();
     let mut bank_earliest = BTreeMap::<usize, usize>::new();
@@ -565,7 +636,8 @@ pub(crate) fn apply(
         };
         lower(&mut edit, site, pair, pointers, child_route);
     }
-    match edit.finish_or_refuse()? {
+    let finished = if has_repeated_fields { edit.finish_preserving_faults()? } else { edit.finish_or_refuse()? };
+    match finished {
         Finished::Done(program, report) => Ok((
             program,
             TransformOutcome {
@@ -591,6 +663,123 @@ mod tests {
     use super::super::tests::{clone_program, raw_program};
     use super::super::tests_interp::{memory, run};
     use super::*;
+
+    #[test]
+    fn every_repeated_field_table_has_a_correct_last_writer_plan() {
+        for a in 0..4 {
+            for b in 0..4 {
+                for c in 0..4 {
+                    for d in 0..4 {
+                        let fields = [a, b, c, d];
+                        let plan = routing_plan(fields);
+                        assert_eq!(plan[0].0, 15);
+                        for case in 0..4 {
+                            let selected = plan.iter().rev().find(|(mask, _)| mask & (1 << case) != 0).unwrap().1;
+                            assert_eq!(fields[selected], fields[case], "{fields:?} {plan:?}");
+                        }
+                        assert!(plan.len() <= 4);
+                    }
+                }
+            }
+        }
+        let ternary = routing_plan([0, 1, 2, 2]);
+        assert_eq!(ternary.len(), 3);
+        let masks: HashSet<_> = ternary.iter().map(|(mask, _)| *mask).collect();
+        assert_eq!(masks, HashSet::from([15, 10, 12]));
+    }
+
+    #[test]
+    fn repeated_packet_field_uses_three_writes_and_preserves_frame() {
+        let spec = ProblemSpec {
+            rounds: 8,
+            forest_height: 7,
+            n_nodes: 255,
+            packet_groups: 2,
+            packet_levels: 3,
+            index_form: IndexForm::Mirrored,
+            select_bit_source: SelectBitSource::Path,
+            ..Default::default()
+        };
+        let mut full = raw_program(&spec);
+        let mut repeated = clone_program(&full);
+        let (changes, selects) = {
+            let graph = SsaGraph::new(&repeated.ops, &repeated.vector_group_lanes);
+            let facts = ValueFacts::compute(
+                &graph,
+                repeated.zero_vreg,
+                &MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size),
+                &[],
+            );
+            let site = (0..graph.ops.len())
+                .find_map(|i| PacketChoice::find(&graph, &facts, i, repeated.zero_vreg.unwrap()))
+                .unwrap();
+            let inner_index = graph.def_index(site.root.when_true).unwrap();
+            let inner = plain_select(&graph, &facts, inner_index).unwrap();
+            let changes = graph
+                .group_lanes(inner.when_true)
+                .unwrap()
+                .iter()
+                .enumerate()
+                .map(|(lane, &v)| (graph.def_index(v).unwrap(), site.payloads[3][lane], site.payloads[2][lane]))
+                .collect::<Vec<_>>();
+            let other = graph.def_index(site.root.when_false).unwrap();
+            (changes, [site.root.index, inner_index, other])
+        };
+        let original_root = full.ops[selects[0]].clone();
+        for program in [&mut full, &mut repeated] {
+            for index in selects {
+                let op = &mut program.ops[index];
+                op.opcode = Opcode::Vselect;
+                op.engine = Engine::Flow;
+                op.needs_subtraction = false;
+                op.sub_temp_vreg = None;
+                op.delta_vreg = None;
+            }
+        }
+        for (index, old, new) in changes {
+            let op = &mut repeated.ops[index];
+            let source = op.srcs.iter_mut().find(|v| **v == Operand::VReg(old)).unwrap();
+            *source = Operand::VReg(new);
+        }
+        let mut unsafe_metadata = clone_program(&repeated);
+        unsafe_metadata.ops[selects[0]].earliest_issue = Some(1);
+        let graph = SsaGraph::new(&unsafe_metadata.ops, &unsafe_metadata.vector_group_lanes);
+        let facts = ValueFacts::compute(
+            &graph,
+            unsafe_metadata.zero_vreg,
+            &MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size),
+            &[],
+        );
+        assert!(PacketChoice::find(&graph, &facts, selects[0], unsafe_metadata.zero_vreg.unwrap()).is_none());
+        if original_root.opcode == Opcode::SelectChoice {
+            let mut choice = clone_program(&repeated);
+            choice.ops[selects[0]] = original_root;
+            let graph = SsaGraph::new(&choice.ops, &choice.vector_group_lanes);
+            let facts = ValueFacts::compute(
+                &graph,
+                choice.zero_vreg,
+                &MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size),
+                &[],
+            );
+            assert!(PacketChoice::find(&graph, &facts, selects[0], choice.zero_vreg.unwrap()).is_none());
+        }
+        let (four, _) =
+            apply(clone_program(&full), spec.n_nodes, spec.batch_size, Some(1), None, false, None, &[], false).unwrap();
+        let (three, report) =
+            apply(clone_program(&repeated), spec.n_nodes, spec.batch_size, Some(1), None, false, None, &[], false)
+                .unwrap();
+        assert_eq!(report.sites, 1, "{}", report.summary);
+        let count = |program: &SsaProgram, engine| program.ops.iter().filter(|op| op.engine == engine).count();
+        assert_eq!(count(&four, Engine::Store), count(&three, Engine::Store) + VLEN);
+        assert_eq!(count(&four, Engine::Flow), count(&three, Engine::Flow) + 1);
+        for seed in [1, 7, 12345] {
+            let (mut expected, _, _) = memory(&spec, seed);
+            let mut got = expected.clone();
+            run(&repeated, &mut expected);
+            run(&three, &mut got);
+            assert_eq!(got, expected, "seed {seed}");
+        }
+    }
 
     #[test]
     fn shared_sink_preserves_every_bank_and_the_restored_frame() {
