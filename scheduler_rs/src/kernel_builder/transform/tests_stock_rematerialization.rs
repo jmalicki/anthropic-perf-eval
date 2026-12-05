@@ -78,11 +78,29 @@ fn stock_broadcast_retiming() {
     let proposal = discover(&original.ops, &original.vector_group_lanes, original.vreg_count).unwrap();
     let selected = proposal.inline_ops[0];
     assert!(ordinary > peak && peak > 1);
+    // Evaluate admission separately from the intentionally offered diagnostic.
+    let admits = |budget, shifting| {
+        let mut next = original.vreg_count;
+        let mut offers = Vec::new();
+        let cfg = SsaCpsatConfig { scratch_budget: budget, enable_valu_shift: shifting, ..Default::default() };
+        super::rematerialize::offer(
+            &original.ops,
+            &original.vector_group_lanes,
+            &mut next,
+            &mut offers,
+            &cfg,
+            original.greedy_metrics.budget_exceeded || peak > budget,
+        );
+        !offers.is_empty()
+    };
+    let ordinary_admitted = admits(ordinary, original.config.compiler.enable_valu_shift);
+    let tight_frozen_admitted = admits(peak - 1, false);
+    assert!(!ordinary_admitted && tight_frozen_admitted);
     println!(
         "STOCK_CAL {}",
         json!({"ops":original.ops.len(),"greedy_cycles":original.greedy_metrics.cycles,"greedy_peak":peak,"ordinary":ordinary,
       "greedy_budget":original.greedy_metrics.budget,"stock_shifting_enabled":original.config.compiler.enable_valu_shift,
-      "site":selected,"constants":by_encoding,"vselects":decisions.select_choice_encoding.len(),"ordinary_admitted":false})
+      "site":selected,"constants":by_encoding,"vselects":decisions.select_choice_encoding.len(),"ordinary_admitted":ordinary_admitted,"tight_frozen_admitted":tight_frozen_admitted})
     );
     let expected = samples();
     for budget in [ordinary, peak - 1] {
@@ -143,7 +161,7 @@ fn stock_broadcast_retiming() {
             .unwrap();
             let (stats, status) = crate::cpsat_scheduler::window::LAST_SOLVE.take().unwrap();
             let mut record = json!({"budget":budget,"open":open,"status":format!("{status:?}"),"deterministic_time":stats.deterministic_time,
-                "stats":format!("{stats:?}")});
+                "num_variables":stats.num_variables,"num_constraints":stats.num_constraints,"stop":stats.stop});
             if let Some(mut result) = result {
                 assert_eq!(result.const_choice_encoding, decisions.const_choice_encoding);
                 assert_eq!(result.select_choice_encoding, decisions.select_choice_encoding);
