@@ -77,9 +77,24 @@ def make_graph(tape):
 
 def audit_graph(graph, traces):
     """Independent quadratic enumeration of every potentially conflicting pair."""
+    if len(traces) != 2:
+        raise ValueError("expected both ABI traces")
+    expected = {
+        op.index
+        for op in graph.ops
+        if op.engine == "store" or (op.engine == "load" and op.slot[0] != "const")
+    }
     counts = []
     for trace in traces:
-        items = list(trace.items())
+        if set(trace) != expected:
+            raise ValueError("incomplete or unexpected memory access inventory")
+        items = sorted(trace.items())
+        for idx, (reads, stores) in items:
+            if graph.ops[idx].engine == "store":
+                if not stores or reads:
+                    raise ValueError("invalid store footprint")
+            elif not reads or stores:
+                raise ValueError("invalid load footprint")
         overlapping = 0
         same_tick = 0
         for pos, (a, (ra, wa)) in enumerate(items):
@@ -98,7 +113,10 @@ def audit_graph(graph, traces):
                 else:
                     required = [(a, b, int(bool(wa)))]
                 for first, second, lag in required:
-                    if graph.memory.get((first, second), -1) < lag:
+                    if (
+                        graph.memory.get((first, second), -1) < lag
+                        or graph.edges.get((first, second), -1) < lag
+                    ):
                         raise ValueError(
                             (
                                 "missing conflicting memory precedence",
