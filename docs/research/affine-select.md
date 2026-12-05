@@ -15,6 +15,11 @@ into affine SSA. The full D7 packet relation is a potential client only after a
 separate source-backed proof and SSA representation expose those fields as
 equivalent affine arms.
 
+Constant choices used to prove predicates or offsets are accepted only when
+every encoding is a direct load or an exact add-immediate. ALU-derived choices
+are rejected until their potentially conditional supplier chains are proved;
+the transform never removes an original encoding to create eligibility.
+
 The draft includes a raw native SSA fixture, non-affine and non-Boolean negative
 cases, and a full-memory interpreter comparison of both implementations. A
 standalone 432-case wrapping-arithmetic identity check passed. Native build,

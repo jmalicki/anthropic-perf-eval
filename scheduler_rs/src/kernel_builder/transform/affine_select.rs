@@ -61,21 +61,6 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     }
     let facts = ValueFacts::compute(&graph, ctx.zero_vreg, &MemoryLayout::problem(0), &[]);
     let known = |v| facts.value(&graph, v).filter(|_| !facts.relies_on_assumption(&graph, v)).map(|v| v as u32);
-    let bit = |v: VReg| {
-        known(v).is_some_and(|value| value <= 1)
-            || graph.def_op(v).is_some_and(|op| {
-                op.engine == Engine::Valu
-                    && match (op.opcode, op.srcs.as_slice()) {
-                        (Opcode::And, [Operand::VReg(a), Operand::VReg(b)]) => {
-                            a.is_vector() && b.is_vector() && (known(*a) == Some(1) || known(*b) == Some(1))
-                        }
-                        (Opcode::Eq | Opcode::Lt, [Operand::VReg(a), Operand::VReg(b)]) => {
-                            a.is_vector() && b.is_vector()
-                        }
-                        _ => false,
-                    }
-            })
-    };
     let mut ordered = HashSet::new();
     for (i, op) in ctx.ops.iter().enumerate() {
         let values: HashSet<_> = graph.producers(i).into_iter().map(|p| ctx.ops[p].id).collect();
@@ -118,19 +103,9 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
                         && encodings.iter().all(|enc| match enc {
                             ConstEncoding::Load => true,
                             ConstEncoding::AddImm { value } => *value as u32 == expected,
-                            ConstEncoding::Add { a_value, b_value } => {
-                                (*a_value as u32).wrapping_add(*b_value as u32) == expected
-                            }
-                            ConstEncoding::Sub { a_value, b_value } => {
-                                (*a_value as u32).wrapping_sub(*b_value as u32) == expected
-                            }
-                            ConstEncoding::Mul { a_value, b_value } => {
-                                (*a_value as u32).wrapping_mul(*b_value as u32) == expected
-                            }
-                            ConstEncoding::Shift { base_value, shift_amount } => {
-                                *shift_amount < 32
-                                    && (*base_value as u32).wrapping_shl(*shift_amount as u32) == expected
-                            }
+                            // Derived encodings name suppliers by value; proving their
+                            // entire selected supplier chains is a separate obligation.
+                            _ => false,
                         })
                 });
                 if !valid {
@@ -149,6 +124,24 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
             stack.extend(graph.producers(i));
         }
         true
+    };
+    let bit = |v: VReg| {
+        (known(v).is_some_and(|value| value <= 1) && pure_constant(v))
+            || graph.def_op(v).is_some_and(|op| {
+                op.engine == Engine::Valu
+                    && match (op.opcode, op.srcs.as_slice()) {
+                        (Opcode::And, [Operand::VReg(a), Operand::VReg(b)]) => {
+                            a.is_vector()
+                                && b.is_vector()
+                                && ((known(*a) == Some(1) && pure_constant(*a))
+                                    || (known(*b) == Some(1) && pure_constant(*b)))
+                        }
+                        (Opcode::Eq | Opcode::Lt, [Operand::VReg(a), Operand::VReg(b)]) => {
+                            a.is_vector() && b.is_vector()
+                        }
+                        _ => false,
+                    }
+            })
     };
     let mut next_reg = ctx.vreg_count.max(first_vreg);
     let mut next_op = ctx.ops.iter().map(|o| o.id).max().unwrap_or(0).checked_add(1).ok_or("op id overflow")?;
@@ -322,6 +315,13 @@ mod tests {
         let result = e.emit_vselect(q, yes, no);
         let out = e.emit_const_choice(40);
         e.emit_vstore(out, result);
+        // This fixture deliberately models only self-contained const choices.
+        // Do not silently drop encodings from production programs.
+        for op in &mut e.ops {
+            if let Some(encodings) = &mut op.const_alternatives {
+                encodings.retain(|e| matches!(e, ConstEncoding::Load | ConstEncoding::AddImm { .. }));
+            }
+        }
         compute_ssa_dependencies(&mut e.ops, &e.vreg_def, e.zero_vreg, Some(&e.vector_group_lanes));
         let mut config = PipelineConfig::default();
         config.compiler.enable_valu_shift = false;
@@ -354,6 +354,14 @@ mod tests {
             .unwrap();
         four.const_alternatives.as_mut().unwrap().push(ConstEncoding::AddImm { value: 5 });
         assert_eq!(offer(&mut malformed, 0).unwrap(), 0);
+        let mut malformed_mask = fixture(false, 1);
+        let one = malformed_mask
+            .ops
+            .iter_mut()
+            .find(|op| op.opcode == Opcode::ConstChoice && op.srcs == [Operand::Imm(1)])
+            .unwrap();
+        one.const_alternatives.as_mut().unwrap().push(ConstEncoding::Add { a_value: 3, b_value: 3 });
+        assert_eq!(offer(&mut malformed_mask, 0).unwrap(), 0);
         let mut ordered = fixture(false, 1);
         let store = ordered.ops.iter().find(|op| op.engine == Engine::Store).unwrap().id;
         let root = ordered.ops.iter_mut().rev().find(|op| op.opcode == Opcode::Vselect).unwrap();
