@@ -304,7 +304,18 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     all.extend(groups.iter().cloned());
     // Match the exact roots used by the scheduler and materializer.
     let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
+    let baseline = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes))?;
     let expansion = Expansion::build(&ctx.ops, &all, &roots, Some(&ctx.vector_group_lanes))?;
+    if ctx.config.compiler.enable_valu_shift
+        && ctx.ops.iter().enumerate().any(|(i, op)| {
+            baseline.optional[i].is_none()
+                && expansion.optional[i].is_some()
+                && op.engine == Engine::Valu
+                && op.opcode.can_shift_to_alu()
+        })
+    {
+        return Err("affine bit join would remove original VALU shift choices".into());
+    }
     if expansion.optional.iter().zip(&expansion.ops).any(|(presence, op)| {
         presence.is_some()
             && (op.is_memory_op()
@@ -381,6 +392,8 @@ mod tests {
             e.emit_vstore(out, inner);
         }
         compute_ssa_dependencies(&mut e.ops, &e.vreg_def, e.zero_vreg, Some(&e.vector_group_lanes));
+        let mut config = PipelineConfig::default();
+        config.compiler.enable_valu_shift = false;
         PipelineContext::new(
             SsaProgram {
                 ops: e.ops,
@@ -390,7 +403,7 @@ mod tests {
                 zero_vreg: e.zero_vreg,
                 vector_group_lanes: e.vector_group_lanes,
             },
-            PipelineConfig::default(),
+            config,
         )
     }
 
@@ -453,6 +466,14 @@ mod tests {
         let inner_id = ctx.ops.iter().find(|op| op.opcode == Opcode::MultiplyAdd).unwrap().id;
         ctx.ops.iter_mut().rev().find(|op| op.opcode == Opcode::Vstore).unwrap().dep_ids.insert(inner_id);
         assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
+    }
+
+    #[test]
+    fn refuses_to_remove_original_shift_choices() {
+        let mut ctx = fixture(1, true, false, false);
+        ctx.config.compiler.enable_valu_shift = true;
+        assert!(offer(&mut ctx, 0).unwrap_err().contains("shift choices"));
+        assert!(ctx.alt_groups.is_empty());
     }
 
     #[test]
