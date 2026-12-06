@@ -737,6 +737,7 @@ impl ProblemSpec {
                     && table.bilinear.is_none()
                     && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
                         table.depth == source.depth + 2
+                            || (table.depth == source.depth + 4 && source.shared.is_none())
                     })
             }) || (self.carry_visit(round).is_none()
                 && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
@@ -754,7 +755,7 @@ impl ProblemSpec {
                 })))
     }
 
-    /// Match consecutive packet producers within a single tree traversal.
+    /// Match a linear packet coordinate within a single tree traversal.
     pub(super) fn packet_address_reuse_source(&self, round: usize) -> Option<(usize, PacketTable)> {
         let prefix = *self.packet_address_reuse_prefix.as_ref()?.get(round)?;
         let depth = self.round_depth(round);
@@ -791,8 +792,24 @@ impl ProblemSpec {
                             && self.shared_record_user(t.depth, g)
                     })
                 });
-            (self.round_depth(prior) == old.depth && prior + levels == round
-                && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.stride() as u32), levels).is_some()
+            // A signed descendant pointer is not a linear coordinate. Its
+            // unchanged parent pointer can reach the next linear record.
+            let through_bilinear = levels == 2 && prior + 4 == round && !self.family_active()
+                && old.shared.is_none() && next.is_some_and(|(target, _, _)| {
+                    (0..prefix).all(|g| self.packet_visit_for(round, g).is_some_and(|(table, _, _)| {
+                        table.depth == target.depth && table.offset == target.offset && table.region == target.region
+                            && self.packet_group_reads(table, table.depth, g)
+                            && !self.packet_record_uses_anchor(table.depth, g)
+                    }))
+                })
+                && (0..prefix).all(|g| self.packet_visit_for(prior + 2, g).is_some_and(|(table, _, _)| {
+                    table.depth == old.depth + 2 && self.packet_group_reads(table, table.depth, g)
+                        && table.bilinear.is_some_and(|layout| {
+                            layout.source_offset == old.offset && layout.source_stride == old.stride()
+                        })
+                }));
+            (self.round_depth(prior) == old.depth && (prior + levels == round || through_bilinear)
+                && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.stride() as u32), round - prior).is_some()
                 && prefix <= eligible && read_old && joint_digit_available
                 && old.tree_lease.is_none_or(|lease| lease.tree_first)
                 && (!old.is_tree_resident() || old.tree_resident_restore)
