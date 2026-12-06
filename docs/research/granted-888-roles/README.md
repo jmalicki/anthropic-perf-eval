@@ -68,6 +68,33 @@ versions yields 51,415 lanes. The 860-cycle capacity margin in that
 relaxation is 185 lanes before paying for replacement operations.
 [Exact source, role, operand and replay receipt](receipt.json)
 
+## Existing native CSE can express all five aliases
+
+In ordinary SSA, the pairs 4729/73, 5613/78 and 84/5703 use
+identical typed `Add` operands. The pairs 5658/81 and 4738/87 use
+different addition chains that reach the same affine Values offsets.
+The stock plan runs `pure-cse` before `packet-grandchild-bank`
+constructs these duplicates. Adding the existing late pass therefore
+catches the first three. Adding the existing affine address pass
+catches all five before scratch allocation, using its normal check
+that cross-supplier arithmetic cannot reorder a fault.
+
+| Native greedy plan | Cycles | Arithmetic lanes | LOAD | Peak scratch words |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 888 | 52,999 | 1,672 | 1,501 |
+| Add `late-pure-cse` | 890 | 52,996 | 1,672 | 1,494 |
+| Add `address-cse` | 889 | 52,994 | 1,670 | 1,498 |
+
+STORE and FLOW counts stay at 1,279 and 860. The native regenerative
+controls use the same plan, emitter options and compiler build
+throughout, and the original exactly matches the pinned greedy
+instruction digest. All three pass the all-input SSA-to-physical
+checker and four frame replays each. The existing `address-cse`
+path can produce this source change today. The fixed-calendar result
+separately shows the five deletions fit within 888 when the rest of
+the allocation and issue calendar is retained.
+[Native greedy costs and surviving source definitions](native.json)
+
 ## Reproduction
 
 Supply the #865 lowered native SSA and physical tape from the #868
@@ -78,4 +105,13 @@ memory effects symbolically and replays it on both headers.
 ```sh
 PYTHONPATH=.:packages/cpsat_lab python docs/research/granted-888-roles/measure.py \
   "$run/baseline/ssa.json" "$run/baseline/kernel.json" "$CACHE/861.kernel.json" "$OUT"
+```
+
+Run native regeneration in a separate process with the native compiler
+extension installed. The measured build is commit `7089d98d` from
+[#794](https://github.com/jmalicki/anthropic-perf-eval/pull/794) with the
+shared-DAG option at its default.
+
+```sh
+PYTHONPATH=. python docs/research/granted-888-roles/regenerate.py "$NATIVE_OUT"
 ```
