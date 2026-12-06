@@ -201,8 +201,13 @@ impl Bound {
         if step == 0 {
             return Some(vec![self.lo.checked_add(lane)?]);
         }
-        let count = usize::try_from((self.hi - self.lo) / step).ok()? + 1;
-        (count <= limit).then(|| (0..count as i64).map(|t| self.lo + lane + t * step).collect())
+        let first = i128::from(self.lo);
+        let step = i128::from(step);
+        let count = (i128::from(self.hi) - first) / step + 1;
+        if count > limit as i128 {
+            return None;
+        }
+        (0..count).map(|t| i64::try_from(first + i128::from(lane) + t * step).ok()).collect()
     }
 }
 
@@ -588,6 +593,22 @@ impl<'a> AddressBounds<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_integer_hulls_cannot_overflow_finite_word_enumeration() {
+        let bit = Bound { base: [0; 3], lo: 0, hi: 1, step: 1 };
+        let mut hull = bit;
+        for _ in 0..62 {
+            hull = hull.add(hull).unwrap().add(bit).unwrap();
+        }
+        hull = hull.union(Bound::integer(-1)).unwrap();
+        assert_eq!((hull.lo, hull.hi), (-1, i64::MAX));
+        assert!(hull.words(0, 8).is_none());
+        assert!(hull.product(bit).is_none());
+        let end = Bound { lo: i64::MAX - 1, hi: i64::MAX, ..bit };
+        assert_eq!(end.words(0, 2).unwrap(), [i64::MAX - 1, i64::MAX]);
+        assert!(end.words(1, 2).is_none());
+    }
 
     #[test]
     fn select_range_covers_both_encodings_and_a_masked_multiplier() {
