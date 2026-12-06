@@ -74,6 +74,7 @@ def main():
     args = parser.parse_args()
     source, assignment, ssa_ops, digests = verified_baseline(args.export)
     proto = cp_model_pb2.CpModelProto.FromString(source)
+    issue_variables = baseline_issue_variables(proto, assignment, ssa_ops)
     groups = [list(c.exactly_one.literals) for c in proto.constraints if c.name.startswith("alt_one_")]
     if any(len(group) != 3 or assignment[group[0]] != 1 for group in groups):
         raise ValueError("the baseline must choose each inline body")
@@ -94,7 +95,7 @@ def main():
         row.vars.append(group[2 if index == targets[0] else 0])
         row.coeffs.append(1)
         row.domain.extend([1, 1])
-    for index in baseline_issue_variables(proto, assignment, ssa_ops):
+    for index in issue_variables:
         proto.variables[index].domain[:] = [assignment[index], assignment[index]]
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
