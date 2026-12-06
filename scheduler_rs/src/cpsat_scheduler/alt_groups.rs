@@ -504,10 +504,12 @@ impl Expansion {
                 op.dep_ids.clear();
                 op.vselect_only_deps.clear();
                 op.fma_only_deps.clear();
+                op.mem_deps.clear();
             } else {
                 op.dep_ids.retain(|d| !opt_ids.contains(d));
                 op.vselect_only_deps.retain(|d| !opt_ids.contains(d));
                 op.fma_only_deps.retain(|d| !opt_ids.contains(d));
+                op.mem_deps.retain(|(d, _)| !opt_ids.contains(d));
             }
         }
         out
@@ -749,6 +751,7 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
         op.dep_ids.retain(is_present);
         op.vselect_only_deps.retain(is_present);
         op.fma_only_deps.retain(is_present);
+        op.mem_deps.retain(|(d, _)| is_present(d));
         if let Some(binding) = exp.address_bindings.get(&i).filter(|binding| res.chosen[binding.group] == 1) {
             op.srcs[0] = Operand::VReg(binding.field);
             op.dep_ids.insert(exp.ops[binding.producer].id);
@@ -934,6 +937,33 @@ mod tests {
         assert_eq!(exp.min_optional_demand(Engine::Flow), 0);
         assert_eq!(exp.min_optional_demand(Engine::Valu), 0);
         assert_eq!(exp.optional_count(Engine::Valu), 2);
+    }
+
+    #[test]
+    fn relaxed_memory_dependencies_do_not_impose_inactive_windows() {
+        use crate::types::MemEdgeKind::{Raw, War};
+
+        let (mut ops, mut group) = program();
+        let kept = ops[0].id;
+        let inline = ops[3].id;
+        let alternate = group.implementations[1].ops[0].id;
+        ops[3].mem_deps = vec![(kept, Raw)];
+        group.implementations[1].ops[0].mem_deps = vec![(kept, Raw)];
+        ops[4].mem_deps = vec![(kept, War), (inline, Raw), (alternate, Raw)];
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
+        let relaxed = exp.relaxed_ops();
+        assert_eq!(relaxed[4].mem_deps, [(kept, War)]);
+        assert!(relaxed[3].mem_deps.is_empty());
+        assert!(relaxed[5].mem_deps.is_empty());
+        assert_eq!(exp.ops[4].mem_deps.len(), 3);
+        for (k, active) in [inline, alternate].into_iter().enumerate() {
+            let resolved = resolve(
+                &exp,
+                &[0; 7],
+                &AltResolution { chosen: vec![k], absent_producers: BTreeSet::new() },
+            ).unwrap();
+            assert_eq!(resolved.iter().find(|op| op.id == ops[4].id).unwrap().mem_deps, [(kept, War), (active, Raw)]);
+        }
     }
 
     #[test]

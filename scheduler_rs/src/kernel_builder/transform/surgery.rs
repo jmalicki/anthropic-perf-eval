@@ -285,11 +285,17 @@ impl Surgery {
     /// # Returns
     /// Why it cannot be edited, if so.
     pub fn check(program: &SsaProgram) -> Result<(), String> {
+        Self::check_graph(program, false)
+    }
+
+    pub(super) fn check_graph(program: &SsaProgram, allow_dependencies: bool) -> Result<(), String> {
         if !program.const_alternatives.is_empty() {
             return Err("legacy dual-op constants (emit_const) are not supported".into());
         }
-        if let Some(op) = program.ops.iter().find(|o| !o.dep_ids.is_empty() || !o.mem_deps.is_empty()) {
-            return Err(format!("op {} already has dependencies: run transforms before ComputeDependencies", op.id));
+        if !allow_dependencies {
+            if let Some(op) = program.ops.iter().find(|o| !o.dep_ids.is_empty() || !o.mem_deps.is_empty()) {
+                return Err(format!("op {} already has dependencies: run transforms before ComputeDependencies", op.id));
+            }
         }
         let mut defined: HashSet<VReg> = HashSet::new();
         for (i, op) in program.ops.iter().enumerate() {

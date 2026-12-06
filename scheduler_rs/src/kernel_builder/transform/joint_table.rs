@@ -4,12 +4,13 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
+use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::memory_contract::{benchmark::BenchmarkRegions, check_store_legality, MemoryContract};
 use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
 use crate::kernel_builder::SsaProgram;
 use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
-use super::address_bounds::valid_operand_kinds;
+use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::graph::SsaGraph;
 use super::surgery::Surgery;
 use super::values::{Address, MemoryLayout, ValueFacts};
@@ -25,16 +26,19 @@ pub struct JointTablePlacement<'a> {
 /// snapshot loads, payload stores, result loads, and unmodified restores.
 /// Only result VRegs may leave it. Other accesses must have proved fixed
 /// footprints; discovery and arbitrary/dynamic layouts belong to callers.
-/// The caller supplies an otherwise unexpanded SSA program after computing
-/// its value dependencies. Combining this offer with other memory choices
-/// requires a separate joint ordering proof.
+/// The caller supplies an otherwise unexpanded SSA program. Existing
+/// dependencies must be derivable from operands or fixed footprint order.
+/// Combining this offer with other memory choices requires a joint proof.
 pub fn offer(
     program: &mut SsaProgram,
     placement: JointTablePlacement<'_>,
     contract: &MemoryContract,
     regions: &BenchmarkRegions,
 ) -> Result<AltGroup, String> {
-    Surgery::check(program)?;
+    Surgery::check_graph(program, true)?;
+    if !program.vector_group_lanes.is_empty() {
+        return Err("table placement does not handle packet scratch aliases".into());
+    }
     let JointTablePlacement { span, alternate } = placement;
     let n = alternate.len();
     let (nodes, batch) = (regions.n_nodes, regions.batch_size);
@@ -50,9 +54,17 @@ pub fn offer(
     let layout = MemoryLayout::problem_with_tree(nodes, batch);
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    let bounds = AddressBounds::compute(&graph, &facts, &layout);
+    let fixed = |v: VReg, width: u32| {
+        let (address, span) = bounds.reg(v)?.array_access(&layout, i64::from(width))?;
+        (span == i64::from(width)).then_some(address)
+    };
     for op in &program.ops {
         if !valid_operand_kinds(op)
             || op.trace_id.is_some()
+            || op.keep_live.is_some()
+            || !op.vselect_only_deps.is_empty()
+            || !op.fma_only_deps.is_empty()
             || matches!(
                 op.opcode,
                 Opcode::Div
@@ -64,6 +76,8 @@ pub fn offer(
                     | Opcode::Pause
                     | Opcode::DebugPrint
                     | Opcode::LoadOffset
+                    | Opcode::SelectChoice
+                    | Opcode::DemandedPacketSelect
             )
         {
             return Err("potentially observable or trapping operation".into());
@@ -71,7 +85,7 @@ pub fn offer(
         if op.is_memory_op() {
             let addr = op.srcs[0].as_vreg().ok_or("invalid memory address operand")?;
             let width = if matches!(op.opcode, Opcode::Vload | Opcode::Vstore) { VLEN as u32 } else { 1 };
-            let found = facts.address(&graph, addr).and_then(|a| layout.fixed_location(a, width)).or_else(|| {
+            let found = fixed(addr, width).and_then(|a| layout.fixed_location(a, width)).or_else(|| {
                 let word = facts.value(&graph, addr)?;
                 (op.opcode == Opcode::Load && (0..7).contains(&word))
                     .then(|| MemLocation::word(MemRegion::Header, word))
@@ -111,7 +125,7 @@ pub fn offer(
     }
     let mut known = HashMap::new();
     for v in program.ops[..span.start].iter().filter_map(|op| op.dest).filter(|v| v.is_scalar()) {
-        if let Some(Address { word, offset }) = facts.address(&graph, v) {
+        if let Some(Address { word, offset }) = fixed(v, 1) {
             if word == layout.tree_word {
                 known.entry(offset).or_insert(v);
             }
@@ -160,8 +174,22 @@ pub fn offer(
     }
     let original_outputs: Vec<_> = table.iter().map(|&(_, v)| v).collect();
     let mut inline = program.ops.clone();
+    let defs: HashMap<_, _> = inline.iter().filter_map(|op| Some((op.dest?, op.id))).collect();
+    let has_data_dependencies = inline.iter().any(|op| !op.dep_ids.is_empty());
+    for op in &mut inline {
+        op.dep_ids.clear();
+        op.mem_deps.clear();
+    }
+    compute_ssa_dependencies(&mut inline, &defs, program.zero_vreg, None);
     check_store_legality(&inline, contract, regions)?;
     materialize_memory_dependencies(&mut inline)?;
+    for (original, computed) in program.ops.iter().zip(&inline) {
+        if (has_data_dependencies && original.dep_ids != computed.dep_ids)
+            || original.mem_deps.iter().any(|edge| !computed.mem_deps.contains(edge))
+        {
+            return Err("table placement cannot preserve explicit dependency edges".into());
+        }
+    }
     let mut projected = inline[..span.start].to_vec();
     projected.extend(template);
     let suffix = projected.len();
@@ -218,6 +246,7 @@ pub fn offer(
         Some(&program.vector_group_lanes),
     )?;
     program.ops = inline;
+    program.vreg_def = defs;
     program.vreg_count = reg;
     Ok(group)
 }
@@ -227,7 +256,6 @@ mod tests {
     use super::*;
     use crate::cpsat_scheduler::alt_groups::apply_resolution;
     use crate::cpsat_scheduler::{schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatTuning, SsaCpsatHints};
-    use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
     use crate::kernel_builder::memory_contract::benchmark;
     use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
     use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
@@ -330,13 +358,33 @@ mod tests {
     }
 
     #[test]
+    fn refuses_an_unproved_external_ordering_edge() {
+        let (mut program, span) = input(true);
+        let preceding = program.ops[0].id;
+        assert!(program.ops[span.start].dep_ids.insert(preceding));
+        let regions = BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
+        let error = offer(
+            &mut program,
+            JointTablePlacement { span, alternate: &NEW },
+            &benchmark::frame_preserving(),
+            &regions,
+        )
+        .unwrap_err();
+        assert_eq!(error, "table placement cannot preserve explicit dependency edges");
+    }
+
+    #[test]
     #[ignore = "small native CP-SAT comparison; run under the solver slot"]
     fn joint_table_original_forced_and_open() {
         let regions = BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
         let contract = benchmark::frame_preserving();
         for warm in [false, true] {
-            for (name, open, selected) in [("original", false, None), ("forced", true, Some([1])), ("open", true, None)]
-            {
+            for (name, open, selected) in [
+                ("original", false, None),
+                ("forced-original", true, Some([0])),
+                ("forced-relocated", true, Some([1])),
+                ("open", true, None),
+            ] {
                 let (mut program, span) = input(warm);
                 let group = if open {
                     let group = offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions)
@@ -380,8 +428,8 @@ mod tests {
                 .unwrap()
                 .unwrap();
                 let chosen = solve.alt_resolution.as_ref().map(|r| r.chosen[0]);
-                if selected.is_some() {
-                    assert_eq!(chosen, Some(1));
+                if let Some([choice]) = selected {
+                    assert_eq!(chosen, Some(choice));
                 }
                 if open {
                     apply_resolution(
