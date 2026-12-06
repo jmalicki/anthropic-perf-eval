@@ -68,17 +68,28 @@ def implied_tails(model, bounds, upper, clocks):
     return result, groups
 
 
-def prove(path, name):
+def prove(path, name, *, cap=CAP):
     raw = path.read_bytes()
     digest = sha256(raw).hexdigest()
     if digest != SOURCES[name]:
         raise ValueError(f"unexpected {name} model digest: {digest}")
+    result = source_floor(raw, name, cap)
+    assert result["launch"][-1]["status"] == "OPTIMAL"
+    return result
+
+
+def source_floor(raw, name, horizon_cap, launch_width=WIDTH):
+    """Certify the native arithmetic core after accounting for startup and final stores."""
+    if not __debug__:
+        raise RuntimeError("source certificate requires its verification assertions")
+    digest = sha256(raw).hexdigest()
     source = cp_model_pb2.CpModelProto.FromString(raw)
     (end,) = source.objective.vars
     assert list(source.objective.coeffs) == [1] and source.objective.scaling_factor == 1
     assert source.objective.offset == 0 and source.variables[end].domain[0] >= 2 * WIDTH
-    start = list(launch_bounds(raw, CAP, WIDTH, 0.2))
-    assert start[-1]["status"] == "OPTIMAL" and start[-1]["width"] == WIDTH
+    assert 0 < launch_width <= source.variables[end].domain[0] - WIDTH
+    start = list(launch_bounds(raw, horizon_cap, launch_width, 0.2))
+    assert start[-1]["width"] == launch_width
     booleans = {i for i, v in enumerate(source.variables) if list(v.domain) == [0, 1]}
     lags = add_choice_lags(source, booleans)
     upper, bounds, ordinary, guarded, conditional = relative_bounds(source, end)
@@ -107,12 +118,12 @@ def prove(path, name):
             if max(x.release, upper - WIDTH) <= tick - lag:
                 costs[owner][x.guard] += WEIGHT[x.resource]
         credits.append(sum(sorted((max_credit(c, switches) for c in costs.values()), reverse=True)[:2]))
-    rhs = mass + 120 * WIDTH - start[-1]["upper"] - sum(credits)
+    rhs = mass + 60 * (WIDTH + launch_width) - start[-1]["upper"] - sum(credits)
     return {
         "source": name,
         "sha256": digest,
         "source_domain_floor": source.variables[end].domain[0],
-        "horizon_cap": CAP,
+        "horizon_cap": horizon_cap,
         "switches": len(switches),
         "balanced_intervals": len(core),
         "core_mass": mass,
@@ -124,7 +135,7 @@ def prove(path, name):
         "owned_intervals": len(remaining),
         "drain_upper_by_store_tick": credits,
         "capacity_rhs": rhs,
-        "unconditional_floor": min(CAP + 1, (rhs + 59) // 60),
+        "unconditional_floor": min(horizon_cap + 1, (rhs + 59) // 60),
     }
 
 
