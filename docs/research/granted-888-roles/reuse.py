@@ -7,6 +7,10 @@ from scripts.research.constant_issue_repair import checked_layouts, checked_ops
 from verification.kernel_dataflow import _WrittenMemory
 from verification.memory_alias import AliasTerms
 
+# Retiring an instruction must not remove a possible fault. These ISA
+# arithmetic operations are total on one word or a vector of words.
+TOTAL = {"+", "-", "*", "^", "&", "|", "==", "<", "multiply_add", "vbroadcast"}
+
 
 def sources(op):
     code = op.slot[0]
@@ -36,7 +40,9 @@ def measure(tape, target_ops):
         terms = AliasTerms()
         states.append((terms, _WrittenMemory(terms, layout.header()), [terms.const(0)] * SCRATCH_SIZE))
     writers = [None] * SCRATCH_SIZE
-    candidates = {op.index: [] for op in ops if op.index in target_ops}
+    candidates = {
+        op.index: [] for op in ops if op.index in target_ops and op.engine in {"alu", "valu"} and op.slot[0] in TOTAL
+    }
     values = {}
     for _, group in groupby(ops, key=lambda op: op.cycle):
         bundle = list(group)

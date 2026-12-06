@@ -69,7 +69,9 @@ def main():
             }
         )
     assert rows[0]["instruction_sha256"] == plan["incumbent"]["instr_sha256"]
-    print(json.dumps(rows, indent=2))
+    receipt = args.output / "receipt.json"
+    receipt.write_text(json.dumps(rows, indent=2) + "\n")
+    print(f"wrote {receipt}")
 
 
 if __name__ == "__main__":

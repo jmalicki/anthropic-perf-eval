@@ -31,8 +31,8 @@ grammar. [Child and C5 attribution](../lane-attribution-895-vs-public.md)
 ## Five paid setup aliases
 
 The two-seed intersection contains 206 issued setup instructions in the
-granted slice. For each, the search follows all direct readers of its
-scratch version on the original full tape. Each surviving reader needs
+granted slice. The search considers total arithmetic and follows all
+direct readers of a candidate's scratch version on the original full tape. Each surviving reader needs
 an equal register operand at its original date. Equality is proved
 symbolically on both ABIs, and any supplier reached from an instruction
 that also disappears is excluded. Six issues qualify individually.
@@ -62,8 +62,11 @@ instead of 10,575, with all other ports unchanged. The physical read
 boundary has a peak of 1,163 reaching live scratch versions instead
 of 1,167, and the highest touched address remains 1,527. The original
 and edited full tapes have equal symbolic memory footprints and final
-words, and the edit passes four reference and frame replays on both
-ABIs. Recomputing the original grant slice against the edited scratch
+words. The edit passes two reference and frame replays per ABI.
+The same instructions read and write memory on the same bundle dates.
+By induction over the unchanged bundles, each retained issue reads the
+same words, including memory addresses. The dropped additions are
+total, so this also preserves memory at a possible fault. Recomputing the original grant slice against the edited scratch
 versions yields 51,415 lanes. The 860-cycle capacity margin in that
 relaxation is 185 lanes before paying for replacement operations.
 [Exact source, role, operand and replay receipt](receipt.json)
