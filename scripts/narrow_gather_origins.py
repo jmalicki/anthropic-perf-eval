@@ -7,8 +7,20 @@ from pathlib import Path
 import numpy as np
 
 from solver.gather_origins import narrow_ssa
+from solver.memory_contract.benchmark import perfect_tree_shape, require_matching_shape
 from verification.kernel_dataflow import ssa_values, subprogram_boundary
 from verification.ssa_equivalence import Layout, NormTerms, _TemporalMemory, recorded_shape, well_formed
+
+
+def checked_shape(source):
+    shape = recorded_shape(source)
+    if shape is None:
+        raise ValueError("SSA export must record program shape")
+    rounds, batch, height = shape
+    expected = perfect_tree_shape(height, batch, rounds)
+    require_matching_shape(expected, source["run_options"], "scheduler run_options")
+    require_matching_shape(expected, source, "scheduler")
+    return shape
 
 
 def safe_origins(source, layout):
@@ -37,8 +49,10 @@ def unplaced(source):
     """Discard allocation and numeric clocks; memory-order dependencies remain SSA edges."""
     if any(subprogram_boundary(source)):
         raise ValueError("expected a closed, memory-observed program")
+    checked_shape(source)
     source = well_formed(source, "input")
     return {
+        **{k: source[k] for k in ("memory_contract",) if k in source},
         "ssa_placement": "unplaced",
         "run_options": source.get("run_options", {}),
         "ssa_ops": [{**op, "cycle": None} for op in source["ssa_ops"]],
@@ -47,9 +61,7 @@ def unplaced(source):
 
 
 def certify(source):
-    shape = recorded_shape(source)
-    if shape is None:
-        raise ValueError("SSA export must record program shape")
+    shape = checked_shape(source)
     return [safe_origins(source, Layout.from_params(*shape, upstream=u)) for u in (True, False)]
 
 

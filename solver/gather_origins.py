@@ -75,6 +75,8 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
         if any(definitions.get(word, -1) >= position for operand in inputs for word in operand):
             raise ValueError("SSA operand is used before definition")
     readers = {w for _, _, src in statements for arg in src for w in arg}
+    fma_inputs = {ref for op in ops for ref in op.get("fma_only_deps", ())}
+    readers.update(word for op, dst, _ in statements if op["id"] in fma_inputs for word in dst)
     protected = set()
     # Keep vectors with no existing scalar definition for the surviving lane.
     for op in ops:
@@ -163,6 +165,13 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
             elif code in ("vselect", "select", "select_choice"):
                 require_shift_zero(shifts[0])
                 a, b = shifts[1:]
+                if code == "select_choice":
+                    # A one-operation FMA with no cached delta relies on the
+                    # false arm being zero. An opaque encoding can also have
+                    # implicit operands that the exported source list omits.
+                    shape = (op.get("select_fma_vector_ops"), op.get("select_fma_slot_offset"))
+                    if shape not in ((2, 1), (1, 0)):
+                        require_shift_zero(b)
                 if a != b:
                     model.add(offsets[a] == offsets[b])
                 shift = a
@@ -191,6 +200,13 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                 elif code == "<<" and None not in values:
                     val = signed(values[0] << values[1]) if 0 <= values[1] < 32 else 0
             state[dst[lane]] = Word(val, shift)
+    # Precomputed select deltas are implicit operands of the FMA encoding.
+    # Translating both arms by the same word leaves their difference invariant.
+    # Preserve any extra, encoding-only producer read by this implementation.
+    for op, dst, _ in statements:
+        if op["id"] in fma_inputs:
+            for word in dst:
+                require_shift_zero(get(word).shift)
     edits = {}
     for ref, (a, b) in literals.items():
         edit = model.new_bool_var("literal_edit")
@@ -212,6 +228,12 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None, receipt
     shifted = {op["id"] for op, dst, _ in statements if any(solver.value(offsets[get(w).shift]) for w in dst)}
+    # Derived vector recipes name their operands by original constant value.
+    # A displacement can invalidate both an edited broadcast's own recipe
+    # and recipes of other vectors that relied on the old provider.
+    changed_constants = {
+        get(dst[0]).constant for op, dst, _ in statements if op["opcode"] == "vbroadcast" and op["id"] in shifted
+    }
     rewritten = []
     retained_groups = dict(lanes)
     replacements = []
@@ -243,6 +265,27 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
             ]
             if encodings != op["const_encodings"]:
                 updated.update(const_encodings=encodings, const_alu_derivable=any(e["enc"] == "alu" for e in encodings))
+        elif shifted and op.get("const_alu_derivable"):
+            # Legacy exports record no operands for this low-cost encoding.
+            # We cannot establish that its value and providers still match.
+            updated["const_alu_derivable"] = False
+        if changed_constants and op.get("vector_const_alternatives"):
+            encodings = []
+            for e in op["vector_const_alternatives"]:
+                if e["enc"] == "broadcast":
+                    encodings.append(e)
+                elif ref not in shifted and (
+                    e["enc"] == "ones"
+                    or (
+                        e["enc"] == "derive"
+                        and None not in changed_constants
+                        and all(signed(v) not in changed_constants for v in e["operands"])
+                    )
+                ):
+                    encodings.append(e)
+            if not encodings:
+                raise ValueError("no valid broadcast encoding after translation")
+            updated["vector_const_alternatives"] = encodings
         rewritten.append(updated)
     receipt.update(selected=selected, literals=replacements, objective=solver.objective_value)
     if certificate:
