@@ -1975,6 +1975,11 @@ impl SsaTickTockKernelBuilder {
             .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("constant-materialization".into(), count));
         }
+        if cpsat_config.tuning.supplied_affine_select && window_probe_spec.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer(&mut ctx, &cse_groups, shift_hints)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("supplied-affine-select".into(), count));
+        }
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
             .filter(|lanes| !lanes.is_empty());
