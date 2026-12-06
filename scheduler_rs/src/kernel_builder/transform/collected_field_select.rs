@@ -161,7 +161,7 @@ pub(crate) fn apply_collected_field_select(
         return Ok((program, report));
     }
     let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
-    if !valid_constant_menus(&graph, program.zero_vreg, &facts, &constant_producers(&graph)) {
+    if !valid_constant_menus(&graph, program.zero_vreg, &facts, &constant_producers(&graph), false) {
         report.refused = Some("collected-field select requires proved constant encodings".into());
         return Ok((program, report));
     }

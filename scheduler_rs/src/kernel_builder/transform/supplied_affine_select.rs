@@ -99,6 +99,7 @@ pub(super) fn valid_constant_menus(
     zero: Option<VReg>,
     facts: &ValueFacts,
     first: &HashMap<i64, &SsaOp>,
+    allow_uniform_vector_sources: bool,
 ) -> bool {
     let mut proved = HashSet::new();
     if zero.is_some() && !first.contains_key(&0) {
@@ -135,8 +136,10 @@ pub(super) fn valid_constant_menus(
             }
         }
         if let (Some(n), Some(dest)) = (op.produces_constant, op.dest) {
-            if dest.is_scalar()
-                && first.get(&n).is_some_and(|first| first.id == op.id)
+            // An ALU derive reads the supplier's base scratch word. A
+            // uniform vector supplies the same word when the caller permits it.
+            if (dest.is_scalar() || allow_uniform_vector_sources)
+                && first.get(&n).is_some_and(|&first| std::ptr::eq(first, op))
                 && facts.value(graph, dest).is_some_and(|value| value as u32 == n as u32)
             {
                 proved.insert(n);
@@ -175,7 +178,7 @@ pub(crate) fn offer(
     let constants_layout = MemoryLayout::problem(0);
     let facts = ValueFacts::compute(&graph, ctx.zero_vreg, layout.as_ref().unwrap_or(&constants_layout), &[]);
     let first = constant_producers(&graph);
-    if !valid_constant_menus(&graph, ctx.zero_vreg, &facts, &first) {
+    if !valid_constant_menus(&graph, ctx.zero_vreg, &facts, &first, false) {
         return Ok(0);
     }
     let known = |v| facts.value(&graph, v).map(|value| value as u32);
@@ -1078,7 +1081,7 @@ mod tests {
         literal.const_alternatives.as_mut().unwrap().push(ConstEncoding::Sub { a_value: 3, b_value: 0 });
         let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
         let facts = ValueFacts::compute(&graph, ctx.zero_vreg, &MemoryLayout::problem(BATCH), &[]);
-        assert!(valid_constant_menus(&graph, ctx.zero_vreg, &facts, &constant_producers(&graph)));
+        assert!(valid_constant_menus(&graph, ctx.zero_vreg, &facts, &constant_producers(&graph), false));
         assert_eq!(offer(&mut ctx, &[], None).unwrap(), 0);
         ctx.ops.iter_mut().find(|op| op.dest == Some(three)).unwrap().const_alternatives =
             Some(vec![ConstEncoding::Load]);
