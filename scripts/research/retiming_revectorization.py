@@ -7,6 +7,11 @@ from scripts.kernel_lift import VLEN
 from solver.finite_jump_domains import BINARY, Unknown, validate_slot
 
 
+# Lanes may move across stores. A trap on any moved lane would change which
+# stores commit before the machine stops.
+FUSIBLE = BINARY.keys() - {"//", "cdiv", "%"}
+
+
 def reaching_octets(ops) -> tuple[tuple[int, ...], ...]:
     """Find a vector reader's eight scalar producers, even when issued on different ticks."""
     cycles = defaultdict(list)
@@ -35,7 +40,7 @@ def reaching_octets(ops) -> tuple[tuple[int, ...], ...]:
                 if len(set(lanes)) != VLEN:
                     continue
                 first = ops[lanes[0]]
-                if first.engine != "alu" or not first.slot or first.slot[0] not in BINARY:
+                if first.engine != "alu" or not first.slot or first.slot[0] not in FUSIBLE:
                     continue
                 try:
                     validate_slot("valu", tuple(first.slot))
@@ -60,7 +65,7 @@ def alu_octets(ops) -> tuple[tuple[int, ...], ...]:
             op.engine != "alu"
             or not op.slot
             or not isinstance(op.slot[0], str)
-            or op.slot[0] not in BINARY
+            or op.slot[0] not in FUSIBLE
             or any(type(operand) is not int for operand in op.slot[1:])
         ):
             continue
