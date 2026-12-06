@@ -303,7 +303,7 @@ def earliest_fma_conflicts(arm, operations, capacities):
     return {"horizon": finish, "pinned_fma": START + releases[target], "overloads": overloads}
 
 
-def run(source, source_tape, narrowed, narrowed_tape, receipt, budget, solve, rebind=False):
+def run(source, source_tape, narrowed, narrowed_tape, receipt, budget, solve, rebind=False, clock_comparison=False):
     study = load_boundary_study()
     alternative, origins, recolor, focus = build_alternative(source, source_tape, narrowed, narrowed_tape, receipt)
     baseline, baseline_recolor = repack(narrowed_tape)
@@ -357,34 +357,40 @@ def run(source, source_tape, narrowed, narrowed_tape, receipt, budget, solve, re
         result["rebound_result"] = allocation
         result["packed_earliest_fma_capacity"] = earliest_fma_conflicts(arms["packed"], jobs["packed"], study.CAPS)
     if solve:
-        output = {}
-        for fixed in ("original", "packed", None):
-            row, dates = solve_region(
-                [arms["original"], arms["packed"]],
-                study.CAPS,
-                horizon=STOP - START,
-                budget=budget,
-                fixed=fixed,
-                tie_issue=FMA,
-            )
-            if dates is not None:
-                name = row["selected"]
-                code, pad = emit(baseline if name == "original" else alternative, jobs[name], dates, row["cycles"])
-                row["replays"] = study.replay(narrowed_tape, code)
-                row["padding_flow"] = pad
-                row["global_cycles"] = START + row["cycles"] + len(narrowed_tape) - STOP
-                row["global_fma_tick"] = START + row["tie_tick"]
-                mix = (
-                    {issue_key(tuple(ref), tuple(ref)) for ref in focus["scalars"]}
-                    if name == "original"
-                    else {k for k in arms[name].names if k.startswith("pack_")}
+        settings = (("baseline", None), ("strengthened", STOP - START)) if clock_comparison else (("physical", None),)
+        for setting, cutoff in settings:
+            output = {}
+            for fixed in ("original", "packed", None):
+                row, dates = solve_region(
+                    [arms["original"], arms["packed"]],
+                    study.CAPS,
+                    horizon=STOP - START,
+                    budget=budget,
+                    fixed=fixed,
+                    tie_issue=FMA,
+                    clock_cutoff=cutoff,
+                    metrics=clock_comparison,
                 )
-                row["witness_mix_ready"] = START + 1 + max(dates[i] for i, k in enumerate(arms[name].names) if k in mix)
-                require(all(r["cycles"] == row["global_cycles"] for r in row["replays"]), "physical cycles differ")
-                row["tape_sha256"] = digest(code)
-                row["clock_sha256"] = digest(list(zip(arms[name].names, dates, strict=True)))
-            output[fixed or "open"] = row
-        result["physical"] = output
+                if dates is not None:
+                    name = row["selected"]
+                    code, pad = emit(baseline if name == "original" else alternative, jobs[name], dates, row["cycles"])
+                    row["replays"] = study.replay(narrowed_tape, code)
+                    row["padding_flow"] = pad
+                    row["global_cycles"] = START + row["cycles"] + len(narrowed_tape) - STOP
+                    row["global_fma_tick"] = START + row["tie_tick"]
+                    mix = (
+                        {issue_key(tuple(ref), tuple(ref)) for ref in focus["scalars"]}
+                        if name == "original"
+                        else {k for k in arms[name].names if k.startswith("pack_")}
+                    )
+                    row["witness_mix_ready"] = (
+                        START + 1 + max(dates[i] for i, k in enumerate(arms[name].names) if k in mix)
+                    )
+                    require(all(r["cycles"] == row["global_cycles"] for r in row["replays"]), "physical cycles differ")
+                    row["tape_sha256"] = digest(code)
+                    row["clock_sha256"] = digest(list(zip(arms[name].names, dates, strict=True)))
+                output[fixed or "open"] = row
+            result[setting] = output
     return result
 
 
@@ -395,7 +401,10 @@ def main():
     parser.add_argument("--budget", type=float, default=2)
     parser.add_argument("--solve", action="store_true")
     parser.add_argument("--rebind-fma", action="store_true")
+    parser.add_argument("--clock-comparison", action="store_true")
     args = parser.parse_args()
+    if args.clock_comparison and not (args.solve and args.rebind_fma):
+        parser.error("--clock-comparison requires --solve and --rebind-fma")
     raw_source, raw_kernel = args.source.read_bytes(), args.kernel.read_bytes()
     require(
         (sha256(raw_source).hexdigest(), sha256(raw_kernel).hexdigest()) == (SSA_SHA, KERNEL_SHA),
@@ -421,6 +430,7 @@ def main():
         args.budget,
         args.solve,
         args.rebind_fma,
+        args.clock_comparison,
     )
     print(json.dumps(result, sort_keys=True, indent=2))
 

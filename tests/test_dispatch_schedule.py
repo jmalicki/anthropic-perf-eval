@@ -144,3 +144,47 @@ for fixed, expected, chosen in (("ordinary", 1, "ordinary"), ("packed", 0, "pack
     assert result["weighted_objective"] == result["weighted_objective_bound"] == 10 + expected
 """
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_clock_window_bound_counts_multi_unit_use_and_absolute_latest():
+    from solver.control_dispatch.boundary import BoundaryArm
+    from solver.control_dispatch.clock_windows import clock_window_bound
+
+    arm = BoundaryArm(
+        "original",
+        ("tag", "anchored"),
+        IssueGraph(((("valu", 2),), (("valu", 2),)), ((0, 1, -1),), ((1, 0),)),
+        (0, 0),
+        (1, 1),
+        (1, 0),
+    )
+    proof = clock_window_bound(arm, {"valu": 3}, issue="tag", horizon=2)
+    assert proof["initial_lower"] == 0 and proof["lower"] == 1
+    assert proof["exclusions"][0]["overload"] == {
+        "engine": "valu",
+        "window": [0, 1],
+        "demand": 4,
+        "capacity": 3,
+        "issues": [("tag", 2), ("anchored", 2)],
+    }
+    assert clock_window_bound(arm, {"valu": 3}, issue="tag", horizon=2, checks=0)["lower"] == 0
+
+
+def test_clock_window_cut_ablation_keeps_longer_horizon_witness():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            'import runpy; runpy.run_path("docs/research/ssa-gather-fields/pack_clock_pressure.py", run_name="__main__")',
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    receipt = json.loads(result.stdout)
+    assert receipt["unpropagated"]["lower"] == 0
+    proof = receipt["strengthened"]["original"]["clock_window_proofs"]["original"]
+    assert proof["lower"] == 1
+    assert [step["engine"] for step in proof["exclusions"][0]["propagation"]] == ["load", "flow"]
+    assert receipt["strengthened"]["open"]["tie_tick"] == 0
+    assert receipt["longer_horizon_scope_check"]["dates"] == [0, 1, 3, 2]

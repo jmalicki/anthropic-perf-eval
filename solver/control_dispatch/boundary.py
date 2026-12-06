@@ -97,7 +97,9 @@ def check(arm, dates, finish, capacities, pins=None):
         raise ValueError(f"{arm.name}: physical issue capacity exceeded")
 
 
-def solve_region(arms, capacities, *, horizon, budget, fixed=None, pinned=None, tie_issue=None):
+def solve_region(
+    arms, capacities, *, horizon, budget, fixed=None, pinned=None, tie_issue=None, clock_cutoff=None, metrics=False
+):
     """Minimize finish, optionally breaking ties on a shared issue clock.
 
     Clocks use source issue IDs and arm-specific constraints remain guarded.
@@ -116,6 +118,15 @@ def solve_region(arms, capacities, *, horizon, budget, fixed=None, pinned=None, 
     finish = model.new_int_var(1, horizon, "region_finish")
     clock = {}
     floors = {}
+    derived = {}
+    cutoff_guard = None
+    if clock_cutoff is not None:
+        if type(clock_cutoff) is not int or not 1 <= clock_cutoff <= horizon or tie_issue is None:
+            raise ValueError("a tagged clock cutoff must lie in the model horizon")
+        if clock_cutoff < horizon:
+            cutoff_guard = model.new_bool_var("within_clock_cutoff")
+            model.add(finish <= clock_cutoff).only_enforce_if(cutoff_guard)
+            model.add(finish > clock_cutoff).only_enforce_if(cutoff_guard.negated())
     for arm in arms:
         guard = active[arm.name]
         groups = defaultdict(list)
@@ -144,6 +155,14 @@ def solve_region(arms, capacities, *, horizon, budget, fixed=None, pinned=None, 
             model.add_cumulative(boxes, demands, capacities[engine])
         floors[arm.name] = bounds(arm.anchoring(pinned), capacities)
         model.add(finish >= max(floors[arm.name].values())).only_enforce_if(guard)
+        if clock_cutoff is not None:
+            from .clock_windows import clock_window_bound
+
+            proof = clock_window_bound(arm, capacities, issue=tie_issue, horizon=clock_cutoff)
+            derived[arm.name] = proof
+            if proof["lower"] > proof["initial_lower"]:
+                guards = [guard] if cutoff_guard is None else [guard, cutoff_guard]
+                model.add(clock[tie_issue] >= proof["lower"]).only_enforce_if(guards)
     donor = min(arms, key=lambda a: max(a.hint)) if fixed is None else next(a for a in arms if a.name == fixed)
     if fixed is not None:
         model.add(active[fixed] == 1)
@@ -163,7 +182,27 @@ def solve_region(arms, capacities, *, horizon, budget, fixed=None, pinned=None, 
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 0
     solver.parameters.max_deterministic_time = budget
-    status = solver.solve(model)
+    first = None
+    if metrics:
+
+        class Incumbent(cp_model.CpSolverSolutionCallback):
+            def __init__(self):
+                super().__init__()
+                self.first = None
+
+            def on_solution_callback(self):
+                if self.first is None:
+                    self.first = {
+                        "objective": self.objective_value,
+                        "bound": self.best_objective_bound,
+                        "deterministic_time": self.deterministic_time,
+                    }
+
+        recorder = Incumbent()
+        status = solver.solve(model, recorder)
+        first = recorder.first
+    else:
+        status = solver.solve(model)
     if status == cp_model.MODEL_INVALID:
         raise ValueError(solver.response_proto.solution_info)
     feasible = status in (cp_model.FEASIBLE, cp_model.OPTIMAL)
@@ -184,6 +223,16 @@ def solve_region(arms, capacities, *, horizon, budget, fixed=None, pinned=None, 
             "weighted_objective": solver.objective_value if feasible else None,
         }
         objective_bound = ceil((objective_bound - (horizon - 1)) / weight)
+    if clock_cutoff is not None:
+        extra["clock_window_proofs"] = derived
+    if metrics:
+        response = solver.response_proto
+        extra["model_variables"] = len(model.proto.variables)
+        extra["model_constraints"] = len(model.proto.constraints)
+        extra["binary_propagations"] = response.num_binary_propagations
+        extra["integer_propagations"] = response.num_integer_propagations
+        extra["lp_iterations"] = response.num_lp_iterations
+        extra["first_incumbent"] = first
     return {
         "status": solver.status_name(status),
         "bound": objective_bound,
