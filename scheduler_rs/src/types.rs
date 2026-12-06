@@ -222,6 +222,9 @@ pub enum Opcode {
     /// SSA-only FLOW operation with four live lanes from overlapping packet loads.
     /// Operands are predicate, four packet vectors in lane order, and lane parity.
     DemandedPacketSelect = 36,
+
+    /// SSA-only FLOW slot reading an alternating mask and four copies of one scalar.
+    AlternatingSplat = 37,
 }
 
 impl Opcode {
@@ -308,6 +311,7 @@ impl Opcode {
             Opcode::SelectChoice => "select_choice",
             Opcode::Pause => "pause",
             Opcode::DemandedPacketSelect => "demanded_packet_select",
+            Opcode::AlternatingSplat => "alternating_splat",
         }
     }
 

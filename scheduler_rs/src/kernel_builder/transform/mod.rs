@@ -126,3 +126,8 @@ pub mod shared_route;
 
 #[cfg(test)]
 mod tests_conditional_window;
+
+#[cfg(all(test, feature = "cpsat"))]
+mod tests_semantic_splat;
+#[cfg(feature = "cpsat")]
+pub(crate) mod semantic_splat;

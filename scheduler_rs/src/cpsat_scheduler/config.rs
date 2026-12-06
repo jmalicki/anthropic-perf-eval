@@ -412,6 +412,8 @@ pub struct CpsatTuning {
     pub issue_hint_target: Option<IssueHintTarget>,
     /// Offer exact affine FMA alternatives for Boolean selects of broadcasts.
     pub boolean_select_fma: bool,
+    /// Offer alternating-lane VSELECT carriers for scalar broadcasts.
+    pub alternating_splat: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
@@ -568,6 +570,7 @@ impl Default for CpsatTuning {
             fork_join_lags: false,
             issue_hint_target: None,
             boolean_select_fma: false,
+            alternating_splat: false,
             affine_bit_join: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
