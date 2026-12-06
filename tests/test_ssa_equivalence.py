@@ -296,7 +296,7 @@ def test_two_select_digit_with_dynamic_or_wrapping_weight():
     terms, layout = _terms()
     words = [terms.mem(terms.const(layout.values_p + i)) for i in range(3)]
     high, low = [terms.binop("&", value, terms.const(1)) for value in words[:2]]
-    for delta in (words[2], terms.const(0xffff_ffff)):
+    for delta in (words[2], terms.const(0xFFFF_FFFF)):
         upper = terms.binop("+", delta, terms.const(1))
         inner = terms.select(low, upper, delta)
         assert terms.select(high, inner, low) == terms.fma(high, delta, low)
