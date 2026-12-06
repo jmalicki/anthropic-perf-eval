@@ -120,6 +120,11 @@ def test_gap_status_and_bound_scope_use_schedule_result(tmp_path):
     assert result["lb_scope"] == "declared_symmetry_restricted"
 
 
+def test_archived_optimal_status_does_not_establish_a_proof():
+    result = _cell("archive", 12, status="OPTIMAL", lb_cycles=12, lb_scope="emission")
+    assert ablation.summarise([result])["status"] == ["PROOF UNVERIFIED"]
+
+
 def test_makespan_only_log_has_scale_one():
     log = (
         SOLVE_LOG.split("\n\n")[1]

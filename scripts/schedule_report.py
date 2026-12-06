@@ -180,6 +180,7 @@ def analyze(d, buckets=10):
             "total_ops": len(ops),
             "solver_bound_for_emission": d.get("lb_cycles"),
             "solver_bound_scope": recorded_bound_scope(d),
+            "solver_bound_scope_version": d.get("lb_scope_version"),
             "peak_live_words": d.get("peak_live_words"),
         },
         "engines": engines,
@@ -456,7 +457,10 @@ def format_report(rep, verbose_rounds=True, scheduled=True):
             "local_window_declared_symmetry_restricted": "the local window with declared symmetry",
             "local_window_greedy_alap_and_declared_symmetry_restricted": "the local window with greedy ALAP deadlines and declared symmetry",
         }.get(run.get("solver_bound_scope"), "the recorded model with unspecified scope")
-        status = "optimal within that scope" if lb == run["cycles"] else "optimality unproven"
+        verified_scope = run.get("solver_bound_scope_version") == 1 and run.get("solver_bound_scope") is not None
+        status = "proof unverified"
+        if verified_scope:
+            status = "optimal within that scope" if lb == run["cycles"] else "optimality unproven"
         out.append(
             f"CP-SAT bound for {scope} (lb_cycles): {lb} ({status}; not a bound on the problem)"
             if scheduled

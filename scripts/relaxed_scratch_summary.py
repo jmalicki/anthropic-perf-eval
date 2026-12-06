@@ -109,8 +109,9 @@ def main(argv=None):
         print("  ".join(cell.ljust(w) for cell, w in zip(r, widths)))
     for path, row in rows:
         if row["relaxed"] and row["lb_cycles"] is not None:
+            proof_scope = f"scope {row['lb_scope']}" if row["lb_scope"] else "proof unverified"
             print(
-                f"{path}: relaxed run; lb_cycles {row['lb_cycles']} has scope {row['lb_scope'] or 'unspecified'}, "
+                f"{path}: relaxed run; recorded lb_cycles {row['lb_cycles']} ({proof_scope}), "
                 f"cycles {row['cycles']} is a schedule"
             )
     return 0

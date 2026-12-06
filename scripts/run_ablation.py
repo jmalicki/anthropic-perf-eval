@@ -420,6 +420,9 @@ def _make_result(
     failure_reason=None,
 ):
     """Build a result dict for one arm."""
+    if solver_status == "OPTIMAL" and (json_data or {}).get("lb_scope_version") != 1:
+        solver_status = "PROOF UNVERIFIED"
+        time_to_optimum = None
     return {
         "arm_name": arm_name,
         "extra_args": extra_args,
@@ -526,7 +529,10 @@ def print_summary(results):
         if r.get("solve_time_secs"):
             print(f"    Solve time: {r['solve_time_secs']:.2f}s")
         if r.get("solver_status"):
-            print(f"    Status: {r['solver_status']}")
+            status = r["solver_status"]
+            if status == "OPTIMAL" and r.get("lb_scope_version") != 1:
+                status = "PROOF UNVERIFIED"
+            print(f"    Status: {status}")
         if r.get("optimality_gap") is not None:
             print(f"    Gap: {r['optimality_gap']:.4f}")
         if r.get("lb_cycles") is not None:

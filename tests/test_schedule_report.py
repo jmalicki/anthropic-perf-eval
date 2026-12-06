@@ -232,6 +232,7 @@ def test_schedule_report_preserves_restricted_bound_scope(greedy, scope, label):
     report = sr.format_report(sr.analyze(sched))
     assert f"CP-SAT bound for {label} (lb_cycles)" in report
     assert "CP-SAT bound for this emission" not in report
+    assert "proof unverified" in report and "optimal within that scope" not in report
 
 
 @pytest.mark.parametrize("fixture", ["greedy", pytest.param("cpsat", marks=pytest.mark.deep)])

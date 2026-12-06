@@ -286,7 +286,10 @@ def native_cpsat_result(
         return "", [], ""
     if schedule_cycles is None or lb_cycles is None:
         return "UNKNOWN (no CP-SAT bound recorded)", [], ""
-    status = "OPTIMAL" if lb_cycles == schedule_cycles else f"FEASIBLE (makespan {schedule_cycles}, bound {lb_cycles})"
+    if lb_cycles == schedule_cycles:
+        status = "OPTIMAL" if lb_scope is not None else "PROOF UNVERIFIED (no bound scope recorded)"
+    else:
+        status = f"FEASIBLE (makespan {schedule_cycles}, bound {lb_cycles})"
     cost = ""
     if log is not None and log.exists():
         c = cpsat_log_summary(log.read_text())
@@ -306,7 +309,7 @@ def native_cpsat_result(
         "local_window_declared_symmetry_restricted": "native local scheduling window with unchecked declared ordering",
         "local_window_greedy_alap_and_declared_symmetry_restricted": "native local scheduling window with hint-relative deadlines and unchecked declared ordering",
     }.get(lb_scope, "recorded native CP-SAT model (unspecified scope)")
-    return status, [Bound(lb_cycles, applies_to, f"CP-SAT {status}")], cost
+    return status, [Bound(lb_cycles, applies_to, f"CP-SAT {status}")] if lb_scope is not None else [], cost
 
 
 @dataclass

@@ -405,6 +405,7 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
                 "cycles": report["run"]["cycles"],
                 "lb_cycles": data.get("lb_cycles"),
                 "lb_scope": report["run"]["solver_bound_scope"],
+                "lb_scope_version": data.get("lb_scope_version"),
                 "capacity_floor": report["floor"]["cycles"],
                 "peak_live_words": data.get("peak_live_words"),
                 "valu_shifted": data.get("valu_shifted"),
@@ -412,8 +413,7 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
                 "disabled_cpsat_constraints": (data.get("run_options") or {}).get("disabled_cpsat_constraints"),
             }
         )
-        if result["status"] == "OPTIMAL" and result["lb_cycles"] is not None and result["lb_cycles"] < result["cycles"]:
-            result["status"] = "FEASIBLE"
+    result["status"] = proved_status(result)
     # When the final makespan was first reached. Wall seconds come from the log; the solver
     # does not print deterministic time per solution, so that figure is an estimate that
     # assumes deterministic time advanced evenly over the solve.
@@ -498,6 +498,15 @@ def _spread(values: list, fmt: str = "{}", median: bool = False) -> str:
     return f"{fmt.format(min(values))}..{fmt.format(max(values))}"
 
 
+def proved_status(result: dict):
+    if result.get("status") != "OPTIMAL":
+        return result.get("status")
+    bound, cycles = result.get("lb_cycles"), result.get("cycles")
+    if result.get("lb_scope_version") != 1 or bound is None or cycles is None:
+        return "PROOF UNVERIFIED"
+    return "FEASIBLE" if bound < cycles else "OPTIMAL"
+
+
 def summarise(cells: list) -> dict:
     """Collapse the repeats of one (instance, configuration) into one table row."""
     ok = [c for c in cells if c.get("cycles") is not None]
@@ -509,7 +518,7 @@ def summarise(cells: list) -> dict:
         "deterministic": first["deterministic"],
         "cycles": [c.get("cycles") for c in ok],
         "best_cycles": min((c["cycles"] for c in ok), default=None),
-        "status": sorted({c.get("status") or "?" for c in cells}),
+        "status": sorted({proved_status(c) or "?" for c in cells}),
         "lb_cycles": [c.get("lb_cycles") for c in ok],
         "lb_scope": sorted({c.get("lb_scope") or "unspecified" for c in ok if c.get("lb_cycles") is not None}),
         "capacity_floor": [c.get("capacity_floor") for c in ok],
