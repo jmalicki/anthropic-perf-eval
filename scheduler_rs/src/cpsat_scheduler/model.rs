@@ -144,6 +144,15 @@ pub(crate) fn makespan_lower_bound(best_objective_bound: f64, objective_scale: O
 }
 
 #[cfg(feature = "cpsat")]
+pub(super) fn makespan_status(solver_status: CpsatStatus, lower: usize, incumbent: usize) -> CpsatStatus {
+    if solver_status == CpsatStatus::Optimal && lower < incumbent {
+        CpsatStatus::Feasible
+    } else {
+        solver_status
+    }
+}
+
+#[cfg(feature = "cpsat")]
 const WALL_BACKSTOP: &str = "wall-clock backstop";
 #[cfg(feature = "cpsat")]
 const EARLY_STOP: &str = "early stop";
@@ -5318,8 +5327,11 @@ pub fn schedule_ssa_cpsat(
     };
     let solver_status: CpsatStatus = response.status().into();
     let lb_cycles = makespan_lower_bound(response.best_objective_bound, objective_scale);
-    let gap_limited = solver_status == CpsatStatus::Optimal && lb_cycles < makespan.solution_value(&response) as usize;
-    let status = if gap_limited { CpsatStatus::Feasible } else { solver_status };
+    let status = if solver_status == CpsatStatus::Optimal {
+        makespan_status(solver_status, lb_cycles, makespan.solution_value(&response) as usize)
+    } else {
+        solver_status
+    };
     let reported_stop = solve_stop(
         status,
         response.deterministic_time,
@@ -5329,7 +5341,7 @@ pub fn schedule_ssa_cpsat(
     );
     let stop = if replay_dir.is_some() {
         "fixed replay"
-    } else if gap_limited {
+    } else if status != solver_status {
         "objective gap limit"
     } else if reported_stop == EARLY_STOP && stop_after_first_solution && status == CpsatStatus::Feasible {
         "first solution"

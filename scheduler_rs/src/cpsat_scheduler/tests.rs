@@ -8092,6 +8092,40 @@ mod makespan_lower_bound_tests {
         assert_eq!(makespan_lower_bound(f64::NAN, None), 0);
         assert_eq!(makespan_lower_bound(7.0, Some(0)), 7, "a zero scale is read as 1");
     }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_solver_gap_optimal_can_leave_integer_makespan_unproved() {
+        use super::super::model::makespan_status;
+        use super::super::CpsatStatus;
+        use cp_sat::builder::{CpModelBuilder, IntVar, LinearExpr};
+        use cp_sat::proto::SatParameters;
+
+        let mut model = CpModelBuilder::default();
+        let clock = model.new_int_var([(11, 12)]);
+        let tie = model.new_int_var([(0, 0), (99, 99)]);
+        let score = model.new_int_var([(1199, 1200)]);
+        model.add_eq(LinearExpr::from(clock) * 99 + tie, 1188);
+        model.add_eq(score, LinearExpr::from(clock) * 100 + tie);
+        model.minimize(score);
+        model.add_hint(clock, 12);
+        model.add_hint(tie, 0);
+        model.add_hint(score, 1200);
+        let params = SatParameters {
+            num_workers: Some(1),
+            cp_model_presolve: Some(false),
+            absolute_gap_limit: Some(33.0),
+            max_deterministic_time: Some(0.2),
+            max_time_in_seconds: Some(20.0),
+            ..Default::default()
+        };
+        let response = model.solve_with_parameters(&params);
+        let status: CpsatStatus = response.status().into();
+        let bound = makespan_lower_bound(response.best_objective_bound, Some(100));
+        let incumbent = clock.solution_value(&response) as usize;
+        assert_eq!((status, incumbent, bound), (CpsatStatus::Optimal, 12, 11));
+        assert_eq!(makespan_status(status, bound, incumbent), CpsatStatus::Feasible);
+    }
 }
 
 // ============================================================================
