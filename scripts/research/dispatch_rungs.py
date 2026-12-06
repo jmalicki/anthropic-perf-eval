@@ -377,7 +377,7 @@ def build_native_dispatch(groups):
                    "native_dispatch_pair.materialize_from_bits as checked in, per group; table load and XOR epilogue")
 
 
-def build_native_chain(groups, mem_out=MEM_OUT):
+def build_native_chain(groups, mem_out=MEM_OUT, *, case_origin=None):
     """Native dispatch built the 861's way, with one-bundle cases (W10 stage 1).
 
     - The record table is loaded once (3 VLOADs) for all groups.
@@ -388,6 +388,7 @@ def build_native_chain(groups, mem_out=MEM_OUT):
     - A case is one bundle with both XORs (x = V ^ node), one VSTORE for each lane's
       record, and the next jump. The 861's cases take two bundles because they share
       them with other work.
+    - An explicit case_origin reserves physical PC space for a retimed prologue.
     """
     consts = Consts()
     table = TMP_BASE
@@ -402,10 +403,13 @@ def build_native_chain(groups, mem_out=MEM_OUT):
                 ("valu", ("multiply_add", k, k1, two_v, inp["b2"]))]
         keys[g] = k
     n_pro = 0
+    if case_origin is not None and (type(case_origin) is not int or case_origin < 0):
+        raise ValueError("case_origin must be a nonnegative physical PC")
     while True:
+        origin = n_pro if case_origin is None else case_origin
         for idx, pair in enumerate(pairs):
-            family_pc[pair] = n_pro + 64 * idx
-        exit_pc = n_pro + 64 * len(pairs)
+            family_pc[pair] = origin + 64 * idx
+        exit_pc = origin + 64 * len(pairs)
         target_ops = []
         for g in range(groups):
             bases = [family_pc[(g, lane // 2)] if lane % 2 == 0 else 0 for lane in range(8)]
@@ -418,6 +422,8 @@ def build_native_chain(groups, mem_out=MEM_OUT):
         if len(code) == n_pro:
             break
         n_pro = len(code)
+    if n_pro > origin:
+        raise ValueError("case_origin overlaps the native chain prologue")
     code += [{} for _ in range(exit_pc - len(code))]
     # Each lane has a memory slot of 3 words (node, child1, child2) at mem_out + 24 g + 3 l.
     # One VSTORE per lane copies the record's 3 words from the scratch table into the slot
