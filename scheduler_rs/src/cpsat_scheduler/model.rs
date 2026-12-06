@@ -3331,7 +3331,7 @@ pub fn schedule_ssa_cpsat(
                 }
                 scratch_intervals.push(interval);
                 scratch_demands.push(width as i64);
-                if greedy_hints.is_some() && hinted {
+                if greedy_hints.is_some() {
                     let start_hint = lanes
                         .iter()
                         .map(|(_, _, d, _)| hinted_first_write(*d).unwrap_or(0))
@@ -3341,12 +3341,20 @@ pub fn schedule_ssa_cpsat(
                         .iter()
                         .filter_map(|(_, _, _, e)| *e)
                         .max()
-                        .unwrap_or(start_hint + 1)
-                        .max(start_hint + 1);
-                    model.add_hint(g_start, start_hint as i64);
-                    model.add_hint(g_end, end_hint as i64);
-                    model.add_hint(g_size, (end_hint - start_hint) as i64);
-                    pool_group_hints.push((start_hint, end_hint, width, splat.is_some()));
+                        .unwrap_or(start_hint + 1);
+                    if hinted {
+                        let end_hint = end_hint.max(start_hint + 1);
+                        model.add_hint(g_end, i64::from(end_hint));
+                        model.add_hint(g_size, i64::from(end_hint - start_hint));
+                        pool_group_hints.push((start_hint, end_hint, width, splat.is_some()));
+                    } else {
+                        // The min/max still see all upstream hints, even when
+                        // the optional scratch interval does not participate.
+                        // Completing these hints preserves the inline incumbent.
+                        model.add_hint(g_end, i64::from(end_hint));
+                        model.add_hint(g_size, 1);
+                    }
+                    model.add_hint(g_start, i64::from(start_hint));
                 }
             }
 
