@@ -30,6 +30,7 @@
       "store": 541,
       "arithmetic_lanes": 52120
     },
+    "preordinal_cycles": 887,
     "replay": {
       "7": [
         {
@@ -106,85 +107,8 @@
           "seed": 2026,
           "cycles": 887
         }
-      ],
-      "7": [
-        {
-          "seed": 0,
-          "cycles": 887
-        },
-        {
-          "seed": 1,
-          "cycles": 887
-        },
-        {
-          "seed": 2,
-          "cycles": 887
-        },
-        {
-          "seed": 7,
-          "cycles": 887
-        },
-        {
-          "seed": 17,
-          "cycles": 887
-        },
-        {
-          "seed": 42,
-          "cycles": 887
-        },
-        {
-          "seed": 123,
-          "cycles": 887
-        },
-        {
-          "seed": 9241,
-          "cycles": 887
-        },
-        {
-          "seed": 2026,
-          "cycles": 887
-        }
-      ],
-      "8": [
-        {
-          "seed": 0,
-          "cycles": 887
-        },
-        {
-          "seed": 1,
-          "cycles": 887
-        },
-        {
-          "seed": 2,
-          "cycles": 887
-        },
-        {
-          "seed": 7,
-          "cycles": 887
-        },
-        {
-          "seed": 17,
-          "cycles": 887
-        },
-        {
-          "seed": 42,
-          "cycles": 887
-        },
-        {
-          "seed": 123,
-          "cycles": 887
-        },
-        {
-          "seed": 9241,
-          "cycles": 887
-        },
-        {
-          "seed": 2026,
-          "cycles": 887
-        }
       ]
-    },
-    "preordinal_cycles": 887
+    }
   },
   "arms": {
     "7": {
@@ -411,5 +335,108 @@
     "inserted_branch_bundle": true
   },
   "guarded_sha256": "fcbfad49de6970cebe334a8bb3f1d464538e6af78aff8c631f7d93158b8c3a2c",
-  "guarded_static_bundles": 1619
+  "guarded_static_bundles": 1619,
+  "guarded_control": {
+    "source_revision": "975b8a454f018900b642fe54ea38bb4e7a869203",
+    "receipt_sha256": "baa2852cda53cc64f052a7f92f8b663150a68f1bbd62887e80c26fab1dc4a2c5",
+    "body_sha256": "049acc81cec4303be002d2aebaedcbf0412d231e4187d839287361e319a4880c",
+    "arms": {
+      "7": {
+        "issues": {
+          "valu": 5193,
+          "load": 1715,
+          "flow": 829,
+          "alu": 10569,
+          "store": 541,
+          "arithmetic_lanes": 52113
+        },
+        "replay": [
+          {
+            "seed": 0,
+            "cycles": 894
+          },
+          {
+            "seed": 1,
+            "cycles": 894
+          },
+          {
+            "seed": 2,
+            "cycles": 894
+          },
+          {
+            "seed": 7,
+            "cycles": 894
+          },
+          {
+            "seed": 17,
+            "cycles": 894
+          },
+          {
+            "seed": 42,
+            "cycles": 894
+          },
+          {
+            "seed": 123,
+            "cycles": 894
+          },
+          {
+            "seed": 9241,
+            "cycles": 894
+          },
+          {
+            "seed": 2026,
+            "cycles": 894
+          }
+        ]
+      },
+      "8": {
+        "issues": {
+          "valu": 5193,
+          "load": 1715,
+          "flow": 830,
+          "alu": 10569,
+          "store": 541,
+          "arithmetic_lanes": 52113
+        },
+        "replay": [
+          {
+            "seed": 0,
+            "cycles": 894
+          },
+          {
+            "seed": 1,
+            "cycles": 894
+          },
+          {
+            "seed": 2,
+            "cycles": 894
+          },
+          {
+            "seed": 7,
+            "cycles": 894
+          },
+          {
+            "seed": 17,
+            "cycles": 894
+          },
+          {
+            "seed": 42,
+            "cycles": 894
+          },
+          {
+            "seed": 123,
+            "cycles": 894
+          },
+          {
+            "seed": 9241,
+            "cycles": 894
+          },
+          {
+            "seed": 2026,
+            "cycles": 894
+          }
+        ]
+      }
+    }
+  }
 }

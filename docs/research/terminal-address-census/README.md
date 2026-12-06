@@ -50,7 +50,7 @@ TAPE=docs/research/interleaved-pooled-retiming/dual16-887.json.gz
 python -O docs/research/terminal-address-census/audit.py /path/to/861.kernel.json "$TAPE"
 ```
 
-Use the same three helper checkouts and environment documented in the guarded dual16 study for the physical and CP runs. Put the guarded study's interleaved-pooled-retiming and scatter-alias-retiming directories and the compact-frontier source-frame directory on `PYTHONPATH`. The first command uses the shared solver slot.
+Use the same three helper checkouts and environment documented in the guarded dual16 study for the physical and CP runs. Set `DUAL16_GUARD` to the directory containing `rewrite.py`, `receipt.json`, and `guarded-894.json.gz` from exact revision `975b8a454f018900b642fe54ea38bb4e7a869203`. The physical run authenticates their archived bytes, independently replays the guarded 894 control on both ABIs, and verifies the reconstructed 887 control and its metadata against the same pinned receipt. An optional `--control-tape` accepts the prior ordinal kernel only if it matches that trusted record and passes fresh Machine replay. Put the guarded study's interleaved-pooled-retiming and scatter-alias-retiming directories and the compact-frontier source-frame directory on `PYTHONPATH`. The first command uses the shared solver slot.
 
 ```sh
 python scripts/build_slot.py run --slot S --who terminal-xor-census \
