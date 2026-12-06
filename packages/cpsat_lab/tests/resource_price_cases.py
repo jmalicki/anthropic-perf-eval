@@ -116,6 +116,17 @@ class ResourcePriceCases(unittest.TestCase):
                     self.assertLessEqual(len(jobs), claim.capacity * (b - a - claim.release - claim.tail + 1))
         self.assertEqual(set(cases), set(product(range(2), repeat=2)))
 
+    def test_compiled_linear_bound_matches_the_signed_counts_on_all_assignments(self):
+        model, before, after, resource, groups, _, left_one, right_one = two_groups()
+        claim = price(model, before, after, resource, *groups)
+        terms, lower = claim.linear_bound()
+        for a, b, left, right in product(range(2), range(5), range(2), range(2)):
+            values = {before.index: a, after.index: b, left_one.index: left, ~right_one.index: 1 - right}
+            selected = [claim.groups[0][left], claim.groups[1][right]]
+            jobs = len(claim.common_jobs) + sum(len(extra) for _, extra in selected)
+            expected = claim.capacity * (b - a - claim.release - claim.tail + 1) >= jobs
+            self.assertEqual(sum(c * values[v] for v, c in terms) >= lower, expected)
+
     def test_accepts_guaranteed_nonempty_signed_group_without_common_jobs(self):
         model = cp_model.CpModel()
         before = model.new_int_var(0, 1, "before")
@@ -130,6 +141,7 @@ class ResourcePriceCases(unittest.TestCase):
         resource = model.add_cumulative(slots, [1, 1], 1)
         claim = price(model, before, after, resource, group)
         self.assertEqual(claim.common_jobs, ())
+        self.assertEqual(claim.linear_bound(), (((after.index, 1), (before.index, -1)), 2))
         self.assertEqual(claim.groups, (((select.index, (slots[0].index,)), (~select.index, (slots[1].index,))),))
 
     def test_rejects_an_empty_branch_with_a_negative_signed_window(self):

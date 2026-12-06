@@ -27,4 +27,6 @@ For a proposed window bounded by `before + release` and `after - tail` inclusive
 
 For a particular selection let `n` be the common count plus the lengths of the selected extra lists. Then `capacity * (after - before - release - tail + 1) >= n`. The certificate requires a positive count in every covered selection. This matters because an empty window can have a negative signed span. Examining groups independently can miss a job that becomes compulsory only under a joint choice. The library checks a proposed window on the open model and under each single group's arms. Sampling a few complete implementations may suggest a window but does not prove any of its prices.
 
+The certified price's `linear_bound()` returns coefficient pairs in source variable coordinates and an inclusive integer lower bound. Append this row to the same open model to expose the deduction to CP-SAT. It incorporates negative selection literals, folds each group's minimum cost into the constant, and divides out a common factor using integer ceiling on the lower bound.
+
 The source model is preserved throughout. For a diagnosis on a real compiler export, compare the checked inequalities with the bound CP-SAT obtains under a matched deterministic budget. [Native application and solver measurements](../../../docs/research/resource-lag-closure/README.md)

@@ -28,7 +28,7 @@ The two endpoint implementations, all original and all alternate, suffice to *pr
 | 37 through M − 23 | LOAD, 2 | 127 | 0 | M ≥ 123 |
 | 13 through M − 28 | FLOW, 1 | 74 | 2 | M ≥ 114 + 2k |
 
-For FLOW the open-source proof identifies 74 common intervals. Each of the seven alternatives adds two distinct FLOW intervals to that window. Counting the active issues gives `M − 28 − 13 + 1 ≥ 74 + 2k`. This directly proves the coefficient on each program choice. Per-arm support sets are disjoint across groups after assigning ownership. The independent case checker agrees on every mask. Other models can have bottlenecks visible only under joint choices, so this cheaper method may recover a weaker bound. [Two-seed proposal](single-proof.json) · [Checked job IDs](single-prices.json) · [Price checker](single_choices.py) · [Library usage](../../../packages/cpsat_lab/docs/resource-lags.md)
+For FLOW the open-source proof identifies 74 common intervals. Each of the seven alternatives adds two distinct FLOW intervals to that window. Counting the active issues gives `M − 28 − 13 + 1 ≥ 74 + 2k`. This directly proves the coefficient on each program choice. Per-arm support sets are disjoint across groups after assigning ownership. The independent case checker agrees on every mask. Writing the inequalities directly from the per-choice job counts and restoring the comparison hint reproduces the exact model digest used in the price-only solver arm. Other models can have bottlenecks visible only under joint choices, so this cheaper method may recover a weaker bound. [Two-seed proposal](single-proof.json) · [Checked job IDs](single-prices.json) · [Price checker](single_choices.py) · [Library usage](../../../packages/cpsat_lab/docs/resource-lags.md)
 
 ## Which facts CP-SAT propagates
 
@@ -52,7 +52,7 @@ study=docs/research/resource-lag-closure
 export PYTHONPATH=.:packages/cpsat_lab
 python "$study/study.py"
 python "$study/single_choices.py" --discover
-python "$study/single_choices.py" --crosscheck
+python "$study/single_choices.py" --crosscheck --export-model /tmp/native-with-choice-prices.pb
 python "$study/discover.py" {0..127} > /tmp/resource-lag-cases.jsonl
 python "$study/study.py" --compress /tmp/resource-lag-cases.jsonl
 python scripts/build_slot.py run --slot S --who resource-lag-study --minutes 5 \

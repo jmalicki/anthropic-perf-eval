@@ -5,12 +5,13 @@ from dataclasses import asdict
 import gzip
 from hashlib import sha256
 import json
+from pathlib import Path
 
 from ortools.sat import cp_model_pb2 as pb
 
 from cpsat_lab import ResourceLagStep, price_unit_window, replay_resource_lags
 from native_input import HERE, SOURCE, choices
-from study import add_side
+from study import add_side, verified_hint
 
 
 def propose(raw):
@@ -79,11 +80,36 @@ def crosscheck(raw, prices, cases):
             raise ValueError(f"price disagrees with the exhaustive proof for mask {case['mask']}")
 
 
+def priced_model(raw, prices):
+    model = pb.CpModelProto.FromString(raw)
+    for price in prices:
+        terms, lower = price.linear_bound()
+        add_side(model, terms, lower)
+    return model
+
+
+def check_benchmark_model(raw, prices):
+    model = priced_model(raw, prices)
+    assignment = verified_hint(raw)
+    model.ClearField("solution_hint")
+    model.solution_hint.vars.extend(range(len(assignment)))
+    model.solution_hint.values.extend(assignment)
+    digest = sha256(model.SerializeToString(deterministic=True)).hexdigest()
+    benchmark = json.loads((HERE / "benchmark.json").read_bytes())
+    if {r["model_sha256"] for r in benchmark["results"] if r["formulation"] == "price"} != {digest}:
+        raise ValueError("direct window prices differ from the paired solver models")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--discover", action="store_true", help="regenerate both endpoint proposals")
     p.add_argument("--crosscheck", action="store_true", help="also compare with the exhaustive study")
+    p.add_argument(
+        "--export-model", type=Path, help="write the open source model with just its certified price rows added"
+    )
     args = p.parse_args()
+    if args.discover and (args.crosscheck or args.export_model):
+        p.error("--discover only produces proposals; run again to certify and export them")
     raw = gzip.decompress(SOURCE.read_bytes())
     if args.discover:
         output = propose(raw)
@@ -91,6 +117,9 @@ def main():
         prices = check(raw, json.loads((HERE / "single-proof.json").read_bytes()))
         if args.crosscheck:
             crosscheck(raw, prices, json.loads((HERE / "proof.json").read_bytes()))
+            check_benchmark_model(raw, prices)
+        if args.export_model:
+            args.export_model.write_bytes(priced_model(raw, prices).SerializeToString(deterministic=True))
         output = [asdict(price) for price in prices]
     print(json.dumps(output, indent=2, sort_keys=True))
 

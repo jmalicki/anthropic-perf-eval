@@ -1,6 +1,8 @@
 """Price an anchored unit-resource window with one case split per choice group."""
 
+from collections import Counter
 from dataclasses import dataclass
+from math import gcd
 
 from .resource_lags import _known_values, _open_paths, _paths, _relative_job_windows, _resource
 
@@ -17,6 +19,34 @@ class UnitWindowPrice:
     common_jobs: tuple[int, ...]
     # Each tuple contains a group of (selection literal, extra interval row IDs).
     groups: tuple[tuple[tuple[int, tuple[int, ...]], ...], ...]
+
+    def linear_bound(self) -> tuple[tuple[tuple[int, int], ...], int]:
+        """Return (variable, coefficient) terms and their inclusive lower bound.
+
+        The inequality applies to integer assignments of the model from which
+        this window was proved. Selection expressions use source variable IDs.
+        """
+        terms = Counter()
+        if self.target != -1:
+            terms[self.target] += self.capacity
+        if self.source != -1:
+            terms[self.source] -= self.capacity
+        lower = len(self.common_jobs) + self.capacity * (self.release + self.tail - 1)
+        for group in self.groups:
+            # The group selects exactly one arm, so its minimum charge is
+            # unconditional, even when no single job is common to all arms.
+            baseline = min(len(extra) for _, extra in group)
+            lower += baseline
+            for literal, extra in group:
+                cost = len(extra) - baseline
+                if literal < 0:
+                    # -cost * (1-x) on the left contributes a constant -cost.
+                    lower += cost
+                    terms[~literal] += cost
+                else:
+                    terms[literal] -= cost
+        divisor = gcd(*terms.values()) or 1
+        return tuple((v, c // divisor) for v, c in terms.items() if c), -(-lower // divisor)
 
 
 def price_unit_window(source, *, before, after, resource_row, release, tail, exactly_one):
