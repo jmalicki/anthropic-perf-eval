@@ -438,3 +438,32 @@ def test_joint_digit_feeds_four_level_tree_pointer(displacement, tmp_path):
     proof = check(tape, json.loads(graph.read_text()))
     assert proof.ok, proof.findings[:1]
     _replay(tape, options)
+
+
+def test_terminal_scratch_uses_the_selected_standalone_record(tmp_path):
+    options = {
+        "forest_height": 4,
+        "batch_size": 32,
+        "rounds": 10,
+        "index_form": "mirrored",
+        "values_only": True,
+        "select_bit_source": "path",
+        "use_greedy": True,
+        "execution_contract": "graded",
+        "packet_records": [{"depth": 3, "offset": 0, "fields": [2, 0, 1]}],
+    }
+    path = tmp_path / "schedule.json"
+    kwargs = args_to_build_kwargs(**options, output_json=str(path), use_git_sha=False)
+    instructions, _ = build_tick_tock_kernel_ssa(
+        **(kwargs | {"verbose": False}), _shallow_scratch_groups=[0], _shallow_scratch_fma_leaves=2
+    )
+    ops = json.loads(path.read_text())["ssa_ops"]
+    visits = [
+        op["region"]["group"]
+        for op in ops
+        if op["opcode"] == "vload"
+        and op.get("region", {}).get("round") == 8
+        and op["region"]["kind"].startswith("tree_access:")
+    ]
+    assert sorted(visits) == [group for group in (1, 2, 3) for _ in range(8)]
+    _replay(instructions, options)
