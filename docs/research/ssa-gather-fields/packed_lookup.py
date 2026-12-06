@@ -278,6 +278,7 @@ def discover(source, layout):
                 "tree_origin_field_order": origins[0],
                 "xor_mask": origins[1],
                 "writer_ids": sorted(all_writers),
+                "all_table_word_writers": [memory.writers[word] for word in words],
                 "source_vloads": [op["id"] for op in loads],
                 "known_abi_calendar_checked": schedule_checked,
                 "consumer_ports": ports,
