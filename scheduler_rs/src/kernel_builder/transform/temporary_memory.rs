@@ -71,6 +71,19 @@ impl TemporaryMemory {
         }
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         if infer_bounds {
+            // A pause or arithmetic trap could expose dirty memory before any
+            // covering restore, regardless of the address footprints.
+            if let Some(op) = program
+                .ops
+                .iter()
+                .find(|op| matches!(op.opcode, Opcode::Pause | Opcode::Div | Opcode::Mod | Opcode::Cdiv))
+            {
+                return Err(Rejection(format!(
+                    "op {} ({}) may stop before a temporary restore",
+                    op.id,
+                    op.opcode.as_str(),
+                )));
+            }
             let zero = program
                 .zero_vreg
                 .filter(|&v| v.is_scalar() && graph.def_index(v).is_none() && graph.element_of(v).is_none());
@@ -124,6 +137,10 @@ impl TemporaryMemory {
             });
         }
         Ok(Self { layout, accesses, op_count: program.ops.len(), infer_bounds })
+    }
+
+    pub(super) fn has_checked_addresses(&self) -> bool {
+        self.infer_bounds
     }
 
     /// In-range starts of writes which could cover a full vector lease, in physical order.
@@ -282,6 +299,29 @@ mod tests {
 
     fn last_store(program: &SsaProgram, region: MemRegion) -> usize {
         program.ops.iter().rposition(|op| op.writes_memory() && op.mem_loc.unwrap().region == region).unwrap()
+    }
+
+    #[test]
+    fn bounded_bank_refuses_a_pause_or_possible_arithmetic_trap() {
+        for opcode in [Opcode::Pause, Opcode::Div, Opcode::Mod, Opcode::Cdiv] {
+            let (spec, mut program) = fixture();
+            let id = program.ops.len();
+            let operation = if opcode == Opcode::Pause {
+                SsaOp::new(id, Engine::Flow, opcode, None, Vec::new())
+            } else {
+                let zero = Operand::VReg(program.zero_vreg.unwrap());
+                SsaOp::new(
+                    id,
+                    Engine::Alu,
+                    opcode,
+                    Some(VReg::scalar(program.vreg_count as u32)),
+                    vec![zero.clone(), zero],
+                )
+            };
+            program.ops.insert(last_store(&program, MemRegion::Values), operation);
+            let error = TemporaryMemory::analyze_bounded(&program, spec.n_nodes, spec.batch_size).err().unwrap();
+            assert!(error.0.contains("may stop before a temporary restore"), "{}", error.0);
+        }
     }
 
     #[test]
