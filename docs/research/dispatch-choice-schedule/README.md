@@ -112,6 +112,8 @@ and replayed for every case on both Machines at two seeds.
 
 ## Scope and reproduction
 
+The [four-lane extension](wide-lookup.md) fuses adjacent case bodies after private-word promotion. It prices the larger jump key and compares both widths with gathers on the same consumer.
+
 These optima cover the encoded reduced graphs. The live inputs already
 include the packed table and the key bits for each lane. The source IR
 producer of the table, key release times across outer pipeline stages,
