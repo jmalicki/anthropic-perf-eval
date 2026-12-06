@@ -1,6 +1,6 @@
 # Rebinding scratch on the interleaved packet tape
 
-A one-cycle scratch reuse guard gives a **932-cycle** schedule for the
+A one-cycle reuse guard between scratch components gives a **932-cycle** schedule for the
 [interleaved R3/R5/R9 program](../interleaved-fixed-retiming/README.md).
 The same retimer gives 965 on the original binding. The verified lower bound
 drops from 901 to 880 under the new binding.
@@ -9,13 +9,14 @@ drops from 901 to 880 under the new binding.
 | --- | ---: | ---: | ---: |
 | Original | 884 | 901 | 965 |
 | Two implicated ADD_IMM result components | 884 | 901 | 964 |
-| One-cycle reuse guard | 731 | 880 | 932 |
+| One-cycle guard between components | 731 | 880 | 932 |
 
 The allocator translates groups of reaching word versions whose relative
 offsets are determined by contiguous physical operands. It preserves
 pre-bundle reads and post-bundle writes. The guarded first-fit allocator
 relocated 8,317 of 9,746 components within 1,536 words with single-blocker
-repair enabled. The reaching-word checker verified 144,952 read lanes at the
+repair enabled. The guard applies between independently placed components.
+The reaching-word checker verified 144,952 read lanes at the
 source clocks. The 21 initially read words have initial value zero under both
 machines. Independent lifting finds identical memory footprints on both
 bindings and both ABIs. The memory graph retains all 42,441 edges and its

@@ -139,11 +139,10 @@ pub(crate) struct StaticPaths {
 /// # Returns
 /// Heads and tails indexed like `ops`.
 pub(crate) fn static_paths(ops: &[SsaOp], zero_latency_out: &HashSet<usize>) -> StaticPaths {
-    dependency_paths(ops, zero_latency_out, |_, _| true).expect("dependency graph has a cycle")
+    dependency_paths(ops, zero_latency_out, None, |_, _| true).expect("dependency graph has a cycle")
 }
 
-/// The projection has two graphs so no path can use one implementation to strengthen
-/// a mandatory node and then pass that strengthening into a different implementation.
+/// Lower bounds on issue clocks and time remaining, conditional on each operation being present.
 pub(crate) fn projected_paths(
     ops: &[SsaOp],
     expansion: Option<&Expansion>,
@@ -151,21 +150,59 @@ pub(crate) fn projected_paths(
     zero_latency_out: &HashSet<usize>,
 ) -> Option<StaticPaths> {
     if expansion.is_none() && omitted.is_empty() {
-        return dependency_paths(ops, zero_latency_out, |_, _| true);
+        return dependency_paths(ops, zero_latency_out, None, |_, _| true);
     }
     let owner = |i: usize| expansion.and_then(|e| e.optional[i].as_ref());
     let retained = |i| !omitted.contains(&i) && !matches!(owner(i), Some(Optional::Producer { .. }));
+    // An active predecessor in every implementation can constrain a common join,
+    // even when no individual predecessor is mandatory. The same rule in
+    // reverse applies to an output consumed in every implementation.
+    if let Some(e) = expansion.filter(|e| !e.groups.is_empty()) {
+        let compatible = |p: usize, s: usize| {
+            retained(p) && retained(s) && !matches!((owner(p), owner(s)),
+                (Some(Optional::Impl { g: a, k: x }), Some(Optional::Impl { g: b, k: y })) if a == b && x != y)
+        };
+        if let Some(paths) = dependency_paths(ops, zero_latency_out, Some(e), compatible) {
+            return Some(paths);
+        }
+    }
+    // Alternative dependency orders can make the union cyclic. Its simpler
+    // guarded projections still give independently valid distances.
     let keep = |p, s, boundary| {
         retained(p) && retained(s) && (owner(boundary).is_none() || owner(p) == owner(s))
     };
-    let head = dependency_paths(ops, zero_latency_out, |p, s| keep(p, s, p))?.head;
-    let tail = dependency_paths(ops, zero_latency_out, |p, s| keep(p, s, s))?.tail;
+    let head = dependency_paths(ops, zero_latency_out, None, |p, s| keep(p, s, p))?.head;
+    let tail = dependency_paths(ops, zero_latency_out, None, |p, s| keep(p, s, s))?.tail;
     Some(StaticPaths { head, tail })
+}
+
+/// For any active job, every mandatory neighbor and every neighbor in its own
+/// implementation is present. For another group, one implementation is present:
+/// within each arm take the largest known lag, then take the cheapest arm.
+/// An arm without an edge contributes zero. The argument works in either direction.
+fn adjacent_floor(values: &[i64], edges: &[(usize, i64)], node: usize, choices: Option<&Expansion>) -> i64 {
+    let Some(expansion) = choices else {
+        return edges.iter().map(|&(p, lag)| values[p] + lag).max().unwrap_or(0);
+    };
+    let mut floor = 0;
+    let mut alternatives: BTreeMap<usize, Vec<i64>> = BTreeMap::new();
+    for &(p, lag) in edges {
+        let distance = values[p] + lag;
+        let neighbor = expansion.optional[p].as_ref();
+        if neighbor.is_none() || neighbor == expansion.optional[node].as_ref() {
+            floor = floor.max(distance);
+        } else if let Some(&Optional::Impl { g, k }) = neighbor {
+            let arms = alternatives.entry(g).or_insert_with(|| vec![0; expansion.groups[g].implementations.len()]);
+            arms[k] = arms[k].max(distance);
+        }
+    }
+    alternatives.values().filter_map(|arms| arms.iter().min()).copied().fold(floor, i64::max)
 }
 
 fn dependency_paths(
     ops: &[SsaOp],
     zero_latency_out: &HashSet<usize>,
+    choices: Option<&Expansion>,
     keep: impl Fn(usize, usize) -> bool,
 ) -> Option<StaticPaths> {
     let n = ops.len();
@@ -211,15 +248,11 @@ fn dependency_paths(
     }
     let mut head = vec![0i64; n];
     for &i in &order {
-        for &(p, l) in &preds[i] {
-            head[i] = head[i].max(head[p] + l);
-        }
+        head[i] = adjacent_floor(&head, &preds[i], i, choices);
     }
     let mut tail = vec![0i64; n];
     for &i in order.iter().rev() {
-        for &(s, l) in &succs[i] {
-            tail[i] = tail[i].max(tail[s] + l);
-        }
+        tail[i] = adjacent_floor(&tail, &succs[i], i, choices);
     }
     Some(StaticPaths { head, tail })
 }
@@ -251,6 +284,8 @@ pub(crate) fn min_work(ops: &[SsaOp], idx: usize, engine: RowEngine, classes: &O
 /// The strongest constant row: `makespan >= bound`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StaticBound {
+    pub(crate) work: i64,
+    pub(crate) capacity: i64,
     pub(crate) bound: i64,
     pub(crate) engine: RowEngine,
     pub(crate) t: i64,
@@ -318,7 +353,7 @@ pub(crate) fn projected_bound(
                     continue;
                 }
                 let bound = t as i64 + q as i64 + (work + cap - 1) / cap;
-                let candidate = StaticBound { bound, engine, t: t as i64, q: q as i64 };
+                let candidate = StaticBound { bound, engine, t: t as i64, q: q as i64, work, capacity: cap };
                 if best.map_or(true, |b| (bound, std::cmp::Reverse(candidate.engine)) > (b.bound, std::cmp::Reverse(b.engine))) {
                     best = Some(candidate);
                 }
@@ -1240,6 +1275,48 @@ mod tests {
         let paths = projected_paths(&ops, Some(&expansion), &HashSet::from([8]), &HashSet::new()).unwrap();
         assert_eq!(paths.head, [0, 1, 2, 0, 1, 1, 1, 0, 0]);
         assert_eq!(paths.tail, [0, 2, 1, 0, 1, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn projected_joins_match_or_relax_every_selected_dag() {
+        use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+        let group = || AltGroup {
+            inline_ops: vec![], outputs: vec![], address_bindings: vec![],
+            implementations: (0..2).map(|_| AltImpl { name: String::new(), ops: vec![], outputs: vec![] }).collect(),
+        };
+        let expansion = Expansion {
+            optional: vec![
+                None, Some(Optional::Impl { g: 0, k: 0 }), Some(Optional::Impl { g: 0, k: 1 }),
+                None, Some(Optional::Impl { g: 1, k: 0 }), Some(Optional::Impl { g: 1, k: 1 }), None,
+            ],
+            groups: vec![group(), group()], ..Default::default()
+        };
+        let edges = [(0,1), (0,2), (1,3), (2,3), (3,4), (3,5), (4,6), (5,6)];
+        let empty = HashSet::new();
+        for mask in 0..1 << edges.len() {
+            let mut ops: Vec<_> = (0..7).map(|id| op(id, Engine::Load, Opcode::Load, &[])).collect();
+            for (bit, &(source, target)) in edges.iter().enumerate() {
+                if mask & (1 << bit) != 0 { ops[target].dep_ids.insert(source); }
+            }
+            let inferred = projected_paths(&ops, Some(&expansion), &empty, &empty).unwrap();
+            for first in 0..2 {
+                for second in 0..2 {
+                    let active = [true, first == 0, first == 1, true, second == 0, second == 1, true];
+                    let exact = dependency_paths(&ops, &empty, None, |p, s| active[p] && active[s]).unwrap();
+                    for i in 0..7 {
+                        if active[i] {
+                            assert!(inferred.head[i] <= exact.head[i] && inferred.tail[i] <= exact.tail[i]);
+                        }
+                    }
+                }
+            }
+            if mask == (1 << edges.len()) - 1 {
+                assert_eq!((inferred.head[6], inferred.tail[0]), (4, 4));
+                let omitted = HashSet::from([1]);
+                let relaxed = projected_paths(&ops, Some(&expansion), &omitted, &empty).unwrap();
+                assert_eq!((relaxed.head[6], relaxed.tail[0]), (2, 0));
+            }
+        }
     }
 
     #[test]

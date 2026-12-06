@@ -1,0 +1,9 @@
+{"tape_digest": "3fa8ef6bee61d7e8bd8f219ec0edef5f0a2fd11d26fea48d61d4fa35ce600dbc", "engine_counts": {"alu": 10485, "valu": 5275, "load": 1655, "store": 134, "flow": 861, "debug": 0}}
+{"layout": "problem", "seed": 1, "cycles": 883}
+{"layout": "problem", "seed": 67, "cycles": 883}
+{"layout": "problem", "seed": 123, "cycles": 883}
+{"layout": "problem", "seed": 9241, "cycles": 883}
+{"layout": "upstream.tests.frozen_problem", "seed": 1, "cycles": 883}
+{"layout": "upstream.tests.frozen_problem", "seed": 67, "cycles": 883}
+{"layout": "upstream.tests.frozen_problem", "seed": 123, "cycles": 883}
+{"layout": "upstream.tests.frozen_problem", "seed": 9241, "cycles": 883}

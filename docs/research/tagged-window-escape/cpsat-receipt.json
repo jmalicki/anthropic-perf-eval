@@ -1,0 +1,198 @@
+{
+  "tagged": [
+    {
+      "status": "FEASIBLE",
+      "objective": 886.0,
+      "bound": 884.0,
+      "deterministic_time": 3.066940490966266,
+      "stop": "dtime",
+      "branches": 14679,
+      "first_incumbent": {
+        "objective": 886,
+        "deterministic_time": 0.016741125999965224
+      },
+      "model_variables": 18415,
+      "model_constraints": 159460,
+      "arm": "baseline",
+      "source_sha256": "940c4e25bd1067d309db05dbae9609d7e787277df8cbec1542c85863c75fe3b6",
+      "audits": [
+        {
+          "overlap_pairs": 23908,
+          "same_tick_pairs": 1
+        },
+        {
+          "overlap_pairs": 23651,
+          "same_tick_pairs": 1
+        }
+      ],
+      "configured_deterministic_time": 2,
+      "candidate_cycles": 886,
+      "candidate_sha256": "940c4e25bd1067d309db05dbae9609d7e787277df8cbec1542c85863c75fe3b6",
+      "symbolic_both_abis": true
+    },
+    {
+      "status": "FEASIBLE",
+      "objective": 886.0,
+      "bound": 885.0,
+      "deterministic_time": 3.073569583392757,
+      "stop": "dtime",
+      "branches": 14707,
+      "first_incumbent": {
+        "objective": 886,
+        "deterministic_time": 0.03245036199996204
+      },
+      "model_variables": 18415,
+      "model_constraints": 159460,
+      "window_escape": {
+        "probes": [
+          {
+            "rounds": 1,
+            "deadlines": 3367,
+            "windows": 2,
+            "conflict": {
+              "engine": "load",
+              "first": 0,
+              "last": 5,
+              "operations": [
+                0,
+                1,
+                2,
+                3,
+                6,
+                8,
+                9,
+                11,
+                12,
+                19,
+                20,
+                30,
+                31
+              ]
+            },
+            "horizon": 884
+          },
+          {
+            "rounds": 0,
+            "deadlines": 0,
+            "windows": 0,
+            "horizon": 885
+          },
+          {
+            "rounds": 0,
+            "deadlines": 0,
+            "windows": 0,
+            "horizon": 886
+          }
+        ],
+        "guarded_deadlines": 0
+      },
+      "arm": "escape",
+      "source_sha256": "940c4e25bd1067d309db05dbae9609d7e787277df8cbec1542c85863c75fe3b6",
+      "audits": [
+        {
+          "overlap_pairs": 23908,
+          "same_tick_pairs": 1
+        },
+        {
+          "overlap_pairs": 23651,
+          "same_tick_pairs": 1
+        }
+      ],
+      "configured_deterministic_time": 2,
+      "candidate_cycles": 886,
+      "candidate_sha256": "940c4e25bd1067d309db05dbae9609d7e787277df8cbec1542c85863c75fe3b6",
+      "symbolic_both_abis": true
+    }
+  ],
+  "independent": [
+    {
+      "status": "OPTIMAL",
+      "objective": 884.0,
+      "bound": 884.0,
+      "deterministic_time": 0.01416508899997226,
+      "stop": "proof",
+      "branches": 0,
+      "first_incumbent": {
+        "objective": 884,
+        "deterministic_time": 0.01416508899997226
+      },
+      "model_variables": 18777,
+      "model_constraints": 172231,
+      "arm": "baseline",
+      "source_sha256": "9ef430a92f9364764610bc9ab7c8042475703326353f82f9e6e7182a2e347430",
+      "audits": [
+        {
+          "overlap_pairs": 47954,
+          "same_tick_pairs": 2
+        },
+        {
+          "overlap_pairs": 47953,
+          "same_tick_pairs": 2
+        }
+      ],
+      "configured_deterministic_time": 2,
+      "candidate_cycles": 884,
+      "candidate_sha256": "9ef430a92f9364764610bc9ab7c8042475703326353f82f9e6e7182a2e347430",
+      "symbolic_both_abis": true
+    },
+    {
+      "status": "OPTIMAL",
+      "objective": 884.0,
+      "bound": 884.0,
+      "deterministic_time": 0.01416508899997226,
+      "stop": "proof",
+      "branches": 0,
+      "first_incumbent": {
+        "objective": 884,
+        "deterministic_time": 0.01416508899997226
+      },
+      "model_variables": 18777,
+      "model_constraints": 172231,
+      "window_escape": {
+        "probes": [
+          {
+            "rounds": 0,
+            "deadlines": 0,
+            "windows": 0,
+            "horizon": 884
+          }
+        ],
+        "guarded_deadlines": 0
+      },
+      "arm": "escape",
+      "source_sha256": "9ef430a92f9364764610bc9ab7c8042475703326353f82f9e6e7182a2e347430",
+      "audits": [
+        {
+          "overlap_pairs": 47954,
+          "same_tick_pairs": 2
+        },
+        {
+          "overlap_pairs": 47953,
+          "same_tick_pairs": 2
+        }
+      ],
+      "configured_deterministic_time": 2,
+      "candidate_cycles": 884,
+      "candidate_sha256": "9ef430a92f9364764610bc9ab7c8042475703326353f82f9e6e7182a2e347430",
+      "symbolic_both_abis": true
+    }
+  ],
+  "tagged_value_dependencies": {
+    "floor": 879,
+    "guarded_deadlines": 0,
+    "probes": [
+      {
+        "deadlines": 0,
+        "horizon": 879,
+        "rounds": 0,
+        "windows": 0
+      },
+      {
+        "deadlines": 0,
+        "horizon": 886,
+        "rounds": 0,
+        "windows": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,686 @@
+{
+  "forced": {
+    "instrs_sha256": "4a6ca545fd907c3d158253228523a79df54a67b2263d72165ce21d8deb94e7c2",
+    "replay": [
+      {
+        "abi": "problem",
+        "baseline_cycles": 883,
+        "seed": 0,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10515,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "problem",
+        "baseline_cycles": 883,
+        "seed": 1,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10515,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "problem",
+        "baseline_cycles": 883,
+        "seed": 67,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10515,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "problem",
+        "baseline_cycles": 883,
+        "seed": 123,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10515,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "problem",
+        "baseline_cycles": 883,
+        "seed": 9241,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10515,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "baseline_cycles": 883,
+        "seed": 0,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10515,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "baseline_cycles": 883,
+        "seed": 1,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10515,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "baseline_cycles": 883,
+        "seed": 67,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10515,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "baseline_cycles": 883,
+        "seed": 123,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10515,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "baseline_cycles": 883,
+        "seed": 9241,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10515,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      }
+    ]
+  },
+  "kernel_sha256": "d282b6b6b705427dfad2ebf1f29a06e04421fc46de2663552d84b884ebb41213",
+  "matched_source": {
+    "group": 31,
+    "iter": 3,
+    "phase": "tree_access",
+    "round": 14,
+    "tree_depth": 3
+  },
+  "matched_strategy": "dense-rebind",
+  "offers": [
+    {
+      "blocked_original_destinations": [
+        843,
+        844,
+        845,
+        846,
+        847,
+        848
+      ],
+      "case_xor_sha256": "ec4954eb18a186027d3a54f1f07c4621bc7eb59c4b85f7da5cb619e09f40aef7",
+      "cut": 554,
+      "rebound_source_slots": [
+        [
+          [
+            565,
+            "valu",
+            2
+          ],
+          [
+            "multiply_add",
+            841,
+            273,
+            49,
+            41
+          ]
+        ]
+      ],
+      "root_input_producers": [
+        [
+          549,
+          "alu",
+          0
+        ],
+        [
+          549,
+          "alu",
+          1
+        ],
+        [
+          549,
+          "alu",
+          2
+        ],
+        [
+          549,
+          "alu",
+          3
+        ],
+        [
+          549,
+          "alu",
+          4
+        ],
+        [
+          549,
+          "alu",
+          5
+        ],
+        [
+          549,
+          "alu",
+          6
+        ],
+        [
+          549,
+          "alu",
+          7
+        ]
+      ],
+      "root_input_words": [
+        265,
+        266,
+        267,
+        268,
+        269,
+        270,
+        271,
+        272
+      ],
+      "source": {
+        "group": 26,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "strategy": "dense-rebind",
+      "xor_destinations": [
+        273,
+        274,
+        275,
+        276,
+        277,
+        278,
+        279,
+        280
+      ]
+    },
+    {
+      "blocked_original_destinations": [
+        417,
+        418,
+        419,
+        420,
+        421,
+        422,
+        423,
+        424
+      ],
+      "case_xor_sha256": "49eac8ea55a543f1f2fda53319b29a64198259599daf15c855bc912e1eaca556",
+      "cut": 580,
+      "rebound_source_slots": [
+        [
+          [
+            593,
+            "valu",
+            2
+          ],
+          [
+            "multiply_add",
+            873,
+            273,
+            49,
+            41
+          ]
+        ]
+      ],
+      "root_input_producers": [
+        [
+          578,
+          "valu",
+          0
+        ],
+        [
+          578,
+          "valu",
+          0
+        ],
+        [
+          578,
+          "valu",
+          0
+        ],
+        [
+          578,
+          "valu",
+          0
+        ],
+        [
+          578,
+          "valu",
+          0
+        ],
+        [
+          578,
+          "valu",
+          0
+        ],
+        [
+          578,
+          "valu",
+          0
+        ],
+        [
+          578,
+          "valu",
+          0
+        ]
+      ],
+      "root_input_words": [
+        353,
+        354,
+        355,
+        356,
+        357,
+        358,
+        359,
+        360
+      ],
+      "source": {
+        "group": 27,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "strategy": "dense-rebind",
+      "xor_destinations": [
+        273,
+        274,
+        275,
+        276,
+        277,
+        278,
+        279,
+        280
+      ]
+    },
+    {
+      "blocked_original_destinations": [
+        729,
+        730,
+        731,
+        732,
+        733,
+        734,
+        735,
+        736
+      ],
+      "case_xor_sha256": "171094a84f2dba9f48f17412564c5118f8447a72a73c782c9df1b8cc5fef08ad",
+      "cut": 846,
+      "rebound_source_slots": [
+        [
+          [
+            858,
+            "valu",
+            0
+          ],
+          [
+            "multiply_add",
+            1,
+            193,
+            49,
+            41
+          ]
+        ]
+      ],
+      "root_input_producers": [
+        [
+          844,
+          "valu",
+          2
+        ],
+        [
+          844,
+          "valu",
+          2
+        ],
+        [
+          844,
+          "valu",
+          2
+        ],
+        [
+          844,
+          "valu",
+          2
+        ],
+        [
+          844,
+          "valu",
+          2
+        ],
+        [
+          844,
+          "valu",
+          2
+        ],
+        [
+          844,
+          "valu",
+          2
+        ],
+        [
+          844,
+          "valu",
+          2
+        ]
+      ],
+      "root_input_words": [
+        201,
+        202,
+        203,
+        204,
+        205,
+        206,
+        207,
+        208
+      ],
+      "source": {
+        "group": 29,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "strategy": "dense-rebind",
+      "xor_destinations": [
+        193,
+        194,
+        195,
+        196,
+        197,
+        198,
+        199,
+        200
+      ]
+    },
+    {
+      "blocked_original_destinations": [
+        169,
+        170,
+        171,
+        172,
+        173,
+        174,
+        175,
+        176
+      ],
+      "case_xor_sha256": "4a6ca545fd907c3d158253228523a79df54a67b2263d72165ce21d8deb94e7c2",
+      "cut": 854,
+      "rebound_source_slots": [
+        [
+          [
+            862,
+            "valu",
+            0
+          ],
+          [
+            "multiply_add",
+            1,
+            185,
+            49,
+            41
+          ]
+        ]
+      ],
+      "root_input_producers": [
+        [
+          852,
+          "valu",
+          0
+        ],
+        [
+          852,
+          "valu",
+          0
+        ],
+        [
+          852,
+          "valu",
+          0
+        ],
+        [
+          852,
+          "valu",
+          0
+        ],
+        [
+          852,
+          "valu",
+          0
+        ],
+        [
+          852,
+          "valu",
+          0
+        ],
+        [
+          852,
+          "valu",
+          0
+        ],
+        [
+          852,
+          "valu",
+          0
+        ]
+      ],
+      "root_input_words": [
+        257,
+        258,
+        259,
+        260,
+        261,
+        262,
+        263,
+        264
+      ],
+      "source": {
+        "group": 31,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "strategy": "dense-rebind",
+      "xor_destinations": [
+        185,
+        186,
+        187,
+        188,
+        189,
+        190,
+        191,
+        192
+      ]
+    }
+  ],
+  "optional": {
+    "instrs_sha256": "4a6ca545fd907c3d158253228523a79df54a67b2263d72165ce21d8deb94e7c2",
+    "selected": "case-xor"
+  },
+  "source_sha256": "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b",
+  "unchanged": {
+    "instrs_sha256": "4744e3d7be07db9edd2ef2e36aac2977b662d873ccda693cd1c3f96379441acd",
+    "replay": [
+      {
+        "abi": "problem",
+        "baseline_cycles": 883,
+        "seed": 0,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10523,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "problem",
+        "baseline_cycles": 883,
+        "seed": 1,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10523,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "problem",
+        "baseline_cycles": 883,
+        "seed": 67,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10523,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "problem",
+        "baseline_cycles": 883,
+        "seed": 123,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10523,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "problem",
+        "baseline_cycles": 883,
+        "seed": 9241,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10523,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "baseline_cycles": 883,
+        "seed": 0,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10523,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "baseline_cycles": 883,
+        "seed": 1,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10523,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "baseline_cycles": 883,
+        "seed": 67,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10523,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "baseline_cycles": 883,
+        "seed": 123,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10523,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "baseline_cycles": 883,
+        "seed": 9241,
+        "trial_cycles": 903,
+        "trial_issues": {
+          "alu": 10523,
+          "flow": 864,
+          "load": 1659,
+          "store": 95,
+          "valu": 5275
+        }
+      }
+    ]
+  }
+}
