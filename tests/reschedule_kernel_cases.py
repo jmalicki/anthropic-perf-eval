@@ -704,3 +704,23 @@ def test_independent_cli_only_writes_tapes_meeting_target(monkeypatch, tmp_path,
     if output.exists():
         emitted = json.loads(output.read_text())
         assert kernel_lift.simulator_cycles(emitted["instrs"]) == 2
+
+
+def test_split_scalar_producers_offer_only_the_vector_readers_reaching_values():
+    from scripts.research.constant_issue_repair import checked_ops
+    from scripts.research.retiming_revectorization import alu_octets
+
+    lanes = [slot for _, slot in _physical_octet()]
+    reader = ["vstore", 64, 0]
+    other = ["+", 3, 67, 68]
+
+    def candidates(last_early, read_bundle):
+        tape = [{"alu": lanes[:4]}, {"alu": lanes[4:]}]
+        if last_early:
+            tape.append({"alu": [other]})
+        tape.append(read_bundle)
+        return alu_octets(checked_ops({"instrs": tape}))
+
+    assert candidates(False, {"alu": [other], "store": [reader]}) == (tuple(range(8)),)
+    assert candidates(True, {"store": [reader]}) == ()
+    assert candidates(False, {"store": [["store", 64, 0]]}) == ()
