@@ -151,28 +151,39 @@ def compile_program(layout, mode, *, hoist=False):
     return p
 
 
-def solve(programs, budget):
+def solve(programs, budget, *, capacities=CAP, bounds="windows"):
+    if bounds not in {"windows", "none", "counts", "floor"}:
+        raise ValueError("unknown issue-bound formulation")
     model = cp_model.CpModel()
     horizon = min(len(p.ops) for p in programs.values())
     end = model.new_int_var(0, horizon, "cycles")
     choose, starts = {}, {}
     intervals = defaultdict(list)
     graphs = {}
+    floors = []
     for label, p in programs.items():
         choose[label] = take = model.new_bool_var(label)
         starts[label] = ss = [model.new_int_var(0, horizon - 1, f"{label}{i}") for i in range(len(p.ops))]
         heads, tails, floor = issue_windows(
-            [{j: 1 for j in op.parents} for op in p.ops], [op.engine for op in p.ops], CAP
+            [{j: 1 for j in op.parents} for op in p.ops], [op.engine for op in p.ops], capacities
         )
         graphs[label] = digest(
             {
-                "capacities": CAP,
+                "capacities": capacities,
                 "ops": [(op.engine, op.slot, sorted(op.parents)) for op in p.ops],
                 "heads": heads,
                 "tails": tails,
                 "floor": floor,
             }
         )
+        if bounds != "windows":
+            heads, tails = [0] * len(p.ops), [0] * len(p.ops)
+            if bounds == "none":
+                floor = 1
+            elif bounds == "counts":
+                counts = Counter(op.engine for op in p.ops)
+                floor = max((count + capacities[e] - 1) // capacities[e] for e, count in counts.items())
+        floors.append(floor)
         model.add(end >= floor).only_enforce_if(take)
         for i, op in enumerate(p.ops):
             model.add(ss[i] >= heads[i]).only_enforce_if(take)
@@ -182,8 +193,10 @@ def solve(programs, budget):
             for j in op.parents:
                 model.add(ss[i] > ss[j]).only_enforce_if(take)
     model.add_exactly_one(choose.values())
+    if bounds in ("counts", "floor"):
+        model.add(end >= min(floors))
     for engine, tasks in intervals.items():
-        model.add_cumulative(tasks, [1] * len(tasks), CAP[engine])
+        model.add_cumulative(tasks, [1] * len(tasks), capacities[engine])
     model.minimize(end)
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
@@ -200,7 +213,7 @@ def solve(programs, budget):
             raise ValueError("broken SSA dependence")
         slots = tape[ticks[i]].setdefault(op.engine, [])
         slots.append(op.slot)
-        if len(slots) > CAP[op.engine]:
+        if len(slots) > capacities[op.engine]:
             raise ValueError("overfull issue cycle")
     return (
         name,

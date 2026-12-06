@@ -277,10 +277,10 @@ pub enum MakespanRows {
 #[serde(rename_all = "snake_case")]
 pub enum SymmetryRows {
     /// The rows emission declares (`sym_ord_*` from `symmetry_hint.ordering_group`,
-    /// `sym_lex_*` from `symmetry_hint.lexicographic_stream`), unchecked (default).
-    #[default]
+    /// `sym_lex_*` from `symmetry_hint.lexicographic_stream`), unchecked.
     Declared,
-    /// No ordering rows.
+    /// No ordering rows (default).
+    #[default]
     None,
     /// Only rows justified by a swap of structurally identical groups (`group_symmetry.rs`):
     /// one anchor op per group, groups of an orbit in a chain. Replaces the declared rows and
@@ -357,7 +357,7 @@ pub struct CpsatTuning {
     pub ignore_subsolvers: Vec<String>,
     /// Objective: makespan with the sum-of-cycles tie-breaker (default) or makespan alone.
     pub objective: CpsatObjective,
-    /// Cap every op's ALAP at `greedy cycle + slack` (default `Some(15)`). The cap is a search
+    /// Cap every op's ALAP at `greedy cycle + slack` (default off). The cap is a search
     /// restriction, not a valid bound: a schedule that runs some op more than `slack` cycles
     /// later than the greedy did is outside the model. `None` (JSON `null`) removes the cap;
     /// ALAP then comes from the horizon alone.
@@ -414,6 +414,8 @@ pub struct CpsatTuning {
     pub boolean_select_fma: bool,
     /// Offer a FLOW select when both Boolean FMA arms are already supplied.
     pub supplied_affine_select: bool,
+    /// Offer an affine carrier with its gather displacement folded into shared select palettes.
+    pub carrier_rebias: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
@@ -424,7 +426,10 @@ pub struct CpsatTuning {
     pub constant_materialization: bool,
     /// Also offer region-wide shared scalar and vector constant recipes.
     pub shared_constant_dag: bool,
-    /// Symmetry-breaking ordering rows (default: the ones emission declares). See [`SymmetryRows`].
+    /// Offer existing typed scalar words as explicit additive constant operands.
+    #[serde(default)]
+    pub resident_scalar_const: bool,
+    /// Symmetry-breaking ordering rows (default: none). See [`SymmetryRows`].
     pub symmetry_rows: SymmetryRows,
     /// Seed for CP-SAT (default: `None`, CP-SAT's own default).
     /// Reproducible parallel search requires deterministic interleaving and a solve that
@@ -557,7 +562,7 @@ impl Default for CpsatTuning {
             extra_subsolvers: Vec::new(),
             ignore_subsolvers: Vec::new(),
             objective: CpsatObjective::default(),
-            greedy_alap_slack: Some(15),
+            greedy_alap_slack: None,
             horizon_at_least_max_latency_path: true,
             horizon_at_least_num_ops: true,
             makespan_interval: false,
@@ -575,12 +580,14 @@ impl Default for CpsatTuning {
             issue_hint_target: None,
             boolean_select_fma: false,
             supplied_affine_select: false,
+            carrier_rebias: false,
             affine_bit_join: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
             constant_materialization: false,
             shared_constant_dag: false,
-            symmetry_rows: SymmetryRows::Declared,
+            resident_scalar_const: false,
+            symmetry_rows: SymmetryRows::None,
             random_seed: None,
             choice_restrictions: ChoiceRestrictions::default(),
             makespan_lower_bound: None,

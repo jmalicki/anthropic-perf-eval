@@ -13,6 +13,7 @@ use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::constant_dag;
 use super::graph::SsaGraph;
 use super::pure_cse::supported;
+use super::supplied_affine_select::{constant_producers, valid_constant_menus};
 use super::values::{MemoryLayout, ValueFacts};
 
 /// Entry header literal promises must come from the caller's memory ABI.
@@ -78,7 +79,26 @@ fn offer_impl(
         return Ok(0);
     }
     let facts = ValueFacts::uniform_words(&graph, Some(zero));
-    if shared && !constant_dag::valid_literal_menus(&graph, &facts) {
+    // The address and uniform-word facts use nominal ConstChoice values.
+    // Prove the physical encodings and every possible tagged supplier first,
+    // including later tags that can become visible after optional DCE.
+    let canonical_literals = ctx.ops.iter().all(|op| {
+        let positional_menu = match (op.opcode, op.const_alternatives.as_deref()) {
+            (Opcode::ConstChoice, Some([ConstEncoding::Load, ConstEncoding::AddImm { .. }, alu @ ..])) => {
+                alu.iter().all(|entry| entry.alu_opcode().is_some())
+            }
+            (Opcode::ConstChoice, _) => false,
+            (_, menu) => menu.is_none(),
+        };
+        positional_menu
+            && op.produces_constant.is_none_or(|tag| {
+                op.dest.and_then(|dest| facts.value(&graph, dest)).map(|word| word as u32) == Some(tag as u32)
+            })
+    });
+    if !canonical_literals
+        || !valid_constant_menus(&graph, Some(zero), &facts, &constant_producers(&graph), true)
+        || (shared && !constant_dag::valid_literal_menus(&graph, &facts))
+    {
         if trace {
             eprintln!("constant DAG: an input const choice does not prove all of its encodings");
         }
@@ -668,6 +688,24 @@ mod tests {
         compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
         assert_eq!(offer(&mut ctx, &promise(), MemoryLayout::problem(0), &[], None).unwrap(), 1);
         assert_eq!(ctx.alt_groups[0].outputs.len(), 1);
+    }
+
+    #[test]
+    fn refuses_nominal_constants_that_a_native_encoding_can_change() {
+        let mut ctx = fixture(false, false);
+        let op = ctx.ops.iter_mut().find(|op| op.produces_constant == Some(6)).unwrap();
+        op.const_alternatives = Some(vec![
+            ConstEncoding::Load,
+            ConstEncoding::AddImm { value: 6 },
+            ConstEncoding::Add { a_value: 13, b_value: 13 },
+        ]);
+        let mut header = [None; VLEN];
+        header[0] = Some(K as u32);
+        let layout = MemoryLayout::problem_with_tree(31, 8);
+        let original_defs = ctx.vreg_def.clone();
+        assert_eq!(offer(&mut ctx, &header, layout, &[], None).unwrap(), 0);
+        assert!(ctx.alt_groups.is_empty());
+        assert_eq!(ctx.vreg_def, original_defs);
     }
 
     #[test]
