@@ -17,6 +17,7 @@ p.add_argument("--out", type=Path, required=True)
 p.add_argument("--audit", type=Path)
 p.add_argument("--full-bias-groups", type=int, default=0)
 p.add_argument("--strip-unused", action="store_true")
+p.add_argument("--packed-stage", action="store_true")
 args = p.parse_args()
 sys.path.insert(0, str(args.migrate_dir))
 import migrate
@@ -244,15 +245,36 @@ for block in range(2, 32):
     half = block // 2
     block_offsets[block] = alu("+", block_offsets[half], block_offsets[block - half])
 base_addresses = {d: indices if d == 0 else alu("+", indices, v) for d, v in lane_offsets.items()}
+witness = {}
 for target, old in sorted(role.items()):
-    block, lane = divmod(target, 8)
-    addr = base_addresses[lane] if block == 0 else alu("+", base_addresses[lane], block_offsets[block])
     ref, index = stage[old]
     writer = node(ref)
     source = writer.word(2, index)
     assert source is not None
+    witness[target] = (writer.tick, source)
+packed = set()
+for block in range(32) if args.packed_stage else ():
+    start = block * 8
+    if start + 5 in witness:
+        continue
+    rows = [witness[start + i] for i in range(3)]
+    src = tuple(v for _, v in rows)
+    if len({vm.origins[v] - i for i, v in enumerate(src)}) != 1:
+        continue
+    tick = max(t for t, _ in rows)
+    addr = indices if not block else alu("+", indices, block_offsets[block])
+    store = add("store", ["vstore", 0, 0], [], [(addr,), (*src, None, None, None, None, None)])
+    new_stores[tick].append(store)
+    packed.add(block)
+if args.packed_stage:
+    print("packed staging windows", sorted(packed), flush=True)
+for target, (tick, source) in sorted(witness.items()):
+    block, lane = divmod(target, 8)
+    if block in packed:
+        continue
+    addr = base_addresses[lane] if block == 0 else alu("+", base_addresses[lane], block_offsets[block])
     store = add("store", ["store", 0, 0], [], [(addr,), (source,)])
-    new_stores[writer.tick].append(store)
+    new_stores[tick].append(store)
 for ref in migrate.STORE:
     del vm.instructions[key(ref)]
 

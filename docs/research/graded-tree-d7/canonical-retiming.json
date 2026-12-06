@@ -54,5 +54,43 @@
     "peak": 1106,
     "components": 10065,
     "checked_word_reads": 146167
+  },
+  "packed_stage": {
+    "source_sha256": "e7a9ea9d7df853d99d7fd5f7be411a3444346bd9c9afe84aa074ca75cdaa8cf6",
+    "digest": "4eb3110b1288970bcd2698373bc8b3aae0dc45ace7255ad00314fd29694caf9c",
+    "cycles": 893,
+    "source_cycles": 1280,
+    "audits": [
+      {
+        "overlap_pairs": 52836,
+        "same_tick_pairs": 0
+      },
+      {
+        "overlap_pairs": 52835,
+        "same_tick_pairs": 0
+      }
+    ],
+    "unallocated_floor": {
+      "bound": 887,
+      "side": "head",
+      "threshold": 2,
+      "engine": "alu",
+      "work": 10616,
+      "capacity": 12
+    },
+    "arm": "backward-2",
+    "peak": 1096,
+    "components": 9927,
+    "checked_word_reads": 146150,
+    "fixed_window": {
+      "bound": 890,
+      "target": 889,
+      "engine": "alu",
+      "first_tick": 2,
+      "last_tick": 877,
+      "capacity": 12,
+      "available_slots": 10512,
+      "required_issues": 10517
+    }
   }
 }
