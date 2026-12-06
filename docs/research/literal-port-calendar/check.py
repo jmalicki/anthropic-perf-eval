@@ -7,13 +7,48 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import random
+import os
+from tempfile import TemporaryDirectory
 
 import problem
 from upstream.tests import frozen_problem
-from route import match_first, route
+from route import entry, match_first, route, write_tape
+
+
+def check_entry_and_output():
+    prefix = [
+        {"load": [["const", 1, 5]]},
+        {"flow": [["add_imm", 0, 0, 1]]},
+        {"store": [["store", 2, 1]], "flow": [["add_imm", 6, 0, -1]]},
+    ]
+    for back in (["jump", 0], ["cond_jump", 0, 2], ["cond_jump_rel", 0, -4], ["jump_indirect", 0]):
+        try:
+            route(prefix + [{"flow": [["cond_jump", 6, 5]]}, {"flow": [back]}], fixed=True)
+        except ValueError as exc:
+            assert "re-enter" in str(exc)
+        else:
+            raise AssertionError("accepted a second, unproved entry state")
+    assert entry(prefix + [{"flow": [["jump", 3]]}]) == prefix
+    assert entry(prefix + [{"flow": [["halt"]]}, {"flow": [["jump", 0]]}]) == prefix
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "source.gz"
+        write_tape(path, prefix)
+        contents = path.read_bytes()
+        symlink, hardlink = path.with_suffix(".sym"), path.with_suffix(".hard")
+        symlink.symlink_to(path)
+        os.link(path, hardlink)
+        for alias in (path, symlink, hardlink):
+            try:
+                write_tape(alias, [])
+            except FileExistsError:
+                pass
+            else:
+                raise AssertionError("overwrote existing tape")
+        assert path.read_bytes() == contents
 
 
 def reduced():
+    check_entry_and_output()
     # y = 5*x + 13. Both coefficients must reach the first vector broadcasts.
     affine = [
         {"load": [["const", 1, 5], ["const", 2, 13]]},

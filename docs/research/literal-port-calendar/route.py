@@ -28,10 +28,43 @@ class Literal:
 
 
 def entry(program):
-    for clock, bundle in enumerate(program):
-        if any(slot[0] not in {"add_imm", "vselect", "select"} for slot in bundle.get("flow", ())):
-            return program[:clock]
-    return program
+    data_flow = {"add_imm", "vselect", "select"}
+    end = next(
+        (pc for pc, row in enumerate(program) if any(s[0] not in data_flow for s in row.get("flow", ()))), len(program)
+    )
+    if end == 0:
+        return []
+    # Arithmetic proofs use zero-initialized scratch. A back edge into the
+    # transformed prefix would execute them again under another entry state.
+    pending = [end]
+    seen = set()
+    while pending:
+        pc = pending.pop()
+        if pc < end:
+            raise ValueError("control flow re-enters the constant-routing prefix")
+        if pc >= len(program) or pc in seen:
+            continue
+        seen.add(pc)
+        slots = program[pc].get("flow", ())
+        if len(slots) > SLOT_LIMITS["flow"]:
+            raise ValueError("overbooked FLOW bundle")
+        if not slots or slots[0][0] in data_flow | {"pause", "trace_write", "coreid"}:
+            pending.append(pc + 1)
+            continue
+        slot = slots[0]
+        name = slot[0]
+        if name == "halt":
+            continue
+        if name not in {"jump", "cond_jump", "cond_jump_rel"}:
+            raise ValueError("unresolved control transfer may re-enter constant-routing prefix")
+        validate_slot("flow", tuple(slot))
+        target = slot[-1]
+        if name == "cond_jump_rel":
+            target += pc + 1
+        pending.append(target)
+        if name != "jump":
+            pending.append(pc + 1)
+    return program[:end]
 
 
 def words(ranges):
@@ -365,6 +398,12 @@ def match_first(program, *, jointly_route_immediates=False, extended=False, budg
     return candidate, [first, fallback]
 
 
+def write_tape(path, program):
+    compressed = gzip.compress(json.dumps(program, separators=(",", ":")).encode(), mtime=0)
+    with path.open("xb") as stream:
+        stream.write(compressed)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("program", type=Path)
@@ -378,12 +417,16 @@ def main():
         "--match-first", action="store_true", help="minimize LOADs with a matching probe and full fallback"
     )
     args = parser.parse_args()
+    if args.measure and (args.match_first or args.write):
+        parser.error("--measure emits comparison results on stdout")
+    if args.write and (args.write.exists() or args.write.is_symlink()):
+        parser.error("--write requires a fresh output path")
     program = json.loads(gzip.decompress(args.program.read_bytes()))
     if args.match_first:
         output, results = match_first(program, jointly_route_immediates=args.joint, extended=args.extended)
         print(json.dumps({"matching_first": results}), flush=True)
         if args.write and output is not None:
-            args.write.write_bytes(gzip.compress(json.dumps(output, separators=(",", ":")).encode(), mtime=0))
+            write_tape(args.write, output)
         return
     if args.measure:
         for budget in (0.06, 2):
@@ -412,7 +455,7 @@ def main():
             output, result = route(program, arm, fixed, args.joint, args.extended)
             print(json.dumps({"fixed": fixed, "arm": arm, **result}), flush=True)
             if output is not None and not fixed and arm == "open" and args.write:
-                args.write.write_bytes(gzip.compress(json.dumps(output, separators=(",", ":")).encode(), mtime=0))
+                write_tape(args.write, output)
 
 
 if __name__ == "__main__":
