@@ -1,0 +1,320 @@
+{
+  "source_sha256": "52d69679aa1f8a8880f5a3314e2653810ba214aa5b16ecfc29ad46617d9cd732",
+  "arms": {
+    "copy": {
+      "tape_sha256": "89a5e01fc9da8df1eaf2affdb603052d5c59e2b3de1a793b3fef2b4326070796",
+      "layout": {
+        "origin": 64,
+        "first_addend_difference": 4,
+        "first_factors": [
+          16,
+          24
+        ],
+        "second_factors": [
+          -40,
+          40
+        ]
+      },
+      "stage_ready": 20,
+      "stage_captures": null,
+      "source_calendar_peak_words": 1035,
+      "counts": {
+        "load": 1685,
+        "valu": 5212,
+        "flow": 887,
+        "alu": 10642,
+        "store": 372
+      },
+      "cycles": 1287,
+      "reaching_reads_verified": 141551,
+      "bank_words_verified_per_abi": 16,
+      "staged_payload_copies": 120,
+      "padding_copies": 8,
+      "retimed": {
+        "priority": "first-use",
+        "source_sha256": "89a5e01fc9da8df1eaf2affdb603052d5c59e2b3de1a793b3fef2b4326070796",
+        "digest": "17499abe53be8bc51de1a6b6618be7cdd424e76294cc187b6e87b45a93356d08",
+        "cycles": 923,
+        "audits": [
+          {
+            "overlap_pairs": 29412,
+            "same_tick_pairs": 0
+          },
+          {
+            "overlap_pairs": 29411,
+            "same_tick_pairs": 0
+          }
+        ],
+        "arm": "backward-4",
+        "peak": 1200,
+        "components": 9898,
+        "checked_word_reads": 144620
+      }
+    },
+    "coalesce": {
+      "tape_sha256": "bc18baa8b5839a2b4e1b196fe0ac688af9a6cf4a95b66b42c435fed51aa35c57",
+      "layout": {
+        "origin": 64,
+        "first_addend_difference": 4,
+        "first_factors": [
+          16,
+          24
+        ],
+        "second_factors": [
+          -40,
+          40
+        ]
+      },
+      "stage_ready": 20,
+      "stage_captures": [
+        [
+          [
+            0,
+            0,
+            0,
+            1,
+            1
+          ],
+          2
+        ]
+      ],
+      "source_calendar_peak_words": 1035,
+      "counts": {
+        "load": 1685,
+        "valu": 5212,
+        "flow": 887,
+        "alu": 10515,
+        "store": 372
+      },
+      "cycles": 1279,
+      "reaching_reads_verified": 141289,
+      "bank_words_verified_per_abi": 16,
+      "stage_fields_verified": {
+        "7": {
+          "supplied_fields": 152,
+          "field_reads": 45056
+        },
+        "8": {
+          "supplied_fields": 152,
+          "field_reads": 45056
+        }
+      },
+      "staged_payload_copies": 1,
+      "padding_copies": 0,
+      "retimed": {
+        "priority": "first-use",
+        "source_sha256": "bc18baa8b5839a2b4e1b196fe0ac688af9a6cf4a95b66b42c435fed51aa35c57",
+        "digest": "444e3c15072163aaeb8208db88966204cbee80da64d76737658e3e31d1c48489",
+        "cycles": 923,
+        "audits": [
+          {
+            "overlap_pairs": 29412,
+            "same_tick_pairs": 0
+          },
+          {
+            "overlap_pairs": 29411,
+            "same_tick_pairs": 0
+          }
+        ],
+        "arm": "backward-2",
+        "peak": 1207,
+        "components": 9772,
+        "checked_word_reads": 144366
+      }
+    },
+    "split": {
+      "tape_sha256": "f2ba9d6a17edcb7a3e91958cad0b32fb7631bd492eb9be4c4cf2d7a7d039590d",
+      "layout": {
+        "origin": 64,
+        "first_addend_difference": 4,
+        "first_factors": [
+          16,
+          24
+        ],
+        "second_factors": [
+          -40,
+          40
+        ]
+      },
+      "stage_ready": 21,
+      "stage_captures": [],
+      "source_calendar_peak_words": 1035,
+      "counts": {
+        "load": 1685,
+        "valu": 5212,
+        "alu": 10514,
+        "flow": 887,
+        "store": 373
+      },
+      "cycles": 1279,
+      "reaching_reads_verified": 141288,
+      "bank_words_verified_per_abi": 16,
+      "stage_fields_verified": {
+        "7": {
+          "supplied_fields": 152,
+          "field_reads": 45056
+        },
+        "8": {
+          "supplied_fields": 152,
+          "field_reads": 45056
+        }
+      },
+      "staged_payload_copies": 0,
+      "padding_copies": 0,
+      "retimed": {
+        "priority": "first-use",
+        "source_sha256": "f2ba9d6a17edcb7a3e91958cad0b32fb7631bd492eb9be4c4cf2d7a7d039590d",
+        "digest": "22624b58f7154cea37896cb3d0c3852a3c0c315830aa44b7736bf1b43ac977ee",
+        "cycles": 923,
+        "audits": [
+          {
+            "overlap_pairs": 29670,
+            "same_tick_pairs": 0
+          },
+          {
+            "overlap_pairs": 29669,
+            "same_tick_pairs": 0
+          }
+        ],
+        "arm": "backward-2",
+        "peak": 1212,
+        "components": 9766,
+        "checked_word_reads": 144373
+      }
+    },
+    "zero": {
+      "tape_sha256": "6f94d20e20594a07db412a69647293f2e100b5d8333f3556e249e91d4b7edd68",
+      "layout": {
+        "origin": 88,
+        "first_addend_difference": 20,
+        "first_factors": [
+          -4,
+          4
+        ],
+        "second_factors": [
+          -40,
+          40
+        ]
+      },
+      "stage_ready": 25,
+      "stage_captures": [],
+      "source_calendar_peak_words": 1035,
+      "counts": {
+        "load": 1685,
+        "valu": 5212,
+        "alu": 10514,
+        "flow": 890,
+        "store": 377
+      },
+      "cycles": 1284,
+      "reaching_reads_verified": 141295,
+      "bank_words_verified_per_abi": 16,
+      "stage_fields_verified": {
+        "7": {
+          "supplied_fields": 152,
+          "field_reads": 45056
+        },
+        "8": {
+          "supplied_fields": 152,
+          "field_reads": 45056
+        }
+      },
+      "staged_payload_copies": 0,
+      "padding_copies": 0,
+      "retimed": {
+        "priority": "first-use",
+        "source_sha256": "6f94d20e20594a07db412a69647293f2e100b5d8333f3556e249e91d4b7edd68",
+        "digest": "75acb7ce52d296d4873b280a9607856ed348bd79e3aea98b9710df760c31b707",
+        "cycles": 926,
+        "audits": [
+          {
+            "overlap_pairs": 30948,
+            "same_tick_pairs": 0
+          },
+          {
+            "overlap_pairs": 30947,
+            "same_tick_pairs": 0
+          }
+        ],
+        "arm": "backward-2",
+        "peak": 1237,
+        "components": 9762,
+        "checked_word_reads": 144412
+      }
+    }
+  },
+  "literal_port_compositions": {
+    "coalesce": {
+      "translation": {
+        "replaced": 12,
+        "source": "bc18baa8b5839a2b4e1b196fe0ac688af9a6cf4a95b66b42c435fed51aa35c57",
+        "result": "f70639f341bb4b7bc5a7324d46e18f1d9b8ea4e51d5f011d00ae4911461f56ea",
+        "issues": {
+          "load": 1697,
+          "valu": 5212,
+          "alu": 10515,
+          "flow": 875,
+          "store": 372
+        }
+      },
+      "retimed": {
+        "priority": "first-use",
+        "source_sha256": "f70639f341bb4b7bc5a7324d46e18f1d9b8ea4e51d5f011d00ae4911461f56ea",
+        "digest": "6965cfe6ea0cfa51921e208c26c8bbc0a79957e97ca70ebc02e03a00f7db9cdd",
+        "cycles": 912,
+        "audits": [
+          {
+            "overlap_pairs": 29412,
+            "same_tick_pairs": 0
+          },
+          {
+            "overlap_pairs": 29411,
+            "same_tick_pairs": 0
+          }
+        ],
+        "arm": "backward-2",
+        "peak": 1285,
+        "components": 9772,
+        "checked_word_reads": 144354
+      },
+      "abi_seed_replays": 8,
+      "vendored_tests": 9
+    },
+    "split": {
+      "translation": {
+        "replaced": 11,
+        "source": "f2ba9d6a17edcb7a3e91958cad0b32fb7631bd492eb9be4c4cf2d7a7d039590d",
+        "result": "8bfd61c136762652c97fc3ca900d23281c0def7165cce8b793d3877ab7f5c293",
+        "issues": {
+          "load": 1696,
+          "valu": 5212,
+          "alu": 10514,
+          "flow": 876,
+          "store": 373
+        }
+      },
+      "retimed": {
+        "priority": "first-use",
+        "source_sha256": "8bfd61c136762652c97fc3ca900d23281c0def7165cce8b793d3877ab7f5c293",
+        "digest": "46edb8809d883cbee59bda735653030bd623f3a2dfa63d5f8186d44e426fadb9",
+        "cycles": 913,
+        "audits": [
+          {
+            "overlap_pairs": 29670,
+            "same_tick_pairs": 0
+          },
+          {
+            "overlap_pairs": 29669,
+            "same_tick_pairs": 0
+          }
+        ],
+        "arm": "backward-2",
+        "peak": 1286,
+        "components": 9766,
+        "checked_word_reads": 144362
+      },
+      "abi_seed_replays": 8,
+      "vendored_tests": 9
+    }
+  }
+}
