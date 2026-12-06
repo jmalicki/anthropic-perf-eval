@@ -29,8 +29,15 @@ def analyze(graph):
     if check_schedule(graph, clocks):
         raise ValueError("retiming violates fixed physical precedence")
     proof = mandatory_window_floor(
-        graph, groups, heads, tails, set(), set(),
-        lower=max(path, one_sided["bound"]), horizon=horizon, propagate=True,
+        graph,
+        groups,
+        heads,
+        tails,
+        set(),
+        set(),
+        lower=max(path, one_sided["bound"]),
+        horizon=horizon,
+        propagate=True,
     )
     if proof is not None and verify_mandatory_window_proof(graph, proof) != proof["bound"]:
         raise ValueError("invalid two-sided window proof")
@@ -61,7 +68,12 @@ def main():
             field, version, offset = operands[0]
             root = layout.root(version)
             if (engine, slot[0], field, offset, layout.offsets[version], layout.components[root].width) != (
-                "flow", "add_imm", 1, 0, 0, 1
+                "flow",
+                "add_imm",
+                1,
+                0,
+                0,
+                1,
             ):
                 raise ValueError("source ADD_IMM component changed")
             assignment[root] = word
@@ -84,13 +96,15 @@ def main():
             raise ValueError("expected a scratch-only write ordering edge")
         if pair in new.edges:
             raise ValueError("illustrative reuse edge remains after placement")
-        reuse_examples.append({
-            "issues": pair,
-            "original_ticks": [old.ops[i].cycle for i in pair],
-            "original_operands": [old.ops[i].slot for i in pair],
-            "rebound_operands": [new.ops[i].slot for i in pair],
-            "original_shared_words": sorted(overlap),
-        })
+        reuse_examples.append(
+            {
+                "issues": pair,
+                "original_ticks": [old.ops[i].cycle for i in pair],
+                "original_operands": [old.ops[i].slot for i in pair],
+                "rebound_operands": [new.ops[i].slot for i in pair],
+                "original_shared_words": sorted(overlap),
+            }
+        )
     old_tape, fixed = analyze(old)
     new_tape, changed = analyze(new)
     fixed["physical_replay"] = replay(native, source, old_tape)
@@ -104,9 +118,7 @@ def main():
         "initial_read_words": len(layout.initial_reads),
         "checked_read_lanes": checked,
         "removed_reuse_examples": reuse_examples,
-        "scratch_extent": max(
-            word for op in new.ops for word in (*op.reads, *op.writes)
-        ) + 1,
+        "scratch_extent": max(word for op in new.ops for word in (*op.reads, *op.writes)) + 1,
         "memory_edge_count": len(new.memory),
         "original_alias_audit": old_audit,
         "rebound_alias_audit": new_audit,
@@ -116,11 +128,15 @@ def main():
     args.output.mkdir()
     for name, tape in (("binding", rebound), ("schedule", new_tape), ("receipt", evidence)):
         (args.output / f"{name}.json.gz").write_bytes(gzip.compress(compact(tape), mtime=0))
-    print(json.dumps({
-        "replayed": [len(old_tape), len(new_tape)],
-        "bounds": [fixed["window_proof"]["bound"], changed["window_proof"]["bound"]],
-        "schedule_sha256": changed["schedule_sha256"],
-    }))
+    print(
+        json.dumps(
+            {
+                "replayed": [len(old_tape), len(new_tape)],
+                "bounds": [fixed["window_proof"]["bound"], changed["window_proof"]["bound"]],
+                "schedule_sha256": changed["schedule_sha256"],
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

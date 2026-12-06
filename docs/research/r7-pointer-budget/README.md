@@ -11,7 +11,7 @@ The checker traces all 256 addresses feeding the round-seven node XORs. It also 
 | Round fourteen | 51,648 / 865 | 51,057 / 855 |
 | Both | 50,880 / 852 | 50,417 / 845 |
 
-The window covers ticks 3 through 858 inclusive. Its 60 scalar-equivalent arithmetic slots per tick can accommodate 51,360 results. The floors in the table take the strongest of the arithmetic, FLOW and combined windows on each remaining expression graph. The native CP-SAT export has stronger resource and implementation constraints. The grant cases are optimistic bounds. They assume no cost for producing, moving or storing the free values.
+The window covers ticks 3 through 858 inclusive. Its 60 scalar-equivalent arithmetic slots per tick can accommodate 51,360 results. The floors in the table take the strongest of the arithmetic, FLOW and combined windows on each remaining expression graph. The native CP-SAT export has stronger resource and implementation constraints. The grant cases assume zero cost for producing, moving or storing the supplied values. They retain the remaining normalized expression graph. The ordinary program still needs 51,392 arithmetic slots after the full R7 grant, 32 more than this window provides at 860 cycles. This excludes 860 for that fixed graph and grant. The two-anchor thresholds show room in this particular window, while feasibility of a complete 860-cycle schedule remains open.
 
 ## Which combinations justify a paid implementation?
 

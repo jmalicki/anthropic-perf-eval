@@ -1,0 +1,163 @@
+"""Run full seven-field/two-bank lowering against both physical Machines."""
+
+import argparse
+from collections import defaultdict
+import json
+from pathlib import Path
+from hashlib import sha256
+from control import consume, Extra, groups_for, Index, run, local, upstream
+from discover import families
+from scripts.research import native_d5_seven_fields as producer
+from audit import readout_patch
+from scratch_repack import verify
+from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
+
+
+def r9(tape, ssa, staged, pointer_delta=0):
+    definitions = {o["dest"]: o for o in ssa["ssa_ops"]}
+    physical = {o["id"]: o for o in ssa["ops"]}
+
+    def src(o, k):
+        v = o["srcs"][k]["VReg"]
+        return definitions[f"v{v['id']}_{v['width'][0]}"]
+
+    def sl(o):
+        op = physical[o["id"]]["slot"]
+        return [op[0], *map(int, op[1:])]
+
+    edits = {}
+    deletes = {}
+    for g in range(32):
+        hs, mid, lo = [
+            o
+            for o in ssa["ssa_ops"]
+            if o["source_info"]["group"] == g
+            and o["source_info"]["round"] == 9
+            and o["source_info"]["phase"] == "tree_access"
+            and o["opcode"] in ("vselect", "multiply_add")
+        ]
+        a, b = src(mid, 1), src(lo, 1)
+        for op, c in ((a, -1537), (b, -1535)):
+            const = src(op, 0)
+            edits[const["id"]] = const, ["const", sl(const)[1], (c - pointer_delta) & 0xFFFFFFFF]
+        for k in (1, 2):
+            bc = src(hs, k)
+            sub = src(bc, 0)
+            for old in [bc, sub, src(sub, 0), src(sub, 1)]:
+                deletes[old["id"]] = old
+        so, mo, fo = sl(hs), sl(mid), sl(lo)
+        edits[hs["id"]] = hs, [*so[:3], sl(a)[1], sl(b)[1]]
+        edits[mid["id"]] = mid, ["+", mo[1], mo[2], mo[4]]
+        edits[lo["id"]] = lo, ["-", fo[1], fo[4], fo[2]]
+    for o, new in edits.values():
+        slots = staged[o["cycle"]][o["engine"]]
+        slots[slots.index(sl(o))] = new
+    for o in deletes.values():
+        staged[o["cycle"]][o["engine"]].remove(sl(o))
+
+
+def build(
+    archive,
+    layout=None,
+    *,
+    aligned=False,
+    uniform_sink=False,
+    pointer_fields=4,
+    stream_anchor=False,
+    slim=None,
+    embed=False,
+    extend=False,
+):
+    tape, ssa, staged, prefix, report = (
+        slim.build(archive) if slim else producer.build(archive, aligned=True) if aligned else producer.build(archive)
+    )
+    for t, e, i, old, new in readout_patch(tape, ssa):
+        # D7 late banks occupy a fresh virtual interval, later globally recolored.
+        redirected = [new[0], *(v - 1400 + 1900 if 1400 <= v < 1484 else v for v in new[1:])]
+        slots = staged[t][e]
+        slots[slots.index(old)] = redirected
+    r9(tape, ssa, staged, int(aligned))
+    idx = Index(ssa)
+    cases = [
+        f
+        for f in families(idx)
+        if idx.op(f[0])["source_info"]["round"] == 5 and tuple(x.offset for x in f[3]) == (33, 30, 27, 24)
+    ]
+    groups = groups_for(idx, ssa, cases)
+    ptrs = {}
+    for g, parents, high, target, low in groups:
+        raw = next(o for o in ssa["ops"] if o["id"] == parents[0]["id"])
+        ptrs[g] = raw["reads"][0]
+    extra = Extra()
+    before = defaultdict(list)
+    after = defaultdict(list)
+    if aligned:
+        after.update({t: list(bs) for t, bs in prefix.items()})
+    else:
+        after[0] = list(prefix)
+
+    def pack(code, extra):
+        layout = ScratchLayout(code, extra.next)
+        physical = layout.lower(allocate(layout, 1536, repack_one=True))
+        verify_versions(code, physical, extra.next, 1536)
+        return physical, verify(code, physical, source_words=extra.next, budget=1536)
+
+    if stream_anchor:
+        if not aligned:
+            raise ValueError("streamed anchor requires aligned fields")
+        from stream import stream
+
+        return stream(
+            staged,
+            ssa,
+            extra,
+            groups,
+            prefix,
+            layout or pack,
+            negative_four=slim.NEGATIVE_FOUR if slim else None,
+            embed=embed,
+            bank_pointers=report.get("bank_pointers") if embed else None,
+            extend=extend,
+        )
+    return consume(
+        staged,
+        tape,
+        ssa,
+        159,
+        extra,
+        [],
+        before,
+        after,
+        groups,
+        ptrs,
+        -1,
+        -1,
+        [],
+        [],
+        bank_saved=True,
+        uniform_sink=uniform_sink,
+        pointer_fields=pointer_fields,
+        late_setup=aligned,
+        relayout=layout or pack,
+    )
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("archive", type=Path)
+    args = p.parse_args()
+    code, cert = build(args.archive)
+    print(
+        json.dumps(
+            {
+                "digest": sha256(json.dumps(code, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+                "bundles": len(code),
+                "resources": {e: sum(len(b.get(e, ())) for b in code) for e in local.SLOT_LIMITS},
+                "repack": cert,
+            }
+        ),
+        flush=True,
+    )
+    for model in (local, upstream):
+        for seed in (1, 67, 123, 9241):
+            print(json.dumps(run(model, code, seed)), flush=True)
