@@ -1,0 +1,2247 @@
+{
+  "pinned_sources": {
+    "native": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+    "reference861": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
+    "reference864": "3f4cc919d7c5b05d105b5e41ba2ea3502020a03ec1318388a1138718abf2d4f1",
+    "dual16": "8ba50f954b5e9a384568285de24574fad4601a3256cc09bc87e82b3fabd2aac4"
+  },
+  "target": 860,
+  "samples": {
+    "native": [
+      {
+        "seed": 123,
+        "cycles": 883,
+        "issue_slots": {
+          "alu": 10471,
+          "valu": 5273,
+          "load": 1655,
+          "store": 95,
+          "flow": 861
+        },
+        "arithmetic_lanes": 52655,
+        "target_spare_slots": {
+          "alu": -151,
+          "valu": -113,
+          "load": 65,
+          "store": 1625,
+          "flow": -1
+        },
+        "target_spare_pooled_lanes": -1055,
+        "idle_pooled_lanes": 325,
+        "binary_vector_slots": 2912,
+        "arithmetic_roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3584,
+          "index/address": 2256,
+          "tree preprocessing": 482,
+          "broadcast": 240,
+          "constant/setup": 240,
+          "dead": 29
+        },
+        "address_lanes_by_round": {
+          "3": 272,
+          "5": 448,
+          "7": 512,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        },
+        "helper_role_lanes_by_round": {
+          "broadcast": {
+            "0": 64,
+            "1": 16,
+            "2": 32,
+            "3": 32,
+            "5": 40,
+            "8": 8,
+            "9": 32,
+            "10": 8,
+            "11": 8
+          },
+          "constant/setup": {
+            "0": 87,
+            "3": 14,
+            "4": 2,
+            "5": 20,
+            "6": 8,
+            "7": 63,
+            "8": 32,
+            "9": 5,
+            "10": 9
+          },
+          "tree preprocessing": {
+            "1": 2,
+            "2": 4,
+            "3": 8,
+            "4": 16,
+            "5": 32,
+            "6": 64,
+            "7": 108,
+            "8": 216,
+            "11": 1,
+            "None": 31
+          }
+        },
+        "helper_role_lanes_by_engine": {
+          "broadcast": {
+            "valu": 240
+          },
+          "constant/setup": {
+            "valu": 72,
+            "alu": 168
+          },
+          "tree preprocessing": {
+            "alu": 482
+          }
+        },
+        "flow_slots_by_role": [
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 0,
+            "slots": 4
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 3,
+            "slots": 3
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 5,
+            "slots": 4
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 7,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 10,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 2
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 3,
+            "slots": 94
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 5,
+            "slots": 48
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 7,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 9,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 10,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 14,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 1,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 2,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 4,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 6,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 8,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 12,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 13,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 15,
+            "slots": 64
+          }
+        ],
+        "protected_words_changed": 0,
+        "observed_slack": {
+          "first_full_arithmetic_tick": 9,
+          "last_full_arithmetic_tick": 878,
+          "idle_before_first_full": 197,
+          "idle_between_first_and_last_full": 6,
+          "idle_after_last_full": 122
+        },
+        "issue_relaxation": {
+          "fixed_engine_floor": 879,
+          "floor_with_binary_valu_to_alu": 878,
+          "needed_binary_shifts": 5
+        }
+      },
+      {
+        "seed": 9241,
+        "cycles": 883,
+        "issue_slots": {
+          "alu": 10471,
+          "valu": 5273,
+          "load": 1655,
+          "store": 95,
+          "flow": 861
+        },
+        "arithmetic_lanes": 52655,
+        "target_spare_slots": {
+          "alu": -151,
+          "valu": -113,
+          "load": 65,
+          "store": 1625,
+          "flow": -1
+        },
+        "target_spare_pooled_lanes": -1055,
+        "idle_pooled_lanes": 325,
+        "binary_vector_slots": 2912,
+        "arithmetic_roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3584,
+          "index/address": 2256,
+          "tree preprocessing": 463,
+          "broadcast": 240,
+          "constant/setup": 240,
+          "dead": 48
+        },
+        "address_lanes_by_round": {
+          "3": 272,
+          "5": 448,
+          "7": 512,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        },
+        "helper_role_lanes_by_round": {
+          "broadcast": {
+            "0": 64,
+            "1": 16,
+            "2": 32,
+            "3": 32,
+            "5": 40,
+            "8": 8,
+            "9": 32,
+            "10": 8,
+            "11": 8
+          },
+          "constant/setup": {
+            "0": 87,
+            "3": 14,
+            "4": 2,
+            "5": 20,
+            "6": 8,
+            "7": 63,
+            "8": 32,
+            "9": 5,
+            "10": 9
+          },
+          "tree preprocessing": {
+            "1": 2,
+            "2": 4,
+            "3": 8,
+            "4": 16,
+            "5": 32,
+            "6": 64,
+            "7": 108,
+            "8": 216,
+            "11": 1,
+            "None": 12
+          }
+        },
+        "helper_role_lanes_by_engine": {
+          "broadcast": {
+            "valu": 240
+          },
+          "constant/setup": {
+            "valu": 72,
+            "alu": 168
+          },
+          "tree preprocessing": {
+            "alu": 463
+          }
+        },
+        "flow_slots_by_role": [
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 0,
+            "slots": 4
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 3,
+            "slots": 3
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 5,
+            "slots": 4
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 7,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 10,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 2
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 3,
+            "slots": 94
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 5,
+            "slots": 48
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 7,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 9,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 10,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 14,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 1,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 2,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 4,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 6,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 8,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 12,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 13,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 15,
+            "slots": 64
+          }
+        ],
+        "protected_words_changed": 0,
+        "observed_slack": {
+          "first_full_arithmetic_tick": 9,
+          "last_full_arithmetic_tick": 878,
+          "idle_before_first_full": 197,
+          "idle_between_first_and_last_full": 6,
+          "idle_after_last_full": 122
+        },
+        "issue_relaxation": {
+          "fixed_engine_floor": 879,
+          "floor_with_binary_valu_to_alu": 878,
+          "needed_binary_shifts": 5
+        }
+      }
+    ],
+    "reference861": [
+      {
+        "seed": 123,
+        "cycles": 861,
+        "issue_slots": {
+          "alu": 10307,
+          "valu": 5149,
+          "load": 1684,
+          "store": 1434,
+          "flow": 849
+        },
+        "arithmetic_lanes": 51499,
+        "target_spare_slots": {
+          "alu": 13,
+          "valu": 11,
+          "load": 36,
+          "store": 286,
+          "flow": 11
+        },
+        "target_spare_pooled_lanes": 101,
+        "idle_pooled_lanes": 161,
+        "binary_vector_slots": 2965,
+        "arithmetic_roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3580,
+          "select/route": 12,
+          "index/address": 1248,
+          "dispatch key": 16,
+          "tree preprocessing": 512,
+          "broadcast": 48,
+          "constant/setup": 244,
+          "dead": 15
+        },
+        "address_lanes_by_round": {
+          "3": 256,
+          "5": 256,
+          "9": 256,
+          "10": 256,
+          "14": 224
+        },
+        "helper_role_lanes_by_round": {
+          "broadcast": {
+            "0": 40,
+            "3": 8
+          },
+          "constant/setup": {
+            "0": 64,
+            "1": 7,
+            "2": 11,
+            "3": 24,
+            "5": 27,
+            "6": 18,
+            "7": 83,
+            "8": 2,
+            "9": 4,
+            "None": 4
+          },
+          "tree preprocessing": {
+            "1": 2,
+            "2": 4,
+            "3": 8,
+            "4": 16,
+            "5": 32,
+            "6": 63,
+            "7": 108,
+            "8": 216,
+            "9": 1,
+            "11": 1,
+            "None": 61
+          }
+        },
+        "helper_role_lanes_by_engine": {
+          "broadcast": {
+            "valu": 48
+          },
+          "constant/setup": {
+            "alu": 199,
+            "valu": 45
+          },
+          "tree preprocessing": {
+            "alu": 512
+          }
+        },
+        "flow_slots_by_role": [
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 0,
+            "slots": 2
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 1,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 7,
+            "slots": 3
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 8,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 9,
+            "slots": 2
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 3
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "select condition",
+            "round": 15,
+            "slots": 1
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 3,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 4,
+            "slots": 5
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 5,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 6,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 7,
+            "slots": 56
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 8,
+            "slots": 2
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 9,
+            "slots": 97
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 14,
+            "slots": 56
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": null,
+            "slots": 9
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "dispatch key",
+            "round": null,
+            "slots": 17
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 5
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 1,
+            "slots": 35
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 2,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 4,
+            "slots": 59
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 8,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 11,
+            "slots": 1
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 12,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 13,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 15,
+            "slots": 60
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "select condition",
+            "round": null,
+            "slots": 1
+          }
+        ],
+        "protected_words_changed": 518,
+        "observed_slack": {
+          "first_full_arithmetic_tick": 1,
+          "last_full_arithmetic_tick": 857,
+          "idle_before_first_full": 44,
+          "idle_between_first_and_last_full": 1,
+          "idle_after_last_full": 116
+        },
+        "issue_relaxation": {
+          "fixed_engine_floor": 859,
+          "floor_with_binary_valu_to_alu": 859,
+          "needed_binary_shifts": 0
+        }
+      },
+      {
+        "seed": 9241,
+        "cycles": 861,
+        "issue_slots": {
+          "alu": 10307,
+          "valu": 5149,
+          "load": 1684,
+          "store": 1434,
+          "flow": 849
+        },
+        "arithmetic_lanes": 51499,
+        "target_spare_slots": {
+          "alu": 13,
+          "valu": 11,
+          "load": 36,
+          "store": 286,
+          "flow": 11
+        },
+        "target_spare_pooled_lanes": 101,
+        "idle_pooled_lanes": 161,
+        "binary_vector_slots": 2965,
+        "arithmetic_roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3580,
+          "select/route": 12,
+          "index/address": 1248,
+          "dispatch key": 16,
+          "tree preprocessing": 511,
+          "broadcast": 48,
+          "constant/setup": 241,
+          "dead": 19
+        },
+        "address_lanes_by_round": {
+          "3": 256,
+          "5": 256,
+          "9": 256,
+          "10": 256,
+          "14": 224
+        },
+        "helper_role_lanes_by_round": {
+          "broadcast": {
+            "0": 40,
+            "3": 8
+          },
+          "constant/setup": {
+            "0": 64,
+            "1": 7,
+            "2": 11,
+            "3": 24,
+            "5": 27,
+            "6": 18,
+            "7": 80,
+            "8": 2,
+            "9": 4,
+            "None": 4
+          },
+          "tree preprocessing": {
+            "1": 2,
+            "2": 4,
+            "3": 8,
+            "4": 16,
+            "5": 32,
+            "6": 63,
+            "7": 108,
+            "8": 216,
+            "9": 1,
+            "11": 1,
+            "None": 60
+          }
+        },
+        "helper_role_lanes_by_engine": {
+          "broadcast": {
+            "valu": 48
+          },
+          "constant/setup": {
+            "alu": 196,
+            "valu": 45
+          },
+          "tree preprocessing": {
+            "alu": 511
+          }
+        },
+        "flow_slots_by_role": [
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 0,
+            "slots": 2
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 1,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 7,
+            "slots": 4
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 9,
+            "slots": 2
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 3
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "select condition",
+            "round": 15,
+            "slots": 1
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 3,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 4,
+            "slots": 5
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 5,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 6,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 7,
+            "slots": 52
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 8,
+            "slots": 2
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 9,
+            "slots": 97
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 14,
+            "slots": 56
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": null,
+            "slots": 13
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "dispatch key",
+            "round": null,
+            "slots": 17
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 5
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 1,
+            "slots": 35
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 2,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 4,
+            "slots": 59
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 8,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 11,
+            "slots": 1
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 12,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 13,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 15,
+            "slots": 60
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "select condition",
+            "round": null,
+            "slots": 1
+          }
+        ],
+        "protected_words_changed": 518,
+        "observed_slack": {
+          "first_full_arithmetic_tick": 1,
+          "last_full_arithmetic_tick": 857,
+          "idle_before_first_full": 44,
+          "idle_between_first_and_last_full": 1,
+          "idle_after_last_full": 116
+        },
+        "issue_relaxation": {
+          "fixed_engine_floor": 859,
+          "floor_with_binary_valu_to_alu": 859,
+          "needed_binary_shifts": 0
+        }
+      }
+    ],
+    "reference864": [
+      {
+        "seed": 123,
+        "cycles": 864,
+        "issue_slots": {
+          "alu": 10321,
+          "valu": 5168,
+          "load": 1688,
+          "store": 530,
+          "flow": 851
+        },
+        "arithmetic_lanes": 51665,
+        "target_spare_slots": {
+          "alu": -1,
+          "valu": -8,
+          "load": 32,
+          "store": 1190,
+          "flow": 9
+        },
+        "target_spare_pooled_lanes": -65,
+        "idle_pooled_lanes": 175,
+        "binary_vector_slots": 2953,
+        "arithmetic_roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3584,
+          "index/address": 1536,
+          "tree preprocessing": 515,
+          "broadcast": 48,
+          "constant/setup": 158
+        },
+        "address_lanes_by_round": {
+          "3": 256,
+          "5": 256,
+          "7": 256,
+          "9": 256,
+          "10": 256,
+          "14": 256
+        },
+        "helper_role_lanes_by_round": {
+          "broadcast": {
+            "0": 40,
+            "3": 8
+          },
+          "constant/setup": {
+            "0": 94,
+            "2": 8,
+            "3": 5,
+            "4": 1,
+            "5": 4,
+            "6": 8,
+            "7": 37,
+            "15": 1
+          },
+          "tree preprocessing": {
+            "1": 6,
+            "2": 4,
+            "3": 8,
+            "4": 16,
+            "5": 32,
+            "6": 64,
+            "7": 108,
+            "8": 216,
+            "11": 1,
+            "None": 60
+          }
+        },
+        "helper_role_lanes_by_engine": {
+          "broadcast": {
+            "valu": 48
+          },
+          "constant/setup": {
+            "valu": 56,
+            "alu": 102
+          },
+          "tree preprocessing": {
+            "alu": 515
+          }
+        },
+        "flow_slots_by_role": [
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 0,
+            "slots": 3
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 7,
+            "slots": 6
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 8,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 9,
+            "slots": 4
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 3
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "node/hash operand",
+            "round": 1,
+            "slots": 1
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 3,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 5,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 7,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 9,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 14,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 1
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 1,
+            "slots": 34
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 2,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 4,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 6,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 8,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 12,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 13,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 15,
+            "slots": 62
+          }
+        ],
+        "protected_words_changed": 518,
+        "observed_slack": {
+          "first_full_arithmetic_tick": 1,
+          "last_full_arithmetic_tick": 860,
+          "idle_before_first_full": 52,
+          "idle_between_first_and_last_full": 7,
+          "idle_after_last_full": 116
+        },
+        "issue_relaxation": {
+          "fixed_engine_floor": 862,
+          "floor_with_binary_valu_to_alu": 862,
+          "needed_binary_shifts": 0
+        }
+      },
+      {
+        "seed": 9241,
+        "cycles": 864,
+        "issue_slots": {
+          "alu": 10321,
+          "valu": 5168,
+          "load": 1688,
+          "store": 530,
+          "flow": 851
+        },
+        "arithmetic_lanes": 51665,
+        "target_spare_slots": {
+          "alu": -1,
+          "valu": -8,
+          "load": 32,
+          "store": 1190,
+          "flow": 9
+        },
+        "target_spare_pooled_lanes": -65,
+        "idle_pooled_lanes": 175,
+        "binary_vector_slots": 2953,
+        "arithmetic_roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3584,
+          "index/address": 1536,
+          "tree preprocessing": 515,
+          "broadcast": 48,
+          "constant/setup": 158
+        },
+        "address_lanes_by_round": {
+          "3": 256,
+          "5": 256,
+          "7": 256,
+          "9": 256,
+          "10": 256,
+          "14": 256
+        },
+        "helper_role_lanes_by_round": {
+          "broadcast": {
+            "0": 40,
+            "3": 8
+          },
+          "constant/setup": {
+            "0": 94,
+            "2": 8,
+            "3": 5,
+            "4": 1,
+            "5": 4,
+            "6": 8,
+            "7": 37,
+            "15": 1
+          },
+          "tree preprocessing": {
+            "1": 6,
+            "2": 4,
+            "3": 8,
+            "4": 16,
+            "5": 32,
+            "6": 64,
+            "7": 108,
+            "8": 216,
+            "11": 1,
+            "None": 60
+          }
+        },
+        "helper_role_lanes_by_engine": {
+          "broadcast": {
+            "valu": 48
+          },
+          "constant/setup": {
+            "valu": 56,
+            "alu": 102
+          },
+          "tree preprocessing": {
+            "alu": 515
+          }
+        },
+        "flow_slots_by_role": [
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 0,
+            "slots": 3
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 7,
+            "slots": 7
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 9,
+            "slots": 4
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 3
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "node/hash operand",
+            "round": 1,
+            "slots": 1
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 3,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 5,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 7,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 9,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 14,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 1
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 1,
+            "slots": 34
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 2,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 4,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 6,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 8,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 12,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 13,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 15,
+            "slots": 62
+          }
+        ],
+        "protected_words_changed": 518,
+        "observed_slack": {
+          "first_full_arithmetic_tick": 1,
+          "last_full_arithmetic_tick": 860,
+          "idle_before_first_full": 52,
+          "idle_between_first_and_last_full": 7,
+          "idle_after_last_full": 116
+        },
+        "issue_relaxation": {
+          "fixed_engine_floor": 862,
+          "floor_with_binary_valu_to_alu": 862,
+          "needed_binary_shifts": 0
+        }
+      }
+    ],
+    "dual16": [
+      {
+        "seed": 123,
+        "cycles": 887,
+        "issue_slots": {
+          "alu": 10496,
+          "valu": 5203,
+          "load": 1715,
+          "store": 541,
+          "flow": 860
+        },
+        "arithmetic_lanes": 52120,
+        "target_spare_slots": {
+          "alu": -176,
+          "valu": -43,
+          "load": 5,
+          "store": 1179,
+          "flow": 0
+        },
+        "target_spare_pooled_lanes": -520,
+        "idle_pooled_lanes": 1100,
+        "binary_vector_slots": 2941,
+        "arithmetic_roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3592,
+          "index/address": 1664,
+          "tree preprocessing": 493,
+          "broadcast": 255,
+          "constant/setup": 232,
+          "dead": 60
+        },
+        "address_lanes_by_round": {
+          "3": 256,
+          "5": 256,
+          "7": 384,
+          "9": 256,
+          "10": 256,
+          "14": 256
+        },
+        "helper_role_lanes_by_round": {
+          "broadcast": {
+            "0": 64,
+            "1": 16,
+            "2": 40,
+            "3": 32,
+            "5": 16,
+            "7": 24,
+            "8": 8,
+            "9": 32,
+            "10": 8,
+            "11": 8,
+            "None": 7
+          },
+          "constant/setup": {
+            "0": 87,
+            "3": 9,
+            "4": 2,
+            "5": 24,
+            "6": 8,
+            "7": 72,
+            "8": 15,
+            "10": 9,
+            "None": 6
+          },
+          "tree preprocessing": {
+            "1": 2,
+            "2": 4,
+            "3": 8,
+            "4": 16,
+            "5": 32,
+            "6": 64,
+            "7": 108,
+            "8": 216,
+            "11": 1,
+            "None": 42
+          }
+        },
+        "helper_role_lanes_by_engine": {
+          "broadcast": {
+            "valu": 255
+          },
+          "constant/setup": {
+            "valu": 72,
+            "alu": 160
+          },
+          "tree preprocessing": {
+            "alu": 493
+          }
+        },
+        "flow_slots_by_role": [
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 0,
+            "slots": 4
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 3,
+            "slots": 4
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 5,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 7,
+            "slots": 16
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 10,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 2
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "output/frame",
+            "round": null,
+            "slots": 2
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 3,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 5,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 7,
+            "slots": 16
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 9,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 10,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 14,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "dead",
+            "round": null,
+            "slots": 9
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 1,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 2,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 4,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 6,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 8,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 12,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 13,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 15,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "output/frame",
+            "round": null,
+            "slots": 5
+          }
+        ],
+        "protected_words_changed": 0,
+        "observed_slack": {
+          "first_full_arithmetic_tick": 12,
+          "last_full_arithmetic_tick": 883,
+          "idle_before_first_full": 331,
+          "idle_between_first_and_last_full": 649,
+          "idle_after_last_full": 120
+        },
+        "issue_relaxation": {
+          "fixed_engine_floor": 875,
+          "floor_with_binary_valu_to_alu": 875,
+          "needed_binary_shifts": 0
+        }
+      },
+      {
+        "seed": 9241,
+        "cycles": 887,
+        "issue_slots": {
+          "alu": 10496,
+          "valu": 5203,
+          "load": 1715,
+          "store": 541,
+          "flow": 860
+        },
+        "arithmetic_lanes": 52120,
+        "target_spare_slots": {
+          "alu": -176,
+          "valu": -43,
+          "load": 5,
+          "store": 1179,
+          "flow": 0
+        },
+        "target_spare_pooled_lanes": -520,
+        "idle_pooled_lanes": 1100,
+        "binary_vector_slots": 2941,
+        "arithmetic_roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3592,
+          "index/address": 1664,
+          "tree preprocessing": 475,
+          "broadcast": 255,
+          "constant/setup": 232,
+          "dead": 78
+        },
+        "address_lanes_by_round": {
+          "3": 256,
+          "5": 256,
+          "7": 384,
+          "9": 256,
+          "10": 256,
+          "14": 256
+        },
+        "helper_role_lanes_by_round": {
+          "broadcast": {
+            "0": 64,
+            "1": 16,
+            "2": 40,
+            "3": 32,
+            "5": 16,
+            "7": 24,
+            "8": 8,
+            "9": 32,
+            "10": 8,
+            "11": 8,
+            "None": 7
+          },
+          "constant/setup": {
+            "0": 87,
+            "3": 9,
+            "4": 2,
+            "5": 24,
+            "6": 8,
+            "7": 72,
+            "8": 15,
+            "10": 9,
+            "None": 6
+          },
+          "tree preprocessing": {
+            "1": 2,
+            "2": 4,
+            "3": 8,
+            "4": 16,
+            "5": 32,
+            "6": 64,
+            "7": 108,
+            "8": 216,
+            "11": 1,
+            "None": 24
+          }
+        },
+        "helper_role_lanes_by_engine": {
+          "broadcast": {
+            "valu": 255
+          },
+          "constant/setup": {
+            "valu": 72,
+            "alu": 160
+          },
+          "tree preprocessing": {
+            "alu": 475
+          }
+        },
+        "flow_slots_by_role": [
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 0,
+            "slots": 4
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 3,
+            "slots": 4
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 5,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 7,
+            "slots": 16
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "address",
+            "round": 10,
+            "slots": 1
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "node/hash operand",
+            "round": 0,
+            "slots": 2
+          },
+          {
+            "opcode": "add_imm",
+            "feeds": "output/frame",
+            "round": null,
+            "slots": 2
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 3,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 5,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 7,
+            "slots": 16
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 9,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 10,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "address",
+            "round": 14,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "dead",
+            "round": null,
+            "slots": 9
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 1,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 2,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 4,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 6,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 8,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 12,
+            "slots": 32
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 13,
+            "slots": 96
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "node/hash operand",
+            "round": 15,
+            "slots": 64
+          },
+          {
+            "opcode": "vselect",
+            "feeds": "output/frame",
+            "round": null,
+            "slots": 5
+          }
+        ],
+        "protected_words_changed": 0,
+        "observed_slack": {
+          "first_full_arithmetic_tick": 12,
+          "last_full_arithmetic_tick": 883,
+          "idle_before_first_full": 331,
+          "idle_between_first_and_last_full": 649,
+          "idle_after_last_full": 120
+        },
+        "issue_relaxation": {
+          "fixed_engine_floor": 875,
+          "floor_with_binary_valu_to_alu": 875,
+          "needed_binary_shifts": 0
+        }
+      }
+    ]
+  },
+  "deltas": {
+    "reference861": [
+      {
+        "calendar_delta": 22,
+        "less_executed_work": 1156,
+        "less_idle_capacity": 164,
+        "role_delta": {
+          "broadcast": 192,
+          "constant/setup": -4,
+          "dead": 14,
+          "dispatch key": -16,
+          "hash": 0,
+          "hash C5 repair": 0,
+          "index/address": 1008,
+          "node xor": 0,
+          "parity": 4,
+          "select/route": -12,
+          "tree preprocessing": -30
+        },
+        "common_hash_mix_parity_delta": 4,
+        "address_delta_by_round": {
+          "3": 16,
+          "5": 192,
+          "7": 512,
+          "9": 256,
+          "10": 0,
+          "14": 32
+        },
+        "helper_closure_delta": 158,
+        "address_and_helper_gain": 1166,
+        "address_plus_helpers_net_target_margin": 111,
+        "minimum_round_count_under_role_credit": 3,
+        "all_minimum_round_sets_under_role_credit": [
+          {
+            "rounds": [
+              5,
+              7,
+              9
+            ],
+            "net_target_margin": 63
+          }
+        ],
+        "rounds_required_in_every_passing_role_subset": [
+          5,
+          7,
+          9
+        ],
+        "other_engine_delta": {
+          "load": -29,
+          "store": -1339,
+          "flow": 12
+        }
+      },
+      {
+        "calendar_delta": 22,
+        "less_executed_work": 1156,
+        "less_idle_capacity": 164,
+        "role_delta": {
+          "broadcast": 192,
+          "constant/setup": -1,
+          "dead": 29,
+          "dispatch key": -16,
+          "hash": 0,
+          "hash C5 repair": 0,
+          "index/address": 1008,
+          "node xor": 0,
+          "parity": 4,
+          "select/route": -12,
+          "tree preprocessing": -48
+        },
+        "common_hash_mix_parity_delta": 4,
+        "address_delta_by_round": {
+          "3": 16,
+          "5": 192,
+          "7": 512,
+          "9": 256,
+          "10": 0,
+          "14": 32
+        },
+        "helper_closure_delta": 143,
+        "address_and_helper_gain": 1151,
+        "address_plus_helpers_net_target_margin": 96,
+        "minimum_round_count_under_role_credit": 3,
+        "all_minimum_round_sets_under_role_credit": [
+          {
+            "rounds": [
+              5,
+              7,
+              9
+            ],
+            "net_target_margin": 48
+          }
+        ],
+        "rounds_required_in_every_passing_role_subset": [
+          5,
+          7,
+          9
+        ],
+        "other_engine_delta": {
+          "load": -29,
+          "store": -1339,
+          "flow": 12
+        }
+      }
+    ],
+    "reference864": [
+      {
+        "calendar_delta": 19,
+        "less_executed_work": 990,
+        "less_idle_capacity": 150,
+        "role_delta": {
+          "broadcast": 192,
+          "constant/setup": 82,
+          "dead": 29,
+          "hash": 0,
+          "hash C5 repair": 0,
+          "index/address": 720,
+          "node xor": 0,
+          "parity": 0,
+          "tree preprocessing": -33
+        },
+        "common_hash_mix_parity_delta": 0,
+        "address_delta_by_round": {
+          "3": 16,
+          "5": 192,
+          "7": 256,
+          "9": 256,
+          "10": 0,
+          "14": 0
+        },
+        "helper_closure_delta": 241,
+        "address_and_helper_gain": 961,
+        "address_plus_helpers_net_target_margin": -94,
+        "minimum_round_count_under_role_credit": null,
+        "all_minimum_round_sets_under_role_credit": [],
+        "rounds_required_in_every_passing_role_subset": [],
+        "other_engine_delta": {
+          "load": -33,
+          "store": -435,
+          "flow": 10
+        }
+      },
+      {
+        "calendar_delta": 19,
+        "less_executed_work": 990,
+        "less_idle_capacity": 150,
+        "role_delta": {
+          "broadcast": 192,
+          "constant/setup": 82,
+          "dead": 48,
+          "hash": 0,
+          "hash C5 repair": 0,
+          "index/address": 720,
+          "node xor": 0,
+          "parity": 0,
+          "tree preprocessing": -52
+        },
+        "common_hash_mix_parity_delta": 0,
+        "address_delta_by_round": {
+          "3": 16,
+          "5": 192,
+          "7": 256,
+          "9": 256,
+          "10": 0,
+          "14": 0
+        },
+        "helper_closure_delta": 222,
+        "address_and_helper_gain": 942,
+        "address_plus_helpers_net_target_margin": -113,
+        "minimum_round_count_under_role_credit": null,
+        "all_minimum_round_sets_under_role_credit": [],
+        "rounds_required_in_every_passing_role_subset": [],
+        "other_engine_delta": {
+          "load": -33,
+          "store": -435,
+          "flow": 10
+        }
+      }
+    ],
+    "dual16": [
+      {
+        "calendar_delta": -4,
+        "less_executed_work": 535,
+        "less_idle_capacity": -775,
+        "role_delta": {
+          "broadcast": -15,
+          "constant/setup": 8,
+          "dead": -31,
+          "hash": 0,
+          "hash C5 repair": 0,
+          "index/address": 592,
+          "node xor": 0,
+          "parity": -8,
+          "tree preprocessing": -11
+        },
+        "common_hash_mix_parity_delta": -8,
+        "address_delta_by_round": {
+          "3": 16,
+          "5": 192,
+          "7": 128,
+          "9": 256,
+          "10": 0,
+          "14": 0
+        },
+        "helper_closure_delta": -18,
+        "address_and_helper_gain": 574,
+        "address_plus_helpers_net_target_margin": -481,
+        "minimum_round_count_under_role_credit": null,
+        "all_minimum_round_sets_under_role_credit": [],
+        "rounds_required_in_every_passing_role_subset": [],
+        "other_engine_delta": {
+          "load": -60,
+          "store": -446,
+          "flow": 1
+        }
+      },
+      {
+        "calendar_delta": -4,
+        "less_executed_work": 535,
+        "less_idle_capacity": -775,
+        "role_delta": {
+          "broadcast": -15,
+          "constant/setup": 8,
+          "dead": -30,
+          "hash": 0,
+          "hash C5 repair": 0,
+          "index/address": 592,
+          "node xor": 0,
+          "parity": -8,
+          "tree preprocessing": -12
+        },
+        "common_hash_mix_parity_delta": -8,
+        "address_delta_by_round": {
+          "3": 16,
+          "5": 192,
+          "7": 128,
+          "9": 256,
+          "10": 0,
+          "14": 0
+        },
+        "helper_closure_delta": -19,
+        "address_and_helper_gain": 573,
+        "address_plus_helpers_net_target_margin": -482,
+        "minimum_round_count_under_role_credit": null,
+        "all_minimum_round_sets_under_role_credit": [],
+        "rounds_required_in_every_passing_role_subset": [],
+        "other_engine_delta": {
+          "load": -60,
+          "store": -446,
+          "flow": 1
+        }
+      }
+    ]
+  },
+  "remaining_dual16_to_861": [
+    {
+      "calendar_delta": 26,
+      "less_executed_work": 621,
+      "less_idle_capacity": 939,
+      "role_delta": {
+        "broadcast": 207,
+        "constant/setup": -12,
+        "dead": 45,
+        "dispatch key": -16,
+        "hash": 0,
+        "hash C5 repair": 0,
+        "index/address": 416,
+        "node xor": 0,
+        "parity": 12,
+        "select/route": -12,
+        "tree preprocessing": -19
+      },
+      "common_hash_mix_parity_delta": 12,
+      "address_delta_by_round": {
+        "3": 0,
+        "5": 0,
+        "7": 384,
+        "9": 0,
+        "10": 0,
+        "14": 32
+      },
+      "helper_closure_delta": 176,
+      "address_and_helper_gain": 592,
+      "address_plus_helpers_net_target_margin": 72,
+      "minimum_round_count_under_role_credit": 1,
+      "all_minimum_round_sets_under_role_credit": [
+        {
+          "rounds": [
+            7
+          ],
+          "net_target_margin": 40
+        }
+      ],
+      "rounds_required_in_every_passing_role_subset": [
+        7
+      ],
+      "other_engine_delta": {
+        "load": 31,
+        "store": -893,
+        "flow": 11
+      }
+    },
+    {
+      "calendar_delta": 26,
+      "less_executed_work": 621,
+      "less_idle_capacity": 939,
+      "role_delta": {
+        "broadcast": 207,
+        "constant/setup": -9,
+        "dead": 59,
+        "dispatch key": -16,
+        "hash": 0,
+        "hash C5 repair": 0,
+        "index/address": 416,
+        "node xor": 0,
+        "parity": 12,
+        "select/route": -12,
+        "tree preprocessing": -36
+      },
+      "common_hash_mix_parity_delta": 12,
+      "address_delta_by_round": {
+        "3": 0,
+        "5": 0,
+        "7": 384,
+        "9": 0,
+        "10": 0,
+        "14": 32
+      },
+      "helper_closure_delta": 162,
+      "address_and_helper_gain": 578,
+      "address_plus_helpers_net_target_margin": 58,
+      "minimum_round_count_under_role_credit": 1,
+      "all_minimum_round_sets_under_role_credit": [
+        {
+          "rounds": [
+            7
+          ],
+          "net_target_margin": 26
+        }
+      ],
+      "rounds_required_in_every_passing_role_subset": [
+        7
+      ],
+      "other_engine_delta": {
+        "load": 31,
+        "store": -893,
+        "flow": 11
+      }
+    }
+  ]
+}

@@ -168,13 +168,8 @@ def live_slice(physical, free, inputs):
     return live
 
 
-def arithmetic_envelope(physical, records, source, budget):
-    """Relax every discovered lookup, sharing the union of possible retirements.
-
-    Give each lookup its address arithmetic for free, even when another
-    consumer still needs it. The remaining fixed issue count is then a
-    lower bound for the stated family, allowing ideal ALU/VALU rebalancing.
-    """
+def lookup_ports(physical, records):
+    """Recover the actual inputs and outputs of the free shallow lookup relaxation."""
     cover = set()
     root_mix = set()
     ports = set()
@@ -201,6 +196,18 @@ def arithmetic_envelope(physical, records, source, budget):
             inputs.add(physical.reaches(pred_word, select[0]))
             ports.add(select)
         root_mix.update(physical.refs[port["root_xor"]] for port in r["consumer_ports"])
+    require(None not in inputs, "uninitialized boundary port")
+    return cover, root_mix, ports, inputs
+
+
+def arithmetic_envelope(physical, records, source, budget):
+    """Relax every discovered lookup, sharing the union of possible retirements.
+
+    Give each lookup its address arithmetic for free, even when another
+    consumer still needs it. The remaining fixed issue count is then a
+    lower bound for the stated family, allowing ideal ALU/VALU rebalancing.
+    """
+    cover, root_mix, ports, inputs = lookup_ports(physical, records)
     capacity = WIDTH * SLOT_LIMITS["valu"] + SLOT_LIMITS["alu"]
     original = sum(WIDTH if engine == "valu" else 1 for _, engine, _ in physical.effects if engine in ("alu", "valu"))
 

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from ortools.sat.python import cp_model
 
-from cpsat_lab import ResourceLagStep, discover_resource_lags, replay_resource_lags
+from cpsat_lab import ResourceLagStep, discover_resource_lags, replay_resource_lags, resource_lag_bound
 from cpsat_lab.resource_lags import _best_window
 
 
@@ -142,6 +142,23 @@ class ResourceLagCases(unittest.TestCase):
         self.assertEqual(result.steps, (ResourceLagStep(a, b, first, 6, 2, 3), ResourceLagStep(a, c, second, 10, 7, 2)))
         self.assertEqual([w.proved_lag for w in replay_resource_lags(model, steps=result.steps)], [6, 10])
         self.assertEqual(str(model.proto), before)
+
+    def test_terminal_bound_propagates_checked_steps_through_a_plain_dependency(self):
+        model, (a, b, c), resources = two_engine_workload()
+        end = model.new_int_var(0, 120, "delivery")
+        late = model.new_bool_var("late")
+        model.add(end >= model.get_int_var_from_proto_index(c) + 4).only_enforce_if(late)
+        proof = discover_resource_lags(model, anchor_pairs=[(a, b), (a, c)], resource_rows=resources)
+        claim = {"before": a, "after": end.index, "guards": [late.index]}
+        self.assertEqual(resource_lag_bound(model, **claim), (12, ()))
+        bound, witnesses = resource_lag_bound(model, **claim, steps=proof.steps)
+        self.assertEqual(bound, 14)
+        self.assertEqual([w.step for w in witnesses], list(proof.steps))
+        self.assertLess(resource_lag_bound(model, before=a, after=end.index, steps=proof.steps)[0], 14)
+        with self.assertRaisesRegex(ValueError, "distinct source endpoints"):
+            resource_lag_bound(model, before=a, after=a)
+        with self.assertRaisesRegex(ValueError, "only"):
+            resource_lag_bound(model, **claim, steps=[ResourceLagStep(a, b, resources[0], 90)])
 
     def test_discovery_limits_return_replayable_prefixes(self):
         model, (a, b, c), resources = two_engine_workload()
