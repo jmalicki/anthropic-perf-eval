@@ -861,6 +861,9 @@ impl SsaTickTockKernelBuilder {
     }
 
     pub(crate) fn build_checked(&mut self) -> Result<SsaProgram, KernelBuilderError> {
+        if self.config.spec.packet_records.iter().any(|record| record.pitch.is_some()) {
+            self.config.spec.check_access_plan().map_err(KernelBuilderError::Other)?;
+        }
         let program = self.build();
         self.check_tree_packet_observers(&program.ops).map_err(KernelBuilderError::Other)?;
         Ok(program)
