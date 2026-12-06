@@ -34,6 +34,17 @@ def discover(schedule, *, rows, options):
     return problem, recipes, {"record_depth": depth, "uncompared_depths": sorted(proposals.keys() - {depth})}
 
 
+def linked_placements(schedule, options, *, allow_values=False):
+    """Discover typed packet-record options with a shared displacement at linked gathers."""
+    from solver.count_bounds.linked_packet_placement import offers
+
+    shape = schedule["run_options"]
+    records = options.get("packet_records")
+    if not records or records != shape.get("packet_records"):
+        raise ValueError("source and caller must describe the same packet records")
+    return offers(schedule, records, (1 << shape["forest_height"]) - 1, shape["batch_size"], allow_values=allow_values)
+
+
 def candidate(cover, recipes, source, options):
     recipe = recipe_for(cover, recipes)
     records = recipe["packet_records"]
@@ -146,6 +157,8 @@ def verify_lookup_edges(schedule, choices):
 
 def verify(schedule, source, choices, instrs, ctx, options):
     materialized = json.loads(Path(schedule).read_text())
+    from solver.count_bounds.stored_child_records import has_stored_child
+
     if (materialized["run_options"].get("packet_records") or []) != choices:
         raise ReplayFailure("materialized record plan differs from the typed provider cover")
     verify_shape(materialized, choices)
@@ -161,15 +174,33 @@ def verify(schedule, source, choices, instrs, ctx, options):
         from solver.count_bounds.leased_records import derive, verify_payload, verify_replacement
         from solver.count_bounds.record_region import place_relative_records
 
-        expected, _, edges = derive(source, source["run_options"])
-        if expected != choices:
-            raise ReplayFailure("rebuilt lease differs from the verified relocation")
-        region = place_relative_records(1 << old[0]["depth"], 3, 3, source["run_options"]["batch_size"])
-        verify_payload(source, materialized, old, region)
-        verify_replacement(materialized, choices, edges)
+        from solver.count_bounds.stored_child_records import prepare, verify as verify_stored_child
+
+        if has_stored_child(old):
+            expected, _, facts = prepare(source, source["run_options"])
+            if expected != choices:
+                raise ReplayFailure("rebuilt stored-child lease differs from the verified relocation")
+            verify_stored_child(source, materialized, old, choices, facts)
+        else:
+            expected, _, edges = derive(source, source["run_options"])
+            if expected != choices:
+                raise ReplayFailure("rebuilt lease differs from the verified relocation")
+            region = place_relative_records(1 << old[0]["depth"], 3, 3, source["run_options"]["batch_size"])
+            verify_payload(source, materialized, old, region)
+            verify_replacement(materialized, choices, edges)
     report = check(instrs, materialized)
     if not report.ok:
         raise ReplayFailure(report.findings[0].message)
+    if has_stored_child(choices) and choices[2].get("tree_resident") is not None:
+        from solver.memory_contract import MemoryContract, run_and_check
+        from solver.memory_contract.benchmark import observe_indices, shape
+
+        contract = MemoryContract.parse(materialized["run_options"]["memory_contract"])
+        contract = observe_indices(contract, options.get("values_only", True))
+        result = run_and_check(instrs, contract, shape=shape(ctx.forest_height, 8 * ctx.n_groups, ctx.rounds))
+        if not result["ok"]:
+            raise ReplayFailure(result["violations"][0])
+        return result | {"cycles": materialized["total_cycles"], "score_kind": "native_straight_line_schedule"}
     return simulate_samples(
         {
             "instrs": instrs,
