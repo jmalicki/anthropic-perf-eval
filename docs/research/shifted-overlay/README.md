@@ -123,8 +123,9 @@ The counts use the archived tapes; this study did not replay them.
 ## A measured mixed-storage candidate
 
 The [seven-field study](https://github.com/jmalicki/anthropic-perf-eval/blob/36b41e68b8ff8ca5224bda71b46e9afc110bc87b/docs/research/temporal-seven-field/README.md)
-actually stages four additional final-pointer fields and restores its protected
-storage. Its logical tape precedes physical scratch allocation; the measured
+stages four final-pointer fields alongside its three data words and restores
+its protected storage. The five-field dual16 table already stages two of
+those pointers. Its logical tape precedes physical scratch allocation; the measured
 physical tape reconstructs 22 original packs to meet the scratch limit. These
 are whole-program counts, including setup and restoration, compared with the
 same dual16 physical tape above:
