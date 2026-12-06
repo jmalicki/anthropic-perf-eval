@@ -1,0 +1,5 @@
+{"control": "scratch", "removed": [[12100, "cumul_scratch", "cumulative"]], "status": "INFEASIBLE", "configured_dtime": 0.25, "deterministic_time": 6.000000000000001e-07, "branches": 0, "conflicts": 0}
+{"control": "flow", "removed": [[7075, "cumul_flow", "cumulative"], [7076, "no_overlap_flow", "no_overlap"]], "status": "OPTIMAL", "configured_dtime": 0.25, "deterministic_time": 0.030114827000003414, "branches": 4176, "conflicts": 0}
+{"control": "load", "removed": [[6879, "cumul_load", "cumulative"]], "status": "OPTIMAL", "configured_dtime": 0.25, "deterministic_time": 0.05638369759999893, "branches": 4477, "conflicts": 6}
+{"control": "valu", "removed": [[5725, "cumul_valu", "cumulative"]], "status": "INFEASIBLE", "configured_dtime": 0.25, "deterministic_time": 5.6e-07, "branches": 0, "conflicts": 0}
+{"control": "open_choices", "removed": [], "status": "INFEASIBLE", "configured_dtime": 0.25, "deterministic_time": 6.800000000000002e-07, "branches": 0, "conflicts": 0}

@@ -7,6 +7,7 @@ import multiprocessing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .record_region import place_relative_records
 from .providers import Port, Problem, Provider, Setup, Work, solve
 
 
@@ -209,7 +210,8 @@ def propose(options, *, depth_filter=None, verified_layouts=None):
         baseline_visits = _visited_accesses(plain)
         candidates = {}
         custom = verified_layouts or {}
-        depths = set(discover(plain, allow_value_lease=allow_value_lease)) | custom.keys()
+        discovered = set(discover(plain, allow_value_lease=allow_value_lease))
+        depths = discovered | custom.keys()
         for depth in sorted(depths):
             if depth_filter is not None and depth != depth_filter:
                 continue
@@ -218,6 +220,27 @@ def propose(options, *, depth_filter=None, verified_layouts=None):
             baseline = LayoutCandidate("native", (), outputs, _work(plain["ssa_ops"]))
             layouts = []
             variants = list(plans(depth, plain["run_options"]["batch_size"], allow_value_lease=allow_value_lease))
+            # The mirrored index update provides both path bits. Rebuild setup
+            # and all readers together in the same exclusive index lease.
+            if (
+                depth in discovered
+                and not any(resolved.get(key) for key in ("packet_address_reuse_prefix", "encoded_gather_depth"))
+                and resolved.get("deep_pointer_mode") in (None, "off")
+            ):
+                region = place_relative_records(1 << depth, 3, 3, plain["run_options"]["batch_size"])
+                if region is not None:
+                    parent = {"depth": depth, "offset": region.origin, "fields": [0, 1, 2], "stride": region.stride}
+                    child = {
+                        "depth": depth + 2,
+                        "offset": 0,
+                        "fields": [2, 0, 1],
+                        "bilinear": {
+                            "strides": list(region.steps),
+                            "source_offset": region.origin,
+                            "source_stride": region.stride,
+                        },
+                    }
+                    variants.append(("relative/parent-cursor", (parent, child)))
             names = {"native", *(name for name, _ in variants)}
             for name, recipe in custom.get(depth, {}).items():
                 records = tuple(recipe["packet_records"])
@@ -226,7 +249,14 @@ def propose(options, *, depth_filter=None, verified_layouts=None):
                 if allow_value_lease or not any(r.get("lease_values") for r in records):
                     variants.append((name, records))
             for name, records in variants:
-                graph = analyze(records)
+                try:
+                    graph = analyze(records)
+                except ValueError:
+                    # A speculative relative layout may be incompatible with
+                    # other native options. Keep all prior legal alternatives.
+                    if name == "relative/parent-cursor":
+                        continue
+                    raise
                 if not set(visits) <= _visited_accesses(graph):
                     raise ValueError("record materializer changes the logical access use sites")
                 verify_shape(graph, records)

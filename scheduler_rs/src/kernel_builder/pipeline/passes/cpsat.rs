@@ -101,6 +101,27 @@ impl Pass for CpSatSchedulePass {
             let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(ctx)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if cpsat_config.tuning.unit_fma_choice && ctx.subprogram.is_none() {
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(ctx, first_vreg)?;
+            ctx.transform_sites.push(("unit-fma-choice".into(), count));
+        }
+        if cpsat_config.tuning.carrier_rebias && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::carrier_rebias::offer(ctx, &cse_groups, shift_hints)?;
+            ctx.transform_sites.push(("carrier-rebias".into(), count));
+        }
+        if cpsat_config.tuning.supplied_affine_select && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer(ctx, &cse_groups, shift_hints)?;
+            ctx.transform_sites.push(("supplied-affine-select".into(), count));
+        }
+        if cpsat_config.tuning.resident_scalar_const
+            && ctx.subprogram.is_none()
+            && cse_groups.is_empty()
+            && cpsat_config.const_choice_mode == crate::cpsat_scheduler::ConstChoiceMode::Optimize
+        {
+            let count = crate::kernel_builder::transform::resident_scalar_const::offer(ctx, &greedy_hints)?;
+            ctx.transform_sites.push(("resident-scalar-const".into(), count));
+        }
         let cpsat_pipeline_config = ctx.config.cpsat.as_ref().expect("CP-SAT config");
         let forced_shifts = cpsat_pipeline_config.forced_shifts.as_ref();
         let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
@@ -252,6 +273,7 @@ impl Pass for CpSatSchedulePass {
             ssa_cycle_assignments,
             ssa_ops_bulk_move,
             lb_cycles: cpsat_result.lb_cycles,
+            lb_scope: cpsat_result.lb_cycles.map(|_| cpsat_result.lb_scope),
             cpsat_scratch_budget: Some(scratch_budget),
             solve: cpsat_result.solve_stats.clone().map(|stats| (stats, cpsat_result.status)),
         });

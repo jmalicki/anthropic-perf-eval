@@ -112,3 +112,42 @@ def test_mask_affine_mask_residue_quotient_matches_unrestricted_enumeration():
     # Four independent top bits and the two mask complement symmetries.
     assert counts[bits] * 64 == unrestricted
     assert counts[bits] > 0
+
+
+def test_two_affines_xor_mask_lift_matches_unrestricted_coefficients():
+    bits = 3
+    modulus = 1 << bits
+    words = range(modulus)
+    target = lambda x: 5 * (((2 * x + 1) ^ (3 * x + 7)) ^ 3) + 4
+    wanted = [target(x) - target(0) for x in words]
+    unrestricted = 0
+    for a, b, c, d, k in product(words, repeat=5):
+        encoded = [((a * x + b) ^ (c * x + d)) ^ k for x in words]
+        step = encoded[1] - encoded[0]
+        if step & 1 and all(
+            ((g - encoded[0]) * wanted[1] - f * step) % modulus == 0 for g, f in zip(encoded, wanted, strict=True)
+        ):
+            unrestricted += 1
+    counts = affine_residue_counts("two-affines-xor-mask", target, words, bits)
+    # Slope swap, three independent complements, and five independent top bits.
+    assert counts[bits] * (2 * 8 * 32) == unrestricted > 0
+
+
+def test_narrow_affine_matches_symbolic_words_for_the_top_demanded_bit():
+    import z3
+    from scripts.research.hash_masked_fanout import narrow_affine
+
+    for width in (1, 2, 10, 32):
+        # First prove XOR equals addition for arbitrary words at this shift.
+        # Then check the affine coefficients by polynomial normalization in
+        # the same word ring. Splitting the obligations avoids a SAT search
+        # over products of unrelated symbolic coefficients.
+        u, q, x, a, b, c, d = z3.BitVecs("u q x a b c d", width)
+        shift = width - 1
+        solver = z3.SolverFor("QF_BV")
+        solver.set(rlimit=100000)
+        solver.add((u ^ (q << shift)) != u + (q << shift))
+        assert solver.check() == z3.unsat
+        slope, bias = narrow_affine((a, b), (c, d), shift, width)
+        combined = (a * x + b) + (1 << shift) * (c * x + d)
+        assert z3.is_true(z3.simplify(combined == slope * x + bias, som=True, mul2concat=False))
