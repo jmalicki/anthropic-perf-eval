@@ -212,7 +212,7 @@ class Issue:
     engine: str
     slot: tuple
     preds: tuple
-    mode: str | None
+    mode: str | tuple[str, ...] | None
 
 
 class Builder:
@@ -270,7 +270,7 @@ class Builder:
         return result
 
 
-def fixture():
+def fixture_prefix(*, plain_only=False):
     # These ABI and semantic cut ports are shared. The D5 anchor fields
     # are acquired by real VLOADs of the staged five-field records.
     payload = 0
@@ -283,8 +283,9 @@ def fixture():
     stores = defaultdict(list)
     for pack in range(STAGED_PACKS):
         base = slab if pack == 0 else b.imm(slab, 8 * pack)
-        stores["address"].append(b.add("store", ("vstore", base, payload + pack * VLEN), mode="address"))
-        for mode in MODES[1:]:
+        original = b.add("store", ("vstore", base, payload + pack * VLEN), mode=None if plain_only else "address")
+        stores["address"].append(original)
+        for mode in () if plain_only else MODES[1:]:
             staged = b.fresh(VLEN)
             # The fixture copies six data lanes into the new contiguous
             # payload. A native placement may prove cheaper lane rebinding.
@@ -311,6 +312,12 @@ def fixture():
         b.scalar("^", child, mix6 + lane, dest=node6 + lane)
     b.add("store", ("vstore", 116, node5))
     b.add("store", ("vstore", 117, node6))
+    return b, stores, (h, low, mix7, child8, bias9, bias10, input_mix8, zero, one, negative_four, two, high0, high1)
+
+
+def fixture():
+    b, stores, ports = fixture_prefix()
+    h, low, mix7, child8, bias9, bias10, input_mix8, zero, one, negative_four, two, high0, high1 = ports
     anchor = b.select(h, high1, high0)
     vector_minus_four = b.vec("vbroadcast", negative_four, mode="address")
     bit = b.vec("&", low, b.vec("vbroadcast", one))
@@ -350,36 +357,53 @@ def fixture():
     return b
 
 
-def solve(builder, forced):
+def solve(builder, forced, modes=MODES, *, hint=None, capture_hint=False):
     from ortools.sat.python import cp_model
 
     ops = builder.ops
     horizon = len(ops)
     model = cp_model.CpModel()
-    choice = {name: model.new_bool_var(name) for name in MODES}
+    choice = {name: model.new_bool_var(name) for name in modes}
     model.add_exactly_one(choice.values())
     if forced is not None:
         model.add(choice[forced] == 1)
     dates = [model.new_int_var(0, horizon - 1, f"t{ref}") for ref in range(horizon)]
     makespan = model.new_int_var(1, horizon, "makespan")
     by_engine = defaultdict(list)
+
+    def choices_for(op):
+        return set(modes) if op.mode is None else {op.mode} if isinstance(op.mode, str) else set(op.mode)
+
     for ref, op in enumerate(ops):
         tick = dates[ref]
         if op.mode is None:
             live = True
             interval = model.new_fixed_size_interval_var(tick, 1, f"i{ref}")
         else:
-            live = choice[op.mode]
+            modes_for_op = choices_for(op)
+            if len(modes_for_op) == 1:
+                live = choice[next(iter(modes_for_op))]
+            else:
+                live = model.new_bool_var(f"present{ref}")
+                model.add(live == sum(choice[name] for name in modes if name in modes_for_op))
             interval = model.new_optional_fixed_size_interval_var(tick, 1, live, f"i{ref}")
             model.add(tick == 0).only_enforce_if(live.Not())
         by_engine[op.engine].append(interval)
         for pred in op.preds:
-            require(ops[pred].mode in (None, op.mode), "unguarded cross-arm dependency")
+            require(choices_for(op) <= choices_for(ops[pred]), "unguarded cross-arm dependency")
             model.add(tick >= dates[pred] + 1).only_enforce_if(live)
         model.add(tick < makespan).only_enforce_if(live)
     for engine, intervals in by_engine.items():
         model.add_cumulative(intervals, [1] * len(intervals), SLOT_LIMITS[engine])
     model.minimize(makespan)
+    if hint is not None:
+        hinted_mode, ticks, finish = hint
+        require(hinted_mode in modes and len(ticks) == len(dates), "invalid feasible incumbent")
+        for name, flag in choice.items():
+            model.add_hint(flag, name == hinted_mode)
+        for date, tick in zip(dates, ticks, strict=True):
+            model.add_hint(date, tick)
+        model.add_hint(makespan, finish)
 
     solver = cp_model.CpSolver()
     solver.parameters.num_search_workers = 1
@@ -398,7 +422,7 @@ def solve(builder, forced):
     timeline = [{} for _ in range(solver.value(makespan))]
     counts = Counter()
     for ref, op in enumerate(ops):
-        if op.mode is None or op.mode == mode:
+        if mode in choices_for(op):
             tick = solver.value(dates[ref])
             timeline[tick].setdefault(op.engine, []).append(op.slot)
             counts[op.engine] += 1
@@ -410,6 +434,8 @@ def solve(builder, forced):
             "issued_path_sha256": sha256(wire(timeline)).hexdigest(),
         }
     )
+    if capture_hint:
+        result["hint"] = mode, [solver.value(date) for date in dates], len(timeline)
     return result, timeline
 
 
