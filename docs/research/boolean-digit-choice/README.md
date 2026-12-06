@@ -43,7 +43,18 @@ We completed two schedules in the original native choice model with a cap of 903
 | Donor selection fixed | 32 | 0 | 0.03649 | 903 |
 | Mixed selection | 27 | 5 | 0.03725 | 903 |
 
-Both assignments pass native scratch allocation and lowered-to-SSA dataflow validation. Both replay all words outside Indices, with reference Values and preserved header and Tree, for seeds 123 and 9241 on both ABIs. The mixed witness meets the necessary choice-count condition at the 883 bound. Its witnessed schedule is 903 cycles. [Warm-start measurements](transport-receipt.json)
+Both assignments pass native scratch allocation and lowered-to-SSA dataflow validation. Both replay all words outside Indices, with reference Values and preserved header and Tree, for seeds 123 and 9241 on both ABIs. The mixed witness meets the necessary choice-count condition at the 883 bound. Its witnessed schedule is 903 cycles. [Necessary choice counts at 883](https://github.com/jmalicki/anthropic-perf-eval/blob/fd38f2e20c438e29567e0bb4c3bec49e347957f4/docs/research/boolean-digit-choice/choice-service.md) · [Warm-start measurements](transport-receipt.json)
+
+The matched search controls use one worker and seed zero. In the range-restricted model, only the 26–31 R7 FLOW-pair count is added. The open model keeps all 34 choices and every original constraint. Both arms optimize makespan without a new cycle cap.
+
+| Model | Budget | Export hint incumbent / bound | Mixed hint incumbent / bound | First incumbent deterministic time, export / mixed |
+| --- | ---: | ---: | ---: | ---: |
+| R7 count 26–31 | 2 | none / 879 | 903 / 879 | none / 1.47136 |
+| Open | 4 | 888 / 879 | 903 / 879 | 1.47128 / 1.47128 |
+
+The mixed hint provides a feasible incumbent at the requested choice count. Open search retains the incumbent supplied by each hint. The 903 assignments exactly match the physically replayed mixed completion, and the 888 assignment exactly matches the original open-run replay.
+
+A first-incumbent diagnostic with presolve disabled, a 903-cycle cap and the same R7 count admits the complete mixed hint before CP-SAT records any deterministic work or branches. The export hint finds no assignment within 0.25 deterministic units under those same settings. The returned mixed assignment is byte-for-byte the earlier replay.
 
 ## Reproduce
 
@@ -81,6 +92,9 @@ PYTHONPATH=packages/cpsat_lab:. python "$study/transport_search.py" \
   "$OUT/protected/model.pb" "$OUT/transport-mixed" "$OUT/mixed-search" --count 26 31 --budget 2 --optimize
 PYTHONPATH=packages/cpsat_lab:. python "$study/transport_search.py" \
   "$OUT/protected/model.pb" "$OUT/transport-mixed" "$OUT/open-search" --budget 4 --optimize
+PYTHONPATH=packages/cpsat_lab:. python "$study/transport_search.py" \
+  "$OUT/protected/model.pb" "$OUT/transport-mixed" "$OUT/no-presolve-first" \
+  --count 26 31 --cap 903 --budget 0.25 --without-presolve
 ```
 
 [Endpoint proof and reproduction](endpoint-floor.md) · [Full and reduced measurements](receipt.json) · [Earlier single-select matcher](../../studies/supplied-affine-select.md)
