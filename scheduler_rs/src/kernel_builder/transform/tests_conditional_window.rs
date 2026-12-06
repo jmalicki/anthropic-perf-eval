@@ -27,11 +27,7 @@ fn program(early: bool, depth: usize) -> SsaProgram {
     let packet = e.emit_vload(address);
     let lanes = e.decompose_vector(packet);
     for lane in 1..=3 {
-        let mut value = if early {
-            e.emit_select(bit, lanes[lane], lanes[lane + 4])
-        } else {
-            lanes[lane + 4]
-        };
+        let mut value = if early { e.emit_select(bit, lanes[lane], lanes[lane + 4]) } else { lanes[lane + 4] };
         // A later hash-like scalar recurrence makes the first loaded word's
         // availability visible on the end-to-end critical path.
         if depth != 0 && lane == 1 {
@@ -42,12 +38,7 @@ fn program(early: bool, depth: usize) -> SsaProgram {
         let output = e.emit_const_choice(48 + lane as i64);
         e.emit_store(output, value);
     }
-    compute_ssa_dependencies(
-        &mut e.ops,
-        &e.vreg_def,
-        e.zero_vreg,
-        Some(&e.vector_group_lanes),
-    );
+    compute_ssa_dependencies(&mut e.ops, &e.vreg_def, e.zero_vreg, Some(&e.vector_group_lanes));
     SsaProgram {
         ops: e.ops,
         vreg_def: e.vreg_def,
@@ -63,9 +54,7 @@ fn all_predicates_and_memory_words_match() {
     for depth in [0, 12] {
         for seed in [0u32, 1, u32::MAX] {
             for pred in [0, 1, 2, 3] {
-                let mut a: Vec<_> = (0..64)
-                    .map(|i: u32| seed.wrapping_add(i.wrapping_mul(7919)))
-                    .collect();
+                let mut a: Vec<_> = (0..64).map(|i: u32| seed.wrapping_add(i.wrapping_mul(7919))).collect();
                 a[0] = pred;
                 let mut b = a.clone();
                 interp::run(&program(false, depth), &mut a).unwrap();
@@ -80,8 +69,7 @@ fn all_predicates_and_memory_words_match() {
 #[test]
 fn fixed_native_instructions_are_rescheduled() {
     use crate::cpsat_scheduler::{
-        schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning,
-        SsaCpsatConfig, SsaCpsatHints,
+        schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SsaCpsatConfig, SsaCpsatHints,
     };
     use std::io::Write;
     for depth in [0, 12] {
