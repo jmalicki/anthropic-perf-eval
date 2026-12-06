@@ -88,6 +88,12 @@ def priced_model(raw, prices):
     return model
 
 
+def export_model(path, model):
+    data = model.SerializeToString(deterministic=True)
+    with path.open("xb") as handle:
+        handle.write(data)
+
+
 def check_benchmark_model(raw, prices):
     model = priced_model(raw, prices)
     assignment = verified_hint(raw)
@@ -119,7 +125,7 @@ def main():
             crosscheck(raw, prices, json.loads((HERE / "proof.json").read_bytes()))
             check_benchmark_model(raw, prices)
         if args.export_model:
-            args.export_model.write_bytes(priced_model(raw, prices).SerializeToString(deterministic=True))
+            export_model(args.export_model, priced_model(raw, prices))
         output = [asdict(price) for price in prices]
     print(json.dumps(output, indent=2, sort_keys=True))
 
