@@ -414,12 +414,17 @@ pub struct CpsatTuning {
     pub boolean_select_fma: bool,
     /// Offer a FLOW select when both Boolean FMA arms are already supplied.
     pub supplied_affine_select: bool,
+    /// Offer an affine carrier with its gather displacement folded into shared select palettes.
+    pub carrier_rebias: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
     /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
     pub unit_fma_choice: bool,
+    /// Offer existing typed scalar words as explicit additive constant operands.
+    #[serde(default)]
+    pub resident_scalar_const: bool,
     /// Symmetry-breaking ordering rows (default: none). See [`SymmetryRows`].
     pub symmetry_rows: SymmetryRows,
     /// Seed for CP-SAT (default: `None`, CP-SAT's own default).
@@ -571,9 +576,11 @@ impl Default for CpsatTuning {
             issue_hint_target: None,
             boolean_select_fma: false,
             supplied_affine_select: false,
+            carrier_rebias: false,
             affine_bit_join: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
+            resident_scalar_const: false,
             symmetry_rows: SymmetryRows::None,
             random_seed: None,
             choice_restrictions: ChoiceRestrictions::default(),

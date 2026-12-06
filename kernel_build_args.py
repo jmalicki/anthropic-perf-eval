@@ -158,9 +158,11 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
     ("cpsat_supplied_affine_select", "supplied_affine_select"),
+    ("cpsat_carrier_rebias", "carrier_rebias"),
     ("cpsat_affine_bit_join", "affine_bit_join"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
     ("cpsat_unit_fma_choice", "unit_fma_choice"),
+    ("cpsat_resident_scalar_const", "resident_scalar_const"),
     ("cpsat_select_precedence_pairs", "select_precedence_pairs"),
     ("cpsat_flow_pair_bound", "flow_pair_bound"),
     ("cpsat_fork_join_lags", "fork_join_lags"),
@@ -331,6 +333,7 @@ EMISSION_DEFAULTS = {
     "packet_child_shared_bank_sites": None,
     "packet_child_dedicated_bank": False,
     "relax_dead_sink_waw": False,
+    "allow_ordered_store_ties": False,
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
@@ -349,7 +352,8 @@ EMISSION_DEFAULTS = {
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
-                   "memory-forward", "loaded-address-field", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
+                   "memory-forward", "loaded-address-field", "collected-field-select-delta", "collected-field-select-fma",
+                   "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
                    "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments",
                    "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
@@ -585,6 +589,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Maximum number of discovered packet-grandchild-bank sites")
     group.add_argument("--packet-child-dedicated-bank", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Give selected packet children a reload bank separate from the grandchild banks.")
+    group.add_argument("--allow-ordered-store-ties", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Allow overlapping STOREs to share a cycle in original write order.")
     group.add_argument("--relax-dead-sink-waw", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Relax sink-only output dependencies before a proven unobserved restore.")
     group.add_argument("--packet-child-shared-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
@@ -759,7 +765,7 @@ def emission_options(get) -> dict:
         if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
         options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
-    for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw"):
+    for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw", "allow_ordered_store_ties"):
         value = get(name, None)
         if value is None and isinstance(plan, dict):
             value = plan.get(name, plan.get("build_options", {}).get(name))
@@ -1048,10 +1054,14 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
     group.add_argument("--cpsat-supplied-affine-select", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer equivalent FMA and FLOW implementations for Boolean affine expressions with supplied operands.")
+    group.add_argument("--cpsat-carrier-rebias", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer shared palette rebiasing for a translated vector gather and affine users.")
     group.add_argument("--cpsat-affine-bit-join", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer Boolean affine address joins as whole-kernel CP-SAT alternatives.")
     group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
+    group.add_argument("--cpsat-resident-scalar-const", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer scalar constant sums of existing typed words as CP-SAT alternatives.")
     group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed", "engine_load"], default=None,
