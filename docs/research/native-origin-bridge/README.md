@@ -63,6 +63,8 @@ and the native compiler verifies the witness before installing the rewrite.
 ```sh
 uv run python -m scripts.research.origin_native_compare --options "$study/options.json" \
   --plan "$plan" --export-source --out new-source.json
-uv run python -m scripts.narrow_gather_origins new-source.json new-unplaced.json \
-  --certificate new-certificate.json --budget 2
+uv run python -m scripts.narrow_gather_origins new-source.json new-result \
+  --bundle --budget 2
 ```
+
+Bundle mode publishes both files with one exclusive directory rename on Linux and macOS. The new directory contains `program.json` and `certificate.json`. Single-program mode accepts a new file path. Speculative CP-SAT builds suppress both single-model and per-section model file exports.

@@ -1087,6 +1087,8 @@ impl SsaTickTockKernelBuilder {
 
         #[cfg(feature = "cpsat")]
         {
+        let _model_export = (self.origin_speculative && self.origin_certificate.is_some())
+            .then(crate::cpsat_scheduler::model::ModelExportGuard::suppress);
         self.config
             .compiler
             .pressure_thresholds

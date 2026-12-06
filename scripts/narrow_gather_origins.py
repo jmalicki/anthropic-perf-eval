@@ -1,9 +1,11 @@
 """Rewrite a closed SSA export with bounded, single-word vector reads and emit unplaced SSA."""
 
 import argparse
+import ctypes
+import errno
 import json
 import os
-from contextlib import ExitStack
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -81,49 +83,52 @@ def certify(source):
     return [safe_origins(source, Layout.from_params(*shape, upstream=u)) for u in (True, False)]
 
 
-def write_outputs(output, certificate, program, receipt):
-    """Publish complete files exclusively and roll back our links on failure."""
-    outputs = [(output, program)]
-    if certificate is not None:
-        outputs.append((certificate, receipt))
-    with ExitStack() as staging:
-        pending = []
-        for path, data in outputs:
-            directory = staging.enter_context(TemporaryDirectory(dir=path.parent))
-            temporary = Path(directory) / "output.json"
-            with temporary.open("x") as stream:
-                json.dump(data, stream, separators=(",", ":"))
-            pending.append((temporary, path))
+def publish_directory(staged, destination):
+    """Atomically publish a complete directory without replacing an existing entry."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        rename = libc.renamex_np
+        args = (os.fsencode(staged), os.fsencode(destination), 4)  # RENAME_EXCL
+    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        rename = libc.renameat2
+        args = (-100, os.fsencode(staged), -100, os.fsencode(destination), 1)  # AT_FDCWD, RENAME_NOREPLACE
+    else:
+        raise OSError(errno.ENOTSUP, "exclusive directory rename unavailable", destination)
+    if rename(*args) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), destination)
 
-        published = []
-        try:
-            for temporary, path in pending:
-                os.link(temporary, path)
-                published.append((temporary, path))
-        except BaseException:
-            for temporary, path in published:
-                try:
-                    if os.path.samestat(temporary.stat(), path.lstat()):
-                        path.unlink()
-                except FileNotFoundError:
-                    pass
-            raise
+
+def write_outputs(output, bundle, program, receipt):
+    """Publish one standalone program or one directory containing both artifacts."""
+    with TemporaryDirectory(dir=output.parent) as directory:
+        staged = Path(directory) / "result"
+        if bundle:
+            staged.mkdir()
+            files = [(staged / "program.json", program), (staged / "certificate.json", receipt)]
+        else:
+            files = [(staged, program)]
+        for path, data in files:
+            with path.open("x") as stream:
+                json.dump(data, stream, separators=(",", ":"))
+        if bundle:
+            publish_directory(staged, output)
+        else:
+            os.link(staged, output)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("output", type=Path, help="new path for unplaced, rewritten SSA")
+    parser.add_argument("output", type=Path, help="new file for rewritten SSA, or a new directory with --bundle")
     parser.add_argument(
-        "--certificate",
-        type=Path,
-        help="new path for a native displacement certificate",
+        "--bundle",
+        action="store_true",
+        help="publish program.json and certificate.json together in a new output directory",
     )
     parser.add_argument("--budget", type=float, default=2)
     parser.add_argument("--mode", choices=("original", "all", "open"), default="open")
     args = parser.parse_args()
-    if args.certificate is not None and args.certificate.absolute() == args.output.absolute():
-        raise ValueError("output and certificate must have different paths")
     source = unplaced(json.loads(args.source.read_bytes()))
     frozen, local = certify(source)
     result, receipt = narrow_ssa(
@@ -132,7 +137,7 @@ def main():
         frozen.keys() & local.keys(),
         args.mode,
         args.budget,
-        certificate=args.certificate is not None,
+        certificate=args.bundle,
         auxiliary_uses=source["auxiliary_uses"],
     )
     if result is None:
@@ -140,7 +145,7 @@ def main():
     ops, lanes = result
     write_outputs(
         args.output,
-        args.certificate,
+        args.bundle,
         {**source, "ssa_ops": ops, "vector_group_lanes": lanes},
         receipt,
     )

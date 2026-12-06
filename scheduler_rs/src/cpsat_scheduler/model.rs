@@ -34,6 +34,33 @@ use super::validation::{
     verify_select_choice_fma_consumer_precedence,
 };
 
+// Model building and export run synchronously on the caller thread, before OR-Tools starts.
+#[cfg(feature = "cpsat")]
+thread_local! {
+    static SUPPRESS_MODEL_EXPORT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(feature = "cpsat")]
+pub(crate) struct ModelExportGuard {
+    previous: bool,
+    // The guard must restore the same thread's state.
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+#[cfg(feature = "cpsat")]
+impl ModelExportGuard {
+    pub(crate) fn suppress() -> Self {
+        Self { previous: SUPPRESS_MODEL_EXPORT.replace(true), _thread: std::marker::PhantomData }
+    }
+}
+
+#[cfg(feature = "cpsat")]
+impl Drop for ModelExportGuard {
+    fn drop(&mut self) {
+        SUPPRESS_MODEL_EXPORT.set(self.previous);
+    }
+}
+
 /// Value fixed by the shift constraints for one shiftable op, if any.
 #[cfg(feature = "cpsat")]
 fn required_shift(mode: ValuShiftMode, forced: Option<&HashSet<usize>>, id: usize) -> Option<bool> {
@@ -5219,6 +5246,9 @@ pub fn schedule_ssa_cpsat(
 
     // Export-only is an explicit diagnostic path: build the normal model but do not start a solve.
     if std::env::var_os("CPSAT_EXPORT_ONLY").is_some() {
+        if SUPPRESS_MODEL_EXPORT.get() {
+            return Err("CP-SAT export-only: speculative model export suppressed".to_string());
+        }
         let path = std::env::var("CPSAT_EXPORT_MODEL")
             .map_err(|_| "CPSAT_EXPORT_ONLY requires CPSAT_EXPORT_MODEL".to_string())?;
         std::fs::write(&path, prost::Message::encode_to_vec(model.proto()))
@@ -5229,16 +5259,17 @@ pub fn schedule_ssa_cpsat(
     // Optional export of the exact model handed to the solver (CPSAT_EXPORT_MODEL=path), e.g.
     // to diff two builds with scripts/diff_cpsat_models.py. Later solves in the same process
     // (per-section runs come first) overwrite the file, so it holds the last model built.
-    if let Ok(path) = std::env::var("CPSAT_EXPORT_MODEL") {
+    if let Some(path) = std::env::var_os("CPSAT_EXPORT_MODEL").filter(|_| !SUPPRESS_MODEL_EXPORT.get()) {
+        let path = std::path::PathBuf::from(path);
         let bytes = prost::Message::encode_to_vec(model.proto());
         match std::fs::write(&path, &bytes) {
-            Ok(()) => eprintln!("  CP-SAT model exported to {}", path),
-            Err(e) => eprintln!("  CP-SAT model export to {} failed: {}", path, e),
+            Ok(()) => eprintln!("  CP-SAT model exported to {}", path.display()),
+            Err(e) => eprintln!("  CP-SAT model export to {} failed: {}", path.display(), e),
         }
     }
     // CPSAT_EXPORT_MODEL_DIR=dir keeps every model built in this process, per-section solves
     // included, as dir/model_000.pb, dir/model_001.pb, ... in build order.
-    if let Ok(dir) = std::env::var("CPSAT_EXPORT_MODEL_DIR") {
+    if let Some(dir) = std::env::var_os("CPSAT_EXPORT_MODEL_DIR").filter(|_| !SUPPRESS_MODEL_EXPORT.get()) {
         static EXPORTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = EXPORTED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let path = std::path::Path::new(&dir).join(format!("model_{:03}.pb", n));
@@ -6182,7 +6213,7 @@ pub fn schedule_ssa_cpsat(
             }
             // Export model on INFEASIBLE for debugging (CPSAT_EXPORT_INFEASIBLE=1)
             if status == CpsatStatus::Infeasible {
-                if std::env::var("CPSAT_EXPORT_INFEASIBLE").is_ok() {
+                if !SUPPRESS_MODEL_EXPORT.get() && std::env::var("CPSAT_EXPORT_INFEASIBLE").is_ok() {
                     let path = std::env::var("CPSAT_EXPORT_INFEASIBLE_PATH")
                         .unwrap_or_else(|_| "cpsat_infeasible_model.pb".to_string());
                     let proto = model.proto();

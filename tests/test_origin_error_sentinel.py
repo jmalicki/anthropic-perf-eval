@@ -1,5 +1,6 @@
 """Exercise diagnostic-file isolation in a child process with the native extension."""
 
+import json
 import os
 import subprocess
 import sys
@@ -47,6 +48,46 @@ def exercise():
                     raise AssertionError("invalid certificate was accepted")
                 assert (sentinel.read_text() == "sentinel") == speculative
                 sentinel.write_text("sentinel")
+        source = Path(directory) / "source.json"
+        scheduler_rs.build_tick_tock_kernel_ssa(**{**kwargs, "emit_only": True, "output_json": str(source)})
+        ops = json.loads(source.read_text())["ssa_ops"]
+        certificate = json.dumps(
+            {
+                "displacements": [
+                    [op["id"], [0] * (8 if op["dest"].endswith("_v") else 1)]
+                    for op in ops
+                    if op.get("dest") is not None
+                ],
+                "selected": [],
+                "literals": [],
+            }
+        )
+        model = Path(directory) / "baseline.pb"
+        models = Path(directory) / "models"
+        os.environ.update(CPSAT_EXPORT_MODEL=str(model), CPSAT_EXPORT_MODEL_DIR=str(models))
+        config = {
+            **kwargs,
+            "use_cpsat": True,
+            "origin_certificate_json": certificate,
+            "cpsat_tuning_json": '{"workers":1}',
+            "cpsat_deterministic_time": 0.1,
+        }
+        model.write_bytes(b"original")
+        for speculative in (True, False):
+            os.environ["CPSAT_EXPORT_ONLY"] = "1"
+            try:
+                scheduler_rs.build_tick_tock_kernel_ssa(**config, origin_speculative=speculative)
+            except RuntimeError as error:
+                assert "export-only" in str(error), error
+            else:
+                raise AssertionError("expected export-only termination")
+            assert (model.read_bytes() == b"original") == speculative
+        del os.environ["CPSAT_EXPORT_ONLY"]
+        model.write_bytes(b"original")
+        for speculative in (True, False):
+            scheduler_rs.build_tick_tock_kernel_ssa(**config, origin_speculative=speculative)
+            assert (model.read_bytes() == b"original") == speculative
+            assert bool(list(models.glob("*.pb"))) != speculative
 
 
 def test_speculative_failure_preserves_existing_error_file():

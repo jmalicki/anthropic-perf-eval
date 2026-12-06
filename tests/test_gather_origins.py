@@ -162,34 +162,43 @@ def exercise():
     assert audit["selected"] == []
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        output, proof = root / "new.json", root / "proof.json"
-        proof.write_text("sentinel")
+        from unittest.mock import patch
+        from scripts import narrow_gather_origins as planner
+
+        output = root / "result"
+        output.mkdir()  # Even an existing empty directory must survive.
         try:
-            write_outputs(output, proof, {}, {})
+            write_outputs(output, True, {}, {})
         except FileExistsError:
             pass
         else:
-            raise AssertionError("accepted existing certificate")
-        assert proof.read_text() == "sentinel" and not output.exists()
-        alias = root / "alias"
-        alias.symlink_to(root, target_is_directory=True)
+            raise AssertionError("replaced an existing directory")
+        assert output.is_dir() and not list(output.iterdir())
+        output.rmdir()
         try:
-            write_outputs(output, alias / "new.json", {}, {})
-        except FileExistsError:
-            pass
-        else:
-            raise AssertionError("accepted aliased outputs")
-        assert not output.exists()
-        proof.unlink()
-        try:
-            write_outputs(output, proof, {}, {"unserializable": object()})
+            write_outputs(output, True, {}, {"unserializable": object()})
         except TypeError:
             pass
         else:
             raise AssertionError("accepted unserializable certificate")
-        assert not output.exists() and not proof.exists()
-        write_outputs(output, proof, {"program": True}, {"proof": True})
-        assert output.read_text() == '{"program":true}' and proof.read_text() == '{"proof":true}'
+        assert not output.exists()
+
+        rename = planner.publish_directory
+
+        def interrupted(staged, dest):
+            rename(staged, dest)
+            raise KeyboardInterrupt
+
+        with patch.object(planner, "publish_directory", interrupted):
+            try:
+                write_outputs(output, True, {"program": True}, {"proof": True})
+            except KeyboardInterrupt:
+                pass
+            else:
+                raise AssertionError("expected interruption")
+        assert (output / "program.json").read_text() == '{"program":true}'
+        assert (output / "certificate.json").read_text() == '{"proof":true}'
+        assert list(root.iterdir()) == [output]
 
     traced = [{**o, "trace_id": 0} if o["id"] == 2 else o for o in ops]
     try:
