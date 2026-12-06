@@ -30,6 +30,17 @@ full vector footprints, and the absence or proper ordering of interfering
 accesses. Existing `packet_grandchild_bank` instead writes scalar bank/sink
 slots; it does not implement this shifted-store candidate.
 
+The separate snapshot-choice work supplies a guarded-memory scheduling bridge,
+but its concrete provider uses fixed-offset save, stage and restore stores.
+Its protected-memory legality check requires fixed-offset last-writer and
+entry-restoration proofs; that does not prove this variable-target VSTORE.
+A production bridge must derive each target from its actual predicate/address
+SSA, prove per-arm word versions and both ABI footprints, and retain those
+checks after choice resolution. It can then materialize guarded RAW, WAR and
+WAW edges. The existing WAW latency requires an overlapping vector store and
+its scalar overlay to issue in different bundles unless a separate ordered
+same-bundle write mechanism is proved.
+
 ## Priced resource floors
 
 The deliberately narrow live-in contract makes the two packet vectors, four
@@ -81,13 +92,46 @@ has a 923-cycle resource floor. This sensitivity is conditional on the cited
 physical issue counts and fixed engine bindings; it does not bound a rewrite
 that also removes or rebinds non-STORE work. We did not rerun that native tape.
 
-Run the symbolic checker and tests without a solver lease. Run the optional
-resource model under the shared S lease:
+## Ordinary and dual16 signed costs
+
+Counting the archived [matched physical tapes](https://github.com/jmalicki/anthropic-perf-eval/tree/0f9ee9d550b7f943cbcd96b16fa382fb22dd3e75/docs/research/interleaved-pooled-retiming)
+gives the following issues. These are whole-program differences between two
+representations, not the cost of an isolated packing pass.
+
+| Tape | ALU | VALU | LOAD | FLOW | STORE | ALU + 8 VALU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | 10,471 | 5,273 | 1,655 | 861 | 95 | 52,655 |
+| Dual16 | 10,496 | 5,203 | 1,715 | 860 | 541 | 52,120 |
+| Dual16 minus ordinary | +25 | −70 | +60 | −1 | +446 | −535 |
+
+At a target of 860 cycles, dual16 has room for five additional LOAD issues
+and no additional FLOW issues; its pooled arithmetic exceeds capacity by 520
+lanes. A feasible mixed storage/rematerialization design based on this tape
+must therefore remove at least 520 pooled lanes and add at most five net LOADs
+and zero net FLOW issues, unless it also removes existing LOAD or FLOW work.
+The arithmetic pool treats an ALU issue as one lane and a VALU issue as eight,
+with a maximum of 60 lanes per cycle. These are necessary capacity conditions,
+not a schedule or evidence that this packing control meets them. The physical
+bindings separately exceed ALU capacity by 176 and VALU capacity by 43.
+
+The [count receipt](ordinary-dual16-counts.json) includes SHA-256 digests of
+the decompressed tapes: ordinary
+`de116cef306a72aa112c8896b41ece23407c1846ac5f9c71686603310707bc03`, dual16
+`8ba50f954b5e9a384568285de24574fad4601a3256cc09bc87e82b3fabd2aac4`.
+The counts use the archived tapes; this study did not replay them.
+
+Run the symbolic checker and tests without a solver lease. Set `ORDINARY` and
+`DUAL16` to fresh output paths. Run the optional resource model under the
+shared S lease:
 
 ```sh
 python scripts/research/shifted_overlay.py --verify-only
 python scripts/research/shifted_overlay.py --verify-only \
   --resource-floor-receipt docs/research/shifted-overlay/native-seven-field-replay.json --free-stores 512
+git show 0f9ee9d550b7f943cbcd96b16fa382fb22dd3e75:docs/research/interleaved-pooled-retiming/ordinary-883.json.gz > "$ORDINARY"
+git show 0f9ee9d550b7f943cbcd96b16fa382fb22dd3e75:docs/research/interleaved-pooled-retiming/dual16-887.json.gz > "$DUAL16"
+python scripts/research/shifted_overlay.py --verify-only \
+  --compare-tapes "$ORDINARY" "$DUAL16" --horizon 860
 python -m pytest -q tests/test_shifted_overlay.py
 python scripts/build_slot.py run --slot S --who shifted-overlay-floors --minutes 3 \
   --purpose 'Prove two-owner shifted overlay resource floors' -- \

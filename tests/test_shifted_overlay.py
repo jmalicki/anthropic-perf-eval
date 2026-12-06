@@ -1,5 +1,6 @@
 """Check source-window last-writer proof without invoking a solver."""
 
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -48,3 +49,26 @@ def test_store_grant_preserves_all_other_engine_floors():
     assert result["floor"] == 923
     with pytest.raises(ValueError, match="invalid store grant"):
         floor(issues, 1715)
+
+
+def test_signed_physical_counts_and_slack(tmp_path):
+    compare = run_path(str(SCRIPT))["compare_tapes"]
+    left, right = tmp_path / "left.gz", tmp_path / "right.gz"
+    left.write_bytes(
+        gzip.compress(json.dumps([{"alu": [["+"]], "flow": [["select"]]}]).encode())
+    )
+    right.write_bytes(
+        gzip.compress(json.dumps([{"valu": [["+"]], "load": [["vload"]]}]).encode())
+    )
+    result = compare([left, right], 1)
+    assert result["delta_second_minus_first"] == {
+        "alu": -1,
+        "valu": 1,
+        "load": 1,
+        "flow": -1,
+        "store": 0,
+    }
+    assert result["delta_pooled_arithmetic"] == 7
+    assert result["arms"][1]["pooled_arithmetic_slack"] == 52
+    with pytest.raises(ValueError, match="positive horizon"):
+        compare([left, right], 0)

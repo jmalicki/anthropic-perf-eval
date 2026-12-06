@@ -7,8 +7,10 @@ The symbolic cells are independent words; every candidate is checked for all
 from __future__ import annotations
 
 import argparse
+import gzip
 import itertools
 import json
+from hashlib import sha256
 from math import isfinite
 from pathlib import Path
 
@@ -43,6 +45,48 @@ def fixed_engine_floor(issues, free_stores):
         "remaining_issues": remaining,
         "engine_floors": floors,
         "floor": max(floors.values()),
+    }
+
+
+def compare_tapes(paths, horizon):
+    """Count physical bundles and report signed costs and capacity slack."""
+    if horizon <= 0:
+        raise ValueError("positive horizon required")
+    arms = []
+    for path in paths:
+        raw = gzip.decompress(path.read_bytes())
+        tape = json.loads(raw)
+        if not isinstance(tape, list) or any(
+            not isinstance(bundle, dict) for bundle in tape
+        ):
+            raise ValueError("expected a list of physical bundles")
+        counts = {}
+        for engine in CAPACITY:
+            entries = [bundle.get(engine, []) for bundle in tape]
+            if any(not isinstance(slots, list) for slots in entries):
+                raise ValueError("invalid engine slots")
+            counts[engine] = sum(map(len, entries))
+        pooled = counts["alu"] + 8 * counts["valu"]
+        arms.append(
+            {
+                "source_sha256": sha256(raw).hexdigest(),
+                "cycles": len(tape),
+                "issues": counts,
+                "pooled_arithmetic": pooled,
+                "fixed_engine_slack": {
+                    e: horizon * c - counts[e] for e, c in CAPACITY.items()
+                },
+                "pooled_arithmetic_slack": 60 * horizon - pooled,
+            }
+        )
+    return {
+        "horizon": horizon,
+        "arms": arms,
+        "delta_second_minus_first": {
+            e: arms[1]["issues"][e] - arms[0]["issues"][e] for e in CAPACITY
+        },
+        "delta_pooled_arithmetic": arms[1]["pooled_arithmetic"]
+        - arms[0]["pooled_arithmetic"],
     }
 
 
@@ -155,6 +199,8 @@ def main():
     parser.add_argument("--budget", type=float, default=1.0)
     parser.add_argument("--resource-floor-receipt", type=Path)
     parser.add_argument("--free-stores", type=int, default=0)
+    parser.add_argument("--compare-tapes", nargs=2, type=Path)
+    parser.add_argument("--horizon", type=int)
     args = parser.parse_args()
     if not isfinite(args.budget) or args.budget <= 0:
         parser.error("positive finite deterministic budget required")
@@ -169,6 +215,10 @@ def main():
             json.loads(args.resource_floor_receipt.read_text())["issues"],
             args.free_stores,
         )
+    if args.compare_tapes:
+        if args.horizon is None:
+            parser.error("--horizon is required with --compare-tapes")
+        report["physical_comparison"] = compare_tapes(args.compare_tapes, args.horizon)
     if not args.verify_only:
         report["results"] = solve(args.budget)
     print(json.dumps(report, sort_keys=True))
