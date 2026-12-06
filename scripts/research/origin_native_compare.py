@@ -1,12 +1,14 @@
 """Schedule original and certified-origin programs with the ordinary native entry point."""
 
 import argparse
+import gzip
 import inspect
 import json
 import random
 from collections import Counter
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import scheduler_rs
 from kernel_build_args import args_to_build_kwargs
@@ -16,15 +18,14 @@ from solver.emission_plan import expand_plan
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--options", type=Path, required=True)
     parser.add_argument("--plan", type=Path, required=True)
-    parser.add_argument("--certificate", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--certificate", type=Path)
+    mode.add_argument("--export-source", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    options_raw, plan_raw, cert_raw = (
-        p.read_bytes() for p in (args.options, args.plan, args.certificate)
-    )
+    options_raw, plan_raw = (p.read_bytes() for p in (args.options, args.plan))
     options = json.loads(options_raw)["options"]
     plan = json.loads(plan_raw)
     options["use_greedy"] = True
@@ -41,14 +42,22 @@ def main():
     )
     kwargs.update(output_json=None, verbose=False)
     supported = inspect.signature(scheduler_rs.build_tick_tock_kernel_ssa).parameters
-    unsupported = {
-        name: value for name, value in kwargs.items() if name not in supported
-    }
+    unsupported = {name: value for name, value in kwargs.items() if name not in supported}
     if any(value not in (None, False, [], {}) for value in unsupported.values()):
-        raise ValueError(
-            f"native compiler does not support requested options: {unsupported}"
-        )
+        raise ValueError(f"native compiler does not support requested options: {unsupported}")
     kwargs = {name: value for name, value in kwargs.items() if name in supported}
+    with TemporaryDirectory() as directory:
+        source_path = Path(directory) / "unplaced.json"
+        scheduler_rs.build_tick_tock_kernel_ssa(**{**kwargs, "emit_only": True, "output_json": str(source_path)})
+        source_raw = source_path.read_bytes()
+    if args.export_source:
+        with args.out.open("xb") as out:
+            out.write(source_raw)
+        return
+
+    cert_raw = args.certificate.read_bytes()
+    if args.certificate.suffix == ".gz":
+        cert_raw = gzip.decompress(cert_raw)
     built = []
 
     def build(**args):
@@ -64,21 +73,14 @@ def main():
 
     records = []
     for name, (tape, stats) in zip(("original", "narrowed"), built, strict=True):
-        slots = Counter(
-            engine
-            for bundle in tape
-            for engine, instructions in bundle.items()
-            for _ in instructions
-        )
+        slots = Counter(engine for bundle in tape for engine, instructions in bundle.items() for _ in instructions)
         records.append(
             {
                 "arm": name,
                 "cycles": stats["cycles"],
                 "peak_live": stats["peak_live"],
                 "slots": dict(slots),
-                "tape_sha256": sha256(
-                    json.dumps(tape, separators=(",", ":")).encode()
-                ).hexdigest(),
+                "tape_sha256": sha256(json.dumps(tape, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
                 "replays": [],
             }
         )
@@ -86,9 +88,7 @@ def main():
         for seed in (123, 9241):
             random.seed(seed)
             tree = simulator.Tree.generate(options["forest_height"])
-            case = simulator.Input.generate(
-                tree, options["batch_size"], options["rounds"]
-            )
+            case = simulator.Input.generate(tree, options["batch_size"], options["rounds"])
             initial = simulator.build_mem_image(tree, case)
             reference = list(simulator.reference_kernel2(initial.copy(), {}))[-1]
             results = []
@@ -109,19 +109,16 @@ def main():
                     raise ValueError("reference value mismatch")
                 if (
                     machine.mem[: initial[5]] != initial[: initial[5]]
-                    or machine.mem[values + options["batch_size"] :]
-                    != initial[values + options["batch_size"] :]
+                    or machine.mem[values + options["batch_size"] :] != initial[values + options["batch_size"] :]
                 ):
                     raise ValueError("protected frame changed")
                 results.append(machine.mem)
-                record["replays"].append(
-                    {"abi": simulator.__name__, "seed": seed, "cycles": machine.cycle}
-                )
+                record["replays"].append({"abi": simulator.__name__, "seed": seed, "cycles": machine.cycle})
             if results[0] != results[1]:
                 raise ValueError("whole memory differs between native schedules")
     report = {
         "input_sha256": {
-            "source": sha256(args.source.read_bytes()).hexdigest(),
+            "source": sha256(source_raw).hexdigest(),
             "options": sha256(options_raw).hexdigest(),
             "plan": sha256(plan_raw).hexdigest(),
             "certificate": sha256(cert_raw).hexdigest(),

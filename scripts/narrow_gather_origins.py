@@ -5,6 +5,7 @@ import json
 import os
 from contextlib import ExitStack
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -32,9 +33,7 @@ def checked_shape(source):
 
 
 def safe_origins(source, layout):
-    terms = NormTerms(
-        layout, np.empty((0, layout.mem_size), dtype=np.uint64), temporal_memory=True
-    )
+    terms = NormTerms(layout, np.empty((0, layout.mem_size), dtype=np.uint64), temporal_memory=True)
     memory = _TemporalMemory(terms)
     values = ssa_values(source, terms, memory)
     if terms.traps or set(values.undefined_vregs) - {0}:
@@ -79,45 +78,42 @@ def unplaced(source):
 
 def certify(source):
     shape = checked_shape(source)
-    return [
-        safe_origins(source, Layout.from_params(*shape, upstream=u))
-        for u in (True, False)
-    ]
+    return [safe_origins(source, Layout.from_params(*shape, upstream=u)) for u in (True, False)]
 
 
 def write_outputs(output, certificate, program, receipt):
-    """Reserve both new files before writing; undo only our own files on error."""
-    reservations = []
-    try:
-        with ExitStack() as stack:
-            out = stack.enter_context(output.open("x"))
-            stat = os.fstat(out.fileno())
-            reservations.append((output, stat.st_dev, stat.st_ino))
-            proof = None
-            if certificate is not None:
-                proof = stack.enter_context(certificate.open("x"))
-                stat = os.fstat(proof.fileno())
-                reservations.append((certificate, stat.st_dev, stat.st_ino))
-            json.dump(program, out, separators=(",", ":"))
-            if proof is not None:
-                json.dump(receipt, proof, separators=(",", ":"))
-    except BaseException:
-        for path, dev, ino in reservations:
-            try:
-                stat = path.lstat()
-                if (stat.st_dev, stat.st_ino) == (dev, ino):
-                    path.unlink()
-            except FileNotFoundError:
-                pass
-        raise
+    """Publish complete files exclusively and roll back our links on failure."""
+    outputs = [(output, program)]
+    if certificate is not None:
+        outputs.append((certificate, receipt))
+    with ExitStack() as staging:
+        pending = []
+        for path, data in outputs:
+            directory = staging.enter_context(TemporaryDirectory(dir=path.parent))
+            temporary = Path(directory) / "output.json"
+            with temporary.open("x") as stream:
+                json.dump(data, stream, separators=(",", ":"))
+            pending.append((temporary, path))
+
+        published = []
+        try:
+            for temporary, path in pending:
+                os.link(temporary, path)
+                published.append((temporary, path))
+        except BaseException:
+            for temporary, path in published:
+                try:
+                    if os.path.samestat(temporary.stat(), path.lstat()):
+                        path.unlink()
+                except FileNotFoundError:
+                    pass
+            raise
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument(
-        "output", type=Path, help="new path for unplaced, rewritten SSA"
-    )
+    parser.add_argument("output", type=Path, help="new path for unplaced, rewritten SSA")
     parser.add_argument(
         "--certificate",
         type=Path,
@@ -126,10 +122,7 @@ def main():
     parser.add_argument("--budget", type=float, default=2)
     parser.add_argument("--mode", choices=("original", "all", "open"), default="open")
     args = parser.parse_args()
-    if (
-        args.certificate is not None
-        and args.certificate.absolute() == args.output.absolute()
-    ):
+    if args.certificate is not None and args.certificate.absolute() == args.output.absolute():
         raise ValueError("output and certificate must have different paths")
     source = unplaced(json.loads(args.source.read_bytes()))
     frozen, local = certify(source)

@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 
 def exercise():
     from solver.gather_origins import narrow_ssa  # ortools: child process launched by test_narrow_ssa
-    from scripts.narrow_gather_origins import certify, unplaced, write_outputs  # ortools: child process launched by test_narrow_ssa
+    from scripts.narrow_gather_origins import certify, unplaced  # ortools: child process launched by test_narrow_ssa
+    from scripts.narrow_gather_origins import write_outputs  # ortools: child process launched by test_narrow_ssa
 
     # A shorter tree makes a formerly in-bounds eight-word read fault.
     opts = {"rounds": 1, "batch_size": 8, "forest_height": 2}
@@ -114,9 +115,7 @@ def exercise():
                 text=True,
                 check=False,
             )
-            assert run.returncode != 0 and error in run.stderr and not out.exists(), (
-                run.stderr
-            )
+            assert run.returncode != 0 and error in run.stderr and not out.exists(), run.stderr
     # An alternate "ones" would yield the old address after translation.
     # An independent derivation of two from one+one also loses its provider.
     options = [{"enc": "broadcast"}, {"enc": "ones"}]
@@ -139,15 +138,8 @@ def exercise():
     (out, _), audit = narrow_ssa(broadcast_ops, vec_lanes, {2})
     assert audit["selected"] == [[2, 7]]
     assert out[0]["srcs"] == [{"Imm": 8}]
-    assert (
-        out[1]["vector_const_alternatives"]
-        == out[5]["vector_const_alternatives"]
-        == [{"enc": "broadcast"}]
-    )
-    legacy = [
-        {**o, "const_alu_derivable": True} if o["id"] in (0, 4) else o
-        for o in broadcast_ops
-    ]
+    assert out[1]["vector_const_alternatives"] == out[5]["vector_const_alternatives"] == [{"enc": "broadcast"}]
+    legacy = [{**o, "const_alu_derivable": True} if o["id"] in (0, 4) else o for o in broadcast_ops]
     (out, _), _ = narrow_ssa(legacy, vec_lanes, {2})
     assert not out[0]["const_alu_derivable"] and not out[4]["const_alu_derivable"]
     # A native select lowered as predicate*yes+no assumes no == 0.
@@ -165,10 +157,7 @@ def exercise():
     ]
     (_, _), audit = narrow_ssa(select_ops, lanes, {3})
     assert audit["selected"] == []
-    cached = [
-        {**o, "select_fma_slot_offset": 0, "fma_only_deps": []} if o["id"] == 2 else o
-        for o in select_ops
-    ]
+    cached = [{**o, "select_fma_slot_offset": 0, "fma_only_deps": []} if o["id"] == 2 else o for o in select_ops]
     (_, _), audit = narrow_ssa(cached, lanes, {3})
     assert audit["selected"] == []
     with TemporaryDirectory() as tmp:
@@ -191,6 +180,16 @@ def exercise():
         else:
             raise AssertionError("accepted aliased outputs")
         assert not output.exists()
+        proof.unlink()
+        try:
+            write_outputs(output, proof, {}, {"unserializable": object()})
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("accepted unserializable certificate")
+        assert not output.exists() and not proof.exists()
+        write_outputs(output, proof, {"program": True}, {"proof": True})
+        assert output.read_text() == '{"program":true}' and proof.read_text() == '{"proof":true}'
 
     traced = [{**o, "trace_id": 0} if o["id"] == 2 else o for o in ops]
     try:
@@ -203,9 +202,7 @@ def exercise():
 
 def test_narrow_ssa():
     root = str(Path(__file__).resolve().parents[1])
-    subprocess.run(
-        [sys.executable, __file__], check=True, env={**os.environ, "PYTHONPATH": root}
-    )
+    subprocess.run([sys.executable, __file__], check=True, env={**os.environ, "PYTHONPATH": root})
 
 
 if __name__ == "__main__":

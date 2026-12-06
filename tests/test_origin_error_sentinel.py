@@ -24,27 +24,34 @@ def exercise():
     invalid = '{"displacements":[],"selected":[[999999,0]],"literals":[]}'
     with TemporaryDirectory() as directory:
         sentinel = Path(directory) / "error.json"
-        sentinel.write_text("sentinel")
         os.environ["SCHEDULER_EXPORT_ON_ERROR_PATH"] = str(sentinel)
+        os.environ.pop("SCHEDULER_NO_EXPORT_ON_ERROR", None)
+        sentinel.write_text("sentinel")
         _, _, receipt = choose(scheduler_rs.build_tick_tock_kernel_ssa, kwargs, invalid)
         assert receipt["selected"] == "original" and "candidate_error" in receipt
         assert sentinel.read_text() == "sentinel"
-        try:
-            scheduler_rs.build_tick_tock_kernel_ssa(
-                **{**kwargs, "origin_certificate_json": invalid}
-            )
-        except RuntimeError:
-            pass
-        else:
-            raise AssertionError("invalid non-speculative certificate was accepted")
-        assert sentinel.read_text() != "sentinel"
+        for use_cpsat in (False, True):
+            for speculative in (True, False):
+                try:
+                    scheduler_rs.build_tick_tock_kernel_ssa(
+                        **{
+                            **kwargs,
+                            "use_cpsat": use_cpsat,
+                            "origin_certificate_json": invalid,
+                            "origin_speculative": speculative,
+                        }
+                    )
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError("invalid certificate was accepted")
+                assert (sentinel.read_text() == "sentinel") == speculative
+                sentinel.write_text("sentinel")
 
 
 def test_speculative_failure_preserves_existing_error_file():
     root = str(Path(__file__).resolve().parents[1])
-    subprocess.run(
-        [sys.executable, __file__], check=True, env={**os.environ, "PYTHONPATH": root}
-    )
+    subprocess.run([sys.executable, __file__], check=True, env={**os.environ, "PYTHONPATH": root})
 
 
 if __name__ == "__main__":

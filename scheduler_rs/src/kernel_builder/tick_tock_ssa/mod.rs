@@ -673,7 +673,8 @@ pub fn export_partial_result_on_error(
     ctx: &super::pipeline::PipelineContext,
     error: &KernelBuilderError,
 ) -> Option<String> {
-    let export_disabled = std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
+    let export_disabled =
+        ctx.suppress_error_export || std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
     if export_disabled {
         return None;
     }
@@ -756,11 +757,9 @@ fn export_partial_result_on_error_safe(
     ctx: &super::pipeline::PipelineContext,
     error: &KernelBuilderError,
 ) {
-    if !ctx.suppress_error_export {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            export_partial_result_on_error(ctx, error);
-        }));
-    }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        export_partial_result_on_error(ctx, error);
+    }));
 }
 
 impl SsaTickTockKernelBuilder {
@@ -1188,7 +1187,11 @@ impl SsaTickTockKernelBuilder {
         }
 
         if let Some(certificate) = &self.origin_certificate {
-            ctx.apply_origin_certificate(certificate).map_err(KernelBuilderError::Other)?;
+            ctx.apply_origin_certificate(certificate).map_err(|message| {
+                let error = KernelBuilderError::Other(message);
+                export_partial_result_on_error_safe(&ctx, &error);
+                error
+            })?;
         }
 
         // DCE assertion: every defined VReg must have a use

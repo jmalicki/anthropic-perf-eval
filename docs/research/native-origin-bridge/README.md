@@ -10,19 +10,25 @@ modular displacement equations. Unsupported effects or affected vector-constant
 alternatives fail closed. It retains the original VLOAD memory annotation as a
 conservative footprint, reconstructs and compares source dependencies, applies
 the candidate transactionally, then rebuilds memory and SSA dependencies.
-Each SelectChoice encoding is preserved against its own original encoding; equivalence among alternative encodings remains the existing compiler-valid SSA contract. The original program remains available without the certificate. Externally
-certified makespan floors cannot be reused on the changed model.
+The proof preserves the displacement under each `SelectChoice` encoding.
+Equal arm shifts cancel in the explicit subtraction, and a cached delta
+must stay unchanged. A choice that relies on a zero false arm permits only
+unchanged operands. The compiler's original SSA contract establishes
+equivalence among the encodings. External makespan certificates apply to
+the model that produced them.
 
 The native argument `origin_certificate_json` and CLI option
 `--origin-certificate PATH` are opt-in. `scripts.origin_choice.choose` is a
 separate outer comparison: it independently compiles the original and the
 narrowed program, chooses lower `(cycles, peak_live)`, and retains the original
-on an exact tie or a reported candidate refusal. It does not add alternatives
-to one CP-SAT model. A caller using CP-SAT must give each build a deterministic
-budget and acquire the shared solver lease.
+on an exact tie or a reported candidate refusal. A failed speculative build
+preserves the error export from any ordinary build. A caller using CP-SAT
+must give each build a deterministic budget and acquire the shared solver lease.
 
 On the source used in [the origin study](../ssa-gather-fields/narrow_origins.py),
 the proof covers 512 selected loads and three shared literal changes. The
+planner reported `OPTIMAL` for its load-selection objective at deterministic
+time 0.000229492. The
 ordinary public native entry point, with one greedy compile per arm, produced:
 
 | Arm | Cycles | Peak live scratch | LOAD | FLOW | VALU | ALU | STORE |
@@ -33,22 +39,30 @@ ordinary public native entry point, with one greedy compile per arm, produced:
 The outer chooser selected the narrowed arm on scratch after the cycle tie.
 Both compiled tapes matched each other's full memory and the reference values;
 the protected frame was unchanged on both ABIs and seeds 123 and 9241.
-The [receipt](receipt.json) records exact input and tape hashes. This is a
-matched greedy result, not a CP-SAT optimum or a global performance claim.
+The [receipt](receipt.json) records the native source export, options, plan,
+decompressed certificate and canonical tape hashes for this greedy comparison.
 
-To reproduce, first build the native extension with this branch. `SSA` is the
-matching native unplaced export, including its complete auxiliary-use inventory, `OPTIONS` the source build's result
-JSON, and `PLAN` its emission plan. The first command uses CP-SAT; acquire S
-for it and supply the deterministic budget. Both outputs must be new paths.
+Build the native extension with `./scripts/build_scheduler_rs.sh --release`.
+Replay both arms with the pinned
+[options](options.json), [emission plan](../../studies/stage1-graded-883-plan.json)
+and [full certificate](certificate.json.gz). The replay uses greedy scheduling
+and needs no solver lease. Use a new path for each output.
 
 ```sh
-python scripts/narrow_gather_origins.py "$SSA" NEW_UNPLACED.json \
-  --certificate NEW_CERTIFICATE.json --budget 2
-PYTHONPATH=. python scripts/research/origin_native_compare.py --source "$SSA" --options "$OPTIONS" \
-  --plan "$PLAN" --certificate NEW_CERTIFICATE.json --out NEW_RECEIPT.json
+study=docs/research/native-origin-bridge
+plan=docs/studies/stage1-graded-883-plan.json
+uv run python -m scripts.research.origin_native_compare --options "$study/options.json" \
+  --plan "$plan" --certificate "$study/certificate.json.gz" --out new-receipt.json
 ```
 
-The planner's selection maximizes narrowed loads with a literal-edit penalty;
-the chooser prices the actual schedules. The source and candidate are not
-claimed equivalent merely because the planner emitted a witness: the native
-verifier checks it again before any rewrite is installed.
+To regenerate a witness, acquire the shared solver lease and give the planner
+a deterministic budget. The native export includes the complete auxiliary-use
+inventory. The planner maximizes narrowed loads with a literal-edit penalty,
+and the native compiler verifies the witness before installing the rewrite.
+
+```sh
+uv run python -m scripts.research.origin_native_compare --options "$study/options.json" \
+  --plan "$plan" --export-source --out new-source.json
+uv run python -m scripts.narrow_gather_origins new-source.json new-unplaced.json \
+  --certificate new-certificate.json --budget 2
+```

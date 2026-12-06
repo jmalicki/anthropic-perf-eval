@@ -37,10 +37,7 @@ def test_candidate_refusal_keeps_original_and_reports_reason():
         return [], {"cycles": 2, "peak_live": 3}
 
     _, _, receipt = choose(builder, {}, "proof")
-    assert (
-        receipt["selected"] == "original"
-        and "stale witness" in receipt["candidate_error"]
-    )
+    assert receipt["selected"] == "original" and "stale witness" in receipt["candidate_error"]
 
     for kwargs in (
         {"output_json": "result.json"},
@@ -64,11 +61,6 @@ def test_cli_passes_exact_certificate_bytes_and_records_digest(tmp_path):
     path = tmp_path / "origin.json"
     raw = b'{"displacements":[],"selected":[],"literals":[]}\n'
     path.write_bytes(raw)
-    kwargs = args_to_build_kwargs(
-        None, use_greedy=True, use_git_sha=False, origin_certificate=path
-    )
+    kwargs = args_to_build_kwargs(None, use_greedy=True, use_git_sha=False, origin_certificate=path)
     assert kwargs["origin_certificate_json"].encode() == raw
-    assert (
-        json.loads(kwargs["run_options_json"])["origin_certificate_sha256"]
-        == hashlib.sha256(raw).hexdigest()
-    )
+    assert json.loads(kwargs["run_options_json"])["origin_certificate_sha256"] == hashlib.sha256(raw).hexdigest()
