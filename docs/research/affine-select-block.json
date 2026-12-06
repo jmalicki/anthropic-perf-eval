@@ -1,6 +1,6 @@
 {
   "depth": 4,
-  "source_sha256": "cda4bcc47c7858bb94136bad9a56d17e23df71c10866bc09b1465220c3260105",
+  "source_sha256": "c4cf03b6c8c18cc98e38a00c834b1ca4e909fbfbc1cde65e2965f382e2961ba0",
   "mandatory_valu": 30,
   "affine_valu": 32,
   "source_counts": {
@@ -22,6 +22,7 @@
         "samples": 16,
         "live_ins": 16,
         "outputs": 7,
+        "lookup_output_scratch": 392,
         "valu_occupancy": [
           6,
           6,
@@ -46,6 +47,7 @@
         "samples": 16,
         "live_ins": 16,
         "outputs": 7,
+        "lookup_output_scratch": 392,
         "valu_occupancy": [
           6,
           6,
@@ -54,7 +56,7 @@
           6,
           2
         ],
-        "tape_sha256": "ba2fcf63201353768ccbe9e406d7c175b8c5e1e088f666ba79a778d99c13aa12"
+        "tape_sha256": "a65d36de6004989ea4d05dbc17df53b733fb81ea97ace6c174002702081bc5a0"
       }
     },
     {
@@ -71,6 +73,7 @@
         "samples": 16,
         "live_ins": 16,
         "outputs": 7,
+        "lookup_output_scratch": 392,
         "valu_occupancy": [
           6,
           6,

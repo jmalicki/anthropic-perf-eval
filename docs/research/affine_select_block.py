@@ -45,6 +45,11 @@ def construct(depth):
     add("original_y", "flow", "vselect", ["q", "inner1", "inner0"], "original")
     add("affine_tmp", "valu", "multiply_add", ["p", "w0", "arm0"], "affine")
     add("affine_y", "valu", "multiply_add", ["q", "w1", "affine_tmp"], "affine")
+    # The two final definitions are mutually exclusive implementations of the
+    # same externally observable physical result, not two different ABIs.
+    addresses["affine_y"] = addresses["original_y"]
+    if len(set(addresses.values())) != len(addresses) - 1:
+        raise ValueError("unexpected physical scratch alias")
     if max(addresses.values()) + VLEN > 1536:
         raise ValueError("block exceeds physical scratch")
     return names, addresses, ops
@@ -107,7 +112,7 @@ def solve(ops, mode, budget):
     )
 
 
-def replay(names, addresses, ops, ticks, selected, depth):
+def replay(names, addresses, ops, ticks, depth):
     tape = [defaultdict(list) for _ in range(max(ticks.values()) + 1)]
     for op in ops:
         if op["name"] not in ticks:
@@ -140,7 +145,7 @@ def replay(names, addresses, ops, ticks, selected, depth):
             base = inputs["base"][lane]
             arms = [(base + 4 * j) & MASK for j in range(4)]
             p, q = inputs["raw_p"][lane] & 1, inputs["raw_q"][lane] & 1
-            if scratch[addresses[selected + "_y"] + lane] != arms[2 * q + p]:
+            if scratch[addresses["original_y"] + lane] != arms[2 * q + p]:
                 raise ValueError("lookup differs")
             for j in range(6):
                 value = arms[j] if j < 4 else base
@@ -153,6 +158,7 @@ def replay(names, addresses, ops, ticks, selected, depth):
         samples=16,
         live_ins=len(names),
         outputs=7,
+        lookup_output_scratch=addresses["original_y"],
         valu_occupancy=valu_occupancy,
         tape_sha256=sha256(json.dumps(tape, sort_keys=True).encode()).hexdigest(),
     )
@@ -170,11 +176,13 @@ def main():
     rows = []
     for mode in ("original", "affine", "open"):
         ticks, result = solve(ops, mode, args.budget)
-        result["replay"] = replay(names, addresses, ops, ticks, result["chosen"], args.depth)
+        result["replay"] = replay(names, addresses, ops, ticks, args.depth)
         rows.append(result)
     result = dict(
         depth=args.depth,
-        source_sha256=sha256(json.dumps(ops, sort_keys=True).encode()).hexdigest(),
+        source_sha256=sha256(
+            json.dumps(dict(inputs=names, addresses=addresses, ops=ops), sort_keys=True).encode()
+        ).hexdigest(),
         mandatory_valu=6 * args.depth + 6,
         affine_valu=6 * args.depth + 8,
         source_counts=dict(Counter(op["engine"] for op in ops if op["arm"] != "affine")),

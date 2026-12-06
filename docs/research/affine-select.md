@@ -86,6 +86,8 @@ CP-SAT model proved original 5/5 at .000013982d, forced affine 6/6 at
 .000048659d, and open 5/5 at .000024340d, choosing the original. Each
 reconstructed tape passed 16 machine replays, covering all four predicate
 combinations per vector, all seven live-outs, and preservation of all live-ins.
+Both implementations write the lookup result to the same scratch range
+`[392, 400)`; their other scratch definitions are disjoint.
 The exact source digest, issue counts, deterministic times and tape hashes are
 in [`affine-select-block.json`](affine-select-block.json). Run the script under
 the shared S solver lease with `--out` set to a fresh path.
