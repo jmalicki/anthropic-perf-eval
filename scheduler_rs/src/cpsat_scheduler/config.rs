@@ -418,6 +418,8 @@ pub struct CpsatTuning {
     pub loaded_address_field_choice: bool,
     /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
     pub unit_fma_choice: bool,
+    /// Offer SSA constant materialization through absolute FLOW, LOAD, or a live header lane.
+    pub constant_materialization: bool,
     /// Symmetry-breaking ordering rows (default: the ones emission declares). See [`SymmetryRows`].
     pub symmetry_rows: SymmetryRows,
     /// Seed for CP-SAT (default: `None`, CP-SAT's own default).
@@ -571,6 +573,7 @@ impl Default for CpsatTuning {
             affine_bit_join: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
+            constant_materialization: false,
             symmetry_rows: SymmetryRows::Declared,
             random_seed: None,
             choice_restrictions: ChoiceRestrictions::default(),
