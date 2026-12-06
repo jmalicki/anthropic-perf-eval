@@ -9,8 +9,8 @@ machine word.
 
 The pass starts with the final memory contract and walks scratch dataflow
 backward to identify which load results can affect outputs or faults. This
-includes all memory addresses and the operands of division. A demanded
-packet VSELECT uses only the two specified packet fields. Each candidate is
+includes all memory addresses, even when the loaded value is unused. A
+demanded packet VSELECT uses only the two specified packet fields. Each candidate is
 checked at its physical address in both header layouts. An earlier read that
 could see the affected word is allowed only when the original memory
 annotations impose a WAR edge. Any potentially observing later or unordered
@@ -20,9 +20,17 @@ Affine interval bounds handle most addresses. A bounded finite evaluation
 handles arithmetic with disjoint alternatives, such as the signed R5
 product, and follows stored pointer fields through statically addressed
 stores. It requires a known earlier writer for every possible word and order
-against every writer that could hit it. Unknown footprints are conservative.
-The initial implementation retains potentially faulting producers and does
-not infer that a write is dead through a later covering overwrite.
+against every writer that could hit it. The final-frame rule applies only on
+normal return. A later fault could expose an earlier partially changed Tree
+or Index frame. The pass therefore requires
+an in-range proof of the full access width of every memory operation on both
+ABIs, even for undemanded load results. It declines programs with division or
+remainder operations. Memory instructions remain in the program. The pass
+requires a lane to be dead without relying on a later covering overwrite.
+
+Symbolic lowering accepts an unspecified padding word only for an assembled
+store lane with no SSA producer, implicit vector writer, or live-in. It still
+checks the store binding and the entire physical scratch window.
 
 ## Matched full native run
 

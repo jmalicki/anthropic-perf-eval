@@ -188,6 +188,10 @@ class Terms:
 # =============================================================================
 
 
+class InvalidStorePadding(ValueError):
+    """A padding declaration attempts to hide a defined SSA value."""
+
+
 @dataclass
 class SsaValues:
     """Terms the SSA program computes, and the memory writes it performs."""
@@ -372,20 +376,42 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
 
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 100_000))
     for op in ops:
+        padding = op.get("vstore_padding")
+        if "vstore_padding" in op and (
+            op["opcode"] != "vstore" or type(padding) is not int or not 0 < padding < 1 << VLEN
+        ):
+            raise InvalidStorePadding(f"invalid VSTORE padding declaration at op {op['id']}")
         if op["cycle"] is not None and op["cycle"] < 0:
             continue  # dead op, never emitted
         if op["opcode"] == "vstore":
             base = operand(op["srcs"][0])[0]
-            if padding := op.get("vstore_padding", 0):
-                vector = op["srcs"][1]["VReg"]["id"]
-                if not isinstance(padding, int) or not 0 < padding < 1 << VLEN or vector not in groups or vector in def_op:
-                    raise ValueError(f"invalid VSTORE padding declaration at op {op['id']}")
+            if padding is not None:
+                source = op["srcs"][1].get("VReg", {})
+                vector = source.get("id")
+                if (
+                    source.get("width") != "vector"
+                    or vector not in groups
+                    or vector in def_op
+                    or vector in live_in_width
+                    or vector in outer_def
+                ):
+                    raise InvalidStorePadding(f"invalid padded VSTORE source at op {op['id']}")
                 lanes = groups[vector]
-                if len(lanes) != VLEN:
-                    raise ValueError(f"invalid VSTORE source width at op {op['id']}")
-                arbitrary = {
-                    k: terms.live_in(-1 - op["id"], k) for k in range(VLEN) if padding & (1 << k)
-                }
+                if len(lanes) != VLEN or len(set(lanes)) != VLEN:
+                    raise InvalidStorePadding(f"invalid padded VSTORE source lanes at op {op['id']}")
+                ignored = [k for k in range(VLEN) if padding & (1 << k)]
+                for k in ignored:
+                    lane = lanes[k]
+                    if (
+                        lane == 0
+                        or lane in def_op
+                        or lane in lane_of
+                        or lane in groups
+                        or lane in live_in_width
+                        or lane in outer_def
+                    ):
+                        raise InvalidStorePadding(f"padded VSTORE op {op['id']} masks defined lane {k}")
+                arbitrary = {k: terms.live_in(-1 - op["id"], k) for k in ignored}
                 out.padding_stores[op["id"]] = arbitrary
                 vals = [arbitrary[k] if k in arbitrary else value(lane)[0] for k, lane in enumerate(lanes)]
             else:
@@ -729,7 +755,10 @@ def check(kernel: dict | list, sched: dict, context: dict | None = None) -> Repo
 
 
 def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=None):
-    ssa = ssa_values(sched, terms, ssa_memory, context)
+    try:
+        ssa = ssa_values(sched, terms, ssa_memory, context)
+    except InvalidStorePadding as exc:
+        return Report([Finding("invalid-store-padding", 0, str(exc))], len(instrs), 0, 0, [])
     state = _Replay(terms, ssa)
     # A cut sub-program starts with its live-ins in scratch at their addresses.
     for name, spec in subprogram_boundary(sched)[0].items():

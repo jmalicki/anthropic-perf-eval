@@ -16,8 +16,8 @@ use super::values::{reserved_zero_vector_equality, safe_literals, MemoryLayout, 
 
 const ALL_LANES: u8 = u8::MAX;
 
-/// Track actual value observations. Memory addresses and the operands of potentially
-/// faulting scalar/vector instructions remain demanded even if their result is dead.
+/// Track actual value observations. Every memory address remains demanded even when
+/// the operation's returned value is unused.
 fn load_demand(graph: &SsaGraph) -> Vec<u8> {
     let mut need = HashMap::<VReg, u8>::new();
     let mut loads = vec![0; graph.ops.len()];
@@ -65,16 +65,8 @@ fn load_demand(graph: &SsaGraph) -> Vec<u8> {
                 }
             }
         } else if op.dest.is_some() {
-            let trapping = matches!(op.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv);
             for v in op_reads(op) {
-                let demanded = if trapping {
-                    ALL_LANES
-                } else if v.is_scalar() {
-                    u8::from(lanes != 0)
-                } else {
-                    lanes
-                };
-                demand(v, demanded);
+                demand(v, lanes);
             }
         }
         for &v in op.keep_live.iter().flatten() {
@@ -97,6 +89,14 @@ fn observed_at_exit(word: i64, nodes: i64, batch: i64, contract: &MemoryContract
         return true;
     };
     !contract.rule(region).is_some_and(|rule| rule.final_rule == FinalRule::MayOverwrite)
+}
+
+fn access_width(op: &SsaOp) -> usize {
+    if matches!(op.opcode, Opcode::Vload | Opcode::Vstore) {
+        VLEN
+    } else {
+        1
+    }
 }
 
 fn address(op: &SsaOp, bounds: &AddressBounds) -> Option<Bound> {
@@ -240,12 +240,12 @@ impl<'a, 'b> FiniteWords<'a, 'b> {
     fn demanded_words(&mut self, op: &SsaOp, lanes: u8) -> Option<BTreeSet<i64>> {
         let (base, scratch_lane) = match op.srcs.as_slice() {
             [Operand::VReg(base), Operand::Imm(lane)] if op.opcode == Opcode::LoadOffset => (*base, *lane as usize),
-            [Operand::VReg(base)] => (*base, 0),
+            [Operand::VReg(base), ..] => (*base, 0),
             _ => return None,
         };
         let starts = self.value(base, scratch_lane)?;
         let index = self.header + self.layout.n_nodes?;
-        let width = if op.opcode == Opcode::Vload { VLEN } else { 1 };
+        let width = access_width(op);
         let end = index + 2 * self.layout.batch_size;
         let mut out = BTreeSet::new();
         for start in starts.iter().map(|&word| i64::from(word)) {
@@ -331,6 +331,10 @@ pub(crate) fn apply_dead_vstore_padding(
         return Ok((program, report));
     }
 
+    if let Some(op) = program.ops.iter().find(|op| matches!(op.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv)) {
+        report.refused = Some(format!("cannot rule out an arithmetic fault at op {} ({:?})", op.id, op.opcode));
+        return Ok((program, report));
+    }
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     let (literals, _) = safe_literals(&graph, program.zero_vreg.is_some(), &HashSet::new());
     if program.ops.iter().any(|op| {
@@ -346,17 +350,31 @@ pub(crate) fn apply_dead_vstore_padding(
     let demand = load_demand(&graph);
     let addresses: Vec<_> =
         program.ops.iter().map(|op| op.is_memory_op().then(|| address(op, &bounds)).flatten()).collect();
-    let finite = [7, 8].map(|header| {
+    // The final-frame contract applies to normal return. A trap can expose an
+    // earlier committed store even when none of the program's own loads reads it.
+    // Require successful execution to be provable before changing any store data.
+    let mut finite = [Vec::new(), Vec::new()];
+    for (header, alternatives) in [7, 8].into_iter().zip(finite.iter_mut()) {
         let mut evaluator = FiniteWords::new(&graph, &bounds, &layout, header);
-        program
-            .ops
-            .iter()
-            .enumerate()
-            .map(|(i, op)| {
-                (addresses[i].is_none() && demand[i] != 0).then(|| evaluator.demanded_words(op, demand[i])).flatten()
-            })
-            .collect::<Vec<_>>()
-    });
+        for (i, op) in program.ops.iter().enumerate() {
+            let mut words = None;
+            if op.is_memory_op()
+                && addresses[i]
+                    .and_then(|address| address.physical_access(&layout, access_width(op) as i64, &[header]))
+                    .is_none()
+            {
+                words = evaluator.demanded_words(op, demand[i]);
+                if words.is_none() {
+                    report.refused = Some(format!(
+                        "cannot rule out a memory fault at op {} ({:?}) on header ABI {header}",
+                        op.id, op.opcode
+                    ));
+                    return Ok((program, report));
+                }
+            }
+            alternatives.push(words);
+        }
+    }
     let mut edits = Vec::new();
     let nodes = layout.n_nodes.unwrap();
     let batch = layout.batch_size;
@@ -397,9 +415,10 @@ pub(crate) fn apply_dead_vstore_padding(
                     if demand[j] == 0 {
                         return true;
                     }
-                    let may = addresses[j].map_or_else(
-                        || finite[(h - 7) as usize][j].as_ref().is_none_or(|words| words.contains(&word)),
-                        |addr| {
+                    let may = if let Some(words) = &finite[(h - 7) as usize][j] {
+                        words.contains(&word)
+                    } else {
+                        addresses[j].is_none_or(|addr| {
                             (0..VLEN as i64).any(|k| {
                                 demand[j] & (1 << k) != 0
                                     && addr.may_read_word(
@@ -409,8 +428,8 @@ pub(crate) fn apply_dead_vstore_padding(
                                         word,
                                     )
                             })
-                        },
-                    );
+                        })
+                    };
                     !may || (j < index && store.mem_loc.unwrap().may_alias(&read.mem_loc.unwrap()))
                 })
             });
@@ -468,6 +487,10 @@ mod tests {
     const BATCH: usize = 16;
 
     fn fixture(observed: usize) -> SsaProgram {
+        fixture_with_late_fault(observed, false)
+    }
+
+    fn fixture_with_late_fault(observed: usize, late_fault: bool) -> SsaProgram {
         let mut e = SsaEmitContext::new();
         let zero = e.reserve_zero_vreg();
         let tree_header_word = e.emit_const_choice(4);
@@ -492,6 +515,18 @@ mod tests {
                 e.set_next_mem_loc(MemLocation::word(MemRegion::Values, lane as i64));
                 e.emit_store(pointer, value);
             }
+        }
+        if late_fault {
+            // Keep the out-of-bounds load live and behind the committed Tree store.
+            e.emit_barrier();
+            let bad_address = e.emit_const_choice(1 << 30);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::ExtraRoom, 0));
+            let loaded = e.emit_load(bad_address);
+            let values_header_word = e.emit_const_choice(6);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
+            let values = e.emit_load(values_header_word);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
+            e.emit_store(values, loaded);
         }
         SsaProgram {
             ops: e.ops,
@@ -561,6 +596,18 @@ mod tests {
             memory[4] = h as u32;
             replay_lowered_fixture(&concrete, &mut memory);
         }
+    }
+
+    #[test]
+    fn dead_vstore_padding_preserves_commits_visible_at_a_later_fault() {
+        let input = fixture_with_late_fault(0, true);
+        let (after, report) =
+            apply_dead_vstore_padding(input, MemoryLayout::problem_with_tree(NODES, BATCH), &benchmark::graded())
+                .unwrap();
+        assert_eq!(report.n_sites(), 0);
+        assert!(report.refused.unwrap().contains("cannot rule out a memory fault"));
+        assert_eq!(after.ops.iter().filter(|op| op.opcode == Opcode::Xor).count(), VLEN);
+        assert!(after.ops.iter().all(|op| op.vstore_padding == 0));
     }
 
     #[test]
