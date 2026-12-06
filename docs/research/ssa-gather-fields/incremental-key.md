@@ -120,7 +120,7 @@ units proved original 33 and open 33 (choosing original); the forced dispatch
 found 42 with bound 39. All three resulting tapes replayed on both ABIs for four
 seeds, with total cycles 883, 892 and 883 respectively. This compares exact
 physical issue identities under the graph's conservative scratch and memory
-dependencies; it is not an unrestricted compiler optimum. For the second site, original and open again proved 33; forced found 46 with bound 39. Its emitted physical tape replays at 896 cycles on both ABIs, matching the model. One otherwise idle tick is explicitly filled by a self-preserving FLOW add-immediate, adding one FLOW issue. The checked regional receipts and adapter remain task-local pending integration of the regional driver.
+dependencies; it is not an unrestricted compiler optimum. For the second site, original and open again proved 33; forced found 46 with bound 39. Its emitted physical tape replays at 896 cycles on both ABIs, matching the model. One otherwise idle tick is explicitly filled by a self-preserving FLOW add-immediate, adding one FLOW issue. The archived regional receipts for [site 0](borrowed-key-regional-0.jsonl) and [site 1](borrowed-key-regional-1.jsonl) contain every solver result and physical replay.
 
 ## Reproduce
 
@@ -135,3 +135,14 @@ PYTHONPATH=.:docs/research/ssa-gather-fields python docs/research/ssa-gather-fie
   "$SSA" "$KERNEL" --out NEW_RECEIPT.json --tape-directory NEW_TAPE_DIR
 python -m pytest -q tests/test_incremental_dispatch_key.py
 ```
+
+The regional adapter depends on the source-bound boundary study from [#743](https://github.com/jmalicki/anthropic-perf-eval/pull/743), specifically commit `487b856b`; it pins the helper source, input kernel, generated tapes and replay receipt by SHA-256. With that checkout at `STUDY`, the preceding emission command's `NEW_TAPE_DIR`, and a shared S solver lease, reproduce each 2-deterministic-unit control with:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python docs/research/ssa-gather-fields/borrowed_key_regional.py \
+  --study-root "$STUDY" --kernel "$KERNEL" --trial NEW_TAPE_DIR/offer-00.json \
+  --receipt docs/research/ssa-gather-fields/borrowed-key-replay.json --site 0 --solve
+# Repeat with offer-01.json and --site 1.
+```
+
+Omit `--solve` for a solver-free source, boundary and incumbent-calendar check. The adapter uses the same original [32,65) boundary for both sites; all source, scratch and conservative memory crossing dependencies remain in the graph. The pinned boundary-study checkout supplies the two-ABI original address proof.
