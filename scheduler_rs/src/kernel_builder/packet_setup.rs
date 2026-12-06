@@ -22,14 +22,34 @@ pub(super) struct PacketTable {
     pub pad_stride: Option<usize>,
     /// Records placed relative to their grandparent's record (`PacketRecord::bilinear`).
     pub bilinear: Option<BilinearPlacement>,
+    /// Parent-local signed-digit placement.
+    pub signed_product: Option<SignedProductParent>,
     pub terminal_two_hop: bool,
     pub two_hop_stored_prefix: bool,
 }
 
+/// Four parent rows per prefix, addressed by a selected signed step and low digit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedProductParent {
+    pub pitch: usize,
+    pub strides: [i64; 2],
+}
+
+impl SignedProductParent {
+    fn start(self, origin: usize, ordinal: usize) -> i64 {
+        let digit = 3 - (ordinal & 3);
+        let base = origin as i128 + self.pitch as i128 * (ordinal >> 2) as i128;
+        let offset = self.strides[digit >> 1] as i128 * ((digit & 1) as i128 - 2);
+        (base + offset).clamp(i64::MIN as i128, i64::MAX as i128) as i64
+    }
+}
+
 /// Chain part C (docs/research/chain-layout-plan.md): the record of the level-d node below the
-/// level-(d-2) record at `source_offset + source_stride * P` (P its index in level order),
-/// reached by branch bits b (at d-2) and b' (at d-1, 1 on the left), starts at
-/// `source_offset + source_stride * P + strides[b] * (b' - 2)`. The emitted address is
+/// level-(d-2) record at p, reached by branch bits b (at d-2) and b' (at d-1,
+/// 1 on the left), starts at `p + strides[b] * (b' - 2)`. The source layout
+/// computes p from its linear stride or its validated signed-product placement.
+/// The emitted address is
 /// `FMA(select(b, strides[1], strides[0]), lazy | !1, p)` from the grandparent's address p
 /// (R31: `lazy | !1 = b' - 2`; R38: the address equals the placement).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -38,6 +58,7 @@ pub struct BilinearPlacement {
     pub strides: [i64; 2],
     pub source_offset: usize,
     pub source_stride: usize,
+    pub source_signed_product: Option<SignedProductParent>,
 }
 
 impl BilinearPlacement {
@@ -48,8 +69,12 @@ impl BilinearPlacement {
         let grand = (child - 1) / 2;
         let left = |n: usize| i64::from(n % 2 == 1);
         let source = grand - ((1usize << (depth - 2)) - 1);
-        (self.source_offset + self.source_stride * source) as i64
-            + self.strides[left(child) as usize] * (left(node) - 2)
+        let base = self.source_signed_product.map_or_else(
+            || self.source_offset as i128 + self.source_stride as i128 * source as i128,
+            |placement| placement.start(self.source_offset, source) as i128,
+        );
+        let offset = self.strides[left(child) as usize] as i128 * (left(node) - 2) as i128;
+        (base + offset).clamp(i64::MIN as i128, i64::MAX as i128) as i64
     }
 }
 
@@ -337,6 +362,8 @@ pub struct PacketRecord {
     pub continue_pointer_flow: bool,
     /// Place records relative to the grandparent record table instead of by stride (part C).
     pub bilinear: Option<BilinearPlacement>,
+    /// Parent-local signed-digit placement.
+    pub signed_product: Option<SignedProductParent>,
     /// Move a single anchor into a vector through one of this many 8-word banks (the
     /// first value blocks; group g uses bank g mod count): eight scalar stores right after the
     /// record loads, then one vload, instead of an 8-lane ALU transpose (the 864 form). The
@@ -381,6 +408,7 @@ impl PacketRecord {
             tree_resident_restore: self.tree_resident_restore,
             pad_stride: self.stride,
             bilinear: self.bilinear,
+            signed_product: self.signed_product,
             terminal_two_hop: self.terminal_two_hop,
             two_hop_stored_prefix: self.two_hop_stored_prefix,
         }
@@ -395,6 +423,7 @@ impl PacketRecord {
                 // halves move by six or nine words per signed low digit.
                 source_offset: start.checked_sub(6)?,
                 source_stride: 15,
+                source_signed_product: None,
                 strides: [-9, -6],
             }),
             ..self.table(batch_size)
@@ -468,8 +497,15 @@ impl PacketTable {
         if self.lookbehind { VLEN - self.stride() } else { 0 }
     }
 
-    /// Region offsets of every record start of a bilinear table.
-    pub(super) fn bilinear_starts(self) -> Option<Vec<i64>> {
+    pub(super) fn is_scattered(self) -> bool {
+        self.signed_product.is_some() || self.bilinear.is_some()
+    }
+
+    /// Region offsets of every record start of a signed-product or bilinear table.
+    pub(super) fn scattered_starts(self) -> Option<Vec<i64>> {
+        if let Some(placement) = self.signed_product {
+            return Some((0..self.parents()).map(|parent| placement.start(self.offset, parent)).collect());
+        }
         let placement = self.bilinear?;
         Some((0..self.parents()).map(|parent| placement.start(self.depth, parent)).collect())
     }
@@ -489,8 +525,8 @@ impl PacketTable {
             let end = self.terminal_starts().max().unwrap() + VLEN as i64;
             return end as usize - if self.two_hop_stored_prefix { TerminalTwoHop::PREFIX_TREE_WORDS } else { 0 };
         }
-        if let Some(starts) = self.bilinear_starts() {
-            return (starts.iter().max().unwrap() + VLEN as i64) as usize;
+        if let Some(starts) = self.scattered_starts() {
+            return usize::try_from(starts.iter().max().unwrap().saturating_add(VLEN as i64)).unwrap_or(usize::MAX);
         }
         if let Some(layout) = self.shared.filter(|layout| layout.uses_signed_lookup()) {
             let last_window = layout.legacy_start.max(*layout.starts.iter().max().unwrap());
@@ -608,7 +644,7 @@ impl PacketTable {
             let hi = self.read_end() as i64 - VLEN as i64 + 1;
             return MemLocation { region: self.region, offset: MemOffset::Range { lo, hi }, width };
         }
-        if let Some(starts) = self.bilinear_starts() {
+        if let Some(starts) = self.scattered_starts() {
             return MemLocation {
                 region: self.region,
                 offset: MemOffset::Range { lo: *starts.iter().min().unwrap(), hi: starts.iter().max().unwrap() + 1 },
@@ -908,9 +944,9 @@ impl SsaTickTockKernelBuilder {
         let mut setup_pointers = std::collections::BTreeMap::new();
         let shared_fields = table.shared.map(SharedRecord::field_map);
         // (block, table word of each lane): a linear table stores its words in order; a
-        // bilinear table stores the aligned blocks that hold its records, other lanes zero
-        // (`check_bilinear_record` keeps those blocks clear of every other table).
-        let blocks: Vec<(usize, [Option<usize>; VLEN])> = if let Some(starts) = table.bilinear_starts() {
+        // scattered table stores the aligned blocks that hold its records, other lanes zero.
+        // Configuration validation gets the same starts and checks block ownership.
+        let blocks: Vec<(usize, [Option<usize>; VLEN])> = if let Some(starts) = table.scattered_starts() {
             let mut blocks = std::collections::BTreeMap::<usize, [Option<usize>; VLEN]>::new();
             for (parent, &start) in starts.iter().enumerate() {
                 for field in 0..table.stride() {
@@ -984,7 +1020,7 @@ impl SsaTickTockKernelBuilder {
                 || self.config.spec.signed_revisit_table().is_some()) {
                 self.ctx.shallow_packet_words.extend(lanes);
             }
-            let (region, offset) = if table.bilinear.is_some() { (table.region, offset) } else { table.storage_at(offset) };
+            let (region, offset) = if table.is_scattered() { (table.region, offset) } else { table.storage_at(offset) };
             let base = self.packet_storage_base(region);
             let address = if offset == 0 {
                 base
@@ -1080,7 +1116,7 @@ mod tree_span_tests {
             "depth": 3, "offset": 0, "fields": [2, 0, 1], "signed_revisit_tree_offset": 72
         })).unwrap();
         let table = record.signed_revisit_table(256).unwrap();
-        let starts = table.bilinear_starts().unwrap();
+        let starts = table.scattered_starts().unwrap();
         assert_eq!(starts, vec![72, 78, 75, 84, 87, 93, 90, 99]);
         let mut payload_words = std::collections::BTreeSet::new();
         for address in starts {
@@ -1150,7 +1186,7 @@ mod tree_span_tests {
     fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
         PacketTable {
             depth: 5, levels: 2, offset, aligned: false, fields: [0, 1, 2], region,
-            lookbehind: false, anchor: None, shared: None, tree_lease, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false,
+            lookbehind: false, anchor: None, shared: None, tree_lease, tree_resident_restore: false, pad_stride: None, bilinear: None, signed_product: None, terminal_two_hop: false, two_hop_stored_prefix: false,
         }
     }
 

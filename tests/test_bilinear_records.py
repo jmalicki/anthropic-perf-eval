@@ -100,3 +100,41 @@ def test_rejects_bilinear_blocks_overlapping_encoded_gather_values():
     options = _options(forest_height=8, rounds=9, packet_records=[shallow, deep], encoded_gather_depth=7)
     with pytest.raises(ValueError, match="encoded gather values overlap the packet record input lease"):
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options), emit_only=True)
+
+
+@pytest.mark.parametrize(("depth", "batch"), [(3, 168), (4, 328)])
+def test_native_signed_product_parent_discovery_and_replay(tmp_path, depth, batch):
+    import json
+    from types import SimpleNamespace
+
+    from scripts.emission_record_choices import verify
+    from solver.count_bounds.record_layouts import propose
+
+    options = _options(
+        packet_records=None,
+        forest_height=depth + 3,
+        batch_size=batch,
+        rounds=depth + 4,
+        select_bit_source="path",
+        greedy_barriers="none",
+        greedy_groups_in_flight=8,
+    )
+    _, recipes = propose(options, depth_filter=depth)[depth]
+    assert "native" in recipes and "relative/parent-cursor" in recipes
+    records = recipes["signed-product/parent-cursor"]["packet_records"]
+    assert records[1]["bilinear"]["source_signed_product"] == records[0]["signed_product"]
+
+    out = tmp_path / "schedule.json"
+    trial = options | {"packet_records": records}
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **trial) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    ctx = SimpleNamespace(forest_height=depth + 3, n_groups=batch // 8, rounds=depth + 4)
+    result = verify(out, None, records, instructions, ctx, trial)
+    assert result["samples"]
+
+    malformed = json.loads(json.dumps(records))
+    malformed[1]["bilinear"]["source_signed_product"]["pitch"] += 8
+    with pytest.raises(ValueError, match="signed-product parent|source geometry"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**(options | {"packet_records": malformed})), emit_only=True)
