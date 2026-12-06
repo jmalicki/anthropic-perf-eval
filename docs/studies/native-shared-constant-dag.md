@@ -23,7 +23,11 @@ Each reduced fixture stores the exact words to addresses 29 and 31. Whole-memory
 
 All six solves use one worker, seed 0 and a requested 0.25 deterministic units. The open solutions select other mixtures. The forced warm result measures the effect of the shared intermediate. The forced cold result shows when the extra shared issue delays a consumer.
 
-The ordinary height-4, batch-16, three-round calibration proves 53 cycles with and without the option. Both emitted tapes pass native all-input dataflow and reference and frame replay on both ABI layouts.
+The ordinary height-4, batch-16, three-round calibration proves 53 cycles with and without the option. Both emitted tapes pass native all-input dataflow and reference and frame replay on both ABI layouts. On the reconciled
+parent, the matched arms consumed 0.0812168 and 0.226291 deterministic
+units. Excluding the two pause instructions, the open arm issues two
+fewer ALU operations, two more LOADs and one more FLOW operation. Its
+VALU and STORE counts match the original arm.
 
 ## Full 883 control
 
