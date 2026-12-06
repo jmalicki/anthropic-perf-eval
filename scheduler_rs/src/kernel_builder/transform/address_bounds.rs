@@ -204,6 +204,16 @@ const WORD_LIMIT: usize = 4096;
 /// (verification/rewrites.py `STORED_POINTER_STRIDES`, R37-lane-class); 0 is an exact address. A symbolic stride timed out in Z3, so the analysis asserts membership here.
 const PROVED_STRIDES: [i64; 8] = [0, 1, 2, 3, 4, 5, 7, 8];
 
+/// A single exact machine word relative to the named header pointers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct ExactWord([i64; 3], u32);
+
+impl ExactWord {
+    pub(super) fn plus(self, offset: u32) -> Self {
+        Self(self.0, self.1.wrapping_add(offset))
+    }
+}
+
 type Lane = (VReg, usize);
 
 enum ExactAddress {
@@ -362,6 +372,43 @@ impl<'a> AddressBounds<'a> {
             }
         }
         (covered.is_superset(&wanted)).then_some(hull?)
+    }
+
+    /// Exact values of a supplied vector, retaining lane identity for a
+    /// contiguous load. The stored-word proof checks both header ABIs and
+    /// requires order against every potentially overlapping store.
+    pub(super) fn exact_vector_words(&self, value: VReg) -> Option<[ExactWord; VLEN]> {
+        let exact = |bound: Bound| (bound.lo == bound.hi).then_some(ExactWord(bound.base, bound.lo as u32));
+        let index = self.graph.def_index(value)?;
+        let op = &self.graph.ops[index];
+        if op.engine == Engine::Load && op.opcode == Opcode::Vload {
+            let mut words = [ExactWord([0; 3], 0); VLEN];
+            for (lane, word) in words.iter_mut().enumerate() {
+                *word = exact(self.compute_load_lane(index, lane as i64)?)?;
+            }
+            return Some(words);
+        }
+        let bound = if let (Engine::Valu, Opcode::Vbroadcast, [Operand::VReg(source)]) =
+            (op.engine, op.opcode, op.srcs.as_slice())
+        {
+            self.reg(*source).or_else(|| {
+                // The forward analysis may have encountered the load while a
+                // later store address was still uncomputed. Retry against the
+                // completed address map without reusing that failed lookup.
+                if let Some(load) = self.graph.def_index(*source) {
+                    (self.graph.ops[load].opcode == Opcode::Load)
+                        .then(|| self.compute_load_lane(load, 0)).flatten()
+                } else {
+                    let (packet, lane) = self.graph.element_of(*source)?;
+                    let load = self.graph.def_index(packet)?;
+                    (self.graph.ops[load].opcode == Opcode::Vload)
+                        .then(|| self.compute_load_lane(load, lane as i64)).flatten()
+                }
+            })?
+        } else {
+            self.reg(value)?
+        };
+        Some([exact(bound)?; VLEN])
     }
 
     /// Check one packet field against the load address it would replace.
