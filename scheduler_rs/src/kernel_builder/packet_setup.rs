@@ -164,6 +164,9 @@ pub struct PacketAnchor {
     /// Build later rows from earlier pointers so power-of-two setup increments can be shared.
     #[serde(default)]
     pub chain_setup_offsets: bool,
+    /// Let an anchor field also address the target block's setup store when identical.
+    #[serde(default)]
+    pub share_staging_address: bool,
     /// Store addresses into the original heap rather than a descendant packet table.
     #[serde(default)]
     pub raw_tree: bool,
@@ -1045,6 +1048,10 @@ impl SsaTickTockKernelBuilder {
                     }
                     let constant = self.emit.emit_const_choice(increment);
                     self.emit.emit_alu_into(Opcode::Add, source, constant, lane);
+                    if anchor.share_staging_address && !anchor.raw_tree {
+                        self.ctx.packet_staging_addresses.entry((anchor.target_depth, region, offset))
+                            .or_insert(lane);
+                    }
                     if anchor.chain_setup_offsets {
                         setup_pointers.insert((parent, child), (region, offset, lane));
                     }
@@ -1065,8 +1072,19 @@ impl SsaTickTockKernelBuilder {
             }
             let (region, offset) = if table.is_scattered() { (table.region, offset) } else { table.storage_at(offset) };
             let base = self.packet_storage_base(region);
+            // A split tree block's scalar address also serves a late restore.
+            // Keep that lifetime off a lane of the source payload vector.
+            let needs_snapshot = region == MemRegion::Tree
+                && (table.tree_lease.is_some() || copied_fields.is_some());
+            let supplied = if needs_snapshot {
+                None
+            } else {
+                self.ctx.packet_staging_addresses.get(&(table.depth, region, offset as i64)).copied()
+            };
             let address = if offset == 0 {
                 base
+            } else if let Some(address) = supplied {
+                address
             } else {
                 let off = self.emit.emit_const_choice(offset as i64);
                 self.emit.emit_alu(Opcode::Add, base, off)
@@ -1074,7 +1092,7 @@ impl SsaTickTockKernelBuilder {
             let location = MemLocation::block(region, offset as i64, VLEN as u32);
             // Split leases and the signed revisit bank need a separate save.
             // A restored source-band table already saved its original blocks above.
-            if region == MemRegion::Tree && (table.tree_lease.is_some() || copied_fields.is_some()) {
+            if needs_snapshot {
                 self.emit.set_next_mem_loc(location);
                 let original = self.emit.emit_vload(address);
                 saved.push((offset, address, original));
