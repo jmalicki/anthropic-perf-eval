@@ -1,0 +1,3665 @@
+{
+  "budget": 0.2,
+  "kernel_sha256": "d282b6b6b705427dfad2ebf1f29a06e04421fc46de2663552d84b884ebb41213",
+  "placements": {
+    "all_placeable": {
+      "groups": [
+        19043,
+        19961,
+        22204,
+        22890,
+        24066,
+        24360
+      ],
+      "physical": [
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 0,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 1,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 67,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 123,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 9241,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 0,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 1,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 67,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 123,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 9241,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        }
+      ],
+      "repack": {
+        "bundle_count": 883,
+        "checked_read_lanes": 146316,
+        "input_scratch_words": 1584,
+        "input_sha256": "84e9970fc8c81c256ebd99df4adfe59c99b1d86a1d753eadc8e75ad1a41dbaaf",
+        "output_scratch_words": 1124,
+        "output_sha256": "75edb37936b3995a0ec63b2b7732a589bbe6107d37bf5bef777a928363cb6f1b",
+        "rewritten_slots": 18355,
+        "version": 1
+      },
+      "ssa_proved_words": [
+        512,
+        512
+      ],
+      "tape_sha256": "75edb37936b3995a0ec63b2b7732a589bbe6107d37bf5bef777a928363cb6f1b"
+    },
+    "open": {
+      "groups": [
+        19043,
+        19961,
+        22204,
+        24066
+      ],
+      "physical": [
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 0,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 1,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 67,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 123,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 9241,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 0,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 1,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 67,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 123,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 9241,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        }
+      ],
+      "repack": {
+        "bundle_count": 883,
+        "checked_read_lanes": 146316,
+        "input_scratch_words": 1568,
+        "input_sha256": "452aa43605018b86f10026fe96ad43e4e4419e12381a800e16daef704c48553c",
+        "output_scratch_words": 1118,
+        "output_sha256": "d4df847a92b490d873bd7394d8353814ebcbd8e482deb9f8e57bcbc29446f51d",
+        "rewritten_slots": 18355,
+        "version": 1
+      },
+      "ssa_proved_words": [
+        512,
+        512
+      ],
+      "tape_sha256": "d4df847a92b490d873bd7394d8353814ebcbd8e482deb9f8e57bcbc29446f51d"
+    },
+    "original": {
+      "groups": [],
+      "physical": [
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 0,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 1,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 67,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 123,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "problem",
+          "baseline_cycles": 883,
+          "seed": 9241,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 0,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 1,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 67,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 123,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "baseline_cycles": 883,
+          "seed": 9241,
+          "trial_cycles": 883,
+          "trial_issues": {
+            "alu": 10471,
+            "flow": 861,
+            "load": 1655,
+            "store": 95,
+            "valu": 5273
+          }
+        }
+      ],
+      "repack": {
+        "bundle_count": 883,
+        "checked_read_lanes": 146316,
+        "input_scratch_words": 1302,
+        "input_sha256": "75caa104bb6d56ee9419ab8b3f5f0fd9f5febad2f862d7d4d74a99411fa6fa99",
+        "output_scratch_words": 1118,
+        "output_sha256": "6b5b57330c9ae5d59932f266e52f06cd9529934394fad8b3140faa15cc0053f7",
+        "rewritten_slots": 18355,
+        "version": 1
+      },
+      "ssa_proved_words": [],
+      "tape_sha256": "6b5b57330c9ae5d59932f266e52f06cd9529934394fad8b3140faa15cc0053f7"
+    }
+  },
+  "sites": [
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 141,
+          "clocks": [
+            139,
+            139,
+            139,
+            139,
+            139,
+            139,
+            140,
+            140
+          ],
+          "deterministic": 9.19e-06,
+          "ready": 141,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 141,
+          "clocks": [
+            139,
+            139,
+            139,
+            139,
+            139,
+            139,
+            140,
+            140
+          ],
+          "deterministic": 5e-08,
+          "ready": 141,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 18329,
+      "source_ready": 141,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 151,
+          "clocks": [
+            146,
+            150,
+            149,
+            150,
+            150,
+            150,
+            150,
+            150
+          ],
+          "deterministic": 5.5956e-05,
+          "ready": 151,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 151,
+          "clocks": [
+            146,
+            150,
+            146,
+            150,
+            150,
+            150,
+            150,
+            150
+          ],
+          "deterministic": 5.32e-06,
+          "ready": 151,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 18431,
+      "source_ready": 151,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 168,
+          "clocks": [
+            163,
+            163,
+            163,
+            163,
+            167,
+            167,
+            167,
+            167
+          ],
+          "deterministic": 8.87e-06,
+          "ready": 168,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 168,
+          "clocks": [
+            163,
+            163,
+            163,
+            163,
+            167,
+            167,
+            167,
+            167
+          ],
+          "deterministic": 3e-08,
+          "ready": 168,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 18533,
+      "source_ready": 168,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 195,
+          "clocks": [
+            194,
+            192,
+            190,
+            194,
+            194,
+            190,
+            192,
+            194
+          ],
+          "deterministic": 3.1489e-05,
+          "ready": 195,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 195,
+          "clocks": [
+            194,
+            192,
+            190,
+            194,
+            194,
+            190,
+            192,
+            194
+          ],
+          "deterministic": 1.7559e-05,
+          "ready": 195,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 18635,
+      "source_ready": 195,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 212,
+          "clocks": [
+            210,
+            211,
+            211,
+            211,
+            211,
+            210,
+            211,
+            211
+          ],
+          "deterministic": 4.62e-06,
+          "ready": 212,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 212,
+          "clocks": [
+            210,
+            211,
+            211,
+            211,
+            211,
+            210,
+            211,
+            211
+          ],
+          "deterministic": 3.05e-06,
+          "ready": 212,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 18737,
+      "source_ready": 212,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 233,
+          "clocks": [
+            230,
+            230,
+            230,
+            232,
+            232,
+            232,
+            232,
+            230
+          ],
+          "deterministic": 1.6451e-05,
+          "ready": 233,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 233,
+          "clocks": [
+            230,
+            230,
+            230,
+            232,
+            232,
+            232,
+            232,
+            230
+          ],
+          "deterministic": 3.731e-06,
+          "ready": 233,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 18839,
+      "source_ready": 233,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 255,
+          "clocks": [
+            249,
+            249,
+            254,
+            253,
+            254,
+            254,
+            254,
+            253
+          ],
+          "deterministic": 0.0002686763,
+          "ready": 255,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 255,
+          "clocks": [
+            249,
+            249,
+            254,
+            253,
+            254,
+            254,
+            254,
+            253
+          ],
+          "deterministic": 4.231e-06,
+          "ready": 255,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 18941,
+      "source_ready": 255,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "bound": 273,
+          "clocks": [
+            273,
+            272,
+            272,
+            274,
+            273,
+            273,
+            273,
+            274
+          ],
+          "deterministic": 0.001320364139,
+          "ready": 273,
+          "status": "OPTIMAL",
+          "tick": 272,
+          "victim": [
+            272,
+            "valu",
+            2
+          ]
+        },
+        "open": {
+          "bound": 273,
+          "clocks": [
+            274,
+            274,
+            273,
+            273,
+            273,
+            273,
+            272,
+            272
+          ],
+          "deterministic": 0.0013217586,
+          "ready": 273,
+          "status": "OPTIMAL",
+          "tick": 272,
+          "victim": [
+            272,
+            "valu",
+            2
+          ]
+        },
+        "original": {
+          "bound": 275,
+          "clocks": [
+            272,
+            272,
+            273,
+            274,
+            273,
+            273,
+            274,
+            273
+          ],
+          "deterministic": 3.943e-06,
+          "ready": 275,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 19043,
+      "source_ready": 275,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 288,
+          "clocks": [
+            283,
+            283,
+            284,
+            284,
+            286,
+            287,
+            287,
+            286
+          ],
+          "deterministic": 2.2739e-05,
+          "ready": 288,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 288,
+          "clocks": [
+            283,
+            283,
+            284,
+            284,
+            286,
+            287,
+            287,
+            286
+          ],
+          "deterministic": 3.623e-06,
+          "ready": 288,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 19145,
+      "source_ready": 288,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 315,
+          "clocks": [
+            310,
+            310,
+            312,
+            312,
+            314,
+            314,
+            314,
+            314
+          ],
+          "deterministic": 1.136e-05,
+          "ready": 315,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 315,
+          "clocks": [
+            310,
+            310,
+            312,
+            312,
+            314,
+            314,
+            314,
+            314
+          ],
+          "deterministic": 9e-08,
+          "ready": 315,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 19247,
+      "source_ready": 315,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 335,
+          "clocks": [
+            331,
+            331,
+            334,
+            334,
+            334,
+            334,
+            334,
+            334
+          ],
+          "deterministic": 7.66e-06,
+          "ready": 335,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 335,
+          "clocks": [
+            331,
+            331,
+            334,
+            334,
+            334,
+            334,
+            334,
+            334
+          ],
+          "deterministic": 5e-08,
+          "ready": 335,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 19349,
+      "source_ready": 335,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 374,
+          "clocks": [
+            363,
+            363,
+            371,
+            371,
+            370,
+            370,
+            373,
+            373
+          ],
+          "deterministic": 8.12e-06,
+          "ready": 374,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 374,
+          "clocks": [
+            363,
+            363,
+            371,
+            371,
+            370,
+            370,
+            373,
+            373
+          ],
+          "deterministic": 2.89e-06,
+          "ready": 374,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 19451,
+      "source_ready": 374,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 8.489e-06,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 397,
+          "clocks": [
+            392,
+            392,
+            393,
+            393,
+            395,
+            395,
+            396,
+            396
+          ],
+          "deterministic": 9.76621e-05,
+          "ready": 397,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 397,
+          "clocks": [
+            392,
+            392,
+            393,
+            393,
+            395,
+            395,
+            396,
+            396
+          ],
+          "deterministic": 5e-08,
+          "ready": 397,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 19553,
+      "source_ready": 397,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 424,
+          "clocks": [
+            414,
+            414,
+            421,
+            421,
+            423,
+            423,
+            423,
+            423
+          ],
+          "deterministic": 1.497e-05,
+          "ready": 424,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 424,
+          "clocks": [
+            414,
+            414,
+            421,
+            421,
+            423,
+            423,
+            423,
+            423
+          ],
+          "deterministic": 9e-08,
+          "ready": 424,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 19655,
+      "source_ready": 424,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 448,
+          "clocks": [
+            442,
+            442,
+            447,
+            447,
+            447,
+            447,
+            447,
+            447
+          ],
+          "deterministic": 1.344e-05,
+          "ready": 448,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 448,
+          "clocks": [
+            442,
+            442,
+            447,
+            447,
+            447,
+            447,
+            447,
+            447
+          ],
+          "deterministic": 1.3e-07,
+          "ready": 448,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 19757,
+      "source_ready": 448,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 477,
+          "clocks": [
+            472,
+            472,
+            473,
+            473,
+            474,
+            474,
+            476,
+            476
+          ],
+          "deterministic": 5.79e-06,
+          "ready": 477,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 477,
+          "clocks": [
+            472,
+            472,
+            473,
+            473,
+            474,
+            474,
+            476,
+            476
+          ],
+          "deterministic": 1e-08,
+          "ready": 477,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 19859,
+      "source_ready": 477,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "bound": 493,
+          "clocks": [
+            490,
+            497,
+            490,
+            497,
+            491,
+            493,
+            493,
+            491
+          ],
+          "deterministic": 0.002115793347,
+          "ready": 493,
+          "status": "OPTIMAL",
+          "tick": 492,
+          "victim": [
+            492,
+            "valu",
+            4
+          ]
+        },
+        "open": {
+          "bound": 493,
+          "clocks": [
+            490,
+            491,
+            490,
+            491,
+            497,
+            493,
+            497,
+            493
+          ],
+          "deterministic": 0.002995827526,
+          "ready": 493,
+          "status": "OPTIMAL",
+          "tick": 492,
+          "victim": [
+            492,
+            "valu",
+            4
+          ]
+        },
+        "original": {
+          "bound": 498,
+          "clocks": [
+            490,
+            490,
+            491,
+            491,
+            493,
+            493,
+            497,
+            497
+          ],
+          "deterministic": 6.185e-06,
+          "ready": 498,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 19961,
+      "source_ready": 498,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 531,
+          "clocks": [
+            526,
+            526,
+            529,
+            528,
+            529,
+            528,
+            530,
+            530
+          ],
+          "deterministic": 1.1699e-05,
+          "ready": 531,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 531,
+          "clocks": [
+            526,
+            526,
+            529,
+            529,
+            528,
+            528,
+            530,
+            530
+          ],
+          "deterministic": 3.69e-06,
+          "ready": 531,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 20063,
+      "source_ready": 531,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 552,
+          "clocks": [
+            547,
+            547,
+            548,
+            548,
+            549,
+            549,
+            551,
+            551
+          ],
+          "deterministic": 8.85e-06,
+          "ready": 552,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 552,
+          "clocks": [
+            547,
+            547,
+            548,
+            548,
+            549,
+            549,
+            551,
+            551
+          ],
+          "deterministic": 1e-08,
+          "ready": 552,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 20165,
+      "source_ready": 552,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 582,
+          "clocks": [
+            575,
+            575,
+            577,
+            577,
+            579,
+            579,
+            581,
+            581
+          ],
+          "deterministic": 5.79e-06,
+          "ready": 582,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 582,
+          "clocks": [
+            575,
+            575,
+            577,
+            577,
+            579,
+            579,
+            581,
+            581
+          ],
+          "deterministic": 1e-08,
+          "ready": 582,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 20267,
+      "source_ready": 582,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 608,
+          "clocks": [
+            602,
+            602,
+            602,
+            602,
+            606,
+            606,
+            607,
+            607
+          ],
+          "deterministic": 7.5e-06,
+          "ready": 608,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 608,
+          "clocks": [
+            602,
+            602,
+            602,
+            602,
+            606,
+            606,
+            607,
+            607
+          ],
+          "deterministic": 1e-08,
+          "ready": 608,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 20369,
+      "source_ready": 608,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 5.712e-05,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 634,
+          "clocks": [
+            630,
+            632,
+            631,
+            631,
+            633,
+            630,
+            632,
+            633
+          ],
+          "deterministic": 0.000704806041,
+          "ready": 634,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 634,
+          "clocks": [
+            630,
+            633,
+            630,
+            631,
+            632,
+            632,
+            633,
+            631
+          ],
+          "deterministic": 4.4774e-05,
+          "ready": 634,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 20471,
+      "source_ready": 634,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 661,
+          "clocks": [
+            655,
+            655,
+            657,
+            657,
+            657,
+            657,
+            660,
+            660
+          ],
+          "deterministic": 8.89e-06,
+          "ready": 661,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 661,
+          "clocks": [
+            655,
+            655,
+            657,
+            657,
+            657,
+            657,
+            660,
+            660
+          ],
+          "deterministic": 1.3e-07,
+          "ready": 661,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 20573,
+      "source_ready": 661,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.000418538,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 685,
+          "clocks": [
+            679,
+            679,
+            683,
+            684,
+            683,
+            681,
+            681,
+            684
+          ],
+          "deterministic": 0.002396026434,
+          "ready": 685,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 685,
+          "clocks": [
+            679,
+            679,
+            684,
+            683,
+            681,
+            684,
+            681,
+            683
+          ],
+          "deterministic": 8.3994325e-05,
+          "ready": 685,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 20675,
+      "source_ready": 685,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 703,
+          "clocks": [
+            701,
+            700,
+            700,
+            702,
+            702,
+            702,
+            702,
+            701
+          ],
+          "deterministic": 3.5912e-05,
+          "ready": 703,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 703,
+          "clocks": [
+            701,
+            700,
+            700,
+            702,
+            702,
+            702,
+            702,
+            701
+          ],
+          "deterministic": 2.1902e-05,
+          "ready": 703,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 20777,
+      "source_ready": 703,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 727,
+          "clocks": [
+            725,
+            725,
+            726,
+            726,
+            725,
+            726,
+            726,
+            725
+          ],
+          "deterministic": 1.0171e-05,
+          "ready": 727,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 727,
+          "clocks": [
+            725,
+            725,
+            726,
+            726,
+            725,
+            726,
+            726,
+            725
+          ],
+          "deterministic": 3.571e-06,
+          "ready": 727,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 20879,
+      "source_ready": 727,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 746,
+          "clocks": [
+            742,
+            742,
+            742,
+            742,
+            743,
+            745,
+            745,
+            743
+          ],
+          "deterministic": 1.7032e-05,
+          "ready": 746,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 746,
+          "clocks": [
+            742,
+            742,
+            742,
+            742,
+            743,
+            745,
+            745,
+            743
+          ],
+          "deterministic": 3.423e-06,
+          "ready": 746,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 20981,
+      "source_ready": 746,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 764,
+          "clocks": [
+            762,
+            762,
+            762,
+            762,
+            762,
+            762,
+            763,
+            763
+          ],
+          "deterministic": 2.073e-05,
+          "ready": 764,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 764,
+          "clocks": [
+            762,
+            762,
+            762,
+            762,
+            762,
+            762,
+            763,
+            763
+          ],
+          "deterministic": 1.308e-05,
+          "ready": 764,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 21083,
+      "source_ready": 764,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 780,
+          "clocks": [
+            777,
+            777,
+            777,
+            777,
+            777,
+            777,
+            779,
+            779
+          ],
+          "deterministic": 1.04e-05,
+          "ready": 780,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 780,
+          "clocks": [
+            777,
+            777,
+            777,
+            777,
+            777,
+            777,
+            779,
+            779
+          ],
+          "deterministic": 3e-08,
+          "ready": 780,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 21185,
+      "source_ready": 780,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 788,
+          "clocks": [
+            785,
+            785,
+            785,
+            785,
+            786,
+            786,
+            787,
+            787
+          ],
+          "deterministic": 8e-06,
+          "ready": 788,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 788,
+          "clocks": [
+            785,
+            785,
+            785,
+            785,
+            786,
+            786,
+            787,
+            787
+          ],
+          "deterministic": 2.41e-06,
+          "ready": 788,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 21287,
+      "source_ready": 788,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 793,
+          "clocks": [
+            790,
+            790,
+            790,
+            790,
+            791,
+            791,
+            792,
+            792
+          ],
+          "deterministic": 7.32e-06,
+          "ready": 793,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 793,
+          "clocks": [
+            790,
+            790,
+            790,
+            790,
+            791,
+            791,
+            792,
+            792
+          ],
+          "deterministic": 1e-08,
+          "ready": 793,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 21389,
+      "source_ready": 793,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 798,
+          "clocks": [
+            794,
+            794,
+            795,
+            795,
+            796,
+            796,
+            797,
+            797
+          ],
+          "deterministic": 1.191e-05,
+          "ready": 798,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 798,
+          "clocks": [
+            794,
+            794,
+            795,
+            795,
+            796,
+            796,
+            797,
+            797
+          ],
+          "deterministic": 1e-08,
+          "ready": 798,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 21491,
+      "source_ready": 798,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 168,
+          "clocks": [
+            163,
+            167,
+            165,
+            163,
+            165,
+            165,
+            165,
+            167
+          ],
+          "deterministic": 2.4527e-05,
+          "ready": 168,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 168,
+          "clocks": [
+            163,
+            167,
+            165,
+            163,
+            165,
+            165,
+            165,
+            167
+          ],
+          "deterministic": 7.217e-06,
+          "ready": 168,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 22008,
+      "source_ready": 168,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 185,
+          "clocks": [
+            181,
+            181,
+            182,
+            182,
+            184,
+            184,
+            184,
+            184
+          ],
+          "deterministic": 1.038e-05,
+          "ready": 185,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 185,
+          "clocks": [
+            181,
+            181,
+            182,
+            182,
+            184,
+            184,
+            184,
+            184
+          ],
+          "deterministic": 1e-08,
+          "ready": 185,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 22106,
+      "source_ready": 185,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "bound": 201,
+          "clocks": [
+            199,
+            199,
+            202,
+            202,
+            199,
+            202,
+            202,
+            199
+          ],
+          "deterministic": 0.0002668666,
+          "ready": 201,
+          "status": "OPTIMAL",
+          "tick": 200,
+          "victim": [
+            200,
+            "valu",
+            1
+          ]
+        },
+        "open": {
+          "bound": 201,
+          "clocks": [
+            199,
+            199,
+            202,
+            202,
+            199,
+            202,
+            202,
+            199
+          ],
+          "deterministic": 0.0003891936,
+          "ready": 201,
+          "status": "OPTIMAL",
+          "tick": 200,
+          "victim": [
+            200,
+            "valu",
+            1
+          ]
+        },
+        "original": {
+          "bound": 203,
+          "clocks": [
+            199,
+            199,
+            199,
+            199,
+            202,
+            202,
+            202,
+            202
+          ],
+          "deterministic": 5e-08,
+          "ready": 203,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 22204,
+      "source_ready": 203,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 2.437e-05,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 223,
+          "clocks": [
+            219,
+            219,
+            222,
+            222,
+            222,
+            222,
+            221,
+            221
+          ],
+          "deterministic": 0.000124346,
+          "ready": 223,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 223,
+          "clocks": [
+            219,
+            219,
+            221,
+            221,
+            222,
+            222,
+            222,
+            222
+          ],
+          "deterministic": 1.1132e-05,
+          "ready": 223,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 22302,
+      "source_ready": 223,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0004023458,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 247,
+          "clocks": [
+            243,
+            243,
+            245,
+            245,
+            246,
+            246,
+            246,
+            246
+          ],
+          "deterministic": 0.000635606408,
+          "ready": 247,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 247,
+          "clocks": [
+            243,
+            243,
+            245,
+            245,
+            246,
+            246,
+            246,
+            246
+          ],
+          "deterministic": 9e-08,
+          "ready": 247,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 22400,
+      "source_ready": 247,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 271,
+          "clocks": [
+            267,
+            267,
+            268,
+            268,
+            269,
+            270,
+            270,
+            269
+          ],
+          "deterministic": 0.0003320422,
+          "ready": 271,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 271,
+          "clocks": [
+            267,
+            267,
+            268,
+            268,
+            269,
+            270,
+            270,
+            269
+          ],
+          "deterministic": 4.243e-06,
+          "ready": 271,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 22498,
+      "source_ready": 271,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 295,
+          "clocks": [
+            291,
+            291,
+            294,
+            293,
+            294,
+            293,
+            294,
+            294
+          ],
+          "deterministic": 1.0299e-05,
+          "ready": 295,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 295,
+          "clocks": [
+            291,
+            291,
+            294,
+            293,
+            294,
+            293,
+            294,
+            294
+          ],
+          "deterministic": 2.75e-06,
+          "ready": 295,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 22596,
+      "source_ready": 295,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 318,
+          "clocks": [
+            314,
+            314,
+            316,
+            316,
+            316,
+            316,
+            317,
+            317
+          ],
+          "deterministic": 1.191e-05,
+          "ready": 318,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 318,
+          "clocks": [
+            314,
+            314,
+            316,
+            316,
+            316,
+            316,
+            317,
+            317
+          ],
+          "deterministic": 1e-08,
+          "ready": 318,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 22694,
+      "source_ready": 318,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 340,
+          "clocks": [
+            338,
+            338,
+            338,
+            338,
+            338,
+            338,
+            339,
+            339
+          ],
+          "deterministic": 1.04e-05,
+          "ready": 340,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 340,
+          "clocks": [
+            338,
+            338,
+            338,
+            338,
+            338,
+            338,
+            339,
+            339
+          ],
+          "deterministic": 3e-08,
+          "ready": 340,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 22792,
+      "source_ready": 340,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "bound": 370,
+          "clocks": [
+            368,
+            367,
+            367,
+            367,
+            368,
+            369,
+            367,
+            369
+          ],
+          "deterministic": 6.10144e-05,
+          "ready": 370,
+          "status": "OPTIMAL",
+          "tick": 369,
+          "victim": [
+            369,
+            "valu",
+            2
+          ]
+        },
+        "open": {
+          "bound": 370,
+          "clocks": [
+            367,
+            367,
+            367,
+            367,
+            368,
+            368,
+            369,
+            369
+          ],
+          "deterministic": 0.0001045603,
+          "ready": 370,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 370,
+          "clocks": [
+            367,
+            367,
+            367,
+            367,
+            368,
+            368,
+            369,
+            369
+          ],
+          "deterministic": 1e-08,
+          "ready": 370,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 22890,
+      "source_ready": 370,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 393,
+          "clocks": [
+            389,
+            389,
+            390,
+            390,
+            391,
+            391,
+            392,
+            392
+          ],
+          "deterministic": 1.5918e-05,
+          "ready": 393,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 393,
+          "clocks": [
+            389,
+            389,
+            390,
+            390,
+            391,
+            391,
+            392,
+            392
+          ],
+          "deterministic": 1e-08,
+          "ready": 393,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 22988,
+      "source_ready": 393,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 421,
+          "clocks": [
+            417,
+            417,
+            418,
+            418,
+            419,
+            419,
+            420,
+            420
+          ],
+          "deterministic": 7.32e-06,
+          "ready": 421,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 421,
+          "clocks": [
+            417,
+            417,
+            418,
+            418,
+            419,
+            419,
+            420,
+            420
+          ],
+          "deterministic": 1e-08,
+          "ready": 421,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 23086,
+      "source_ready": 421,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 447,
+          "clocks": [
+            443,
+            443,
+            444,
+            444,
+            445,
+            445,
+            446,
+            446
+          ],
+          "deterministic": 1.2858e-05,
+          "ready": 447,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 447,
+          "clocks": [
+            443,
+            443,
+            444,
+            444,
+            445,
+            445,
+            446,
+            446
+          ],
+          "deterministic": 1e-08,
+          "ready": 447,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 23184,
+      "source_ready": 447,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 472,
+          "clocks": [
+            468,
+            468,
+            469,
+            469,
+            470,
+            470,
+            471,
+            471
+          ],
+          "deterministic": 9.45e-06,
+          "ready": 472,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 472,
+          "clocks": [
+            468,
+            468,
+            469,
+            469,
+            470,
+            470,
+            471,
+            471
+          ],
+          "deterministic": 1e-08,
+          "ready": 472,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 23282,
+      "source_ready": 472,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 1.0729e-05,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 498,
+          "clocks": [
+            494,
+            494,
+            495,
+            495,
+            496,
+            496,
+            497,
+            497
+          ],
+          "deterministic": 7.48625e-05,
+          "ready": 498,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 498,
+          "clocks": [
+            494,
+            494,
+            495,
+            495,
+            496,
+            496,
+            497,
+            497
+          ],
+          "deterministic": 1e-08,
+          "ready": 498,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 23380,
+      "source_ready": 498,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 524,
+          "clocks": [
+            520,
+            520,
+            521,
+            521,
+            522,
+            522,
+            523,
+            523
+          ],
+          "deterministic": 6.45e-06,
+          "ready": 524,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 524,
+          "clocks": [
+            520,
+            520,
+            521,
+            521,
+            522,
+            522,
+            523,
+            523
+          ],
+          "deterministic": 5e-08,
+          "ready": 524,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 23478,
+      "source_ready": 524,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 547,
+          "clocks": [
+            542,
+            542,
+            543,
+            543,
+            545,
+            545,
+            546,
+            546
+          ],
+          "deterministic": 1.072e-05,
+          "ready": 547,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 547,
+          "clocks": [
+            542,
+            542,
+            543,
+            543,
+            545,
+            545,
+            546,
+            546
+          ],
+          "deterministic": 1e-08,
+          "ready": 547,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 23576,
+      "source_ready": 547,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 574,
+          "clocks": [
+            570,
+            570,
+            571,
+            571,
+            572,
+            572,
+            573,
+            573
+          ],
+          "deterministic": 8.85e-06,
+          "ready": 574,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 574,
+          "clocks": [
+            570,
+            570,
+            571,
+            571,
+            572,
+            572,
+            573,
+            573
+          ],
+          "deterministic": 1e-08,
+          "ready": 574,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 23674,
+      "source_ready": 574,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 6.6e-05,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 599,
+          "clocks": [
+            598,
+            595,
+            596,
+            595,
+            597,
+            596,
+            598,
+            597
+          ],
+          "deterministic": 0.00047355675,
+          "ready": 599,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 599,
+          "clocks": [
+            595,
+            595,
+            596,
+            597,
+            597,
+            596,
+            598,
+            598
+          ],
+          "deterministic": 3.8082e-05,
+          "ready": 599,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 23772,
+      "source_ready": 599,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 626,
+          "clocks": [
+            623,
+            624,
+            623,
+            623,
+            624,
+            625,
+            625,
+            623
+          ],
+          "deterministic": 0.000112691838,
+          "ready": 626,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 626,
+          "clocks": [
+            623,
+            624,
+            623,
+            623,
+            624,
+            625,
+            625,
+            623
+          ],
+          "deterministic": 9.2641838e-05,
+          "ready": 626,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 23870,
+      "source_ready": 626,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.000444991,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 650,
+          "clocks": [
+            647,
+            647,
+            649,
+            648,
+            648,
+            649,
+            649,
+            649
+          ],
+          "deterministic": 0.0010700731,
+          "ready": 650,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 650,
+          "clocks": [
+            647,
+            647,
+            649,
+            648,
+            649,
+            649,
+            649,
+            648
+          ],
+          "deterministic": 4.551e-06,
+          "ready": 650,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 23968,
+      "source_ready": 650,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "bound": 675,
+          "clocks": [
+            675,
+            675,
+            674,
+            674,
+            674,
+            674,
+            674,
+            674
+          ],
+          "deterministic": 0.0002700156,
+          "ready": 675,
+          "status": "OPTIMAL",
+          "tick": 674,
+          "victim": [
+            674,
+            "valu",
+            5
+          ]
+        },
+        "open": {
+          "bound": 675,
+          "clocks": [
+            675,
+            675,
+            674,
+            674,
+            674,
+            674,
+            674,
+            674
+          ],
+          "deterministic": 0.0006594185,
+          "ready": 675,
+          "status": "OPTIMAL",
+          "tick": 674,
+          "victim": [
+            674,
+            "valu",
+            4
+          ]
+        },
+        "original": {
+          "bound": 676,
+          "clocks": [
+            674,
+            674,
+            674,
+            674,
+            674,
+            674,
+            675,
+            675
+          ],
+          "deterministic": 6.859e-06,
+          "ready": 676,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 24066,
+      "source_ready": 676,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 695,
+          "clocks": [
+            694,
+            693,
+            693,
+            693,
+            694,
+            694,
+            694,
+            693
+          ],
+          "deterministic": 1.4761e-05,
+          "ready": 695,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 695,
+          "clocks": [
+            694,
+            693,
+            693,
+            693,
+            694,
+            694,
+            694,
+            693
+          ],
+          "deterministic": 3.571e-06,
+          "ready": 695,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 24164,
+      "source_ready": 695,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 720,
+          "clocks": [
+            719,
+            715,
+            717,
+            715,
+            719,
+            719,
+            719,
+            717
+          ],
+          "deterministic": 4.5316e-05,
+          "ready": 720,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 720,
+          "clocks": [
+            719,
+            715,
+            717,
+            715,
+            719,
+            719,
+            719,
+            717
+          ],
+          "deterministic": 2.4421e-05,
+          "ready": 720,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 24262,
+      "source_ready": 720,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "bound": 736,
+          "clocks": [
+            734,
+            734,
+            734,
+            734,
+            734,
+            733,
+            733,
+            734
+          ],
+          "deterministic": 1.516e-05,
+          "ready": 736,
+          "status": "OPTIMAL",
+          "tick": 735,
+          "victim": [
+            735,
+            "valu",
+            2
+          ]
+        },
+        "open": {
+          "bound": 735,
+          "clocks": [
+            734,
+            733,
+            734,
+            734,
+            734,
+            733,
+            734,
+            734
+          ],
+          "deterministic": 0.0003530591,
+          "ready": 735,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 735,
+          "clocks": [
+            734,
+            733,
+            734,
+            734,
+            734,
+            734,
+            734,
+            733
+          ],
+          "deterministic": 4.219e-06,
+          "ready": 735,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 24360,
+      "source_ready": 735,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.000116269,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 756,
+          "clocks": [
+            753,
+            753,
+            754,
+            754,
+            755,
+            755,
+            755,
+            755
+          ],
+          "deterministic": 0.0002777772,
+          "ready": 756,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 756,
+          "clocks": [
+            753,
+            753,
+            754,
+            754,
+            755,
+            755,
+            755,
+            755
+          ],
+          "deterministic": 1.3e-07,
+          "ready": 756,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 24458,
+      "source_ready": 756,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 775,
+          "clocks": [
+            769,
+            769,
+            771,
+            771,
+            773,
+            773,
+            774,
+            774
+          ],
+          "deterministic": 8.85e-06,
+          "ready": 775,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 775,
+          "clocks": [
+            769,
+            769,
+            771,
+            771,
+            773,
+            773,
+            774,
+            774
+          ],
+          "deterministic": 1e-08,
+          "ready": 775,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 24556,
+      "source_ready": 775,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 786,
+          "clocks": [
+            785,
+            785,
+            785,
+            785,
+            783,
+            783,
+            783,
+            783
+          ],
+          "deterministic": 1.3391e-05,
+          "ready": 786,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 786,
+          "clocks": [
+            785,
+            785,
+            785,
+            785,
+            783,
+            783,
+            783,
+            783
+          ],
+          "deterministic": 3.731e-06,
+          "ready": 786,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 24654,
+      "source_ready": 786,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 802,
+          "clocks": [
+            798,
+            798,
+            799,
+            799,
+            800,
+            800,
+            801,
+            801
+          ],
+          "deterministic": 8.85e-06,
+          "ready": 802,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 802,
+          "clocks": [
+            798,
+            798,
+            799,
+            799,
+            800,
+            800,
+            801,
+            801
+          ],
+          "deterministic": 1e-08,
+          "ready": 802,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 24752,
+      "source_ready": 802,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 806,
+          "clocks": [
+            802,
+            802,
+            803,
+            803,
+            804,
+            804,
+            805,
+            805
+          ],
+          "deterministic": 7.32e-06,
+          "ready": 806,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 806,
+          "clocks": [
+            802,
+            802,
+            803,
+            803,
+            804,
+            804,
+            805,
+            805
+          ],
+          "deterministic": 1e-08,
+          "ready": 806,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 24850,
+      "source_ready": 806,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 810,
+          "clocks": [
+            806,
+            806,
+            807,
+            807,
+            808,
+            808,
+            809,
+            809
+          ],
+          "deterministic": 7.32e-06,
+          "ready": 810,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 810,
+          "clocks": [
+            806,
+            806,
+            807,
+            807,
+            808,
+            808,
+            809,
+            809
+          ],
+          "deterministic": 1e-08,
+          "ready": 810,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 24948,
+      "source_ready": 810,
+      "vector_only_moves": []
+    },
+    {
+      "arms": {
+        "forced": {
+          "deterministic": 0.0,
+          "status": "INFEASIBLE"
+        },
+        "open": {
+          "bound": 814,
+          "clocks": [
+            810,
+            810,
+            811,
+            811,
+            812,
+            812,
+            813,
+            813
+          ],
+          "deterministic": 5.79e-06,
+          "ready": 814,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        },
+        "original": {
+          "bound": 814,
+          "clocks": [
+            810,
+            810,
+            811,
+            811,
+            812,
+            812,
+            813,
+            813
+          ],
+          "deterministic": 1e-08,
+          "ready": 814,
+          "status": "OPTIMAL",
+          "tick": null,
+          "victim": null
+        }
+      },
+      "free_vector_dates": [],
+      "group": 25046,
+      "source_ready": 814,
+      "vector_only_moves": []
+    }
+  ],
+  "source_sha256": "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b",
+  "verified_lane_definitions": 69700
+}
