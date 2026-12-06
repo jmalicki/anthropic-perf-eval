@@ -19,10 +19,11 @@ Each D5 record carries three live words at a four-word stride. Sixteen eight-wor
 | Previous packed canonical, reallocated | 893 | 10,631 | 5,279 | 1,663 | 841 | 174 |
 | Signed parent with explicit block recovery, reallocated | 893 | 10,633 | 5,273 | 1,665 | 857 | 176 |
 | Tagged and paired, source replay | 1,080 | 10,514 | 5,241 | 1,684 | 857 | 118 |
-| Same instructions, previous priority and reallocation | 897 | 10,514 | 5,241 | 1,684 | 857 | 118 |
+| Same instructions, previous scheduling pipeline | 897 | 10,514 | 5,241 | 1,684 | 857 | 118 |
+| Same greedy seed builder and reallocation, original priority | 895 | 10,514 | 5,241 | 1,684 | 857 | 118 |
 | Same instructions, setup prioritized by first use and reallocated | **886** | 10,514 | 5,241 | 1,684 | 857 | 118 |
 
-The last two rows isolate scheduling priority on identical instructions. Moving only constant setup operations in the initial priority order lets the list scheduler and scratch allocator find 886. The resulting allocation peaks at 1,140 live words and checks 145,237 reaching reads. Both ABIs replay correctly at 886 for four seeds each, preserving the header and producing all 256 expected values. The program uses 511 Tree words as temporary storage under the graded Values contract. All nine vendored submission tests pass.
+The last two rows use the same greedy seed builder and reallocator. Changing the setup priority alone improves the schedule by nine cycles. The older 897 pipeline also used a different seed builder. Moving only constant setup operations in the initial priority order lets the list scheduler and scratch allocator find 886. The resulting allocation peaks at 1,140 live words and checks 145,237 reaching reads. Both ABIs replay correctly at 886 for four seeds each, preserving the header and producing all 256 expected values. The program uses 511 Tree words as temporary storage under the graded Values contract. All nine vendored submission tests pass.
 
 ## What 860 would require
 
@@ -41,6 +42,7 @@ study="$PWD/docs/research/graded-tree-d7"
 out=$(mktemp -d)
 PYTHONPATH=. python "$study/canonical_layout.py" "$migrate" --out "$out/source.json" --audit "$out/audit.json" --strip-unused --packed-stage --paired-stage --paired-parent-stage --tagged-parent --full-bias-groups 8
 PYTHONPATH=. python "$study/verify_canonical_layout.py" "$out/audit.json" "$out/source.json" --tagged-parent
+(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/first_use_retime.py" "$out/source.json" "$out/original-priority.json" --priority original)
 (cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/first_use_retime.py" "$out/source.json" "$out/886.json")
 PYTHONPATH=. python "$study/pure_replay.py" "$out/886.json"
 PYTHONPATH=. python "$study/pure_replay.py" "$out/886.json" --grader

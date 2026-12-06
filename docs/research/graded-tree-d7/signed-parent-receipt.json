@@ -217,5 +217,25 @@
     "capacity": 12,
     "available_slots": 8436,
     "required_issues": 8437
+  },
+  "matched_original_priority": {
+    "priority": "original",
+    "source_sha256": "52d69679aa1f8a8880f5a3314e2653810ba214aa5b16ecfc29ad46617d9cd732",
+    "digest": "cf7dc95dd9ff5e2da1032dab84147adf6250d504bda4b3c370f01f8160e2fc67",
+    "cycles": 895,
+    "audits": [
+      {
+        "overlap_pairs": 23908,
+        "same_tick_pairs": 0
+      },
+      {
+        "overlap_pairs": 23651,
+        "same_tick_pairs": 0
+      }
+    ],
+    "arm": "backward-1",
+    "peak": 1092,
+    "components": 9772,
+    "checked_word_reads": 145237
   }
 }

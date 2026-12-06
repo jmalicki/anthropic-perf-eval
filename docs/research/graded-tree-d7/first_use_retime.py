@@ -43,6 +43,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("source", type=Path)
     p.add_argument("out", type=Path)
+    p.add_argument("--priority", choices=("first-use", "original"), default="first-use")
     args = p.parse_args()
     from full import physical
 
@@ -53,8 +54,10 @@ def main():
     layout = ScratchLayout(code, SCRATCH_SIZE)
     values = value_dependency_graph(graph)
     timed = replace(values, edges=required_edges(values, layout))
-    priorities = first_use_priorities(timed)
-    order = replace(timed, ops=[replace(op, cycle=priorities[op.index]) for op in timed.ops])
+    order = timed
+    if args.priority == "first-use":
+        priorities = first_use_priorities(timed)
+        order = replace(timed, ops=[replace(op, cycle=priorities[op.index]) for op in timed.ops])
     seed = greedy(order, "original")
     best = code
     stats = {}
@@ -76,6 +79,7 @@ def main():
     print(
         json.dumps(
             dict(
+                priority=args.priority,
                 source_sha256=instruction_digest(raw),
                 digest=instruction_digest(best),
                 cycles=len(best),
