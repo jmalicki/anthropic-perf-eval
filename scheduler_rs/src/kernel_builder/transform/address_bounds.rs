@@ -492,6 +492,18 @@ impl<'a> AddressBounds<'a> {
         if first >= VLEN || second >= VLEN {
             return None;
         }
+        // Provenance may consult lanes of any defined vector upstream of the
+        // packet. Reject ambiguous physical writers before using graph facts.
+        let mut owned = BTreeSet::new();
+        for owner in self.graph.ops.iter().filter_map(|op| op.dest) {
+            if let Some(lanes) = self.graph.group_lanes(owner) {
+                if lanes.len() != VLEN
+                    || lanes.iter().any(|v| !v.is_scalar() || self.graph.def_index(*v).is_some() || !owned.insert(*v))
+                {
+                    return None;
+                }
+            }
+        }
         let load = self.graph.ops.get(packet)?;
         let [Operand::VReg(address)] = load.srcs.as_slice() else { return None };
         if (load.engine, load.opcode) != (Engine::Load, Opcode::Vload)
