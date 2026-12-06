@@ -5,9 +5,11 @@ use std::collections::HashSet;
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::pipeline::PipelineContext;
-use crate::types::{ConstEncoding, Engine, Opcode, Operand, SsaOp, VReg};
+use crate::types::{ConstEncoding, Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
+use super::address_bounds::AddressBounds;
 use super::graph::SsaGraph;
+use super::route_produced_lanes::unpack;
 use super::values::{MemoryLayout, ValueFacts};
 
 fn plain(op: &SsaOp) -> bool {
@@ -42,6 +44,25 @@ fn select(op: &SsaOp) -> Option<[VReg; 3]> {
 /// Retain each original tree, offering two FMAs only when both weights are
 /// already live, unconditional, pure vector constants. All new ops are priced.
 pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize, String> {
+    offer_inner(ctx, first_vreg, None)
+}
+
+/// Also attempt a source-proved loaded-packet arm; unsupported cases retain
+/// the original tree. The layout is the actual compiler problem shape.
+pub(crate) fn offer_with_loaded(
+    ctx: &mut PipelineContext,
+    first_vreg: u32,
+    nodes: usize,
+    batch: usize,
+) -> Result<usize, String> {
+    offer_inner(ctx, first_vreg, Some(MemoryLayout::problem_with_tree(nodes, batch)))
+}
+
+fn offer_inner(
+    ctx: &mut PipelineContext,
+    first_vreg: u32,
+    loaded_layout: Option<MemoryLayout>,
+) -> Result<usize, String> {
     if !ctx.alt_groups.is_empty() {
         return Err("affine select cannot mix with other alternative groups".into());
     }
@@ -63,6 +84,11 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         return Ok(0);
     }
     let facts = ValueFacts::compute(&graph, ctx.zero_vreg, &MemoryLayout::problem(0), &[]);
+    let loaded_facts = loaded_layout.as_ref().map(|layout| ValueFacts::compute(&graph, ctx.zero_vreg, layout, &[]));
+    let loaded_bounds = loaded_layout
+        .as_ref()
+        .zip(loaded_facts.as_ref())
+        .map(|(layout, facts)| AddressBounds::compute(&graph, facts, layout));
     let known = |v| facts.value(&graph, v).filter(|_| !facts.relies_on_assumption(&graph, v)).map(|v| v as u32);
     let mut ordered = HashSet::new();
     for (i, op) in ctx.ops.iter().enumerate() {
@@ -194,14 +220,63 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
                 }
             })
         };
-        let Some((base, k00)) = arm(a00) else { continue };
-        let Some((b10, k10)) = arm(a10) else { continue };
-        let Some((b01, k01)) = arm(a01) else { continue };
-        let Some((b11, k11)) = arm(a11) else { continue };
-        if [b10, b01, b11] != [base; 3] || k11.wrapping_sub(k01) != k10.wrapping_sub(k00) {
-            continue;
-        }
-        let weights = [k10.wrapping_sub(k00), k01.wrapping_sub(k00)];
+        let direct = || {
+            let (base, k00) = arm(a00)?;
+            let (b10, k10) = arm(a10)?;
+            let (b01, k01) = arm(a01)?;
+            let (b11, k11) = arm(a11)?;
+            if [b10, b01, b11] != [base; 3] || k11.wrapping_sub(k01) != k10.wrapping_sub(k00) {
+                return None;
+            }
+            Some([k10.wrapping_sub(k00), k01.wrapping_sub(k00)])
+        };
+        let loaded = || {
+            let bounds = loaded_bounds.as_ref()?;
+            let zero = ctx.zero_vreg?;
+            let arms = [a00, a10, a01, a11];
+            let copies: Vec<_> =
+                arms.iter().map(|&v| graph.group_lanes(v).map(|lanes| lanes.to_vec())).collect::<Option<_>>()?;
+            for lane in copies.iter().flatten() {
+                let op = graph.def_op(*lane)?;
+                if !plain(op) || ordered.contains(&op.id) {
+                    return None;
+                }
+            }
+            let payloads = [
+                unpack(&graph, a00, ni, zero)?,
+                unpack(&graph, a10, ni, zero)?,
+                unpack(&graph, a01, yi, zero)?,
+                unpack(&graph, a11, yi, zero)?,
+            ];
+            let mut common: Option<[u32; 2]> = None;
+            for lane in 0..VLEN {
+                let sources: Vec<_> = payloads
+                    .iter()
+                    .map(|values| {
+                        let v = values[lane];
+                        if graph.def_index(v).is_some() {
+                            None
+                        } else {
+                            graph.element_of(v)
+                        }
+                    })
+                    .collect::<Option<_>>()?;
+                let packet = sources[0].0;
+                if sources.iter().any(|(owner, _)| *owner != packet) {
+                    return None;
+                }
+                let index = graph.def_index(packet)?;
+                let d0 = bounds.loaded_fields_difference(index, sources[0].1, sources[1].1, Some(zero))?;
+                let d1 = bounds.loaded_fields_difference(index, sources[0].1, sources[2].1, Some(zero))?;
+                let d2 = bounds.loaded_fields_difference(index, sources[0].1, sources[3].1, Some(zero))?;
+                if d2 != d0.wrapping_add(d1) || common.is_some_and(|pair| pair != [d0, d1]) {
+                    return None;
+                }
+                common = Some([d0, d1]);
+            }
+            common
+        };
+        let Some(weights) = direct().or_else(loaded) else { continue };
         let find_weight = |value| {
             ctx.ops[..at].iter().enumerate().find_map(|(i, op)| {
                 let v = op.dest?;
@@ -294,6 +369,218 @@ mod tests {
     use super::*;
     use crate::kernel_builder::pipeline::PipelineConfig;
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
+
+    fn loaded_fixture(bad_row: bool) -> PipelineContext {
+        use crate::types::{MemLocation, MemRegion};
+        let mut e = SsaEmitContext::new();
+        let zero = e.reserve_zero_vreg();
+        let header = e.emit_const_choice(5);
+        let index = e.emit_load(header);
+        e.ops.last_mut().unwrap().mem_loc = Some(MemLocation::word(MemRegion::Header, 5));
+        let values_header = e.emit_const_choice(6);
+        let values = e.emit_load(values_header);
+        e.ops.last_mut().unwrap().mem_loc = Some(MemLocation::word(MemRegion::Header, 6));
+        let mut fields = Vec::new();
+        for offset in [64, 68, 72, if bad_row { 77 } else { 76 }, 64, 64, 64, 64] {
+            let k = e.emit_const_choice(offset);
+            fields.push(e.emit_alu(Opcode::Add, index, k));
+        }
+        let table = e.fresh_vector();
+        e.vector_group_lanes.insert(table, fields);
+        e.emit_vstore(index, table);
+        e.ops.last_mut().unwrap().mem_loc = Some(MemLocation::block(MemRegion::Indices, 0, VLEN as u32));
+        let packet = e.emit_vload(index);
+        e.ops.last_mut().unwrap().mem_loc = Some(MemLocation::block(MemRegion::Indices, 0, VLEN as u32));
+        let packet_lanes = e.decompose_vector(packet);
+        let mut arms = Vec::new();
+        for &field in &packet_lanes[..4] {
+            let (pack, lanes) = e.fresh_vector_group();
+            for lane in lanes {
+                e.emit_alu_into(Opcode::Add, field, zero, lane);
+            }
+            arms.push(pack);
+        }
+        let raw = e.emit_vload(values);
+        e.ops.last_mut().unwrap().mem_loc = Some(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        let one = e.emit_const_choice(1);
+        let one = e.emit_vbroadcast(one);
+        let p = e.emit_valu(Opcode::And, raw, one);
+        let shifted = e.emit_valu(Opcode::Shr, raw, one);
+        let q = e.emit_valu(Opcode::And, shifted, one);
+        for (offset, value) in [(100, 4), (108, 8)] {
+            let c = e.emit_const_choice(value);
+            let v = e.emit_vbroadcast(c);
+            let k = e.emit_const_choice(offset);
+            let address = e.emit_alu(Opcode::Add, index, k);
+            e.emit_vstore(address, v);
+            e.ops.last_mut().unwrap().mem_loc = Some(MemLocation::block(MemRegion::Indices, offset, VLEN as u32));
+        }
+        let low = e.emit_vselect(p, arms[1], arms[0]);
+        let high = e.emit_vselect(p, arms[3], arms[2]);
+        let result = e.emit_vselect(q, high, low);
+        let k = e.emit_const_choice(120);
+        let address = e.emit_alu(Opcode::Add, index, k);
+        e.emit_vstore(address, result);
+        e.ops.last_mut().unwrap().mem_loc = Some(MemLocation::block(MemRegion::Indices, 120, VLEN as u32));
+        // The fixture declares direct constant encodings; production inputs
+        // keep and validate their full original encoding sets.
+        for op in &mut e.ops {
+            if let Some(encodings) = &mut op.const_alternatives {
+                encodings.retain(|c| matches!(c, ConstEncoding::Load | ConstEncoding::AddImm { .. }));
+            }
+        }
+        compute_ssa_dependencies(&mut e.ops, &e.vreg_def, e.zero_vreg, Some(&e.vector_group_lanes));
+        crate::kernel_builder::memory_deps::materialize_memory_dependencies(&mut e.ops).unwrap();
+        let mut config = PipelineConfig::default();
+        config.compiler.enable_valu_shift = false;
+        PipelineContext::new(
+            SsaProgram {
+                ops: e.ops,
+                vreg_def: e.vreg_def,
+                vreg_count: e.next_vreg_id,
+                const_alternatives: e.const_alternatives,
+                zero_vreg: e.zero_vreg,
+                vector_group_lanes: e.vector_group_lanes,
+            },
+            config,
+        )
+    }
+
+    #[test]
+    fn loaded_packet_difference_offers_only_proved_relation() {
+        let mut good = loaded_fixture(false);
+        assert_eq!(offer_with_loaded(&mut good, 0, 2047, 256).unwrap(), 1);
+        assert_eq!(good.alt_groups.len(), 1);
+        let mut bad = loaded_fixture(true);
+        assert_eq!(offer_with_loaded(&mut bad, 0, 2047, 256).unwrap(), 0);
+        assert!(bad.alt_groups.is_empty());
+        let mut without_full_order = loaded_fixture(false);
+        let packet = without_full_order
+            .ops
+            .iter_mut()
+            .find(|op| {
+                op.opcode == Opcode::Vload && op.mem_loc.is_some_and(|m| m.region == crate::types::MemRegion::Indices)
+            })
+            .unwrap();
+        packet.mem_deps.clear();
+        assert_eq!(offer_with_loaded(&mut without_full_order, 0, 2047, 256).unwrap(), 0);
+    }
+
+    #[test]
+    fn loaded_packet_both_implementations_replay_full_memory() {
+        use crate::cpsat_scheduler::alt_groups::{resolve, AltResolution, Expansion, Optional};
+        use crate::kernel_builder::transform::interp;
+        let mut ctx = loaded_fixture(false);
+        assert_eq!(offer_with_loaded(&mut ctx, 0, 2047, 256).unwrap(), 1);
+        let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
+        let exp = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap();
+        let cycles = vec![0; exp.ops.len()];
+        let program = |chosen| {
+            let mut present: Vec<_> = exp
+                .optional
+                .iter()
+                .map(|o| match o {
+                    None => true,
+                    Some(Optional::Impl { k, .. }) => *k == chosen,
+                    Some(Optional::Producer { .. }) => false,
+                })
+                .collect();
+            loop {
+                let mut changed = false;
+                for (i, op) in exp.optional.iter().enumerate() {
+                    if let Some(Optional::Producer { readers }) = op {
+                        if !present[i] && readers.iter().any(|&r| present[r]) {
+                            present[i] = true;
+                            changed = true;
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            let absent_producers = exp
+                .optional
+                .iter()
+                .enumerate()
+                .filter_map(|(i, o)| (matches!(o, Some(Optional::Producer { .. })) && !present[i]).then_some(i))
+                .collect();
+            SsaProgram {
+                ops: resolve(&exp, &cycles, &AltResolution { chosen: vec![chosen], absent_producers }).unwrap(),
+                vreg_def: std::collections::HashMap::new(),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: Vec::new(),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes.clone(),
+            }
+        };
+        for header in [7usize, 8] {
+            for seed in [0u32, 1, u32::MAX] {
+                let mut a: Vec<_> =
+                    (0..(header + 2047 + 512)).map(|i| seed.wrapping_add((i as u32).wrapping_mul(7919))).collect();
+                a[5] = (header + 2047) as u32;
+                a[6] = (header + 2047 + 256) as u32;
+                let mut b = a.clone();
+                interp::run(&program(0), &mut a).unwrap();
+                interp::run(&program(1), &mut b).unwrap();
+                assert_eq!(a, b);
+            }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn loaded_packet_original_forced_and_open_are_matched() {
+        use crate::cpsat_scheduler::{
+            schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SelectChoiceMode,
+            SsaCpsatConfig, SsaCpsatHints,
+        };
+        use std::io::Write;
+        let mut ctx = loaded_fixture(false);
+        assert_eq!(offer_with_loaded(&mut ctx, 0, 2047, 256).unwrap(), 1);
+        let mut outcomes = Vec::new();
+        for fixed in [Some(0usize), Some(1), None] {
+            let choice = fixed.map(|v| vec![v]);
+            let result = schedule_ssa_cpsat(
+                &ctx.ops,
+                SsaCpsatConfig {
+                    const_choice_mode: ConstChoiceMode::ForceLoad,
+                    select_choice_mode: SelectChoiceMode::ForceVselect,
+                    enable_valu_shift: false,
+                    deterministic_time_limit: Some(2.0),
+                    tuning: CpsatTuning {
+                        workers: 1,
+                        random_seed: Some(0),
+                        objective: CpsatObjective::Makespan,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                SsaCpsatHints {
+                    alt_groups: Some(&ctx.alt_groups),
+                    fixed_alt_choices: choice.as_deref(),
+                    vector_group_lanes: Some(&ctx.vector_group_lanes),
+                    zero_reserved: true,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(result.status, CpsatStatus::Optimal);
+            assert_eq!(result.lb_cycles, Some(result.makespan));
+            writeln!(
+                std::io::stderr().lock(),
+                "loaded-affine fixed={fixed:?} objective={} bound={:?} stats={:?}",
+                result.makespan,
+                result.lb_cycles,
+                result.solve_stats
+            )
+            .unwrap();
+            outcomes.push(result.makespan);
+        }
+        assert_eq!(outcomes[2], outcomes[0].min(outcomes[1]));
+    }
     use std::collections::HashMap;
 
     fn fixture(non_affine: bool, bit_mask: i64, pressure: bool) -> PipelineContext {

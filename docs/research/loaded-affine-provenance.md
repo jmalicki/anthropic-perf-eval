@@ -23,9 +23,13 @@ interval hulls. It requires typed straight-line SSA, an immutable zero,
 validated ConstChoice encodings and supplier chains, assumption-free facts,
 and every fully materialized memory edge in the actual scheduler input. The
 last condition intentionally rejects graphs that omitted an edge as implied;
-a future path proof could safely recover those cases. The helper is not yet
-connected to an alternate compiler implementation, and its native tests have
-not yet run. No scheduler transfer or performance claim follows from it.
+a future path proof could safely recover those cases. An opt-in
+`--cpsat-affine-select-loaded` path now attempts this proof for four private
+lane packs whose corresponding fields come from the same packet in each lane.
+All lanes must prove the same two differences, and both weight vectors must
+already be live; otherwise the original program remains. This integration and
+its emitter-constructed native SSA fixture have not yet compiled or run.
+No full-kernel scheduler transfer or performance claim follows from them.
 
 The immutable-zero condition is required even for a Load-only ConstChoice:
 the optimizing scheduler can introduce an AddImm encoding. The edge check is
