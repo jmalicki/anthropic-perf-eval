@@ -30,6 +30,13 @@ pub(crate) fn prune_unused_inputs(ops: &[SsaOp], inputs: &[VReg], groups: &mut H
 }
 
 pub(crate) fn discover(program: &SsaProgram) -> Result<Vec<GatherPack>, String> {
+    if program.ops.iter().any(|op| {
+        op.trace_id.is_some()
+            || op.engine == Engine::Debug
+            || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)
+    }) {
+        return Err("gather packing requires a straight-line program without tracing".into());
+    }
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     let mut groups: Vec<_> = program.vector_group_lanes.iter().collect();
     groups.sort_by_key(|(vector, _)| vector.id);
@@ -128,7 +135,15 @@ pub(crate) fn discover(program: &SsaProgram) -> Result<Vec<GatherPack>, String> 
                 (None, Some(load)) => (load, *a),
                 _ => break,
             };
-            if load >= position || graph.readers(load) != [position] || op.dep_ids.iter().any(|id| ids.contains(id)) {
+            let other_def = graph
+                .def_index(other)
+                .or_else(|| graph.element_of(other).and_then(|(owner, _)| graph.def_index(owner)));
+            if load >= position
+                || graph.readers(load) != [position]
+                || !op.dep_ids.contains(&program.ops[load].id)
+                || !other_def.is_some_and(|pos| pos < position && op.dep_ids.contains(&program.ops[pos].id))
+                || op.dep_ids.iter().any(|id| ids.contains(id))
+            {
                 break;
             }
             loads.push(program.ops[load].dest.unwrap());
