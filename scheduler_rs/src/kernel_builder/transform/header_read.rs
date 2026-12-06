@@ -275,6 +275,15 @@ pub(crate) fn apply_header_read(program: SsaProgram, layout: MemoryLayout) -> Re
     }
 }
 
+/// Metadata that can keep a value or one of its otherwise unused inputs observable.
+fn has_live_metadata(op: &SsaOp) -> bool {
+    op.live_out
+        || op.keep_live.is_some()
+        || op.trace_id.is_some()
+        || op.delta_vreg.is_some()
+        || op.sub_temp_vreg.is_some()
+}
+
 /// Prove a header address from the reserved zero or an explicit scalar literal.
 fn entry_header_word(graph: &SsaGraph, operand: &Operand, zero: Option<VReg>) -> Option<i64> {
     let register = match operand {
@@ -287,6 +296,9 @@ fn entry_header_word(graph: &SsaGraph, operand: &Operand, zero: Option<VReg>) ->
     }
 
     let producer = &graph.ops[graph.def_index(register)?];
+    if has_live_metadata(producer) {
+        return None;
+    }
     let [Operand::Imm(word)] = producer.srcs.as_slice() else { return None };
     let literal = match (producer.engine, producer.opcode, &producer.const_alternatives) {
         (Engine::Load, Opcode::Const, None) => true,
@@ -357,9 +369,7 @@ pub(crate) fn apply_header_load_forward(
         if op.opcode != Opcode::Load
             || !dest.is_scalar()
             || grouped.contains(&dest)
-            || op.keep_live.is_some()
-            || op.trace_id.is_some()
-            || op.live_out
+            || has_live_metadata(op)
             || op.produces_constant.is_some()
             || !(0..COMMON_HEADER_WORDS).contains(&word)
             || op.mem_loc != Some(MemLocation::word(MemRegion::Header, word))
@@ -600,6 +610,23 @@ mod tests {
         assert_eq!(sites, 0);
         assert_eq!(after.ops.len(), n_ops);
         assert_eq!(count(&after, Opcode::Load), 2);
+    }
+
+    #[test]
+    fn does_not_remove_a_literal_with_a_kept_live_input() {
+        let mut address = None;
+        let (mut program, _, _) = forward_fixture(|emit, _| {
+            let pointer = emit.emit_const_choice(1024);
+            emit.set_next_mem_loc(MemLocation::word(MemRegion::Tree, 0));
+            let possibly_faulting = emit.emit_load(pointer);
+            address = Some(emit.emit_const_choice(4));
+            emit.ops.last_mut().unwrap().keep_live = Some(vec![possibly_faulting]);
+        });
+        let reload =
+            program.ops.iter_mut().find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Header, 5))).unwrap();
+        reload.mem_loc = Some(MemLocation::word(MemRegion::Header, 4));
+        reload.srcs = vec![Operand::VReg(address.unwrap())];
+        assert_eq!(forward(program).1, 0);
     }
 
     #[test]
