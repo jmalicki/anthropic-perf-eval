@@ -245,6 +245,14 @@ def test_native_restored_packet_windows_follow_setup_and_raw_readers(late_stage,
     assert placement["starts"] == starts
 
 
+@pytest.mark.parametrize(("start", "reason"), [(35, "original packet window"), (488, "overlaps observer")])
+def test_full_native_restored_packet_refuses_just_outside_discovered_window(start, reason, tmp_path):
+    options = full_restored_record_options(start, late_stage=True)
+    kwargs = args_to_build_kwargs(**options, output_json=str(tmp_path / "ssa.json"))
+    with pytest.raises(ValueError, match=reason):
+        build_tick_tock_kernel_ssa(**(kwargs | {"emit_only": True, "verbose": False}))
+
+
 @pytest.mark.parametrize("anchored", [False, True])
 @pytest.mark.parametrize("tree_offset", [7, 600])
 def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tree_offset, tmp_path):

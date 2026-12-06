@@ -108,7 +108,14 @@ source, and the experiment schedules each representative independently.
 | D3 setup last, Tree+264 | 1,099 |
 | D3 setup last, Tree+487 | 1,099 |
 
-Each arm above passed physical dataflow and both-layout replay. Run
+Each arm above passed physical dataflow and both-layout replay. The
+temporal verifier proved equality of all 304 output and protected words
+on each layout for all three relocated starts against the original arm.
+All six proofs completed by structural normalization before any SMT query.
+The compiler rejects Tree+35 because of overlap with the original window
+and Tree+488 because its last staged block touches the R9 raw gathers.
+
+Run
 `PYTHONPATH=. python docs/research/native-lease/compare_vector_tables.py <new-output-dir> --full`
 in the solver slot to schedule the same five arms at 1 nominal deterministic
 unit each. The open comparison spends 5 nominal units. Pass `--greedy`
