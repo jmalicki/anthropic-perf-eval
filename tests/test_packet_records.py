@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import random
 
@@ -65,7 +66,7 @@ def _replay(instructions, options, *, path_depth=None):
 
 
 @pytest.mark.parametrize(("depth", "batch"), [(3, 136), (4, 264), (5, 520)])
-def test_native_layout_and_lookup_choices(depth, batch):
+def test_native_layout_and_lookup_choices(depth, batch, tmp_path):
     options = _options(depth, batch)
     if depth == 5:
         options |= {
@@ -80,15 +81,49 @@ def test_native_layout_and_lookup_choices(depth, batch):
     selected = choose(problem)
     assert selected["status"] == "OPTIMAL"
     assert selected["ties_complete"]
-    assert len(recipes) == 4
+    assert len(recipes) == 5
+    assert "relative/parent-cursor" in recipes
     for cover in selected["covers"]:
         validate_cover(problem, cover)
         assert recipe_for(cover, recipes) in recipes.values()
-    for recipe in recipes.values():
-        kwargs = args_to_build_kwargs(**(options | recipe))
+    for name, recipe in recipes.items():
+        path = tmp_path / "schedule.json"
+        capture = name == "relative/parent-cursor" and depth == 3
+        kwargs = args_to_build_kwargs(**(options | recipe), output_json=str(path) if capture else os.devnull)
         instructions, stats = build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False}))
         assert not stats["budget_exceeded"]
         _replay(instructions, options)
+        if capture:
+            from scripts.emission_record_choices import verify_lookup_edges
+            from solver.count_bounds.replay import ReplayFailure
+
+            actual = json.loads(path.read_text())
+            verify_lookup_edges(actual, recipe["packet_records"])
+            ops = {op["id"]: op for op in actual["ssa_ops"]}
+            for visit in (depth, depth + 2):
+                reads = [
+                    op
+                    for op in ops.values()
+                    if op["opcode"] == "vload"
+                    and op.get("region", {}).get("depth") == visit
+                    and op["region"].get("group") == 0
+                ]
+                left, right = reads[:2]
+                left["srcs"], right["srcs"] = right["srcs"], left["srcs"]
+                with pytest.raises(ReplayFailure, match="lost its parent cursor"):
+                    verify_lookup_edges(actual, recipe["packet_records"])
+                left["srcs"], right["srcs"] = right["srcs"], left["srcs"]
+                scalar = left["srcs"][0]["VReg"]
+                scalar["width"] = "vector"
+                with pytest.raises(ReplayFailure, match="lost its parent cursor"):
+                    verify_lookup_edges(actual, recipe["packet_records"])
+                scalar["width"] = "scalar"
+                lookup = left
+            address = ops[lookup["dep_ids"][0]]
+            # Keep every dependency ID but redirect the FMA's actual addend.
+            address["srcs"][2] = address["srcs"][0]
+            with pytest.raises(ReplayFailure, match="lost its parent cursor"):
+                verify_lookup_edges(actual, recipe["packet_records"])
     with pytest.raises(ValueError, match="missing required typed port"):
         validate_cover(problem, ("anchored/anchor",))
 
