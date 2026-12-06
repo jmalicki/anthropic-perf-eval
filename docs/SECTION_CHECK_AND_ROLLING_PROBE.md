@@ -56,6 +56,19 @@ capacity deferral) gives 1,044 (index) and 1,032 (path) instead of 1,038 and 1,0
 kernels (hint "complete and feasible"). `--greedy-const-policy` is not carried by the CP-SAT
 pipeline, so the 1,026 path kernel cannot be its warm start; the path runs below use 1,030.
 
+### Assignable scratch in policy-only mode
+
+On the [one-bank graded plan](studies/stage1-graded-888-plan.json), the standalone
+greedy calendar finishes in 888 cycles. With split-shift hints enabled, policy-only
+CP-SAT previously supplied a 890-cycle calendar because the greedy and justification
+passes used the full 1,536 words for pressure accounting. Standalone greedy uses
+1,535 assignable words when address 0 is reserved. Capping the policy budget at
+the assignable count before subtracting configured headroom lets the normal native
+pipeline regenerate the 888-cycle hint from SSA.
+
+Both solver exports share the same constraints and variable domains. The measured
+improvement comes from the native solution hint.
+
 ## 2. The CP-SAT model counted a select's delta on the vselect path
 
 With the check fixed, the model still rejected the 1,030 path reference (all-fixed check
