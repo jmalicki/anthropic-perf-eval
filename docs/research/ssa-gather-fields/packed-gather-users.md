@@ -27,6 +27,8 @@ Every finite objective equals its CP-SAT bound. For combined replay we use the o
 
 All three tapes execute 10,471 ALU and 5,273 VALU issues. Each exchange moves eight scalar XORs to VALU and splits one displaced vector instruction across ALU. The combined checks compare 69,700 original lane definitions and memory effects, verify 146,316 recolored scratch reads, and replay full memory and reference output on both ABIs and five seeds. The temporal SSA checker proves all 512 compared output words on each ABI for each rewritten program. Local readiness measures the intermediate value. Full-program makespan depends on the subsequent consumers and resources.
 
+The three executed instruction mixes need at least 879 cycles at six VALU slots per cycle. Allowing arbitrary binary ALU/VALU rebinding still leaves 52,655 arithmetic lanes at 60 lanes per cycle, a floor of 878. An 860-cycle tape with these arithmetic semantics needs to eliminate at least 1,055 net lane operations even at perfect occupancy. This count applies to lane-preserving packing and splitting of this source. It gives no bound on a pass that eliminates work, such as changing the representation of an address used in several rounds.
+
 ## Reproduce
 
 Use the pinned native SSA and kernel and the unplaced SSA and tape produced by the [gather-narrowing experiment](narrow-origins.md#reproduce). The first command runs the semantic pass alone. The second measures physical placement. The optional export directory must be new.
