@@ -85,3 +85,22 @@ def test_recovered_cursor_requires_original_group_index(graphs, monkeypatch):
     monkeypatch.setitem(first, "srcs", [other["srcs"][0], *first["srcs"][1:]])
     with pytest.raises(ValueError, match="mirrored ordinal"):
         verify_replacement(candidate, records, edges)
+
+
+@pytest.mark.parametrize("throw", [False, True])
+def test_scratch_failure_declines_optional_replacement(graphs, monkeypatch, throw):
+    import kernel_build_args
+    from scheduler_rs import ScratchBudgetExceeded
+    from solver.count_bounds.leased_records import propose_existing
+
+    options, source, _, _, _ = graphs
+
+    def exhausted(**kwargs):
+        if throw:
+            raise ScratchBudgetExceeded("test budget")
+        return [], {"budget_exceeded": True}
+
+    monkeypatch.setattr(kernel_build_args, "build_kernel_with_args", exhausted)
+    with pytest.raises(ValueError, match="relative record candidate exceeds scratch"):
+        propose_existing(source, options)
+    assert adapter.control(options)["packet_records"] == options["packet_records"]

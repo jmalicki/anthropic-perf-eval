@@ -293,6 +293,7 @@ def verify_payload(original, candidate, records, region):
 
 
 def propose_existing(graph, options):
+    from scheduler_rs import ScratchBudgetExceeded
     from kernel_build_args import build_kernel_with_args
     import json
 
@@ -300,9 +301,14 @@ def propose_existing(graph, options):
     original = options["packet_records"]
     with TemporaryDirectory(prefix="ape-leased-record-") as tmp:
         path = Path(tmp) / "candidate.json"
-        build_kernel_with_args(
-            **(options | overrides | {"packet_records": replacement, "output_json": str(path), "verbose": False})
-        )
+        try:
+            _, stats = build_kernel_with_args(
+                **(options | overrides | {"packet_records": replacement, "output_json": str(path), "verbose": False})
+            )
+        except ScratchBudgetExceeded as exc:
+            raise ValueError("relative record candidate exceeds scratch") from exc
+        if stats.get("budget_exceeded"):
+            raise ValueError("relative record candidate exceeds scratch")
         candidate = json.loads(path.read_bytes())
     region = place_relative_records(1 << original[0]["depth"], 3, 3, graph["run_options"]["batch_size"])
     verify_payload(graph, candidate, original, region)
