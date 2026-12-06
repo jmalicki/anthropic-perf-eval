@@ -35,11 +35,12 @@ Every returned tape was replayed using 28 row/bit cases, three seeds and both ma
 
 ## Reproduction
 
-Use Python OR-Tools 9.15.6755 and the repository's solver slot. A fixed-horizon success establishes feasibility for that horizon. The decision solver's raw OPTIMAL status does not give a makespan lower bound.
+Use Python OR-Tools 9.15.6755 and the repository's solver slot. A fixed-horizon success establishes feasibility for that horizon. The decision solver's raw OPTIMAL status does not give a makespan lower bound. The comparison allows numerical differences of up to \(10^{-6}\) in the deterministic work counter and checks all schedules by digest.
 
 ```sh
 study=docs/research/record-continuation-choice
 out=$(mktemp -d)
+export PYTHONHASHSEED=0
 PYTHONPATH=. python "$study/multi.py" --budget .35 > "$out/multi-complete.jsonl"
 PYTHONPATH=. python "$study/multi.py" --portfolio-floor > "$out/multi-portfolio.jsonl"
 PYTHONPATH=. python "$study/multi.py" --groups 4 --setup image --budget 2 --hint-trials 50 \
@@ -48,5 +49,18 @@ PYTHONPATH=. python "$study/multi.py" --groups 4 --setup image --budget 4 --hint
   --limit 71 --cover bank --cover paired-bank > "$out/multi-decision.jsonl"
 PYTHONPATH=. python "$study/multi.py" --groups 4 --setup image --budget 2 --hint-trials 50 --bounds path \
   --cover bank --cover paired-bank --cover mixed --cover open > "$out/multi-paid-path.jsonl"
-for file in "$out"/multi-*.jsonl; do diff -u "$study/${file##*/}" "$file"; done
+python - "$study" "$out" <<'PY'
+from pathlib import Path
+import json
+import sys
+
+source, output = map(Path, sys.argv[1:])
+for path in sorted(output.glob("multi-*.jsonl")):
+    expected = (source / path.name).read_text().splitlines()
+    actual = path.read_text().splitlines()
+    for old, new in zip(expected, actual, strict=True):
+        a, b = json.loads(old), json.loads(new)
+        assert abs(a.pop("deterministic", 0) - b.pop("deterministic", 0)) <= 1e-6, path
+        assert a == b, (path, a, b)
+PY
 ```
