@@ -3,7 +3,11 @@
 from collections import Counter, defaultdict
 
 
-def check(base, source, changed, dates, shared_profiles, translations):
+def check(base, source, changed, dates, shared_profiles, translations, *, prove_changed=None):
+    # The external-R7 control explicitly replaces the D5 anchor consumers.
+    observed = ("d7", "d9") if prove_changed is not None else ("d5", "d7", "d9")
+    if prove_changed is None:
+        prove_changed = base.prove
     graph = base.graph
     deps, _, _ = base.merge_profiles(shared_profiles)
     stores = {s for (load, lane), links in deps.items() if load in base.bank for s, _ in links}
@@ -30,6 +34,8 @@ def check(base, source, changed, dates, shared_profiles, translations):
         delta = translations[h]
         by_date = defaultdict(list)
         for kind, items in (("d5", d5), ("d7", d7), ("d9", d9)):
+            if kind not in observed:
+                continue
             for ref in items:
                 by_date[ref[0]].append((kind, ref))
         original = {}
@@ -85,7 +91,7 @@ def check(base, source, changed, dates, shared_profiles, translations):
                         assert exact(fields[0], memory[b + 7]), (h, t, kind, a, fields)
                         precise[kind] += 1
 
-        proof = base.prove(changed, h, observe=compare)
+        proof = prove_changed(changed, h, observe=compare)
         protected.append(
             dict(
                 header=h,
