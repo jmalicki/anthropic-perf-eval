@@ -29,6 +29,7 @@ use std::collections::BTreeSet;
 use crate::kernel_builder::SsaProgram;
 use crate::types::{ConstEncoding, Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
+use super::address_bounds::valid_operand_kinds;
 use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, sub, RuleReport};
 use super::surgery::{Finished, Stamp, Surgery};
@@ -275,13 +276,17 @@ pub(crate) fn apply_header_read(program: SsaProgram, layout: MemoryLayout) -> Re
     }
 }
 
-/// Metadata that can keep a value or one of its otherwise unused inputs observable.
+/// Metadata that can keep an operation observable or constrain its issue time.
 fn has_live_metadata(op: &SsaOp) -> bool {
     op.live_out
         || op.keep_live.is_some()
         || op.trace_id.is_some()
         || op.delta_vreg.is_some()
         || op.sub_temp_vreg.is_some()
+        || op.earliest_issue.is_some()
+        || op.select_choice_parent.is_some()
+        || !op.vselect_only_deps.is_empty()
+        || !op.fma_only_deps.is_empty()
 }
 
 /// Prove a header address from the reserved zero or an explicit scalar literal.
@@ -314,6 +319,20 @@ fn entry_header_word(graph: &SsaGraph, operand: &Operand, zero: Option<VReg>) ->
         _ => false,
     };
     literal.then_some(*word)
+}
+
+/// Both the old scalar and the forwarded lane must be read as one scratch word.
+fn valid_scalar_reader(op: &SsaOp, value: VReg) -> bool {
+    op.delta_vreg != Some(value)
+        && valid_operand_kinds(op)
+        && matches!(
+            (op.engine, op.opcode),
+            (Engine::Alu, _)
+                | (Engine::Valu, Opcode::Vbroadcast)
+                | (Engine::Flow, Opcode::AddImm | Opcode::Select)
+                | (Engine::Load, Opcode::Load | Opcode::Vload)
+                | (Engine::Store, Opcode::Store | Opcode::Vstore)
+        )
 }
 
 /// Reuse a lane of an earlier, already live header VLOAD for a scalar load of the same
@@ -374,6 +393,8 @@ pub(crate) fn apply_header_load_forward(
             || op.produces_constant.is_some()
             || !(0..COMMON_HEADER_WORDS).contains(&word)
             || op.mem_loc != Some(MemLocation::word(MemRegion::Header, word))
+            || graph.is_kept_live(dest)
+            || graph.readers(i).iter().any(|&reader| !valid_scalar_reader(&program.ops[reader], dest))
         {
             continue;
         }
@@ -561,6 +582,8 @@ mod tests {
         let (mut outside_prefix, _, _) = forward_fixture(|_, _| {});
         let constant = outside_prefix.ops.iter_mut().find(|op| op.opcode == Opcode::ConstChoice).unwrap();
         constant.srcs = vec![Operand::Imm(7)];
+        constant.produces_constant = Some(7);
+        constant.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::AddImm { value: 7 }]);
         let reload = outside_prefix.ops.iter_mut().find(|op| op.opcode == Opcode::Load).unwrap();
         reload.mem_loc = Some(MemLocation::word(MemRegion::Header, 7));
         assert_eq!(forward(outside_prefix).1, 0);
@@ -633,6 +656,27 @@ mod tests {
             program.ops.iter_mut().find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Header, 5))).unwrap();
         reload.mem_loc = Some(MemLocation::word(MemRegion::Header, 4));
         reload.srcs = vec![Operand::VReg(address.unwrap())];
+        assert_eq!(forward(program).1, 0);
+    }
+
+    #[test]
+    fn preserves_earliest_issue_for_reload_and_address_producer() {
+        for opcode in [Opcode::Load, Opcode::ConstChoice] {
+            let (mut program, _, _) = forward_fixture(|_, _| {});
+            let op = program.ops.iter_mut().find(|op| op.opcode == opcode).unwrap();
+            op.earliest_issue = Some(10);
+            assert_eq!(forward(program).1, 0);
+        }
+    }
+
+    #[test]
+    fn refuses_a_scalar_reload_used_as_a_raw_vector_operand() {
+        let (mut program, _, _) = forward_fixture(|_, _| {});
+        let reload = program.ops.iter().find(|op| op.opcode == Opcode::Load).unwrap().dest.unwrap();
+        let mut bad_store = program.ops.last().unwrap().clone();
+        bad_store.id = program.ops.len();
+        bad_store.srcs[1] = Operand::VReg(reload);
+        program.ops.push(bad_store);
         assert_eq!(forward(program).1, 0);
     }
 

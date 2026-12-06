@@ -12,8 +12,9 @@ looks for an earlier live decomposed VLOAD of the header and a scalar LOAD
 whose operand and memory annotation identify the same word in the common
 seven-word prefix. It accepts the immutable reserved zero and explicit
 scalar literals with verified Load or AddImm encodings. It leaves computed
-address cones and loads with live-out effects alone. It rewires the readers to the existing lane. No store,
-barrier, or externally observable pause can intervene. Branching SSA
+address cones and loads with live-out effects or explicit issue floors alone.
+It rewires typed scalar readers to the existing lane. No store, barrier, or
+externally observable pause can intervene. Branching SSA
 requires a separate dominance proof. The regular allocator accounts for
 the entire eight-word vector through its last use. Apply the option after
 `header-read` when using that transform to create the vector.
