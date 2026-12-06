@@ -309,3 +309,39 @@ fn native_scalar_bank_accepts_resident_header_lanes_and_the_reserved_zero_compar
     verify_shared_reload(&ctx);
     replay(&ctx);
 }
+
+#[test]
+fn scalar_bank_does_not_trust_a_counterfeit_alu_constant_encoding() {
+    use crate::kernel_builder::config::TransformKind;
+    use crate::types::{ConstEncoding, SsaOp};
+
+    let mut ctx = fixture();
+    assert_eq!(ctx.ops.iter().find(|op| op.produces_constant == Some(8)).unwrap().opcode, Opcode::ConstChoice,);
+    for value in [2, 3] {
+        let dest = VReg::scalar(ctx.vreg_count);
+        ctx.vreg_count += 1;
+        let mut op = SsaOp::new(ctx.ops.len(), Engine::Load, Opcode::Const, Some(dest), vec![Operand::Imm(value)]);
+        op.produces_constant = Some(value);
+        ctx.ops.insert(0, op);
+    }
+    let eight = ctx.ops.iter_mut().find(|op| op.produces_constant == Some(8)).unwrap();
+    eight.const_alternatives.as_mut().unwrap().push(ConstEncoding::Add { a_value: 2, b_value: 3 });
+    ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+    ctx.run_greedy_pipeline(true).unwrap();
+    assert_eq!(ctx.transform_sites.iter().find(|(name, _)| name == "packet-grandchild-bank").unwrap().1, 0);
+    replay(&ctx);
+}
+
+#[test]
+fn scalar_bank_requires_authentic_vector_constant_forms() {
+    use crate::kernel_builder::config::TransformKind;
+    use crate::types::VecConstEncoding;
+
+    let mut ctx = fixture();
+    let bias = ctx.ops.iter_mut().filter(|op| op.opcode == Opcode::Vbroadcast).nth(1).unwrap();
+    bias.vector_const_alternatives = Some(vec![VecConstEncoding::Broadcast, VecConstEncoding::Ones]);
+    ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+    ctx.run_greedy_pipeline(true).unwrap();
+    assert_eq!(ctx.transform_sites.iter().find(|(name, _)| name == "packet-grandchild-bank").unwrap().1, 0);
+    replay(&ctx);
+}
