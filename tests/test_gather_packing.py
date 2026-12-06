@@ -271,3 +271,28 @@ def test_unrelated_observation_allows_packing_but_missing_native_table_is_ambigu
     result = json.loads(out.read_text())
     assert result["auxiliary_uses"] == aux
     assert len(result["ssa_ops"]) == len(ops) - VLEN + 1
+
+
+def test_failed_cli_export_leaves_output_available_for_retry(tmp_path, monkeypatch):
+    import json
+    import sys
+    from solver.gather_packing import main
+
+    ops, lanes = workload_add()
+    src, out = tmp_path / "input.json", tmp_path / "output.json"
+    src.write_text(json.dumps({**scheduler(ops, lanes), "ssa_placement": "unplaced", "auxiliary_uses": []}))
+    monkeypatch.setattr(sys, "argv", ["gather_packing", str(src), str(out)])
+
+    def incomplete_write(graph, file, **kwargs):
+        file.write("{")
+        raise OSError("disk full")
+
+    with monkeypatch.context() as fail:
+        fail.setattr(json, "dump", incomplete_write)
+        with pytest.raises(OSError, match="disk full"):
+            main()
+    assert list(tmp_path.iterdir()) == [src]
+    main()
+    assert json.loads(out.read_text())["ssa_ops"][-2]["engine"] == "valu"
+    with pytest.raises(FileExistsError):
+        main()

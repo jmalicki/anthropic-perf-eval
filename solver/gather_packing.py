@@ -193,7 +193,9 @@ def main():
     """Emit the fully packed logical alternative for a closed unplaced program."""
     import argparse
     import json
+    import os
     from pathlib import Path
+    from tempfile import NamedTemporaryFile
 
     from verification.kernel_dataflow import subprogram_boundary
     from verification.ssa_equivalence import well_formed
@@ -212,8 +214,10 @@ def main():
         parser.error("export unplaced SSA with its auxiliary_uses table")
     packs = discover(ops, lanes, auxiliary)
     rewritten, groups = apply(ops, lanes, packs, auxiliary)
-    with args.output.open("x") as out:
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent) as out:
         json.dump({**source, "ssa_ops": rewritten, "vector_group_lanes": groups}, out, separators=(",", ":"))
+        out.flush()
+        os.link(out.name, args.output)
     print(json.dumps({"groups": [p.group for p in packs], "scalar_ops_replaced": VLEN * len(packs)}))
 
 
