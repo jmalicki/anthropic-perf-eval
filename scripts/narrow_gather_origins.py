@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 
 import numpy as np
+
+from solver.gather_origins import narrow_ssa
 from solver.memory_contract.benchmark import perfect_tree_shape, require_matching_shape
 from verification.kernel_dataflow import ssa_values, subprogram_boundary
 from verification.ssa_equivalence import (
@@ -14,8 +16,6 @@ from verification.ssa_equivalence import (
     recorded_shape,
     well_formed,
 )
-
-from solver.gather_origins import narrow_ssa
 
 
 def checked_shape(source):
@@ -53,7 +53,7 @@ def safe_origins(source, layout):
     return result
 
 
-def unplaced(source):
+def memory_projection(source):
     """Discard allocation and numeric clocks; memory-order dependencies remain SSA edges."""
     if any(subprogram_boundary(source)):
         raise ValueError("expected a closed, memory-observed program")
@@ -66,6 +66,13 @@ def unplaced(source):
         "ssa_ops": [{**op, "cycle": None} for op in source["ssa_ops"]],
         "vector_group_lanes": source["vector_group_lanes"],
     }
+
+
+def unplaced(source):
+    projected = memory_projection(source)
+    if not isinstance(source.get("auxiliary_uses"), list):
+        raise ValueError("SSA export must include its complete auxiliary_uses array")  # noqa: TRY004
+    return {**projected, "auxiliary_uses": source["auxiliary_uses"]}
 
 
 def certify(source):
@@ -104,6 +111,7 @@ def main():
         args.mode,
         args.budget,
         certificate=args.certificate is not None,
+        auxiliary_uses=source["auxiliary_uses"],
     )
     if result is None:
         raise SystemExit(receipt["status"])

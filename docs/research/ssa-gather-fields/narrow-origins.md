@@ -30,10 +30,10 @@ In the [independent workloads](../gather-origin-controls/README.md), original an
 
 ## Reproduce
 
-The first command accepts an ordinary compiler SSA export with a recorded shape. Its new output contains unplaced SSA and vector lane groups. The second uses the pinned validation kernel whose hashes are in the receipt. Run solver commands under the repository's shared S slot.
+The first command requires a compiler SSA export with a recorded shape, vector aliases and an explicit `auxiliary_uses` array. It preserves keep-live and cached-delta register values and exports the same inventory. It rejects intermediate trace observations and legacy exports missing the inventory. The second command checks the byte-pinned historical scheduled SSA and kernel under their physical final-memory contract. Its `--export` directory includes `all.ssa.json`, the forced-narrow memory projection with source labels and unplaced clocks. That historical projection omits the unavailable auxiliary inventory. Run solver commands under the repository's shared S slot.
 
 ```sh
-PYTHONPATH=. python -m scripts.narrow_gather_origins "$SSA" "$OUT/narrow.ssa.json"
+PYTHONPATH=. python -m scripts.narrow_gather_origins "$AUX_SSA" "$OUT/narrow.ssa.json"
 PYTHONPATH=. python docs/research/ssa-gather-fields/narrow_origins.py "$SSA" "$KERNEL" \
   --export "$OUT/tapes" > "$OUT/receipt.json"
 cmp "$OUT/receipt.json" docs/research/ssa-gather-fields/narrow-origins.json

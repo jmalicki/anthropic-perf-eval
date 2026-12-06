@@ -1,9 +1,11 @@
 """Regression controls for translating a load while preserving its other address users."""
 
+import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 def exercise():
@@ -67,6 +69,54 @@ def exercise():
         unchanged, audit = narrow_ssa(observed, lanes, protected)
         assert audit["status"] == "OPTIMAL" and audit["selected"] == []
         assert unchanged == (observed, lanes)
+    # Exercise the same serialization and both-ABI certification as a native
+    # export. v1 is the translated address, v11 is a second vector lane.
+    source = {
+        "run_options": opts,
+        "ssa_placement": "unplaced",
+        "vector_group_lanes": lanes,
+        "ssa_ops": [ops[0], ops[2], op(5, "store", "store", None, reg(0), reg(18))],
+    }
+    with TemporaryDirectory() as tmp:
+        src = Path(tmp) / "input.json"
+        out = Path(tmp) / "output.json"
+        for reads in ([], ["v1_s"], ["v11_s"], ["v10_v"], ["v18_s"]):
+            inventory = [{"op": 5, "reads": reads, "observed": False}] if reads else []
+            src.write_text(json.dumps({**source, "auxiliary_uses": inventory}))
+            run = subprocess.run(
+                [sys.executable, "-m", "scripts.narrow_gather_origins", src, out],
+                capture_output=True,
+                check=True,
+                text=True,
+            )
+            selected = reads in ([], ["v18_s"])
+            assert json.loads(run.stdout)["selected"] == ([[2, 7]] if selected else [])
+            exported = json.loads(out.read_text())
+            assert exported["auxiliary_uses"] == inventory
+            assert exported["ssa_ops"][0]["srcs"] == [{"Imm": 7 if selected else 0}]
+            assert (exported["ssa_ops"][1]["dest"] == "v18_s") == selected
+            out.unlink()
+        for extra, error in (
+            ({}, "auxiliary_uses"),
+            (
+                {"auxiliary_uses": [{"op": 0, "reads": [], "observed": True}]},
+                "trace observations",
+            ),
+            (
+                {"auxiliary_uses": [{"op": 2, "reads": ["v11_s"], "observed": False}]},
+                "preceding definition",
+            ),
+        ):
+            src.write_text(json.dumps({**source, **extra}))
+            run = subprocess.run(
+                [sys.executable, "-m", "scripts.narrow_gather_origins", src, out],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert run.returncode != 0 and error in run.stderr and not out.exists(), (
+                run.stderr
+            )
     # An alternate "ones" would yield the old address after translation.
     # An independent derivation of two from one+one also loses its provider.
     options = [{"enc": "broadcast"}, {"enc": "ones"}]
@@ -115,7 +165,10 @@ def exercise():
     ]
     (_, _), audit = narrow_ssa(select_ops, lanes, {3})
     assert audit["selected"] == []
-    cached = [{**o, "select_fma_slot_offset": 0, "fma_only_deps": []} if o["id"] == 2 else o for o in select_ops]
+    cached = [
+        {**o, "select_fma_slot_offset": 0, "fma_only_deps": []} if o["id"] == 2 else o
+        for o in select_ops
+    ]
     (_, _), audit = narrow_ssa(cached, lanes, {3})
     assert audit["selected"] == []
     traced = [{**o, "trace_id": 0} if o["id"] == 2 else o for o in ops]
