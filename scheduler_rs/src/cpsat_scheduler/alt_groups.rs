@@ -957,11 +957,8 @@ mod tests {
         assert!(relaxed[5].mem_deps.is_empty());
         assert_eq!(exp.ops[4].mem_deps.len(), 3);
         for (k, active) in [inline, alternate].into_iter().enumerate() {
-            let resolved = resolve(
-                &exp,
-                &[0; 7],
-                &AltResolution { chosen: vec![k], absent_producers: BTreeSet::new() },
-            ).unwrap();
+            let resolved =
+                resolve(&exp, &[0; 7], &AltResolution { chosen: vec![k], absent_producers: BTreeSet::new() }).unwrap();
             assert_eq!(resolved.iter().find(|op| op.id == ops[4].id).unwrap().mem_deps, [(kept, War), (active, Raw)]);
         }
     }

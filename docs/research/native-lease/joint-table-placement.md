@@ -4,7 +4,7 @@ The native SSA caller can offer a single choice between two placements of a comp
 
 The [placement offer](../../../scheduler_rs/src/kernel_builder/transform/joint_table.rs) reuses an existing exact scalar address definition before the region when available, including one already consumed by a surrounding raw load. Otherwise the template pays for a new FLOW address definition. Both arms retain every snapshot, payload store, result load, and restore. The offer checks complete memory effects before constructing a single native alternative group. It derives the memory orders separately on both source-order programs. Optional memory edges apply when their endpoints issue and are dropped when deriving common clock bounds.
 
-The offer accepts fixed, proved footprints and ordinary dependencies from the source operands and alias order. It refuses unproved explicit order edges, unsupported observations or traps, and packet scratch aliases. The typed site and its alternate offsets are caller inputs. Finding and certifying the bank's full 64-field region, including its packet readers and lease lifetime, belongs to the separate full-kernel integration.
+The offer accepts fixed, proved footprints and ordinary dependencies from the source operands and alias order. Admission checks enforce an immutable reserved zero and a closed program without barriers, external issue dates, live-outs, or packet scratch aliases. The typed site and its alternate offsets are caller inputs. Finding and certifying the bank's full 64-field region, including its packet readers and lease lifetime, belongs to the separate full-kernel integration.
 
 ## Reduced comparison
 

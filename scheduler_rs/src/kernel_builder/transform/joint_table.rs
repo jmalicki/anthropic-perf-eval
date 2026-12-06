@@ -39,6 +39,9 @@ pub fn offer(
     if !program.vector_group_lanes.is_empty() {
         return Err("table placement does not handle packet scratch aliases".into());
     }
+    if program.zero_vreg.is_some_and(|zero| program.ops.iter().any(|op| op.dest == Some(zero))) {
+        return Err("table placement requires an immutable reserved zero register".into());
+    }
     let JointTablePlacement { span, alternate } = placement;
     let n = alternate.len();
     let (nodes, batch) = (regions.n_nodes, regions.batch_size);
@@ -60,6 +63,9 @@ pub fn offer(
         (span == i64::from(width)).then_some(address)
     };
     for op in &program.ops {
+        if op.engine == Engine::Barrier || op.earliest_issue.is_some() || op.live_out {
+            return Err("table placement requires a closed program without external scheduling constraints".into());
+        }
         if !valid_operand_kinds(op)
             || op.trace_id.is_some()
             || op.keep_live.is_some()
@@ -75,6 +81,7 @@ pub fn offer(
                     | Opcode::Halt
                     | Opcode::Pause
                     | Opcode::DebugPrint
+                    | Opcode::Barrier
                     | Opcode::LoadOffset
                     | Opcode::SelectChoice
                     | Opcode::DemandedPacketSelect
@@ -371,6 +378,24 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error, "table placement cannot preserve explicit dependency edges");
+    }
+
+    #[test]
+    fn refuses_release_constraints_and_redefined_zero() {
+        let (mut program, span) = input(false);
+        let regions = BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
+        let contract = benchmark::frame_preserving();
+        program.ops[span.start].earliest_issue = Some(7);
+        let error =
+            offer(&mut program, JointTablePlacement { span: span.clone(), alternate: &NEW }, &contract, &regions)
+                .unwrap_err();
+        assert_eq!(error, "table placement requires a closed program without external scheduling constraints");
+        program.ops[span.start].earliest_issue = None;
+        let id = program.ops.last().unwrap().id + 1;
+        program.ops.push(SsaOp::new(id, Engine::Load, Opcode::Const, program.zero_vreg, vec![Operand::Imm(1)]));
+        let error =
+            offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions).unwrap_err();
+        assert_eq!(error, "table placement requires an immutable reserved zero register");
     }
 
     #[test]
