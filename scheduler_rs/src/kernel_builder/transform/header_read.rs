@@ -428,9 +428,7 @@ mod tests {
         p.ops.iter().filter(|op| op.opcode == opcode).count()
     }
 
-    fn forward_fixture(
-        between: impl FnOnce(&mut SsaEmitContext, VReg),
-    ) -> (SsaProgram, VReg, VReg) {
+    fn forward_fixture(between: impl FnOnce(&mut SsaEmitContext, VReg)) -> (SsaProgram, VReg, VReg) {
         let mut emit = SsaEmitContext::new();
         let zero = emit.reserve_zero_vreg();
         let word = emit.emit_const_choice(5);
@@ -490,11 +488,18 @@ mod tests {
 
     #[test]
     fn forwarding_stops_at_writes_and_observation_boundaries() {
-        assert_eq!(forward(forward_fixture(|emit, addr| {
-            let other = emit.emit_const_choice(42);
-            emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 5));
-            emit.emit_store(addr, other);
-        }).0).1, 0);
+        assert_eq!(
+            forward(
+                forward_fixture(|emit, addr| {
+                    let other = emit.emit_const_choice(42);
+                    emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 5));
+                    emit.emit_store(addr, other);
+                })
+                .0
+            )
+            .1,
+            0
+        );
         assert_eq!(forward(forward_fixture(|emit, _| emit.emit_pause()).0).1, 0);
         assert_eq!(forward(forward_fixture(|emit, _| emit.emit_barrier()).0).1, 0);
     }

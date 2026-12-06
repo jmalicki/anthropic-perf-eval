@@ -14,7 +14,6 @@ from solver.emission_plan import expand_plan
 from verification.kernel_dataflow import check
 
 
-
 def settings(profile):
     if profile == "reduced":
         return (2, 8, 2), {
@@ -27,8 +26,7 @@ def settings(profile):
     plan = json.loads(Path("docs/studies/stage1-graded-883-plan.json").read_text())
     return (10, 256, 16), plan["build_options"] | {
         "emission_plan": expand_plan(plan, 16, 32, 10),
-        "address_forms": {f"r3.g{group}": form for group, form in
-                          enumerate(plan["incumbent"]["address_encoding"])},
+        "address_forms": {f"r3.g{group}": form for group, form in enumerate(plan["incumbent"]["address_encoding"])},
         "enable_eliminate_vbroadcast": False,
         "cpsat_split_shift_hint": True,
         "cpsat_greedy_bounds": "policy-only",
@@ -60,10 +58,13 @@ def main():
         tape_path = args.output / f"{name}.kernel.json"
         instrs, stats = build_kernel_with_args(
             **(options | dict(forest_height=height, batch_size=batch, rounds=rounds, use_greedy=False)),
-            cpsat_workers=1, cpsat_random_seed=0,
-            cpsat_deterministic_time=1 if reduced else 2, cpsat_time_limit=120 if reduced else 480,
+            cpsat_workers=1,
+            cpsat_random_seed=0,
+            cpsat_deterministic_time=1 if reduced else 2,
+            cpsat_time_limit=120 if reduced else 480,
             cpsat_objective="makespan",
-            output_json=str(schedule_path), verbose=True,
+            output_json=str(schedule_path),
+            verbose=True,
         )
         save_kernel_to_json(instrs, str(tape_path), height, batch, rounds, 123, values_only=True)
         tape = json.loads(tape_path.read_text())
@@ -77,16 +78,21 @@ def main():
         for bundle in instrs:
             for engine, instructions in bundle.items():
                 slots[engine] += len(instructions)
-        print(json.dumps({
-            "arm": name,
-            "cycles": stats["cycles"],
-            "status": stats["cpsat_status"],
-            "deterministic_time": stats["cpsat_deterministic_time"],
-            "digest": hashlib.sha256(json.dumps(instrs, separators=(",", ":")).encode()).hexdigest(),
-            "peak_scratch": stats["peak_live"],
-            "slots": slots,
-            "samples": replay["samples"],
-        }), flush=True)
+        print(
+            json.dumps(
+                {
+                    "arm": name,
+                    "cycles": stats["cycles"],
+                    "status": stats["cpsat_status"],
+                    "deterministic_time": stats["cpsat_deterministic_time"],
+                    "digest": hashlib.sha256(json.dumps(instrs, separators=(",", ":")).encode()).hexdigest(),
+                    "peak_scratch": stats["peak_live"],
+                    "slots": slots,
+                    "samples": replay["samples"],
+                }
+            ),
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

@@ -22,8 +22,12 @@ def solve(contended, scratch_words, arm):
         model.add(forward == int(arm == "forced"))
     mandatory = model.new_constant(1)
     engines = {
-        "header": "load", "five": "load", "reload": "load", "address": "alu",
-        "payload": "load", "output": "store",
+        "header": "load",
+        "five": "load",
+        "reload": "load",
+        "address": "alu",
+        "payload": "load",
+        "output": "store",
     }
     if contended:
         engines.update(offset="load", scalar="load", write_back="store")

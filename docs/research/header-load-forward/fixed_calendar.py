@@ -9,7 +9,10 @@ from solver.count_bounds.replay import simulate_samples
 
 kernel = json.loads(Path(sys.argv[1]).read_text())
 tape = kernel["instrs"]
-assert sha256(json.dumps(tape, separators=(",", ":")).encode()).hexdigest() == "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b"
+assert (
+    sha256(json.dumps(tape, separators=(",", ":")).encode()).hexdigest()
+    == "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b"
+)
 
 latest = {}
 reaching = {}
@@ -26,7 +29,7 @@ for tick, bundle in enumerate(tape):
                 for address in range(reg, reg + width):
                     owner = latest.get(address)
                     readers[owner, address].add(site)
-                    reaching[site,address] = owner
+                    reaching[site, address] = owner
             for reg, width in writes:
                 for address in range(reg, reg + width):
                     pending[address] = site
@@ -39,11 +42,11 @@ assert mapping[vector] == ["vload", 1, 0]
 assert mapping[literal] == ["const", 586, 5]
 assert mapping[reload] == ["load", 831, 586]
 assert readers[literal, 586] == {reload}
-uses = sorted(readers[reload,831])
+uses = sorted(readers[reload, 831])
 assert len(uses) == 7
 lease = {}
 last = vector
-for tick, bundle in enumerate(tape[:1 + uses[-1][0]]):
+for tick, bundle in enumerate(tape[: 1 + uses[-1][0]]):
     lease[tick] = last
     for engine, instrs in bundle.items():
         for index, op in enumerate(instrs):
@@ -58,10 +61,18 @@ for site in uses:
     for i in indexes:
         if op[i] == 831:
             op[i] = 6
-for tick, engine, index in (literal,reload):
+for tick, engine, index in (literal, reload):
     del tape[tick][engine][index]
 assert len(tape) == 883
-samples = simulate_samples(kernel, seeds=(123,9241), index_store_words=256)
+samples = simulate_samples(kernel, seeds=(123, 9241), index_store_words=256)
 Path(sys.argv[2]).write_text(json.dumps(kernel, separators=(",", ":")) + "\n")
-print(json.dumps({"removed_load_coordinates": [literal, reload], "rewired": uses, "samples": samples,
-                  "tape_sha256": sha256(json.dumps(tape, separators=(",", ":")).encode()).hexdigest()}))
+print(
+    json.dumps(
+        {
+            "removed_load_coordinates": [literal, reload],
+            "rewired": uses,
+            "samples": samples,
+            "tape_sha256": sha256(json.dumps(tape, separators=(",", ":")).encode()).hexdigest(),
+        }
+    )
+)
