@@ -26,5 +26,8 @@ def test_saved_ablation_optimum_provenance(metadata, solver_label, verified_time
     detail = capsys.readouterr().out
     assert f"Solver status: {solver_label}\n" in detail
     assert ("Time to optimum" in detail) == verified_time
+    if "lb_scope_version" not in metadata:
+        assert "Lower bound cycles" not in detail
+        assert "Solver bound unverified" in detail
     print_summary_table([record])
     assert solver_label in capsys.readouterr().out

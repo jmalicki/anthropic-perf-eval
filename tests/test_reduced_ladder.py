@@ -512,3 +512,33 @@ def test_native_cpsat_status_needs_the_bound_to_meet_the_makespan():
     assert ladder.native_cpsat_result(Context(out=ROOT), 41, 38) == ("", [], "")
     _, bounds, _ = ladder.native_cpsat_result(ctx, 48, 48, lb_scope="greedy_alap_restricted")
     assert bounds[0].applies_to == "native op graph with hint-relative deadlines"
+
+
+def test_archived_solver_bound_does_not_reenter_markdown_or_gap(monkeypatch):
+    rung = _rung()
+    rung.run = lambda ctx: Outcome()
+    monkeypatch.setitem(RUNGS, rung.name, rung)
+    outcome = Outcome(
+        native=_program(12, status="OPTIMAL"),
+        reference=_program(13, status="OPTIMAL"),
+        bounds=[
+            Bound(12, "native op graph (this emission; CP-SAT model)", "CP-SAT OPTIMAL"),
+            Bound(10, "native op multiset", "capacity floor"),
+            Bound(9, "interface", "dependency path"),
+            Bound(13, "reference fixed DAG", "CP-SAT OPTIMAL"),
+        ],
+    )
+    entry = _entry(outcome, "abc")
+    native = entry["outcome"]["native"]
+    del native["lb_scope"], native["lb_scope_version"]
+    results = {"rungs": {rung.name: entry}}
+    row = ladder.markdown_table(results, [rung.name]).splitlines()[-1]
+    assert "| 12 | 13 | NOT PROVED (native CP-SAT proof scope unverified) | 2 |" in row
+    assert "≥12" not in row
+    assert "≥10 (native op multiset; capacity floor)" in row
+    assert "≥9 (interface; dependency path)" in row
+    assert "≥13 (reference fixed DAG; CP-SAT OPTIMAL)" in row
+    assert ladder.native_minus_bound(native, entry["outcome"]["bounds"]) == "2"
+    native.update(lb_scope="emission", lb_scope_version=1)
+    current = ladder.markdown_table(results, [rung.name]).splitlines()[-1]
+    assert "| BEAT by 1 | 0 | ≥12 (native op graph" in current

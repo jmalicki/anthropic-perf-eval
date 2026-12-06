@@ -159,7 +159,13 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
         print(f"   Solve time: {result['solve_time_secs']:.2f}s")
     if result.get("solver_status"):
         print(f"   Solver status: {status}")
-    if status != "PROOF UNVERIFIED" and result.get("optimality_gap") is not None:
+    schedule = result.get("json_data") or {}
+    if (
+        schedule.get("lb_scope_version") == 1
+        and schedule.get("lb_scope")
+        and status != "PROOF UNVERIFIED"
+        and result.get("optimality_gap") is not None
+    ):
         print(f"   Optimality gap: {result['optimality_gap']:.4f}")
     if result.get("solver_iterations"):
         print(f"   Branches: {result['solver_iterations']}")
@@ -186,7 +192,10 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     print(f"   Budget exceeded: {json_data.get('budget_exceeded', False)}")
     if json_data.get("lb_cycles") is not None:
         scope = json_data.get("lb_scope") if json_data.get("lb_scope_version") == 1 else None
-        print(f"   Lower bound cycles (scope {scope or 'unspecified'}): {json_data['lb_cycles']}")
+        if scope:
+            print(f"   Lower bound cycles (scope {scope}): {json_data['lb_cycles']}")
+        else:
+            print("   Solver bound unverified (missing scope provenance)")
 
     # Liveness analysis
     if "liveness_curve" in json_data:

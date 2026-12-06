@@ -502,7 +502,13 @@ def proved_status(result: dict):
     if result.get("status") != "OPTIMAL":
         return result.get("status")
     bound, cycles = result.get("lb_cycles"), result.get("cycles")
-    if result.get("lb_scope_version") != 1 or bound is None or cycles is None:
+    if (
+        result.get("lb_scope_version") != 1
+        or not result.get("lb_scope")
+        or bound is None
+        or cycles is None
+        or bound > cycles
+    ):
         return "PROOF UNVERIFIED"
     return "FEASIBLE" if bound < cycles else "OPTIMAL"
 
@@ -511,6 +517,14 @@ def summarise(cells: list) -> dict:
     """Collapse the repeats of one (instance, configuration) into one table row."""
     ok = [c for c in cells if c.get("cycles") is not None]
     first = cells[0]
+    scoped_bounds = [
+        c
+        for c in ok
+        if c.get("lb_scope_version") == 1
+        and c.get("lb_scope")
+        and c.get("lb_cycles") is not None
+        and c["lb_cycles"] <= c["cycles"]
+    ]
     return {
         "config": first["config"],
         "options": first["options"],
@@ -519,8 +533,8 @@ def summarise(cells: list) -> dict:
         "cycles": [c.get("cycles") for c in ok],
         "best_cycles": min((c["cycles"] for c in ok), default=None),
         "status": sorted({proved_status(c) or "?" for c in cells}),
-        "lb_cycles": [c.get("lb_cycles") for c in ok],
-        "lb_scope": sorted({c.get("lb_scope") or "unspecified" for c in ok if c.get("lb_cycles") is not None}),
+        "lb_cycles": [c["lb_cycles"] for c in scoped_bounds],
+        "lb_scope": sorted({c["lb_scope"] for c in scoped_bounds}),
         "capacity_floor": [c.get("capacity_floor") for c in ok],
         "greedy_cycles": first.get("greedy_cycles"),
         "final_incumbent_dtime_estimate": [c.get("final_incumbent_dtime_estimate") for c in ok],

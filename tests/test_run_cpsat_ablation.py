@@ -122,7 +122,14 @@ def test_gap_status_and_bound_scope_use_schedule_result(tmp_path):
 
 def test_archived_optimal_status_does_not_establish_a_proof():
     result = _cell("archive", 12, status="OPTIMAL", lb_cycles=12, lb_scope="emission")
-    assert ablation.summarise([result])["status"] == ["PROOF UNVERIFIED"]
+    summary = ablation.summarise([result])
+    assert (summary["status"], summary["lb_cycles"], summary["lb_scope"]) == (["PROOF UNVERIFIED"], [], [])
+    result["capacity_floor"] = 9
+    table = ablation.markdown([result], [ablation.parse_instance("2x256", 1)], [("archive", "")])
+    assert "| archive | 12 | 0 | PROOF UNVERIFIED | - | - | 9 |" in table
+    verified = dict(result, lb_scope_version=1, lb_cycles=11)
+    mixed = ablation.summarise([result, verified])
+    assert (mixed["lb_cycles"], mixed["lb_scope"]) == ([11], ["emission"])
 
 
 def test_makespan_only_log_has_scale_one():

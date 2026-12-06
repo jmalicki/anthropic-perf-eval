@@ -236,7 +236,10 @@ def print_summary(data: Dict[str, Any]):
             print(f"   Budget exceeded: {json_data.get('budget_exceeded', False)}")
             if (lb_cycles := json_data.get("lb_cycles")) is not None:
                 scope = json_data.get("lb_scope") if json_data.get("lb_scope_version") == 1 else None
-                print(f"   Lower bound cycles (scope {scope or 'unspecified'}): {lb_cycles}")
+                if scope:
+                    print(f"   Lower bound cycles (scope {scope}): {lb_cycles}")
+                else:
+                    print("   Solver bound unverified (missing scope provenance)")
 
             # Liveness analysis
             if "liveness_curve" in json_data:

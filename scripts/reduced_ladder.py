@@ -2296,12 +2296,31 @@ def not_run_text(rung: Rung) -> str:
     return f"not run at this revision{needs}"
 
 
+def _native_solver_bound(bound: dict) -> bool:
+    # Persisted native_cpsat_result labels, including those written before scope versioning.
+    return bound["how"].startswith("CP-SAT ") and bound["applies_to"].startswith(
+        ("native op graph", "native local scheduling window", "recorded native CP-SAT model")
+    )
+
+
+def _verified_bound(native: dict | None, bound: dict) -> bool:
+    return not _native_solver_bound(bound) or bool(
+        native and native.get("lb_scope_version") == 1 and native.get("lb_scope")
+    )
+
+
 def native_minus_bound(native: dict | None, bounds: list[dict]) -> str:
     """Native cycles minus the strongest bound that covers the native side (its own lowering
     family or op graph, or the interface). Never a bound on the reference's graph."""
     if not native or native.get("cycles") is None or native.get("cycles_kind") != "executed":
         return "—"
-    own = [b["cycles"] for b in bounds if b["applies_to"].startswith(("native", "interface"))]
+    own = [
+        b["cycles"]
+        for b in bounds
+        if b["applies_to"].startswith(("native", "interface"))
+        and _verified_bound(native, b)
+        and (not _native_solver_bound(b) or native.get("lb_scope") == "emission")
+    ]
     return str(native["cycles"] - max(own)) if own else "—"
 
 
@@ -2368,7 +2387,10 @@ def markdown_table(results: dict, names=None) -> str:
             outcome = entry["outcome"]
             native, reference, bounds = outcome["native"], outcome["reference"], outcome["bounds"]
             verdict_text = entry_verdict(name, entry)
-        bound_text = "; ".join(f"≥{b['cycles']} ({b['applies_to']}; {b['how']})" for b in bounds) or "—"
+        bound_text = (
+            "; ".join(f"≥{b['cycles']} ({b['applies_to']}; {b['how']})" for b in bounds if _verified_bound(native, b))
+            or "—"
+        )
         gap = native_minus_bound(native, bounds)
         rows.append(
             f"| `{name}` | {rung.owner} | {rung.machine.split()[0]} | {rung.native_kind} | "
