@@ -2589,6 +2589,8 @@ impl SsaTickTockKernelBuilder {
                         let round = self.emit.current_round.unwrap();
                         self.ctx.last_gather_round[g] = Some(round);
                         let anchored = self.config.spec.packet_record_uses_anchor(tree_depth, g);
+                        let digit_flow = self.config.spec.packet_records.iter()
+                            .any(|r| r.depth == tree_depth && r.digit_flow);
                         let addr = if anchored {
                             let anchors = std::mem::take(&mut self.ctx.packet_anchors[g]);
                             let path = &self.ctx.path_bits[g];
@@ -2607,8 +2609,6 @@ impl SsaTickTockKernelBuilder {
                                     self.emit.emit_fma(right, step, half)
                                 }
                                 [anchor] => {
-                                    let digit_flow = self.config.spec.packet_records.iter()
-                                        .any(|r| r.depth == tree_depth && r.digit_flow);
                                     let digit = if digit_flow {
                                         // 2b + b' for bits b, b' in {0, 1}.
                                         // SelectChoices: flow VSELECT or the multiply_add form, the solver's pick.
@@ -2683,9 +2683,14 @@ impl SsaTickTockKernelBuilder {
                             debug_assert_eq!(visited + 2, round);
                             let first = self.ctx.path_bits[g][tree_depth - 2];
                             let step = self.select_constants(first, placement.strides[1], placement.strides[0]);
-                            let not_one = self.v_constant(!1i64);
-                            let lazy = self.ctx.all_val[g].unwrap();
-                            let signed = self.emit.emit_valu(Opcode::Or, lazy, not_one);
+                            let signed = if digit_flow {
+                                let low = self.ctx.path_bits[g][tree_depth - 1];
+                                self.select_constants(low, -1, -2)
+                            } else {
+                                let not_one = self.v_constant(!1i64);
+                                let lazy = self.ctx.all_val[g].unwrap();
+                                self.emit.emit_valu(Opcode::Or, lazy, not_one)
+                            };
                             self.emit.emit_fma(step, signed, grandparent)
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix && self.config.spec.in_family(g))

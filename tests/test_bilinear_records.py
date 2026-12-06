@@ -26,8 +26,8 @@ def _options(**extra):
     return _graded_options() | {"batch_size": 256, "packet_records": _records()} | extra
 
 
-@pytest.mark.parametrize("overlap", [False, True])
-def test_bilinear_records_replay(overlap, tmp_path):
+@pytest.mark.parametrize("overlap,digit_flow", [(False, False), (True, False), (True, True)])
+def test_bilinear_records_replay(overlap, digit_flow, tmp_path):
     """The bilinear kernel is PROVED by the dataflow replay (its address bound needs the
     ValueSets rule for x | c) and replays the reference values."""
     import json
@@ -35,6 +35,7 @@ def test_bilinear_records_replay(overlap, tmp_path):
     from verification.kernel_dataflow import check, format_report
 
     options = _options()
+    options["packet_records"][1]["digit_flow"] = digit_flow
     if overlap:
         options["packet_strided_selects"] = [[r, g, 2] for r in (4, 6) for g in range(32)]
     out = tmp_path / "sched.json"
@@ -42,7 +43,16 @@ def test_bilinear_records_replay(overlap, tmp_path):
         **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
     )
     assert not stats["budget_exceeded"]
-    report = check(instructions, json.load(open(out)))
+    schedule = json.loads(out.read_text())
+    if digit_flow:
+        digit_choices = [
+            op
+            for op in schedule["ssa_ops"]
+            if op["opcode"] == "select_choice" and (op.get("region") or {}).get("round") == 5
+        ]
+        # Each group offers both a step select and a signed low-digit select.
+        assert len(digit_choices) == 2 * options["batch_size"] // 8
+    report = check(instructions, schedule)
     assert report.ok, format_report(report)
     _replay_values(instructions, options)
 
