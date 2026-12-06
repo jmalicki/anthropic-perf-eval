@@ -162,11 +162,17 @@ impl<'a> MatchGraph<'a> {
         let translated = self.plain(translation)?;
         let op = &self.graph.ops[translation];
         let [Operand::VReg(a), Operand::VReg(b)] = op.srcs.as_slice() else { return None };
-        if op.opcode != Opcode::Add {
-            return None;
-        }
-        let (carrier, bias) =
-            if let Some(bias) = self.literal_vector(*b) { (*a, bias) } else { (*b, self.literal_vector(*a)?) };
+        let (carrier, bias) = match op.opcode {
+            Opcode::Add => {
+                if let Some(bias) = self.literal_vector(*b) {
+                    (*a, bias)
+                } else {
+                    (*b, self.literal_vector(*a)?)
+                }
+            }
+            Opcode::Sub => (*a, self.literal_vector(*b)?.wrapping_neg()),
+            _ => return None,
+        };
         if bias == 0 || self.users(translated).is_empty() {
             return None;
         }
@@ -471,13 +477,14 @@ mod tests {
         let runtime = emit.emit_vbroadcast(values);
         let wrapped = splat(&mut emit, -5);
         let multiplier = splat(&mut emit, scale);
-        let delta = splat(&mut emit, displacement);
+        let delta = splat(&mut emit, displacement.abs());
+        let translate = if displacement < 0 { Opcode::Sub } else { Opcode::Add };
         for group in 0..sites {
             let offset = (2 * group * VLEN) as i64;
             let palette = emit.emit_vselect(condition, low, high);
             let head = emit.emit_fma(first, two, palette);
             let carrier = emit.emit_fma(second, two, head);
-            let translation = emit.emit_valu(Opcode::Add, carrier, delta);
+            let translation = emit.emit_valu(translate, carrier, delta);
             let addresses = emit.decompose_vector(translation);
             let (loaded, words) = emit.fresh_vector_group();
             for (address, dest) in addresses.into_iter().zip(words) {
