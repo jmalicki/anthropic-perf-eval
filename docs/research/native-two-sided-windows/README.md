@@ -24,6 +24,8 @@ The terminal result comes from the complete native greedy hint. The checker vali
 
 The native replay encodes 99 more XORs using eight ALU issues each, while 40 ANDs, 24 right shifts and 2 subtracts move the other way. The net 33 scalarized operations account for the extra 231 total issues. The change in encoding and fresh scratch allocation both distinguish this replay from retiming the 952-cycle tape.
 
+[Follow-up on the 887-cycle boundary](granularity.md) checks which modes saturation forces off and shows that independent engine interval matching still permits 887.
+
 ## Reproduce
 
 The [receipt](receipt.json) pins both native protobufs, both fixed tapes and the lowered terminal tape. The compiler was built from `1db82057a536e74584c40e87c2f48a0612342207` on macOS arm64 with native OR-Tools Homebrew formula `9.15_18`. The Python checks used Python 3.11.14 and OR-Tools 9.15.6755. The export uses one worker, seed 0, a 2-unit deterministic parameter, no greedy horizon/ALAP restriction, floor-only makespan rows and expanded precedence. Export-only does no search, and native replay fixes all variables. See [the exporter](export.py) for exact flags.
