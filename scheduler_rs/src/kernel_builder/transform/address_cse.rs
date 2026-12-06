@@ -58,20 +58,22 @@ pub(super) fn can_reuse_address(
         for value in op.reads().chain(op.delta_vreg).chain(op.keep_live.iter().flatten().copied()) {
             address_definers(graph, value, &mut pending);
         }
-        // ConstChoice encodings carry their ALU operands by nominal value.
-        // Only earlier literal definitions can supply those dependencies.
+        // Constant ALU encodings reference numeric tags, not VRegs. CP-SAT
+        // picks the first tagged op, while greedy can use another ready scalar
+        // producer. DCE can also change which tag occurs first. Reject any
+        // ambiguous producer that is not a typed literal in its own right.
         for dependency in op.const_alternatives.iter().flatten().flat_map(|encoding| encoding.dependencies()) {
-            if dependency == 0 && zero.is_some() {
-                continue;
-            }
             let mut found = false;
-            for (i, candidate) in graph.ops[..index].iter().enumerate() {
-                if candidate.dest.is_some_and(|d| graph.const_value(d) == Some(dependency)) {
-                    pending.push(i);
-                    found = true;
+            for (i, candidate) in
+                graph.ops.iter().enumerate().filter(|(_, candidate)| candidate.produces_constant == Some(dependency))
+            {
+                if !candidate.dest.is_some_and(|d| d.is_scalar() && graph.const_value(d) == Some(dependency)) {
+                    return false;
                 }
+                pending.push(i);
+                found = true;
             }
-            if !found {
+            if !found && !(dependency == 0 && zero.is_some()) {
                 return false;
             }
         }
@@ -258,7 +260,7 @@ mod tests {
     use super::*;
     use crate::kernel_builder::transform::{interp, tests::clone_program};
     use crate::kernel_builder::SsaEmitContext;
-    use crate::types::{MemLocation, MemRegion, Operand, VReg};
+    use crate::types::{ConstEncoding, MemLocation, MemRegion, Operand, VReg};
 
     const NODES: usize = 31;
     const BATCH: usize = 16;
@@ -553,6 +555,77 @@ mod tests {
                     assert_eq!(before, memory);
                     assert_eq!(after, memory);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn an_untyped_numeric_tag_cannot_hide_a_faulting_assembly_dependency() {
+        for nominal in [0, 2] {
+            for mixed_tag in [false, true] {
+                let mut e = SsaEmitContext::new();
+                e.reserve_zero_vreg();
+                let indices = load_header_word(&mut e, 5);
+                let input = load_header_word(&mut e, 0);
+                let one = e.emit_const_choice(1);
+                let sixteen = e.emit_const_choice(16);
+                let early = e.emit_alu(Opcode::Add, indices, sixteen);
+                e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
+                let initial = e.emit_vload(early);
+
+                if mixed_tag {
+                    let (offset, _) = absorbing_fault(&mut e, Opcode::Div, input, one);
+                    let tag = if nominal == 0 {
+                        e.emit_alu(Opcode::Sub, offset, one)
+                    } else {
+                        e.emit_alu(Opcode::Add, offset, one)
+                    };
+                    e.ops.last_mut().unwrap().produces_constant = Some(nominal);
+                    let other_store = e.emit_const_choice(0);
+                    e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 0));
+                    e.emit_store(other_store, tag);
+                }
+                if nominal != 0 {
+                    e.emit_const_choice(nominal);
+                }
+                let derived = e.emit_const_choice(nominal + 1);
+                if nominal == 0 {
+                    let derived_id = e.vreg_def[&derived];
+                    let derived = e.ops.iter_mut().find(|op| op.id == derived_id).unwrap();
+                    derived.const_alternatives = Some(vec![
+                        ConstEncoding::Load,
+                        ConstEncoding::AddImm { value: 1 },
+                        ConstEncoding::Add { a_value: 0, b_value: 1 },
+                    ]);
+                } else {
+                    e.ops.last_mut().unwrap().const_alternatives = Some(vec![
+                        ConstEncoding::Load,
+                        ConstEncoding::AddImm { value: 3 },
+                        ConstEncoding::Add { a_value: 2, b_value: 1 },
+                    ]);
+                }
+                let rest = e.emit_const_choice(15 - nominal);
+                let offset = e.emit_alu(Opcode::Add, rest, derived);
+                let (packet, lanes) = e.fresh_vector_group();
+                e.emit_alu_into(Opcode::Add, indices, offset, lanes[0]);
+                for lane in &lanes[1..] {
+                    e.emit_alu_into(Opcode::Add, indices, sixteen, *lane);
+                }
+                e.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 0, 8));
+                e.emit_vstore(indices, packet);
+
+                let duplicate = e.emit_alu(Opcode::Add, indices, sixteen);
+                e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
+                e.emit_vstore(duplicate, initial);
+                let (result, report) = apply_address_cse(finished(e), MemoryLayout::problem(BATCH)).unwrap();
+                assert_eq!(report.sites.contains_key("assembled address binding"), !mixed_tag, "tag={nominal}");
+                assert_eq!(result.vreg_def.contains_key(&early), mixed_tag, "tag={nominal}");
+                let graph = SsaGraph::new(&result.ops, &result.vector_group_lanes);
+                assert_eq!(
+                    graph.def_op(lanes[0]).unwrap().srcs[1],
+                    Operand::VReg(if mixed_tag { offset } else { sixteen }),
+                    "tag={nominal}",
+                );
             }
         }
     }
