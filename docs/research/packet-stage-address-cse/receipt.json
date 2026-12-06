@@ -1,0 +1,230 @@
+{
+  "stock": {
+    "cycles": 888,
+    "peak_scratch": 1266,
+    "lanes": 52959,
+    "physical_issues": {
+      "load": 1666,
+      "valu": 5303,
+      "flow": 828,
+      "alu": 10535,
+      "store": 102
+    },
+    "passed": true,
+    "proved": true,
+    "both_frames": true,
+    "transform_sites": {
+      "coalesce-loads": 1,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "two-bit-path": 30,
+      "vector-constants": 8,
+      "hash-tail-fold": 32,
+      "header-read": 3,
+      "pointer-increments": 131,
+      "packet-address-reuse": 64,
+      "late-pure-cse": 0,
+      "address-forms": 30,
+      "address-forms-requested": 30
+    },
+    "kernel_sha256": "4479d4b5242ffdd65050d2f45807e3acf326ffd32c6d0c9a01aad11845756ce5",
+    "assembly_and_pointer_uses": {
+      "digest": "2d14034f6e26570b47ede2baa5d4bf1170138c7a0a5a47953b71e1c3a3c13049",
+      "matched": 16,
+      "coalesced": 0,
+      "candidate_ancestors": 16,
+      "physically_ready": 16,
+      "physically_resident": 0,
+      "anchor_consumer_uses": {
+        "implicit_vector_lane": 16
+      },
+      "duplicate_consumer_uses": {
+        "vstore": 16,
+        "+": 5
+      }
+    }
+  },
+  "cse": {
+    "cycles": 888,
+    "peak_scratch": 1265,
+    "lanes": 52928,
+    "physical_issues": {
+      "load": 1666,
+      "valu": 5299,
+      "flow": 828,
+      "alu": 10536,
+      "store": 102
+    },
+    "passed": true,
+    "proved": true,
+    "both_frames": true,
+    "transform_sites": {
+      "coalesce-loads": 1,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "two-bit-path": 30,
+      "vector-constants": 8,
+      "hash-tail-fold": 32,
+      "header-read": 3,
+      "pointer-increments": 131,
+      "packet-address-reuse": 64,
+      "late-pure-cse": 0,
+      "address-forms": 30,
+      "address-forms-requested": 30,
+      "address-cse": 31
+    },
+    "kernel_sha256": "40cac1b7a21c8750d54567dedadbebc6a85b6d63f26f39e26173e5b87f14d08f",
+    "assembly_and_pointer_uses": {
+      "digest": "85d805cf76334ce89e51946c01c6e70768e5ab5021e656afffda84834b42fc6b",
+      "matched": 16,
+      "coalesced": 0,
+      "candidate_ancestors": 5,
+      "physically_ready": 16,
+      "physically_resident": 0,
+      "anchor_consumer_uses": {
+        "implicit_vector_lane": 16
+      },
+      "duplicate_consumer_uses": {
+        "vstore": 27,
+        "vload": 11,
+        "+": 10
+      }
+    }
+  },
+  "patched-cse": {
+    "cycles": 888,
+    "peak_scratch": 1306,
+    "lanes": 52923,
+    "physical_issues": {
+      "load": 1666,
+      "flow": 828,
+      "valu": 5301,
+      "alu": 10515,
+      "store": 102
+    },
+    "passed": true,
+    "proved": true,
+    "both_frames": true,
+    "transform_sites": {
+      "coalesce-loads": 1,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "two-bit-path": 30,
+      "vector-constants": 8,
+      "hash-tail-fold": 32,
+      "header-read": 3,
+      "pointer-increments": 131,
+      "packet-address-reuse": 64,
+      "late-pure-cse": 0,
+      "address-forms": 30,
+      "address-forms-requested": 30,
+      "address-cse": 36
+    },
+    "kernel_sha256": "71aca3dfe64d9c05a9b0fbfd0fbebe52dc1d1ccb29baeaff0f8554c2a489c2fa",
+    "assembly_and_pointer_uses": {
+      "digest": "015542def94c3dadd6eb181f5da6cc49239ccc1993e974c2aaaf03a17637e1d1",
+      "matched": 16,
+      "coalesced": 5,
+      "candidate_ancestors": 0,
+      "physically_ready": 16,
+      "physically_resident": 5,
+      "anchor_consumer_uses": {
+        "implicit_vector_lane": 16,
+        "vstore": 5
+      },
+      "duplicate_consumer_uses": {
+        "implicit_vector_lane": 5,
+        "vstore": 27,
+        "vload": 11,
+        "+": 10
+      }
+    }
+  },
+  "bound-anchor": {
+    "cycles": 888,
+    "peak_scratch": 1375,
+    "lanes": 52912,
+    "physical_issues": {
+      "load": 1666,
+      "flow": 828,
+      "valu": 5299,
+      "alu": 10520,
+      "store": 102
+    },
+    "passed": true,
+    "proved": true,
+    "both_frames": true,
+    "transform_sites": {
+      "coalesce-loads": 1,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "two-bit-path": 30,
+      "vector-constants": 8,
+      "hash-tail-fold": 32,
+      "header-read": 3,
+      "pointer-increments": 131,
+      "packet-address-reuse": 64,
+      "late-pure-cse": 0,
+      "address-forms": 30,
+      "address-forms-requested": 30,
+      "address-cse": 47
+    },
+    "kernel_sha256": "e89dbf9e2ea223ed5e3a60a6040f49908f57d24d9004f1577afc4d3ced26249e",
+    "assembly_and_pointer_uses": {
+      "digest": "c20fe820c599703c48395c39c50a181080a66b599795abd7088e42d273868e5f",
+      "matched": 16,
+      "coalesced": 16,
+      "candidate_ancestors": 0,
+      "physically_ready": 16,
+      "physically_resident": 16,
+      "anchor_consumer_uses": {
+        "implicit_vector_lane": 16,
+        "vstore": 27,
+        "vload": 11,
+        "+": 10
+      },
+      "duplicate_consumer_uses": {
+        "implicit_vector_lane": 16,
+        "vstore": 27,
+        "vload": 11,
+        "+": 10
+      }
+    }
+  },
+  "bound-reserve": {
+    "cycles": 883,
+    "peak_scratch": 1243,
+    "lanes": 52625,
+    "physical_issues": {
+      "load": 1655,
+      "flow": 861,
+      "valu": 5271,
+      "alu": 10457,
+      "store": 95
+    },
+    "passed": true,
+    "proved": true,
+    "both_frames": true,
+    "transform_sites": {
+      "coalesce-loads": 1,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "two-bit-path": 30,
+      "vector-constants": 8,
+      "hash-tail-fold": 32,
+      "header-read": 3,
+      "pointer-increments": 130,
+      "packet-address-reuse": 96,
+      "late-pure-cse": 5,
+      "address-forms": 30,
+      "address-forms-requested": 30,
+      "address-cse": 30
+    },
+    "kernel_sha256": "6cdb22089d7e744566121bbf8a18eb0f4075b2b29e88e06c44ca4d3dfdfaca59"
+  },
+  "pooled_880_frame": {
+    "kernel_sha256": "3e4b759b11b708073b59856251471d1b90a83ecbd515835de492a1151aa21f3f",
+    "passed": true,
+    "summary": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 0 changed/0 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written"
+  }
+}

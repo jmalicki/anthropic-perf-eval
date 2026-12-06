@@ -3,15 +3,15 @@
 //! Only select pure address arithmetic for removal. Rewritten memory consumers
 //! retain their original footprints and typed metadata.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, Opcode};
+use crate::types::{Engine, Opcode, Operand};
 
 use super::graph::SsaGraph;
 use super::pure_cse::{protected_registers, supported};
 use super::report::{dce_counts, RuleReport};
-use super::surgery::{Finished, Surgery};
+use super::surgery::{Finished, Stamp, Surgery};
 use super::values::{Address, MemoryLayout, ValueFacts};
 
 fn canonical_address(layout: &MemoryLayout, address: Address) -> Option<(i64, u32)> {
@@ -53,14 +53,26 @@ pub(crate) fn apply_address_cse(program: SsaProgram, layout: MemoryLayout) -> Re
     }
     let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
     let protected = protected_registers(&program);
+    let assembled_lanes: HashSet<_> = program
+        .vector_group_lanes
+        .iter()
+        .filter(|(group, _)| graph.def_index(**group).is_none())
+        .flat_map(|(_, lanes)| lanes.iter().copied())
+        .collect();
+    let scratch_temps: HashSet<_> = program.ops.iter().filter_map(|op| op.sub_temp_vreg).collect();
     let live = graph.live();
     let mut leaders = HashMap::new();
     let mut replacements = Vec::new();
+    let mut assembled_members = HashMap::new();
+    let mut promotions = BTreeMap::new();
     for (i, op) in program.ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
-        // Keep the producer and its incoming operands early in SSA order.
-        // Vector-group aliases and scheduler temps are outside the explicit rename.
-        if !live[i] || !dest.is_scalar() || protected.contains(&dest) {
+        // A directly defined member of an assembled vector can supply later
+        // uses. Keep the member and its implicit assembly reader intact.
+        let protected_dest = protected.contains(&dest);
+        let assembled_supplier =
+            assembled_lanes.contains(&dest) && graph.element_of(dest).is_none() && !scratch_temps.contains(&dest);
+        if !live[i] || !dest.is_scalar() || (protected_dest && !assembled_supplier) {
             continue;
         }
         let Some(key) = facts.address(&graph, dest).and_then(|a| canonical_address(&layout, a)) else { continue };
@@ -75,8 +87,41 @@ pub(crate) fn apply_address_cse(program: SsaProgram, layout: MemoryLayout) -> Re
                     && !op.packet_address_alternative =>
             {
                 let earlier = *leaders.entry(key).or_insert(dest);
-                if earlier != dest {
+                if earlier == dest {
+                    continue;
+                }
+                if assembled_supplier
+                    && graph.readers(i).iter().any(|&reader| {
+                        matches!(graph.ops[reader].opcode, Opcode::Vstore)
+                            && graph.ops[reader].srcs.get(1).is_some_and(|payload| {
+                                payload
+                                    .as_vreg()
+                                    .and_then(|v| graph.group_lanes(v))
+                                    .is_some_and(|lanes| lanes.contains(&dest))
+                            })
+                    })
+                {
+                    assembled_members.entry(earlier).or_insert((i, dest));
+                }
+                if !protected_dest {
                     replacements.push((i, dest, earlier));
+                    if let Some(&(member_index, member)) = assembled_members.get(&earlier) {
+                        let earlier_index = graph.def_index(earlier).expect("scalar leader has a direct definition");
+                        let definition = &program.ops[earlier_index];
+                        let stages_through_member = graph.readers(i).iter().any(|&reader| {
+                            matches!(graph.ops[reader].opcode, Opcode::Vstore)
+                                && graph.ops[reader].srcs.first() == Some(&Operand::VReg(dest))
+                        });
+                        // Earlier standalone ALU code can write the assembly lane at its
+                        // original SSA position. Only offer this longer-lived binding for
+                        // a class supplying both a packed payload and a later store address.
+                        if stages_through_member
+                            && !protected.contains(&earlier)
+                            && (definition.engine, definition.opcode) == (Engine::Alu, Opcode::Add)
+                        {
+                            promotions.entry(earlier_index).or_insert((earlier, member_index, member));
+                        }
+                    }
                 }
             }
             _ => {}
@@ -87,6 +132,15 @@ pub(crate) fn apply_address_cse(program: SsaProgram, layout: MemoryLayout) -> Re
     }
     let before = dce_counts(&program);
     let mut surgery = Surgery::new(program)?;
+    for (&index, &(old, member_index, member)) in &promotions {
+        let mut replacement = surgery.ops()[index].clone();
+        let stamp = Stamp::of(&replacement);
+        replacement.dest = Some(member);
+        surgery.insert_before(index, replacement, &stamp);
+        surgery.replace_uses(old, member);
+        surgery.remove(index);
+        surgery.remove(member_index);
+    }
     for &(index, old, new) in &replacements {
         surgery.replace_uses(old, new);
         surgery.remove(index);
@@ -99,6 +153,9 @@ pub(crate) fn apply_address_cse(program: SsaProgram, layout: MemoryLayout) -> Re
         Finished::Done(p, edits) => {
             report.surgery = edits;
             report.sites.insert("duplicate", replacements.len());
+            if !promotions.is_empty() {
+                report.sites.insert("assembled address binding", promotions.len());
+            }
             match before.and_then(|before| Ok((before, dce_counts(&p)?))) {
                 Ok((before, after)) => report.close(&before, &after),
                 Err(e) => report.cost_error = Some(e),
@@ -226,6 +283,92 @@ mod tests {
         let (result, report) = apply_address_cse(program, MemoryLayout::problem_with_tree(NODES, BATCH)).unwrap();
         assert_eq!(report.n_sites(), 0);
         assert!(result.vreg_def.contains_key(&later));
+    }
+
+    #[test]
+    fn a_live_assembled_lane_supplies_a_later_address() {
+        let mut e = SsaEmitContext::new();
+        let indices = load_header_word(&mut e, 5);
+        let (packet, lanes) = e.fresh_vector_group();
+        let offset = e.emit_const_choice(16);
+        let four = e.emit_const_choice(4);
+        let earlier = e.emit_alu(Opcode::Add, indices, four);
+        e.emit_alu_into(Opcode::Add, earlier, offset, lanes[0]);
+        for lane in &lanes[1..] {
+            e.emit_alu_into(Opcode::Add, indices, four, *lane);
+        }
+        e.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 0, 8));
+        e.emit_vstore(indices, packet);
+
+        let twenty = e.emit_const_choice(20);
+        let duplicate = e.emit_alu(Opcode::Add, indices, twenty);
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 4));
+        e.emit_store(duplicate, earlier);
+        let program = finished(e);
+        let (result, report) = apply_address_cse(clone_program(&program), MemoryLayout::problem(BATCH)).unwrap();
+        assert_eq!(report.n_sites(), 1);
+        assert!(result.vreg_def.contains_key(&lanes[0]));
+        assert!(!result.vreg_def.contains_key(&duplicate));
+        assert_eq!(result.vector_group_lanes[&packet], lanes);
+        assert!(result
+            .ops
+            .iter()
+            .any(|op| op.opcode == Opcode::Store && op.srcs == [Operand::VReg(lanes[0]), Operand::VReg(earlier),]));
+        for header in [7, 8] {
+            let indices = header + NODES;
+            let mut before: Vec<u32> = (0..128).collect();
+            before[4..7].copy_from_slice(&[header as u32, indices as u32, (indices + BATCH) as u32]);
+            let mut after = before.clone();
+            interp::run(&program, &mut before).unwrap();
+            interp::run(&result, &mut after).unwrap();
+            assert_eq!(before, after);
+        }
+    }
+
+    #[test]
+    fn an_early_address_definition_can_write_the_required_vstore_payload_lane() {
+        let mut e = SsaEmitContext::new();
+        let indices = load_header_word(&mut e, 5);
+        let sixteen = e.emit_const_choice(16);
+        let early = e.emit_alu(Opcode::Add, indices, sixteen);
+        e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
+        let initial = e.emit_vload(early);
+
+        let (packet, lanes) = e.fresh_vector_group();
+        let four = e.emit_const_choice(4);
+        let twelve = e.emit_const_choice(12);
+        let chain = e.emit_alu(Opcode::Add, indices, twelve);
+        e.emit_alu_into(Opcode::Add, chain, four, lanes[0]);
+        for lane in &lanes[1..] {
+            e.emit_alu_into(Opcode::Add, indices, four, *lane);
+        }
+        e.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 0, 8));
+        e.emit_vstore(indices, packet);
+
+        let duplicate = e.emit_alu(Opcode::Add, chain, four);
+        e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
+        e.emit_vstore(duplicate, initial);
+        let program = finished(e);
+        let (result, report) = apply_address_cse(clone_program(&program), MemoryLayout::problem(BATCH)).unwrap();
+        assert_eq!(report.sites.get("assembled address binding"), Some(&1));
+        assert!(!result.vreg_def.contains_key(&early));
+        assert!(!result.vreg_def.contains_key(&duplicate));
+        assert_eq!(result.vector_group_lanes[&packet], lanes);
+        let member = lanes[0];
+        assert!(result.ops.iter().any(|op| op.opcode == Opcode::Vload && op.srcs == [Operand::VReg(member)]));
+        assert!(result
+            .ops
+            .iter()
+            .any(|op| op.opcode == Opcode::Vstore && op.srcs == [Operand::VReg(member), Operand::VReg(initial),]));
+        for header in [7, 8] {
+            let indices = header + NODES;
+            let mut before: Vec<u32> = (0..128).collect();
+            before[4..7].copy_from_slice(&[header as u32, indices as u32, (indices + BATCH) as u32]);
+            let mut after = before.clone();
+            interp::run(&program, &mut before).unwrap();
+            interp::run(&result, &mut after).unwrap();
+            assert_eq!(before, after);
+        }
     }
 
     #[test]
