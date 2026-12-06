@@ -72,6 +72,19 @@ def exercise():
             "cpsat_tuning_json": '{"workers":1}',
             "cpsat_deterministic_time": 0.1,
         }
+        report = Path(directory) / "window.json"
+        report.write_text("ordinary report")
+        spec = Path(directory) / "window-spec.json"
+        spec.write_text(json.dumps({"output": str(report)}))
+        os.environ["CPSAT_WINDOW_PROBE"] = str(spec)
+        try:
+            scheduler_rs.build_tick_tock_kernel_ssa(**config, origin_speculative=True)
+        except RuntimeError as error:
+            assert "speculative origin comparison cannot run a window probe" in str(error)
+        else:
+            raise AssertionError("expected speculative window refusal")
+        assert report.read_text() == "ordinary report"
+        del os.environ["CPSAT_WINDOW_PROBE"]
         model.write_bytes(b"original")
         for speculative in (True, False):
             os.environ["CPSAT_EXPORT_ONLY"] = "1"

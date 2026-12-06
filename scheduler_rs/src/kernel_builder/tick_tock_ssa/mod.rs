@@ -1087,6 +1087,9 @@ impl SsaTickTockKernelBuilder {
 
         #[cfg(feature = "cpsat")]
         {
+        if self.origin_speculative && self.origin_certificate.is_some() && std::env::var_os("CPSAT_WINDOW_PROBE").is_some() {
+            return Err(KernelBuilderError::Other("speculative origin comparison cannot run a window probe".into()));
+        }
         let _model_export = (self.origin_speculative && self.origin_certificate.is_some())
             .then(crate::cpsat_scheduler::model::ModelExportGuard::suppress);
         self.config
