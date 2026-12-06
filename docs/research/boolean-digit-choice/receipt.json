@@ -1,0 +1,679 @@
+{
+  "ortools": "9.15.6755",
+  "reduced_settings": {
+    "deterministic_budget": 3,
+    "workers": 1,
+    "seed": 0
+  },
+  "reduced": [
+    {
+      "fixture": "short",
+      "source_spelling": "fma",
+      "arm": "original",
+      "selected": 0,
+      "status": "Optimal",
+      "cycles": 15,
+      "bound": 15,
+      "deterministic_time": 0.005688093
+    },
+    {
+      "fixture": "short",
+      "source_spelling": "fma",
+      "arm": "forced",
+      "selected": 1,
+      "status": "Optimal",
+      "cycles": 16,
+      "bound": 16,
+      "deterministic_time": 0.013319788
+    },
+    {
+      "fixture": "short",
+      "source_spelling": "fma",
+      "arm": "open",
+      "selected": 0,
+      "status": "Optimal",
+      "cycles": 15,
+      "bound": 15,
+      "deterministic_time": 0.000420681
+    },
+    {
+      "fixture": "arithmetic-heavy",
+      "source_spelling": "fma",
+      "arm": "original",
+      "selected": 0,
+      "status": "Optimal",
+      "cycles": 19,
+      "bound": 19,
+      "deterministic_time": 0.006987242
+    },
+    {
+      "fixture": "arithmetic-heavy",
+      "source_spelling": "fma",
+      "arm": "forced",
+      "selected": 1,
+      "status": "Optimal",
+      "cycles": 18,
+      "bound": 18,
+      "deterministic_time": 0.003587634
+    },
+    {
+      "fixture": "arithmetic-heavy",
+      "source_spelling": "fma",
+      "arm": "open",
+      "selected": 1,
+      "status": "Optimal",
+      "cycles": 18,
+      "bound": 18,
+      "deterministic_time": 0.008390492
+    },
+    {
+      "fixture": "short",
+      "source_spelling": "select-pair",
+      "arm": "original",
+      "selected": 0,
+      "status": "Optimal",
+      "cycles": 16,
+      "bound": 16,
+      "deterministic_time": 0.013624832
+    },
+    {
+      "fixture": "short",
+      "source_spelling": "select-pair",
+      "arm": "forced",
+      "selected": 1,
+      "status": "Optimal",
+      "cycles": 15,
+      "bound": 15,
+      "deterministic_time": 0.005690858
+    },
+    {
+      "fixture": "short",
+      "source_spelling": "select-pair",
+      "arm": "open",
+      "selected": 1,
+      "status": "Optimal",
+      "cycles": 15,
+      "bound": 15,
+      "deterministic_time": 0.000499899
+    },
+    {
+      "fixture": "arithmetic-heavy",
+      "source_spelling": "select-pair",
+      "arm": "original",
+      "selected": 0,
+      "status": "Optimal",
+      "cycles": 18,
+      "bound": 18,
+      "deterministic_time": 0.003143208
+    },
+    {
+      "fixture": "arithmetic-heavy",
+      "source_spelling": "select-pair",
+      "arm": "forced",
+      "selected": 1,
+      "status": "Optimal",
+      "cycles": 19,
+      "bound": 19,
+      "deterministic_time": 0.008753548
+    },
+    {
+      "fixture": "arithmetic-heavy",
+      "source_spelling": "select-pair",
+      "arm": "open",
+      "selected": 0,
+      "status": "Optimal",
+      "cycles": 18,
+      "bound": 18,
+      "deterministic_time": 0.006686694
+    }
+  ],
+  "native_comparison_settings": {
+    "deterministic_budget": 4,
+    "workers": 1,
+    "seed": 0,
+    "interleave_search": true,
+    "linearization_level": 2
+  },
+  "placed_settings": {
+    "problem": "feasibility after clock and encoding pins; objective field records the completed makespan",
+    "deterministic_budget": 1,
+    "workers": 1,
+    "seed": 0
+  },
+  "full": [
+    {
+      "input": "full",
+      "groups": 2,
+      "model_sha256": "31d55cb5e1e93962619d362388b06ce5494fbdfe749898d190a3d3ca7f910b41",
+      "independent_endpoint_certificate": {
+        "core_mass": 52655,
+        "capacity_rhs": 52877,
+        "unconditional_floor": 882,
+        "drain_upper_by_store_tick": [
+          16,
+          48
+        ],
+        "excluded_by_choice": 0,
+        "launch_upper": 74
+      },
+      "arms": {
+        "original": {
+          "budget": 4.0,
+          "status": "FEASIBLE",
+          "cycles": 883.0,
+          "bound": 878.0,
+          "branches": 8904,
+          "deterministic_time": 4.001156788652015,
+          "selected": [
+            0,
+            0
+          ],
+          "solution_sha256": "f6696a3aa6d4c9a8c61919b3be47b9b0570b20049d9007720bb17662ca1b6f2c",
+          "physical": {
+            "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+            "replay": {
+              "cycles": 883,
+              "samples": [
+                {
+                  "layout": "problem",
+                  "seed": 123,
+                  "cycles": 883
+                },
+                {
+                  "layout": "problem",
+                  "seed": 9241,
+                  "cycles": 883
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 123,
+                  "cycles": 883
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 9241,
+                  "cycles": 883
+                }
+              ],
+              "score_kind": "sampled_frozen_max_not_proven_worst"
+            },
+            "admitted": 2
+          }
+        },
+        "forced": {
+          "budget": 4.0,
+          "status": "UNKNOWN",
+          "cycles": null,
+          "bound": 878.0,
+          "branches": 8955,
+          "deterministic_time": 4.000226159772362,
+          "selected": null
+        },
+        "open": {
+          "budget": 4.0,
+          "status": "FEASIBLE",
+          "cycles": 883.0,
+          "bound": 878.0,
+          "branches": 8961,
+          "deterministic_time": 4.000569331982836,
+          "selected": [
+            0,
+            0
+          ],
+          "solution_sha256": "46ee97f2fa34f7c0205c7ca725bf6029d363edaca70e6b404bba2443f48802fa",
+          "physical": {
+            "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+            "replay": {
+              "cycles": 883,
+              "samples": [
+                {
+                  "layout": "problem",
+                  "seed": 123,
+                  "cycles": 883
+                },
+                {
+                  "layout": "problem",
+                  "seed": 9241,
+                  "cycles": 883
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 123,
+                  "cycles": 883
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 9241,
+                  "cycles": 883
+                }
+              ],
+              "score_kind": "sampled_frozen_max_not_proven_worst"
+            },
+            "admitted": 2
+          }
+        },
+        "open-floor": {
+          "budget": 4.0,
+          "status": "FEASIBLE",
+          "cycles": 883.0,
+          "bound": 882.0,
+          "branches": 8991,
+          "deterministic_time": 4.0008427481609825,
+          "selected": [
+            0,
+            0
+          ],
+          "solution_sha256": "46ee97f2fa34f7c0205c7ca725bf6029d363edaca70e6b404bba2443f48802fa",
+          "physical": {
+            "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+            "replay": {
+              "cycles": 883,
+              "samples": [
+                {
+                  "layout": "problem",
+                  "seed": 123,
+                  "cycles": 883
+                },
+                {
+                  "layout": "problem",
+                  "seed": 9241,
+                  "cycles": 883
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 123,
+                  "cycles": 883
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 9241,
+                  "cycles": 883
+                }
+              ],
+              "score_kind": "sampled_frozen_max_not_proven_worst"
+            },
+            "admitted": 2
+          }
+        },
+        "placed": {
+          "feasibility_completion": {
+            "added_slots": 2,
+            "pins": 22468,
+            "cap": 886,
+            "status": "OPTIMAL",
+            "objective": 885,
+            "deterministic": 0.013120108750207667,
+            "branches": 3570
+          },
+          "cycles": 885,
+          "selected": [
+            1,
+            1
+          ],
+          "solution_sha256": "0b5658822301f0fbeda2c652fca93a0a0320d8e2a3ad0739c04828fe8e3dacd6",
+          "physical": {
+            "tape_sha256": "a90f9607ed301cdda65d4c50dfb6a7928c01df7e924349c74ed1dd1d0a791188",
+            "replay": {
+              "cycles": 885,
+              "samples": [
+                {
+                  "layout": "problem",
+                  "seed": 123,
+                  "cycles": 885
+                },
+                {
+                  "layout": "problem",
+                  "seed": 9241,
+                  "cycles": 885
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 123,
+                  "cycles": 885
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 9241,
+                  "cycles": 885
+                }
+              ],
+              "score_kind": "sampled_frozen_max_not_proven_worst"
+            },
+            "admitted": 2
+          }
+        }
+      }
+    },
+    {
+      "input": "protected",
+      "groups": 34,
+      "model_sha256": "375a8b6e6e14f0e826d360d674b79fb39b6b52b0167701930b66f11937a73d7d",
+      "independent_endpoint_certificate": {
+        "core_mass": 52703,
+        "capacity_rhs": 52925,
+        "unconditional_floor": 883,
+        "drain_upper_by_store_tick": [
+          16,
+          48
+        ],
+        "excluded_by_choice": 288,
+        "launch_upper": 74
+      },
+      "arms": {
+        "original": {
+          "budget": 4.0,
+          "status": "FEASIBLE",
+          "cycles": 888.0,
+          "bound": 879.0,
+          "branches": 8884,
+          "deterministic_time": 4.001217147307424,
+          "selected": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "solution_sha256": "047cd11b7c6a10addff243d8816adb0d562d9fcaf77739e72358c9607f6e8614",
+          "physical": {
+            "tape_sha256": "a6179cfb19d6cf48ebace25a1543e3f22ad35a655bf2bbbda0eaf1e2e1dbc3d6",
+            "replay": {
+              "cycles": 888,
+              "samples": [
+                {
+                  "layout": "problem",
+                  "seed": 123,
+                  "cycles": 888
+                },
+                {
+                  "layout": "problem",
+                  "seed": 9241,
+                  "cycles": 888
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 123,
+                  "cycles": 888
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 9241,
+                  "cycles": 888
+                }
+              ],
+              "score_kind": "sampled_frozen_max_not_proven_worst"
+            },
+            "admitted": 34
+          }
+        },
+        "forced": {
+          "budget": 4.0,
+          "status": "UNKNOWN",
+          "cycles": null,
+          "bound": 879.0,
+          "branches": 8845,
+          "deterministic_time": 4.001225090323634,
+          "selected": null
+        },
+        "open": {
+          "budget": 4.0,
+          "status": "FEASIBLE",
+          "cycles": 888.0,
+          "bound": 879.0,
+          "branches": 9516,
+          "deterministic_time": 4.001341526489472,
+          "selected": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "solution_sha256": "dcd1c3aa7db2fc9b17ef72c84e02f0b5daf87db579eddc08614e514649fb9887",
+          "physical": {
+            "tape_sha256": "a6179cfb19d6cf48ebace25a1543e3f22ad35a655bf2bbbda0eaf1e2e1dbc3d6",
+            "replay": {
+              "cycles": 888,
+              "samples": [
+                {
+                  "layout": "problem",
+                  "seed": 123,
+                  "cycles": 888
+                },
+                {
+                  "layout": "problem",
+                  "seed": 9241,
+                  "cycles": 888
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 123,
+                  "cycles": 888
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 9241,
+                  "cycles": 888
+                }
+              ],
+              "score_kind": "sampled_frozen_max_not_proven_worst"
+            },
+            "admitted": 34
+          }
+        },
+        "open-floor": {
+          "budget": 4.0,
+          "status": "FEASIBLE",
+          "cycles": 888.0,
+          "bound": 883.0,
+          "branches": 9512,
+          "deterministic_time": 4.001396628435421,
+          "selected": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "solution_sha256": "dcd1c3aa7db2fc9b17ef72c84e02f0b5daf87db579eddc08614e514649fb9887",
+          "physical": {
+            "tape_sha256": "a6179cfb19d6cf48ebace25a1543e3f22ad35a655bf2bbbda0eaf1e2e1dbc3d6",
+            "replay": {
+              "cycles": 888,
+              "samples": [
+                {
+                  "layout": "problem",
+                  "seed": 123,
+                  "cycles": 888
+                },
+                {
+                  "layout": "problem",
+                  "seed": 9241,
+                  "cycles": 888
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 123,
+                  "cycles": 888
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 9241,
+                  "cycles": 888
+                }
+              ],
+              "score_kind": "sampled_frozen_max_not_proven_worst"
+            },
+            "admitted": 34
+          }
+        },
+        "placed": {
+          "feasibility_completion": {
+            "added_slots": 66,
+            "pins": 22626,
+            "cap": 955,
+            "status": "OPTIMAL",
+            "objective": 954,
+            "deterministic": 0.008239338500001605,
+            "branches": 3825
+          },
+          "cycles": 954,
+          "selected": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "solution_sha256": "f4e321009c83d44882b0a47e6d28d95fe027f6caee61ad7d75191269995e8d77",
+          "physical": {
+            "tape_sha256": "45eee76473e5ee188494bf5ea1f497d2962719112598bb3f864f5842217923a7",
+            "replay": {
+              "cycles": 954,
+              "samples": [
+                {
+                  "layout": "problem",
+                  "seed": 123,
+                  "cycles": 954
+                },
+                {
+                  "layout": "problem",
+                  "seed": 9241,
+                  "cycles": 954
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 123,
+                  "cycles": 954
+                },
+                {
+                  "layout": "upstream.tests.frozen_problem",
+                  "seed": 9241,
+                  "cycles": 954
+                }
+              ],
+              "score_kind": "sampled_frozen_max_not_proven_worst"
+            },
+            "admitted": 34
+          }
+        }
+      }
+    }
+  ]
+}

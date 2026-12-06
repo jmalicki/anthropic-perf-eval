@@ -1047,7 +1047,7 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Offer exact affine FMA alternatives for Boolean selects of scalar broadcasts "
                             "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
     group.add_argument("--cpsat-supplied-affine-select", action=argparse.BooleanOptionalAction, default=None,
-                       help="Offer a FLOW select when both arms of a Boolean FMA are already supplied.")
+                       help="Offer equivalent FMA and FLOW implementations for Boolean affine expressions with supplied operands.")
     group.add_argument("--cpsat-affine-bit-join", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer Boolean affine address joins as whole-kernel CP-SAT alternatives.")
     group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
