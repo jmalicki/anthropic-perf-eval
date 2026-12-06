@@ -41,13 +41,52 @@ fn context(mut e: SsaEmitContext) -> PipelineContext {
     )
 }
 
+const SPREAD_ROWS: usize = 96;
+
+fn spread_rows(emit: &mut SsaEmitContext, base: VReg, seed: VReg, rows: usize) -> Vec<(i64, VReg, VReg)> {
+    if rows == 0 {
+        return Vec::new();
+    }
+
+    // Four interleaved cursors let both store ports issue independent rows.
+    // The output contains one eight-word row per distinct increment of the input.
+    let streams = 4;
+    let word_step = emit.emit_const_choice((streams * VLEN) as i64);
+    let row_step = emit.emit_const_choice(streams as i64);
+    let row_step = emit.emit_vbroadcast(row_step);
+    let mut stores = Vec::with_capacity(rows);
+    for stream in 0..streams.min(rows) {
+        let offset = (2 + stream) * VLEN;
+        let mut address = emit.emit_add_imm(base, offset as i64);
+        let mut data = seed;
+        if stream != 0 {
+            let delta = emit.emit_const_choice(stream as i64);
+            let delta = emit.emit_vbroadcast(delta);
+            data = emit.emit_valu(Opcode::Add, seed, delta);
+        }
+        for row in (stream..rows).step_by(streams) {
+            stores.push((((2 + row) * VLEN) as i64, address, data));
+            if row + streams < rows {
+                address = emit.emit_alu(Opcode::Add, address, word_step);
+                data = emit.emit_valu(Opcode::Add, data, row_step);
+            }
+        }
+    }
+    stores
+}
+
 fn fixture() -> PipelineContext {
+    fixture_with_spread(0)
+}
+
+fn fixture_with_spread(rows: usize) -> PipelineContext {
     let mut e = SsaEmitContext::new();
     e.reserve_zero_vreg();
     let tree = header(&mut e, 4);
     let indices = header(&mut e, 5);
     let values = header(&mut e, 6);
     let seed = load(&mut e, values, MemRegion::Values, 0);
+    let spread = spread_rows(&mut e, values, seed, rows);
     let payload6 = load(&mut e, tree, MemRegion::Tree, 0);
     e.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 0, 8));
     e.emit_vstore(indices, payload6);
@@ -116,9 +155,13 @@ fn fixture() -> PipelineContext {
     e.emit_vstore(indices, payload6);
     e.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 8, 8));
     e.emit_vstore(sink, saved_sink);
+    for (offset, addr, data) in spread {
+        e.set_next_mem_loc(MemLocation::block(MemRegion::Values, offset, VLEN as u32));
+        e.emit_vstore(addr, data);
+    }
     let mut ctx = context(e);
     ctx.config.compiler.transform_n_nodes = Some(448);
-    ctx.config.compiler.transform_batch_size = Some(32);
+    ctx.config.compiler.transform_batch_size = Some(32 + rows * VLEN);
     ctx
 }
 
@@ -138,13 +181,18 @@ fn metrics(ctx: &PipelineContext) -> String {
 }
 
 fn replay(ctx: &PipelineContext) {
+    replay_spread(ctx, 0);
+}
+
+fn replay_spread(ctx: &PipelineContext, rows: usize) {
     let lowered = ctx.lowered_ops.as_ref().unwrap();
     for tree in [7, 8] {
         let indices = tree + 448;
-        let values = indices + 32;
+        let batch = 32 + rows * VLEN;
+        let values = indices + batch;
         for salt in [0u32, 1, 0x8000_0002] {
             let mut memory: Vec<_> =
-                (0..values + 32).map(|i| (i as u32).wrapping_mul(0x9e3779b1).wrapping_add(salt)).collect();
+                (0..values + batch).map(|i| (i as u32).wrapping_mul(0x9e3779b1).wrapping_add(salt)).collect();
             memory[4] = tree as u32;
             memory[5] = indices as u32;
             memory[6] = values as u32;
@@ -165,6 +213,11 @@ fn replay(ctx: &PipelineContext) {
                 let node = memory[addr];
                 expected[values + item] = node;
                 expected[values + 8 + item] = memory[2 * tree + 528 + (node & 1) as usize - addr];
+            }
+            for row in 0..rows {
+                for lane in 0..VLEN {
+                    expected[values + (row + 2) * VLEN + lane] = memory[values + lane].wrapping_add(row as u32);
+                }
             }
             replay_lowered_fixture(lowered, &mut memory);
             assert_eq!(memory, expected);
@@ -207,10 +260,19 @@ fn verify_shared_reload(ctx: &PipelineContext) {
 
 #[test]
 fn native_restored_scalar_bank_both_schedules_replay() {
+    greedy_control(0);
+}
+
+#[test]
+fn native_scalar_bank_replays_observed_store_pressure() {
+    greedy_control(SPREAD_ROWS);
+}
+
+fn greedy_control(rows: usize) {
     use crate::kernel_builder::config::TransformKind;
 
     for bank in [false, true] {
-        let mut ctx = fixture();
+        let mut ctx = fixture_with_spread(rows);
         if bank {
             ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
         }
@@ -222,8 +284,8 @@ fn native_restored_scalar_bank_both_schedules_replay() {
         if bank {
             verify_shared_reload(&ctx);
         }
-        replay(&ctx);
-        eprintln!("restored bank={bank} {}", metrics(&ctx));
+        replay_spread(&ctx, rows);
+        eprintln!("restored rows={rows} bank={bank} {}", metrics(&ctx));
     }
 }
 
@@ -231,15 +293,28 @@ fn native_restored_scalar_bank_both_schedules_replay() {
 #[test]
 #[ignore = "matched deterministic scheduling experiment"]
 fn native_restored_scalar_bank_exact_portfolio() {
+    exact_portfolio(0, true);
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+#[ignore = "matched deterministic scheduling experiment under store pressure"]
+fn native_scalar_bank_store_pressure_exact_portfolio() {
+    exact_portfolio(SPREAD_ROWS, false);
+}
+
+#[cfg(feature = "cpsat")]
+fn exact_portfolio(rows: usize, prefer_bank: bool) {
     use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, CpsatStatus, MakespanRows};
     use crate::kernel_builder::config::TransformKind;
     use crate::kernel_builder::pipeline::CpSatPipelineConfig;
 
-    let mut selected: Option<PipelineContext> = None;
+    let mut selected: Option<(bool, PipelineContext)> = None;
+    let mut bounds = Vec::new();
     let mut union_bound = usize::MAX;
     let mut total_deterministic = 0.0;
     for (arm, bank) in [("original", false), ("forced", true)] {
-        let mut ctx = fixture();
+        let mut ctx = fixture_with_spread(rows);
         if bank {
             ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
         }
@@ -251,6 +326,11 @@ fn native_restored_scalar_bank_exact_portfolio() {
         config.tuning.makespan_rows = MakespanRows::Static;
         config.tuning.random_seed = Some(0);
         config.tuning.objective = CpsatObjective::Makespan;
+        if rows != 0 {
+            config.tuning.horizon_at_least_num_ops = false;
+            config.tuning.horizon_at_least_max_latency_path = false;
+            config.tuning.subsolvers = vec!["default_lp".into(), "reduced_costs".into()];
+        }
         ctx.config.cpsat = Some(config);
         ctx.run_cpsat_pipeline(true).unwrap();
         assert_eq!(
@@ -260,10 +340,10 @@ fn native_restored_scalar_bank_exact_portfolio() {
         if bank {
             verify_shared_reload(&ctx);
         }
-        replay(&ctx);
+        replay_spread(&ctx, rows);
         let extra = ctx.cpsat_extra.as_ref().unwrap();
         let (stats, status) = extra.solve.as_ref().unwrap();
-        assert_eq!(*status, CpsatStatus::Optimal);
+        assert!(matches!(status, CpsatStatus::Optimal | CpsatStatus::Feasible));
         let bound = extra.lb_cycles.unwrap();
         union_bound = union_bound.min(bound);
         total_deterministic += stats.deterministic_time;
@@ -272,13 +352,20 @@ fn native_restored_scalar_bank_exact_portfolio() {
             metrics(&ctx),
             stats.deterministic_time
         );
-        if selected.as_ref().is_none_or(|prev| ctx.final_metrics.cycles < prev.final_metrics.cycles) {
-            selected = Some(ctx);
+        bounds.push(bound);
+        if selected.as_ref().is_none_or(|(_, prev)| ctx.final_metrics.cycles < prev.final_metrics.cycles) {
+            selected = Some((bank, ctx));
         }
     }
-    let selected = selected.unwrap();
-    replay(&selected);
-    eprintln!("open: {} bound={union_bound} deterministic={total_deterministic}", metrics(&selected));
+    let (bank, selected) = selected.unwrap();
+    replay_spread(&selected, rows);
+    eprintln!(
+        "open: {} bound={union_bound} selected_bank={bank} deterministic={total_deterministic}",
+        metrics(&selected)
+    );
+    let other_bound = if bank { bounds[0] } else { bounds[1] };
+    assert!(selected.final_metrics.cycles < other_bound);
+    assert_eq!(bank, prefer_bank);
     assert_eq!(union_bound, selected.final_metrics.cycles);
 }
 
