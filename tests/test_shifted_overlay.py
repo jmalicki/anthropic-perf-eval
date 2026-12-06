@@ -72,3 +72,7 @@ def test_signed_physical_counts_and_slack(tmp_path):
     assert result["arms"][1]["pooled_arithmetic_slack"] == 52
     with pytest.raises(ValueError, match="positive horizon"):
         compare([left, right], 0)
+    right.write_bytes(gzip.compress(json.dumps([10, [{"valu": [["+"]]}]]).encode()))
+    logical = compare([left, right], 1, logical_second=True)
+    assert logical["arms"][1]["logical_scratch_words"] == 10
+    assert logical["arms"][1]["issues"]["valu"] == 1

@@ -120,8 +120,42 @@ the decompressed tapes: ordinary
 `8ba50f954b5e9a384568285de24574fad4601a3256cc09bc87e82b3fabd2aac4`.
 The counts use the archived tapes; this study did not replay them.
 
-Run the symbolic checker and tests without a solver lease. Set `ORDINARY` and
-`DUAL16` to fresh output paths. Run the optional resource model under the
+## A measured mixed-storage candidate
+
+The [seven-field study](https://github.com/jmalicki/anthropic-perf-eval/blob/36b41e68b8ff8ca5224bda71b46e9afc110bc87b/docs/research/temporal-seven-field/README.md)
+actually stages four additional final-pointer fields and restores its protected
+storage. Its logical tape precedes physical scratch allocation; the measured
+physical tape reconstructs 22 original packs to meet the scratch limit. These
+are whole-program counts, including setup and restoration, compared with the
+same dual16 physical tape above:
+
+| Representation | ALU | VALU | LOAD | FLOW | STORE | ALU + 8 VALU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dual16 physical | 10,496 | 5,203 | 1,715 | 860 | 541 | 52,120 |
+| Seven-field logical | 10,529 | 5,158 | 1,729 | 872 | 1,714 | 51,793 |
+| Seven-field physical | 10,705 | 5,158 | 1,789 | 923 | 1,714 | 51,969 |
+
+Relative to dual16, the logical design saves 327 pooled arithmetic lanes but
+adds 14 LOAD and 12 FLOW issues. It still exceeds 860-cycle capacity by 193
+pooled lanes, nine LOADs and 12 FLOW issues, even before physical allocation.
+The 22-pack reconstruction adds another 176 ALU, 60 LOAD and 51 FLOW issues;
+the physical version exceeds those capacities by 369 pooled lanes, 69 LOADs
+and 63 FLOW issues. Avoiding reconstruction alone therefore does not make
+the design fit. A concrete next compiler direction is lifetime-aware placement
+or selective recomputation of saved words that reduces the reconstruction cost,
+paired with independent reductions of the logical design's LOAD, FLOW and
+arithmetic deficits. This is a target for a native measurement, not a proved
+feasible transformation.
+
+The [logical comparison receipt](dual16-logical-counts.json) counts the
+archived logical tape, whose decompressed SHA-256 is
+`596db0bda422ece01f24a57fb5c2928cf9948ad5d4d64090ce145deb30531cf7`.
+Its 2,329 serialized bundles and 10,611 logical scratch words are not a
+physical cycle count or a valid machine scratch allocation. The physical counts
+come from the source-bound replay receipt above; this study did not rerun it.
+
+Run the symbolic checker and tests without a solver lease. Set `ORDINARY`,
+`DUAL16` and `LOGICAL` to fresh output paths. Run the optional resource model under the
 shared S lease:
 
 ```sh
@@ -132,6 +166,9 @@ git show 0f9ee9d550b7f943cbcd96b16fa382fb22dd3e75:docs/research/interleaved-pool
 git show 0f9ee9d550b7f943cbcd96b16fa382fb22dd3e75:docs/research/interleaved-pooled-retiming/dual16-887.json.gz > "$DUAL16"
 python scripts/research/shifted_overlay.py --verify-only \
   --compare-tapes "$ORDINARY" "$DUAL16" --horizon 860
+git show 36b41e68b8ff8ca5224bda71b46e9afc110bc87b:docs/research/temporal-seven-field/logical.json.gz > "$LOGICAL"
+python scripts/research/shifted_overlay.py --verify-only \
+  --compare-logical "$DUAL16" "$LOGICAL" --horizon 860
 python -m pytest -q tests/test_shifted_overlay.py
 python scripts/build_slot.py run --slot S --who shifted-overlay-floors --minutes 3 \
   --purpose 'Prove two-owner shifted overlay resource floors' -- \

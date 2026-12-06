@@ -48,14 +48,19 @@ def fixed_engine_floor(issues, free_stores):
     }
 
 
-def compare_tapes(paths, horizon):
-    """Count physical bundles and report signed costs and capacity slack."""
+def compare_tapes(paths, horizon, *, logical_second=False):
+    """Count issue bundles and report signed costs and capacity slack."""
     if horizon <= 0:
         raise ValueError("positive horizon required")
     arms = []
-    for path in paths:
+    for index, path in enumerate(paths):
         raw = gzip.decompress(path.read_bytes())
         tape = json.loads(raw)
+        logical_scratch = None
+        if logical_second and index == 1:
+            if not isinstance(tape, list) or len(tape) != 2 or type(tape[0]) is not int:
+                raise ValueError("expected logical scratch count and bundles")
+            logical_scratch, tape = tape
         if not isinstance(tape, list) or any(
             not isinstance(bundle, dict) for bundle in tape
         ):
@@ -70,7 +75,8 @@ def compare_tapes(paths, horizon):
         arms.append(
             {
                 "source_sha256": sha256(raw).hexdigest(),
-                "cycles": len(tape),
+                "bundles": len(tape),
+                "logical_scratch_words": logical_scratch,
                 "issues": counts,
                 "pooled_arithmetic": pooled,
                 "fixed_engine_slack": {
@@ -200,6 +206,7 @@ def main():
     parser.add_argument("--resource-floor-receipt", type=Path)
     parser.add_argument("--free-stores", type=int, default=0)
     parser.add_argument("--compare-tapes", nargs=2, type=Path)
+    parser.add_argument("--compare-logical", nargs=2, type=Path)
     parser.add_argument("--horizon", type=int)
     args = parser.parse_args()
     if not isfinite(args.budget) or args.budget <= 0:
@@ -219,6 +226,12 @@ def main():
         if args.horizon is None:
             parser.error("--horizon is required with --compare-tapes")
         report["physical_comparison"] = compare_tapes(args.compare_tapes, args.horizon)
+    if args.compare_logical:
+        if args.horizon is None:
+            parser.error("--horizon is required with --compare-logical")
+        report["logical_comparison"] = compare_tapes(
+            args.compare_logical, args.horizon, logical_second=True
+        )
     if not args.verify_only:
         report["results"] = solve(args.budget)
     print(json.dumps(report, sort_keys=True))
