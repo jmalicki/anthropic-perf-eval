@@ -83,7 +83,7 @@ impl SsaTickTockKernelBuilder {
             self.emit_packet_setup(self.config.spec.shallow_packet_table());
         }
         let record_tables: Vec<_> = self.config.spec.packet_records.iter()
-            .map(|record| record.table(self.config.spec.batch_size)).collect();
+            .map(|record| self.config.spec.packet_table(record)).collect();
         let mut tree_restores = std::collections::BTreeMap::<usize, Vec<_>>::new();
         let mut final_tree_restores = Vec::new();
         if self.config.spec.two_hop_stored_prefix() {

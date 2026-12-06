@@ -608,8 +608,18 @@ impl ProblemSpec {
         PacketTable { depth: 3, levels: 2, offset, aligned: false, reverse_rows: false, unit_carry: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
+    pub(super) fn packet_table(&self, record: &PacketRecord) -> PacketTable {
+        let mut table = record.unlinked_table(self.batch_size);
+        if let Some(placement) = table.bilinear.as_mut() {
+            placement.source_reverse_rows = self.packet_records.iter().any(|source| {
+                source.depth.checked_add(2) == Some(record.depth) && source.reverse_rows
+            });
+        }
+        table
+    }
+
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
-        self.packet_records.iter().find(|r| r.depth == depth).map(|r| r.table(self.batch_size))
+        self.packet_records.iter().find(|r| r.depth == depth).map(|r| self.packet_table(r))
     }
 
     pub(super) fn packet_record_uses(&self, depth: usize, group: usize) -> bool {
@@ -875,7 +885,7 @@ impl ProblemSpec {
     pub(super) fn record_pointer_source(&self, round: usize, group: usize) -> Option<PacketTable> {
         let depth = self.round_depth(round).checked_sub(2)?;
         let record = self.packet_records.iter().find(|r| r.depth == depth && r.continue_pointer)?;
-        let table = record.table(self.batch_size);
+        let table = self.packet_table(record);
         (round >= 2 && self.round_depth(round - 2) == depth
             && self.packet_group_reads(table, depth, group)
             && self.raw_gather_site(round, group))
@@ -1306,7 +1316,7 @@ impl ProblemSpec {
             let Some(users) = record.users.as_deref() else {
                 return Err(format!("packet record at depth {} beside the packet family needs explicit users", record.depth));
             };
-            let table = record.table(self.batch_size);
+            let table = self.packet_table(record);
             let covered = record.depth..record.depth + table.levels;
             for &g in users {
                 let in_deep = self.in_family(g) && deep.is_some_and(|t| g < self.packet_groups
@@ -1386,7 +1396,7 @@ impl ProblemSpec {
             return Err(format!("tree-resident packet record at depth {} covers the encoded gather level", record.depth));
         }
         for later in &self.packet_records[index + 1..] {
-            let source = later.table(self.batch_size);
+            let source = self.packet_table(later);
             let parents = 1usize << source.depth;
             let band = (parents - 1, parents - 1 + source.record_words() * parents);
             if overlaps(band) {
@@ -1408,7 +1418,7 @@ impl ProblemSpec {
         let Some(source) = self.packet_records.iter().find(|r| r.depth + 2 == record.depth) else {
             return fail("needs a packet record two levels up");
         };
-        let source_table = source.table(self.batch_size);
+        let source_table = self.packet_table(source);
         if self.family_active() {
             return fail("not beside the packet family");
         }
@@ -1442,7 +1452,7 @@ impl ProblemSpec {
         // includes index storage, even when it also extends into the values array.
         let mut others = std::collections::BTreeSet::new();
         for other in self.packet_records.iter().filter(|r| r.depth != record.depth) {
-            let t = other.table(self.batch_size);
+            let t = self.packet_table(other);
             if !t.shares_storage_with(table) {
                 continue;
             }
@@ -1521,7 +1531,7 @@ impl ProblemSpec {
             let bank_offset = TerminalTwoHop::PREFIX_INPUT_WORDS - self.batch_size;
             let bank = MemLocation::block(MemRegion::Values, bank_offset as i64, VLEN as u32);
             if self.packet_records.iter().any(|record|
-                record.table(self.batch_size).read_location().may_alias(&bank)
+                self.packet_table(record).read_location().may_alias(&bank)
             ) {
                 return fail("the early prefix transfer bank to be outside all packet reads");
             }
@@ -1530,7 +1540,7 @@ impl ProblemSpec {
         let cells = if stored_prefix { TerminalTwoHop::PREFIX_CELLS } else { TerminalTwoHop::CELLS };
         let mut fields = vec![false; cells];
         for record in &self.packet_records {
-            let table = record.table(self.batch_size);
+            let table = self.packet_table(record);
             for start in table.terminal_starts() {
                 let in_bounds = if stored_prefix {
                     -4 <= start && start + VLEN as i64 <= cells as i64
@@ -1654,7 +1664,7 @@ impl ProblemSpec {
                     return Err(format!("invalid shared record geometry: {record:?}"));
                 }
             }
-            let table = record.table(self.batch_size);
+            let table = self.packet_table(record);
             if record.reverse_rows
                 && (record.shared.is_some()
                     || record.anchor.is_some()
@@ -1805,7 +1815,7 @@ impl ProblemSpec {
                 }
             }
             for other in &self.packet_records[..i] {
-                let other_table = other.table(self.batch_size);
+                let other_table = self.packet_table(other);
                 let earlier = if other.depth < record.depth { other } else { record };
                 let depth_span = if earlier.shared.is_some() { 4 } else { 2 };
                 // Tree words each table holds (a lease's band or a tree-resident table's words):
@@ -1850,7 +1860,7 @@ impl ProblemSpec {
                 }
                 let backing = MemLocation::block(MemRegion::Values, bank.offset as i64, width as u32);
                 let packet_observer = self.packet_records.iter().any(|reader| {
-                    let table = reader.table(self.batch_size);
+                    let table = self.packet_table(reader);
                     let input = MemLocation::block(table.region, table.offset as i64, table.input_words() as u32);
                     input.may_alias(&backing) || table.read_location().may_alias(&backing)
                         || table.shared.is_some_and(|layout| table.shared_read_location(layout).may_alias(&backing))
