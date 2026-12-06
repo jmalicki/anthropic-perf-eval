@@ -45,7 +45,7 @@ def safe_origins(source, layout):
     return result
 
 
-def unplaced(source):
+def memory_projection(source):
     """Discard allocation and numeric clocks; memory-order dependencies remain SSA edges."""
     if any(subprogram_boundary(source)):
         raise ValueError("expected a closed, memory-observed program")
@@ -58,6 +58,13 @@ def unplaced(source):
         "ssa_ops": [{**op, "cycle": None} for op in source["ssa_ops"]],
         "vector_group_lanes": source["vector_group_lanes"],
     }
+
+
+def unplaced(source):
+    projected = memory_projection(source)
+    if not isinstance(source.get("auxiliary_uses"), list):
+        raise ValueError("SSA export must include its complete auxiliary_uses array")
+    return {**projected, "auxiliary_uses": source["auxiliary_uses"]}
 
 
 def certify(source):
@@ -75,7 +82,12 @@ def main():
     source = unplaced(json.loads(args.source.read_bytes()))
     frozen, local = certify(source)
     result, receipt = narrow_ssa(
-        source["ssa_ops"], source["vector_group_lanes"], frozen.keys() & local.keys(), args.mode, args.budget
+        source["ssa_ops"],
+        source["vector_group_lanes"],
+        frozen.keys() & local.keys(),
+        args.mode,
+        args.budget,
+        auxiliary_uses=source["auxiliary_uses"],
     )
     if result is None:
         raise SystemExit(receipt["status"])
