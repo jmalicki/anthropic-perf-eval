@@ -85,7 +85,17 @@ python "$study/native.py" replay "$out/original"
 python "$study/native.py" replay "$out/open"
 ```
 
-After replaying the original arm, the fixed-calendar control is:
+A successful native replay records SHA-256 digests of its model, assignment,
+and emitted SSA schedule. The fixed-calendar command checks those digests,
+checks that the model is the same export, and checks all original issue
+clocks against the assignment before selecting the constant. Replay the
+original arm again if its receipt predates these checks.
+
+```sh
+python -m pytest -q tests/test_resident_const_calendar.py
+```
+
+Run the fixed-calendar control after replaying the original arm:
 
 ```sh
 python "$study/fixed_calendar.py" "$out" 3

@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+from hashlib import sha256
 from pathlib import Path
 
 from cpsat_lab._model import load_model
@@ -29,16 +30,49 @@ def operation_indices(proto, alternatives):
     return indices
 
 
+def verified_baseline(export):
+    baseline = export / "original"
+    source = (export / "model.pb").read_bytes()
+    if (baseline / "model.pb").read_bytes() != source:
+        raise ValueError("original replay belongs to a different exported model")
+    assignment_data = (baseline / "solution.json").read_bytes()
+    schedule_data = (baseline / "schedule.json").read_bytes()
+    receipt = json.loads((baseline / "replay.json").read_bytes())
+    digests = {
+        "model.pb": sha256(source).hexdigest(),
+        "solution.json": sha256(assignment_data).hexdigest(),
+        "schedule.json": sha256(schedule_data).hexdigest(),
+    }
+    if receipt.get("proved") is not True or receipt.get("replay_artifacts") != digests:
+        raise ValueError("original replay artifacts do not match the verified native replay; rerun native.py replay")
+    return source, json.loads(assignment_data), json.loads(schedule_data)["ssa_ops"], digests
+
+
+def baseline_issue_variables(proto, assignment, ssa_ops):
+    if len(assignment) != len(proto.variables):
+        raise ValueError("assignment length differs from the native model")
+    issue_variables = {}
+    for index, variable in enumerate(proto.variables):
+        match = re.fullmatch(r"c(\d+)", variable.name)
+        if not match:
+            continue
+        operation = int(match[1])
+        if operation < len(ssa_ops):
+            if operation in issue_variables or ssa_ops[operation]["cycle"] != assignment[index]:
+                raise ValueError("baseline SSA issue clocks differ from the native assignment")
+            issue_variables[operation] = index
+    if len(issue_variables) != len(ssa_ops):
+        raise ValueError("the assignment does not contain every baseline issue clock")
+    return issue_variables.values()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path)
     parser.add_argument("word", type=int)
     parser.add_argument("--budget", type=float, default=2)
     args = parser.parse_args()
-    baseline = args.export / "original"
-    source = (args.export / "model.pb").read_bytes()
-    assignment = json.loads((baseline / "solution.json").read_bytes())
-    ssa_ops = json.loads((baseline / "schedule.json").read_bytes())["ssa_ops"]
+    source, assignment, ssa_ops, digests = verified_baseline(args.export)
     proto = cp_model_pb2.CpModelProto.FromString(source)
     groups = [list(c.exactly_one.literals) for c in proto.constraints if c.name.startswith("alt_one_")]
     if any(len(group) != 3 or assignment[group[0]] != 1 for group in groups):
@@ -60,10 +94,8 @@ def main():
         row.vars.append(group[2 if index == targets[0] else 0])
         row.coeffs.append(1)
         row.domain.extend([1, 1])
-    for index, variable in enumerate(proto.variables):
-        match = re.fullmatch(r"c(\d+)", variable.name)
-        if match and int(match[1]) < first_template:
-            variable.domain[:] = [assignment[index], assignment[index]]
+    for index in baseline_issue_variables(proto, assignment, ssa_ops):
+        proto.variables[index].domain[:] = [assignment[index], assignment[index]]
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 0
@@ -77,6 +109,7 @@ def main():
         (output / "model.pb").write_bytes(source)
     comparison = dict(
         word=args.word,
+        baseline_artifacts=digests,
         status=solver.status_name(status),
         cycles=solver.objective_value if solution else None,
         bound=solver.best_objective_bound,

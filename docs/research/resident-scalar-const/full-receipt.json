@@ -202,6 +202,11 @@
       },
       "proved": true,
       "protected_frame": true
+    },
+    "baseline_artifacts": {
+      "model.pb": "04fa74571751fd616626c38dc179dc7b7c0b2bd10adb1c55cfb1c7fedd154c9f",
+      "solution.json": "f0758e38469f14784ae1f33a3e8716b64c4e16e08221181477d5ab5c8ed90b28",
+      "schedule.json": "45aeb5a081f103acf4a7e5cbba6c601ac90be75eca6fc045bd626ddcc0d04686"
     }
   },
   "rebased_verification": {

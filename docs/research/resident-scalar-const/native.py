@@ -43,10 +43,12 @@ def main():
         force_zero_gap=True,
         address_forms={f"r3.g{i}": form for i, form in enumerate(plan["incumbent"]["address_encoding"])},
     )
+    replay_inputs = {}
     if args.mode == "export":
         os.environ.update(CPSAT_EXPORT_ONLY="1", CPSAT_EXPORT_MODEL=str(output / "model.pb"))
     else:
         os.environ["CPSAT_REPLAY_DIR"] = str(output)
+        replay_inputs = {name: (output / name).read_bytes() for name in ("model.pb", "solution.json")}
     schedule = output / "schedule.json"
     try:
         instrs, stats = build_kernel_with_args(
@@ -59,9 +61,13 @@ def main():
     if args.mode == "export":
         raise RuntimeError("expected model export without a solve")
     tape = dict(instrs=instrs, forest_height=10, batch_size=256, rounds=16, values_only=True)
-    checked = check(tape, json.loads(schedule.read_bytes()))
+    schedule_data = schedule.read_bytes()
+    checked = check(tape, json.loads(schedule_data))
     if not checked.ok:
         raise ValueError(checked.findings[:5])
+    if any((output / name).read_bytes() != data for name, data in replay_inputs.items()):
+        raise ValueError("native replay inputs changed during verification")
+    replay_inputs["schedule.json"] = schedule_data
     kernel = output / "kernel.json"
     kernel.write_text(json.dumps(tape, separators=(",", ":")) + "\n")
     receipt = dict(
@@ -70,6 +76,7 @@ def main():
         admitted=dict(stats["transform_sites"])["resident-scalar-const"],
         counts=dict(Counter(engine for bundle in instrs for engine, slots in bundle.items() for _ in slots)),
         proved=True,
+        replay_artifacts={name: sha256(data).hexdigest() for name, data in replay_inputs.items()},
         protected_frame=report(kernel, spec="frame-preserving", layouts="all")["ok"],
     )
     (output / "replay.json").write_text(json.dumps(receipt, indent=2) + "\n")
