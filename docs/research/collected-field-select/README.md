@@ -2,7 +2,8 @@
 
 `--transform collected-field-select-delta` offers the existing native
 `SelectChoice` encodings for a Boolean select of two assembled packet
-columns. The pass follows scalar identity copies to their source fields.
+columns. The pass follows literal-zero copies and adds of the immutable reserved
+zero to their source fields.
 Each lane's two fields must come from the same VLOAD, and the
 [correlated field proof](../uniform-vload-fields/README.md) must give
 one common nonzero 32-bit displacement across all eight lanes. In that case
@@ -11,16 +12,16 @@ arithmetic. The FLOW arm uses the original operands.
 
 `--transform collected-field-select-fma` commits the same proof to ordinary
 VALU SSA before scheduling. Dead-code elimination can then drop the unused
-column if it has no other readers. Both modes share the materialized
-displacement. A new scalar constant or vector broadcast occupies its normal
-slot. In the open menu both columns' SSA producers remain materialized,
+column if it has no other readers. Each distinct displacement costs one shared scalar LOAD literal and vector
+broadcast. In the open menu both columns' SSA producers remain materialized,
 including the column the direct FMA does not read. Packet reads stay in place
 under both transformations.
 
 The Rust controls replay the entire memory image on both header layouts,
 including with true and false lanes in the same bundle. Negative controls
-cover a mismatched lane displacement and a predicate that can be greater
-than one. The closed and open menus use one CP-SAT worker, seed 0, one
+cover a mismatched lane displacement, a predicate that can be greater than
+one, a zero-valued copy with a faulting ancestor, and a constant menu that
+would materialize the wrong mask. The closed and open menus use one CP-SAT worker, seed 0, one
 deterministic unit per solve, LOAD constants, and VALU shifting disabled.
 The open test also fixes the native FMA encoding in a separate solve to
 exercise that lowering and its scratch lifetimes.

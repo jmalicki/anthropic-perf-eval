@@ -37,7 +37,7 @@ struct Site {
     consecutive: Option<(VReg, VReg)>,
 }
 
-fn constant_producers<'a>(graph: &SsaGraph<'a>) -> HashMap<i64, &'a SsaOp> {
+pub(super) fn constant_producers<'a>(graph: &SsaGraph<'a>) -> HashMap<i64, &'a SsaOp> {
     let mut first = HashMap::new();
     for op in graph.ops {
         if let Some(value) = op.produces_constant {
@@ -94,7 +94,7 @@ fn total_program(graph: &SsaGraph, facts: &ValueFacts, layout: &MemoryLayout) ->
 /// The CP-SAT constant lowerer looks up the first producer tagged with a
 /// numeric value. Prove each selectable scalar encoding in that name space
 /// before using the nominal constants for predicates, addresses or offsets.
-fn valid_constant_menus(
+pub(super) fn valid_constant_menus(
     graph: &SsaGraph,
     zero: Option<VReg>,
     facts: &ValueFacts,

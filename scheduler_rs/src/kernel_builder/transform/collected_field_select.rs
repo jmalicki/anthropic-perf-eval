@@ -1,33 +1,46 @@
 //! Use a proved displacement between collected packet fields in a native SelectChoice.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, Opcode, Operand, VReg, VLEN};
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::boolean_select_fma::boolean_definition;
 use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, sub, RuleReport};
+use super::supplied_affine_select::{constant_producers, valid_constant_menus};
 use super::surgery::{Finished, Stamp, Surgery};
 use super::values::{reserved_zero_vector_equality, MemoryLayout, ValueFacts};
 
 /// Recognize a packet lane, optionally routed through a scalar copy into a
 /// contiguous assembled column. Only explicit, value-preserving copies qualify.
-fn packet_field(graph: &SsaGraph, facts: &ValueFacts, mut lane: VReg, mut before: usize) -> Option<(usize, usize)> {
+fn packet_field(graph: &SsaGraph, zero: Option<VReg>, mut lane: VReg, mut before: usize) -> Option<(usize, usize)> {
     while let Some(index) = graph.def_index(lane) {
         if index >= before {
             return None;
         }
         let copy = &graph.ops[index];
+        if copy.trace_id.is_some()
+            || copy.produces_constant.is_some()
+            || copy.keep_live.is_some()
+            || copy.live_out
+            || copy.earliest_issue.is_some()
+            || copy.packet_address_alternative
+            || copy.select_choice_parent.is_some()
+            || !copy.vselect_only_deps.is_empty()
+            || !copy.fma_only_deps.is_empty()
+        {
+            return None;
+        }
         lane = match (copy.engine, copy.opcode, copy.srcs.as_slice()) {
             (Engine::Alu, Opcode::Add, [Operand::VReg(a), Operand::VReg(b)])
-                if a.is_scalar() && b.is_scalar() && facts.value(graph, *b) == Some(0) =>
+                if a.is_scalar() && b.is_scalar() && Some(*b) == zero =>
             {
                 *a
             }
             (Engine::Alu, Opcode::Add, [Operand::VReg(a), Operand::VReg(b)])
-                if a.is_scalar() && b.is_scalar() && facts.value(graph, *a) == Some(0) =>
+                if a.is_scalar() && b.is_scalar() && Some(*a) == zero =>
             {
                 *b
             }
@@ -44,7 +57,7 @@ fn packet_field(graph: &SsaGraph, facts: &ValueFacts, mut lane: VReg, mut before
 
 fn column_displacement(
     graph: &SsaGraph,
-    facts: &ValueFacts,
+    zero: Option<VReg>,
     bounds: &AddressBounds<'_>,
     select: usize,
     yes: VReg,
@@ -60,8 +73,8 @@ fn column_displacement(
     }
     let mut common = None;
     for (&left, &right) in left.iter().zip(right) {
-        let (left_packet, left_field) = packet_field(graph, facts, left, select)?;
-        let (right_packet, right_field) = packet_field(graph, facts, right, select)?;
+        let (left_packet, left_field) = packet_field(graph, zero, left, select)?;
+        let (right_packet, right_field) = packet_field(graph, zero, right, select)?;
         if left_packet != right_packet {
             return None;
         }
@@ -97,6 +110,10 @@ fn candidates(
         };
         if op.delta_vreg.is_some()
             || op.select_choice_parent.is_some()
+            || op.produces_constant.is_some()
+            || op.packet_address_alternative
+            || !op.vselect_only_deps.is_empty()
+            || !op.fma_only_deps.is_empty()
             || !bits.contains(pred)
             || !valid_operand_kinds(op)
             || op.trace_id.is_some()
@@ -107,7 +124,7 @@ fn candidates(
         {
             continue;
         }
-        if let Some(delta) = column_displacement(graph, facts, bounds, index, *yes, *no) {
+        if let Some(delta) = column_displacement(graph, zero, bounds, index, *yes, *no) {
             sites.push((index, delta));
         }
     }
@@ -136,11 +153,18 @@ pub(crate) fn apply_collected_field_select(
         return Ok((program, report));
     }
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-    if program.zero_vreg.is_some_and(|zero| graph.def_index(zero).is_some() || graph.element_of(zero).is_some()) {
+    if program
+        .zero_vreg
+        .is_some_and(|zero| !zero.is_scalar() || graph.def_index(zero).is_some() || graph.element_of(zero).is_some())
+    {
         report.refused = Some("collected-field select requires an immutable reserved zero".into());
         return Ok((program, report));
     }
     let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    if !valid_constant_menus(&graph, program.zero_vreg, &facts, &constant_producers(&graph)) {
+        report.refused = Some("collected-field select requires proved constant encodings".into());
+        return Ok((program, report));
+    }
     let bounds = AddressBounds::compute(&graph, &facts, &layout);
     let sites: Vec<_> = candidates(&graph, &facts, &bounds, program.zero_vreg)
         .into_iter()
@@ -154,11 +178,22 @@ pub(crate) fn apply_collected_field_select(
     let n_sites = sites.len();
     let before = dce_counts(&program);
     let mut edit = Surgery::new(program)?;
+    let mut deltas = HashMap::new();
     for (index, mut replacement, delta) in sites {
         let old = counts_of([&replacement]);
-        // The recognized operands are defined strictly before this select.
-        let setup_stamp = Stamp::default();
-        let setup = edit.vector_constant(i64::from(delta as u32), index - 1, &setup_stamp, &setup_stamp);
+        let setup = *deltas.entry(delta).or_insert_with(|| {
+            // Materialize a pure literal. Reusing an existing tagged value
+            // could add unrelated dependencies when its ALU encoding runs.
+            let stamp = Stamp::default();
+            let scalar = edit.fresh(false);
+            let vector = edit.fresh(true);
+            let word = i64::from(delta as u32);
+            let literal = SsaOp::new(0, Engine::Load, Opcode::Const, Some(scalar), vec![Operand::Imm(word)]);
+            let broadcast = SsaOp::new(0, Engine::Valu, Opcode::Vbroadcast, Some(vector), vec![Operand::VReg(scalar)]);
+            edit.insert_before(index, literal, &stamp);
+            edit.insert_before(index, broadcast, &stamp);
+            vector
+        });
         replacement.sub_temp_vreg = None;
         if force_fma {
             replacement.engine = Engine::Valu;
@@ -204,7 +239,7 @@ mod tests {
     const NODES: usize = 127;
     const BATCH: usize = 64;
 
-    fn fixture(mask: i64, different_lane: bool) -> SsaProgram {
+    fn fixture(mask: i64, different_lane: bool, computed_copy_zero: bool) -> SsaProgram {
         let mut emit = SsaEmitContext::new();
         let zero = emit.reserve_zero_vreg();
         let mut header = |word| {
@@ -224,6 +259,18 @@ mod tests {
         emit.emit_vstore(indices, table);
         emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
         let raw = emit.emit_vload(values);
+        let copy_zero = if computed_copy_zero {
+            let divisor = emit.decompose_vector(raw)[0];
+            let one = emit.emit_const_choice(1);
+            let quotient = emit.emit_alu(Opcode::Div, one, divisor);
+            // Preserve the division independently. Skipping the true column
+            // must not advance the output store across a possible trap.
+            emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
+            emit.emit_store(values, quotient);
+            emit.emit_alu(Opcode::And, quotient, zero)
+        } else {
+            zero
+        };
         let mask = emit.emit_const_choice(mask);
         let mask = emit.emit_vbroadcast(mask);
         let bit = emit.emit_valu(Opcode::And, raw, mask);
@@ -234,7 +281,7 @@ mod tests {
             let packet = emit.emit_vload(indices);
             let fields = emit.decompose_vector(packet);
             let field = if different_lane && index == 7 { 2 } else { 0 };
-            emit.emit_alu_into(Opcode::Add, fields[field], zero, yes_lane);
+            emit.emit_alu_into(Opcode::Add, fields[field], copy_zero, yes_lane);
             emit.emit_alu_into(Opcode::Add, fields[field + 1], zero, no_lane);
         }
         let chosen = emit.emit_select_choice(bit, yes, no);
@@ -267,7 +314,7 @@ mod tests {
     #[test]
     fn signed_delta_preserves_memory_and_forced_arm_drops_one_column() {
         let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
-        let original = fixture(1, false);
+        let original = fixture(1, false, false);
         let (offered, report) = apply_collected_field_select(clone_program(&original), layout, false).unwrap();
         assert_eq!(report.n_sites(), 1, "{report:?}");
         let select = offered.ops.iter().find(|op| op.opcode == Opcode::SelectChoice).unwrap();
@@ -299,7 +346,7 @@ mod tests {
         use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
         use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
 
-        let original = fixture(1, false);
+        let original = fixture(1, false, false);
         for (rule, select_choice_mode) in [
             (None, SelectChoiceMode::Optimize),
             (Some(TransformKind::CollectedFieldSelectFma), SelectChoiceMode::Optimize),
@@ -359,9 +406,25 @@ mod tests {
     }
 
     #[test]
-    fn refuses_mixed_displacements_or_nonboolean_predicate() {
+    fn refuses_a_false_constant_alternative_in_the_predicate() {
+        use crate::types::ConstEncoding;
+
+        let mut original = fixture(1, false, false);
+        let mask = original.ops.iter_mut().find(|op| op.produces_constant == Some(1)).unwrap();
+        mask.const_alternatives = Some(vec![
+            ConstEncoding::Load,
+            ConstEncoding::AddImm { value: 1 },
+            ConstEncoding::Add { a_value: 8, b_value: 8 },
+        ]);
         let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
-        for original in [fixture(1, true), fixture(3, false)] {
+        let (_, report) = apply_collected_field_select(original, layout, false).unwrap();
+        assert_eq!(report.refused.as_deref(), Some("collected-field select requires proved constant encodings"));
+    }
+
+    #[test]
+    fn refuses_mixed_displacements_nonboolean_predicate_or_effectful_zero_copy() {
+        let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
+        for original in [fixture(1, true, false), fixture(3, false, false), fixture(1, false, true)] {
             let before = original.ops.len();
             let (after, report) = apply_collected_field_select(original, layout, true).unwrap();
             assert_eq!(report.n_sites(), 0);
