@@ -27,9 +27,22 @@ a future path proof could safely recover those cases. An opt-in
 `--cpsat-affine-select-loaded` path now attempts this proof for four private
 lane packs whose corresponding fields come from the same packet in each lane.
 All lanes must prove the same two differences, and both weight vectors must
-already be live; otherwise the original program remains. This integration and
-its emitter-constructed native SSA fixture have not yet compiled or run.
-No full-kernel scheduler transfer or performance claim follows from them.
+already be live; otherwise the original program remains. Every defined vector
+must have eight unique scalar lanes with no scalar definer or other defined
+vector owner; read-only assembled vectors remain allowed. This conservative
+guard applies to the whole proof graph, including upstream value provenance.
+
+The emitter-constructed typed-table fixture was checked by the hosted Rust
+job at source `7cd3206c`, using the native CP-SAT scheduler, one worker, seed
+zero and a two-unit deterministic budget per arm. The original, forced affine,
+and open arms proved 12, 10 and 10 cycles respectively, with matching bounds;
+their deterministic times to proof were 0.175307583, 0.028396127 and
+0.393543201. Full-memory interpreter replay passed for both implementations,
+two header layouts and three input seeds. The checked fixture includes table
+stores and their memory ordering; it is not the full native export. The
+[hosted Rust log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47590326465/job/145895029163)
+contains the three solver receipts. No full-kernel transfer or physical replay
+claim follows from this fixture.
 
 The immutable-zero condition is required even for a Load-only ConstChoice:
 the optimizing scheduler can introduce an AddImm encoding. The edge check is
