@@ -178,6 +178,7 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
 
             SsaOpDebugOut {
                 id: op.id,
+                vstore_padding: (op.vstore_padding != 0).then_some(op.vstore_padding),
                 engine: op.engine.as_str().to_string(),
                 opcode: op.opcode.as_str().to_string(),
                 dest: op.dest.as_ref().map(|v| {
@@ -304,6 +305,9 @@ struct SsaOpBulkMoveOut {
 #[derive(Serialize)]
 struct SsaOpDebugOut {
     id: usize,
+    /// Full-width VSTORE lanes with deliberately unspecified data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vstore_padding: Option<u8>,
     engine: String,
     opcode: String,
     dest: Option<String>, // VReg as string

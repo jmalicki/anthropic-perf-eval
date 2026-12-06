@@ -105,6 +105,7 @@ pub fn apply_transform_with(
         TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
         TransformKind::HeaderRead => rule_outcome(apply_header_read(program, layout()?)?),
         TransformKind::HeaderLoadForward => rule_outcome(apply_header_load_forward(program, layout()?)?),
+        TransformKind::DeadVstorePadding => rule_outcome(crate::kernel_builder::transform::dead_vstore_padding::apply_dead_vstore_padding(program, layout()?, &crate::kernel_builder::memory_contract::benchmark::frame_preserving())?),
         TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
         TransformKind::LoadedAddressField => rule_outcome(
             crate::kernel_builder::transform::loaded_address_field::apply_loaded_address_field(program, layout()?)?,
@@ -382,6 +383,13 @@ impl Pass for TransformPass {
                 )?;
                 ctx.shared_route_report = Some(report);
                 (program, outcome)
+            } else if t == TransformKind::DeadVstorePadding {
+                let b = batch_size.ok_or("dead-vstore-padding requires the batch size")?;
+                let n = n_nodes.ok_or("dead-vstore-padding requires the tree size")?;
+                let contract = ctx.memory_contract.as_ref().ok_or("dead-vstore-padding requires a memory contract")?;
+                rule_outcome(crate::kernel_builder::transform::dead_vstore_padding::apply_dead_vstore_padding(
+                    program, MemoryLayout::problem_with_tree(n, b), &contract.contract
+                )?)
             } else if t == TransformKind::PureCse {
                 let (p, report, stats) = apply_pure_cse(
                     program,
@@ -414,6 +422,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::CoalesceLoads) => " (no eligible contiguous scalar loads)".into(),
                         (None, TransformKind::HeaderRead) => " (no early header load or zero-offset address)".into(),
                         (None, TransformKind::HeaderLoadForward) => " (no repeated read from an earlier live header vector)".into(),
+                        (None, TransformKind::DeadVstorePadding) => " (no unobservable VSTORE lane producers)".into(),
                         (None, TransformKind::PointerIncrements) => " (no pointer + 8k address to rebase)".into(),
                         (None, TransformKind::MemoryForward) => " (no eligible store-to-load forwarding pair)".into(),
                         (None, TransformKind::LoadedAddressField) => " (no proved packet field for an exclusive address pack)".into(),

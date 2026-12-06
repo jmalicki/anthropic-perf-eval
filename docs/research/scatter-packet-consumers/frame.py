@@ -3,7 +3,7 @@
 from scripts.research.frame_provenance import Word, bundle_effect, commit, constant, N
 
 
-def prove(code, header_size, accesses=None, *, definite_writes=None):
+def prove(code, header_size, accesses=None, *, definite_writes=None, before_bundle=None):
     tree = header_size
     slab = tree + 2047
     hdr = [16, 2047, 256, 10, tree, slab, slab + 256, slab + 512][:header_size]
@@ -13,6 +13,8 @@ def prove(code, header_size, accesses=None, *, definite_writes=None):
     memory[slab : slab + 256] = [constant(0)] * 256
     refine = {}
     for t, b in enumerate(code):
+        if before_bundle is not None:
+            before_bundle(t, b, scratch)
         # Preserve the common input of a shifted affine record address and its gap.
         slots = b.get("valu", [])
         if (

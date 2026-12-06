@@ -17,6 +17,7 @@ from .boolean_separator import (
     audit_boolean_separator,
     project_boolean_separator,
 )
+from .case_floor import apply_case_issue_floor, case_issue_floor
 from .choice_readiness import ReadinessGroup, factor_choice_readiness
 from .choice_windows import choice_window_bound
 from .clock_lags import ClockLag, project_bounded_lags
@@ -71,8 +72,10 @@ __all__ = [
     "WindowCover",
     "add_linear_aggregation",
     "add_unit_window_cover",
+    "apply_case_issue_floor",
     "audit_boolean_separator",
     "build_boolean_lp",
+    "case_issue_floor",
     "check_boolean_lp_bound",
     "check_boolean_lp_point",
     "choice_window_bound",
