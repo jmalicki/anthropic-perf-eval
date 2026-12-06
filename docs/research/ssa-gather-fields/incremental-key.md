@@ -36,8 +36,7 @@ expression.
 The two existing partials are R3 groups 0 and 1: source ops 1664 and 1667 are
 VSELECT expressions with the required Boolean truth table, already live at the
 last-bit read. They are among the 60 without a three-key cut. Their reuse would
-avoid one new vector FMA, but still requires a final key operation, allocation
-and a valid dispatch lowering. The buffer screen reserves an eight-word
+avoid one new vector FMA. In these two cases the final key also already exists: source operations 2148 and 2150 produce the exact full key, and all eight physical lanes remain live at the dispatch cut. The buffer screen reserves an eight-word
 contiguous lifetime from prefix write to prospective dispatch cut, including
 the added reads of the first two bits, the last bit and a proven existing
 vector-two. It preserves all original source scratch reads and writes. It does
@@ -98,12 +97,30 @@ new distributed prefix under the same resident-input assumption. The existing
 partial ties it in pooled lanes but changes the engine mix. Four pair-prefix
 words and the contiguous partial/result vector also need valid live ranges.
 
-This is a source-bound eligibility and cost audit, not a native SSA rewrite,
-a matched CP-SAT result, or a physical replay. A next compiler change would
+This is a source-bound eligibility and cost audit, not a native SSA rewrite. A next compiler change would
 need to form or reuse a typed partial at its actual source definitions, prove
 Boolean/overflow semantics and all retained readers, allocate the prefix and
 case-target words, and re-schedule the complete dispatch with every setup,
 memory dependency and original alternative intact.
+
+## Borrowing a complete existing key
+
+The two supported partials both already feed a full-key vector in this source. The [physical replay receipt](borrowed-key-replay.json) records the matched fixed-calendar runs.
+Their exact eight-word physical versions survive at their respective dispatch
+cuts. An offline splice borrows those values unchanged and pays for the header
+read, three record VLOADs, masking, target arithmetic and all four dispatch
+families. For each site the source 883-cycle calendar becomes 899 cycles;
+both ABIs passed whole-memory and reference replay for five seeds. This is a
+physical fixed-calendar experiment, not a native compiler transform.
+
+A fixed-exterior retiming graph covering source ticks [32,65) has a feasible
+33-tick original calendar and a 39-tick lower bound for either borrowed-key
+variant. For the first site, one-worker seed-zero CP-SAT at two deterministic
+units proved original 33 and open 33 (choosing original); the forced dispatch
+found 42 with bound 39. All three resulting tapes replayed on both ABIs for four
+seeds, with total cycles 883, 892 and 883 respectively. This compares exact
+physical issue identities under the graph's conservative scratch and memory
+dependencies; it is not an unrestricted compiler optimum. For the second site, original and open again proved 33; forced found 46 with bound 39. Its emitted physical tape replays at 896 cycles on both ABIs, matching the model. One otherwise idle tick is explicitly filled by a self-preserving FLOW add-immediate, adding one FLOW issue. The checked regional receipts and adapter remain task-local pending integration of the regional driver.
 
 ## Reproduce
 
@@ -114,5 +131,7 @@ following recomputes the receipt byte for byte without running a solver:
 ```sh
 PYTHONPATH=.:docs/research/ssa-gather-fields python docs/research/ssa-gather-fields/incremental_key.py \
   "$SSA" "$KERNEL" --verify-receipt docs/research/ssa-gather-fields/incremental-key-receipt.json
+PYTHONPATH=.:docs/research/ssa-gather-fields python docs/research/ssa-gather-fields/borrowed_key_emit.py \
+  "$SSA" "$KERNEL" --out NEW_RECEIPT.json --tape-directory NEW_TAPE_DIR
 python -m pytest -q tests/test_incremental_dispatch_key.py
 ```

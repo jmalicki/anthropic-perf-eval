@@ -13,7 +13,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from packed_placement import Physical, SLOT_LIMITS, WIDTH, discover, first_fit
+from packed_placement import Physical, SLOT_LIMITS, WIDTH, discover, first_fit, plans
 from verification.ssa_equivalence import Layout, recorded_shape
 
 SSA_SHA = "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b"
@@ -172,6 +172,58 @@ def inspect(physical, candidates):
             if first_live is not None:
                 available_prefixes.append({"op": op, "base": base, "last_bit_tick": first_live, "writer": list(writer)})
 
+        prefix_regs = {
+            reg({"VReg": {"id": int(physical.ssa[op]["dest"][1:-2]), "width": "vector"}}) for op in source_prefixes
+        }
+        two_regs = {(int(physical.ssa[op]["dest"][1:-2]), "vector") for op, _, _ in twos}
+        last_op = physical.ssa[keys[2]]
+        last_reg = (int(last_op["dest"][1:-2]), "vector")
+        full_keys = []
+        for op in physical.ssa.values():
+            src = op.get("srcs", [])
+            if (
+                (op["engine"], op["opcode"]) != ("valu", "multiply_add")
+                or len(src) != 3
+                or not (op.get("dest") or "").endswith("_v")
+                or reg(src[2]) != last_reg
+            ):
+                continue
+            a, b = reg(src[0]), reg(src[1])
+            if not ((a in prefix_regs and b in two_regs) or (b in prefix_regs and a in two_regs)):
+                continue
+            if op["id"] not in physical.refs:
+                continue
+            writer = physical.refs[op["id"]]
+            base = physical.vector(op["id"])
+            if physical.effects[writer][0] != set(range(base, base + WIDTH)):
+                continue
+            live = [
+                t
+                for t in range(table_ready, latest + 1)
+                if all(physical.reaches(base + lane, t) == writer for lane in range(WIDTH))
+            ]
+            if not live:
+                continue
+            # Run the existing full consumer/scratch checks with this single
+            # proved full-key version borrowed at the cut. Its legacy bit
+            # inputs are not used by this eligibility probe.
+            previous = physical.key_versions
+            physical.key_versions = lambda _keys, _cover: [(base, (writer,) * WIDTH)] * 3
+            try:
+                proposed = list(plans(physical, candidate, Counter()))
+            finally:
+                physical.key_versions = previous
+            safe = [p for p in proposed if writer not in p.removed]
+            full_keys.append(
+                {
+                    "op": op["id"],
+                    "base": base,
+                    "writer": list(writer),
+                    "live_cuts": live,
+                    "placed_cuts": [p.cut for p in safe],
+                }
+            )
+
         removed = {physical.refs[op] for op in candidate["source_vloads"]}
         removed.update(physical.refs[port["child_select"]] for port in candidate["consumer_ports"])
         address_slots = {physical.refs[op] for op in cover}
@@ -256,6 +308,8 @@ def inspect(physical, candidates):
         counts["scratch_possible_ignoring_slots"] += scratch_witness is not None
         counts["source_equivalent_prefix"] += bool(source_prefixes)
         counts["source_prefix_still_live"] += bool(available_prefixes)
+        counts["source_full_key_live"] += bool(full_keys)
+        counts["source_full_key_scratch_placed"] += any(key["placed_cuts"] for key in full_keys)
         counts["exclusive_address_cover"] += exclusive
         counts["prefix_slot_after_conditional_retirement"] += bool(reclaimed_prefix)
         counts["last_slot_after_conditional_retirement"] += bool(reclaimed_last)
@@ -270,6 +324,7 @@ def inspect(physical, candidates):
                 "scratch_witness": scratch_witness,
                 "source_equivalent_prefix_ops": source_prefixes,
                 "source_prefixes_live_at_last_bit": available_prefixes,
+                "source_full_keys": full_keys,
                 "exclusive_address_cover": exclusive,
                 "retirement_two_slots": reclaimed_pair,
                 "witness": witness,
