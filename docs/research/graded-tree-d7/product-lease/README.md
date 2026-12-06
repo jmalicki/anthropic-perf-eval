@@ -37,3 +37,25 @@ cmp "$s/placement.json" "$out/placement.json"
 PYTHONPATH=. python "$s/check.py" "$out/source.json" "$out/audit.json" "$out/placement.json"
 PYTHONPATH=. python "$s/suppliers.py" "$out/source.json" "$out/audit.json" "$out/placement.json" > "$out/retimed-stage.json"
 ```
+
+## Physical producer and path-correlated checks
+
+[PR #815](https://github.com/jmalicki/anthropic-perf-eval/pull/815) materializes all 40 records and consumes their four outgoing pointer fields. The best of its original emitted calendars takes 1,354 cycles. Reapplying the first-use scheduler and scratch allocator gives **998 cycles**, with a peak of 1,158 live scratch words. It checks 147,456 reaching reads and preserves the producer's written memory on both ABIs. All eight machine replays and all nine vendored tests pass at 998. With the same two-unit deterministic budget used on the 886 control, CP-SAT returned 998 with a lower bound of 996 on this fixed physical graph, consuming 2.819272 deterministic units. The first incumbent appeared at 0.016196.
+
+The four-field implementation removes the arithmetic used to reconstruct each R7 address. It also copies four scalar fields from each of 256 independent D5 loads into contiguous vector operands, charging 1,024 scalar copies. Across the complete program it executes 11,898 ALU and 5,146 VALU issues, or 53,066 arithmetic lanes. This is 624 more than the 886 control. Its current scalar encoding alone needs at least 992 cycles, even with scratch rebinding. Between these two complete programs the 886 control therefore wins regardless of the remaining two cycles of fixed-graph search on the 998 tape. The choice of how to move the loaded fields to the next vector consumer changes that conclusion.
+
+The physical verifier follows actual instructions, bundle read/write timing and possible memory origins. At each mapped load it proves that the candidate's address is the prescribed function of the source address **on the same input**. It compares every demanded payload to the source at that address. Only then can both runs use a shared symbolic result for that read. For a stored pointer the checker additionally proves its actual memory word equals the header-relative continuation on every admitted D5 row. Fresh independent values stand in for unobserved padding. The paired branch proof uses 32-bit Z3 bit-vectors with arbitrary words standing in for shared hash expressions. It checks all 256 final Values and prohibits writes to the header or the protected Tree suffix. A negative control swaps the last R7 select's data arms. The possible addresses remain the same; the correlated check produces a counterexample.
+
+On each ABI the vector and compacted vector tapes use nine distinct UNSAT queries for 1,536 address obligations after renaming equivalent variables. The scalar and hybrid tapes use 36. All four have 256 structurally equal final Values terms per ABI. The independent earlier lifetime receipts can also be reproduced without the full producer. [Physical digests and solver receipt](physical-proof.json)
+
+Set `consumer` to the output directory of the [physical producer at d90ce84c](https://github.com/jmalicki/anthropic-perf-eval/blob/d90ce84c10218e5604b7f2d294b9c100407d5975/docs/research/graded-tree-d7/product-lease/consumer.md). Use the following checks on its packed tape and the original tagged source. Run the final CP-SAT command under the repository solver slot.
+
+```sh
+PYTHONPATH=. python "$s/verify_tape.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$consumer/packed.json" "$consumer/packed-provenance.json"
+PYTHONPATH=. python "$s/reject_swapped_route.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$consumer/packed.json" "$consumer/packed-provenance.json"
+study="$PWD/docs/research/graded-tree-d7"
+(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/first_use_retime.py" "$consumer/packed.json" "$out/998.json")
+PYTHONPATH=. python "$study/pure_replay.py" "$out/998.json"
+PYTHONPATH=. python "$study/pure_replay.py" "$out/998.json" --grader
+(cd "$retimer" && PYTHONPATH=. python docs/research/vectorize-scalar-users/full.py "$out/998.json" "$out/fixed-998" --arms original --budget 2)
+```
