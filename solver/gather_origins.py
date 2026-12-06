@@ -1,0 +1,248 @@
+"""Solve for affine address origins on typed SSA before scheduling or scratch allocation."""
+
+from dataclasses import dataclass
+from math import isfinite
+from typing import Any
+from ortools.sat.python import cp_model
+
+from problem import VLEN
+
+
+@dataclass(frozen=True)
+class Word:
+    constant: int | None
+    shift: int
+
+
+def signed(x):
+    modulus = 2**32
+    return (x + modulus // 2) % modulus - modulus // 2
+
+
+def typed_words(reg, vector, lanes):
+    if not vector:
+        return (reg,)
+    # A vector with no explicit scalar aliases still has distinct virtual words.
+    return tuple(lanes.get(str(reg), [(reg, i) for i in range(VLEN)]))
+
+
+def instruction_words(op, lanes):
+    src = [
+        typed_words(arg["VReg"]["id"], arg["VReg"]["width"] == "vector", lanes) for arg in op["srcs"] if "VReg" in arg
+    ]
+    name = op.get("dest")
+    dst = typed_words(int(name[1:].split("_")[0]), name.endswith("_v"), lanes) if name else ()
+    return dst, src
+
+
+def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budget=2):
+    """Rewrite a closed, well-formed SSA program. safe_windows certifies the entire original read.
+
+    The interface takes logical operations and vector lanes only. Every explicit
+    reader counts, even when its result later dies. Traces and keep-live metadata
+    are outside this closed, memory-observed interface.
+    """
+    if not isfinite(budget) or budget <= 0:
+        raise ValueError("expected a positive deterministic budget")
+    if len({op["id"] for op in ops}) != len(ops):
+        raise ValueError("duplicate SSA operation identity")
+    if mode not in ("original", "all", "open"):
+        raise ValueError("unknown narrowing mode")
+    if any(op.get("trace_id") is not None or op.get("keep_live") for op in ops):
+        raise ValueError("explicit intermediate observations require a separate contract")
+    # Only the structured, straight-line load/store IR is supported. Additional
+    # effects (control transfers, offset loads, external calls) need their own rules.
+    valid = {
+        "load": ("const", "const_choice", "vload", "load"),
+        "store": ("store", "vstore"),
+        "flow": ("select", "select_choice", "demanded_packet_select", "vselect", "add_imm"),
+    }
+    for op in ops:
+        if op["engine"] not in ("alu", "valu", *valid) or (
+            op["engine"] in valid and op["opcode"] not in valid[op["engine"]]
+        ):
+            raise ValueError("unsupported effects")
+        if op["engine"] != "store" and not op["dest"]:
+            raise ValueError("expected a single SSA result")
+    statements = [(op, *instruction_words(op, lanes)) for op in ops]
+    definitions = {}
+    for position, (_, dst, _) in enumerate(statements):
+        for word in dst:
+            if word in definitions:
+                raise ValueError("overlapping SSA definitions")
+            definitions[word] = position
+    for position, (_, _, inputs) in enumerate(statements):
+        if any(definitions.get(word, -1) >= position for operand in inputs for word in operand):
+            raise ValueError("SSA operand is used before definition")
+    readers = {w for _, _, src in statements for arg in src for w in arg}
+    protected = set()
+    # Keep vectors with no existing scalar definition for the surviving lane.
+    for op in ops:
+        if op["opcode"] == "vload" and op["dest"][1:].split("_")[0] not in lanes:
+            protected.add(op["id"])
+    model = cp_model.CpModel()
+    offsets = [0]
+    literals = {}
+    choices = {}
+    state = {}
+    fixed_shifts = set()
+    expressions = {}
+
+    def variable():
+        offsets.append(model.new_int_var(-(2**31), 2**31 - 1, "displacement"))
+        return len(offsets) - 1
+
+    def require_shift_zero(x):
+        if x and x not in fixed_shifts:
+            model.add(offsets[x] == 0)
+            fixed_shifts.add(x)
+
+    def combine(a, b, coefficient):
+        # Return the modeled displacement of coefficient*a+b.
+        if not a or not coefficient:
+            return b
+        if coefficient == 1 and not b:
+            return a
+        formula = (a, b, coefficient)
+        if formula not in expressions:
+            if abs(coefficient) > 65536:
+                # Split large word coefficients so CP-SAT's signed 64-bit
+                # constraint activity remains representable over every domain.
+                high, low = divmod(coefficient, 65536)
+                upper = combine(a, 0, high)
+                lower = combine(a, b, low)
+                dest = combine(upper, lower, 65536)
+            else:
+                dest = variable()
+                radius = (abs(coefficient) + 1) // 2 + 1
+                carry = model.new_int_var(-radius, radius, "word_wrap")
+                model.add(offsets[dest] + 2**32 * carry == coefficient * offsets[a] + offsets[b])
+            expressions[formula] = dest
+        return expressions[formula]
+
+    def get(word):
+        return state.get(word, Word(None, 0))
+
+    for op, dst, src in statements:
+        ref, code, engine = op["id"], op["opcode"], op["engine"]
+        if engine == "store":
+            for operand in src:
+                for word in operand:
+                    require_shift_zero(get(word).shift)
+            continue
+        width = len(dst)
+        if code in ("const", "const_choice", "add_imm"):
+            prior = get(src[0][0]) if code == "add_imm" else Word(0, 0)
+            delta = variable()
+            literals[ref] = delta, prior.shift
+            value = None if prior.constant is None else signed(prior.constant + op["srcs"][-1]["Imm"])
+            state[dst[0]] = Word(value, delta)
+            continue
+        if engine == "load":
+            [(word,)] = src
+            shift = get(word).shift
+            mask = sum(1 << i for i, word in enumerate(dst) if word in readers)
+            if code == "vload" and mask.bit_count() == 1 and ref in safe_windows and ref not in protected:
+                lane = mask.bit_length() - 1
+                selected = model.new_bool_var("narrow")
+                model.add(offsets[shift] == lane * selected)
+                if mode != "open":
+                    model.add(selected == int(mode == "all"))
+                choices[ref] = selected, lane
+            else:
+                require_shift_zero(shift)
+            state.update((word, Word(None, 0)) for word in dst)
+            continue
+        for lane in range(width):
+            operands = [get(arg[lane if len(arg) > 1 else 0]) for arg in src]
+            values = [w.constant for w in operands]
+            shifts = [w.shift for w in operands]
+            val, shift = None, 0
+            if code == "vbroadcast":
+                val, shift = values[0], shifts[0]
+            elif code in ("vselect", "select", "select_choice"):
+                require_shift_zero(shifts[0])
+                a, b = shifts[1:]
+                if a != b:
+                    model.add(offsets[a] == offsets[b])
+                shift = a
+                if values[1] == values[2]:
+                    val = values[1]
+            elif code in ("+", "-"):
+                coefficient = 1 if code == "+" else -1
+                shift = combine(shifts[1], shifts[0], coefficient)
+                if None not in values:
+                    val = signed(values[0] + coefficient * values[1])
+            elif code in ("multiply_add", "*") and any(x is not None for x in values[:2]):
+                fixed = 1 if values[1] is not None else 0
+                coeff = values[fixed]
+                require_shift_zero(shifts[fixed])
+                shift = combine(shifts[1 - fixed], shifts[2] if len(shifts) == 3 else 0, coeff)
+                if None not in values:
+                    val = signed(values[0] * values[1] + (values[2] if len(values) == 3 else 0))
+            else:
+                # A scalar unknown operation can read a complete vector. Keep
+                # every operand unchanged for all opaque instructions.
+                for arg in src:
+                    for word in arg:
+                        require_shift_zero(get(word).shift)
+                if code == "==" and src[0] == src[1]:
+                    val = 1
+                elif code == "<<" and None not in values:
+                    val = signed(values[0] << values[1]) if 0 <= values[1] < 32 else 0
+            state[dst[lane]] = Word(val, shift)
+    edits = {}
+    for ref, (a, b) in literals.items():
+        edit = model.new_bool_var("literal_edit")
+        model.add(offsets[a] == offsets[b]).only_enforce_if(edit.negated())
+        model.add(offsets[a] != offsets[b]).only_enforce_if(edit)
+        edits[ref] = edit
+    model.maximize((len(edits) + 1) * sum(v for v, _ in choices.values()) - sum(edits.values()))
+    solver = cp_model.CpSolver()
+    solver.parameters.num_search_workers = 1
+    solver.parameters.random_seed = 0
+    solver.parameters.max_deterministic_time = budget
+    status = solver.solve(model)
+    receipt = {
+        "status": solver.status_name(status),
+        "deterministic": round(solver.response_proto.deterministic_time, 12),
+        "eligible_loads": len(choices),
+        "objective_bound": solver.best_objective_bound,
+    }
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return None, receipt
+    shifted = {op["id"] for op, dst, _ in statements if any(solver.value(offsets[get(w).shift]) for w in dst)}
+    rewritten = []
+    retained_groups = dict(lanes)
+    replacements = []
+    selected = []
+    for op in ops:
+        ref = op["id"]
+        updated: dict[str, Any] = dict(op)
+        if ref in choices:
+            flag, lane = choices[ref]
+            if solver.value(flag):
+                vector = op["dest"][1:].split("_")[0]
+                reg = retained_groups.pop(vector)[lane]
+                updated.update(opcode="load", dest=f"v{reg}_s")
+                selected.append([ref, lane])
+        if ref in literals:
+            dest_shift, source_shift = literals[ref]
+            change = solver.value(offsets[dest_shift]) - solver.value(offsets[source_shift])
+            if change:
+                old = op["srcs"][-1]["Imm"]
+                new = signed(old + change)
+                replacements.append([ref, old, new])
+                updated["srcs"] = [*op["srcs"][:-1], {"Imm": new}]
+        if op.get("const_encodings"):
+            encodings = [
+                e
+                for e in op["const_encodings"]
+                if e["enc"] in ("load", "add_imm")
+                or (ref not in shifted and not shifted.intersection(e.get("producers", ())))
+            ]
+            if encodings != op["const_encodings"]:
+                updated.update(const_encodings=encodings, const_alu_derivable=any(e["enc"] == "alu" for e in encodings))
+        rewritten.append(updated)
+    receipt.update(selected=selected, literals=replacements, objective=solver.objective_value)
+    return (rewritten, retained_groups), receipt
