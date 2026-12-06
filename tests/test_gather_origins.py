@@ -8,6 +8,23 @@ import sys
 
 def exercise():
     from solver.gather_origins import narrow_ssa
+    from scripts.narrow_gather_origins import certify, unplaced
+
+    # A shorter tree makes a formerly in-bounds eight-word read fault.
+    opts = {"rounds": 1, "batch_size": 8, "forest_height": 2}
+    contract = {"preconditions": {"header-matches-shape": {"n_nodes": 1}}}
+    for bad in (
+        {"run_options": {**opts, "n_nodes": 1}},
+        {"run_options": opts, "n_nodes": 1},
+        {"run_options": opts, "memory_contract": contract},
+    ):
+        for verify in (certify, unplaced):
+            try:
+                verify(bad)
+            except ValueError as e:
+                assert "n_nodes" in str(e)
+            else:
+                raise AssertionError("accepted conflicting source geometry")
 
     def reg(i, width="scalar"):
         return {"VReg": {"id": i, "width": width}}
@@ -42,6 +59,38 @@ def exercise():
         unchanged, audit = narrow_ssa(observed, lanes, protected)
         assert audit["status"] == "OPTIMAL" and audit["selected"] == []
         assert unchanged == (observed, lanes)
+    # An alternate "ones" would yield the old address after translation.
+    # An independent derivation of two from one+one also loses its provider.
+    options = [{"enc": "broadcast"}, {"enc": "ones"}]
+    derived = [{"enc": "broadcast"}, {"enc": "derive", "operands": [1, 1]}]
+    vec_lanes = {**lanes, "40": list(range(41, 49))}
+    broadcast_ops = [
+        op(0, "const", "load", "v1_s", {"Imm": 1}),
+        {**op(1, "vbroadcast", "valu", "v40_v", reg(1)), "vector_const_alternatives": options},
+        op(2, "vload", "load", "v10_v", reg(41)),
+        op(3, "store", "store", None, reg(99), reg(18)),
+        op(4, "const", "load", "v2_s", {"Imm": 2}),
+        {**op(5, "vbroadcast", "valu", "v50_v", reg(2)), "vector_const_alternatives": derived},
+    ]
+    (out, _), audit = narrow_ssa(broadcast_ops, vec_lanes, {2})
+    assert audit["selected"] == [[2, 7]]
+    assert out[0]["srcs"] == [{"Imm": 8}]
+    assert out[1]["vector_const_alternatives"] == out[5]["vector_const_alternatives"] == [{"enc": "broadcast"}]
+    # A native select lowered as predicate*yes+no assumes no == 0.
+    select_ops = [
+        op(0, "const", "load", "v1_s", {"Imm": 2}),
+        op(1, "const", "load", "v2_s", {"Imm": 0}),
+        {
+            **op(2, "select_choice", "flow", "v3_s", reg(80), reg(1), reg(2)),
+            "select_fma_vector_ops": 1,
+            "select_fma_slot_offset": 1,
+            "select_result_latency": 1,
+        },
+        op(3, "vload", "load", "v10_v", reg(3)),
+        op(4, "store", "store", None, reg(90), reg(18)),
+    ]
+    (_, _), audit = narrow_ssa(select_ops, lanes, {3})
+    assert audit["selected"] == []
     traced = [{**o, "trace_id": 0} if o["id"] == 2 else o for o in ops]
     try:
         narrow_ssa(traced, lanes, {2})
