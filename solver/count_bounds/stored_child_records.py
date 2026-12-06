@@ -136,6 +136,11 @@ def footprint(facts, records, index_end, batch, height):
     target = records[2]
     tree_begin = target["tree_resident"]
     tree_extent = (1 << (height + 1)) - 1
+    if facts.run_options.get("n_nodes") != tree_extent or PACK + tree_extent + 2 * batch > MASK + 1:
+        raise ValueError("cannot prove u32 region bounds for the benchmark headers")
+    # Header words 4–6 point to consecutive Tree, Indices and Values
+    # regions under both the seven- and eight-word layouts.
+    region_lengths = {4: tree_extent, 5: batch, 6: batch}
     stored = (1 << target["depth"]) * width(target)
     full_write = (stored + 7) // 8 * 8
     if (
@@ -153,6 +158,8 @@ def footprint(facts, records, index_end, batch, height):
     if {k: Counter(v) for k, v in expected.items()} != {k: Counter(v) for k, v in facts.stores.items()}:
         raise ValueError("native writer frame differs from the stored-child lease")
     for read, (base, start, words) in facts.fixed_reads.items():
+        if base is not None and (base not in region_lengths or not 0 <= start <= region_lengths[base] - words):
+            raise ValueError("fixed read crosses the proved header-relative region")
         if base == 5 and start < index_end and start + words > 0:
             raise ValueError("startup read observes the repacked index lease")
         if base is None:
@@ -521,8 +528,11 @@ def prepare(graph, options):
 def verify(source, candidate, records, replacement, facts):
     old, region, sites, old_end = facts
     limits = source["run_options"]
-    if candidate["run_options"].get("memory_contract") != limits.get("memory_contract"):
-        raise ValueError("replacement changed the memory contract")
+    if any(
+        candidate["run_options"].get(key) != limits.get(key)
+        for key in ("memory_contract", "n_nodes", "forest_height", "batch_size", "rounds")
+    ):
+        raise ValueError("replacement changed the memory contract or declared shape")
     if candidate["run_options"].get("packet_records") != replacement:
         raise ValueError("replacement uses another packet layout")
     new = NativeLease.read(candidate)

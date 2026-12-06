@@ -20,6 +20,8 @@ retained chain of outgoing raw Tree addresses through its final gather.
 The verifier checks each demanded selector's packet order, field offset,
 predicate and lanes written by its XOR consumers. It declines unclassified
 load forms and absolute reads outside the proved entry header window.
+Fixed relative reads use u32 address arithmetic. Each complete read must
+fit its proven Tree, Index, or Values region on both header layouts.
 
 For the full single-pointer input, the index staging uses 20 aligned
 eight-word STOREs instead of 19 within the existing 256-word index

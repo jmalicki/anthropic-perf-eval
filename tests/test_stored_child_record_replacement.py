@@ -226,3 +226,71 @@ def test_rejects_exchanged_selector_result_lanes(native, monkeypatch):
         monkeypatch.setitem(reader, "srcs", [replacement if src == prior else src for src in reader["srcs"]])
     with pytest.raises(ValueError, match="packet XOR reader does not preserve the observed lane"):
         verify(source, candidate, options["packet_records"], records, facts)
+
+
+@pytest.mark.parametrize(
+    "base, load, wrap",
+    [(5, "load", True), (4, "load", False), (4, "vload", False)],
+    ids=("wrapped-index", "tree-to-index", "tree-vector-straddles-index"),
+)
+def test_rejects_fixed_reads_misclassified_by_region(native, monkeypatch, base, load, wrap):
+    options, source, _, _, _, records, _, _, candidate = native
+    _, _, facts = prepare(source, options)
+    graph = NativeLease.read(candidate)
+    base_reg, base_op = next(
+        (reg, op) for reg, op in graph.definitions.items() if reg[1] == "scalar" and graph.address(reg) == (base, 0)
+    )
+    next_id = max(graph.ops) + 1
+    fresh = candidate["vreg_count"]
+
+    def register(id_):
+        return {"VReg": {"id": id_, "width": "scalar"}}
+
+    if wrap:
+        # Index + (2**32 - 1) + 153 resolves to Index + 152 on either ABI.
+        prefix = [
+            {
+                "id": next_id,
+                "opcode": "const",
+                "engine": "load",
+                "dest": f"v{fresh}_s",
+                "srcs": [{"Imm": 0xFFFFFFFF}],
+                "dep_ids": [],
+            },
+            {
+                "id": next_id + 1,
+                "opcode": "+",
+                "engine": "alu",
+                "dest": f"v{fresh + 1}_s",
+                "srcs": [register(base_reg[0]), register(fresh)],
+                "dep_ids": [base_op["id"], next_id],
+            },
+        ]
+        producer, start, offset = next_id + 1, fresh + 1, 153
+        expected = "startup read observes the repacked index lease"
+    else:
+        prefix = []
+        producer, start = base_op["id"], base_reg[0]
+        tree_words = source["run_options"]["n_nodes"]
+        offset = tree_words + 152 if load == "load" else tree_words - 4
+        expected = "fixed read crosses the proved header-relative region"
+    pointer = {
+        "id": next_id + 2,
+        "opcode": "add_imm",
+        "engine": "flow",
+        "dest": f"v{fresh + 2}_s",
+        "srcs": [register(start), {"Imm": offset}],
+        "dep_ids": [producer],
+    }
+    width = "v" if load == "vload" else "s"
+    observer = {
+        "id": next_id + 3,
+        "opcode": load,
+        "engine": "load",
+        "dest": f"v{fresh + 3}_{width}",
+        "srcs": [register(fresh + 2)],
+        "dep_ids": [pointer["id"]],
+    }
+    monkeypatch.setitem(candidate, "ssa_ops", [*candidate["ssa_ops"], *prefix, pointer, observer])
+    with pytest.raises(ValueError, match=expected):
+        verify(source, candidate, options["packet_records"], records, facts)

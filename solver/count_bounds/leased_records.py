@@ -45,7 +45,7 @@ def inventory(graph, *, with_fields=False, ordinal_table=None, stored_child=Fals
             reads[r["round"], r["depth"], r["group"]].append(op)
 
     def argument(src):
-        return address(_reg(src)) if "VReg" in src else (None, src["Imm"])
+        return address(_reg(src)) if "VReg" in src else (None, src["Imm"] % (1 << 32))
 
     @cache
     def address(reg):
@@ -79,7 +79,7 @@ def inventory(graph, *, with_fields=False, ordinal_table=None, stored_child=Fals
         if op["opcode"] in ("+", "add_imm"):
             x, y = (argument(v) for v in xs)
             if x and y and (x[0] is None or y[0] is None):
-                return (y[0] if x[0] is None else x[0], x[1] + y[1])
+                return (y[0] if x[0] is None else x[0], (x[1] + y[1]) % (1 << 32))
         return None
 
     @cache
