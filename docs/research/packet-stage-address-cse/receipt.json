@@ -138,7 +138,8 @@
         "vload": 11,
         "+": 10
       }
-    }
+    },
+    "scope": "Pre-guard intermediate experiment."
   },
   "bound-anchor": {
     "cycles": 888,
@@ -189,7 +190,8 @@
         "vload": 11,
         "+": 10
       }
-    }
+    },
+    "revision": "3b5e7602"
   },
   "bound-reserve": {
     "cycles": 883,
@@ -220,11 +222,174 @@
       "address-forms-requested": 30,
       "address-cse": 30
     },
-    "kernel_sha256": "6cdb22089d7e744566121bbf8a18eb0f4075b2b29e88e06c44ca4d3dfdfaca59"
+    "kernel_sha256": "6cdb22089d7e744566121bbf8a18eb0f4075b2b29e88e06c44ca4d3dfdfaca59",
+    "scope": "Historical address CSE before the symmetric fault-order guard."
   },
   "pooled_880_frame": {
     "kernel_sha256": "3e4b759b11b708073b59856251471d1b90a83ecbd515835de492a1151aa21f3f",
     "passed": true,
     "summary": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 0 changed/0 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written"
+  },
+  "tagged-anchor": {
+    "peak_scratch": 1271,
+    "lanes": 52925,
+    "transform_sites": {
+      "coalesce-loads": 1,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "two-bit-path": 30,
+      "vector-constants": 8,
+      "hash-tail-fold": 32,
+      "header-read": 3,
+      "pointer-increments": 131,
+      "packet-address-reuse": 64,
+      "late-pure-cse": 0,
+      "address-forms": 30,
+      "address-forms-requested": 30,
+      "address-cse": 34
+    },
+    "cycles": 888,
+    "passed": true,
+    "proved": true,
+    "physical_issues": {
+      "load": 1666,
+      "valu": 5300,
+      "flow": 828,
+      "alu": 10525,
+      "store": 102
+    },
+    "both_frames": true,
+    "revision": "304835be",
+    "kernel_sha256": "09913c0222a9a76e7e417f7f76f1bba0c55267c389365f5c1564e74c50c4858d",
+    "assembly_and_pointer_uses": {
+      "digest": "e3a0ec5d5d158226685b25394d1169dae86ec71cdf31afbb5e40472fbc1e7691",
+      "matched": 16,
+      "coalesced": 3,
+      "candidate_ancestors": 2,
+      "physically_ready": 16,
+      "physically_resident": 3,
+      "anchor_consumer_uses": {
+        "implicit_vector_lane": 16,
+        "vstore": 3
+      },
+      "duplicate_consumer_uses": {
+        "implicit_vector_lane": 3,
+        "vstore": 27,
+        "vload": 11,
+        "+": 10
+      }
+    }
+  },
+  "tagged-reserve": {
+    "peak_scratch": 1243,
+    "lanes": 52625,
+    "transform_sites": {
+      "coalesce-loads": 1,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "two-bit-path": 30,
+      "vector-constants": 8,
+      "hash-tail-fold": 32,
+      "header-read": 3,
+      "pointer-increments": 130,
+      "packet-address-reuse": 96,
+      "late-pure-cse": 5,
+      "address-forms": 30,
+      "address-forms-requested": 30,
+      "address-cse": 30
+    },
+    "cycles": 883,
+    "passed": true,
+    "proved": true,
+    "physical_issues": {
+      "load": 1655,
+      "flow": 861,
+      "valu": 5271,
+      "alu": 10457,
+      "store": 95
+    },
+    "both_frames": true,
+    "revision": "304835be",
+    "kernel_sha256": "6cdb22089d7e744566121bbf8a18eb0f4075b2b29e88e06c44ca4d3dfdfaca59"
+  },
+  "symmetric-anchor": {
+    "peak_scratch": 1266,
+    "lanes": 52959,
+    "transform_sites": {
+      "coalesce-loads": 1,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "two-bit-path": 30,
+      "vector-constants": 8,
+      "hash-tail-fold": 32,
+      "header-read": 3,
+      "pointer-increments": 131,
+      "packet-address-reuse": 64,
+      "late-pure-cse": 0,
+      "address-forms": 30,
+      "address-forms-requested": 30,
+      "address-cse": 0
+    },
+    "cycles": 888,
+    "passed": true,
+    "proved": true,
+    "physical_issues": {
+      "load": 1666,
+      "valu": 5303,
+      "flow": 828,
+      "alu": 10535,
+      "store": 102
+    },
+    "both_frames": true,
+    "revision": "e97d5d96",
+    "kernel_sha256": "4479d4b5242ffdd65050d2f45807e3acf326ffd32c6d0c9a01aad11845756ce5",
+    "assembly_and_pointer_uses": {
+      "digest": "7ae799276c8fd0fd28fda03b9aa9d775f478ab903c25a032bdffbc36b1599e4c",
+      "matched": 16,
+      "coalesced": 0,
+      "candidate_ancestors": 5,
+      "physically_ready": 16,
+      "physically_resident": 0,
+      "anchor_consumer_uses": {
+        "implicit_vector_lane": 16
+      },
+      "duplicate_consumer_uses": {
+        "vstore": 16,
+        "+": 15,
+        "vload": 11
+      }
+    }
+  },
+  "symmetric-reserve": {
+    "peak_scratch": 1224,
+    "lanes": 52655,
+    "transform_sites": {
+      "coalesce-loads": 1,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "two-bit-path": 30,
+      "vector-constants": 8,
+      "hash-tail-fold": 32,
+      "header-read": 3,
+      "pointer-increments": 130,
+      "packet-address-reuse": 96,
+      "late-pure-cse": 5,
+      "address-forms": 30,
+      "address-forms-requested": 30,
+      "address-cse": 0
+    },
+    "cycles": 883,
+    "passed": true,
+    "proved": true,
+    "physical_issues": {
+      "load": 1655,
+      "flow": 861,
+      "valu": 5273,
+      "alu": 10471,
+      "store": 95
+    },
+    "both_frames": true,
+    "revision": "e97d5d96",
+    "kernel_sha256": "d282b6b6b705427dfad2ebf1f29a06e04421fc46de2663552d84b884ebb41213"
   }
 }
