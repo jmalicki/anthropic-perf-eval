@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, Opcode, Operand};
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 
 use super::graph::SsaGraph;
 use super::pure_cse::{protected_registers, supported};
@@ -20,6 +20,90 @@ fn canonical_address(layout: &MemoryLayout, address: Address) -> Option<(i64, u3
     }
     // Without the tree extent only same-root tree pointers can be compared.
     (address.word == layout.tree_word).then_some((address.word, address.offset as u32))
+}
+
+/// Identifying equal words does not imply their computations are interchangeable.
+/// A consumer must still follow every potentially failing ancestor that the
+/// old address required. A common mandatory input retains that ordering.
+pub(super) fn can_reuse_address(
+    graph: &SsaGraph,
+    facts: &ValueFacts,
+    removed: usize,
+    retained: usize,
+    zero: Option<VReg>,
+) -> bool {
+    let mut common = HashSet::new();
+    let mut pending = vec![retained];
+    while let Some(index) = pending.pop() {
+        if common.insert(index) {
+            // Optional choice inputs are not necessarily read by the new address.
+            if !matches!(graph.ops[index].opcode, Opcode::ConstChoice | Opcode::SelectChoice) {
+                for operand in &graph.ops[index].srcs {
+                    if let Some(value) = operand.as_vreg() {
+                        address_definers(graph, value, &mut pending);
+                    }
+                }
+            }
+        }
+    }
+    pending.push(removed);
+    while let Some(index) = pending.pop() {
+        if !common.insert(index) {
+            continue;
+        }
+        let op = &graph.ops[index];
+        if !address_ancestry_is_total(graph, facts, op, zero) {
+            return false;
+        }
+        for value in op.reads().chain(op.delta_vreg).chain(op.keep_live.iter().flatten().copied()) {
+            address_definers(graph, value, &mut pending);
+        }
+        // ConstChoice encodings carry their ALU operands by nominal value.
+        // Only earlier literal definitions can supply those dependencies.
+        for dependency in op.const_alternatives.iter().flatten().flat_map(|encoding| encoding.dependencies()) {
+            if dependency == 0 && zero.is_some() {
+                continue;
+            }
+            let mut found = false;
+            for (i, candidate) in graph.ops[..index].iter().enumerate() {
+                if candidate.dest.is_some_and(|d| graph.const_value(d) == Some(dependency)) {
+                    pending.push(i);
+                    found = true;
+                }
+            }
+            if !found {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn address_definers(graph: &SsaGraph, value: VReg, pending: &mut Vec<usize>) {
+    if let Some(index) = graph.def_index(value) {
+        pending.push(index);
+    } else if let Some((vector, _)) = graph.element_of(value) {
+        pending.extend(graph.def_index(vector));
+    } else if let Some(lanes) = graph.group_lanes(value) {
+        pending.extend(lanes.iter().filter_map(|&lane| graph.def_index(lane)));
+    }
+}
+
+fn address_ancestry_is_total(graph: &SsaGraph, facts: &ValueFacts, op: &SsaOp, zero: Option<VReg>) -> bool {
+    if op.trace_id.is_some() || op.keep_live.is_some() || op.live_out {
+        return false;
+    }
+    let Some(dest) = op.dest else { return false };
+    match (op.engine, op.opcode, op.srcs.as_slice()) {
+        (Engine::Load, Opcode::Const | Opcode::ConstChoice, [Operand::Imm(value)]) => {
+            graph.const_value(dest) == Some(*value)
+        }
+        (Engine::Load, Opcode::Load, [Operand::VReg(pointer)]) => {
+            dest.is_scalar() && facts.value(graph, *pointer).is_some_and(|word| (0..7).contains(&word))
+        }
+        (Engine::Load, Opcode::Load, [Operand::Imm(0)]) => dest.is_scalar() && zero.is_some(),
+        _ => supported(op, dest),
+    }
 }
 
 pub(crate) fn apply_address_cse(program: SsaProgram, layout: MemoryLayout) -> Result<(SsaProgram, RuleReport), String> {
@@ -104,9 +188,12 @@ pub(crate) fn apply_address_cse(program: SsaProgram, layout: MemoryLayout) -> Re
                     assembled_members.entry(earlier).or_insert((i, dest));
                 }
                 if !protected_dest {
+                    let earlier_index = graph.def_index(earlier).expect("scalar leader has a direct definition");
+                    if !can_reuse_address(&graph, &facts, i, earlier_index, program.zero_vreg) {
+                        continue;
+                    }
                     replacements.push((i, dest, earlier));
                     if let Some(&(member_index, member)) = assembled_members.get(&earlier) {
-                        let earlier_index = graph.def_index(earlier).expect("scalar leader has a direct definition");
                         let definition = &program.ops[earlier_index];
                         let stages_through_member = graph.readers(i).iter().any(|&reader| {
                             matches!(graph.ops[reader].opcode, Opcode::Vstore)
@@ -118,6 +205,7 @@ pub(crate) fn apply_address_cse(program: SsaProgram, layout: MemoryLayout) -> Re
                         if stages_through_member
                             && !protected.contains(&earlier)
                             && (definition.engine, definition.opcode) == (Engine::Alu, Opcode::Add)
+                            && can_reuse_address(&graph, &facts, member_index, earlier_index, program.zero_vreg)
                         {
                             promotions.entry(earlier_index).or_insert((earlier, member_index, member));
                         }
@@ -368,6 +456,104 @@ mod tests {
             interp::run(&program, &mut before).unwrap();
             interp::run(&result, &mut after).unwrap();
             assert_eq!(before, after);
+        }
+    }
+
+    fn absorbing_fault(e: &mut SsaEmitContext, fault: Opcode, input: VReg, offset: VReg) -> (VReg, VReg) {
+        let error = match fault {
+            Opcode::Div => {
+                let one = e.emit_const_choice(1);
+                e.emit_alu(Opcode::Div, one, input)
+            }
+            Opcode::Load => e.emit_load(input),
+            Opcode::Vload => {
+                let values = e.emit_vload(input);
+                e.decompose_vector(values)[0]
+            }
+            _ => unreachable!(),
+        };
+        let zero = e.emit_const_choice(0);
+        let discarded = e.emit_alu(Opcode::And, error, zero);
+        (e.emit_alu(Opcode::Add, discarded, offset), error)
+    }
+
+    #[test]
+    fn a_potentially_failing_address_operand_cannot_be_dropped() {
+        for fault in [Opcode::Div, Opcode::Load, Opcode::Vload] {
+            let mut e = SsaEmitContext::new();
+            let indices = load_header_word(&mut e, 5);
+            let input = load_header_word(&mut e, 0);
+            let sixteen = e.emit_const_choice(16);
+            let early = e.emit_alu(Opcode::Add, indices, sixteen);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
+            let payload = e.emit_load(early);
+
+            let (dynamic_offset, _) = absorbing_fault(&mut e, fault, input, sixteen);
+            let late = e.emit_alu(Opcode::Add, indices, dynamic_offset);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
+            e.emit_store(late, payload);
+
+            let (result, report) = apply_address_cse(finished(e), MemoryLayout::problem(BATCH)).unwrap();
+            assert_eq!(report.n_sites(), 0, "{fault:?}");
+            assert!(result.vreg_def.contains_key(&late), "{fault:?}");
+            assert!(result.ops.iter().any(|op| op.opcode == Opcode::Store && op.srcs[0] == Operand::VReg(late)));
+        }
+    }
+
+    #[test]
+    fn the_packet_store_must_still_follow_a_potentially_failing_member() {
+        for fault in [Opcode::Div, Opcode::Load, Opcode::Vload] {
+            for another_user in [false, true] {
+                let mut e = SsaEmitContext::new();
+                let indices = load_header_word(&mut e, 5);
+                let input = load_header_word(&mut e, 0);
+                let sixteen = e.emit_const_choice(16);
+                let early = e.emit_alu(Opcode::Add, indices, sixteen);
+                e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
+                let initial = e.emit_vload(early);
+                let (dynamic_offset, error) = absorbing_fault(&mut e, fault, input, sixteen);
+                let (packet, lanes) = e.fresh_vector_group();
+                e.emit_alu_into(Opcode::Add, indices, dynamic_offset, lanes[0]);
+                for lane in &lanes[1..] {
+                    e.emit_alu_into(Opcode::Add, indices, sixteen, *lane);
+                }
+                e.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 0, 8));
+                e.emit_vstore(indices, packet);
+
+                let duplicate = e.emit_alu(Opcode::Add, indices, sixteen);
+                e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
+                e.emit_vstore(duplicate, initial);
+                if another_user {
+                    e.set_next_mem_loc(MemLocation::word(MemRegion::Indices, 0));
+                    e.emit_store(indices, error);
+                }
+                let original = finished(e);
+                let (result, report) =
+                    apply_address_cse(clone_program(&original), MemoryLayout::problem(BATCH)).unwrap();
+                assert!(report.sites.get("assembled address binding").is_none(), "{fault:?}");
+                let graph = SsaGraph::new(&result.ops, &result.vector_group_lanes);
+                assert_eq!(graph.def_op(lanes[0]).unwrap().srcs[1], Operand::VReg(dynamic_offset));
+                assert!(result.vreg_def.contains_key(&early));
+                assert!(result.ops.iter().any(|op| op.opcode == fault));
+
+                for header in [7, 8] {
+                    let indices = header + NODES;
+                    let mut memory: Vec<u32> = (0..128).collect();
+                    memory[4..7].copy_from_slice(&[header as u32, indices as u32, (indices + BATCH) as u32]);
+                    memory[0] = if fault == Opcode::Div { 0 } else { 128 };
+                    let (mut before, mut after) = (memory.clone(), memory.clone());
+                    for (program, actual) in [(&original, &mut before), (&result, &mut after)] {
+                        let error = interp::run(program, actual).unwrap_err();
+                        assert!(error.contains(if fault == Opcode::Div {
+                            "division by zero"
+                        } else {
+                            "outside memory"
+                        }));
+                    }
+                    assert_eq!(before, memory);
+                    assert_eq!(after, memory);
+                }
+            }
         }
     }
 
