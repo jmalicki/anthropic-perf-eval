@@ -310,6 +310,22 @@ impl Expansion {
                     {
                         continue;
                     }
+                    // A private scalar lane of an ordinary vector definition stays
+                    // within its implementation. Its base and scratch lifetime are
+                    // still those of the vector owner, never a group output rename.
+                    if kind.is_none()
+                        && owners.len() == 1
+                        && owner.is_vector()
+                        && !v.is_vector()
+                        && optional[d] == optional[i]
+                        && matches!(optional[d], Some(Optional::Impl { .. }))
+                    {
+                        if !op.dep_ids.contains(&out[d].id) {
+                            return Err(format!("op {} lacks the RAW edge for its private vector lane {:?}", op.id, v));
+                        }
+                        readers[d].push(i);
+                        continue;
+                    }
                     // A scalar lane of a decomposed vector is a direct use of its
                     // vector owner. Treat declared group outputs exactly like direct
                     // vector reads, including the chosen template's dependencies.

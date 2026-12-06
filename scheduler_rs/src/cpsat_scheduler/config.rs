@@ -420,6 +420,9 @@ pub struct CpsatTuning {
     pub cursor_mask_choice: bool,
     /// Offer an affine carrier with its gather displacement folded into shared select palettes.
     pub carrier_rebias: bool,
+    /// Offer compact storage of a proved child-only spill.
+    #[serde(default)]
+    pub compact_child_staging: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
@@ -585,6 +588,7 @@ impl Default for CpsatTuning {
             supplied_affine_select: false,
             cursor_mask_choice: false,
             carrier_rebias: false,
+            compact_child_staging: false,
             affine_bit_join: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,

@@ -1974,6 +1974,10 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("cursor-mask-choice".into(), count));
         }
+        if cpsat_config.tuning.compact_child_staging && window_probe_spec.is_none() && cse_groups.is_empty() {
+            let count = crate::kernel_builder::transform::child_staging::offer(&mut ctx);
+            ctx.transform_sites.push(("compact-child-staging-choice".into(), count));
+        }
         if cpsat_config.tuning.resident_scalar_const
             && window_probe_spec.is_none()
             && cse_groups.is_empty()
