@@ -144,6 +144,15 @@ pub(crate) fn makespan_lower_bound(best_objective_bound: f64, objective_scale: O
 }
 
 #[cfg(feature = "cpsat")]
+pub(super) fn makespan_status(solver_status: CpsatStatus, lower: usize, incumbent: usize) -> CpsatStatus {
+    if solver_status == CpsatStatus::Optimal && lower < incumbent {
+        CpsatStatus::Feasible
+    } else {
+        solver_status
+    }
+}
+
+#[cfg(feature = "cpsat")]
 const WALL_BACKSTOP: &str = "wall-clock backstop";
 #[cfg(feature = "cpsat")]
 const EARLY_STOP: &str = "early stop";
@@ -682,6 +691,7 @@ pub fn schedule_ssa_cpsat(
             empty_cycle_count: 0,
             makespan_driven_by_capacity: false,
             lb_cycles: Some(0),
+            lb_scope: "emission",
             eliminated_vbroadcast_ops: HashSet::new(),
             eliminated_vb_to_scalar_producer: HashMap::new(),
             cse_group_results: vec![],
@@ -824,7 +834,8 @@ pub fn schedule_ssa_cpsat(
     // This tightens domains before energetic reasoning for compounding benefit. It is a search
     // restriction rather than a valid bound: only the greedy makespan bounds the optimum, not
     // each op's greedy cycle, so schedules that move an op more than `slack` cycles later are
-    // cut off. tuning.greedy_alap_slack sets the slack (default 15); None leaves ALAP alone.
+    // cut off. tuning.greedy_alap_slack opts into the restriction.
+    let mut greedy_alap_restricted = false;
     let alap = if let (Some(hints), Some(slack)) = (bound_hints, tuning.greedy_alap_slack) {
         let mut tighter_alap = alap;
         let mut tightened_count = 0usize;
@@ -844,7 +855,8 @@ pub fn schedule_ssa_cpsat(
                 }
             }
         }
-        if verbose && tightened_count > 0 {
+        greedy_alap_restricted = tightened_count > 0;
+        if verbose && greedy_alap_restricted {
             eprintln!(
                 "  Greedy-based ALAP tightening: {} ops tightened (slack={})",
                 tightened_count, slack
@@ -1339,6 +1351,7 @@ pub fn schedule_ssa_cpsat(
     // 5b. Symmetry breaking (ordering groups): normally use the canonical order built earlier.
     // When forced modes rule out the greedy schedule, use the final domains to choose an order.
     let rejected_ordering_hint = greedy_hints.is_some() && bound_hints.is_none();
+    let mut declared_symmetry_rows = 0;
     if tuning.symmetry_rows == SymmetryRows::Declared {
         let ordering_pairs = match &symmetry_ordering {
             Some(ord) if !rejected_ordering_hint => {
@@ -1348,6 +1361,7 @@ pub fn schedule_ssa_cpsat(
             _ => super::bounds::build_ordering_pairs_from_bounds(ops, &final_asap, &final_alap, bound_hints),
         };
         let n_ordering = ordering_pairs.len();
+        declared_symmetry_rows += n_ordering;
         let order_source = if bound_hints.is_some() { "greedy" } else { "ALAP" };
         for (i, j) in &ordering_pairs {
             let c = model.add_le(times[*i].issue(), times[*j].issue());
@@ -1437,6 +1451,7 @@ pub fn schedule_ssa_cpsat(
                 n_streams, lex_constraints, lex_source
             );
         }
+        declared_symmetry_rows += lex_constraints;
     }
 
     // 5e. Checked symmetry rows: in each orbit of identical groups, the anchor ops' issue
@@ -5083,8 +5098,7 @@ pub fn schedule_ssa_cpsat(
         }
     }
     // Gap limit: default uses scale/3 for faster convergence, but can force 0 for debugging.
-    // Stop when gap <= scale/3: remaining improvement is only in the tie-breaker (sum of completion_cycle).
-    // One extra cycle costs scale in the objective, so scale/3 guarantees we're within ~1 cycle worst case.
+    // The tolerance mostly saves tie-break work, but it can straddle two integer makespans.
     let absolute_gap_limit = if force_zero_gap {
         // Force 0 integral gap for proven optimality (debugging only).
         // This ensures CP-SAT explores all possibilities, including tie-breaker optimizations
@@ -5311,7 +5325,13 @@ pub fn schedule_ssa_cpsat(
     } else {
         model.solve_with_parameters(&params)
     };
-    let status: CpsatStatus = response.status().into();
+    let solver_status: CpsatStatus = response.status().into();
+    let lb_cycles = makespan_lower_bound(response.best_objective_bound, objective_scale);
+    let status = if solver_status == CpsatStatus::Optimal {
+        makespan_status(solver_status, lb_cycles, makespan.solution_value(&response) as usize)
+    } else {
+        solver_status
+    };
     let reported_stop = solve_stop(
         status,
         response.deterministic_time,
@@ -5321,6 +5341,8 @@ pub fn schedule_ssa_cpsat(
     );
     let stop = if replay_dir.is_some() {
         "fixed replay"
+    } else if status != solver_status {
+        "objective gap limit"
     } else if reported_stop == EARLY_STOP && stop_after_first_solution && status == CpsatStatus::Feasible {
         "first solution"
     } else {
@@ -5899,18 +5921,21 @@ pub fn schedule_ssa_cpsat(
                 }
             }
 
-            let (best_bound, gap) = if status == CpsatStatus::Optimal {
-                (actual_makespan as f64, 0.0)
-            } else {
-                let best = response.objective_value;
-                let bound = response.best_objective_bound;
-                let gap_val = if best > 0.0 {
-                    (best - bound).abs() / best
-                } else {
-                    0.0
-                };
-                (bound, gap_val)
+            let lb_scope = match (
+                window.is_some() || issue_calendar.is_some(),
+                greedy_alap_restricted,
+                declared_symmetry_rows > 0,
+            ) {
+                (true, true, true) => "local_window_greedy_alap_and_declared_symmetry_restricted",
+                (true, true, false) => "local_window_greedy_alap_restricted",
+                (true, false, true) => "local_window_declared_symmetry_restricted",
+                (true, false, false) => "local_window",
+                (false, true, true) => "greedy_alap_and_declared_symmetry_restricted",
+                (false, true, false) => "greedy_alap_restricted",
+                (false, false, true) => "declared_symmetry_restricted",
+                (false, false, false) => "emission",
             };
+            let gap = (actual_makespan as usize).saturating_sub(lb_cycles) as f64 / f64::from(actual_makespan.max(1));
 
             // Alternative groups: the choice, and the post-solve checks on the program it resolves
             // to (absent ops without a cycle, edges and reads of absent ops dropped).
@@ -6050,8 +6075,8 @@ pub fn schedule_ssa_cpsat(
                     &select_choice_encoding,
                 );
                 eprintln!(
-                    "SSA CP-SAT result: {} cycles (best_bound: {:.1}), status {:?}, gap {:.2}%, time {:.2}s",
-                    actual_makespan, best_bound, status, gap * 100.0, solve_time
+                    "SSA CP-SAT result: {} cycles (best_bound: {:.1}), status {:?}, gap {:.2}%, time {:.2}s, bound scope {}",
+                    actual_makespan, lb_cycles as f64, status, gap * 100.0, solve_time, lb_scope
                 );
                 // One-line active set summary for debugging (full "[Makespan active set]" is printed earlier).
                 {
@@ -6146,12 +6171,6 @@ pub fn schedule_ssa_cpsat(
             let out_makespan = actual_makespan as usize;
             let out_empty_count = empty_count;
 
-            let lb_cycles = if status == CpsatStatus::Optimal {
-                Some(out_makespan)
-            } else {
-                Some(makespan_lower_bound(response.best_objective_bound, objective_scale))
-            };
-
             Ok(Some(SsaCpsatResult {
                 cycle_assignments: out_cycle_assignments,
                 makespan: out_makespan,
@@ -6165,7 +6184,8 @@ pub fn schedule_ssa_cpsat(
                 select_choice_encoding,
                 empty_cycle_count: out_empty_count,
                 makespan_driven_by_capacity: (out_makespan as i64) == capacity_lower_bound,
-                lb_cycles,
+                lb_cycles: Some(lb_cycles),
+                lb_scope,
                 eliminated_vbroadcast_ops,
                 eliminated_vb_to_scalar_producer,
                 cse_group_results,

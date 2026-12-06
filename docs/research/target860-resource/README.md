@@ -36,6 +36,8 @@ Address reductions at rounds 5, 7 and 9 account for 192, 512 and 256 lanes. Thei
 
 The reference's arithmetic count leaves 101 lanes at H860 after paying its introduced arithmetic. Its observed STORE and LOAD increases take 1,339 and 29 issues from the ordinary tape's available budgets, while it frees 12 FLOW issues. The reference realizes a different producer-consumer graph. Its reloaded index-array records supply 256 VLOAD addresses directly and feed the subtraction supplying another 256. The ordinary kernel has zero of either. A native packet representation that carries those address ingredients alongside its payload can target the measured work difference. Its count must include record setup, selects, writes, reloads and any frame restoration. The reference fits the 860 issue budgets on these executions. A legal 860 schedule under the native frame still needs to be constructed.
 
+The [continuation LOAD deadline study](continuation-load-window.md) accounts for all 29 additional LOADs in the public 861 and shows why adding its two bank reloads per group to the native 883 requires other changes to reach 860.
+
 ## Screen broadcast forwarding on the full compiler input
 
 This candidate retires a scalar-to-vector broadcast by letting existing binary ALU users read the original scalar and replacing each supported binary VALU user with eight ALU instructions. The screen grants free scratch reassignment and unlimited scalar lifetime. It preserves each consumer's operation and reaching input versions. A vector FMA or a FLOW vselect that reads the broadcast blocks retirement in this family.
