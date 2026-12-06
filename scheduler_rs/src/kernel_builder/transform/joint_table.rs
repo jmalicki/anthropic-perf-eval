@@ -8,10 +8,11 @@ use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::memory_contract::{benchmark::BenchmarkRegions, check_store_legality, MemoryContract};
 use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{ConstEncoding, Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::graph::SsaGraph;
+use super::supplied_affine_select::{constant_producers, valid_constant_menus};
 use super::surgery::Surgery;
 use super::values::{Address, MemoryLayout, ValueFacts};
 
@@ -54,14 +55,6 @@ pub fn offer(
     {
         return Err("expected a complete table with distinct alternate tree words".into());
     }
-    let layout = MemoryLayout::problem_with_tree(nodes, batch);
-    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-    let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
-    let bounds = AddressBounds::compute(&graph, &facts, &layout);
-    let fixed = |v: VReg, width: u32| {
-        let (address, span) = bounds.reg(v)?.array_access(&layout, i64::from(width))?;
-        (span == i64::from(width)).then_some(address)
-    };
     for op in &program.ops {
         if op.engine == Engine::Barrier || op.earliest_issue.is_some() || op.live_out {
             return Err("table placement requires a closed program without external scheduling constraints".into());
@@ -89,6 +82,36 @@ pub fn offer(
         {
             return Err("potentially observable or trapping operation".into());
         }
+    }
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let uniform = ValueFacts::uniform_words(&graph, program.zero_vreg);
+    // The native model assigns LOAD and AddImm to the first two menu slots.
+    // Check every possible tagged supplier as well as the current first one.
+    // This keeps the proof valid if a later DCE changes those bindings.
+    let canonical = program.ops.iter().all(|op| {
+        let positional_menu = match (op.opcode, op.const_alternatives.as_deref()) {
+            (Opcode::ConstChoice, Some([ConstEncoding::Load, ConstEncoding::AddImm { .. }, alu @ ..])) => {
+                alu.iter().all(|entry| entry.alu_opcode().is_some())
+            }
+            (Opcode::ConstChoice, _) => false,
+            (_, menu) => menu.is_none(),
+        };
+        let tagged_word = op.produces_constant.is_none_or(|tag| {
+            op.dest.and_then(|dest| uniform.value(&graph, dest)).map(|word| word as u32) == Some(tag as u32)
+        });
+        positional_menu && tagged_word
+    });
+    if !canonical || !valid_constant_menus(&graph, program.zero_vreg, &uniform, &constant_producers(&graph)) {
+        return Err("table placement cannot prove all constant encodings and tagged suppliers".into());
+    }
+    let layout = MemoryLayout::problem_with_tree(nodes, batch);
+    let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    let bounds = AddressBounds::compute(&graph, &facts, &layout);
+    let fixed = |v: VReg, width: u32| {
+        let (address, span) = bounds.reg(v)?.array_access(&layout, i64::from(width))?;
+        (span == i64::from(width)).then_some(address)
+    };
+    for op in &program.ops {
         if op.is_memory_op() {
             let addr = op.srcs[0].as_vreg().ok_or("invalid memory address operand")?;
             let width = if matches!(op.opcode, Opcode::Vload | Opcode::Vstore) { VLEN as u32 } else { 1 };
@@ -275,6 +298,10 @@ mod tests {
     const NEW: [i64; 2] = [37, 45];
 
     fn input(warm: bool) -> (SsaProgram, Range<usize>) {
+        input_with_literal(warm, None)
+    }
+
+    fn input_with_literal(warm: bool, literal: Option<(i64, bool)>) -> (SsaProgram, Range<usize>) {
         let mut e = SsaEmitContext::new();
         e.reserve_zero_vreg();
         let [tree, values] = [4, 6].map(|word| {
@@ -302,7 +329,24 @@ mod tests {
             });
             e.emit_alu(Opcode::Xor, a, b)
         });
-        let addr = OLD.map(|offset| e.emit_add_imm(tree, offset));
+        let addr = if let Some((delta, valid)) = literal {
+            let origin = usize::from(delta < 0);
+            let other = 1 - origin;
+            let mut addr = [tree; 2];
+            addr[origin] = e.emit_add_imm(tree, OLD[origin]);
+            e.emit_const_force(0);
+            e.emit_const_force(delta);
+            let word = e.emit_const_choice(delta);
+            e.ops.last_mut().unwrap().const_alternatives = Some(vec![
+                ConstEncoding::Load,
+                ConstEncoding::AddImm { value: delta },
+                ConstEncoding::Add { a_value: 0, b_value: if valid { delta } else { 0 } },
+            ]);
+            addr[other] = e.emit_alu(Opcode::Add, addr[origin], word);
+            addr
+        } else {
+            OLD.map(|offset| e.emit_add_imm(tree, offset))
+        };
         let first = e.ops.len();
         let snapshot = std::array::from_fn::<_, 2, _>(|i| {
             e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, OLD[i]));
@@ -345,6 +389,85 @@ mod tests {
             },
             span,
         )
+    }
+
+    #[test]
+    fn joint_table_rejects_signed_and_unsigned_nominal_addresses_that_can_alias() {
+        let regions = BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
+        let contract = benchmark::frame_preserving();
+        for delta in [8, -8] {
+            let (mut program, span) = input_with_literal(true, Some((delta, false)));
+            let original_count = program.ops.len();
+            let error =
+                offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions).unwrap_err();
+            assert_eq!(error, "table placement cannot prove all constant encodings and tagged suppliers");
+            assert_eq!(program.ops.len(), original_count);
+
+            let (mut program, span) = input_with_literal(true, Some((delta, true)));
+            assert!(offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions).is_ok());
+        }
+    }
+
+    #[test]
+    fn joint_table_replays_the_exact_alu_address_encoding() {
+        use crate::types::{AluDeriveInfo, ConstChoiceEncoding};
+
+        for delta in [8, -8] {
+            for valid in [false, true] {
+                let (mut program, _) = input_with_literal(true, Some((delta, valid)));
+                let target = program
+                    .ops
+                    .iter()
+                    .find(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(delta))
+                    .unwrap()
+                    .id;
+                let supplier = |word| program.ops.iter().find(|op| op.produces_constant == Some(word)).unwrap().id;
+                let encoding = ConstChoiceEncoding::AluDerive(AluDeriveInfo {
+                    left_op_id: supplier(0),
+                    right_op_id: supplier(if valid { delta } else { 0 }),
+                    opcode: Opcode::Add,
+                });
+                for (cycle, op) in program.ops.iter_mut().enumerate() {
+                    op.cycle = cycle as i32;
+                }
+                let mut ctx = PipelineContext::new(program, PipelineConfig::default());
+                ctx.final_metrics.cycles = ctx.ops.len();
+                ctx.final_decisions.const_choice_encoding.insert(target, encoding);
+                ctx.run_pass(&AssignAddressesPass).unwrap();
+                ctx.run_pass(&LowerToOpsPass).unwrap();
+
+                for header in [7, 8] {
+                    let values = header + NODES + BATCH;
+                    let mut memory: Vec<_> = (0..values + BATCH).map(|word| word as u32).collect();
+                    memory[4] = header as u32;
+                    memory[5] = (header + NODES) as u32;
+                    memory[6] = values as u32;
+                    let mut expected = memory.clone();
+                    // With the false encoding both logical rows use one physical
+                    // word, so both reads see the second payload written there.
+                    expected[values + 10] = memory[values + usize::from(!valid)] ^ memory[header + NEW[0] as usize];
+                    expected[values + 11] = memory[values + 1] ^ memory[header + NEW[1] as usize];
+                    replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut memory);
+                    assert_eq!(memory, expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn joint_table_rejects_a_wrong_word_in_the_flow_slot() {
+        let regions = BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
+        let contract = benchmark::frame_preserving();
+        let (mut program, span) = input_with_literal(true, Some((8, true)));
+        let choice = program
+            .ops
+            .iter_mut()
+            .find(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(8))
+            .unwrap();
+        choice.const_alternatives.as_mut().unwrap()[1] = ConstEncoding::AddImm { value: 0 };
+        let error =
+            offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions).unwrap_err();
+        assert_eq!(error, "table placement cannot prove all constant encodings and tagged suppliers");
     }
 
     #[test]
@@ -403,14 +526,14 @@ mod tests {
     fn joint_table_original_forced_and_open() {
         let regions = BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
         let contract = benchmark::frame_preserving();
-        for warm in [false, true] {
+        for (warm, delta) in [(false, None), (true, None), (true, Some(8)), (true, Some(-8))] {
             for (name, open, selected) in [
                 ("original", false, None),
                 ("forced-original", true, Some([0])),
                 ("forced-relocated", true, Some([1])),
                 ("open", true, None),
             ] {
-                let (mut program, span) = input(warm);
+                let (mut program, span) = input_with_literal(warm, delta.map(|n| (n, true)));
                 let group = if open {
                     let group = offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions)
                         .unwrap();
@@ -426,7 +549,11 @@ mod tests {
                 let mut config = PipelineConfig::default();
                 config.compiler.enable_valu_shift = false;
                 config.cpsat = Some(CpSatPipelineConfig {
-                    const_choice_mode: ConstChoiceMode::ForceLoad,
+                    const_choice_mode: if delta.is_some() {
+                        ConstChoiceMode::Optimize
+                    } else {
+                        ConstChoiceMode::ForceLoad
+                    },
                     deterministic_time_limit: Some(0.25),
                     force_zero_gap: true,
                     tuning: CpsatTuning {
@@ -499,7 +626,7 @@ mod tests {
                     }
                 }
                 eprintln!(
-                    "joint table warm={warm} arm={name} chosen={chosen:?} cycles={} bound={:?} status={:?} dtime={}",
+                    "joint table warm={warm} delta={delta:?} arm={name} chosen={chosen:?} cycles={} bound={:?} status={:?} dtime={}",
                     solve.makespan,
                     solve.lb_cycles,
                     solve.status,
