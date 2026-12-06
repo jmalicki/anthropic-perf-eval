@@ -9,7 +9,7 @@ import pytest
 
 from kernel_build_args import build_kernel_with_args
 from scripts import emission_record_choices as adapter
-from solver.count_bounds.stored_child_records import prepare, verify
+from solver.count_bounds.stored_child_records import NativeLease, prepare, verify
 from solver.emission_plan import expand_plan
 
 
@@ -96,6 +96,29 @@ def test_rejects_observer_of_parent_padding(native, monkeypatch):
         verify(source, candidate, options["packet_records"], records, facts)
 
 
+def test_rejects_load_offset_observing_repacked_index_words(native, monkeypatch):
+    options, source, _, _, _, records, _, _, candidate = native
+    _, _, facts = prepare(source, options)
+    inspected = NativeLease.read(candidate)
+    vector = next(
+        value for value in inspected.definitions if value[1] == "vector" and inspected.address(value) == (5, 92)
+    )
+    baseline_ops = candidate["ssa_ops"]
+    observer = {
+        "id": max(op["id"] for op in baseline_ops) + 1,
+        "cycle": candidate["total_cycles"] - 1,
+        "opcode": "load_offset",
+        "engine": "load",
+        "dest": f"v{candidate['vreg_count']}_v",
+        "region": {},
+        "dep_ids": [inspected.definitions[vector]["id"]],
+        "srcs": [{"VReg": {"id": vector[0], "width": "vector"}}, {"Imm": 0}],
+    }
+    monkeypatch.setitem(candidate, "ssa_ops", [*baseline_ops, observer])
+    with pytest.raises(ValueError, match="unclassified load-engine operation: load_offset"):
+        verify(source, candidate, options["packet_records"], records, facts)
+
+
 def test_rejects_rebound_outgoing_tree_bit(native, monkeypatch):
     options, source, _, _, _, records, _, _, candidate = native
     _, _, facts = prepare(source, options)
@@ -117,4 +140,89 @@ def test_rejects_rebound_outgoing_tree_bit(native, monkeypatch):
     )
     monkeypatch.setitem(bit, "srcs", [different["srcs"][0], bit["srcs"][1]])
     with pytest.raises(ValueError, match="outgoing carry lost its path operand"):
+        verify(source, candidate, options["packet_records"], records, facts)
+
+
+def test_rejects_unproved_absolute_index_read(native, monkeypatch):
+    options, source, _, _, _, records, _, _, candidate = native
+    _, _, facts = prepare(source, options)
+    baseline = candidate["ssa_ops"]
+    next_id = max(op["id"] for op in baseline) + 1
+    fresh = candidate["vreg_count"]
+    absolute = 8 + (1 << (options["forest_height"] + 1)) - 1 + 152
+    pointer = {
+        "id": next_id,
+        "opcode": "const",
+        "engine": "load",
+        "dest": f"v{fresh}_s",
+        "srcs": [{"Imm": absolute}],
+        "dep_ids": [],
+    }
+    reader = {
+        "id": next_id + 1,
+        "opcode": "load",
+        "engine": "load",
+        "dest": f"v{fresh + 1}_s",
+        "srcs": [{"VReg": {"id": fresh, "width": "scalar"}}],
+        "dep_ids": [next_id],
+    }
+    monkeypatch.setitem(candidate, "ssa_ops", [*baseline, pointer, reader])
+    with pytest.raises(ValueError, match="outside the proved entry header window"):
+        verify(source, candidate, options["packet_records"], records, facts)
+
+
+def test_rejects_exchanged_raw_carry_multiplier_and_addend(native, monkeypatch):
+    options, source, _, _, _, records, _, _, candidate = native
+    _, _, facts = prepare(source, options)
+    raw_pack = NativeLease.read(candidate).pack((10, 10, 0))
+    value, multiplier, addend = raw_pack["srcs"]
+    monkeypatch.setitem(raw_pack, "srcs", [value, addend, multiplier])
+    with pytest.raises(ValueError, match="outgoing Tree carry changed"):
+        verify(source, candidate, options["packet_records"], records, facts)
+
+
+@pytest.mark.parametrize("operand", ["lanes", "predicate"])
+def test_rejects_misbound_demanded_packet_selector(native, monkeypatch, operand):
+    options, source, _, _, _, records, _, _, candidate = native
+    _, _, facts = prepare(source, options)
+    predicates = {}
+    for op in candidate["ssa_ops"]:
+        info = op.get("region") or {}
+        if op["opcode"] == "demanded_packet_select" and info.get("round") == 6 and op["srcs"][-1] == {"Imm": 0}:
+            predicates[info["group"]] = op
+    selector = predicates[0]
+    inputs = list(selector["srcs"])
+    if operand == "lanes":
+        inputs[1], inputs[2] = inputs[2], inputs[1]
+        expected = "does not preserve ordered parity lanes"
+    else:
+        inputs[0] = predicates[1]["srcs"][0]
+        expected = "does not use the producing site's path bit"
+    monkeypatch.setitem(selector, "srcs", inputs)
+    with pytest.raises(ValueError, match=expected):
+        verify(source, candidate, options["packet_records"], records, facts)
+
+
+def test_rejects_exchanged_selector_result_lanes(native, monkeypatch):
+    options, source, _, _, _, records, _, _, candidate = native
+    _, _, facts = prepare(source, options)
+    graph = NativeLease.read(candidate)
+    select = next(
+        op
+        for op in candidate["ssa_ops"]
+        if op["opcode"] == "demanded_packet_select"
+        and (tag := op.get("region") or {}).get("round") == 6
+        and tag.get("group") == 0
+        and op["srcs"][-1] == {"Imm": 0}
+    )
+    lanes = graph.lanes[int(select["dest"][1:-2])]
+    left, right = lanes[0], lanes[2]
+    entries = [(left, right), (right, left)]
+    for old, new in entries:
+        (reader_id,) = graph.uses[old, "scalar"]
+        reader = graph.ops[reader_id]
+        prior = {"VReg": {"id": old, "width": "scalar"}}
+        replacement = {"VReg": {"id": new, "width": "scalar"}}
+        monkeypatch.setitem(reader, "srcs", [replacement if src == prior else src for src in reader["srcs"]])
+    with pytest.raises(ValueError, match="packet XOR reader does not preserve the observed lane"):
         verify(source, candidate, options["packet_records"], records, facts)

@@ -103,10 +103,15 @@ def inventory(graph, *, with_fields=False, ordinal_table=None, stored_child=Fals
     stores = defaultdict(list)
     writers, static_reads, other_reads = {}, {}, []
     for op in ops:
-        if stored_child and op["opcode"] in ("load", "vload"):
+        if stored_child and op["engine"] == "load":
+            opcode = op["opcode"]
+            if opcode in ("const", "const_choice"):
+                continue
+            if opcode not in ("load", "vload"):
+                raise ValueError(f"unclassified load-engine operation: {opcode}")
             origin = argument(op["srcs"][0])
             if origin is not None:
-                static_reads[op["id"]] = (*origin, 8 if op["opcode"] == "vload" else 1)
+                static_reads[op["id"]] = (*origin, 8 if opcode == "vload" else 1)
             else:
                 other_reads.append(op)
         if op["engine"] != "store":

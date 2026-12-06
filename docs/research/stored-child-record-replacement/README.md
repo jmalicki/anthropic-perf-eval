@@ -16,8 +16,10 @@ demanded payload fields to the original tree words and XOR constants, and
 checks every stored pointer against the rightmost child at the actual Tree
 origin. The SSA checks verify each lane of the stored-pointer lookup, the
 completed hash word that supplies each affected path bit, and the
-retained outgoing Tree-address expression. A whole-packet reader without
-proved field demand rejects the layout.
+retained chain of outgoing raw Tree addresses through its final gather.
+The verifier checks each demanded selector's packet order, field offset,
+predicate and lanes written by its XOR consumers. It declines unclassified
+load forms and absolute reads outside the proved entry header window.
 
 For the full single-pointer input, the index staging uses 20 aligned
 eight-word STOREs instead of 19 within the existing 256-word index
@@ -37,7 +39,7 @@ words, 384 Tree words, and 256 Values words. No Header or extra-room
 words are written. These are native scheduler observations. The optimal
 makespan remains open.
 
-Run the normal entry, unchanged-cover control and three negative controls
+Run the normal entry, unchanged-cover control and observer regressions
 with the native extension on this branch.
 
 ```sh

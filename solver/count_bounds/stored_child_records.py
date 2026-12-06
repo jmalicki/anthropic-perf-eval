@@ -1,6 +1,6 @@
 """Repack one linear parent/child lease with its existing stored Tree pointer."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -33,6 +33,7 @@ class NativeLease:
     dynamic_reads: list
     run_options: dict
     last_hash: dict
+    lane_positions: dict
 
     @classmethod
     def read(cls, source):
@@ -44,7 +45,11 @@ class NativeLease:
             for op in source["ssa_ops"]
             if (region := op.get("region") or {}).get("kind") == "hash" and op.get("dest")
         }
-        return cls(stores, edges, payload, *access, source["run_options"], last_hash)
+        lane_positions = defaultdict(set)
+        for group in source["vector_group_lanes"].values():
+            for lane, scalar in enumerate(group):
+                lane_positions[scalar, "scalar"].add(lane)
+        return cls(stores, edges, payload, *access, source["run_options"], last_hash, lane_positions)
 
     def pack(self, site):
         return self.definitions[self.cursors[site]]
@@ -150,10 +155,18 @@ def footprint(facts, records, index_end, batch, height):
     for read, (base, start, words) in facts.fixed_reads.items():
         if base == 5 and start < index_end and start + words > 0:
             raise ValueError("startup read observes the repacked index lease")
-        if base != 4 or start >= tree_begin + full_write or start + words <= tree_begin:
-            continue
+        if base is None:
+            # The native entry read spans [0, 8). On the shorter ABI it
+            # also reads Tree[0], so check that overlap as a Tree input.
+            if start < 0 or start + words > PACK:
+                raise ValueError("absolute read is outside the proved entry header window")
+            tree_starts = (start - 7, start - 8)
+        elif base == 4:
+            tree_starts = (start,)
+        else:
+            tree_starts = ()
         for writer, (region, at) in facts.writers.items():
-            if region == 4 and at < start + words and start < at + PACK:
+            if region == 4 and any(at < loc + words and loc < at + PACK for loc in tree_starts):
                 producer, store = facts.ops[read], facts.ops[writer]
                 if producer["cycle"] < 0 or store["cycle"] <= producer["cycle"]:
                     raise ValueError("a Tree setup read does not precede its overwriting STORE")
@@ -181,28 +194,79 @@ def footprint(facts, records, index_end, batch, height):
     return dynamic
 
 
-def fields_read(facts, site, expected):
-    for load in facts.reads[site]:
-        loaded = (int(load["dest"][1:-2]), "vector")
+def verify_xor_lane(facts, scalar, users, site, lane):
+    if len(users) != 1:
+        raise ValueError("packet value lacks one canonical scalar XOR reader")
+    op = facts.ops[next(iter(users))]
+    props = op.get("region") or {}
+    result = op.get("dest") or ""
+    if (
+        op["opcode"] != "^"
+        or not result.endswith("_s")
+        or (props.get("round"), props.get("depth"), props.get("group")) != site
+        or [reg(src) for src in op["srcs"]].count(scalar) != 1
+        or facts.lane_positions.get((int(result[1:-2]), "scalar")) != {lane}
+    ):
+        raise ValueError("packet XOR reader does not preserve the observed lane")
+
+
+def verify_selector_users(facts, selector_id, parity, site):
+    selector = facts.ops[selector_id]
+    vector = int(selector["dest"][1:-2])
+    if facts.uses[vector, "vector"] or len(facts.lanes.get(vector, ())) != PACK:
+        raise ValueError("packet selector result has unproved whole-vector or partial consumers")
+    for lane, scalar in enumerate(facts.lanes[vector]):
+        value = (scalar, "scalar")
+        users = facts.uses[value]
+        if lane % 2 == parity:
+            verify_xor_lane(facts, value, users, (site[0] + 1, site[1] + 1, site[2]), lane)
+        elif users:
+            raise ValueError("packet selector has an observer of its unused parity")
+
+
+def fields_read(facts, site, expected, fields):
+    node, *children = fields
+    children = tuple(children)
+    reads = facts.reads[site]
+    packets = [(int(load["dest"][1:-2]), "vector") for load in reads]
+    checked_selectors = set()
+    for lane, loaded in enumerate(packets):
         observed = set()
         for op_id in facts.uses[loaded]:
             op = facts.ops[op_id]
             srcs = op["srcs"]
-            if (
-                op["opcode"] != "demanded_packet_select"
-                or len(srcs) != 6
-                or loaded not in [reg(src) for src in srcs[1:5]]
-                or srcs[-1].get("Imm") not in range(4)
-            ):
+            selector = srcs[-1].get("Imm") if len(srcs) == 6 else None
+            if op["opcode"] != "demanded_packet_select" or not isinstance(selector, int) or selector not in range(4):
                 raise ValueError("whole-packet reader has no proved field demand")
-            observed.update((6, 7) if srcs[-1]["Imm"] >= 2 else (0, 1))
+            parity = selector % 2
+            order = [reg(src) for src in srcs[1:5]]
+            region = op.get("region") or {}
+            if order != packets[parity::2] or loaded not in order:
+                raise ValueError("packet selector does not preserve ordered parity lanes")
+            fields = (6, 7) if selector >= 2 else (0, 1)
+            if fields != children or (region.get("round"), region.get("depth"), region.get("group")) != (
+                site[0] + 1,
+                site[1] + 1,
+                site[2],
+            ):
+                raise ValueError("packet selector reads another child field or visit")
+            if not facts.path_bit(reg(srcs[0]), site[0], site[2]):
+                raise ValueError("packet selector does not use the producing site's path bit")
+            if op_id not in checked_selectors:
+                verify_selector_users(facts, op_id, parity, site)
+                checked_selectors.add(op_id)
+            observed.update(fields)
         group = facts.lanes.get(loaded[0], ())
         if len(group) != PACK:
             raise ValueError("incomplete gather payload")
         for field, slot in enumerate(group):
             # A scalar may also be used implicitly by an assembled result.
             # Ignore only the recognized vector reader covered above.
-            if facts.uses[slot, "scalar"] - facts.uses[loaded]:
+            value = (slot, "scalar")
+            uses = facts.uses[value] - facts.uses[loaded]
+            if field == node:
+                verify_xor_lane(facts, value, uses, site, lane)
+            if uses:
                 observed.add(field)
         if observed != expected:
             raise ValueError("a gather reads different fields from the declared payload")
@@ -223,8 +287,7 @@ def anchor_steps(facts, site, stride):
         raise ValueError("stored child digit reads another path")
 
 
-def same_outgoing(old, new, site):
-    outgoing = (site[0] + 2, site[1] + 2, site[2])
+def same_outgoing(old, new, site, outgoing):
     if outgoing not in old.cursors or outgoing not in new.cursors:
         raise ValueError("stored child did not retain the outgoing two-level carry")
 
@@ -239,7 +302,13 @@ def same_outgoing(old, new, site):
             node = facts.definitions.get(value)
             region = (node or {}).get("region") or {}
             tag = (region.get("kind"), region.get("round"), region.get("group"))
-            if tag[0] == "index_step" and tag[2] == site[2] and site[0] <= tag[1] < outgoing[0]:
+            if (
+                node is not None
+                and node["opcode"] == "&"
+                and tag[0] == "index_step"
+                and tag[2] == site[2]
+                and site[0] <= tag[1] < outgoing[0]
+            ):
                 if not facts.path_bit(value, tag[1], site[2]):
                     raise ValueError("outgoing carry lost its path operand")
                 return ("bit", tag[1])
@@ -258,7 +327,27 @@ def same_outgoing(old, new, site):
 
     if shape(old) != shape(new):
         raise ValueError("the outgoing Tree carry changed")
-    return outgoing
+
+
+def verify_raw_chain(old, new, root, raw_sites):
+    expected_head = (root[0] + 2, root[1] + 2, root[2])
+    if old.edges[root][0] != {expected_head}:
+        raise ValueError("stored Tree cursor lacks its outgoing carry")
+    frontier = [root]
+    covered = set()
+    while frontier:
+        site = frontier.pop()
+        targets, observers = old.edges[site]
+        if observers or new.edges[site] != (targets, set()):
+            raise ValueError("repacked layout changed an outgoing carry consumer")
+        for target in targets:
+            if target not in raw_sites or target[0] <= site[0] or target[2] != site[2]:
+                raise ValueError("outgoing Tree cursor has an unproved observer")
+            same_outgoing(old, new, site, target)
+            if target not in covered:
+                covered.add(target)
+                frontier.append(target)
+    return covered
 
 
 def check_pointer_fields(facts, tables, region=None):
@@ -293,7 +382,7 @@ def demanded_fields(facts, sites, records):
         observed = set(table["fields"])
         if table.get("anchor"):
             observed.add(table["anchor"]["field"])
-        fields_read(facts, site, observed)
+        fields_read(facts, site, observed, table["fields"])
         if table.get("lookup") == "anchor":
             anchor_steps(facts, site, width(table))
 
@@ -465,6 +554,8 @@ def verify(source, candidate, records, replacement, facts):
         or any(old.payload.get(src) != new.payload.get(dst) for src, dst in mapped.items())
     ):
         raise ValueError("relocation changed a true packet source field")
+    raw_sites = set(old.cursors) - sites
+    checked_raw_sites = set()
     for site in sites:
         if site[1] == parent["depth"]:
             compare_parent(old, new, site, parent, replacement[0])
@@ -476,9 +567,9 @@ def verify(source, candidate, records, replacement, facts):
             if new.edges[site] != (set(), set()):
                 raise ValueError("signed child address escaped the stored-pointer path")
         else:
-            outgoing = same_outgoing(old, new, site)
-            if new.edges[site] != ({outgoing}, set()):
-                raise ValueError("repacked layout dropped the outgoing Tree carry")
+            checked_raw_sites.update(verify_raw_chain(old, new, site, raw_sites))
+    if checked_raw_sites != raw_sites:
+        raise ValueError("not every raw gather is covered by an unchanged outgoing Tree carry")
     return {
         "owned_store_packs": old_end // PACK,
         "replacement_store_packs": new_end // PACK,
