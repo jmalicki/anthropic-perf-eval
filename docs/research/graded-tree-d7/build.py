@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parent / d) for d in ("tree-d7-compose", "tree-d7-lease")]
+sys.path.insert(0, str(HERE.parent / "tree-d7-lease"))
 from geometry import s, z
 from pure_replay import replay
 from releases_alias import original_roles
