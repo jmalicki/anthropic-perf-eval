@@ -1,0 +1,85 @@
+{
+  "depth": 4,
+  "source_sha256": "cda4bcc47c7858bb94136bad9a56d17e23df71c10866bc09b1465220c3260105",
+  "mandatory_valu": 30,
+  "affine_valu": 32,
+  "source_counts": {
+    "valu": 30,
+    "flow": 3
+  },
+  "results": [
+    {
+      "mode": "original",
+      "chosen": "original",
+      "status": "OPTIMAL",
+      "objective": 5.0,
+      "bound": 5.0,
+      "deterministic_time": 1.3981599999999988e-05,
+      "branches": 32,
+      "budget": 2.0,
+      "replay": {
+        "cycles": 5,
+        "samples": 16,
+        "live_ins": 16,
+        "outputs": 7,
+        "valu_occupancy": [
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "tape_sha256": "f74868a0daafa97b60a4be7e8970609ec52ec5a58d632c693318e102468a3b3c"
+      }
+    },
+    {
+      "mode": "affine",
+      "chosen": "affine",
+      "status": "OPTIMAL",
+      "objective": 6.0,
+      "bound": 6.0,
+      "deterministic_time": 4.8658600000000077e-05,
+      "branches": 57,
+      "budget": 2.0,
+      "replay": {
+        "cycles": 6,
+        "samples": 16,
+        "live_ins": 16,
+        "outputs": 7,
+        "valu_occupancy": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          2
+        ],
+        "tape_sha256": "ba2fcf63201353768ccbe9e406d7c175b8c5e1e088f666ba79a778d99c13aa12"
+      }
+    },
+    {
+      "mode": "open",
+      "chosen": "original",
+      "status": "OPTIMAL",
+      "objective": 5.0,
+      "bound": 5.0,
+      "deterministic_time": 2.4340199999999944e-05,
+      "branches": 39,
+      "budget": 2.0,
+      "replay": {
+        "cycles": 5,
+        "samples": 16,
+        "live_ins": 16,
+        "outputs": 7,
+        "valu_occupancy": [
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "tape_sha256": "bf8bb90c6f2a7a2af381e04597db520c788e4cc2e57f19b3df42ed8cb3ec41ee"
+      }
+    }
+  ]
+}

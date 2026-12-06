@@ -60,3 +60,38 @@ completed, each arm needs one final issue after that predicate. A strict
 original win therefore needs resource contention or differing readiness, not
 the bare tree's instruction latency. The matcher also requires both inner
 selects to be private; shared inner results are outside this comparison.
+
+## A strict original-winning callable block
+
+The separately scoped [`affine_select_block.py`](affine_select_block.py)
+constructs a fixed-scratch vector block that performs six four-step Horner
+evaluations and an independent two-predicate affine lookup. Its explicit ABI
+provides 16 nonoverlapping vector live-ins, including the four offsets
+`[0, 4, 8, 12]` and weights `[4, 8]`; it returns six Horner vectors and one
+lookup vector. No memory operation occurs inside the block. Inputs and setup
+outside the block are not charged, and no whole-kernel result follows.
+
+The original block has 30 compulsory VALU instructions: four arm Adds, two
+predicate ANDs, and 24 Horner FMAs. The six-wide VALU engine therefore needs
+at least five ticks. A verified original calendar fills all six VALU slots in
+each of those five ticks; the three selects use FLOW in parallel. The fixed
+affine replacement retains all 30 original VALU instructions because the four
+arms feed the Horner streams, and adds two FMAs. Its 32 VALU issues require at
+least six ticks. These are physical-block bounds for the stated live-in/out
+contract, with no boundary loads or stores inside the measured region, not
+global bounds for an unrestricted compiler.
+
+On one worker, seed zero and 2d per arm, the independently built fixed-block
+CP-SAT model proved original 5/5 at .000013982d, forced affine 6/6 at
+.000048659d, and open 5/5 at .000024340d, choosing the original. Each
+reconstructed tape passed 16 machine replays, covering all four predicate
+combinations per vector, all seven live-outs, and preservation of all live-ins.
+The exact source digest, issue counts, deterministic times and tape hashes are
+in [`affine-select-block.json`](affine-select-block.json). Run the script under
+the shared S solver lease with `--out` set to a fresh path.
+
+This is an instruction-level callable-block control, not an exported native
+compiler model: the ABI states that its constant vectors are live in, while
+the current native matcher requires SSA constant producers and does not infer
+their values from this ABI. The earlier native SSA results remain the separate
+integration evidence for the matcher.
