@@ -76,6 +76,7 @@ pub mod rule;
 pub(crate) mod route_produced_lanes;
 #[cfg(test)]
 mod restored_table;
+pub mod joint_table;
 pub mod select_bits;
 pub mod surgery;
 pub mod temporary_memory;

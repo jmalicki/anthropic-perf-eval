@@ -1,0 +1,438 @@
+//! Offer one joint placement for a checked, linear snapshot/stage/read/restore table.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
+use crate::kernel_builder::memory_contract::{benchmark::BenchmarkRegions, check_store_legality, MemoryContract};
+use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
+use crate::kernel_builder::SsaProgram;
+use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
+
+use super::address_bounds::valid_operand_kinds;
+use super::graph::SsaGraph;
+use super::surgery::Surgery;
+use super::values::{Address, MemoryLayout, ValueFacts};
+
+/// Alternate addresses replace every word of the table together. These are
+/// Tree-relative offsets, independent of the header ABI.
+pub struct JointTablePlacement<'a> {
+    pub span: Range<usize>,
+    pub alternate: &'a [i64],
+}
+
+/// The inline span is four consecutive phases, each in the same word order:
+/// snapshot loads, payload stores, result loads, and unmodified restores.
+/// Only result VRegs may leave it. Other accesses must have proved fixed
+/// footprints; discovery and arbitrary/dynamic layouts belong to callers.
+/// The caller supplies an otherwise unexpanded SSA program after computing
+/// its value dependencies. Combining this offer with other memory choices
+/// requires a separate joint ordering proof.
+pub fn offer(
+    program: &mut SsaProgram,
+    placement: JointTablePlacement<'_>,
+    contract: &MemoryContract,
+    regions: &BenchmarkRegions,
+) -> Result<AltGroup, String> {
+    Surgery::check(program)?;
+    let JointTablePlacement { span, alternate } = placement;
+    let n = alternate.len();
+    let (nodes, batch) = (regions.n_nodes, regions.batch_size);
+    if n < 2
+        || n.checked_mul(4) != span.end.checked_sub(span.start)
+        || span.end > program.ops.len()
+        || 8 + nodes as u128 + 2 * batch as u128 > 1u128 << 32
+        || alternate.iter().any(|&t| t < 0 || t as usize >= nodes)
+        || alternate.iter().collect::<std::collections::BTreeSet<_>>().len() != n
+    {
+        return Err("expected a complete table with distinct alternate tree words".into());
+    }
+    let layout = MemoryLayout::problem_with_tree(nodes, batch);
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    for op in &program.ops {
+        if !valid_operand_kinds(op)
+            || op.trace_id.is_some()
+            || matches!(
+                op.opcode,
+                Opcode::Div
+                    | Opcode::Mod
+                    | Opcode::Cdiv
+                    | Opcode::Jump
+                    | Opcode::CondJump
+                    | Opcode::Halt
+                    | Opcode::Pause
+                    | Opcode::DebugPrint
+                    | Opcode::LoadOffset
+            )
+        {
+            return Err("potentially observable or trapping operation".into());
+        }
+        if op.is_memory_op() {
+            let addr = op.srcs[0].as_vreg().ok_or("invalid memory address operand")?;
+            let width = if matches!(op.opcode, Opcode::Vload | Opcode::Vstore) { VLEN as u32 } else { 1 };
+            let found = facts.address(&graph, addr).and_then(|a| layout.fixed_location(a, width)).or_else(|| {
+                let word = facts.value(&graph, addr)?;
+                (op.opcode == Opcode::Load && (0..7).contains(&word))
+                    .then(|| MemLocation::word(MemRegion::Header, word))
+            });
+            if found.is_none() || found != op.mem_loc {
+                return Err("memory footprint must match a proved fixed address".into());
+            }
+        }
+    }
+    let checked = &program.ops[span.clone()];
+    let mut original = std::collections::BTreeSet::new();
+    let mut table = Vec::with_capacity(n);
+    for i in 0..n {
+        let [snapshot, stage, read, restore] = std::array::from_fn(|k| &checked[k * n + i]);
+        let Some(MemLocation { region: MemRegion::Tree, width: 1, offset: MemOffset::Const(offset) }) =
+            snapshot.mem_loc
+        else {
+            return Err("expected scalar tree snapshots".into());
+        };
+        let payload = stage.srcs.get(1).and_then(|o| o.as_vreg()).ok_or("missing staged payload")?;
+        let saved = snapshot.dest.ok_or("missing snapshot result")?;
+        let output = read.dest.ok_or("missing staged result")?;
+        if !original.insert(offset)
+            || [snapshot.opcode, stage.opcode, read.opcode, restore.opcode]
+                != [Opcode::Load, Opcode::Store, Opcode::Load, Opcode::Store]
+            || [stage, read, restore].iter().any(|op| op.mem_loc != snapshot.mem_loc)
+            || [snapshot, stage, read, restore].iter().any(|op| op.keep_live.is_some() || op.live_out)
+            || !restore.srcs.get(1).is_some_and(|o| o.as_vreg() == Some(saved))
+            || !(Some(payload) == program.zero_vreg || graph.def_index(payload).is_some_and(|j| j < span.start))
+        {
+            return Err("not a closed snapshot/stage/read/restore sequence".into());
+        }
+        table.push((payload, output));
+    }
+    if original.iter().any(|old| alternate.contains(old)) {
+        return Err("the relocated table must be disjoint from the original".into());
+    }
+    let mut known = HashMap::new();
+    for v in program.ops[..span.start].iter().filter_map(|op| op.dest).filter(|v| v.is_scalar()) {
+        if let Some(Address { word, offset }) = facts.address(&graph, v) {
+            if word == layout.tree_word {
+                known.entry(offset).or_insert(v);
+            }
+        }
+    }
+    let tree = *known.get(&0).ok_or("missing tree base before the table")?;
+    let mut id = program.ops.iter().map(|op| op.id).max().unwrap_or(0).checked_add(1).ok_or("op id overflow")?;
+    let mut reg = program.vreg_count;
+    id.checked_add(n.checked_mul(5).ok_or("op id overflow")?).ok_or("op id overflow")?;
+    reg.checked_add(u32::try_from(3 * n).map_err(|_| "large table")?).ok_or("register id overflow")?;
+    let mut next_reg = || {
+        let v = VReg::scalar(reg);
+        reg += 1;
+        v
+    };
+    let mut template = Vec::new();
+    let mut add = |engine, opcode, dest, srcs, loc| {
+        let mut op = SsaOp::new(id, engine, opcode, dest, srcs);
+        id += 1;
+        op.mem_loc = loc;
+        template.push(op);
+    };
+    let addr: Vec<_> = alternate
+        .iter()
+        .map(|&t| {
+            *known.entry(t).or_insert_with(|| {
+                let dest = next_reg();
+                add(Engine::Flow, Opcode::AddImm, Some(dest), vec![Operand::VReg(tree), Operand::Imm(t)], None);
+                dest
+            })
+        })
+        .collect();
+    let saved: Vec<_> = alternate.iter().map(|_| next_reg()).collect();
+    let outputs: Vec<_> = alternate.iter().map(|_| next_reg()).collect();
+    for stage in 0..4 {
+        for i in 0..n {
+            let loc = Some(MemLocation::word(MemRegion::Tree, alternate[i]));
+            let r = Operand::VReg(addr[i]);
+            match stage {
+                0 => add(Engine::Load, Opcode::Load, Some(saved[i]), vec![r], loc),
+                1 => add(Engine::Store, Opcode::Store, None, vec![r, Operand::VReg(table[i].0)], loc),
+                2 => add(Engine::Load, Opcode::Load, Some(outputs[i]), vec![r], loc),
+                _ => add(Engine::Store, Opcode::Store, None, vec![r, Operand::VReg(saved[i])], loc),
+            }
+        }
+    }
+    let original_outputs: Vec<_> = table.iter().map(|&(_, v)| v).collect();
+    let mut inline = program.ops.clone();
+    check_store_legality(&inline, contract, regions)?;
+    materialize_memory_dependencies(&mut inline)?;
+    let mut projected = inline[..span.start].to_vec();
+    projected.extend(template);
+    let suffix = projected.len();
+    projected.extend_from_slice(&inline[span.end..]);
+    let rewrites: HashMap<_, _> = original_outputs.iter().copied().zip(outputs.iter().copied()).collect();
+    for op in &mut projected[suffix..] {
+        for operand in &mut op.srcs {
+            if let Operand::VReg(v) = operand {
+                if let Some(&new) = rewrites.get(v) {
+                    *v = new;
+                }
+            }
+        }
+    }
+    // Project each arm independently. Existing memory edges touching removed
+    // operations belong only to that arm.
+    let indices: HashMap<_, _> = inline.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
+    let old = |op: usize| indices.get(&op).is_some_and(|i| span.contains(i));
+    for op in &mut projected {
+        op.mem_deps.retain(|(id, _)| !old(*id));
+    }
+    check_store_legality(&projected, contract, regions)?;
+    materialize_memory_dependencies(&mut projected)?;
+    let definitions: HashMap<_, _> = inline.iter().chain(&projected).filter_map(|op| Some((op.dest?, op.id))).collect();
+    let mut alternate_ops = Vec::new();
+    for mut op in projected {
+        if let Some(&i) = indices.get(&op.id) {
+            for (source, edge) in op.mem_deps {
+                if indices.contains_key(&source) && !inline[i].mem_deps.contains(&(source, edge)) {
+                    return Err("the placement changes a common memory dependency".into());
+                }
+                inline[i].mem_deps.push((source, edge));
+            }
+            inline[i].mem_deps.sort_unstable();
+            inline[i].mem_deps.dedup();
+        } else {
+            op.dep_ids = op.reads().filter_map(|v| definitions.get(&v).copied()).collect();
+            alternate_ops.push(op);
+        }
+    }
+    let group = AltGroup {
+        inline_ops: inline[span].iter().map(|op| op.id).collect(),
+        outputs: original_outputs.clone(),
+        implementations: vec![
+            AltImpl { name: "original-table".into(), ops: vec![], outputs: original_outputs },
+            AltImpl { name: "relocated-table".into(), ops: alternate_ops, outputs },
+        ],
+        address_bindings: vec![],
+    };
+    Expansion::build(
+        &inline,
+        std::slice::from_ref(&group),
+        &|op| op.writes_memory(),
+        Some(&program.vector_group_lanes),
+    )?;
+    program.ops = inline;
+    program.vreg_count = reg;
+    Ok(group)
+}
+
+#[cfg(all(test, feature = "cpsat"))]
+mod tests {
+    use super::*;
+    use crate::cpsat_scheduler::alt_groups::apply_resolution;
+    use crate::cpsat_scheduler::{schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatTuning, SsaCpsatHints};
+    use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
+    use crate::kernel_builder::memory_contract::benchmark;
+    use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
+    use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
+    use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
+    use crate::kernel_builder::SsaEmitContext;
+
+    const NODES: usize = 127;
+    const BATCH: usize = 32;
+    const OLD: [i64; 2] = [5, 13];
+    const NEW: [i64; 2] = [37, 45];
+
+    fn input(warm: bool) -> (SsaProgram, Range<usize>) {
+        let mut e = SsaEmitContext::new();
+        e.reserve_zero_vreg();
+        let [tree, values] = [4, 6].map(|word| {
+            let root = e.emit_const_choice(word);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Header, word));
+            e.emit_load(root)
+        });
+        let raw = warm.then(|| {
+            NEW.map(|offset| {
+                let address = e.emit_add_imm(tree, offset);
+                e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, offset));
+                e.emit_load(address)
+            })
+        });
+        let payload = [0, 1].map(|i| {
+            let address = e.emit_add_imm(values, i);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Values, i));
+            e.emit_load(address)
+        });
+        let cold_work = (!warm).then(|| {
+            let [a, b] = [2, 3].map(|i| {
+                let address = e.emit_add_imm(values, i);
+                e.set_next_mem_loc(MemLocation::word(MemRegion::Values, i));
+                e.emit_load(address)
+            });
+            e.emit_alu(Opcode::Xor, a, b)
+        });
+        let addr = OLD.map(|offset| e.emit_add_imm(tree, offset));
+        let first = e.ops.len();
+        let snapshot = std::array::from_fn::<_, 2, _>(|i| {
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, OLD[i]));
+            e.emit_load(addr[i])
+        });
+        for i in 0..2 {
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, OLD[i]));
+            e.emit_store(addr[i], payload[i]);
+        }
+        let output = std::array::from_fn::<_, 2, _>(|i| {
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, OLD[i]));
+            e.emit_load(addr[i])
+        });
+        for i in 0..2 {
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, OLD[i]));
+            e.emit_store(addr[i], snapshot[i]);
+        }
+        let span = first..e.ops.len();
+        for (i, output) in output.into_iter().enumerate() {
+            let value = if let Some(raw) = raw { e.emit_alu(Opcode::Xor, output, raw[i]) } else { output };
+            let offset = 10 + i as i64;
+            let address = e.emit_add_imm(values, offset);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Values, offset));
+            e.emit_store(address, value);
+        }
+        if let Some(work) = cold_work {
+            let address = e.emit_add_imm(values, 12);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 12));
+            e.emit_store(address, work);
+        }
+        compute_ssa_dependencies(&mut e.ops, &e.vreg_def, e.zero_vreg, Some(&e.vector_group_lanes));
+        (
+            SsaProgram {
+                ops: e.ops,
+                vreg_def: e.vreg_def,
+                vreg_count: e.next_vreg_id,
+                const_alternatives: e.const_alternatives,
+                zero_vreg: e.zero_vreg,
+                vector_group_lanes: e.vector_group_lanes,
+            },
+            span,
+        )
+    }
+
+    #[test]
+    fn rejects_duplicate_placement_and_inexact_restore() {
+        let (mut program, span) = input(true);
+        let regions = BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
+        let contract = benchmark::frame_preserving();
+        assert!(offer(
+            &mut program,
+            JointTablePlacement { span: span.clone(), alternate: &[37, 37] },
+            &contract,
+            &regions,
+        )
+        .is_err());
+        let wrong = program.ops[span.start + 1].dest.unwrap();
+        program.ops[span.end - 2].srcs[1] = Operand::VReg(wrong);
+        assert!(offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions,).is_err());
+    }
+
+    #[test]
+    #[ignore = "small native CP-SAT comparison; run under the solver slot"]
+    fn joint_table_original_forced_and_open() {
+        let regions = BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
+        let contract = benchmark::frame_preserving();
+        for warm in [false, true] {
+            for (name, open, selected) in [("original", false, None), ("forced", true, Some([1])), ("open", true, None)]
+            {
+                let (mut program, span) = input(warm);
+                let group = if open {
+                    let group = offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions)
+                        .unwrap();
+                    let ops = &group.implementations[1].ops;
+                    assert_eq!(ops.iter().filter(|op| op.opcode == Opcode::AddImm).count(), if warm { 0 } else { 2 });
+                    assert_eq!(ops.iter().filter(|op| op.engine == Engine::Store).count(), 4);
+                    assert_eq!(ops.iter().filter(|op| op.engine == Engine::Load).count(), 4);
+                    Some(group)
+                } else {
+                    materialize_memory_dependencies(&mut program.ops).unwrap();
+                    None
+                };
+                let mut config = PipelineConfig::default();
+                config.compiler.enable_valu_shift = false;
+                config.cpsat = Some(CpSatPipelineConfig {
+                    const_choice_mode: ConstChoiceMode::ForceLoad,
+                    deterministic_time_limit: Some(0.25),
+                    force_zero_gap: true,
+                    tuning: CpsatTuning {
+                        workers: 1,
+                        random_seed: Some(0),
+                        objective: CpsatObjective::Makespan,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                });
+                let mut ctx = PipelineContext::new(program, config);
+                ctx.alt_groups.extend(group);
+                let mut solve = schedule_ssa_cpsat(
+                    &ctx.ops,
+                    ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(ctx.cpsat_scratch_budget()),
+                    SsaCpsatHints {
+                        zero_reserved: true,
+                        alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
+                        fixed_alt_choices: selected.as_ref().map(|choice| &choice[..]),
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .unwrap()
+                .unwrap();
+                let chosen = solve.alt_resolution.as_ref().map(|r| r.chosen[0]);
+                if selected.is_some() {
+                    assert_eq!(chosen, Some(1));
+                }
+                if open {
+                    apply_resolution(
+                        &mut ctx.ops,
+                        &mut ctx.vreg_def,
+                        &ctx.alt_groups,
+                        None,
+                        &solve.cycle_assignments,
+                        solve.alt_resolution.as_ref(),
+                        &mut solve.schedule_constraints,
+                        &mut Vec::new(),
+                    )
+                    .unwrap();
+                } else {
+                    for (op, &cycle) in ctx.ops.iter_mut().zip(&solve.cycle_assignments) {
+                        op.cycle = cycle;
+                    }
+                }
+                ctx.final_metrics.cycles = solve.makespan;
+                ctx.final_decisions.const_choice_encoding = solve.const_choice_encoding;
+                ctx.run_pass(&AssignAddressesPass).unwrap();
+                ctx.run_pass(&LowerToOpsPass).unwrap();
+                let tape = ctx.lowered_ops.unwrap();
+                for header in [7, 8] {
+                    for seed in [1u32, 123, 9241] {
+                        let values = header + NODES + BATCH;
+                        let mut memory: Vec<_> =
+                            (0..values + BATCH).map(|i| (i as u32 + seed).wrapping_mul(0xA51233C9)).collect();
+                        memory[4] = header as u32;
+                        memory[5] = (header + NODES) as u32;
+                        memory[6] = values as u32;
+                        let mut expected = memory.clone();
+                        for i in 0..2 {
+                            expected[values + 10 + i] =
+                                memory[values + i] ^ if warm { memory[header + NEW[i] as usize] } else { 0 };
+                        }
+                        if !warm {
+                            expected[values + 12] = memory[values + 2] ^ memory[values + 3];
+                        }
+                        replay_lowered_fixture(&tape, &mut memory);
+                        assert_eq!(memory, expected);
+                    }
+                }
+                eprintln!(
+                    "joint table warm={warm} arm={name} chosen={chosen:?} cycles={} bound={:?} status={:?} dtime={}",
+                    solve.makespan,
+                    solve.lb_cycles,
+                    solve.status,
+                    solve.solve_stats.unwrap().deterministic_time,
+                );
+            }
+        }
+    }
+}
