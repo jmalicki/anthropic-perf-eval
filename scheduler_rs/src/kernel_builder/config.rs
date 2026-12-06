@@ -1753,6 +1753,19 @@ impl ProblemSpec {
                     {
                         return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
                     }
+                    if anchor.scalar_descendant_select {
+                        let strided = (0..self.rounds).any(|round| {
+                            self.round_depth(round) == record.depth
+                                && (0..self.n_groups()).any(|g| {
+                                    record.uses_group(g) && self.packet_strided_parity(round + 1, g).is_some()
+                                })
+                        });
+                        if !anchor.per_descendant || anchor.direct_words || record.anchor_bank_count.is_some()
+                            || !record.anchor_banks.is_empty() || strided
+                        {
+                            return Err("scalar descendant select needs four unbanked fields and nonoverlapping reads".into());
+                        }
+                    }
                     if anchor.direct_words && (!anchor.raw_tree || anchor.width() != 1 || record.anchor_bank_count.is_some()) {
                         return Err("direct anchor words require one unbanked raw tree pointer".into());
                     }
