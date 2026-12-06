@@ -43,6 +43,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("source", type=Path)
     p.add_argument("out", type=Path)
+    p.add_argument("--slot-map", type=Path, help="map input physical slots to the emitted tape")
     p.add_argument("--priority", choices=("first-use", "original"), default="first-use")
     args = p.parse_args()
     from full import physical
@@ -60,6 +61,7 @@ def main():
         order = replace(timed, ops=[replace(op, cycle=priorities[op.index]) for op in timed.ops])
     seed = greedy(order, "original")
     best = code
+    best_clocks = [op.cycle for op in timed.ops]
     stats = {}
     for label, clocks in propose(timed, seed):
         if max(clocks) + 1 >= len(best):
@@ -73,9 +75,25 @@ def main():
             continue
         verify_reference(tape | dict(instrs=candidate), tape)
         best = candidate
+        best_clocks = clocks
         stats = dict(arm=label, peak=peak, **packing)
     with args.out.open("x") as f:
         json.dump(best, f, separators=(",", ":"))
+    if args.slot_map:
+        old = [
+            (tick, engine, i) for tick, b in enumerate(raw) for engine, slots in b.items() for i in range(len(slots))
+        ]
+        new_ticks = dict(
+            zip(sorted(set(best_clocks)), (tick for tick, b in enumerate(best) if any(b.values())), strict=True)
+        )
+        slots = defaultdict(int)
+        pairs = []
+        for source, clock in zip(old, best_clocks, strict=True):
+            key = new_ticks[clock], source[1]
+            pairs.append((source, (*key, slots[key])))
+            slots[key] += 1
+        with args.slot_map.open("x") as f:
+            json.dump(pairs, f, separators=(",", ":"))
     print(
         json.dumps(
             dict(
