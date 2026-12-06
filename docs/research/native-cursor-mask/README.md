@@ -14,3 +14,19 @@ If the original selected bias already matches both masks, the alternative consum
 The eight-row native emitter fixture uses a selected signed product and three independent bits. The solver replaces the alignment and addition with one OR while preserving the selected bias, the original parent observer and the output. Lowered replay checks complete memory for both header ABIs across all eight parent rows and both bias arms. An incompatible row disables the alternative. A separate cold-supplier test checks that both missing masks are charged as two literal/broadcast pairs. A stock two-round, height-three, batch-eight Python compiler invocation offered zero sites and stayed at 38 cycles with one worker and a 0.1 deterministic-time budget. The full tagged layout still needs an ordinary SSA producer before it can use the offer.
 
 Run `./scripts/test.sh rust-shallow -- cursor_mask` from the repository root for the native regressions.
+
+## Matched original, forced-mask and open runs
+
+The matched experiment holds the same SSA, alternative group, scheduling constraints and scratch allocator fixed. Each solve has one worker, seed zero, a 1.0 deterministic-time limit and a makespan objective. The original and forced-mask runs fix the single group decision. All 15 runs proved optimal and their reported lower bounds equal their incumbents. The allocator and normal machine lowering ran on every decision, followed by full-memory comparison with the original SSA interpreter on both header ABIs.
+
+| Native fixture | Original | Forced mask | Open | Open selected |
+| --- | ---: | ---: | ---: | --- |
+| Signed cursor | 11 | 11 | 11 | Original |
+| Both distinct masks supplied | 10 | 10 | 10 | Original |
+| Both distinct masks materialized | 9 | 9 | 9 | Original |
+| Original page and bias independently observed | 11 | 12 | 11 | Original |
+| Signed cursor feeding a multiply | 12 | 11 | 11 | Mask |
+
+One dependent multiply makes the alignment operation affect the critical path. The open mask run finishes in 11 cycles with 59 peak live words, the same scratch peak as its fixed-original 12-cycle control. The independent-observer fixture consumes both original add operands in a separate select and stores its XOR with a literal. The original arithmetic remains useful and the mask alternative needs two new broadcast constants. Its forced 12-cycle schedule reaches 67 peak live words, compared with 60 in the fixed-original 11-cycle schedule. Equal-cycle choices in the three other rows can change with solver hints. The normal pipeline experiment above includes its greedy start.
+
+The per-run receipt records each objective, lower bound, chosen arm, deterministic time consumed, and allocated peak live words. [Matched run receipt](matched.csv)
