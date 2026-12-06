@@ -61,6 +61,44 @@ before the FMA overwrites them. That path reaches tick 498 even though
 the packed XOR is ready earlier. The result leaves a different
 register allocation or a different regional cut open.
 
+## Relocating the FMA result
+
+Move just the result definition at the first FMA and its nine reaching
+operand uses. Both arms move the same logical result from scratch words
+873–880 to 1021–1028. The surrounding program uses the same fixed
+registers and clocks as their respective repacked tapes. The
+[rebound receipt](pack-region-rebound.json) verifies the routing of all
+146,316 source read lanes after this location change.
+
+| Implementation allowed | Regional ticks | Whole tape | First hash FMA | Mix ready in witness | Deterministic time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Scalar with relocated result | 16 | 883 | 498 | 498 | 0.000358 |
+| Packed with relocated result | 16 | 883 | 494 | 493 | 0.000570 |
+| Open with relocated result | 16 | 883 | 494 | 493 | 0.008734 |
+
+The open scheduler selects the packed arm. The same 16-tick lower bound
+still holds from issue counts. The earliest precedence-only FMA date
+for the packed arm moves from 498 to 493. Exact capacity scheduling
+proves earliest FMA 494 at the regional optimum. Pinning the FMA at
+493 forces seven VALU operations into tick 493 by the two-sided
+precedence windows. The six original VALU issues at that tick and the
+relocated FMA exceed the capacity of six. Each witness uses
+1,118 scratch words and passes both Machines on the same four seeds,
+with no idle padding.
+
+The placement audit enumerates every contiguous width-eight base in
+1,536 physical words. It preserves every other definition's read/write
+lifetime and moves only the focus result's version and its uses. At the
+donor clocks, 530 bases are legal for the scalar form and 538 for the
+packed form. Restricting to the existing footprint leaves 119 and 127
+bases respectively. Of these, 46 bases are free across the entire cut in
+both layouts, in the intervals `[1021,1058)` and `[1071,1080)`.
+The measured arm uses the first such base. Its graph, boundary domains,
+and source clock hint match the allocation in an entirely unused
+register range starting at 1118. The experiment prices this one result
+relocation. Other result planes, other layouts and wider cuts remain
+open.
+
 ## Reproduce
 
 Use the pinned native SSA and kernel, the narrowed SSA and all-narrowed
@@ -75,3 +113,5 @@ PYTHONPATH=. python -m scripts.build_slot run --slot S \
   python docs/research/ssa-gather-fields/pack_region.py \
   "$SSA" "$KERNEL" "$NARROW_SSA" "$NARROW_TAPE" "$PACK_RECEIPT" --solve
 ```
+
+Add `--rebind-fma` to regenerate the relocation receipt.

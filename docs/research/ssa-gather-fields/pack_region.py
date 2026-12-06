@@ -2,16 +2,18 @@
 
 import argparse
 from collections import Counter, defaultdict
+from copy import deepcopy
 from dataclasses import replace
 from hashlib import sha256
 from importlib.util import module_from_spec, spec_from_file_location
+from itertools import groupby
 import json
 from pathlib import Path
 
 from packed_placement import KERNEL_SHA, SSA_SHA, Physical, require
 from pack_gather_consumers import digest, realize, signatures
 from problem import SCRATCH_SIZE, VLEN
-from scripts.research.scratch_repack import repack
+from scripts.research.scratch_repack import _versions, repack, verify
 from solver.control_dispatch.boundary import bounds, check, longest, solve_region
 from solver.gather_packing import discover
 
@@ -175,11 +177,141 @@ def emit(fixed_tape, operations, dates, finish):
     return fixed_tape[:START] + concrete + fixed_tape[STOP:], padding
 
 
-def run(source, source_tape, narrowed, narrowed_tape, receipt, budget, solve):
+def interval_mask(first, last):
+    return ((1 << (last - first + 1)) - 1) << first
+
+
+def runs(values):
+    intervals = []
+    for _, chunk in groupby(enumerate(values), key=lambda row: row[1] - row[0]):
+        members = [v for _, v in chunk]
+        intervals.append([members[0], members[-1] + 1])
+    return intervals
+
+
+def destination_options(study, tape, origins, footprint):
+    """Enumerate donor-compatible placements of only the focus vector."""
+    (focus,) = [
+        (t, engine, i)
+        for t in range(START, STOP)
+        for engine, i, _ in study.all_slots(tape[t])
+        if issue_key((t, engine, i), origins.get((t, engine, i), (t, engine, i))) == FMA
+    ]
+    versioned, intervals = _versions(tape, SCRATCH_SIZE)
+    author = versioned[focus[0]][focus[1], focus[2]]
+    old_base, tokens = author.operands[0]
+    require(len(tokens) == VLEN, "focus definition is not one native vector")
+    moved = set(tokens)
+    fields = []
+    for t, bundle in enumerate(versioned):
+        for (engine, i), slot in bundle.items():
+            for field, (_, operand) in zip(slot.fields, slot.operands, strict=True):
+                if moved.intersection(operand):
+                    require(moved.issuperset(operand), "vector use mixes moved and retained definitions")
+                    require(START <= t < STOP, "rebound result has a fixed-exterior use")
+                    fields.append((t, engine, i, field))
+    occupancy = [0] * SCRATCH_SIZE
+    for token, (word, first, last) in intervals.items():
+        if token not in moved:
+            occupancy[word] |= interval_mask(first, last)
+    live = [interval_mask(intervals[token][1], intervals[token][2]) for token in tokens]
+    safe = [
+        b for b in range(SCRATCH_SIZE - VLEN + 1) if all(not (occupancy[b + i] & mask) for i, mask in enumerate(live))
+    ]
+    window = interval_mask(2 * START, 2 * STOP - 1)
+    cut_free = [b for b in safe if all(not (occupancy[b + i] & window) for i in range(VLEN))]
+    require(old_base in safe, "existing allocation must be donor compatible")
+    return {
+        "from": old_base,
+        "fields": fields,
+        "scratch_limit": SCRATCH_SIZE,
+        "in_footprint_donor_compatible": sum(b + VLEN <= footprint for b in safe),
+        "all_donor_compatible": len(safe),
+        "cut_free": cut_free,
+    }
+
+
+def rebind_result(tape, options, base):
+    """Move a complete result version and only its exact use operands."""
+    require(base in options["cut_free"], "selected range is busy within the cut")
+    changed = deepcopy(tape)
+    for t, engine, i, field in options["fields"]:
+        changed[t][engine][i][field] += base - options["from"]
+    return changed, verify(tape, changed)
+
+
+def matched_rebind(study, baseline, alternative, origins, footprint, memory):
+    sources = (("original", baseline, {}), ("packed", alternative, origins))
+    options = {name: destination_options(study, tape, mapping, footprint) for name, tape, mapping in sources}
+    common = sorted(set(options["original"]["cut_free"]) & set(options["packed"]["cut_free"]))
+    in_footprint = [b for b in common if b + VLEN <= footprint]
+    require(in_footprint, "no matched cut-free placement in the existing scratch footprint")
+    base = min(in_footprint)
+    result, receipt = {}, {}
+    for name, tape, mapping in sources:
+        result[name], certificate = rebind_result(tape, options[name], base)
+        spare, _ = rebind_result(tape, options[name], footprint)
+
+        def projected(code):
+            arm, _, _ = study.graph(stages(study, code, memory, mapping), begin=START, split_end=STOP, name=name)
+            return arm
+
+        require(projected(result[name]) == projected(spare), "cut-free placement differs from spare-tail model")
+        require(certificate["output_scratch_words"] <= footprint, "rebound layout grows the scratch footprint")
+        receipt[name] = {k: v for k, v in options[name].items() if k != "cut_free"} | {
+            "cut_free_bases": len(options[name]["cut_free"]),
+            "check": certificate,
+        }
+    return (
+        result["original"],
+        result["packed"],
+        {
+            "destination": [base, base + VLEN],
+            "common_cut_free_in_footprint": runs(in_footprint),
+            "common_cut_free_in_footprint_count": len(in_footprint),
+            "same_model_as_spare_tail_at": footprint,
+            "arms": receipt,
+        },
+    )
+
+
+def earliest_fma_conflicts(arm, operations, capacities):
+    """Check single-tick capacity after pinning the FMA at its precedence floor."""
+    finish = STOP - START
+    releases = longest(arm.graph.edges, arm.release)
+    target = arm.names.index(FMA)
+    tails = list(arm.tail)
+    tails[target] = max(tails[target], finish - releases[target])
+    latest = [finish - tail for tail in longest(arm.graph.edges, tails, reverse=True)]
+    require(all(lo <= hi for lo, hi in zip(releases, latest, strict=True)), "FMA pin breaks precedence alone")
+    demand = defaultdict(dict)
+    for op, lo, hi in zip(operations, releases, latest, strict=True):
+        if lo == hi:
+            for engine, units in op.demand:
+                demand[START + lo, engine][op.key] = units
+    overloads = [
+        {
+            "tick": tick,
+            "engine": engine,
+            "capacity": capacities[engine],
+            "demand": sum(jobs.values()),
+            "issues": jobs,
+        }
+        for (tick, engine), jobs in sorted(demand.items())
+        if sum(jobs.values()) > capacities[engine]
+    ]
+    return {"horizon": finish, "pinned_fma": START + releases[target], "overloads": overloads}
+
+
+def run(source, source_tape, narrowed, narrowed_tape, receipt, budget, solve, rebind=False):
     study = load_boundary_study()
     alternative, origins, recolor, focus = build_alternative(source, source_tape, narrowed, narrowed_tape, receipt)
     baseline, baseline_recolor = repack(narrowed_tape)
     memory = study.old_addresses(narrowed_tape)
+    allocation = None
+    if rebind:
+        footprint = max(baseline_recolor["output_scratch_words"], recolor["output_scratch_words"])
+        baseline, alternative, allocation = matched_rebind(study, baseline, alternative, origins, footprint, memory)
     base_stages = stages(study, baseline, memory, {})
     alt_stages = stages(study, alternative, memory, origins)
     raw_stages = stages(study, narrowed_tape, memory, {})
@@ -221,6 +353,9 @@ def run(source, source_tape, narrowed, narrowed_tape, receipt, budget, solve):
             ),
         },
     }
+    if allocation is not None:
+        result["rebound_result"] = allocation
+        result["packed_earliest_fma_capacity"] = earliest_fma_conflicts(arms["packed"], jobs["packed"], study.CAPS)
     if solve:
         output = {}
         for fixed in ("original", "packed", None):
@@ -259,6 +394,7 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--budget", type=float, default=2)
     parser.add_argument("--solve", action="store_true")
+    parser.add_argument("--rebind-fma", action="store_true")
     args = parser.parse_args()
     raw_source, raw_kernel = args.source.read_bytes(), args.kernel.read_bytes()
     require(
@@ -284,6 +420,7 @@ def main():
         json.loads(args.pack_receipt.read_bytes()),
         args.budget,
         args.solve,
+        args.rebind_fma,
     )
     print(json.dumps(result, sort_keys=True, indent=2))
 
