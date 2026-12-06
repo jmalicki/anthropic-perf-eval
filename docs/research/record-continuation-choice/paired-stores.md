@@ -18,6 +18,8 @@ These are exact makespans for the supplied instruction choices and physical scra
 
 The single-group cut has spare scalar arithmetic capacity. Applying these routes inside the full benchmark also requires pricing the existing child selector, setup records, shared scratch and memory lifetimes, and any saved or restored backing. The full native implementation currently loses cycles on its two checked inputs. [Native provider](https://github.com/jmalicki/anthropic-perf-eval/pull/823)
 
+With four independent groups sharing one issue calendar, a paid paired-bank schedule finishes in 71 cycles and the scalar bank needs at least 72. The open portfolio still proves 55 cycles with direct register transpose. [Multi-group study and receipts](multi.md)
+
 ## Why the solver could prove 22
 
 Each alternative has an instruction DAG with minimum edge lags and a capacity for each issue engine. Counting the ancestors that compete for one engine gives a lower bound on the release of an instruction. Applying the same argument to descendants bounds the ticks that must remain after issue. Both quantities can be added at the same instruction. For example, the earlier branch-bit operation in the paid transposed scalar bank needs at least six ticks before issue and 25 after. This certifies at least 32 ticks including its own issue. A forward bound on the final node alone gives 31. [Per-alternative calculation](route_bounds.py)
