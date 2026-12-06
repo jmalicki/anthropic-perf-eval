@@ -67,11 +67,27 @@ input preparation and physical lowering could raise every floor or change the
 best implementation. No savings on the full native or reference program are
 claimed.
 
+## Existing full-program STORE-only sensitivity
+
+The [seven-field native replay](https://github.com/jmalicki/anthropic-perf-eval/blob/36b41e68b8ff8ca5224bda71b46e9afc110bc87b/docs/research/temporal-seven-field/README.md)
+reports a physical tape with its restoration paid: 10,705 ALU, 5,158 VALU,
+1,789 LOAD, 923 FLOW and 1,714 STORE issues. The [copied source receipt](native-seven-field-replay.json)
+has SHA-256 `0e0a38ed716b5abb9bd34f49b405bfa9a2d27933c4b786483c0c388c703e5c9c`;
+its source blob is `d08dc83228685e575941e79570f9cf42f2652ebe` at that commit.
+Granting deletion of 512 STORE issues for free and keeping every other issue
+and its engine fixed leaves individual engine floors ALU 893, VALU 860,
+LOAD 895, FLOW 923 and STORE 601. Thus the optimistic STORE-only change still
+has a 923-cycle resource floor. This sensitivity is conditional on the cited
+physical issue counts and fixed engine bindings; it does not bound a rewrite
+that also removes or rebinds non-STORE work. We did not rerun that native tape.
+
 Run the symbolic checker and tests without a solver lease. Run the optional
 resource model under the shared S lease:
 
 ```sh
 python scripts/research/shifted_overlay.py --verify-only
+python scripts/research/shifted_overlay.py --verify-only \
+  --resource-floor-receipt docs/research/shifted-overlay/native-seven-field-replay.json --free-stores 512
 python -m pytest -q tests/test_shifted_overlay.py
 python scripts/build_slot.py run --slot S --who shifted-overlay-floors --minutes 3 \
   --purpose 'Prove two-owner shifted overlay resource floors' -- \

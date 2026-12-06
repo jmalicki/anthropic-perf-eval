@@ -1,5 +1,7 @@
 """Check source-window last-writer proof without invoking a solver."""
 
+import hashlib
+import json
 from pathlib import Path
 from runpy import run_path
 
@@ -20,3 +22,29 @@ def test_all_predicates_orders_and_restoration():
         check(overlay=False)
     with pytest.raises(ValueError, match="protected memory was not restored"):
         check(restore=False)
+
+
+def test_store_grant_preserves_all_other_engine_floors():
+    floor = run_path(str(SCRIPT))["fixed_engine_floor"]
+    source = (
+        SCRIPT.parents[2]
+        / "docs/research/shifted-overlay/native-seven-field-replay.json"
+    )
+    data = source.read_bytes()
+    assert (
+        hashlib.sha256(data).hexdigest()
+        == "0e0a38ed716b5abb9bd34f49b405bfa9a2d27933c4b786483c0c388c703e5c9c"
+    )
+    issues = json.loads(data)["issues"]
+    result = floor(issues, 512)
+    assert result["remaining_issues"]["store"] == 1202
+    assert result["engine_floors"] == {
+        "alu": 893,
+        "valu": 860,
+        "load": 895,
+        "flow": 923,
+        "store": 601,
+    }
+    assert result["floor"] == 923
+    with pytest.raises(ValueError, match="invalid store grant"):
+        floor(issues, 1715)

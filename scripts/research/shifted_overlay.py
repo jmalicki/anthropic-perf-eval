@@ -10,6 +10,7 @@ import argparse
 import itertools
 import json
 from math import isfinite
+from pathlib import Path
 
 CAPACITY = {"alu": 12, "valu": 6, "load": 2, "flow": 1, "store": 2}
 # Two original scalar selects (3 FLOW each), or two shifted vector addresses
@@ -20,6 +21,29 @@ COSTS = {
     "packed": {"alu": 8, "valu": 0, "load": 3, "flow": 3, "store": 5},
 }
 SCENARIOS = {"flow_pressure": {"flow": 8}, "alu_pressure": {"alu": 120}}
+
+
+def fixed_engine_floor(issues, free_stores):
+    """Floor for a fixed instruction stream with a granted STORE deletion."""
+    if any(
+        type(issues.get(engine)) is not int or issues[engine] < 0 for engine in CAPACITY
+    ):
+        raise ValueError("nonnegative integer engine counts required")
+    if type(free_stores) is not int or not 0 <= free_stores <= issues["store"]:
+        raise ValueError("invalid store grant")
+    remaining = {
+        engine: issues[engine] - (free_stores if engine == "store" else 0)
+        for engine in CAPACITY
+    }
+    floors = {
+        engine: (count + CAPACITY[engine] - 1) // CAPACITY[engine]
+        for engine, count in remaining.items()
+    }
+    return {
+        "remaining_issues": remaining,
+        "engine_floors": floors,
+        "floor": max(floors.values()),
+    }
 
 
 def check_versions(*, overlay=True, restore=True):
@@ -129,6 +153,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--budget", type=float, default=1.0)
+    parser.add_argument("--resource-floor-receipt", type=Path)
+    parser.add_argument("--free-stores", type=int, default=0)
     args = parser.parse_args()
     if not isfinite(args.budget) or args.budget <= 0:
         parser.error("positive finite deterministic budget required")
@@ -138,6 +164,11 @@ def main():
         "candidate_costs": COSTS,
         "backgrounds": SCENARIOS,
     }
+    if args.resource_floor_receipt:
+        report["fixed_engine_floor"] = fixed_engine_floor(
+            json.loads(args.resource_floor_receipt.read_text())["issues"],
+            args.free_stores,
+        )
     if not args.verify_only:
         report["results"] = solve(args.budget)
     print(json.dumps(report, sort_keys=True))
