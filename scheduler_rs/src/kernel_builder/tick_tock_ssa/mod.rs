@@ -1959,6 +1959,11 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("affine-bit-join".into(), count));
         }
+        if cpsat_config.tuning.carrier_rebias && window_probe_spec.is_none() {
+            let count = crate::kernel_builder::transform::carrier_rebias::offer(&mut ctx, &cse_groups, shift_hints)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("carrier-rebias".into(), count));
+        }
         if cpsat_config.tuning.supplied_affine_select && window_probe_spec.is_none() {
             let count = crate::kernel_builder::transform::supplied_affine_select::offer(&mut ctx, &cse_groups, shift_hints)
                 .map_err(KernelBuilderError::Other)?;
