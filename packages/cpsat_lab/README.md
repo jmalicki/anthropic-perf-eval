@@ -37,6 +37,10 @@ Either input can also be a live `CpModel`, a protobuf `cp_model_pb2.CpModelProto
 
 Start with an implication you expect the model to discover. Establish that it holds, choose a probe where it matters, and compare the resulting domains. To learn whether the extra deduction speeds up a proof, run a separate matched solve. The [research guide](docs/research.md) walks through that experiment. The [design and report contract](docs/design.md) describes inputs, controls, status handling, and the package boundary.
 
+### Bounds conditioned on a choice count
+
+If a relaxation proves an objective floor at every count of selected alternatives, `count_bound_envelope(floors)` turns those floors into integer linear inequalities. Entry `k` must cover every permitted selection of `k` alternatives. For each returned row add `objective_weight * objective + count_weight * count >= minimum`. The original model can then propagate the prices as choices change. A single row can rule out a whole family of assignments. [Compiler application](../../docs/research/boolean-digit-choice/choice-service.md)
+
 ## Diagnose a missing deduction
 
 | Question | Tool | What to inspect |

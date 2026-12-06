@@ -158,6 +158,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
     ("cpsat_supplied_affine_select", "supplied_affine_select"),
+    ("cpsat_carrier_rebias", "carrier_rebias"),
     ("cpsat_affine_bit_join", "affine_bit_join"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
     ("cpsat_unit_fma_choice", "unit_fma_choice"),
@@ -997,8 +998,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "completion cycles). 'makespan' drops the tie-breaker: the solve stops once the "
                             "makespan is proved, and the schedule returned is not left-packed.")
     group.add_argument("--cpsat-greedy-alap-slack", type=_slack_or_none, default=None, metavar="K|none",
-                       help="Cap each op's latest cycle at its greedy cycle + K (default: 15). The cap confines "
-                            "the search to a neighbourhood of the greedy schedule; 'none' removes it.")
+                       help="Opt into a local CP-SAT search. Cap each op's latest cycle at its greedy cycle + K. "
+                            "The resulting bounds apply to that restricted search. Default: none.")
     group.add_argument("--cpsat-horizon-max-latency", action=argparse.BooleanOptionalAction, default=None,
                        help="Raise the horizon (greedy makespan + 20) to the max-latency critical path, i.e. "
                             "every shiftable op at its worst-case latency (default: on). "
@@ -1048,6 +1049,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
     group.add_argument("--cpsat-supplied-affine-select", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer equivalent FMA and FLOW implementations for Boolean affine expressions with supplied operands.")
+    group.add_argument("--cpsat-carrier-rebias", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer shared palette rebiasing for a translated vector gather and affine users.")
     group.add_argument("--cpsat-affine-bit-join", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer Boolean affine address joins as whole-kernel CP-SAT alternatives.")
     group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
@@ -1076,8 +1079,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Set the CP-SAT solver seed (default: CP-SAT's own). Reproducible parallel search "
                             "requires deterministic interleaving and must finish before the wall-clock limit.")
     group.add_argument("--cpsat-symmetry-rows", choices=["declared", "none", "checked"], default=None,
-                       help="Symmetry-breaking ordering rows (default: declared = the sym_ord/sym_lex rows emission "
-                            "declares, unchecked). none = no ordering rows. checked = only orderings justified by a "
+                       help="Symmetry-breaking ordering rows (default: none). declared = search constrained by "
+                            "unchecked sym_ord/sym_lex rows from emission. checked = only orderings justified by a "
                             "swap of structurally identical vector groups (one anchor per group; "
                             "scheduler_rs/src/cpsat_scheduler/group_symmetry.rs)")
     group.add_argument("--per-section-optimize-secs", type=float, default=None, metavar="SECS",
@@ -1102,7 +1105,7 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "'valu' none. Also under --use-greedy, where 'alu' is very slow (about one shifted "
                             "op per cycle: 7,148 cycles at 16 rounds against 2,007; a warning is printed)")
     group.add_argument("--force-zero-gap", action="store_true",
-                       help="Force 0 integral gap: prove the schedule optimal for the emitted ops (not for the problem)")
+                       help="Force 0 integral gap for the model being solved. See lb_scope for the scope of a result.")
     group.add_argument("--asap-alap-tightening", choices=["none", "simple", "symmetry-aware", "energetic"],
                        default="energetic",
                        help="ASAP/ALAP tightening mode: none, simple (precedence only), symmetry-aware, or energetic (default: symmetry-aware plus resource-aware earliest/latest cycles). "
@@ -1439,8 +1442,8 @@ def args_to_build_kwargs(
         restr = dict(cpsat_tuning["choice_restrictions"])
         cert_model_options = restr.pop("_model_options", None)
         cpsat_tuning["choice_restrictions"] = restr
-        if (restr.get("fix_not") or restr.get("count_rows")) and cpsat_tuning.get("symmetry_rows") != "none":
-            raise ValueError("--choice-restrictions with restrictions needs --cpsat-symmetry-rows none: the declared "
+        if (restr.get("fix_not") or restr.get("count_rows")) and cpsat_tuning.get("symmetry_rows", "none") != "none":
+            raise ValueError("--choice-restrictions with restrictions needs --cpsat-symmetry-rows none: "
                              "ordering rows are not invariant under a per-site restriction")
     cpsat_tuning_json = json.dumps(cpsat_tuning) if cpsat_tuning else None
     cpsat_tuning_effective = json.loads(scheduler_rs.resolve_cpsat_tuning(cpsat_tuning_json))
