@@ -26,6 +26,12 @@ endpoints of the fully occupied arithmetic interval, startup explains
 153 or 145 of those idle differences, and the tail explains six in
 each case. This accounting gives no separate retiming speedup.
 
+## Comparing a new instruction family
+
+Start with the digest-pinned programs in the local public kernel cache. Replay the fastest relevant implementations and the current native control on the same inputs. Follow executed producers and consumers across memory and control transfers. Count distinct instructions as well as uses, including address setup, memory traffic and any restoration needed for the native contract.
+
+Express the observed relationship as a transformation on ordinary program values. Compare CP-SAT rescheduling of the original, forced transformation and open choice with matched deterministic budgets. Report the replayed schedule, proven bound and the choices covered by the bound. Record any borrowed input or unpriced producer separately from executable results.
+
 ## The paired representation budget
 
 | Address role | Native | Reference 861 | Reference 864 |
