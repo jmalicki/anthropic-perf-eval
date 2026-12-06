@@ -168,6 +168,30 @@ impl Bound {
         span
     }
 
+    /// Enumerate an interval's possible machine values, including non-address integers.
+    pub(super) fn machine_words(self, layout: &MemoryLayout, header: i64, limit: usize) -> Option<Vec<u32>> {
+        let index = header + layout.n_nodes?;
+        let origin = self
+            .base
+            .into_iter()
+            .zip([header, index, index + layout.batch_size])
+            .map(|(coefficient, address)| i128::from(coefficient) * i128::from(address))
+            .sum::<i128>();
+        Some(self.words(0, limit)?.into_iter().map(|offset| (origin + i128::from(offset)) as u32).collect())
+    }
+
+    /// Whether this bound's lane can touch a physical word on one layout.
+    /// The caller must first bound the whole memory operation.
+    pub(super) fn may_read_word(self, layout: &MemoryLayout, header: i64, lane: i64, word: i64) -> bool {
+        let Some(span) = self.physical_access(layout, lane + 1, &[header]) else {
+            return true;
+        };
+        let offset = word - span.start - lane;
+        let step = self.stride();
+        let in_range = offset >= 0 && word < span.end;
+        in_range && if step == 0 { offset == 0 } else { offset % step == 0 }
+    }
+
     fn union(self, rhs: Self) -> Option<Self> {
         (self.base == rhs.base).then_some(Self {
             base: self.base,
@@ -616,6 +640,23 @@ impl<'a> AddressBounds<'a> {
         let mut base = [0; 3];
         base[words.iter().position(|&word| word == address.word)?] = 1;
         Some(Bound { base, lo: address.offset, hi: address.offset, step: 0 })
+    }
+
+    /// Check that the arithmetic encoding yields the declared arms when the predicate is a bit.
+    pub(super) fn select_choice_arms_valid(&self, op: &SsaOp) -> bool {
+        let [_, Operand::VReg(yes), Operand::VReg(no)] = op.srcs.as_slice() else {
+            return false;
+        };
+        if let Some(delta) = op.delta_vreg {
+            self.graph.def_op(*yes).is_some_and(|sum| {
+                sum.engine == Engine::Valu
+                    && sum.opcode == Opcode::Add
+                    && (sum.srcs == [Operand::VReg(*no), Operand::VReg(delta)]
+                        || sum.srcs == [Operand::VReg(delta), Operand::VReg(*no)])
+            })
+        } else {
+            op.needs_subtraction || self.reg(*no).and_then(Bound::point) == Some(0)
+        }
     }
 
     fn eval(&self, op: &SsaOp) -> Option<Bound> {

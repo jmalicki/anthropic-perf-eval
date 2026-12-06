@@ -34,6 +34,17 @@ def discover(schedule, *, rows, options):
     return problem, recipes, {"record_depth": depth, "uncompared_depths": sorted(proposals.keys() - {depth})}
 
 
+def linked_placements(schedule, options, *, allow_values=False):
+    """Discover typed packet-record options with a shared displacement at linked gathers."""
+    from solver.count_bounds.linked_packet_placement import offers
+
+    shape = schedule["run_options"]
+    records = options.get("packet_records")
+    if not records or records != shape.get("packet_records"):
+        raise ValueError("source and caller must describe the same packet records")
+    return offers(schedule, records, (1 << shape["forest_height"]) - 1, shape["batch_size"], allow_values=allow_values)
+
+
 def candidate(cover, recipes, source, options):
     recipe = recipe_for(cover, recipes)
     records = recipe["packet_records"]
