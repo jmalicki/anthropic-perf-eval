@@ -414,6 +414,8 @@ pub struct CpsatTuning {
     pub boolean_select_fma: bool,
     /// Offer a FLOW select when both Boolean FMA arms are already supplied.
     pub supplied_affine_select: bool,
+    /// Offer an affine carrier with its gather displacement folded into shared select palettes.
+    pub carrier_rebias: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
@@ -571,6 +573,7 @@ impl Default for CpsatTuning {
             issue_hint_target: None,
             boolean_select_fma: false,
             supplied_affine_select: false,
+            carrier_rebias: false,
             affine_bit_join: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
