@@ -80,3 +80,16 @@ PYTHONPATH=. python "$s/literal_port.py" "$bank/bank-2.json" "$out/literal-bank.
 PYTHONPATH=. python "$study/pure_replay.py" "$out/912.json"
 PYTHONPATH=. python "$study/pure_replay.py" "$out/912.json" --grader
 ```
+
+## Comparing the work with the 861 reference
+
+The existing lane-role tracer follows each actual address operand to the corresponding benchmark round. It counts scalar copies that transport a pointer as arithmetic work. The following R5 and R7 counts agree at seeds 123 and 9241. The 998 program has no multiply-add that computes an R7 address, but assembling the selected pointer still consumes 1,024 arithmetic lanes in that round.
+
+| Program | R5 address lanes | R7 address lanes | All arithmetic lanes |
+| --- | ---: | ---: | ---: |
+| Archived 861 | 256 | 0 | 51,499 |
+| Tagged 886 | 512 | 448 | 52,442 |
+| Four outgoing fields, 998 | 256 | 1,024 | 53,066 |
+| Single base, 912 | 256 | 512 | 52,338 |
+
+The full four-field program matches the reference's R5 work and then pays the extra cost in R7 operand transport. The single-base program recovers half of those R7 lanes. Its 52,338 arithmetic lanes exceed the 860-cycle capacity by 738 even before other resource and dependency constraints. Reproduce the census with `python -m scripts.lane_role_attribution wrapper.json --seeds 123 9241 --target-cycles 860`, using a JSON object whose `instrs` list is the physical tape. [Per-seed role counts and tape digests](single-base.json)

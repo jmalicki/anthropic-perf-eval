@@ -115,5 +115,217 @@
     "peak": 1169,
     "components": 9898,
     "checked_word_reads": 144608
-  }
+  },
+  "reference_census": [
+    {
+      "program": "tagged",
+      "sha256": "52d69679aa1f8a8880f5a3314e2653810ba214aa5b16ecfc29ad46617d9cd732",
+      "runs": [
+        {
+          "seed": 123,
+          "arithmetic_lanes": 52442,
+          "round_address_lanes": {
+            "3": 256,
+            "5": 512,
+            "7": 448,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 1984,
+            "tree preprocessing": 511,
+            "broadcast": 290,
+            "constant/setup": 235,
+            "dead": 14
+          }
+        },
+        {
+          "seed": 9241,
+          "arithmetic_lanes": 52442,
+          "round_address_lanes": {
+            "3": 256,
+            "5": 512,
+            "7": 448,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 1984,
+            "tree preprocessing": 511,
+            "broadcast": 290,
+            "constant/setup": 235,
+            "dead": 14
+          }
+        }
+      ]
+    },
+    {
+      "program": "public861",
+      "sha256": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
+      "runs": [
+        {
+          "seed": 123,
+          "arithmetic_lanes": 51499,
+          "round_address_lanes": {
+            "3": 256,
+            "5": 256,
+            "9": 256,
+            "10": 256,
+            "14": 224
+          },
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3580,
+            "select/route": 12,
+            "index/address": 1248,
+            "dispatch key": 16,
+            "tree preprocessing": 512,
+            "broadcast": 48,
+            "constant/setup": 244,
+            "dead": 15
+          }
+        },
+        {
+          "seed": 9241,
+          "arithmetic_lanes": 51499,
+          "round_address_lanes": {
+            "3": 256,
+            "5": 256,
+            "9": 256,
+            "10": 256,
+            "14": 224
+          },
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3580,
+            "select/route": 12,
+            "index/address": 1248,
+            "dispatch key": 16,
+            "tree preprocessing": 511,
+            "broadcast": 48,
+            "constant/setup": 241,
+            "dead": 19
+          }
+        }
+      ]
+    },
+    {
+      "program": "four fields",
+      "sha256": "2a192493028be5447e4f4583f7a51f0f63a7027a7ea4d98cf45ddeca30719e65",
+      "runs": [
+        {
+          "seed": 123,
+          "arithmetic_lanes": 53066,
+          "round_address_lanes": {
+            "3": 256,
+            "5": 256,
+            "7": 1024,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 2304,
+            "tree preprocessing": 631,
+            "broadcast": 234,
+            "constant/setup": 458,
+            "dead": 31
+          }
+        },
+        {
+          "seed": 9241,
+          "arithmetic_lanes": 53066,
+          "round_address_lanes": {
+            "3": 256,
+            "5": 256,
+            "7": 1024,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 2304,
+            "tree preprocessing": 631,
+            "broadcast": 234,
+            "constant/setup": 457,
+            "dead": 32
+          }
+        }
+      ]
+    },
+    {
+      "program": "one base",
+      "sha256": "556b4dd7becfe5515225f68ddb8f18a866c935f1ce3a0a75b36e8fd7c08505a8",
+      "runs": [
+        {
+          "seed": 123,
+          "arithmetic_lanes": 52338,
+          "round_address_lanes": {
+            "3": 256,
+            "5": 256,
+            "7": 512,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 1792,
+            "tree preprocessing": 631,
+            "broadcast": 250,
+            "constant/setup": 243,
+            "dead": 14
+          }
+        },
+        {
+          "seed": 9241,
+          "arithmetic_lanes": 52338,
+          "round_address_lanes": {
+            "3": 256,
+            "5": 256,
+            "7": 512,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 1792,
+            "tree preprocessing": 631,
+            "broadcast": 250,
+            "constant/setup": 243,
+            "dead": 14
+          }
+        }
+      ]
+    }
+  ]
 }
