@@ -36,7 +36,8 @@ def candidate(cover, recipes, source, options):
 def verify_lookup_edges(schedule, choices):
     """Check that a claimed anchor is the actual addend for each lane address."""
     targets = {r["depth"]: r for r in choices if r.get("lookup") == "anchor"}
-    if not targets:
+    relative = {r["depth"]: r for r in choices if r.get("bilinear")}
+    if not targets and not relative:
         return
     sources = {
         r["anchor"]["target_depth"]: r["anchor"]["field"] + (8 - len(r["fields"]) - 1 if r.get("lookbehind") else 0)
@@ -85,9 +86,36 @@ def verify_lookup_edges(schedule, choices):
             and input_id(addend, 1) == 0
         )
 
+    def address_pack(reads):
+        if len(reads) != 8:
+            return None
+        parents = {tuple(op["dep_ids"]) for op in reads}
+        if len(parents) != 1 or len(next(iter(parents))) != 1:
+            return None
+        writer = ops.get(next(iter(parents))[0], {})
+        if writer.get("opcode") != "multiply_add" or not (writer.get("dest") or "").endswith("_v"):
+            return None
+        lane_ids = lanes.get(writer["dest"][1:-2], ())
+        if len(lane_ids) != 8 or len(set(lane_ids)) != 8 or any(type(n) is not int for n in lane_ids):
+            return None
+        if len(writer["srcs"]) != 3 or any(src.get("VReg", {}).get("width") != "vector" for src in writer["srcs"]):
+            return None
+        if any(
+            op["srcs"] != [{"VReg": {"id": lane, "width": "scalar"}}] or not (op.get("dest") or "").endswith("_v")
+            for op, lane in zip(reads, lane_ids, strict=True)
+        ):
+            return None
+        return writer
+
     height = schedule["run_options"]["forest_height"]
     for rnd in range(rounds - 1):
         depth = round_depth(rnd, height)
+        if depth in relative:
+            for group in relative[depth].get("users") or range(groups):
+                earlier = address_pack(loads[rnd - 2, depth - 2, group])
+                current = address_pack(loads[rnd, depth, group])
+                if earlier is None or current is None or f"v{input_id(current, 2)}_v" != earlier["dest"]:
+                    raise ReplayFailure(f"round {rnd} group {group}: relative lookup lost its parent cursor")
         if depth not in targets:
             continue
         target = targets[depth]

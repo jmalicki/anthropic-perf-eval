@@ -52,3 +52,5 @@ uv run python -m pytest -q tests/test_product_record_layout.py
 ```
 
 [Layout witnesses and solver receipts](results.json)
+
+The [normal record-provider integration](native-stage.md) derives the linear-parent subset directly from native SSA and compares full compiler schedules.

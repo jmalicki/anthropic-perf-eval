@@ -14,6 +14,7 @@ import problem
 from scripts.inspect_schedule import slot_effects
 from scripts.research.fixed_issue_bounds import issue_windows
 from scripts.research.product_record_layout import measure, search
+from solver.count_bounds.record_region import RecordRegion, place_relative_records
 from upstream.tests import frozen_problem
 
 V = 8
@@ -88,15 +89,19 @@ def compile_program(layout, mode, *, hoist=False):
         a = v("&", 3 * V, c(1))
         if layout is None and not hoist:
             index = v("*", parent, c(pow(3, -1, 2**32)))
-    elif layout is None:
+    elif layout is None or isinstance(layout, RecordRegion):
         if packed:
             index = v(">>", 0, c(1))
+            if layout is not None:
+                a = v("&", 0, c(1))
         else:
             h, m, l, a = [v("&", j * V, c(1)) for j in range(4)]
             prefix = v("multiply_add", h, c(2), m)
             index = v("multiply_add", prefix, c(2), l)
         # The canonical table contains eight parent triples followed by 32 child quads.
-        parent = v("*", index, c(3))
+        parent = (
+            v("multiply_add", index, c(layout.stride), c(layout.origin)) if layout is not None else v("*", index, c(3))
+        )
     else:
         if packed:
             h = v(">>", 0, c(3))
@@ -139,7 +144,8 @@ def compile_program(layout, mode, *, hoist=False):
         if not hoist:
             child = v("multiply_add", child_index, c(4), c(24))
     else:
-        factor = v("vselect", a, c(-layout.second_factors[1]), c(-layout.second_factors[0]))
+        steps = layout.steps if isinstance(layout, RecordRegion) else tuple(-s for s in layout.second_factors)
+        factor = v("vselect", a, c(steps[1]), c(steps[0]))
         child = v("multiply_add", factor, v("|", signal, c(-2)), parent)
     p.records(child, 4)
     return p
@@ -217,7 +223,16 @@ def replay(p, tape, layout, mode, seed):
     memory = [rng.getrandbits(32) for _ in range(256)]
     parent_data = [[rng.getrandbits(32) for _ in range(3)] for _ in range(8)]
     child_data = [[rng.getrandbits(32) for _ in range(4)] for _ in range(32)]
-    parent_starts, child_starts = layout.rows() if layout is not None else ({}, {})
+    if isinstance(layout, RecordRegion):
+        parent_starts, child_starts = {}, {}
+        for i in range(len(parent_data)):
+            key = i >> 2, i >> 1 & 1, 1 - (i & 1)
+            parent_starts[key] = layout.parent(i)
+            for a in range(2):
+                for b in range(2):
+                    child_starts[key + (a, 1 - b)] = layout.child(i, a, b)
+    else:
+        parent_starts, child_starts = layout.rows() if layout is not None else ({}, {})
     for i, record in enumerate(parent_data):
         dest = parent_starts[i >> 2, i >> 1 & 1, 1 - (i & 1)] if layout is not None else 3 * i
         memory[dest : dest + 3] = record
@@ -268,16 +283,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--budget", type=float, default=4)
     parser.add_argument("--input", choices=("flags", "packed", "cursor", "warm"), default="flags")
+    parser.add_argument("--linear-parent", action="store_true", help="use the normal compiler's signed child bands")
     args = parser.parse_args()
     if not math.isfinite(args.budget) or args.budget <= 0:
         parser.error("expected a positive finite deterministic budget")
-    layouts = search(200, alignment=4)
+    layouts = [] if args.linear_parent else search(200, alignment=4)
 
     def order(layout):
         stats = measure(layout, 3, 4)
         return stats["mixed_packs"], stats["occupied_packs"], stats["read_span"]
 
-    layout = min(layouts, key=order)
+    layout = place_relative_records(8, 3, 4, 256) if args.linear_parent else min(layouts, key=order)
     options = {"dense": None, "dense-hoisted": None, "product": layout}
     arms = {name: compile_program(shape, args.input, hoist=name == "dense-hoisted") for name, shape in options.items()}
     original = {k: v for k, v in arms.items() if options[k] is None}
