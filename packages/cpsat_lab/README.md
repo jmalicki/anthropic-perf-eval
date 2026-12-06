@@ -37,6 +37,10 @@ Either input can also be a live `CpModel`, a protobuf `cp_model_pb2.CpModelProto
 
 Start with an implication you expect the model to discover. Establish that it holds, choose a probe where it matters, and compare the resulting domains. To learn whether the extra deduction speeds up a proof, run a separate matched solve. The [research guide](docs/research.md) walks through that experiment. The [design and report contract](docs/design.md) describes inputs, controls, status handling, and the package boundary.
 
+### Bounds conditioned on a choice count
+
+If a relaxation proves an objective floor at every count of selected alternatives, `count_bound_envelope(floors)` turns those floors into integer linear inequalities. Entry `k` must cover every permitted selection of `k` alternatives. For each returned row add `objective_weight * objective + count_weight * count >= minimum`. The original model can then propagate the prices as choices change. A single row can rule out a whole family of assignments. [Compiler application](../../docs/research/boolean-digit-choice/choice-service.md)
+
 ## Diagnose a missing deduction
 
 | Question | Tool | What to inspect |
@@ -79,3 +83,5 @@ This directory contains the package, build configuration, example, documentation
 For a single makespan minimization, `prepare_issue_hint(source, objective_limit=target, projection_budget=p, completion_budget=c)` schedules compulsory unit issues first and checks the proposed dates on a private copy of the full model. Optimize the returned `model` with the remaining deterministic budget after subtracting `deterministic_time`. The preparation statuses describe its private models. [Experiment and failure controls](../../docs/research/issue-hint-preparation/README.md)
 
 `prepare_priority_hint(source, cumulatives=resource_row_indices, assume=signed_literals, completion_budget=c)` uses the source hint for relative priority and projects precedence paths through timing variables that consume no selected resource. The selected cumulatives must have constant positive capacities and unit-duration issues on unshifted clocks. Supply any unresolved issue-presence literals through `assume`. The routine completes one proposed calendar against the original constraints. The returned optimizer preserves the input model and only replaces its hint if a complete assignment was found. Charge `report["completion_deterministic_time"]` to the caller's optimizer budget. [Native priority-hint study](../../docs/research/native-calendar-hints/README.md)
+
+The [conditional program floor](docs/case-floor.md) combines guarded per-program issue DAGs across resources and exports one verified makespan row.

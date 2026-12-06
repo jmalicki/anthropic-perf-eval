@@ -68,3 +68,7 @@ python "$study/anchor_relaxation.py" | diff "$study/anchors.json" -
 python "$study/prices.py" | diff "$study/prices.json" -
 python "$study/reference.py" artifacts/public-kernels/861.kernel.json | diff "$study/reference.json" -
 ```
+
+The [four-field pointer comparison](field-choice.md) repeats the bound with
+the original predicates still live. It also counts the scalar bit extraction
+and the VSELECT consumers actually executed by the 861 reference.
