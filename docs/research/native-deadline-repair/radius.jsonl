@@ -1,0 +1,5 @@
+{"source_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c", "incumbent_sha256": "d2af7f52740b66e5adbbbcf3f2249988fb576e783fb180a433c4cf621ab39551", "incumbent": 127, "ortools": "9.15.6755", "seed": 0, "workers": 1, "budget": 4.0}
+{"radius": 1, "keep_incumbent_choices": true, "target": 126, "configured_dtime": 1.0, "deterministic_time": 6.000000000000001e-07, "cumulative_dtime": 6.000000000000001e-07, "status": "INFEASIBLE", "branches": 0, "conflicts": 0}
+{"radius": 2, "keep_incumbent_choices": true, "target": 126, "configured_dtime": 1.0, "deterministic_time": 1.00004393400292, "cumulative_dtime": 1.0000445340029198, "status": "UNKNOWN", "branches": 35675, "conflicts": 371}
+{"radius": 4, "keep_incumbent_choices": true, "target": 126, "configured_dtime": 1.0, "deterministic_time": 1.0002837350050282, "cumulative_dtime": 2.000328269007948, "status": "UNKNOWN", "branches": 28691, "conflicts": 136}
+{"radius": 8, "keep_incumbent_choices": true, "target": 126, "configured_dtime": 1.0, "deterministic_time": 1.0009320837209237, "cumulative_dtime": 3.0012603527288717, "status": "UNKNOWN", "branches": 5088, "conflicts": 0}

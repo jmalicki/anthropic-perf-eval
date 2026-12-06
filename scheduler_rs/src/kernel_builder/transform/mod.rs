@@ -59,11 +59,13 @@ pub mod prune_index;
 pub(crate) mod address_cse;
 pub(crate) mod boolean_select_fma;
 pub(crate) mod affine_bit_join;
+#[cfg(feature = "cpsat")]
+pub(crate) mod unit_fma;
 pub(crate) mod pure_cse;
 pub(crate) mod rematerialize;
 #[cfg(all(test,feature="cpsat"))]
 mod tests_stock_rematerialization;
-#[cfg(all(test, feature = "cpsat"))]
+#[cfg(test)]
 pub(crate) mod tests_lowered_fixture;
 #[cfg(all(test, feature = "cpsat"))]
 mod tests_packet_field_lease;
@@ -121,3 +123,6 @@ pub use values_only::{apply_values_only, IndexStoreSite, ValuesOnlyRule};
 
 mod address_bounds;
 pub mod shared_route;
+
+#[cfg(test)]
+mod tests_conditional_window;

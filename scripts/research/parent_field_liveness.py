@@ -86,13 +86,14 @@ def read_positions(engine, slot):
 
 
 class Calendar:
-    def __init__(self, code):
+    def __init__(self, code, scratch_size=SCRATCH_SIZE):
+        self.scratch_size = scratch_size
         self.rows = []
         self.effects = {}
         self.events = []
         self.order = {}
         self.uses = collections.defaultdict(list)
-        state = [0] * SCRATCH_SIZE
+        state = [0] * self.scratch_size
         serial = 0
         for t, b in enumerate(code):
             bundle = []
@@ -130,7 +131,7 @@ class Calendar:
         touched = set()
         for row in self.events[start : end + 1]:
             touched.update(row)
-        remaining = set(range(SCRATCH_SIZE)) - touched
+        remaining = set(range(self.scratch_size)) - touched
         safe = set()
         for row in self.events[end + 1 :]:
             seen = remaining.intersection(row)
@@ -143,7 +144,7 @@ class Calendar:
         )
 
     def rehome(self, move):
-        state = [0] * SCRATCH_SIZE
+        state = [0] * self.scratch_size
         edits = {}
         for t, bundle in enumerate(self.rows):
             pending = {}

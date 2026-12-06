@@ -58,8 +58,8 @@ give no feasible assignment for the relaxed scratch lifetimes.
 Both solves configured OR-Tools 9.15.6755 with 4 deterministic units, one
 worker and seed zero. The native proof consumed 0.047772235 deterministic
 units. OR-Tools reported 7.741830013 units on the interleaved arm despite the
-configured limit, with no wall-clock interruption. The first incumbent
-arrived at 0.017911461 and was byte-identical to the greedy schedule.
+configured limit, with no wall-clock interruption. The first incumbent reached 965 cycles at 0.017911461 units. The returned
+assignment produced the same tape as the greedy schedule.
 The solver returned neither a better incumbent nor a stronger bound.
 The 965/901 result is independently available from the greedy replay and
 window proof.

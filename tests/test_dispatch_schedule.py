@@ -1,0 +1,101 @@
+"""Independent window-floor checks; CP-SAT stays in a child process."""
+
+from itertools import product
+import json
+import subprocess
+import sys
+
+import pytest
+
+from solver.control_dispatch.schedule import IssueGraph, distance_labels, window_floor
+
+
+def exact_minimum(graphs, capacities):
+    """Enumerate tiny calendars without using the implementation's bounds."""
+    sizes = [len(graph.demands) for graph in graphs]
+    total = sum(sizes)
+    for horizon in range(1, 9):
+        for ticks in product(range(horizon), repeat=total):
+            offset = 0
+            use = {}
+            valid = True
+            for graph, size in zip(graphs, sizes, strict=True):
+                clock = ticks[offset : offset + size]
+                offset += size
+                if any(clock[b] < clock[a] + lag for a, b, lag in graph.edges):
+                    valid = False
+                    break
+                for t, demands in zip(clock, graph.demands, strict=True):
+                    for engine, amount in demands:
+                        use[t, engine] = use.get((t, engine), 0) + amount
+            if valid and all(n <= capacities[engine] for (_, engine), n in use.items()):
+                return horizon
+    raise AssertionError("fixture has no schedule in the enumerated horizon")
+
+
+def test_window_floor_with_shared_work_and_both_engines():
+    graph = IssueGraph(
+        demands=((("flow", 1),), (("alu", 1),), (("flow", 1),)),
+        edges=((0, 1, 1), (1, 2, 1)),
+    )
+    common = IssueGraph(demands=((("flow", 1),), (("alu", 1),)), edges=((0, 1, 1),))
+    caps = {"flow": 1, "alu": 1}
+    assert distance_labels(graph) == ([0, 1, 2], [3, 2, 1])
+    assert window_floor((graph, common), caps) == 3
+    assert exact_minimum((graph, common), caps) == 3
+
+
+@pytest.mark.parametrize("lag", [0, 1, 2])
+@pytest.mark.parametrize("capacity", [1, 2])
+def test_window_floor_never_exceeds_enumerated_optimum(lag, capacity):
+    graph = IssueGraph(
+        demands=((("alu", 1),), (("alu", 1),), (("alu", 1),)),
+        edges=((0, 1, lag),),
+    )
+    common = IssueGraph(demands=((("alu", 1),),), edges=())
+    caps = {"alu": capacity}
+    assert window_floor((graph, common), caps) <= exact_minimum((graph, common), caps)
+
+
+def test_positive_dependency_cycle_is_rejected():
+    graph = IssueGraph(demands=((("alu", 1),), (("alu", 1),)), edges=((0, 1, 1), (1, 0, 0)))
+    with pytest.raises(ValueError, match="positive cycle"):
+        window_floor((graph,), {"alu": 1})
+
+
+def test_open_choice_keeps_original_when_it_wins():
+    # OR-Tools must never be imported in pytest's parent process.
+    code = r"""
+import json
+from solver.control_dispatch.schedule import IssueGraph, choose_schedule
+original = IssueGraph(((('flow', 1),), (('flow', 1),)), ((0, 1, 1),))
+changed = IssueGraph(((('flow', 1),), (('flow', 1),), (('flow', 1),)), ((0, 1, 1), (1, 2, 1)))
+common = IssueGraph((), ())
+rows = []
+for choices in ({'original': original}, {'changed': changed}, {'original': original, 'changed': changed}):
+    rows.append(choose_schedule(choices, common, {'flow': 1}, horizon=5, budget=0.1))
+print(json.dumps(rows))
+"""
+    result = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True)
+    original, changed, opened = json.loads(result.stdout)
+    assert [r["status"] for r in (original, changed, opened)] == ["OPTIMAL"] * 3
+    assert [r["cycles"] for r in (original, changed, opened)] == [2, 3, 2]
+    assert opened["implementation"] == "original"
+
+
+def test_selector_hint_cannot_remove_a_cheaper_alternative():
+    code = r"""
+from solver.control_dispatch.schedule import IssueGraph, choose_schedule
+# Three unsplittable two-unit jobs take three ticks on a three-unit engine.
+# Their window floor is two, tying the genuinely cheaper second choice.
+loose = IssueGraph(((('alu', 2),),) * 3, ())
+cheap = IssueGraph(((('alu', 1),),) * 2, ((0, 1, 1),))
+cycle = IssueGraph(((('alu', 1),),), ((0, 0, 1),))
+late_entry = IssueGraph(((('alu', 1),),) * 2, ((0, 1, 1),), ((1, 0),))
+for split in (False, True):
+    r = choose_schedule({'loose': loose, 'cheap': cheap, 'cycle': cycle, 'late': late_entry}, IssueGraph((), ()),
+                        {'alu': 3}, horizon=5, budget=0.2, resource_groups=split, prefer_floor=True)
+    assert r['window_bounds']['loose'] == r['window_bounds']['cheap'] == 2
+    assert (r['status'], r['cycles'], r['implementation']) == ('OPTIMAL', 2, 'cheap')
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
