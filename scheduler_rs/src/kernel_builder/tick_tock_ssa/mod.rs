@@ -1984,6 +1984,20 @@ impl SsaTickTockKernelBuilder {
             ctx.transform_sites.push(("resident-scalar-const".into(), count));
         }
 
+        if cpsat_config.tuning.constant_materialization && window_probe_spec.is_none() {
+            let spec = &self.config.spec;
+            let mut header = [None; crate::types::VLEN];
+            for (word, value) in [spec.rounds, spec.n_nodes, spec.batch_size, spec.forest_height].into_iter().enumerate() {
+                header[word] = u32::try_from(value).ok();
+            }
+            let layout = super::transform::values::MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
+            let count = super::transform::constant_materialization::offer(
+                &mut ctx, &header, layout, &cse_groups, shift_hints,
+            )
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("constant-materialization".into(), count));
+        }
+
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
             .filter(|lanes| !lanes.is_empty());
