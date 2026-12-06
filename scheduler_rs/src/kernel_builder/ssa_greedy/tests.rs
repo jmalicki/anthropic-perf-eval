@@ -4532,7 +4532,7 @@ fn ordered_store_slots_greedy_keeps_intermediate_reads() {
             let (mut ops, [first, second, read]) = overlapping_stores(intermediate);
             compute_memory_dependencies(&mut ops).unwrap();
             if ties {
-                assert_eq!(order_tied_stores(&mut ops), 1);
+                assert_eq!(order_tied_stores(&mut ops, Some((255, 16))), 1);
             }
             schedule_ssa_greedy_with_shift_budget(&mut ops, false, &mut HashSet::new(), 1536).unwrap();
             assert_eq!(ops[first].cycle == ops[second].cycle, ties && !intermediate);

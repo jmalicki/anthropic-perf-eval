@@ -54,7 +54,7 @@ impl Pass for ComputeDependenciesPass {
             .filter(|_| compiler.relax_dead_sink_waw);
         let mem = compute_memory_dependencies_with_sinks(&mut ctx.ops, shape)?;
         let ordered_stores = if compiler.allow_ordered_store_ties && ctx.alt_groups.is_empty() {
-            order_tied_stores(&mut ctx.ops)
+            order_tied_stores(&mut ctx.ops, compiler.transform_n_nodes.zip(compiler.transform_batch_size))
         } else {
             0
         };

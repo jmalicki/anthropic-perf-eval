@@ -247,14 +247,24 @@ pub fn compute_memory_dependencies_with_sinks(
 /// slot supplies the same word that a separate later cycle would supply. The
 /// original RAW and WAR edges exclude any load that must observe the intermediate
 /// word. This runs before adding packet scratch hazards.
-pub(crate) fn order_tied_stores(ops: &mut [SsaOp]) -> usize {
+pub(crate) fn order_tied_stores(ops: &mut [SsaOp], shape: Option<(usize, usize)>) -> usize {
+    let Some((nodes, batch)) = shape else { return 0 };
+
     if ops.iter().any(|op| {
         matches!(op.opcode, Opcode::Pause | Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::DebugPrint)
     }) {
         return 0;
     }
+    // A machine can trap while committing a VSTORE prefix. Tying it with a
+    // later store could change which values are committed before the exception.
+    // Only use location classes with a known backed span and require full width.
     let real_store = |op: &SsaOp| {
-        op.engine == Engine::Store && matches!(op.opcode, Opcode::Store | Opcode::Vstore) && op.mem_loc.is_some()
+        op.engine == Engine::Store
+            && matches!(op.opcode, Opcode::Store | Opcode::Vstore)
+            && op.mem_loc.is_some_and(|loc| {
+                !matches!(loc.region, MemRegion::Header | MemRegion::ExtraRoom)
+                    && region_contains_access(op.opcode, loc, nodes, batch)
+            })
     };
     let mut earlier = HashSet::new();
     let mut changed = 0;
@@ -603,18 +613,29 @@ pub(crate) mod test_programs {
         let right = emit.emit_const(19);
         let payload = emit.emit_vbroadcast_force(left);
         let first = emit.ops.len();
-        emit.set_next_mem_loc(MemLocation::block(MemRegion::ExtraRoom, 0, VLEN as u32));
+        // Both header widths land address 100 at Tree offset 92 or 93.
+        let block = MemLocation {
+            region: MemRegion::Tree,
+            offset: crate::types::MemOffset::Range { lo: 92, hi: 94 },
+            width: VLEN as u32,
+        };
+        let word = MemLocation {
+            region: MemRegion::Tree,
+            offset: crate::types::MemOffset::Range { lo: 95, hi: 97 },
+            width: 1,
+        };
+        emit.set_next_mem_loc(block);
         emit.emit_vstore(address, payload);
         if intermediate_read {
-            emit.set_next_mem_loc(MemLocation::word(MemRegion::ExtraRoom, 3));
+            emit.set_next_mem_loc(word);
             emit.emit_load(other);
             emit.ops.last_mut().unwrap().live_out = true;
         }
         let second = emit.ops.len();
-        emit.set_next_mem_loc(MemLocation::word(MemRegion::ExtraRoom, 3));
+        emit.set_next_mem_loc(word);
         emit.emit_store(other, right);
         let read = emit.ops.len();
-        emit.set_next_mem_loc(MemLocation::word(MemRegion::ExtraRoom, 3));
+        emit.set_next_mem_loc(word);
         emit.emit_load(other);
         emit.ops.last_mut().unwrap().live_out = true;
         let vreg_def = std::mem::take(&mut emit.vreg_def);
@@ -703,7 +724,7 @@ mod tests {
         use crate::kernel_builder::ssa_lower::{lower_ssa_ops_with_shift, LoweringContext};
         let (mut ops, [first, second, read]) = overlapping_stores(false);
         compute_memory_dependencies(&mut ops).unwrap();
-        assert_eq!(order_tied_stores(&mut ops), 1);
+        assert_eq!(order_tied_stores(&mut ops, Some((255, 16))), 1);
         assert_eq!(ops[second].mem_deps, [(ops[first].id, MemEdgeKind::OrderedWaw)]);
         assert!(ops[read].mem_deps.contains(&(ops[second].id, MemEdgeKind::Raw)));
 
@@ -736,8 +757,29 @@ mod tests {
 
         ops.push(SsaOp::new(ops.len(), Engine::Flow, Opcode::Halt, None, vec![]));
         compute_memory_dependencies(&mut ops).unwrap();
-        assert_eq!(order_tied_stores(&mut ops), 0);
+        assert_eq!(order_tied_stores(&mut ops, Some((255, 16))), 0);
         assert_eq!(ops[second].mem_deps, [(ops[first].id, MemEdgeKind::Waw)]);
+    }
+
+    #[test]
+    fn ordered_store_slots_refuse_uncertified_or_faulting_footprints() {
+        use super::test_programs::overlapping_stores;
+        let (mut ops, [first, second, _]) = overlapping_stores(false);
+        compute_memory_dependencies(&mut ops).unwrap();
+        assert_eq!(order_tied_stores(&mut ops, None), 0);
+
+        for (region, start, width) in [
+            (MemRegion::Values, 12, VLEN as u32),    // prefix commits before trapping at word 16
+            (MemRegion::Values, 12, 1),              // VSTORE with a scalar-width declaration
+            (MemRegion::ExtraRoom, 12, VLEN as u32), // no shared ABI bound on this region
+        ] {
+            ops[first].mem_loc = Some(MemLocation::block(region, start, width));
+            // Offset 13 overlaps the real store. Retain the precomputed strict edge
+            // even when the first STORE's deliberately malformed metadata says width 1.
+            ops[second].mem_loc = Some(MemLocation::word(region, start + 1));
+            assert_eq!(order_tied_stores(&mut ops, Some((255, 16))), 0);
+            assert_eq!(ops[second].mem_deps, [(ops[first].id, MemEdgeKind::Waw)]);
+        }
     }
 
     #[test]

@@ -8208,7 +8208,7 @@ mod memory_edge_tests {
                 let (mut ops, [first, second, read]) = overlapping_stores(intermediate);
                 compute_memory_dependencies(&mut ops).unwrap();
                 if ties {
-                    assert_eq!(order_tied_stores(&mut ops), 1);
+                    assert_eq!(order_tied_stores(&mut ops, Some((255, 16))), 1);
                 }
                 let result = schedule_ssa_cpsat(
                     &ops,

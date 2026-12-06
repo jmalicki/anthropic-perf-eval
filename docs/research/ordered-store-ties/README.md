@@ -1,6 +1,6 @@
 # Ordered STORE ties in native scheduling
 
-`--allow-ordered-store-ties` allows two potentially overlapping STOREs to share a bundle when their order within the bundle agrees with SSA program order. It applies to both scalar STORE and VSTORE. The switch is off by default. Straight-line SSA without structural alternatives is eligible. The compiler keeps the original precedence in a program with a pause, branch, halt or debug print.
+`--allow-ordered-store-ties` allows two potentially overlapping STOREs to share a bundle when their order within the bundle agrees with SSA program order. It applies to scalar STOREs and VSTOREs whose full windows fit a bounded region of the native shape on both ABIs. A VSTORE with a potentially faulting suffix retains its strict edge. Header and unbounded ExtraRoom stores retain strict edges as well. The switch is off by default. Straight-line SSA without structural alternatives is eligible. The compiler keeps the original precedence in a program with a pause, branch, halt or debug print.
 
 Both machine implementations read memory and scratch at the start of a bundle and buffer each whole-word store. The second STORE slot replaces the first slot's buffered value at any shared address. Consequently, assigning an overlapping pair to an ordered bundle produces the same final memory as issuing the stores in separate cycles. This holds for every pair of runtime addresses, including partial vector overlap. An intervening load that can read a word written by the first store and overwritten by the second retains its strict RAW from the first store and weak WAR to the second store. That gives the stores a cycle of separation and lets the load observe the intermediate word before the second STORE commits.
 
@@ -8,7 +8,7 @@ The dependency pass marks only real main-memory WAW edges between two STORE ops.
 
 ## Measurements
 
-A reduced program emits a VSTORE followed by an overlapping scalar STORE and a final read. Native CP-SAT proves a four-cycle schedule with the ordered tie versus five cycles with strict WAW. Inserting a read between the stores proves five cycles in both arms. Greedy places the pair together only in the first case. The lowering test reverses the lowered slots and verifies that the validator rejects the result.
+A reduced program emits a VSTORE followed by an overlapping scalar STORE and a final read. Native CP-SAT proves a four-cycle schedule with the ordered tie versus five cycles with strict WAW. Inserting a read between the stores proves five cycles in both arms. Greedy places the pair together only in the first case. The lowering test reverses the lowered slots and verifies that the validator rejects the result. A separate test keeps the strict edge when either the region is unbounded or the full VSTORE could fault after committing a prefix.
 
 | Ordinary kernel | Strict greedy | Ordered greedy | Same-cycle alias pairs in ordered SSA |
 | --- | ---: | ---: | ---: |
