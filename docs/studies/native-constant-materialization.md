@@ -4,7 +4,15 @@ The fixed-calendar D7 study moved existing scalar address definitions and two se
 
 For an ordinary derived scalar whose exact word is proved, the model retains its original expression and offers either LOAD `const` or FLOW `add_imm` reading the hardware-initialized, allocator-reserved zero. When an adjacent broadcast consumes that scalar and the matching scalar is already available in a live header VLOAD lane, a single group can preserve the scalar and vector as separate outputs. The alternative vector broadcast consumes the header word while the scalar takes its chosen port. A vector expression known to compute the same uniform value can also get its own header-broadcast group.
 
-The entry header facts come from the native builder's problem shape. The first four header words are shared by both supported input layouts. The matcher validates machine operand roles before computing memory facts. It checks that the header load is live, its base is zero, its lane has a unique definition, and no existing store can touch the complete eight-word read. The native LOAD remains charged. CP-SAT sees each materialization as a physical issue and models its output scratch lifetime. The pass refuses cuts and overlapping existing alternative groups. It checks the actual shared-subtraction definitions and whole-kernel shift hints. It also rejects replacements that make an effect, independent ordering edge, or conditional selection dependency optional.
+The entry header facts come from the native builder's problem shape. The first four header words are shared by both supported input layouts. The matcher validates machine operand roles before computing memory facts. It checks that the header load is live, its base is zero, its lane has a unique definition, and no existing store can touch the complete eight-word read. The matcher also proves every selectable literal encoding and tagged supplier before
+using nominal constants in the header-address or uniform-word proofs. The native
+LOAD remains charged. CP-SAT sees each materialization as a physical issue and models its output scratch lifetime. The pass refuses cuts and overlapping existing alternative groups. It checks the actual shared-subtraction definitions and whole-kernel shift hints. It also rejects replacements that make an effect, independent ordering edge, or conditional selection dependency optional.
+
+The merged resident-scalar option offers an explicit ALU sum of two live
+words for an existing native scalar constant. This option offers the original
+derived scalar on LOAD or FLOW and can reuse a header word for the vector output.
+Earlier whole-kernel offers retain their priority when options are enabled
+together. [Resident scalar constants](../research/resident-scalar-const/README.md)
 
 ## Reduced controls
 
