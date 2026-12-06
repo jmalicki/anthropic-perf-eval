@@ -169,7 +169,13 @@ impl TemporaryMemory {
 
     /// Verify that a fixed packet may be saved and overwritten between two original ops.
     /// The caller must emit the save and matching restore around every temporary access.
-    pub(super) fn check_snapshot(&self, backing: MemLocation) -> Result<(), Rejection> {
+    /// The address supplier, if present, is an original read that every inserted store
+    /// already depends on by a mandatory data edge.
+    pub(super) fn check_snapshot(
+        &self,
+        backing: MemLocation,
+        address_supplier: Option<usize>,
+    ) -> Result<(), Rejection> {
         let MemOffset::Const(offset) = backing.offset else {
             return Err(Rejection("snapshot requires a fixed packet".into()));
         };
@@ -190,6 +196,9 @@ impl TemporaryMemory {
             // A store to any header word can invalidate another proven array address.
             if access.writes && physical.start < tree_start {
                 return Err(Rejection(format!("op {} may write outside the problem arrays", access.index)));
+            }
+            if !access.writes && address_supplier == Some(access.index) {
+                continue;
             }
             if !self.checked_footprint(access, backing, &bank) {
                 return Err(Rejection(format!(

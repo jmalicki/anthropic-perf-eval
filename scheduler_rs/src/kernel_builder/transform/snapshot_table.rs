@@ -145,8 +145,15 @@ pub(crate) fn apply(
     };
     let offsets = [0, VLEN as i64];
     let blocks = offsets.map(|offset| MemLocation::block(MemRegion::Tree, offset, VLEN as u32));
+    // At the seven-word ABI the entry VLOAD physically reads Tree[0] as
+    // lane 7. If it owns the Tree base lane, both staged store addresses
+    // depend on that VLOAD, even though its Header tag is disjoint.
+    let address_supplier = graph
+        .element_of(tree)
+        .and_then(|(vector, _)| graph.def_index(vector))
+        .filter(|&index| facts.is_entry_header_vload(index));
     for block in blocks {
-        if let Err(reason) = proof.check_snapshot(block) {
+        if let Err(reason) = proof.check_snapshot(block, address_supplier) {
             return unchanged(program, reason.0);
         }
     }

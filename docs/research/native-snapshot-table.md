@@ -18,6 +18,9 @@ memory access on both layouts. It verifies the footprint of each possible
 observer of the Tree windows against its actual address, including
 observers that run before staging. The base can come from a scalar
 header load or the Tree pointer lane of an entry header vector load.
+On the seven-word layout that vector load also reads Tree word zero.
+Both staging addresses depend on its pointer lane, so that original
+read precedes staging through mandatory scratch dependencies.
 Each generated access advertises
 its exact block or the pair of possible selected blocks. The ordinary
 dependency pass orders the snapshot reads before staging and both staging
