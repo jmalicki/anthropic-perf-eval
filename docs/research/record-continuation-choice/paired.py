@@ -1,10 +1,10 @@
 """Compare pointer arithmetic, scalar field selection, and paired wide stores."""
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import combinations, product
 import json
-from collections import defaultdict
+from pathlib import Path
 
 from compare import Continuation, HOME, V, bank_columns, compile_arm, make_image, replay, schedule
 
@@ -66,10 +66,25 @@ def main():
     parser.add_argument("--solver-symmetry", default=0, type=int)
     parser.add_argument("--all-placements", action="store_true")
     parser.add_argument("--path-windows", action="store_true", help="retain path and port-count bounds only")
+    parser.add_argument("--choice-floor", action="store_true")
+    parser.add_argument("--only-open", action="store_true")
+    parser.add_argument("--verify-placements-only", action="store_true")
+    parser.add_argument("--model-dir", type=Path, help="export each open model for independent checking")
     args = parser.parse_args()
+    if args.model_dir:
+        args.model_dir.mkdir(parents=True, exist_ok=True)
     layouts = list(placements())
     for chosen in layouts:
         prove_home_words(chosen)
+    if args.verify_placements_only:
+        for transposed, paid in product((False, True), repeat=2):
+            case = Permuted(2112, 512, 7, 8, 5, transposed_fields=transposed)
+            for chosen in layouts:
+                entry = compile_arm(case, "paired-bank", paid=paid, wide_lanes=chosen)
+                tape = [{op.engine: [op.slot]} for op in entry[0].ops]
+                replay(case, tape, entry, "paired-bank", 123)
+        print(f"{len(layouts)} placements, two field orders, paid and ready, both ABIs")
+        return
     for case_name, case, original in (
         ("affine", Continuation(2104, 400, 8, 8, 4), "arithmetic"),
         ("permuted", Permuted(2112, 512, 7, 8, 5), "scalar-select"),
@@ -103,11 +118,17 @@ def main():
                 *controls,
                 ("open", list(entries)),
             ]:
+                if args.only_open and arm != "open":
+                    continue
                 chosen, tape, metrics = schedule(
                     {name: entries[name][0] for name in names},
                     args.budget,
                     symmetry=args.solver_symmetry,
                     resource_windows=not args.path_windows,
+                    choice_floor=args.choice_floor,
+                    model_path=(args.model_dir / f"{case_name}-{int(paid)}.pb")
+                    if args.model_dir and arm == "open"
+                    else None,
                 )
                 entry = entries[chosen]
                 for seed in (3, 123, 9241):

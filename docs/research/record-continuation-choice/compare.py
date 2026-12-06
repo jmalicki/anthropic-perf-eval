@@ -39,7 +39,7 @@ def path_windows(edges):
     return heads, tails, max(heads) + 1
 
 
-def schedule(programs, budget, *, symmetry=None, resource_windows=True):
+def schedule(programs, budget, *, symmetry=None, resource_windows=True, choice_floor=False, model_path=None):
     capacity = problem.SLOT_LIMITS
     hints = {}
     for name, program in programs.items():
@@ -57,6 +57,7 @@ def schedule(programs, budget, *, symmetry=None, resource_windows=True):
     model = cp_model.CpModel()
     end = model.new_int_var(1, horizon, "end")
     choices, times, tasks = {}, {}, defaultdict(list)
+    floors = []
     for label, program in programs.items():
         active = choices[label] = model.new_bool_var(label)
         model.add_hint(active, label == incumbent)
@@ -64,9 +65,10 @@ def schedule(programs, budget, *, symmetry=None, resource_windows=True):
             model.new_int_var(0, horizon - 1, f"{label}{i}") for i in range(len(program.ops))
         ]
         edges = [precedences(program, i) for i in range(len(program.ops))]
-        if resource_windows:
+        if resource_windows or choice_floor:
             heads, tails, window_floor = issue_windows(edges, [op.engine for op in program.ops], capacity)
-        else:
+            floors.append(max(window_floor, max(a + b + 1 for a, b in zip(heads, tails, strict=True))))
+        if not resource_windows:
             heads, tails, window_floor = path_windows(edges)
         counts = Counter(op.engine for op in program.ops)
         port_floor = max((n + capacity[engine] - 1) // capacity[engine] for engine, n in counts.items())
@@ -84,6 +86,12 @@ def schedule(programs, budget, *, symmetry=None, resource_windows=True):
     for engine, intervals in tasks.items():
         model.add_cumulative(intervals, [1] * len(intervals), capacity[engine])
     model.minimize(end)
+    if choice_floor:
+        # Every legal schedule chooses one arm. A minimum over their proven
+        # resource/path lower bounds therefore holds without a presence guard.
+        model.add(end >= min(floors))
+    if model_path is not None and not model.export_to_file(str(model_path)):
+        raise ValueError(f"model export failed: {model_path}")
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 0
@@ -110,6 +118,10 @@ def schedule(programs, budget, *, symmetry=None, resource_windows=True):
             status=solver.status_name(status),
             deterministic=solver.response_proto.deterministic_time,
             branches=solver.num_branches,
+            hint_cycles=horizon,
+            global_choice_floor=min(floors) if choice_floor else None,
+            variables=len(model.proto.variables),
+            constraints=len(model.proto.constraints),
         ),
     )
 
