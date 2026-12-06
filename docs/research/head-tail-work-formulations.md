@@ -188,7 +188,11 @@ On the narrowed full 883-cycle program, CP-SAT had 124 Boolean select/FMA
 choices, 64 gather choices and its usual instruction encodings. The original
 arithmetic window proved 879 cycles with one mandatory cycle before the work.
 Retaining the dependency through the choices proves 880 cycles with one
-mandatory cycle on each side. The weaker individual resource floor is 869.
+mandatory cycle on each side. The compiler counts 52,629 compulsory ALU-equivalent lanes at 60 lanes per
+interior cycle. At 879 cycles there are only 52,620 slots. At 860 the deficit
+in this window is 1,149 lanes. A transformation can retire work or move it
+outside the window by changing a dependency. The weaker individual resource
+floor is 869.
 The two exported models have 75,148 variables and 352,845 constraints. Clearing
 only the lower endpoint of the projected makespan row gives byte-identical
 models, including their complete hints. The normalized protobuf SHA-256 is

@@ -284,6 +284,8 @@ pub(crate) fn min_work(ops: &[SsaOp], idx: usize, engine: RowEngine, classes: &O
 /// The strongest constant row: `makespan >= bound`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StaticBound {
+    pub(crate) work: i64,
+    pub(crate) capacity: i64,
     pub(crate) bound: i64,
     pub(crate) engine: RowEngine,
     pub(crate) t: i64,
@@ -351,7 +353,7 @@ pub(crate) fn projected_bound(
                     continue;
                 }
                 let bound = t as i64 + q as i64 + (work + cap - 1) / cap;
-                let candidate = StaticBound { bound, engine, t: t as i64, q: q as i64 };
+                let candidate = StaticBound { bound, engine, t: t as i64, q: q as i64, work, capacity: cap };
                 if best.map_or(true, |b| (bound, std::cmp::Reverse(candidate.engine)) > (b.bound, std::cmp::Reverse(b.engine))) {
                     best = Some(candidate);
                 }
