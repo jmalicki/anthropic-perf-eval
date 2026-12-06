@@ -23,7 +23,7 @@ All arms compile from the pinned 883 plan with its existing scheduler settings. 
 | 28–31 | 2 | 896 | 896 | 32 | 857 | 53,415 |
 | 28–31 | 3 | 898 | 898 | 32 | 845 | 53,523 |
 
-The oldest-leaf readout issues 18 of its 21 operations per group before the latest predicate is available in the fastest two- and three-group arms. The corresponding four-group arm issues 18, 15, 14 and 6 early operations in its four groups. None issue early in the admitted newest-leaf arms. Oldest-leaf ordering improves the two-group physical result by one cycle and ties the four-group result. All admitted arms pass native dataflow and 16 full-u32 cases per ABI, including all 16 terminal parent/child edges. A separate complete height-4, batch-32, ten-round compiler input checks both degrees and both orders on both ABIs.
+The oldest-leaf readout issues 18 of its 21 operations per group before the latest predicate is available in the fastest two- and three-group arms. The corresponding four-group arm issues 18, 15, 14 and 6 early operations in its four groups. None issue early in the admitted newest-leaf arms. Oldest-leaf ordering improves the two-group physical result by one cycle and ties the four-group result. All admitted arms pass native dataflow and 16 full-u32 cases per ABI, including all 16 terminal parent/child edges. A separate complete height-4, batch-32, ten-round compiler input checks both degrees, both evaluation orders and both physical row orders on both ABIs.
 
 ## Continuation LOAD deadlines
 
@@ -45,8 +45,7 @@ Run with the project Python and native release extension. Use task-owned output 
 study=docs/research/terminal-packet-polynomial
 PYTHONPATH=. python -m scripts.build_slot run --slot any-build --who terminal-polynomial --purpose "replay unswitched and 2/4-group polynomial arms" --minutes 8 -- python "$study/measure.py" --tapes "$OUT"
 PYTHONPATH=. python -m scripts.build_slot run --slot any-build --who terminal-polynomial-three --purpose "replay three-group polynomial arms" --minutes 8 -- python "$study/measure.py" --groups 0 1 2 --tapes "$OUT"
-git show 7ea05e388e77e30e8bffd1c78865352f817e7d74:docs/research/target860-resource/continuation_capacity.py > "$OUT/continuation_capacity.py"
-PYTHONPATH=. python "$study/continuation.py" --checker "$OUT/continuation_capacity.py" --tapes "$OUT"
+PYTHONPATH=. python "$study/continuation.py" --checker docs/research/target860-resource/continuation_capacity.py --tapes "$OUT"
 ```
 
 [Compiler and continuation receipts](receipt.json) · [Pinned graded plan](../../studies/stage1-graded-883-plan.json)
