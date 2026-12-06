@@ -5,6 +5,7 @@ from collections import Counter
 import gzip
 from hashlib import sha256
 import json
+from math import isfinite
 from pathlib import Path
 from runpy import run_path
 
@@ -14,6 +15,7 @@ from ortools.sat.python import cp_model
 FIRST, LAST, CAPACITY = 37, 100, 2
 FLOOR = 123
 VALU_FIRST, VALU_LAST, VALU_CAPACITY = 3, 43, 6
+DONOR_SHA = "d8532baf56f42fc58f2cc0b8a77a955cc071427411053e495132b9f1c5791a86"
 
 
 def geometry(study):
@@ -279,7 +281,14 @@ def main():
     parser.add_argument("--dtime", type=float, default=1.5)
     parser.add_argument("--verify-receipt", type=Path)
     args = parser.parse_args()
+    if not isfinite(args.dtime) or args.dtime <= 0:
+        parser.error("--dtime must be finite and positive")
+    if not args.verify_receipt:
+        if not args.result or not args.result.parent.is_dir() or args.result.exists() or args.result.is_symlink():
+            parser.error("a fresh result path in an existing directory is required for the solver run")
     raw = args.calendar_archive.read_bytes()
+    if sha256(raw).hexdigest() != DONOR_SHA:
+        raise ValueError("unexpected source hint bytes")
     donor = json.loads(gzip.decompress(raw))["original"]
     data = geometry(args.study)
     if args.verify_receipt:
@@ -294,8 +303,6 @@ def main():
         result = solve(data, donor, limited, args.dtime)
         record["arms"].append(result)
         print(json.dumps({k: v for k, v in result.items() if k != "calendar"}), flush=True)
-    if not args.result:
-        parser.error("a fresh result path is required for the solver run")
     with args.result.open("x") as handle:
         json.dump(record, handle)
 
