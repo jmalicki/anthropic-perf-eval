@@ -62,6 +62,8 @@ pub(crate) mod affine_bit_join;
 pub(crate) mod supplied_affine_select;
 #[cfg(feature = "cpsat")]
 pub(crate) mod unit_fma;
+#[cfg(feature = "cpsat")]
+pub(crate) mod constant_materialization;
 pub(crate) mod pure_cse;
 pub(crate) mod rematerialize;
 #[cfg(all(test,feature="cpsat"))]
