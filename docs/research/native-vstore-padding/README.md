@@ -29,8 +29,9 @@ remainder operations. Memory instructions remain in the program. The pass
 requires a lane to be dead without relying on a later covering overwrite.
 
 Constant encodings can select a different tagged supplier after dead-code
-elimination. The pass authenticates every tagged scalar word, including
-later duplicates, before relying on literal values for address proofs.
+elimination. The pass authenticates every tagged producer, including later
+duplicates, before relying on literal values for address proofs. Tagged
+broadcasts are checked for the same word in each lane.
 
 Symbolic lowering accepts an unspecified padding word only for an assembled
 store lane with no SSA producer, implicit vector writer, or live-in. It still
@@ -39,19 +40,20 @@ checks the store binding and the entire physical scratch window.
 ## Matched full native run
 
 The Values-only five-field source uses the graded memory contract and the
-linear packet carry fix from #841. The study uses native greedy scheduling
-and all 32 R9 suffix biases.
+linear packet carry fix from #841. The study uses native greedy scheduling on the source at `5334c2b4` with all
+32 R9 suffix biases.
 
 | Arm | Cycles | ALU | VALU | LOAD | FLOW | STORE | Weighted arithmetic |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Original | 887 | 10,357 | 5,285 | 1,665 | 877 | 116 | 52,637 |
-| Dead VSTORE padding | 887 | 10,270 | 5,279 | 1,665 | 877 | 116 | 52,502 |
+| Original | 888 | 10,304 | 5,291 | 1,664 | 878 | 116 | 52,632 |
+| Dead VSTORE padding | 888 | 10,217 | 5,285 | 1,664 | 878 | 116 | 52,497 |
 
 The source loses 135 scalar producers. Scheduling redistributes arithmetic
 between ALU and VALU, so the two issued columns differ by 87 scalar slots and
 6 vector slots. Weighted arithmetic counts each VALU as eight lanes. Peak
-allocated live scratch stayed 1,261 words. The maximum scratch address was
-1,293 for the original and 1,307 with the rewrite.
+allocated live scratch fell from 1,264 to 1,250 words. The maximum scratch
+address fell from 1,307 to 1,287. The earlier #841-based run also removed 135
+lanes and kept both arms at 887 cycles.
 
 Symbolic comparison identifies the changed words on both ABIs as the 127
 Tree words at offsets 3, 7, …, 507 and eight Index words. Tree offset 511 is

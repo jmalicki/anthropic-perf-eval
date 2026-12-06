@@ -347,12 +347,13 @@ pub(crate) fn apply_dead_vstore_padding(
     }
     // A dead lane can remove the first instruction supplying a tagged constant.
     // Later duplicate tags can then feed existing or recomputed ALU recipes.
-    // Prove their actual scalar values independently of their tags.
+    // The scheduler binds the producer's first word, including word zero of
+    // a tagged vector. Require a known word across its lanes.
     let uniform = ValueFacts::uniform_words(&graph, program.zero_vreg);
     if let Some(op) = program.ops.iter().find(|op| {
         op.dest.is_some_and(|dest| Some(dest) == program.zero_vreg)
             || op.produces_constant.is_some_and(|tag| {
-                let actual = op.dest.filter(VReg::is_scalar).and_then(|dest| uniform.value(&graph, dest));
+                let actual = op.dest.and_then(|dest| uniform.value(&graph, dest));
                 actual.map(|value| value as u32) != Some(tag as u32)
             })
     }) {
@@ -645,7 +646,9 @@ mod tests {
         let address = e.emit_alu(Opcode::Add, header[0], eighteen);
         e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, 18));
         let loaded = e.emit_load(address);
-        for (lane, value) in [duplicate, last_nine, loaded].into_iter().enumerate() {
+        let broadcast_nine = e.emit_vbroadcast(last_nine);
+        let broadcast_lane = e.decompose_vector(broadcast_nine)[0];
+        for (lane, value) in [duplicate, broadcast_lane, loaded].into_iter().enumerate() {
             let address = e.emit_add_imm(header[1], lane as i64);
             e.set_next_mem_loc(MemLocation::word(MemRegion::Values, lane as i64));
             e.emit_store(address, value);

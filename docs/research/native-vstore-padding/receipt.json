@@ -1,12 +1,44 @@
 {
   "baseline": {
-    "cycles": 887,
-    "max_address": 1293,
-    "peak_scratch": 1261,
+    "cycles": 888,
+    "max_address": 1307,
+    "peak_scratch": 1264,
     "ports": {
-      "alu": 10357,
-      "flow": 877,
-      "load": 1665,
+      "alu": 10304,
+      "flow": 878,
+      "load": 1664,
+      "store": 116,
+      "valu": 5291
+    },
+    "replayed": [
+      [
+        "frozen7",
+        123
+      ],
+      [
+        "frozen7",
+        9241
+      ],
+      [
+        "local8",
+        123
+      ],
+      [
+        "local8",
+        9241
+      ]
+    ],
+    "tape_sha256": "2c08f9cb36078a7b03f719e56784e4ad971e96a922ad061ee188a86ce6af8c63",
+    "weighted_arithmetic": 52632
+  },
+  "padding": {
+    "cycles": 888,
+    "max_address": 1287,
+    "peak_scratch": 1250,
+    "ports": {
+      "alu": 10217,
+      "flow": 878,
+      "load": 1664,
       "store": 116,
       "valu": 5285
     },
@@ -28,40 +60,8 @@
         9241
       ]
     ],
-    "tape_sha256": "9036e28bc34b2ec746e780bc0244dc26005cc0141f9da23076bb53705cdeede8",
-    "weighted_arithmetic": 52637
-  },
-  "padding": {
-    "cycles": 887,
-    "max_address": 1307,
-    "peak_scratch": 1261,
-    "ports": {
-      "alu": 10270,
-      "flow": 877,
-      "load": 1665,
-      "store": 116,
-      "valu": 5279
-    },
-    "replayed": [
-      [
-        "frozen7",
-        123
-      ],
-      [
-        "frozen7",
-        9241
-      ],
-      [
-        "local8",
-        123
-      ],
-      [
-        "local8",
-        9241
-      ]
-    ],
-    "tape_sha256": "cbf13915851f7d836f802d49bb8b3e57371d5ffd10839854169763d0d3ef2118",
-    "weighted_arithmetic": 52502
+    "tape_sha256": "b992eb2d15dfbba97b44d298783618f795f21b0be6bb72c771b05a1f9481b33e",
+    "weighted_arithmetic": 52497
   },
   "symbolic": {
     "7": {
