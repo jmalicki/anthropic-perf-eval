@@ -193,6 +193,18 @@ pub fn run_with(p: &SsaProgram, mem: &mut [u32], select: SelectLowering) -> Resu
                 let (c, t, f) = (lanes(0, &regs, n)?, lanes(1, &regs, n)?, lanes(2, &regs, n)?);
                 Some((0..n).map(|k| if c[k] != 0 { t[k] } else { f[k] }).collect())
             }
+            Opcode::AlternatingSplat => {
+                let splat = crate::kernel_builder::alternating_splat::AlternatingSplat::parse(op)?;
+                let mut value = Vec::new();
+                for lane in 0..n {
+                    let predicate = read(&regs, splat.mask[lane])?[0];
+                    if (predicate != 0) != (lane % 2 == 0) {
+                        return Err(format!("interp: invalid alternating predicate at {}", op.id));
+                    }
+                    value.push(read(&regs, splat.carrier[lane / 2])?[0]);
+                }
+                Some(value)
+            }
             Opcode::SelectChoice => {
                 let (c, t, f) = (lanes(0, &regs, n)?, lanes(1, &regs, n)?, lanes(2, &regs, n)?);
                 let vselect: Vec<u32> = (0..n).map(|k| if c[k] != 0 { t[k] } else { f[k] }).collect();

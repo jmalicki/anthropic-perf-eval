@@ -157,6 +157,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
+    ("cpsat_alternating_splat", "alternating_splat"),
     ("cpsat_affine_bit_join", "affine_bit_join"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
     ("cpsat_unit_fma_choice", "unit_fma_choice"),
@@ -1043,6 +1044,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer exact affine FMA alternatives for Boolean selects of scalar broadcasts "
                             "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
+    group.add_argument("--cpsat-alternating-splat", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer alternating-lane VSELECT splats for scalar broadcasts in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-affine-bit-join", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer Boolean affine address joins as whole-kernel CP-SAT alternatives.")
     group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
