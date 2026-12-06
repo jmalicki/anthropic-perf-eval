@@ -369,6 +369,31 @@ def replay_resource_lags(
     bypass the best-window scan. Only the claimed lag is exposed to later steps.
     """
     model, fixed, paths = _open_paths(source, guards)
+    return _replay_steps(model, fixed, paths, steps)
+
+
+def resource_lag_bound(
+    source: str | Path | bytes | cp_model.CpModel | cp_model_pb2.CpModelProto,
+    *,
+    before: int,
+    after: int,
+    guards: Iterable[int] = (),
+    steps: Iterable[ResourceLagStep] = (),
+) -> tuple[int, tuple[ResourceLagWitness, ...]]:
+    """Return a checked lower bound on after - before and the replayed resource witnesses.
+
+    Use ZERO (-1) for an absolute origin. Only rows implied under the supplied
+    guards and independently replayed steps participate. Even an empty list of
+    steps yields the bound from the supported source paths and finite domains.
+    """
+    model, fixed, paths = _open_paths(source, guards)
+    if not _valid_pair(before, after, model):
+        raise ValueError("bound requires two distinct source endpoints")
+    witnesses = _replay_steps(model, fixed, paths, steps)
+    return paths.distances(before, reverse=False)[after], witnesses
+
+
+def _replay_steps(model, fixed, paths, steps):
     resources = {}
     checked = []
     for number, step in enumerate(steps):
