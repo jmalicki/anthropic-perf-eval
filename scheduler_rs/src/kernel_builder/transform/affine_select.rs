@@ -233,6 +233,20 @@ fn offer_inner(
         let loaded = || {
             let bounds = loaded_bounds.as_ref()?;
             let zero = ctx.zero_vreg?;
+            // Facts used by address and stored-value provenance can traverse
+            // any defined vector, not just the final packet.  A scalar lane
+            // must identify exactly one physical writer throughout that graph.
+            let mut defined_lanes = HashSet::new();
+            for (owner, lanes) in &ctx.vector_group_lanes {
+                if graph.def_index(*owner).is_some()
+                    && (lanes.len() != VLEN
+                        || lanes
+                            .iter()
+                            .any(|v| !v.is_scalar() || graph.def_index(*v).is_some() || !defined_lanes.insert(*v)))
+                {
+                    return None;
+                }
+            }
             let arms = [a00, a10, a01, a11];
             let copies: Vec<_> =
                 arms.iter().map(|&v| graph.group_lanes(v).map(|lanes| lanes.to_vec())).collect::<Option<_>>()?;
@@ -505,6 +519,16 @@ mod tests {
         let lanes = multiple.vector_group_lanes[&packet].clone();
         multiple.vector_group_lanes.insert(other, lanes);
         assert_eq!(offer_with_loaded(&mut multiple, 0, 2047, 256).unwrap(), 0);
+
+        // A different defined vector can feed provenance indirectly; the
+        // final packet itself remains uniquely owned in this case.
+        let mut upstream = loaded_fixture(false);
+        let other = find(&upstream, MemRegion::Values);
+        let mut lanes: Vec<_> = (0..VLEN).map(|i| VReg::scalar(upstream.vreg_count + i as u32)).collect();
+        upstream.vreg_count += VLEN as u32;
+        lanes[6] = lanes[1];
+        upstream.vector_group_lanes.insert(other, lanes);
+        assert_eq!(offer_with_loaded(&mut upstream, 0, 2047, 256).unwrap(), 0);
 
         let mut readonly = loaded_fixture(false);
         let packet = find(&readonly, MemRegion::Indices);
