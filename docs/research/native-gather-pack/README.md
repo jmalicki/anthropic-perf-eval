@@ -28,9 +28,21 @@ Both builds chose the scalar gather form throughout and emitted the same tape (`
 
 The three arms share the native open export (`a139b4a25de226ec191c4675797239b98622e6dd4213a0965f308abc618bd44b`, SHA-256). Each removes the solution hint and uses the same OR-Tools version and search settings at 12 requested deterministic units. Scalar and packed fix the corresponding selector at every gather site. The open arm leaves all 64 selectors free. Boolean select choices remain free in all three arms. The first two arms compare uniform choices, while the open arm can choose a different implementation at each site.
 
+| Cold arm | Status and stop | Incumbent | Lower bound | Gap | Deterministic time used / budget |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fixed scalar | Unknown, deterministic budget | — | 879 | — | 12.086659 / 12 |
+| Fixed packed | Unknown, deterministic budget | — | 879 | — | 13.805712 / 12 |
+| Gather choices open | Unknown, deterministic budget | — | 879 | — | 13.272499 / 12 |
+
+All three interleaved runs consumed more than the configured deterministic limit. Each returned the same lower bound, and none found a feasible schedule from a cold start. The 883-cycle native tape remains a verified feasible schedule for the open and scalar arms via the warm runs above. The cold runs leave the relative whole-kernel makespan of the uniform implementations unresolved.
+
+## Combined model with choice-aware bounds
+
+With the clock bounds from [#758](https://github.com/jmalicki/anthropic-perf-eval/pull/758) and the gather choices from [#759](https://github.com/jmalicki/anthropic-perf-eval/pull/759), the ALU and VALU capacity row requires 52,629 ALU-equivalent lanes to issue in cycles `[1, H − 1)`, at 60 lanes per cycle. A makespan of 879 supplies 52,620 lanes, nine too few, so the combined model has a lower bound of 880. At 880 the row has 51 lanes of slack. At 860 only 51,480 lanes fit, a shortfall of 1,149. This is a capacity proof from the combined export. Its model was byte-identical before and after the explicit scratch-input change in #759 (`198d792b2c659cd0c5f8b885ea572676959ee242dbae3b04ddca561e28301161`, SHA-256).
+
 ## Reproduction
 
-Use a full checkout with this branch and the changes from draft [#756](https://github.com/jmalicki/anthropic-perf-eval/pull/756) integrated, then install the release extension with `scripts/build_scheduler_rs.sh --release`. For the recorded experiment the [driver](run.py) expands the committed graded plan with the native option overrides in `compile_native`. The `ssa` arm exports the matching transformed SSA before scheduling. The native builder verifies the certificate against the SSA on import. With the compiler and solver versions above, the measured certificate has SHA-256 `7b88140cdbeb0d1ae487be195ca322e3c5efbb3d44b144be759b47e14f721293`.
+Use a full checkout with this branch and the changes from [#756](https://github.com/jmalicki/anthropic-perf-eval/pull/756) integrated, then install the release extension with `scripts/build_scheduler_rs.sh --release`. For the recorded experiment the [driver](run.py) expands the committed graded plan with the native option overrides in `compile_native`. The `ssa` arm exports the matching transformed SSA before scheduling. The native builder verifies the certificate against the SSA on import. With the compiler and solver versions above, the measured certificate has SHA-256 `7b88140cdbeb0d1ae487be195ca322e3c5efbb3d44b144be759b47e14f721293`.
 
 From the root of that checkout, use newly created output paths. Run the certificate planner and CP-SAT commands under the shared `S` lease where applicable (`python -m scripts.build_slot run --slot S ... -- COMMAND`), using the installed native `sat_runner` for the cold comparison.
 
