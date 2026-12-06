@@ -29,7 +29,38 @@ The same construction also composes with staging-bank relocation on dual16, savi
 
 ## Reproduce
 
-Run in the repository Python environment. The ordinary tape is archived. The current input is the full 883 gather candidate with digest recorded above. Use the [public cache procedure](../public-kernels/README.md) for the 865 input. `--out` optionally writes a patched tape per input into an existing output directory using fresh filenames.
+The ordinary and packed 880 tapes are tracked. To regenerate the gather 883 tape, use the [integrated compiler](https://github.com/jmalicki/anthropic-perf-eval/commit/d07ccde6fa953a33e1f499e9b4cf573289d5c5b9) from [#759](https://github.com/jmalicki/anthropic-perf-eval/pull/759), its [pinned Python driver](https://github.com/jmalicki/anthropic-perf-eval/blob/f014c26fd9439e6e4f0c6874a73355b32294d529/docs/research/native-gather-pack/run.py), and the [#756 origin certificate](https://github.com/jmalicki/anthropic-perf-eval/blob/69c993dbf6eacf02139a72d11ffa1c3f065ab25e/docs/research/native-origin-bridge/certificate.json.gz). The compiler commit includes the origin bridge and is reachable from `repro/shifted-view-gather-883`.
+
+The driver expands the committed `docs/studies/stage1-graded-883-plan.json` and its R3 address encodings for height 10, batch 256 and 16 rounds. Native OR-Tools 9.15.9999 uses the warm scalar incumbent, open gather and Boolean select/FMA choices, one worker, seed 0, interleaving, the makespan objective and a zero gap target. The run uses 12 deterministic units. The recorded open arm consumed 12.000065 deterministic units and kept the 883-cycle tape. [Native model and matched arms](https://github.com/jmalicki/anthropic-perf-eval/blob/f014c26fd9439e6e4f0c6874a73355b32294d529/docs/research/native-gather-pack/README.md)
+
+```sh
+export PYTHONPATH=.
+gather=$(mktemp -d)
+git fetch origin refs/heads/repro/shifted-view-gather-883 \
+  f014c26fd9439e6e4f0c6874a73355b32294d529 69c993dbf6eacf02139a72d11ffa1c3f065ab25e
+git worktree add --detach "$gather/compiler" d07ccde6fa953a33e1f499e9b4cf573289d5c5b9
+git show f014c26fd9439e6e4f0c6874a73355b32294d529:docs/research/native-gather-pack/run.py \
+  > "$gather/run.py"
+git show 69c993dbf6eacf02139a72d11ffa1c3f065ab25e:docs/research/native-origin-bridge/certificate.json.gz \
+  | gzip -dc > "$gather/certificate.json"
+printf '%s  %s\n' 7b88140cdbeb0d1ae487be195ca322e3c5efbb3d44b144be759b47e14f721293 \
+  "$gather/certificate.json" | shasum -a 256 -c -
+(
+  cd "$gather/compiler"
+  uv run --locked python -m scripts.build_slot run --slot any-build \
+    --who shifted-view-replay --purpose "Build pinned gather exporter" --minutes 10 \
+    -- sh scripts/build_scheduler_rs.sh --release
+  uv run --locked python -m scripts.build_slot run --slot S \
+    --who shifted-view-replay --purpose "Export pinned gather 883" --minutes 8 \
+    -- "$PWD/.venv/bin/python" "$gather/run.py" native open "$gather/open" \
+    --certificate "$gather/certificate.json" --budget 12
+)
+CURRENT_883="$gather/open/tape.json"
+printf '%s  %s\n' 5c09684d7d2f5b400a3518946e75f515368226a09d1243e9d156dff4b0d49b02 \
+  "$CURRENT_883" | shasum -a 256 -c -
+```
+
+Use the [public cache procedure](../public-kernels/README.md) for the 865 input, then invoke the study from this checkout. `--out` optionally writes a patched tape per input into an existing output directory using fresh filenames.
 
 ```sh
 study=docs/research/shifted-view-splat

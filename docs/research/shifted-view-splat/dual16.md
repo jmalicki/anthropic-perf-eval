@@ -1,6 +1,6 @@
 # Shifted splats after staging-bank relocation on dual16
 
-Relocating the temporary staging bank frees the FLOW slots at ticks 88 and 91 on the dual16 tape. Two shifted-view splats fill those slots and retire the vector broadcasts at ticks 87 and 89 and the two scalar literal LOADs feeding them. The composed tape stays at **887 cycles** and saves **8 pooled arithmetic lanes and 2 LOAD issues** against the original. [Archive and baseline](../interleaved-pooled-retiming/README.md) · [Staging-bank relocation](https://github.com/jmalicki/anthropic-perf-eval/blob/research/staging-bank-address-reuse/scripts/research/rename_staging_bank.py)
+Relocating the temporary staging bank frees the FLOW slots at ticks 88 and 91 on the dual16 tape. Two shifted-view splats fill those slots and retire the vector broadcasts at ticks 87 and 89 and the two scalar literal LOADs feeding them. The composed tape stays at **887 cycles** and saves **8 pooled arithmetic lanes and 2 LOAD issues** against the original. [Archive and baseline](../interleaved-pooled-retiming/README.md) · [Staging-bank relocation](https://github.com/jmalicki/anthropic-perf-eval/blob/2ece82b3068754378cb28c11cd2924ee61fbc62d/scripts/research/rename_staging_bank.py)
 
 | Tape | Cycles | ALU | VALU | LOAD | FLOW | STORE |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -14,11 +14,19 @@ Symbolic replay compares the final memory and written-address set against both c
 
 ## Reproduce
 
-Generate the relocated tape using the staging-bank pass from a checkout containing that pass. Then invoke the verifier from the checkout containing this study. Supply the same path for the relocated tape to both commands.
+Generate the relocated tape with the pinned helper from [#766](https://github.com/jmalicki/anthropic-perf-eval/pull/766). Then invoke the verifier from the checkout containing this study.
 
 ```sh
 source=docs/research/interleaved-pooled-retiming/dual16-887.json.gz
-python -m scripts.research.rename_staging_bank "$source" --output "$RELOCATED"
+bank=$(mktemp -d)
+git fetch origin 2ece82b3068754378cb28c11cd2924ee61fbc62d
+git worktree add --detach "$bank/helper" 2ece82b3068754378cb28c11cd2924ee61fbc62d
+RELOCATED="$bank/relocated.json"
+COMPOSED="$bank/composed.json"
+(
+  cd "$bank/helper"
+  uv run --locked python -m scripts.research.rename_staging_bank "$source" --output "$RELOCATED"
+)
 study=docs/research/shifted-view-splat
 python "$study/dual16.py" "$source" "$RELOCATED" --out "$COMPOSED" > dual16-receipt.json
 diff -u "$study/dual16-receipt.json" dual16-receipt.json
