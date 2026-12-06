@@ -345,6 +345,20 @@ pub(crate) fn apply_dead_vstore_padding(
         report.refused = Some("cannot prove that all literal encodings produce the declared values".into());
         return Ok((program, report));
     }
+    // A dead lane can remove the first instruction supplying a tagged constant.
+    // Later duplicate tags can then feed existing or recomputed ALU recipes.
+    // Prove their actual scalar values independently of their tags.
+    let uniform = ValueFacts::uniform_words(&graph, program.zero_vreg);
+    if let Some(op) = program.ops.iter().find(|op| {
+        op.dest.is_some_and(|dest| Some(dest) == program.zero_vreg)
+            || op.produces_constant.is_some_and(|tag| {
+                let actual = op.dest.filter(VReg::is_scalar).and_then(|dest| uniform.value(&graph, dest));
+                actual.map(|value| value as u32) != Some(tag as u32)
+            })
+    }) {
+        report.refused = Some(format!("cannot authenticate constant supplier at op {}", op.id));
+        return Ok((program, report));
+    }
     let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
     let bounds = AddressBounds::compute(&graph, &facts, &layout);
     let demand = load_demand(&graph);
@@ -595,6 +609,83 @@ mod tests {
             let mut memory = vec![0; h + NODES + 2 * BATCH];
             memory[4] = h as u32;
             replay_lowered_fixture(&concrete, &mut memory);
+        }
+    }
+
+    fn duplicate_tag_fixture(valid: bool) -> (SsaProgram, VReg) {
+        use crate::types::ConstEncoding;
+
+        let mut e = SsaEmitContext::new();
+        let zero = e.reserve_zero_vreg();
+        let header = [4, 6].map(|word| {
+            let address = e.emit_const_choice(word);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Header, word));
+            e.emit_load(address)
+        });
+        let nine = e.emit_const_choice(9);
+        let (vec, words) = e.fresh_vector_group();
+        for word in words {
+            e.emit_alu_into(Opcode::Xor, nine, zero, word);
+        }
+        e.set_next_mem_loc(MemLocation::block(MemRegion::Tree, 0, VLEN as u32));
+        e.emit_vstore(header[0], vec);
+
+        // The first 9 has no ordinary readers once the padding copies are
+        // removed. The next tagged 9 remains live independently of the menu.
+        let operands = if valid { [e.emit_const_choice(4), e.emit_const_choice(5)] } else { [zero; 2] };
+        let duplicate = e.emit_alu(Opcode::Add, operands[0], operands[1]);
+        e.ops.last_mut().unwrap().produces_constant = Some(9);
+        let last_nine = e.emit_const_force(9);
+        let eighteen = e.emit_const_choice(18);
+        e.ops.last_mut().unwrap().const_alternatives = Some(vec![
+            ConstEncoding::Load,
+            ConstEncoding::AddImm { value: 18 },
+            ConstEncoding::Add { a_value: 9, b_value: 9 },
+        ]);
+        let address = e.emit_alu(Opcode::Add, header[0], eighteen);
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, 18));
+        let loaded = e.emit_load(address);
+        for (lane, value) in [duplicate, last_nine, loaded].into_iter().enumerate() {
+            let address = e.emit_add_imm(header[1], lane as i64);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Values, lane as i64));
+            e.emit_store(address, value);
+        }
+        (
+            SsaProgram {
+                ops: e.ops,
+                vreg_def: e.vreg_def,
+                vreg_count: e.next_vreg_id,
+                const_alternatives: e.const_alternatives,
+                zero_vreg: e.zero_vreg,
+                vector_group_lanes: e.vector_group_lanes,
+            },
+            nine,
+        )
+    }
+
+    #[test]
+    fn dead_vstore_padding_checks_all_duplicate_literal_suppliers() {
+        let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
+        let (input, first_nine) = duplicate_tag_fixture(false);
+        let (untouched, report) = apply_dead_vstore_padding(input, layout, &benchmark::graded()).unwrap();
+        assert!(report.refused.unwrap().contains("cannot authenticate constant supplier"));
+        assert!(untouched.ops.iter().any(|op| op.dest == Some(first_nine)));
+        assert!(untouched.ops.iter().all(|op| op.vstore_padding == 0));
+
+        let (input, first_nine) = duplicate_tag_fixture(true);
+        let (after, report) = apply_dead_vstore_padding(input, layout, &benchmark::graded()).unwrap();
+        assert_eq!(report.n_sites(), VLEN, "{}", report.summary());
+        assert!(after.ops.iter().all(|op| op.dest != Some(first_nine)));
+        let mut ctx = PipelineContext::new(after, PipelineConfig::default());
+        ctx.run_greedy_pipeline(false).unwrap();
+        for h in [7, 8] {
+            let values = h + NODES + BATCH;
+            let mut memory = vec![0; values + BATCH];
+            memory[4] = h as u32;
+            memory[6] = values as u32;
+            memory[h + 18] = 195;
+            replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut memory);
+            assert_eq!(&memory[values..values + 3], &[9, 9, 195]);
         }
     }
 

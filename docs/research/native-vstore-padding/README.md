@@ -28,6 +28,10 @@ ABIs, even for undemanded load results. It declines programs with division or
 remainder operations. Memory instructions remain in the program. The pass
 requires a lane to be dead without relying on a later covering overwrite.
 
+Constant encodings can select a different tagged supplier after dead-code
+elimination. The pass authenticates every tagged scalar word, including
+later duplicates, before relying on literal values for address proofs.
+
 Symbolic lowering accepts an unspecified padding word only for an assembled
 store lane with no SSA producer, implicit vector writer, or live-in. It still
 checks the store binding and the entire physical scratch window.
