@@ -1917,8 +1917,9 @@ impl SsaTickTockKernelBuilder {
     /// words across groups. A complemented path bit chooses the left half.
     fn shallow_scratch_leaves(&mut self, table: PacketTable) -> [[(VReg, VReg); 4]; 3] {
         std::array::from_fn(|field| std::array::from_fn(|pair| {
-            let left = self.ctx.shallow_packet_words[(2 * pair) * table.stride() + table.field(field)];
-            let right = self.ctx.shallow_packet_words[(2 * pair + 1) * table.stride() + table.field(field)];
+            let word = |row| table.row_position(row) * table.stride() + table.field(field);
+            let left = self.ctx.shallow_packet_words[word(2 * pair)];
+            let right = self.ctx.shallow_packet_words[word(2 * pair + 1)];
             let left_or_delta = if field * 4 + pair < self.config.spec.shallow_scratch_fma_leaves {
                 self.emit.emit_alu(Opcode::Sub, left, right)
             } else {
@@ -2468,11 +2469,14 @@ impl SsaTickTockKernelBuilder {
         // (`check_packet_records`); each group reads the table `packet_visit_for` names.
         let record = self.emit.current_round.and_then(|rnd| self.config.spec.record_visit(rnd));
         let family = self.emit.current_round.and_then(|rnd| self.config.spec.family_visit(rnd));
-        let scratch_groups = &self.config.spec.shallow_scratch_groups;
-        let scratch_packet = self.emit.current_round.is_some_and(|round| {
-            usize::from(round) + 2 == self.config.spec.rounds && tree_depth == 3
-        }) && scratch_groups.iter().any(|&group| self.emits_group(group, n_groups));
-        let scratch_leaves = scratch_packet.then(|| self.shallow_scratch_leaves(family.unwrap().0));
+        let scratch_table = self.emit.current_round
+            .filter(|&round| round + 2 == self.config.spec.rounds && tree_depth == 3)
+            .and_then(|round| {
+                self.config.spec.shallow_scratch_groups.iter()
+                    .find(|&&group| self.emits_group(group, n_groups))
+                    .and_then(|&group| self.config.spec.shallow_scratch_table(round, group))
+            });
+        let scratch_leaves = scratch_table.map(|table| self.shallow_scratch_leaves(table));
         let record_terms = record
             .filter(|(table, _, _)| tree_depth == table.depth)
             .map(|(table, _, _)| self.packet_address_terms(table));

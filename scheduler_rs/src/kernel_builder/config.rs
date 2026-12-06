@@ -677,6 +677,24 @@ impl ProblemSpec {
         }
     }
 
+    /// Table whose packed scalar fields back a terminal scratch readout.
+    pub(super) fn shallow_scratch_table(&self, round: usize, group: usize) -> Option<PacketTable> {
+        let (table, count, levels) = self.packet_visit_for(round, group)?;
+        let record = self.is_record_table(table);
+        (group < count
+            && levels == 2
+            && table.depth == 3
+            && table.stride() == 3
+            && table.region == crate::types::MemRegion::Indices
+            && table.shared.is_none()
+            && table.anchor.is_none()
+            && table.bilinear.is_none()
+            && table.tree_lease.is_none()
+            && !table.terminal_two_hop
+            && !(record && self.family_active()))
+            .then_some(table)
+    }
+
     /// The packet record table covering round `rnd`, if any.
     pub(super) fn signed_revisit_table(&self) -> Option<PacketTable> {
         self.packet_records.iter().find_map(|record| record.signed_revisit_table(self.batch_size))
@@ -1184,7 +1202,6 @@ impl ProblemSpec {
         if !self.shallow_scratch_groups.is_empty() {
             let last_visit = self.rounds.saturating_sub(1) / self.tree_height();
             let last_packet = last_visit * self.tree_height() + 3;
-            let staged_groups = self.shallow_packet_count(last_packet, 3);
             if self.shallow_scratch_groups.iter().any(|&group|
                 self.packet_strided_parity(last_packet + 1, group).is_some()
             ) {
@@ -1193,9 +1210,9 @@ impl ProblemSpec {
             if last_visit == 0 || self.forest_height < 4 || last_packet + 2 != self.rounds
                 || self.select_bit_source != SelectBitSource::Path
                 || self.shallow_scratch_fma_leaves > 12
-                || self.shallow_scratch_groups.iter().any(|&group| group >= staged_groups)
+                || self.shallow_scratch_groups.iter().any(|&group| self.shallow_scratch_table(last_packet, group).is_none())
             {
-                return Err("shallow scratch selection needs a terminal legacy D3/D4 packet visit, path bits, and valid group and leaf choices".into());
+                return Err("shallow scratch selection needs a terminal packed D3/D4 packet visit, path bits, and valid group and leaf choices".into());
             }
         }
 
