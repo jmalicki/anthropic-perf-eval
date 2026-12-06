@@ -23,6 +23,45 @@ Both examples select origin 38, tile pitch 80, parent steps −3 and 3, and chil
 
 The table reports physical greedy cycles. The full comparison uses the same wavefront settings for every arm, with eight groups in flight and round barriers disabled. The full signed-product arm under the default round barriers reaches 1,765 scratch words during allocation, above the 1,536-word limit. All reported physical arms pass native dataflow checks and preserve the observed memory frame on both simulators at seeds 123 and 9241. [Signed-product provider measurements](native-signed-product.json)
 
+### Native CP-SAT controls
+
+Height 6, batch 168 and seven rounds is the smallest ordinary input that admits the currently searched signed-product layout family. The parent requires four consecutive complete tree visits starting at depth 3. Its index lease needs 164 words, so the preceding vector-aligned batch size of 160 leaves the layout unavailable.
+
+The native solver optimizes the complete emitted model for each fixed provider. The open arm first uses the normal static provider selector, then solves the selected complete model under the same settings. Each solve uses one worker, seed zero and four deterministic units with a 240-second backstop. This scheduler revision caps each operation’s latest issue date at 15 cycles beyond its greedy hint where hint bounds apply. Each lower bound and gap below describe that restricted model.
+
+| Reduced input with round barriers | Physical cycles | Native lower bound | Open gap |
+| --- | ---: | ---: | ---: |
+| Original | 620 | 351 | 269 |
+| Packed mirrored | 512 | 321 | 191 |
+| Forced linear relative | 506 | 316 | 190 |
+| Forced signed-product relative | 507 | 317 | 190 |
+| Open, selected linear relative | 506 | 316 | 190 |
+
+All five solves reached search and returned their complete hints. Forced and open linear-relative runs produced identical presolved fingerprints and executable tapes. Presolve reduced the linear model from 28,860 to 28,600 variables and the signed model from 29,105 to 28,845. Both models retained a 190-cycle dual-bound gap. [Native solver and presolve receipt](native-signed-cpsat.json)
+
+### Full native CP-SAT
+
+The full height 10, batch 256, 16-round experiment uses eight groups in flight and disables round barriers. Every arm uses the same one-worker, four-unit deterministic policy and 15-cycle hint-relative ALAP cap.
+
+| Complete full input | Physical cycles | Native lower bound | Open gap |
+| --- | ---: | ---: | ---: |
+| Original | 1480 | 1185 | 295 |
+| Packed mirrored | 1211 | 1101 | 110 |
+| Forced linear relative | 1229 | 1105 | 124 |
+| Forced signed-product relative | 1234 | 1115 | 119 |
+| Open, packed mirrored | 1211 | 1101 | 110 |
+| Open, anchored mirrored | 1211 | 1101 | 110 |
+
+All six arms reached search and replayed on both layouts. The static selector retained packed mirrored and anchored mirrored, which tied at 1,211 simulator cycles. The signed arm retained a gap of 119 cycles in the restricted model. The separate graded-plan replay below gives the comparison against the strongest pinned ordinary plan. [Full native solver and presolve receipt](native-signed-cpsat.json)
+
+### Portability to the graded 883 plan
+
+Recompiling the saved plan with reserve VALU shifts and ten justification passes reproduces the exact 883-cycle tape digest. The original passes native dataflow and both physical simulators at seeds 123 and 9241. Discovery sees all groups at both complete record visits. Because this plan already owns record storage, it enters the existing-lease provider, which offers the original plan and linear-relative reindexing. That reindexed arm builds and replays at 901 cycles.
+
+With the signed pair substituted, the standalone-lease guard rejects the saved route configuration. Removing the two affected address carries and the old D3 address forms still encounters the global pointer-mode guard. Disabling all carries for a diagnostic exposes the storage conflict. The signed D3/D5 setup writes 160 words in whole packs, including 40 words of the old D7 interval. The unchanged D7 table writes 384 words. These two layouts require 544 disjoint words in a 512-word Index/Values lease even before the last full-width read. Moving D7 beyond the signed packs also fails the native read-bound check.
+
+The existing linear D5→D7 rebase cannot consume the signed D5 cursor. Its affine equation is unsatisfiable for the four possible branch pairs in 32-bit arithmetic. A new D7 address interface or placement must handle that edge. D7→D9 starts from the existing linear D7 representation, so a per-hop guard could retain it if the relocated D7 region and updated base are proved. [Portability receipt](native-signed-portability.json) · [Graded 883 plan](../../studies/stage1-graded-883-plan.json)
+
 ## Complete compiler input
 
 Height 6, batch size 136 and seven rounds give eight parent rows, a 24-word band, and a 125-word full-read extent. The normal provider chooser selected only the relative layout. Its CP-SAT objective was 257 with bound 257 in 0.0000138 deterministic units. It minimizes the largest of four static resource counts divided by capacity, rounding each upward. Counts come from unplaced complete SSA, including setup, and combine scalar and vector arithmetic capacity. Candidate schedules are built and verified afterward.
@@ -55,8 +94,12 @@ Run from the repository root with the project Python environment and its native 
 PYTHONPATH=. python docs/research/product-record-placement/native_stage.py
 PYTHONPATH=. python docs/research/product-record-placement/native_stage.py --cpsat 4
 PYTHONPATH=. python docs/research/product-record-placement/native_stage.py --shape 6 168 7
+PYTHONPATH=. python -m scripts.build_slot run --slot S --who native-product-reduced --purpose "matched reduced CP-SAT" --minutes 8 -- python docs/research/product-record-placement/native_stage.py --shape 6 168 7 --cpsat 4
 PYTHONPATH=. python docs/research/product-record-placement/native_stage.py --shape 10 256 16
 PYTHONPATH=. python docs/research/product-record-placement/native_stage.py --shape 10 256 16 --groups-in-flight 8 --greedy-barriers none
+PYTHONPATH=. python -m scripts.build_slot run --slot S --who native-product-full --purpose "matched full CP-SAT" --minutes 35 -- python docs/research/product-record-placement/native_stage.py --shape 10 256 16 --groups-in-flight 8 --greedy-barriers none --cpsat 4
+# Use the ordinary release extension for the graded base and its provider replay.
+PYTHONPATH=. python -m scripts.build_slot run --slot any-build --who native-product-portability --purpose "graded 883 provider admission" --minutes 4 -- python docs/research/product-record-placement/native_portability.py
 for mode in flags packed cursor warm
 do
     PYTHONPATH=. python docs/research/product-record-placement/compare.py --linear-parent --input "$mode" --budget 4

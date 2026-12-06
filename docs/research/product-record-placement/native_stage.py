@@ -84,8 +84,11 @@ def main():
                 trial.update(
                     use_greedy=False,
                     cpsat_workers=1,
+                    cpsat_random_seed=0,
                     cpsat_objective="makespan",
                     cpsat_deterministic_time=args.cpsat,
+                    cpsat_time_limit=240,
+                    cpsat_greedy_alap_slack=15,
                     cpsat_interleave=False,
                 )
             print("solving", name, file=sys.stderr, flush=True)
@@ -110,7 +113,7 @@ def main():
                 {
                     k: v
                     for k, v in stats.items()
-                    if k.startswith("cpsat") or k in ("solver_status", "solver_bound", "solver_objective")
+                    if k.startswith("cpsat") or k in ("solver_status", "solver_bound", "solver_objective", "lb_cycles")
                 }
                 if args.cpsat
                 else {}
