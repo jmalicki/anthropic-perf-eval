@@ -46,9 +46,7 @@ def fixture():
     for group in range(32):
         left, right, root = 1000 + 3 * group, 1001 + 3 * group, 1002 + 3 * group
         add(f"v{left}_v", "flow", "vselect", [operand(800), operand(220), operand(221)])
-        add(
-            f"v{right}_v", "flow", "vselect", [operand(800), operand(222), operand(223)]
-        )
+        add(f"v{right}_v", "flow", "vselect", [operand(800), operand(222), operand(223)])
         add(
             f"v{root}_v",
             "flow",

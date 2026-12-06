@@ -39,12 +39,7 @@ def census(program):
             raise ValueError("unproved vector constant")
         op = defs[name]
         src = op["srcs"]
-        if (
-            op["opcode"] == "=="
-            and len(src) == 2
-            and reg(src[0]) == reg(src[1])
-            and reg(src[0]) is not None
-        ):
+        if op["opcode"] == "==" and len(src) == 2 and reg(src[0]) == reg(src[1]) and reg(src[0]) is not None:
             return 1
         if op["opcode"] not in ("+", "-", "<<") or len(src) != 2:
             raise ValueError("unexpected constant expression")
@@ -71,9 +66,7 @@ def census(program):
             producers = encoding.get("producers", [])
             if len(producers) != 2 or any(p not in ids for p in producers):
                 raise ValueError("missing constant producer")
-            values = [
-                checked_constant(ids[p], visiting | {identity}) for p in producers
-            ]
+            values = [checked_constant(ids[p], visiting | {identity}) for p in producers]
             if values != encoding.get("reads") or sum(values) & MASK != target:
                 raise ValueError("constant encoding disagrees with value")
         return target
@@ -97,14 +90,8 @@ def census(program):
 
     def selection_leaves(name):
         op = defs.get(name)
-        if (
-            op is not None
-            and (op["engine"], op["opcode"]) == ("flow", "vselect")
-            and len(op["srcs"]) == 3
-        ):
-            return selection_leaves(reg(op["srcs"][1])) + selection_leaves(
-                reg(op["srcs"][2])
-            )
+        if op is not None and (op["engine"], op["opcode"]) == ("flow", "vselect") and len(op["srcs"]) == 3:
+            return selection_leaves(reg(op["srcs"][1])) + selection_leaves(reg(op["srcs"][2]))
         return [name]
 
     def gather_fmas(round_no):
@@ -132,26 +119,16 @@ def census(program):
     anchors = []
     for name in palette:
         op = defs.get(name)
-        if (
-            op is None
-            or (op["engine"], op["opcode"]) != ("valu", "vbroadcast")
-            or len(op["srcs"]) != 1
-        ):
+        if op is None or (op["engine"], op["opcode"]) != ("valu", "vbroadcast") or len(op["srcs"]) != 1:
             raise ValueError("anchor is not a broadcast")
         anchors.append(scalar_affine(reg(op["srcs"][0])))
     bases = {base for base, _ in anchors}
-    if (
-        len(bases) != 1
-        or None in bases
-        or sorted(offset for _, offset in anchors) != [3, 9, 15, 21]
-    ):
+    if len(bases) != 1 or None in bases or sorted(offset for _, offset in anchors) != [3, 9, 15, 21]:
         raise ValueError("unexpected shared anchor values")
     (base,) = bases
     base_id = int(base[1:].split("_")[0])
     owners = [
-        (owner, lanes.index(base_id))
-        for owner, lanes in program["vector_group_lanes"].items()
-        if base_id in lanes
+        (owner, lanes.index(base_id)) for owner, lanes in program["vector_group_lanes"].items() if base_id in lanes
     ]
     if len(owners) != 1 or owners[0][1] != 5:
         raise ValueError("base is not unique header lane five")
@@ -167,8 +144,7 @@ def census(program):
         raise ValueError("R7 final multipliers are not all shared")
     early_bases = [reg(o["srcs"][2]) for o in early]
     if len(set(early_bases)) != 32 or any(
-        ((defs.get(name) or {}).get("engine"), (defs.get(name) or {}).get("opcode"))
-        != ("valu", "multiply_add")
+        ((defs.get(name) or {}).get("engine"), (defs.get(name) or {}).get("opcode")) != ("valu", "multiply_add")
         for name in early_bases
     ):
         raise ValueError("unexpected R7 base producers")
@@ -226,8 +202,7 @@ def main():
     program = json.loads(raw)
     instructions = kernel["instrs"]
     counts = {
-        e: sum(len(bundle.get(e, [])) for bundle in instructions)
-        for e in ("alu", "valu", "load", "flow", "store")
+        e: sum(len(bundle.get(e, [])) for bundle in instructions) for e in ("alu", "valu", "load", "flow", "store")
     }
     print(
         json.dumps(
