@@ -123,3 +123,6 @@ pub use values_only::{apply_values_only, IndexStoreSite, ValuesOnlyRule};
 
 mod address_bounds;
 pub mod shared_route;
+
+#[cfg(test)]
+mod tests_conditional_window;
