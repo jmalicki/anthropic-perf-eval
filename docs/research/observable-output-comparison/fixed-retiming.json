@@ -1,5 +1,10 @@
 {
-  "source_commit": "5891ba60d775492d71484dadfef536fdd26448fd",
+  "balanced_tape_producer_commit": "dd6f62ebfc3840a19f80dff55f735a57e36f0d28",
+  "retiming_graph_builder_commit": "b73214484fee00f829419f4c768ac0d02d2db24c",
+  "retiming_driver_sha256": {
+    "docs/research/observable-output-comparison/compare.py": "a1c0753321da3273d4621865132b0f45da03e8bc80a348b6f6a522637f4e4097",
+    "scripts/research/fixed_instruction_control.py": "c217121ad077208a68b15d3891d9615125c03c4ea49443e8671734874eb3790c"
+  },
   "ortools_version": "9.15.6755",
   "settings": {
     "workers": 1,
@@ -12,7 +17,8 @@
     "hint": "source issue cycle for each operation in its corresponding arm",
     "solver_slot": "S",
     "encoding": "fixed",
-    "memory_model": "audited union of conservative finite-address frontiers"
+    "memory_model": "audited union of conservative finite-address frontiers",
+    "source_clock_comparison": "exact solver operation clocks and emitted per-tick slot lists"
   },
   "arms": [
     {

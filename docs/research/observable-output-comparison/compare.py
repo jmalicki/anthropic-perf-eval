@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from importlib.metadata import version
 import json
 from pathlib import Path
 import random
@@ -16,6 +17,7 @@ from scripts.kernel_lift import Graph, check_schedule, scratch_edges
 from scripts.research.affine_select_repack import issue, phased_slots
 from scripts.research.constant_issue_repair import checked_layouts, checked_ops, instruction_digest, read_json
 from scripts.research.fixed_instruction_control import solve_fixed
+from scripts.reschedule_kernel import emit
 from verification.kernel_dataflow import _WrittenMemory
 from verification.memory_alias import AliasTerms
 
@@ -168,6 +170,8 @@ def retime(tape, budget, preserve):
         if len(bundles) < len(tape["instrs"]):
             result["replay"] = replay(candidate, preserve)
         result["cycles"] = len(bundles)
+        result["candidate_sha256"] = instruction_digest(bundles)
+        result["returned_source_hint"] = result.pop("returned_hint_clocks") and bundles == emit(graph, clocks)
     return result
 
 
@@ -178,10 +182,41 @@ def meters(code):
     )
 
 
+def verify_retiming_receipt(report, receipt):
+    for entry in receipt["arms"]:
+        arm = entry["arm"]
+        source = report["source" if arm == "original" else arm]
+        actual = source["retiming"] | dict(
+            source_sha256=source["digest"], source_ticks=source["cycles"], ops=source["retiming"]["operations"]
+        )
+        for field in (
+            "source_sha256",
+            "source_ticks",
+            "ops",
+            "precedences",
+            "memory_edges",
+            "alias_audit",
+            "status",
+            "objective",
+            "bound",
+            "capacity_floor",
+            "critical_path",
+            "candidate_sha256",
+            "returned_source_hint",
+            "instruction_identity",
+            "graph_checked",
+        ):
+            if actual.get(field) != entry[field]:
+                raise ValueError(
+                    f"{arm} retiming receipt mismatch for {field}: {actual.get(field)!r} != {entry[field]!r}"
+                )
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("source", type=Path)
     p.add_argument("--out", type=Path)
+    p.add_argument("--verify-retiming-receipt", type=Path, help="check a pinned three-arm retiming receipt")
     p.add_argument(
         "--retime-dtime", type=float, help="also retime each fixed instruction tape at this deterministic budget"
     )
@@ -198,6 +233,17 @@ def main():
     if [tape[k] for k in ("forest_height", "batch_size", "rounds")] != [10, 256, 16]:
         raise ValueError("full benchmark required")
     code = tape["instrs"]
+    receipt = None
+    if args.verify_retiming_receipt is not None:
+        receipt = json.loads(args.verify_retiming_receipt.read_text())
+        if [entry["arm"] for entry in receipt["arms"]] != ["original", "protected", "values"]:
+            p.error("the receipt must contain the original, protected, and Values-only arms")
+        if args.retime_dtime != receipt["settings"]["deterministic_time"]:
+            p.error("--retime-dtime must match the receipt's deterministic limit")
+        if version("ortools") != receipt["ortools_version"]:
+            p.error("OR-Tools version does not match the receipt")
+        if instruction_digest(code) != receipt["arms"][0]["source_sha256"]:
+            p.error("source instruction digest does not match the receipt")
     checked_ops(tape)
     profiles = {h: address_domains(code, h) for h in (7, 8)}
     if args.out:
@@ -216,6 +262,8 @@ def main():
             report[name]["retired"] = removed
         if args.out:
             (args.out / (name + ".json")).write_text(json.dumps(reduced, separators=(",", ":")) + "\n")
+    if receipt is not None:
+        verify_retiming_receipt(report, receipt)
     print(json.dumps(report, indent=2))
 
 
