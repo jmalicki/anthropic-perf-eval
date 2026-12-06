@@ -415,7 +415,6 @@ impl<'a> AddressBounds<'a> {
     /// the same VLOAD. Enumerate the finite row-base overapproximation, never
     /// pair marginal hulls, and require exact values under the same alias and
     /// layout assumptions for both fields of every row.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn loaded_field_displacement(&self, packet: usize, left: usize, right: usize) -> Option<i32> {
         let op = self.graph.ops.get(packet)?;
         if (op.engine, op.opcode) != (Engine::Load, Opcode::Vload)

@@ -955,6 +955,9 @@ struct WriteGroups {
     pending_writes: HashMap<VReg, usize>,
     /// First cycle at which the group may be released, set by writes of unread lanes.
     hold_until: HashMap<VReg, i32>,
+    /// The cycle after the latest physical lane write, even if a potential
+    /// reader appeared to use the lane when it was written.
+    last_write_end: HashMap<VReg, i32>,
 }
 
 impl WriteGroups {
@@ -1072,6 +1075,7 @@ fn count_written_dest(
     let unread = |vreg: &VReg| vreg_remaining_users.get(vreg).map_or(true, |&n| n == 0);
     let counted = write_groups.counted(dest);
     if counted != dest {
+        write_groups.last_write_end.insert(counted, (cycle + 1) as i32);
         if let Some(pending) = write_groups.pending_writes.get_mut(&counted) {
             *pending = pending.saturating_sub(1);
         }
@@ -1135,11 +1139,14 @@ fn release_read_values(
         let delta_only = delta_read && !fma && op.delta_vreg == Some(*vreg) && !real_reads.contains(vreg);
         // Likewise a delta select's multiply_add form does not read its true arm
         // (`SsaOp::true_arm_read_only_by_vselect`); with no other reader the allocator holds it
-        // as a dead value, to its write cycle + 1.
+        // as a dead value. An assembled column still occupies its block
+        // through the last unread lane's physical write.
         let true_arm_only = fma && op.true_arm_read_only_by_vselect() == Some(*vreg);
         if true_arm_only {
             if let Some(&(start, _)) = trace.spans.get(vreg) {
-                trace.read_end.entry(*vreg).or_insert(start + 1);
+                let dead_end = write_groups.last_write_end.get(vreg).copied().unwrap_or(start + 1);
+                let read_end = trace.read_end.entry(*vreg).or_insert(dead_end);
+                *read_end = (*read_end).max(dead_end);
             }
         } else if !delta_only {
             let end = cycle as i32 + i32::from(fma && fma_reads.contains(vreg));

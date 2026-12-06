@@ -1176,7 +1176,7 @@ impl SsaTickTockKernelBuilder {
         // DCE assertion: every defined VReg must have a use
         if self.config.compiler.enable_ssa_dce {
             let defined: HashSet<_> = ctx.ops.iter().filter_map(|op| op.dest).collect();
-            let mut used: HashSet<_> = ctx.ops.iter().flat_map(|op| op.reads()).collect();
+            let mut used: HashSet<_> = ctx.ops.iter().flat_map(|op| op.reads().chain(op.delta_vreg)).collect();
             // Vector group members are implicitly used through their group alias.
             // Bidirectional: write groups (alias used → lanes used) and
             // read groups / decompositions (any lane used → group key used).
