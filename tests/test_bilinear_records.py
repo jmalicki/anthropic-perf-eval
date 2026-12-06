@@ -26,15 +26,17 @@ def _options(**extra):
     return _graded_options() | {"batch_size": 256, "packet_records": _records()} | extra
 
 
-@pytest.mark.parametrize("overlap", [False, True])
-def test_bilinear_records_replay(overlap, tmp_path):
+@pytest.mark.parametrize(("overlap", "reverse_rows"), [(False, False), (True, False), (False, True)])
+def test_bilinear_records_replay(overlap, reverse_rows, tmp_path):
     """The bilinear kernel is PROVED by the dataflow replay (its address bound needs the
     ValueSets rule for x | c) and replays the reference values."""
     import json
 
     from verification.kernel_dataflow import check, format_report
 
-    options = _options()
+    records = _records()
+    records[0]["reverse_rows"] = reverse_rows
+    options = _options(packet_records=records)
     if overlap:
         options["packet_strided_selects"] = [[r, g, 2] for r in (4, 6) for g in range(32)]
     out = tmp_path / "sched.json"
