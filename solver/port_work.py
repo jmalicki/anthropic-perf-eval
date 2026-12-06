@@ -53,10 +53,30 @@ def project(parents, roots, groups, weights):
     return costs
 
 
+def canonical_costs(costs, count):
+    """Normalize OR-of-path predicates. The empty OR is false and path zero is always true."""
+    if type(count) is not int or count < 0:
+        raise ValueError("expected a nonnegative selector count")
+    normalized = Counter()
+    for terms, weight in costs.items():
+        if type(weight) is not int or weight < 0:
+            raise ValueError("expected nonnegative integer issue work")
+        if any(type(m) is not int or m < 0 or m.bit_length() > count for m in terms):
+            raise ValueError("invalid selector mask")
+        minimal = []
+        for mask in sorted(set(terms)):
+            if not any(mask & prior == prior for prior in minimal):
+                minimal.append(mask)
+        if minimal and weight:
+            normalized[tuple(minimal)] += weight
+    return normalized
+
+
 def minimum_changes(costs, count, capacity, budget):
     """Choose the fewest free replacements sufficient for the resource budget."""
     from ortools.sat.python import cp_model
 
+    costs = canonical_costs(costs, count)
     model = cp_model.CpModel()
     kept = [model.new_bool_var(f"original_{i}") for i in range(count)]
     products = {0: 1}
@@ -127,11 +147,10 @@ def minimum_resource_patterns(resources, count, budget, max_width=4):
 
     if not resources or not isfinite(budget) or budget <= 0 or max_width < 1:
         raise ValueError("expected resources, a positive deterministic budget and a positive block width")
-    for costs, limit, unit_cost in resources:
+    resources = [(canonical_costs(costs, count), limit, fee) for costs, limit, fee in resources]
+    for _, limit, unit_cost in resources:
         if type(limit) is not int or type(unit_cost) is not int or unit_cost < 0:
             raise ValueError("expected integer capacity and nonnegative replacement price")
-        if any(m.bit_length() > count for terms in costs for m in terms):
-            raise ValueError("selector outside requested range")
     all_terms = {terms for costs, _, _ in resources for terms in costs}
     blocks = partition_flags(all_terms, count, max_width)
     masks = [sum(1 << i for i in block) for block in blocks]

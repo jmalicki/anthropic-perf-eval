@@ -45,6 +45,17 @@ def exercise():
                     assert len(r["changed"]) == min(map(len, possible)) == r["bound"]
                 else:
                     assert r["status"] == "INFEASIBLE"
+    # Interpret arbitrary DNF presentations identically in both formulations.
+    for solve in (minimum_changes, lambda c, n, cap, b: minimum_resource_patterns([(c, cap, 0)], n, b)):
+        assert solve({(0, 1): 5}, 1, 0, 1)["status"] == "INFEASIBLE"
+        assert solve({(): 9, (1, 3, 1): 2, (1,): 2}, 2, 3, 1)["changed"] == [0]
+        for invalid in ({(1,): -1}, {(-1,): 1}, {(4,): 1}, {(True,): 1}):
+            try:
+                solve(invalid, 2, 0, 1)
+            except ValueError:
+                continue
+            raise AssertionError("accepted invalid issue cost or mask")
+
     # Two interchangeable blocks each require the same global producer.
     # Paying its five units twice would incorrectly force a replacement.
     shared = {(1, 2): 5, (1,): 4, (2,): 4}

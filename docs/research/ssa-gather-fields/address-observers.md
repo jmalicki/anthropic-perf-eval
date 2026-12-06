@@ -14,7 +14,7 @@ Giving the 768 load address operands in rounds 5, 7 and 9 free alternative input
 
 ## Minimum replacements at 860
 
-A candidate supplies the eight VLOAD addresses of one round and one group. Original loads and stores stay. Other consumers keep reading their original producers. The table gives the fewest candidates meeting three aggregate budgets simultaneously. At 860 ticks these are 51,600 arithmetic lanes, 860 FLOW issues and 1,720 LOAD issues. Each row charges the stated fee per selected candidate and gives its other inputs for free.
+A candidate supplies the eight VLOAD addresses of one round and one group. The 1,024 target VLOADs across these four rounds and all stores stay. The shallow relaxation separately grants the outputs of 512 shallow VLOADs. Other consumers keep reading their original producers. The table gives the fewest candidates meeting three aggregate budgets simultaneously. At 860 ticks these are 51,600 arithmetic lanes, 860 FLOW issues and 1,720 LOAD issues. Each row charges the stated fee per selected candidate and gives its other inputs for free.
 
 | Price per selected round/group | Ordinary source | With free shallow lookups, children and root XORs |
 |---|---:|---:|
