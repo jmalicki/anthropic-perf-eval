@@ -27,11 +27,18 @@ fn program(early: bool, depth: usize) -> SsaProgram {
     let packet = e.emit_vload(address);
     let lanes = e.decompose_vector(packet);
     for lane in 1..=3 {
-        let value = if early {
+        let mut value = if early {
             e.emit_select(bit, lanes[lane], lanes[lane + 4])
         } else {
             lanes[lane + 4]
         };
+        // A later hash-like scalar recurrence makes the first loaded word's
+        // availability visible on the end-to-end critical path.
+        if depth != 0 && lane == 1 {
+            for _ in 0..12 {
+                value = e.emit_alu(Opcode::Xor, value, one);
+            }
+        }
         let output = e.emit_const_choice(48 + lane as i64);
         e.emit_store(output, value);
     }

@@ -8,8 +8,9 @@ For Boolean `b`, each selected word has the same address. Both full
 to words 49–51 after the read, so both loads see the same memory version.
 The predicate is computed from an input word and remains live in both arms;
 the two programs differ in the charged address selection, load dependency,
-and three scalar value selections. Two predicate-chain depths test different
-scheduling pressure. Both models use the ordinary native CP-SAT scheduler with
+and three scalar value selections. One case has an immediate predicate; the
+other adds a 12-operation predicate chain and a 12-operation downstream scalar
+recurrence on the first loaded value. Both models use the ordinary native CP-SAT scheduler with
 fixed instruction choices, a two-unit deterministic limit, one worker, and
 seed zero. The test prints objective, bound, and solve statistics for each arm
 and requires optimality. A separate interpreter test compares the complete
