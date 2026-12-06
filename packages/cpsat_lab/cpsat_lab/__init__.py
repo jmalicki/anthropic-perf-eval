@@ -27,6 +27,14 @@ from .optional_lags import OptionalWindow, find_optional_windows
 from .priority_hint import PriorityHint, prepare_priority_hint
 from .profile import Comparison, compare_models
 from .proof import compare_proof_effort
+from .resource_lags import (
+    ResourceLagDiscovery,
+    ResourceLagStep,
+    ResourceLagWitness,
+    discover_resource_lags,
+    replay_resource_lags,
+)
+from .resource_prices import UnitWindowPrice, price_unit_window
 from .suites import Probe, SuiteResult, run_suite
 from .weighted_work import ActivationCharge, ActivationImplication, WeightedResourceWork, weighted_resource_work
 from .window_cover import WindowCover, add_unit_window_cover
@@ -51,7 +59,11 @@ __all__ = [
     "PriorityHint",
     "Probe",
     "ReadinessGroup",
+    "ResourceLagDiscovery",
+    "ResourceLagStep",
+    "ResourceLagWitness",
     "SuiteResult",
+    "UnitWindowPrice",
     "WeightedResourceWork",
     "WindowCover",
     "add_linear_aggregation",
@@ -66,14 +78,17 @@ __all__ = [
     "compare_models",
     "compare_proof_effort",
     "diagnose_boolean_lp",
+    "discover_resource_lags",
     "explain_boolean_lp_bound",
     "factor_choice_readiness",
     "find_optional_windows",
     "prepare_issue_hint",
     "prepare_priority_hint",
+    "price_unit_window",
     "probe_value",
     "project_boolean_separator",
     "project_bounded_lags",
+    "replay_resource_lags",
     "run_suite",
     "screen_optional_windows",
     "weighted_resource_work",
