@@ -1,6 +1,7 @@
 """Completion keeps the original source semantics across partial clock projections."""
 
 import unittest
+from itertools import pairwise
 from unittest.mock import patch
 
 from ortools.sat import cp_model_pb2
@@ -97,7 +98,7 @@ class PriorityHintCases(unittest.TestCase):
         intervals = [m.new_fixed_size_interval_var(clock, 1, "") for clock in clocks]
         resource = m.add_cumulative(intervals, [1] * 5, 5)
         guard = m.new_bool_var("guard")
-        for before, after in zip(clocks[:-1], clocks[1:], strict=True):
+        for before, after in pairwise(clocks):
             m.add(after >= before + (1 << 61)).only_enforce_if(guard)
         # The lag projection uses the hinted branch. The source is feasible
         # with a false guard and every issue at tick zero.

@@ -1,9 +1,9 @@
 """Construct and check issue calendars from a solver model's own hints and precedence rows."""
 
+import heapq
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
-import heapq
 
 from ._model import load_model, snapshot, validate_budget
 
