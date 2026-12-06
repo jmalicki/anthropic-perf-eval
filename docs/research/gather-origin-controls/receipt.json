@@ -1,0 +1,868 @@
+{
+  "budget": 1,
+  "fixtures": {
+    "load_pressure": {
+      "schedules": {
+        "all": {
+          "addresses": {
+            "1": 7,
+            "36": 7,
+            "40": 7,
+            "41": 8,
+            "42": 8,
+            "100": 0,
+            "101": 1,
+            "102": 3,
+            "103": 5,
+            "104": 2,
+            "105": 4,
+            "106": 6
+          },
+          "arm": "all",
+          "bound": 89.0,
+          "code": [
+            {
+              "load": [
+                [
+                  "const",
+                  7,
+                  5
+                ],
+                [
+                  "load",
+                  8,
+                  3
+                ]
+              ]
+            },
+            {
+              "load": [
+                [
+                  "load",
+                  7,
+                  7
+                ],
+                [
+                  "load",
+                  8,
+                  5
+                ]
+              ],
+              "store": [
+                [
+                  "store",
+                  4,
+                  8
+                ]
+              ]
+            },
+            {
+              "load": [
+                [
+                  "load",
+                  7,
+                  1
+                ]
+              ],
+              "store": [
+                [
+                  "store",
+                  0,
+                  7
+                ],
+                [
+                  "store",
+                  6,
+                  8
+                ]
+              ]
+            },
+            {
+              "store": [
+                [
+                  "store",
+                  2,
+                  7
+                ]
+              ]
+            }
+          ],
+          "constant_encodings": {
+            "1": "load"
+          },
+          "cycles": 4,
+          "dates": {
+            "1": 0,
+            "2": 1,
+            "3": 2,
+            "4": 2,
+            "5": 3,
+            "6": 0,
+            "7": 1,
+            "8": 1,
+            "9": 2
+          },
+          "deterministic": 0.0008614099925721054,
+          "engine_issues": {
+            "load": 5,
+            "store": 4
+          },
+          "objective": 89.0,
+          "replay": [
+            {
+              "abi": "problem",
+              "cycles": 4,
+              "seed": 0
+            },
+            {
+              "abi": "problem",
+              "cycles": 4,
+              "seed": 67
+            },
+            {
+              "abi": "problem",
+              "cycles": 4,
+              "seed": 123
+            },
+            {
+              "abi": "problem",
+              "cycles": 4,
+              "seed": 9241
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 4,
+              "seed": 0
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 4,
+              "seed": 67
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 4,
+              "seed": 123
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 4,
+              "seed": 9241
+            }
+          ],
+          "scratch_words": 9,
+          "status": "OPTIMAL",
+          "weight": 20
+        },
+        "open": {
+          "addresses": {
+            "1": 7,
+            "31": 7,
+            "32": 8,
+            "33": 9,
+            "34": 10,
+            "35": 11,
+            "36": 12,
+            "37": 13,
+            "38": 14,
+            "40": 9,
+            "41": 8,
+            "42": 15,
+            "100": 0,
+            "101": 1,
+            "102": 3,
+            "103": 5,
+            "104": 2,
+            "105": 4,
+            "106": 6
+          },
+          "arm": "original",
+          "bound": 76.0,
+          "code": [
+            {
+              "alu": [
+                [
+                  "^",
+                  7,
+                  0,
+                  0
+                ]
+              ],
+              "load": [
+                [
+                  "load",
+                  9,
+                  1
+                ],
+                [
+                  "load",
+                  8,
+                  3
+                ]
+              ]
+            },
+            {
+              "load": [
+                [
+                  "vload",
+                  7,
+                  7
+                ],
+                [
+                  "load",
+                  15,
+                  5
+                ]
+              ],
+              "store": [
+                [
+                  "store",
+                  2,
+                  9
+                ],
+                [
+                  "store",
+                  4,
+                  8
+                ]
+              ]
+            },
+            {
+              "store": [
+                [
+                  "store",
+                  0,
+                  12
+                ],
+                [
+                  "store",
+                  6,
+                  15
+                ]
+              ]
+            }
+          ],
+          "constant_encodings": {
+            "1": "alu"
+          },
+          "cycles": 3,
+          "dates": {
+            "1": 0,
+            "2": 1,
+            "3": 2,
+            "4": 0,
+            "5": 1,
+            "6": 0,
+            "7": 1,
+            "8": 1,
+            "9": 2
+          },
+          "deterministic": 0.00014503760000000044,
+          "engine_issues": {
+            "alu": 1,
+            "load": 4,
+            "store": 4
+          },
+          "objective": 76.0,
+          "replay": [
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 0
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 67
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 123
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 9241
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 0
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 67
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 123
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 9241
+            }
+          ],
+          "scratch_words": 16,
+          "status": "OPTIMAL",
+          "weight": 20
+        },
+        "original": {
+          "addresses": {
+            "1": 8,
+            "31": 7,
+            "32": 8,
+            "33": 9,
+            "34": 10,
+            "35": 11,
+            "36": 12,
+            "37": 13,
+            "38": 14,
+            "40": 15,
+            "41": 9,
+            "42": 7,
+            "100": 0,
+            "101": 1,
+            "102": 3,
+            "103": 5,
+            "104": 2,
+            "105": 4,
+            "106": 6
+          },
+          "arm": "original",
+          "bound": 76.0,
+          "code": [
+            {
+              "alu": [
+                [
+                  "^",
+                  8,
+                  0,
+                  0
+                ]
+              ],
+              "load": [
+                [
+                  "load",
+                  9,
+                  3
+                ],
+                [
+                  "load",
+                  7,
+                  5
+                ]
+              ]
+            },
+            {
+              "load": [
+                [
+                  "vload",
+                  7,
+                  8
+                ],
+                [
+                  "load",
+                  15,
+                  1
+                ]
+              ],
+              "store": [
+                [
+                  "store",
+                  4,
+                  9
+                ],
+                [
+                  "store",
+                  6,
+                  7
+                ]
+              ]
+            },
+            {
+              "store": [
+                [
+                  "store",
+                  0,
+                  12
+                ],
+                [
+                  "store",
+                  2,
+                  15
+                ]
+              ]
+            }
+          ],
+          "constant_encodings": {
+            "1": "alu"
+          },
+          "cycles": 3,
+          "dates": {
+            "1": 0,
+            "2": 1,
+            "3": 2,
+            "4": 1,
+            "5": 2,
+            "6": 0,
+            "7": 1,
+            "8": 0,
+            "9": 1
+          },
+          "deterministic": 8.243450000000015e-05,
+          "engine_issues": {
+            "alu": 1,
+            "load": 4,
+            "store": 4
+          },
+          "objective": 76.0,
+          "replay": [
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 0
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 67
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 123
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 9241
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 0
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 67
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 123
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 9241
+            }
+          ],
+          "scratch_words": 16,
+          "status": "OPTIMAL",
+          "weight": 20
+        }
+      },
+      "source": {
+        "all": {
+          "deterministic": 1e-08,
+          "eligible_loads": 1,
+          "literals": [
+            [
+              1,
+              0,
+              5
+            ]
+          ],
+          "objective": 1.0,
+          "objective_bound": 1.0,
+          "selected": [
+            [
+              2,
+              5
+            ]
+          ],
+          "status": "OPTIMAL"
+        },
+        "open": {
+          "deterministic": 4.9e-07,
+          "eligible_loads": 1,
+          "literals": [
+            [
+              1,
+              0,
+              5
+            ]
+          ],
+          "objective": 1.0,
+          "objective_bound": 1.0,
+          "selected": [
+            [
+              2,
+              5
+            ]
+          ],
+          "status": "OPTIMAL"
+        },
+        "original": {
+          "deterministic": 1e-08,
+          "eligible_loads": 1,
+          "literals": [],
+          "objective": -0.0,
+          "objective_bound": -0.0,
+          "selected": [],
+          "status": "OPTIMAL"
+        }
+      }
+    },
+    "scratch": {
+      "schedules": {
+        "all": {
+          "addresses": {
+            "1": 1,
+            "31": 1,
+            "100": 0
+          },
+          "arm": "all",
+          "bound": 35.0,
+          "code": [
+            {
+              "load": [
+                [
+                  "const",
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "load": [
+                [
+                  "load",
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "store": [
+                [
+                  "store",
+                  0,
+                  1
+                ]
+              ]
+            }
+          ],
+          "constant_encodings": {
+            "1": "load"
+          },
+          "cycles": 3,
+          "dates": {
+            "1": 0,
+            "2": 1,
+            "3": 2
+          },
+          "deterministic": 1.9049200000000004e-05,
+          "engine_issues": {
+            "load": 2,
+            "store": 1
+          },
+          "objective": 35.0,
+          "replay": [
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 0
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 67
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 123
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 9241
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 0
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 67
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 123
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 9241
+            }
+          ],
+          "scratch_words": 2,
+          "status": "OPTIMAL",
+          "weight": 11
+        },
+        "open": {
+          "addresses": {
+            "1": 1,
+            "31": 1,
+            "100": 0
+          },
+          "arm": "all",
+          "bound": 35.0,
+          "code": [
+            {
+              "load": [
+                [
+                  "const",
+                  1,
+                  0
+                ]
+              ]
+            },
+            {
+              "load": [
+                [
+                  "load",
+                  1,
+                  1
+                ]
+              ]
+            },
+            {
+              "store": [
+                [
+                  "store",
+                  0,
+                  1
+                ]
+              ]
+            }
+          ],
+          "constant_encodings": {
+            "1": "load"
+          },
+          "cycles": 3,
+          "dates": {
+            "1": 0,
+            "2": 1,
+            "3": 2
+          },
+          "deterministic": 9.541100000000003e-05,
+          "engine_issues": {
+            "load": 2,
+            "store": 1
+          },
+          "objective": 35.0,
+          "replay": [
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 0
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 67
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 123
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 9241
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 0
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 67
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 123
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 9241
+            }
+          ],
+          "scratch_words": 2,
+          "status": "OPTIMAL",
+          "weight": 11
+        },
+        "original": {
+          "addresses": {
+            "1": 8,
+            "31": 1,
+            "32": 2,
+            "33": 3,
+            "34": 4,
+            "35": 5,
+            "36": 6,
+            "37": 7,
+            "38": 8,
+            "100": 0
+          },
+          "arm": "original",
+          "bound": 42.0,
+          "code": [
+            {
+              "load": [
+                [
+                  "const",
+                  8,
+                  0
+                ]
+              ]
+            },
+            {
+              "load": [
+                [
+                  "vload",
+                  1,
+                  8
+                ]
+              ]
+            },
+            {
+              "store": [
+                [
+                  "store",
+                  0,
+                  1
+                ]
+              ]
+            }
+          ],
+          "constant_encodings": {
+            "1": "load"
+          },
+          "cycles": 3,
+          "dates": {
+            "1": 0,
+            "2": 1,
+            "3": 2
+          },
+          "deterministic": 0.00029055800000000076,
+          "engine_issues": {
+            "load": 2,
+            "store": 1
+          },
+          "objective": 42.0,
+          "replay": [
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 0
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 67
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 123
+            },
+            {
+              "abi": "problem",
+              "cycles": 3,
+              "seed": 9241
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 0
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 67
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 123
+            },
+            {
+              "abi": "upstream.tests.frozen_problem",
+              "cycles": 3,
+              "seed": 9241
+            }
+          ],
+          "scratch_words": 9,
+          "status": "OPTIMAL",
+          "weight": 11
+        }
+      },
+      "source": {
+        "all": {
+          "deterministic": 1e-08,
+          "eligible_loads": 1,
+          "literals": [],
+          "objective": 2.0,
+          "objective_bound": 2.0,
+          "selected": [
+            [
+              2,
+              0
+            ]
+          ],
+          "status": "OPTIMAL"
+        },
+        "open": {
+          "deterministic": 1e-08,
+          "eligible_loads": 1,
+          "literals": [],
+          "objective": 2.0,
+          "objective_bound": 2.0,
+          "selected": [
+            [
+              2,
+              0
+            ]
+          ],
+          "status": "OPTIMAL"
+        },
+        "original": {
+          "deterministic": 1e-08,
+          "eligible_loads": 1,
+          "literals": [],
+          "objective": -0.0,
+          "objective_bound": -0.0,
+          "selected": [],
+          "status": "OPTIMAL"
+        }
+      }
+    }
+  },
+  "pass_sha256": "7d0c7a8370683dba1f888776ce691110e63dc6a4545b438713739c46cec093d5"
+}

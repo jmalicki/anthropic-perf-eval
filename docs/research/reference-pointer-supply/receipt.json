@@ -1,0 +1,528 @@
+{
+  "861": {
+    "samples": {
+      "123": {
+        "counts": {
+          "bank": {
+            "vload": 256
+          },
+          "field_lane": {
+            "3": 58,
+            "4": 66,
+            "5": 64,
+            "6": 68
+          },
+          "packet": {
+            "vload": 256
+          },
+          "payload": {
+            "%": 3,
+            "&": 1,
+            "*": 1,
+            "+": 203,
+            "-": 8,
+            "add_imm": 12,
+            "cdiv": 6,
+            "multiply_add": 16,
+            "vselect": 1,
+            "|": 5
+          },
+          "setup": {
+            "vstore": 256
+          },
+          "setup_base": {
+            "+": 230,
+            "-": 4,
+            "^": 6,
+            "const": 10,
+            "multiply_add": 6
+          },
+          "setup_region": {
+            "indices": 97,
+            "values": 159
+          },
+          "spill": {
+            "store": 128,
+            "vstore": 128
+          }
+        },
+        "distinct_nonliteral_issues": {
+          "bank": 32,
+          "packet": 256,
+          "payload": 103,
+          "setup": 32,
+          "setup_base": 31,
+          "spill": 256
+        },
+        "distinct_versions": {
+          "bank": 256,
+          "packet": 256,
+          "payload": 108,
+          "setup": 108,
+          "setup_base": 32,
+          "spill": 256
+        },
+        "inventory": {
+          "bank_versions_directly_addressing_vloads": 256,
+          "distinct_offered_producers": 128,
+          "field_max": 514,
+          "field_min": 6,
+          "nearest_shared_vstore_base_delta": {
+            "0": 64,
+            "4": 64
+          },
+          "offered_producer_operations": {
+            "%": 2,
+            "&": 2,
+            "*": 1,
+            "+": 100,
+            "-": 4,
+            "add_imm": 4,
+            "cdiv": 3,
+            "multiply_add": 7,
+            "vselect": 1,
+            "|": 4
+          },
+          "offered_producers_used_as_vstore_base": 64,
+          "offered_stage_words": 128,
+          "protected_words_written_through_alias": 512,
+          "those_words_changed_at_exit": 512,
+          "total_changed_prefix": 518
+        },
+        "reused_as_store_base": {
+          "('store', 'header')": 3,
+          "('vstore', 'header')": 1,
+          "('vstore', 'tree')": 51
+        },
+        "unique_payloads_used_as_store_base": 52
+      },
+      "9241": {
+        "counts": {
+          "bank": {
+            "vload": 256
+          },
+          "field_lane": {
+            "3": 72,
+            "4": 65,
+            "5": 59,
+            "6": 60
+          },
+          "packet": {
+            "vload": 256
+          },
+          "payload": {
+            "%": 9,
+            "&": 3,
+            "+": 185,
+            "-": 10,
+            "add_imm": 10,
+            "cdiv": 8,
+            "multiply_add": 18,
+            "vselect": 2,
+            "|": 11
+          },
+          "setup": {
+            "vstore": 256
+          },
+          "setup_base": {
+            "+": 231,
+            "-": 5,
+            "^": 11,
+            "const": 5,
+            "multiply_add": 4
+          },
+          "setup_region": {
+            "indices": 113,
+            "values": 143
+          },
+          "spill": {
+            "store": 128,
+            "vstore": 128
+          }
+        },
+        "distinct_nonliteral_issues": {
+          "bank": 32,
+          "packet": 256,
+          "payload": 103,
+          "setup": 32,
+          "setup_base": 31,
+          "spill": 256
+        },
+        "distinct_versions": {
+          "bank": 256,
+          "packet": 256,
+          "payload": 108,
+          "setup": 108,
+          "setup_base": 32,
+          "spill": 256
+        },
+        "inventory": {
+          "bank_versions_directly_addressing_vloads": 256,
+          "distinct_offered_producers": 128,
+          "field_max": 514,
+          "field_min": 6,
+          "nearest_shared_vstore_base_delta": {
+            "0": 64,
+            "4": 64
+          },
+          "offered_producer_operations": {
+            "%": 2,
+            "&": 2,
+            "*": 1,
+            "+": 100,
+            "-": 4,
+            "add_imm": 4,
+            "cdiv": 3,
+            "multiply_add": 7,
+            "vselect": 1,
+            "|": 4
+          },
+          "offered_producers_used_as_vstore_base": 64,
+          "offered_stage_words": 128,
+          "protected_words_written_through_alias": 512,
+          "those_words_changed_at_exit": 512,
+          "total_changed_prefix": 518
+        },
+        "reused_as_store_base": {
+          "('store', 'header')": 3,
+          "('vstore', 'header')": 1,
+          "('vstore', 'tree')": 55
+        },
+        "unique_payloads_used_as_store_base": 56
+      }
+    },
+    "sha256": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4"
+  },
+  "864": {
+    "samples": {
+      "123": {
+        "counts": {
+          "bank": {
+            "vload": 256
+          },
+          "field_lane": {
+            "3": 256
+          },
+          "packet": {
+            "vload": 256
+          },
+          "payload": {
+            "%": 9,
+            "&": 8,
+            "*": 8,
+            "+": 212,
+            "-": 13,
+            "cdiv": 6
+          },
+          "setup": {
+            "vstore": 256
+          },
+          "setup_base": {
+            "+": 248,
+            "const": 8
+          },
+          "setup_region": {
+            "values": 256
+          },
+          "spill": {
+            "store": 256
+          }
+        },
+        "distinct_nonliteral_issues": {
+          "bank": 32,
+          "packet": 256,
+          "payload": 32,
+          "setup": 22,
+          "setup_base": 21,
+          "spill": 256
+        },
+        "distinct_versions": {
+          "bank": 256,
+          "packet": 256,
+          "payload": 32,
+          "setup": 32,
+          "setup_base": 22,
+          "spill": 256
+        },
+        "inventory": {
+          "bank_versions_directly_addressing_vloads": 0,
+          "distinct_offered_producers": 32,
+          "field_max": 502,
+          "field_min": 6,
+          "nearest_shared_vstore_base_delta": {
+            "0": 32
+          },
+          "offered_producer_operations": {
+            "%": 1,
+            "&": 1,
+            "*": 1,
+            "+": 26,
+            "-": 2,
+            "cdiv": 1
+          },
+          "offered_producers_used_as_vstore_base": 32,
+          "offered_stage_words": 32,
+          "protected_words_written_through_alias": 256,
+          "those_words_changed_at_exit": 256,
+          "total_changed_prefix": 518
+        },
+        "reused_as_store_base": {
+          "('store', 'header')": 2,
+          "('vstore', 'header')": 1,
+          "('vstore', 'tree')": 31
+        },
+        "unique_payloads_used_as_store_base": 32
+      },
+      "9241": {
+        "counts": {
+          "bank": {
+            "vload": 256
+          },
+          "field_lane": {
+            "3": 256
+          },
+          "packet": {
+            "vload": 256
+          },
+          "payload": {
+            "%": 10,
+            "&": 5,
+            "*": 7,
+            "+": 210,
+            "-": 18,
+            "cdiv": 6
+          },
+          "setup": {
+            "vstore": 256
+          },
+          "setup_base": {
+            "+": 247,
+            "const": 9
+          },
+          "setup_region": {
+            "values": 256
+          },
+          "spill": {
+            "store": 256
+          }
+        },
+        "distinct_nonliteral_issues": {
+          "bank": 32,
+          "packet": 256,
+          "payload": 32,
+          "setup": 22,
+          "setup_base": 21,
+          "spill": 256
+        },
+        "distinct_versions": {
+          "bank": 256,
+          "packet": 256,
+          "payload": 32,
+          "setup": 32,
+          "setup_base": 22,
+          "spill": 256
+        },
+        "inventory": {
+          "bank_versions_directly_addressing_vloads": 0,
+          "distinct_offered_producers": 32,
+          "field_max": 502,
+          "field_min": 6,
+          "nearest_shared_vstore_base_delta": {
+            "0": 32
+          },
+          "offered_producer_operations": {
+            "%": 1,
+            "&": 1,
+            "*": 1,
+            "+": 26,
+            "-": 2,
+            "cdiv": 1
+          },
+          "offered_producers_used_as_vstore_base": 32,
+          "offered_stage_words": 32,
+          "protected_words_written_through_alias": 256,
+          "those_words_changed_at_exit": 256,
+          "total_changed_prefix": 518
+        },
+        "reused_as_store_base": {
+          "('store', 'header')": 2,
+          "('vstore', 'header')": 1,
+          "('vstore', 'tree')": 31
+        },
+        "unique_payloads_used_as_store_base": 32
+      }
+    },
+    "sha256": "3f4cc919d7c5b05d105b5e41ba2ea3502020a03ec1318388a1138718abf2d4f1"
+  },
+  "865": {
+    "samples": {
+      "123": {
+        "counts": {
+          "bank": {
+            "vload": 256
+          },
+          "field_lane": {
+            "3": 256
+          },
+          "packet": {
+            "vload": 256
+          },
+          "payload": {
+            "%": 60,
+            "&": 43,
+            "*": 19,
+            "+": 10,
+            "-": 10,
+            "//": 12,
+            "^": 93,
+            "|": 9
+          },
+          "setup": {
+            "vstore": 256
+          },
+          "setup_base": {
+            "+": 49,
+            "-": 52,
+            "const": 21,
+            "|": 134
+          },
+          "setup_region": {
+            "values": 256
+          },
+          "spill": {
+            "store": 256
+          }
+        },
+        "distinct_nonliteral_issues": {
+          "bank": 32,
+          "packet": 256,
+          "payload": 32,
+          "setup": 22,
+          "setup_base": 21,
+          "spill": 256
+        },
+        "distinct_versions": {
+          "bank": 256,
+          "packet": 256,
+          "payload": 32,
+          "setup": 32,
+          "setup_base": 22,
+          "spill": 256
+        },
+        "inventory": {
+          "bank_versions_directly_addressing_vloads": 0,
+          "distinct_offered_producers": 32,
+          "field_max": 502,
+          "field_min": 6,
+          "nearest_shared_vstore_base_delta": {
+            "0": 32
+          },
+          "offered_producer_operations": {
+            "%": 7,
+            "&": 5,
+            "*": 3,
+            "+": 1,
+            "-": 2,
+            "//": 1,
+            "^": 12,
+            "|": 1
+          },
+          "offered_producers_used_as_vstore_base": 32,
+          "offered_stage_words": 32,
+          "protected_words_written_through_alias": 256,
+          "those_words_changed_at_exit": 256,
+          "total_changed_prefix": 512
+        },
+        "reused_as_store_base": {
+          "('vstore', 'header')": 1,
+          "('vstore', 'tree')": 31
+        },
+        "unique_payloads_used_as_store_base": 32
+      },
+      "9241": {
+        "counts": {
+          "bank": {
+            "vload": 256
+          },
+          "field_lane": {
+            "3": 256
+          },
+          "packet": {
+            "vload": 256
+          },
+          "payload": {
+            "%": 52,
+            "&": 36,
+            "*": 16,
+            "+": 5,
+            "-": 11,
+            "//": 8,
+            "^": 121,
+            "|": 7
+          },
+          "setup": {
+            "vstore": 256
+          },
+          "setup_base": {
+            "+": 35,
+            "-": 59,
+            "const": 16,
+            "|": 146
+          },
+          "setup_region": {
+            "values": 256
+          },
+          "spill": {
+            "store": 256
+          }
+        },
+        "distinct_nonliteral_issues": {
+          "bank": 32,
+          "packet": 256,
+          "payload": 32,
+          "setup": 22,
+          "setup_base": 21,
+          "spill": 256
+        },
+        "distinct_versions": {
+          "bank": 256,
+          "packet": 256,
+          "payload": 32,
+          "setup": 32,
+          "setup_base": 22,
+          "spill": 256
+        },
+        "inventory": {
+          "bank_versions_directly_addressing_vloads": 0,
+          "distinct_offered_producers": 32,
+          "field_max": 502,
+          "field_min": 6,
+          "nearest_shared_vstore_base_delta": {
+            "0": 32
+          },
+          "offered_producer_operations": {
+            "%": 7,
+            "&": 5,
+            "*": 3,
+            "+": 1,
+            "-": 2,
+            "//": 1,
+            "^": 12,
+            "|": 1
+          },
+          "offered_producers_used_as_vstore_base": 32,
+          "offered_stage_words": 32,
+          "protected_words_written_through_alias": 256,
+          "those_words_changed_at_exit": 256,
+          "total_changed_prefix": 512
+        },
+        "reused_as_store_base": {
+          "('vstore', 'header')": 1,
+          "('vstore', 'tree')": 31
+        },
+        "unique_payloads_used_as_store_base": 32
+      }
+    },
+    "sha256": "c7b31c595738d19b3e0e8ba1b91f7d226afcecd667f617615c807ab2c5401ea3"
+  }
+}
