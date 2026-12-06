@@ -1708,8 +1708,11 @@ impl SsaTickTockKernelBuilder {
         } else {
             (table.signed_stride(), table.carry_origin())
         };
+        let (width, rank_bits) = table.signed_product.map_or((width, table.depth), |placement| {
+            (placement.pitch as i64, table.depth - 2)
+        });
         let stride = self.v_constant(if mirrored { -width } else { width });
-        let shift = width * ((1i64 << table.depth) - 1);
+        let shift = width * ((1i64 << rank_bits) - 1);
         let bias = origin + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
         // The table's own memory: tree words for a tree-resident table (setup writes it at
@@ -1717,6 +1720,15 @@ impl SsaTickTockKernelBuilder {
         let storage = self.packet_storage_base(table.region);
         let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, storage, offset);
         (stride, self.emit.emit_vbroadcast(base))
+    }
+
+    fn emit_signed_packet_hop(&mut self, group: usize, depth: usize, base: VReg, steps: [i64; 2]) -> VReg {
+        let first = self.ctx.path_bits[group][depth - 2];
+        let step = self.select_constants(first, steps[1], steps[0]);
+        let not_one = self.v_constant(!1i64);
+        let lazy = self.ctx.all_val[group].unwrap();
+        let signed = self.emit.emit_valu(Opcode::Or, lazy, not_one);
+        self.emit.emit_fma(step, signed, base)
     }
 
     /// Biases for mirrored D3 bit pairs before the final low-bit FMA.
@@ -2774,18 +2786,24 @@ impl SsaTickTockKernelBuilder {
                                 self.ctx.two_hop_rank[g] = Some(self.emit.emit_fma(digit, weight, rank));
                             }
                             self.emit.emit_fma(step, factor, grandparent)
+                        } else if let Some(placement) = table.signed_product {
+                            // The high mirrored prefix selects a tile. The two low bits address
+                            // its parent row with the same signed digit used by the relative child.
+                            let prefix = if tree_depth == 3 {
+                                self.ctx.path_bits[g][0]
+                            } else {
+                                let two = self.ctx.v_2.unwrap();
+                                self.emit.emit_valu(Opcode::Shr, self.ctx.all_idx[g].unwrap(), two)
+                            };
+                            let tile = self.emit.emit_fma(prefix, stride, base);
+                            self.emit_signed_packet_hop(g, tree_depth, tile, placement.strides)
                         } else if let Some(placement) = table.bilinear {
                             // Chain part C: p = FMA(select(b, s1, s0), lazy | !1, p_grandparent)
                             // (R31: lazy | !1 = b' - 2; R38: equals BilinearPlacement::start).
                             let (visited, grandparent) = self.ctx.packet_address[g]
                                 .expect("a bilinear record's users visit the record two levels up");
                             debug_assert_eq!(visited + 2, round);
-                            let first = self.ctx.path_bits[g][tree_depth - 2];
-                            let step = self.select_constants(first, placement.strides[1], placement.strides[0]);
-                            let not_one = self.v_constant(!1i64);
-                            let lazy = self.ctx.all_val[g].unwrap();
-                            let signed = self.emit.emit_valu(Opcode::Or, lazy, not_one);
-                            self.emit.emit_fma(step, signed, grandparent)
+                            self.emit_signed_packet_hop(g, tree_depth, grandparent, placement.strides)
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix && self.config.spec.in_family(g))
                         {

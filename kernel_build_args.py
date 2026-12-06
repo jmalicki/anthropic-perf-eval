@@ -165,6 +165,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_resident_scalar_const", "resident_scalar_const"),
     ("cpsat_select_precedence_pairs", "select_precedence_pairs"),
     ("cpsat_flow_pair_bound", "flow_pair_bound"),
+    ("cpsat_terminal_store_bound", "terminal_store_bound"),
     ("cpsat_fork_join_lags", "fork_join_lags"),
     ("cpsat_issue_hint_target", "issue_hint_target"),
     ("cpsat_symmetry_rows", "symmetry_rows"),
@@ -354,7 +355,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
                    "memory-forward", "loaded-address-field", "collected-field-select-delta", "collected-field-select-fma",
                    "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments",
+                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
                    "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
@@ -1047,6 +1048,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "(requires the makespan objective and deterministic time limit).")
     group.add_argument("--cpsat-fork-join-lags", action=argparse.BooleanOptionalAction, default=None,
                        help="Add implied mandatory unit-job fork/join capacity lags (default: off).")
+    group.add_argument("--cpsat-terminal-store-bound", action=argparse.BooleanOptionalAction, default=None,
+                       help="Tighten the makespan floor when stores limit terminal arithmetic (default: off).")
     group.add_argument("--cpsat-flow-pair-bound", action=argparse.BooleanOptionalAction, default=None,
                        help="Discover a makespan lower bound from optional unit FLOW pairs (default: off).")
     group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,

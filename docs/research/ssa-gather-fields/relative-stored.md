@@ -39,6 +39,8 @@ The three-word graph requires 52,501 arithmetic lanes in its unconditional and b
 
 Applying implementation-first search to the unrestricted makespan objective also returned 887 and bound 876 from the original hint. With the ten-choice hint, both automatic and implementation-first search retained the complete mixed assignment and reported the same unrestricted interval. The staged search changed which implementation we could demonstrate at 887. A makespan improvement from that choice still requires moving other engines or changing the program.
 
+The follow-up splits on a shared R5 consumer and proves an unrestricted **884-cycle** floor for the pitch-four, half-bias export. It also traces the remaining address work on the 885-cycle tape. [Consumer split and instruction comparison](consumer-split.md)
+
 ## Reproduction
 
 Build the native extension with CP-SAT from the #841 source. Use separate processes for native lowering and Python OR-Tools. Set `NATIVE` to the native extension directory and use fresh output directories. Run solver commands in the project's S slot, and native compilation or replay in an available build slot.
