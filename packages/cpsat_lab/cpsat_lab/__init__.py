@@ -27,11 +27,14 @@ from .priority_hint import PriorityHint, prepare_priority_hint
 from .profile import Comparison, compare_models
 from .proof import compare_proof_effort
 from .suites import Probe, SuiteResult, run_suite
+from .weighted_work import ActivationCharge, ActivationImplication, WeightedResourceWork, weighted_resource_work
 from .window_cover import WindowCover, add_unit_window_cover
 from .window_screen import OptionalWindowScreen, screen_optional_windows
 from .witness import probe_value
 
 __all__ = [
+    "ActivationCharge",
+    "ActivationImplication",
     "BooleanLp",
     "BooleanLpBoundProof",
     "BooleanSeparatorAudit",
@@ -47,6 +50,7 @@ __all__ = [
     "PriorityHint",
     "Probe",
     "SuiteResult",
+    "WeightedResourceWork",
     "WindowCover",
     "add_linear_aggregation",
     "add_unit_window_cover",
@@ -69,4 +73,5 @@ __all__ = [
     "project_bounded_lags",
     "run_suite",
     "screen_optional_windows",
+    "weighted_resource_work",
 ]
