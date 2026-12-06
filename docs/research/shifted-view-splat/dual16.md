@@ -28,7 +28,7 @@ COMPOSED="$bank/composed.json"
   uv run --locked python -m scripts.research.rename_staging_bank "$source" --output "$RELOCATED"
 )
 study=docs/research/shifted-view-splat
-python "$study/dual16.py" "$source" "$RELOCATED" --out "$COMPOSED" > dual16-receipt.json
+uv run --locked python "$study/dual16.py" "$source" "$RELOCATED" --out "$COMPOSED" > dual16-receipt.json
 diff -u "$study/dual16-receipt.json" dual16-receipt.json
 sh scripts/check_upstream.sh --strict --kernel "$COMPOSED"
 ```

@@ -31,7 +31,7 @@ The same construction also composes with staging-bank relocation on dual16, savi
 
 The ordinary and packed 880 tapes are tracked. To regenerate the gather 883 tape, use the [integrated compiler](https://github.com/jmalicki/anthropic-perf-eval/commit/d07ccde6fa953a33e1f499e9b4cf573289d5c5b9) from [#759](https://github.com/jmalicki/anthropic-perf-eval/pull/759), its [pinned Python driver](https://github.com/jmalicki/anthropic-perf-eval/blob/f014c26fd9439e6e4f0c6874a73355b32294d529/docs/research/native-gather-pack/run.py), and the [#756 origin certificate](https://github.com/jmalicki/anthropic-perf-eval/blob/69c993dbf6eacf02139a72d11ffa1c3f065ab25e/docs/research/native-origin-bridge/certificate.json.gz). The compiler commit includes the origin bridge and is reachable from `repro/shifted-view-gather-883`.
 
-The driver expands the committed `docs/studies/stage1-graded-883-plan.json` and its R3 address encodings for height 10, batch 256 and 16 rounds. Native OR-Tools 9.15.9999 uses the warm scalar incumbent, open gather and Boolean select/FMA choices, one worker, seed 0, interleaving, the makespan objective and a zero gap target. The run uses 12 deterministic units. The recorded open arm consumed 12.000065 deterministic units and kept the 883-cycle tape. [Native model and matched arms](https://github.com/jmalicki/anthropic-perf-eval/blob/f014c26fd9439e6e4f0c6874a73355b32294d529/docs/research/native-gather-pack/README.md)
+The driver expands the committed `docs/studies/stage1-graded-883-plan.json` and its R3 address encodings for height 10, batch 256 and 16 rounds. Build against native OR-Tools 9.15.9999. The run uses the warm scalar incumbent, open gather and Boolean select/FMA choices, one worker, seed 0, interleaving, the makespan objective and a zero gap target. The run uses 12 deterministic units. The recorded open arm consumed 12.000065 deterministic units and kept the 883-cycle tape. A repeat at these pins regenerated the exact tape digest and the shifted-view receipt. [Native model and matched arms](https://github.com/jmalicki/anthropic-perf-eval/blob/f014c26fd9439e6e4f0c6874a73355b32294d529/docs/research/native-gather-pack/README.md)
 
 ```sh
 export PYTHONPATH=.
@@ -64,7 +64,7 @@ Use the [public cache procedure](../public-kernels/README.md) for the 865 input,
 
 ```sh
 study=docs/research/shifted-view-splat
-python "$study/replay.py" docs/research/target860-resource/native.kernel.json.gz \
+uv run --locked python "$study/replay.py" docs/research/target860-resource/native.kernel.json.gz \
   "$CURRENT_883" --reference artifacts/public-kernels/865.kernel.json \
   --screen-880 docs/research/packed-pooled-880/kernel.json.gz > shifted-replay.json
 diff -u "$study/receipt.json" shifted-replay.json
