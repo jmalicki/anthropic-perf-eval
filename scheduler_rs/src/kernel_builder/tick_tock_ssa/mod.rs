@@ -165,6 +165,10 @@ pub struct SsaTickTockKernelBuilder {
     /// Per-solve CP-SAT budget in deterministic time (None = wall-clock limit only). Set
     /// before `build_and_schedule_cpsat`; applies to the per-section and full-kernel solves.
     pub cpsat_deterministic_time: Option<f64>,
+    /// Optional verified whole-program origin rewrite after the unplaced pipeline.
+    pub origin_certificate: Option<crate::kernel_builder::transform::origin_delta::Certificate>,
+    /// Suppress error-file writes only for this speculative candidate build.
+    pub origin_speculative: bool,
     /// Switchable CP-SAT configuration for the full-kernel solve (workers, search mode, ...).
     /// The default leaves the model and the solver parameters as they were. Set after `new()`.
     pub cpsat_tuning: crate::cpsat_scheduler::CpsatTuning,
@@ -669,7 +673,8 @@ pub fn export_partial_result_on_error(
     ctx: &super::pipeline::PipelineContext,
     error: &KernelBuilderError,
 ) -> Option<String> {
-    let export_disabled = std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
+    let export_disabled =
+        ctx.suppress_error_export || std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
     if export_disabled {
         return None;
     }
@@ -816,6 +821,8 @@ impl SsaTickTockKernelBuilder {
             instantiation: tree_access_transform.then(Default::default),
             zero_vreg: None,
             cpsat_deterministic_time: None,
+            origin_certificate: None,
+            origin_speculative: false,
             cpsat_tuning: crate::cpsat_scheduler::CpsatTuning::default(),
             cpsat_scratch_time: crate::cpsat_scheduler::ScratchTime::default(),
             greedy_forced_shifts: None,
@@ -977,10 +984,18 @@ impl SsaTickTockKernelBuilder {
         config.bounds.greedy_use_full_bounds = self.config.compiler.greedy_use_full_bounds;
 
         let mut ctx = PipelineContext::new(program, config);
+        ctx.suppress_error_export = self.origin_speculative && self.origin_certificate.is_some();
         ctx.tree_access = self.take_tree_access_transform_input();
         ctx.restored_affine_tree = self.restored_affine_tree();
         ctx.memory_contract = Some(self.store_contract());
-        ctx.run_greedy_pipeline(self.config.compiler.enable_ssa_dce).map_err(|e| {
+        let schedule = if let Some(certificate) = &self.origin_certificate {
+            ctx.run_unplaced_pipeline(self.config.compiler.enable_ssa_dce)
+                .and_then(|()| ctx.apply_origin_certificate(certificate))
+                .and_then(|()| ctx.run_greedy_after_unplaced())
+        } else {
+            ctx.run_greedy_pipeline(self.config.compiler.enable_ssa_dce)
+        };
+        schedule.map_err(|e| {
             let error = KernelBuilderError::Other(e);
             export_partial_result_on_error_safe(&ctx, &error);
             error
@@ -1072,6 +1087,11 @@ impl SsaTickTockKernelBuilder {
 
         #[cfg(feature = "cpsat")]
         {
+        if self.origin_speculative && self.origin_certificate.is_some() && std::env::var_os("CPSAT_WINDOW_PROBE").is_some() {
+            return Err(KernelBuilderError::Other("speculative origin comparison cannot run a window probe".into()));
+        }
+        let _model_export = (self.origin_speculative && self.origin_certificate.is_some())
+            .then(crate::cpsat_scheduler::model::ModelExportGuard::suppress);
         self.config
             .compiler
             .pressure_thresholds
@@ -1142,6 +1162,7 @@ impl SsaTickTockKernelBuilder {
             ..Default::default()
         };
         let mut ctx = PipelineContext::new(program, config);
+        ctx.suppress_error_export = self.origin_speculative && self.origin_certificate.is_some();
         ctx.tree_access = self.take_tree_access_transform_input();
         ctx.restored_affine_tree = self.restored_affine_tree();
         ctx.memory_contract = Some(self.store_contract());
@@ -1168,6 +1189,14 @@ impl SsaTickTockKernelBuilder {
         if self.config.compiler.enable_ssa_dce {
             run_pass_with_error_export!(&mut ctx, &DcePass);
             run_pass_with_error_export!(&mut ctx, &ComputeDependenciesPass);
+        }
+
+        if let Some(certificate) = &self.origin_certificate {
+            ctx.apply_origin_certificate(certificate).map_err(|message| {
+                let error = KernelBuilderError::Other(message);
+                export_partial_result_on_error_safe(&ctx, &error);
+                error
+            })?;
         }
 
         // DCE assertion: every defined VReg must have a use
