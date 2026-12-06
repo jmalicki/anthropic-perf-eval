@@ -1,0 +1,33 @@
+{
+  "status": "FEASIBLE",
+  "objective": 923.0,
+  "bound": 910.0,
+  "stop": "dtime",
+  "deterministic_time": 3.1305730163360996,
+  "branches": 13588,
+  "first_incumbent": {
+    "objective": 923,
+    "deterministic_time": 0.01748861199996248
+  },
+  "critical_path": 844,
+  "mode": "original",
+  "source_sha256": "17499abe53be8bc51de1a6b6618be7cdd424e76294cc187b6e87b45a93356d08",
+  "hint_cycles": 923,
+  "budget": 2.0,
+  "optional_candidates": 0,
+  "forced_groups": null,
+  "overlap_audits": [
+    {
+      "overlap_pairs": 29412,
+      "same_tick_pairs": 1
+    },
+    {
+      "overlap_pairs": 29411,
+      "same_tick_pairs": 1
+    }
+  ],
+  "fused": 0,
+  "cycles": 923,
+  "symbolic": true,
+  "candidate_sha256": "17499abe53be8bc51de1a6b6618be7cdd424e76294cc187b6e87b45a93356d08"
+}

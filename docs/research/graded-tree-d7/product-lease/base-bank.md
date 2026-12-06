@@ -23,11 +23,17 @@ The bank occupies Indices offsets 208–215 and 216–223. It is disjoint from t
 
 The two-bank representation replaces 1,024 field copies with 256 scalar STOREs and 32 VLOADs. The 35 unused LOAD slots at a horizon of 860 do not overcome the arithmetic count. The bank tape issues 52,338 arithmetic lanes, which requires at least 873 cycles at 60 lanes per cycle. The fixed issue assignments require at least 887 cycles for each of ALU and FLOW. These bounds apply to this emitted work. Both retiming arms use the same deterministic greedy forward/backward procedure with no solver. The first-use arm peaks at 1,200 live scratch words and checks 144,620 reaching reads.
 
-On each ABI, the checker enumerates conservative addresses for every memory issue. It rejects any unlisted operation that could touch a bank word, verifies that each scalar STORE is supplied by its corresponding D5 VLOAD's field 3, and verifies that each reload sees exactly its eight associated STOREs rather than earlier occupants. The same check runs on the retimed tape using the explicit remapping of physical slots. An independent correlated proof on the initial bank tape also verifies all 256 actual bank forwards per ABI and the D7 and R9 address paths. Both tapes replay for four seeds per ABI and preserve the original output and frame contracts. The retimed tape passes all nine vendored tests.
+On each ABI, the checker enumerates conservative addresses for every memory issue. It rejects any unlisted operation that could touch a bank word, verifies that each scalar STORE is supplied by its corresponding D5 VLOAD's field 3, and verifies that each reload sees exactly its eight associated STOREs rather than earlier occupants. The same check runs on the retimed tape using the explicit remapping of physical slots. An independent correlated check on both tapes proves all 256 actual bank forwards per ABI, the D7 and R9 address paths, and the equality of all 256 final Values words. For the 923-cycle tape the checker discharges 1,536 address relations per ABI through ten distinct 32-bit UNSAT queries. [Correlated proof and receipts](https://github.com/jmalicki/anthropic-perf-eval/blob/299f2cd1766856698bef4a9e137e14569f8e7606/docs/research/graded-tree-d7/product-lease/single-base.json) Both tapes replay for four seeds per ABI and preserve the original output and frame contracts. The retimed tape passes all nine vendored tests.
+
+## Binding and engine controls
+
+Allowing each group a private bank and dropping physical scratch reuse dependencies leaves a 897-cycle FLOW floor on the source graph under the same instruction encodings. All 887 FLOW instructions must issue at least ten ticks before completion, even after removing 480 memory edges for bank sharing. This is an analytical relaxation, without a physical allocation for the private banks. Separately, transforming 12 constant-result FLOW additions into literal LOADs and rerunning the same retimer yields a physically verified 912-cycle program with a different issue mix. Both controls and their replay scope are documented with the [independent checker](https://github.com/jmalicki/anthropic-perf-eval/blob/299f2cd1766856698bef4a9e137e14569f8e7606/docs/research/graded-tree-d7/product-lease/README.md).
+
+CP-SAT retained the 923-cycle hint and raised the lower bound to **910 cycles** on that tape's fixed physical scratch binding, two-bank memory dependencies, and issue encodings. It returned `FEASIBLE` at its deterministic limit with 13,588 branches. The requested budget was 2 deterministic units and the solver consumed 3.130573, recording the first incumbent at 0.017489. The returned program has the same instruction digest as the verified hint. Rebinding scratch or changing bank addresses or encodings can change this bound. [Fixed-graph solver receipt](base-bank-fixed-cp.json)
 
 ## Reproduce
 
-Use the [tagged producer](../signed-parent.md) to generate the 1,180-bundle unstripped source and its matching audit. Set `retimer` to the verified checkout of `a57a8662`. Below, use the project Python on `PATH` and set `out` to an absolute directory with the two source files and fresh output paths.
+Use the [tagged producer](../signed-parent.md) to generate the 1,180-bundle unstripped source and its matching audit. Set `retimer` to the verified checkout of `a57a8662`. Below, use the project Python on `PATH` and set `out` to an absolute directory with the two source files and fresh output paths. Run the final CP-SAT command under the repository solver slot.
 
 ```sh
 study="$PWD/docs/research/graded-tree-d7"
@@ -40,6 +46,8 @@ PYTHONPATH=. python "$s/base_bank.py" "$out/source.json" "$out/audit.json" "$out
   --provenance "$out/bank-provenance.json" --check-slot-map "$out/slot-map.json" \
   --retimed-provenance "$out/bank-retimed-provenance.json"
 PYTHONPATH=. python "$study/pure_replay.py" "$out/bank-retimed.json" --grader
+(cd "$retimer" && PYTHONPATH=. python docs/research/vectorize-scalar-users/full.py \
+  "$out/bank-retimed.json" "$out/bank-fixedcp" --arms original --budget 2)
 ```
 
 The adjacent-packed tape's instruction digest is `89a5e01fc9da8df1eaf2affdb603052d5c59e2b3de1a793b3fef2b4326070796`. The first-use retimed tape's digest is `17499abe53be8bc51de1a6b6618be7cdd424e76294cc187b6e87b45a93356d08`.
