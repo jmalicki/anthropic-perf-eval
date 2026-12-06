@@ -26,6 +26,16 @@ deterministic unit per solve, LOAD constants, and VALU shifting disabled.
 The open test also fixes the native FMA encoding in a separate solve to
 exercise that lowering and its scratch lifetimes.
 
+| Reduced CP-SAT arm | Optimal cycles | Physical ALU issues | Deterministic time |
+|---|---:|---:|---:|
+| Original | 13 | 24 | 0.014549 |
+| Forced ordinary FMA | 14 | 16 | 0.003106 |
+| Open menu | 13 | 24 | 0.021507 |
+| Open menu fixed to FMA | 14 | 24 | 0.005038 |
+
+The open comparison uses one CP-SAT model with both encodings available.
+The fixed-native-FMA row retains all eight unused scalar copies.
+
 ## Whole kernel
 
 [`compare.py`](compare.py) compiles the staged D3/D5/D7 layout through the

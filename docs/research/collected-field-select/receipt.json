@@ -136,5 +136,43 @@
       },
       "physical_sha256": "2d89c376804c9e0694326dc114d969864144355fe9d73b7c28a6c35a9edbdd59"
     }
+  ],
+  "reduced_native_cpsat": [
+    {
+      "arm": "original",
+      "status": "Optimal",
+      "cycles": 13,
+      "lower_bound": 13,
+      "alu_issues": 24,
+      "deterministic_budget": 1,
+      "deterministic_time": 0.014548938
+    },
+    {
+      "arm": "forced",
+      "status": "Optimal",
+      "cycles": 14,
+      "lower_bound": 14,
+      "alu_issues": 16,
+      "deterministic_budget": 1,
+      "deterministic_time": 0.00310627
+    },
+    {
+      "arm": "open",
+      "status": "Optimal",
+      "cycles": 13,
+      "lower_bound": 13,
+      "alu_issues": 24,
+      "deterministic_budget": 1,
+      "deterministic_time": 0.021506814
+    },
+    {
+      "arm": "open-fixed-fma",
+      "status": "Optimal",
+      "cycles": 14,
+      "lower_bound": 14,
+      "alu_issues": 24,
+      "deterministic_budget": 1,
+      "deterministic_time": 0.005037533
+    }
   ]
 }
