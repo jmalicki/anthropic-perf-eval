@@ -93,6 +93,7 @@ def study(source, tape, budget):
                     require(opt["remaining_lanes"] <= capacity, "invalid resource witness")
                     opt["groups"] = [labels[i] for i in sorted(chosen)]
                     opt["n"] = len(chosen)
+                opt["dtime"] = round(opt["dtime"], 12)
                 solves[name] = opt
             cases[scope] = {"remaining_lanes": floors, "minimum_changes": solves, "predicate_classes": len(costs)}
             if scope == "load":
@@ -126,6 +127,7 @@ def study(source, tape, budget):
                         ]
                         require(all(v <= limit for v, limit in zip(actual, limits, strict=True)), "bad paid witness")
                         opt.update(groups=[labels[i] for i in sorted(selected)], n=len(selected), work=actual)
+                    opt["dtime"] = round(opt["dtime"], 12)
                     scenarios[name] = opt
                 cases[scope]["resource_prices"] = scenarios
     return {

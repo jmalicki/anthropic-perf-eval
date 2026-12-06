@@ -7,7 +7,7 @@
         "minimum_changes": {
           "paths": {
             "bound": 9.0,
-            "dtime": 0.002169520302114967,
+            "dtime": 0.002169520302,
             "groups": [
               [
                 5,
@@ -53,7 +53,7 @@
           "patterns": {
             "blocks": 128,
             "bound": 9.0,
-            "dtime": 3.6192400000000037e-05,
+            "dtime": 3.61924e-05,
             "families": 6,
             "groups": [
               [
@@ -123,7 +123,7 @@
         "minimum_changes": {
           "paths": {
             "bound": 0.0,
-            "dtime": 2.000010942394575,
+            "dtime": 2.000010942395,
             "groups": [
               [
                 5,
@@ -181,7 +181,7 @@
           "patterns": {
             "blocks": 32,
             "bound": 12.0,
-            "dtime": 0.00031388600000000074,
+            "dtime": 0.000313886,
             "families": 3,
             "groups": [
               [
@@ -262,7 +262,7 @@
           "free": {
             "blocks": 32,
             "bound": 12.0,
-            "dtime": 0.00040629509999999536,
+            "dtime": 0.0004062951,
             "families": 3,
             "groups": [
               [
@@ -326,7 +326,7 @@
           "one_flow_issue": {
             "blocks": 32,
             "bound": 12.0,
-            "dtime": 0.0004997890999999964,
+            "dtime": 0.0004997891,
             "families": 3,
             "groups": [
               [
@@ -390,7 +390,7 @@
           "one_load_issue": {
             "blocks": 32,
             "bound": 12.0,
-            "dtime": 0.000538564099999994,
+            "dtime": 0.0005385641,
             "families": 3,
             "groups": [
               [
@@ -454,7 +454,7 @@
           "one_vector_issue": {
             "blocks": 32,
             "bound": 19.0,
-            "dtime": 0.0007886637619047595,
+            "dtime": 0.000788663762,
             "families": 3,
             "groups": [
               [
@@ -546,7 +546,7 @@
           "one_vector_plus_one_flow": {
             "blocks": 32,
             "bound": 19.0,
-            "dtime": 0.0007906287619047594,
+            "dtime": 0.000790628762,
             "families": 3,
             "groups": [
               [
@@ -638,7 +638,7 @@
           "two_flow_issues": {
             "blocks": 32,
             "bound": 12.0,
-            "dtime": 0.0004988995999999958,
+            "dtime": 0.0004988996,
             "families": 3,
             "groups": [
               [
@@ -702,7 +702,7 @@
           "two_load_issues": {
             "blocks": 32,
             "bound": 12.0,
-            "dtime": 0.000538564099999994,
+            "dtime": 0.0005385641,
             "families": 3,
             "groups": [
               [
@@ -766,7 +766,7 @@
           "two_vector_issues": {
             "blocks": 32,
             "bound": 36.0,
-            "dtime": 0.0006226053999999957,
+            "dtime": 0.0006226054,
             "families": 3,
             "groups": [
               [
@@ -965,7 +965,7 @@
         "minimum_changes": {
           "paths": {
             "bound": 43.0,
-            "dtime": 0.002745703614870511,
+            "dtime": 0.002745703615,
             "groups": [
               [
                 5,
@@ -1147,7 +1147,7 @@
           "patterns": {
             "blocks": 128,
             "bound": 43.0,
-            "dtime": 1.9763899999999996e-05,
+            "dtime": 1.97639e-05,
             "families": 5,
             "groups": [
               [
@@ -1353,7 +1353,7 @@
         "minimum_changes": {
           "paths": {
             "bound": 0.0,
-            "dtime": 2.000040021177052,
+            "dtime": 2.000040021177,
             "groups": [
               [
                 5,
@@ -1555,7 +1555,7 @@
           "patterns": {
             "blocks": 32,
             "bound": 48.0,
-            "dtime": 0.0004167535000000014,
+            "dtime": 0.0004167535,
             "families": 3,
             "groups": [
               [
@@ -1780,7 +1780,7 @@
           "free": {
             "blocks": 32,
             "bound": 48.0,
-            "dtime": 0.00048549049999999935,
+            "dtime": 0.0004854905,
             "families": 3,
             "groups": [
               [
@@ -1988,7 +1988,7 @@
           "one_flow_issue": {
             "blocks": 32,
             "bound": 49.0,
-            "dtime": 0.0005406633999999993,
+            "dtime": 0.0005406634,
             "families": 3,
             "groups": [
               [
@@ -2200,7 +2200,7 @@
           "one_load_issue": {
             "blocks": 32,
             "bound": 48.0,
-            "dtime": 0.0004355920877639506,
+            "dtime": 0.000435592088,
             "families": 3,
             "groups": [
               [
@@ -2408,7 +2408,7 @@
           "one_vector_issue": {
             "blocks": 32,
             "bound": 76.0,
-            "dtime": 0.0007139137877639457,
+            "dtime": 0.000713913788,
             "families": 3,
             "groups": [
               [
@@ -2728,7 +2728,7 @@
           "one_vector_plus_one_flow": {
             "blocks": 32,
             "bound": 76.0,
-            "dtime": 0.0006573181877639444,
+            "dtime": 0.000657318188,
             "families": 3,
             "groups": [
               [
@@ -3047,21 +3047,21 @@
           },
           "two_flow_issues": {
             "blocks": 32,
-            "dtime": 0.0001511780000000014,
+            "dtime": 0.000151178,
             "families": 3,
             "shared": 9,
             "status": "INFEASIBLE"
           },
           "two_load_issues": {
             "blocks": 32,
-            "dtime": 0.00018592570000000133,
+            "dtime": 0.0001859257,
             "families": 3,
             "shared": 9,
             "status": "INFEASIBLE"
           },
           "two_vector_issues": {
             "blocks": 32,
-            "dtime": 0.00014567900000000126,
+            "dtime": 0.000145679,
             "families": 3,
             "shared": 9,
             "status": "INFEASIBLE"
