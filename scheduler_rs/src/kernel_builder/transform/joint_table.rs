@@ -101,7 +101,7 @@ pub fn offer(
         });
         positional_menu && tagged_word
     });
-    if !canonical || !valid_constant_menus(&graph, program.zero_vreg, &uniform, &constant_producers(&graph)) {
+    if !canonical || !valid_constant_menus(&graph, program.zero_vreg, &uniform, &constant_producers(&graph), false) {
         return Err("table placement cannot prove all constant encodings and tagged suppliers".into());
     }
     let layout = MemoryLayout::problem_with_tree(nodes, batch);
