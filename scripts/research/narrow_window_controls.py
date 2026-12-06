@@ -49,15 +49,10 @@ def main():
     parser.add_argument("--solve", action="store_true")
     args = parser.parse_args()
     base_raw, trial_raw = args.kernel.read_bytes(), args.trial.read_bytes()
-    if (
-        sha256(base_raw).hexdigest() != BASE_SHA
-        or sha256(trial_raw).hexdigest() != TRIAL_SHA
-    ):
+    if sha256(base_raw).hexdigest() != BASE_SHA or sha256(trial_raw).hexdigest() != TRIAL_SHA:
         raise ValueError("unexpected input bytes")
     study = authenticated_study(args.study_root.resolve())
-    spec = spec_from_file_location(
-        "narrow_scratch_repack", Path(__file__).with_name("scratch_repack.py")
-    )
+    spec = spec_from_file_location("narrow_scratch_repack", Path(__file__).with_name("scratch_repack.py"))
     if spec is None or spec.loader is None:
         raise ValueError("missing project scratch repacker")
     scratch_repack = module_from_spec(spec)
@@ -81,33 +76,18 @@ def main():
                 changes[old.slot[0], slot[0]] += 1
                 row.append(study.issue("edit_" + old.key, old.engine, slot, old.orig))
         changed.append(row)
-    if changes != Counter(
-        {("vload", "load"): 512, ("const", "const"): 2, ("add_imm", "add_imm"): 1}
-    ):
+    if changes != Counter({("vload", "load"): 512, ("const", "const"): 2, ("add_imm", "add_imm"): 1}):
         raise ValueError("changed source operations differ")
     live_a, live_b = census(study, base), census(study, trial)
-    live = {
-        "different_live_sets": sum(
-            a[0] != b[0] for a, b in zip(live_a, live_b, strict=True)
-        )
-    }
+    live = {"different_live_sets": sum(a[0] != b[0] for a, b in zip(live_a, live_b, strict=True))}
     for start, stop in ((0, len(base)), (760, 825)):
         live[f"{start}:{stop}"] = {
-            "live_peak": [
-                max(len(x[0]) for x in rows[start:stop]) for rows in (live_a, live_b)
-            ],
-            "live_area": [
-                sum(len(x[0]) for x in rows[start:stop]) for rows in (live_a, live_b)
-            ],
-            "reservation_peak": [
-                max(x[1] for x in rows[start:stop]) for rows in (live_a, live_b)
-            ],
-            "reservation_area": [
-                sum(x[1] for x in rows[start:stop]) for rows in (live_a, live_b)
-            ],
+            "live_peak": [max(len(x[0]) for x in rows[start:stop]) for rows in (live_a, live_b)],
+            "live_area": [sum(len(x[0]) for x in rows[start:stop]) for rows in (live_a, live_b)],
+            "reservation_peak": [max(x[1] for x in rows[start:stop]) for rows in (live_a, live_b)],
+            "reservation_area": [sum(x[1] for x in rows[start:stop]) for rows in (live_a, live_b)],
             "reservation_reduced_ticks": sum(
-                y[1] < x[1]
-                for x, y in zip(live_a[start:stop], live_b[start:stop], strict=True)
+                y[1] < x[1] for x, y in zip(live_a[start:stop], live_b[start:stop], strict=True)
             ),
         }
     repacks = []
@@ -117,10 +97,7 @@ def main():
             try:
                 tape, cert = scratch_repack.repack(code, budget=budget)
             except ValueError as error:
-                if (
-                    str(error)
-                    != f"Greedy placement failed within the {budget}-word scratch budget"
-                ):
+                if str(error) != f"Greedy placement failed within the {budget}-word scratch budget":
                     raise
                 record.update(status="not_placed", reason=str(error))
             else:
@@ -154,9 +131,7 @@ def main():
     solved = []
     if args.solve:
         for fixed in ("original", "narrow", None):
-            result, dates = study.solve_region(
-                arms, study.CAPS, horizon=end - begin, budget=2, fixed=fixed
-            )
+            result, dates = study.solve_region(arms, study.CAPS, horizon=end - begin, budget=2, fixed=fixed)
             if dates:
                 calendar = [{} for _ in range(result["cycles"])]
                 for op, tick in zip(regions[result["selected"]], dates, strict=True):
@@ -169,9 +144,7 @@ def main():
                 expected = len(base) + result["cycles"] - (end - begin)
                 if any(r["cycles"] != expected for r in result["replays"]):
                     raise ValueError("regional timing mismatch")
-                result["tape_sha256"] = sha256(
-                    json.dumps(tape, separators=(",", ":")).encode()
-                ).hexdigest()
+                result["tape_sha256"] = sha256(json.dumps(tape, separators=(",", ":")).encode()).hexdigest()
             solved.append({"solve": fixed or "open", **result})
     receipt = {
         "base_sha256": BASE_SHA,
