@@ -2328,6 +2328,8 @@ pub enum TransformKind {
     HeaderLoadForward,
     /// Rebase `B + 8k` addresses on earlier addresses of `B` (`transform::pointer_increments`).
     PointerIncrements,
+    /// Elide scalar sources of VSTORE words that no observer can read.
+    DeadVstorePadding,
     /// Consider a vector select backed by restored output memory under the conservative cost policy.
     MemoryBankSelect,
     /// Materialize one legal vector select regardless of cost, for experiments.
@@ -2370,7 +2372,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 38] = [
+    pub const ALL: [TransformKind; 39] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2406,6 +2408,7 @@ impl TransformKind {
         TransformKind::HeaderRead,
         TransformKind::HeaderLoadForward,
         TransformKind::PointerIncrements,
+        TransformKind::DeadVstorePadding,
         TransformKind::VectorConstants,
         TransformKind::VectorConstantsChoice,
         TransformKind::HashTailFold,
@@ -2464,6 +2467,7 @@ impl TransformKind {
             TransformKind::HeaderRead => "header-read",
             TransformKind::HeaderLoadForward => "header-load-forward",
             TransformKind::PointerIncrements => "pointer-increments",
+            TransformKind::DeadVstorePadding => "dead-vstore-padding",
             TransformKind::VectorConstants => "vector-constants",
             TransformKind::VectorConstantsChoice => "vector-constants-choice",
             TransformKind::HashTailFold => "hash-tail-fold",

@@ -25,6 +25,7 @@ def r9(tape, ssa, staged, pointer_delta=0):
         op = physical[o["id"]]["slot"]
         return [op[0], *map(int, op[1:])]
 
+    groups = []
     edits = {}
     deletes = {}
     for g in range(32):
@@ -40,6 +41,7 @@ def r9(tape, ssa, staged, pointer_delta=0):
         for op, c in ((a, -1537), (b, -1535)):
             const = src(op, 0)
             edits[const["id"]] = const, ["const", sl(const)[1], (c - pointer_delta) & 0xFFFFFFFF]
+        groups.append((hs["id"], mid["id"], lo["id"]))
         for k in (1, 2):
             bc = src(hs, k)
             sub = src(bc, 0)
@@ -54,6 +56,7 @@ def r9(tape, ssa, staged, pointer_delta=0):
         slots[slots.index(sl(o))] = new
     for o in deletes.values():
         staged[o["cycle"]][o["engine"]].remove(sl(o))
+    return [[edits[i][1] for i in group] for group in groups]
 
 
 def build(
@@ -67,6 +70,7 @@ def build(
     slim=None,
     embed=False,
     extend=False,
+    d9_groups=(),
 ):
     tape, ssa, staged, prefix, report = (
         slim.build(archive) if slim else producer.build(archive, aligned=True) if aligned else producer.build(archive)
@@ -76,7 +80,9 @@ def build(
         redirected = [new[0], *(v - 1400 + 1900 if 1400 <= v < 1484 else v for v in new[1:])]
         slots = staged[t][e]
         slots[slots.index(old)] = redirected
-    r9(tape, ssa, staged, int(aligned))
+    if d9_groups and (slim is None or not aligned or not stream_anchor or extend):
+        raise ValueError("joint D9 requires the aligned slim streamed source")
+    d9_sites = r9(tape, ssa, staged, int(aligned))
     idx = Index(ssa)
     cases = [
         f
@@ -97,6 +103,10 @@ def build(
         after[0] = list(prefix)
 
     def pack(code, extra):
+        if d9_groups:
+            from joint_d9 import rewrite
+
+            code = rewrite(code, extra, [d9_sites[i] for i in d9_groups])
         layout = ScratchLayout(code, extra.next)
         physical = layout.lower(allocate(layout, 1536, repack_one=True))
         verify_versions(code, physical, extra.next, 1536)
