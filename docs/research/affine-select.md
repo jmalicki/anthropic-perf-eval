@@ -50,3 +50,13 @@ replay passed both implementations. This does not establish a winner.
 [First hosted log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47581578746/job/145867072503),
 [all-arms-live log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47582985976/job/145871564674),
 [gated-stream log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47584222160/job/145875459613).
+
+An isolated dependency-path argument cannot make the original win when all
+four arms and both predicates become ready together and the engines are idle:
+the original tree issues two inner selects and then the root on the one FLOW
+slot, while the alternate issues two dependent FMAs on VALU. If the root
+predicate arrives later and the two inner selects and first FMA have already
+completed, each arm needs one final issue after that predicate. A strict
+original win therefore needs resource contention or differing readiness, not
+the bare tree's instruction latency. The matcher also requires both inner
+selects to be private; shared inner results are outside this comparison.
