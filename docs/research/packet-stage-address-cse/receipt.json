@@ -391,5 +391,100 @@
     "both_frames": true,
     "revision": "e97d5d96",
     "kernel_sha256": "d282b6b6b705427dfad2ebf1f29a06e04421fc46de2663552d84b884ebb41213"
+  },
+  "symmetric_first_rejections": {
+    "revision": "e97d5d96",
+    "scope": "Each attempted comparison counted at its first guard rejection. The instrumented build reproduced the protected and ordinary tape digests.",
+    "protected": {
+      "declared_entry_header_vector_load": 31,
+      "tagged_uniform_broadcast_of_typed_literal": 5
+    },
+    "ordinary": {
+      "declared_entry_header_vector_load": 30
+    }
+  },
+  "proved-anchor": {
+    "peak_scratch": 1375,
+    "lanes": 52912,
+    "transform_sites": {
+      "coalesce-loads": 1,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "two-bit-path": 30,
+      "vector-constants": 8,
+      "hash-tail-fold": 32,
+      "header-read": 3,
+      "pointer-increments": 131,
+      "packet-address-reuse": 64,
+      "late-pure-cse": 0,
+      "address-forms": 30,
+      "address-forms-requested": 30,
+      "address-cse": 47
+    },
+    "cycles": 888,
+    "passed": true,
+    "proved": true,
+    "physical_issues": {
+      "load": 1666,
+      "flow": 828,
+      "valu": 5299,
+      "alu": 10520,
+      "store": 102
+    },
+    "both_frames": true,
+    "revision": "12b50625",
+    "kernel_sha256": "e89dbf9e2ea223ed5e3a60a6040f49908f57d24d9004f1577afc4d3ced26249e",
+    "assembly_and_pointer_uses": {
+      "digest": "4ec297a8aa1e04ed82f50b5dd82429b81605a35db231ae83b3c8cae64a6825aa",
+      "matched": 16,
+      "coalesced": 16,
+      "candidate_ancestors": 0,
+      "physically_ready": 16,
+      "physically_resident": 16,
+      "anchor_consumer_uses": {
+        "implicit_vector_lane": 16,
+        "vstore": 27,
+        "vload": 11,
+        "+": 10
+      },
+      "duplicate_consumer_uses": {
+        "implicit_vector_lane": 16,
+        "vstore": 27,
+        "vload": 11,
+        "+": 10
+      }
+    }
+  },
+  "proved-reserve": {
+    "peak_scratch": 1243,
+    "lanes": 52625,
+    "transform_sites": {
+      "coalesce-loads": 1,
+      "pure-cse": 34,
+      "affine-packet-address": 32,
+      "two-bit-path": 30,
+      "vector-constants": 8,
+      "hash-tail-fold": 32,
+      "header-read": 3,
+      "pointer-increments": 130,
+      "packet-address-reuse": 96,
+      "late-pure-cse": 5,
+      "address-forms": 30,
+      "address-forms-requested": 30,
+      "address-cse": 30
+    },
+    "cycles": 883,
+    "passed": true,
+    "proved": true,
+    "physical_issues": {
+      "load": 1655,
+      "flow": 861,
+      "valu": 5271,
+      "alu": 10457,
+      "store": 95
+    },
+    "both_frames": true,
+    "revision": "12b50625",
+    "kernel_sha256": "6cdb22089d7e744566121bbf8a18eb0f4075b2b29e88e06c44ca4d3dfdfaca59"
   }
 }
