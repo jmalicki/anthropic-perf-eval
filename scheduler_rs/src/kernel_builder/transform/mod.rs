@@ -123,6 +123,7 @@ pub use values::{Address, Assumption, MemoryLayout, ValueFacts};
 pub use values_only::{apply_values_only, IndexStoreSite, ValuesOnlyRule};
 
 mod address_bounds;
+mod constant_proofs;
 pub mod shared_route;
 
 #[cfg(test)]

@@ -17,6 +17,11 @@ trapping operations, and refuses traced or dynamic-control programs. The
 native lane-wise self-comparison idiom yields an all-ones vector irrespective
 of its scalar scratch base.
 
+The pass also verifies the machine word produced by each scalar and vector
+constant recipe and every named supplier before using those values in
+address bounds. A counterfeit recipe or supplier keeps the original
+memory dependencies.
+
 The normal memory contract checks and complete declared footprints are kept.
 Independent address bounds must also establish each participating full
 hardware access on both ABI layouts. The proof refuses a possible write to

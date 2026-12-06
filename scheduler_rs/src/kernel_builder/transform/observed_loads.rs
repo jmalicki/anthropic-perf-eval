@@ -174,6 +174,9 @@ pub(crate) fn prove(
     let Some(demand) = demanded_lanes(ops, groups) else { return proof };
     let layout = MemoryLayout::problem_with_tree(nodes, batch);
     let graph = SsaGraph::new(ops, groups);
+    if super::constant_proofs::known_words(&graph, zero).is_err() {
+        return proof;
+    }
     let facts = ValueFacts::compute(&graph, zero, &layout, &[]);
     let bounds = AddressBounds::compute(&graph, &facts, &layout);
     let footprint = |op: &SsaOp, width| -> Option<Range<i64>> {
@@ -305,6 +308,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn refuses_counterfeit_recipe_and_named_supplier() {
+        use crate::types::ConstEncoding;
+
+        let (program, _, _) = program(0, true, 0);
+        let valid = prove(&program.ops, &program.vector_group_lanes, program.zero_vreg, (31, 16));
+        assert!(!valid.loads.is_empty());
+
+        let mut counterfeit = clone_program(&program);
+        let header = counterfeit.ops.iter_mut().find(|op| op.produces_constant == Some(6)).unwrap();
+        header.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::AddImm { value: 5 }]);
+        assert!(prove(&counterfeit.ops, &counterfeit.vector_group_lanes, counterfeit.zero_vreg, (31, 16))
+            .loads
+            .is_empty());
+
+        let mut tampered = clone_program(&program);
+        let header = tampered.ops.iter_mut().find(|op| op.produces_constant == Some(6)).unwrap();
+        header.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::Add { a_value: 5, b_value: 1 }]);
+        let counterfeit_supplier = tampered.ops.iter_mut().find(|op| op.produces_constant == Some(0x5152)).unwrap();
+        counterfeit_supplier.produces_constant = Some(1);
+        assert!(prove(&tampered.ops, &tampered.vector_group_lanes, tampered.zero_vreg, (31, 16)).loads.is_empty());
     }
 
     #[test]
