@@ -1,0 +1,542 @@
+[
+  {
+    "arm": "scalar",
+    "mixing": 0,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "time-index",
+    "chosen": "scalar",
+    "graph_sha256": {
+      "scalar": "dbc70808fd91a2f45cc477c0ea396616c006deedae0a34cf21a14f2ecfcc1435"
+    },
+    "cycles": 35,
+    "scratch_extent": 150,
+    "issues": {
+      "load": 23,
+      "flow": 32,
+      "valu": 3,
+      "store": 2
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "2f91b79bf17f5f8c7645f25c2cab474df37ed8968fff6aa7debd8a5fc6a54418",
+    "bound": 35,
+    "status": "OPTIMAL",
+    "deterministic": 0.073414678,
+    "attempts": [
+      [
+        35,
+        "OPTIMAL",
+        0.073414678
+      ]
+    ]
+  },
+  {
+    "arm": "transpose",
+    "mixing": 0,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "time-index",
+    "chosen": "transpose",
+    "graph_sha256": {
+      "transpose": "f6281318cbb705b5e883db81ba57f49805d4bd84a0d7a2479820f70ca9090476"
+    },
+    "cycles": 15,
+    "scratch_extent": 198,
+    "issues": {
+      "load": 23,
+      "alu": 48,
+      "flow": 4,
+      "valu": 3,
+      "store": 2
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "7cbc6a947054b263a1871862cdbdc5ae3521bdafabd3a954dbd98a448aa6eb3f",
+    "bound": 15,
+    "status": "OPTIMAL",
+    "deterministic": 0.006445144000000011,
+    "attempts": [
+      [
+        15,
+        "OPTIMAL",
+        0.006445144000000011
+      ]
+    ]
+  },
+  {
+    "arm": "stores",
+    "mixing": 0,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "time-index",
+    "chosen": "stores",
+    "graph_sha256": {
+      "stores": "18f864536061deaa9f56f21b45f01e8f0c03c49e6ee8dd8e07e7040ac7d181db"
+    },
+    "cycles": 38,
+    "scratch_extent": 190,
+    "issues": {
+      "load": 43,
+      "flow": 3,
+      "store": 52,
+      "valu": 3
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "56080bc59d0f0bf368a36097ab24a16101b2af49adbc93403a6d304fe9a390f8",
+    "bound": 38,
+    "status": "OPTIMAL",
+    "deterministic": 0.17326451815898328,
+    "attempts": [
+      [
+        37,
+        "INFEASIBLE",
+        0.025237979099999922
+      ],
+      [
+        38,
+        "OPTIMAL",
+        0.14802653905898336
+      ]
+    ]
+  },
+  {
+    "arm": "original",
+    "mixing": 0,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "time-index",
+    "chosen": "transpose",
+    "graph_sha256": {
+      "scalar": "dbc70808fd91a2f45cc477c0ea396616c006deedae0a34cf21a14f2ecfcc1435",
+      "transpose": "f6281318cbb705b5e883db81ba57f49805d4bd84a0d7a2479820f70ca9090476"
+    },
+    "cycles": 15,
+    "scratch_extent": 198,
+    "issues": {
+      "load": 23,
+      "alu": 48,
+      "flow": 4,
+      "valu": 3,
+      "store": 2
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "7cbc6a947054b263a1871862cdbdc5ae3521bdafabd3a954dbd98a448aa6eb3f",
+    "bound": 15,
+    "status": "OPTIMAL",
+    "deterministic": 0.006445144000000011,
+    "attempts": [
+      [
+        15,
+        "OPTIMAL",
+        0.006445144000000011
+      ]
+    ]
+  },
+  {
+    "arm": "open",
+    "mixing": 0,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "time-index",
+    "chosen": "transpose",
+    "graph_sha256": {
+      "scalar": "dbc70808fd91a2f45cc477c0ea396616c006deedae0a34cf21a14f2ecfcc1435",
+      "transpose": "f6281318cbb705b5e883db81ba57f49805d4bd84a0d7a2479820f70ca9090476",
+      "stores": "18f864536061deaa9f56f21b45f01e8f0c03c49e6ee8dd8e07e7040ac7d181db"
+    },
+    "cycles": 15,
+    "scratch_extent": 198,
+    "issues": {
+      "load": 23,
+      "alu": 48,
+      "flow": 4,
+      "valu": 3,
+      "store": 2
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "7cbc6a947054b263a1871862cdbdc5ae3521bdafabd3a954dbd98a448aa6eb3f",
+    "bound": 15,
+    "status": "OPTIMAL",
+    "deterministic": 0.006445144000000011,
+    "attempts": [
+      [
+        15,
+        "OPTIMAL",
+        0.006445144000000011
+      ]
+    ]
+  },
+  {
+    "arm": "scalar",
+    "mixing": 18,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "time-index",
+    "chosen": "scalar",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189"
+    },
+    "cycles": 44,
+    "scratch_extent": 606,
+    "issues": {
+      "load": 23,
+      "flow": 40,
+      "valu": 4,
+      "alu": 440,
+      "store": 2
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "4962b203ca3fe7fc63e6655cae862123ff78c4f114a8f4c7ed5fabce98d61e2a",
+    "bound": 44,
+    "status": "OPTIMAL",
+    "deterministic": 8.47155361230837,
+    "attempts": [
+      [
+        44,
+        "OPTIMAL",
+        8.47155361230837
+      ]
+    ]
+  },
+  {
+    "arm": "transpose",
+    "mixing": 18,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "time-index",
+    "chosen": "transpose",
+    "graph_sha256": {
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e"
+    },
+    "cycles": 46,
+    "scratch_extent": 654,
+    "issues": {
+      "load": 23,
+      "alu": 488,
+      "flow": 12,
+      "valu": 4,
+      "store": 2
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "52b64cb1800c25df4d691e497b4adc79a08c1b3bfa27bcd5d9cd49832a3a58c7",
+    "bound": 46,
+    "status": "OPTIMAL",
+    "deterministic": 2.0608131590000416,
+    "attempts": [
+      [
+        46,
+        "OPTIMAL",
+        2.0608131590000416
+      ]
+    ]
+  },
+  {
+    "arm": "stores",
+    "mixing": 18,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "time-index",
+    "chosen": "stores",
+    "graph_sha256": {
+      "stores": "f79604b13a40f0458ed3d379685078dd923934dc14a319e83455d829d0c5d93a"
+    },
+    "cycles": 43,
+    "scratch_extent": 646,
+    "issues": {
+      "load": 43,
+      "flow": 11,
+      "store": 52,
+      "valu": 4,
+      "alu": 440
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "eb3b468d0d938c0715a2e4055d8d1dd6f044577a4746a0bae65ddae70d6de078",
+    "bound": 43,
+    "status": "OPTIMAL",
+    "deterministic": 4.996853464896448,
+    "attempts": [
+      [
+        42,
+        "INFEASIBLE",
+        2.8432175048964536
+      ],
+      [
+        43,
+        "OPTIMAL",
+        2.153635959999995
+      ]
+    ]
+  },
+  {
+    "arm": "original",
+    "mixing": 18,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "time-index",
+    "chosen": "scalar",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189",
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e"
+    },
+    "cycles": 44,
+    "scratch_extent": 606,
+    "issues": {
+      "load": 23,
+      "flow": 40,
+      "valu": 4,
+      "alu": 440,
+      "store": 2
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "4962b203ca3fe7fc63e6655cae862123ff78c4f114a8f4c7ed5fabce98d61e2a",
+    "bound": 44,
+    "status": "OPTIMAL",
+    "deterministic": 8.47155361230837,
+    "attempts": [
+      [
+        44,
+        "OPTIMAL",
+        8.47155361230837
+      ]
+    ]
+  },
+  {
+    "arm": "open",
+    "mixing": 18,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "time-index",
+    "chosen": "stores",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189",
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e",
+      "stores": "f79604b13a40f0458ed3d379685078dd923934dc14a319e83455d829d0c5d93a"
+    },
+    "cycles": 43,
+    "scratch_extent": 646,
+    "issues": {
+      "load": 43,
+      "flow": 11,
+      "store": 52,
+      "valu": 4,
+      "alu": 440
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "eb3b468d0d938c0715a2e4055d8d1dd6f044577a4746a0bae65ddae70d6de078",
+    "bound": 43,
+    "status": "OPTIMAL",
+    "deterministic": 4.996853464896448,
+    "attempts": [
+      [
+        42,
+        "INFEASIBLE",
+        2.8432175048964536
+      ],
+      [
+        43,
+        "OPTIMAL",
+        2.153635959999995
+      ]
+    ]
+  },
+  {
+    "arm": "scalar",
+    "mixing": 18,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "interval",
+    "chosen": "scalar",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189"
+    },
+    "cycles": 44,
+    "scratch_extent": 606,
+    "issues": {
+      "load": 23,
+      "flow": 40,
+      "valu": 4,
+      "alu": 440,
+      "store": 2
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "7e5c068053acd907c810e744b18f34c33dd06537d03f3045af44187692f36294",
+    "status": "OPTIMAL",
+    "bound": 44.0,
+    "deterministic": 1.921798474883327
+  },
+  {
+    "arm": "transpose",
+    "mixing": 18,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "interval",
+    "chosen": "transpose",
+    "graph_sha256": {
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e"
+    },
+    "cycles": 46,
+    "scratch_extent": 654,
+    "issues": {
+      "load": 23,
+      "alu": 488,
+      "flow": 12,
+      "valu": 4,
+      "store": 2
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "082738e65848aad96a9f41fb9e37b2b4d838287b39471f87719e16b6871a2cf0",
+    "status": "OPTIMAL",
+    "bound": 46.0,
+    "deterministic": 9.779600000000502e-05
+  },
+  {
+    "arm": "stores",
+    "mixing": 18,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "interval",
+    "chosen": "stores",
+    "graph_sha256": {
+      "stores": "f79604b13a40f0458ed3d379685078dd923934dc14a319e83455d829d0c5d93a"
+    },
+    "cycles": 43,
+    "scratch_extent": 646,
+    "issues": {
+      "load": 43,
+      "flow": 11,
+      "store": 52,
+      "valu": 4,
+      "alu": 440
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "e7bfa5707d4e9ddbb520d8077165ca408e55cee032e4b6613bc0b83344b13153",
+    "status": "FEASIBLE",
+    "bound": 42.0,
+    "deterministic": 16.000132641826546
+  },
+  {
+    "arm": "original",
+    "mixing": 18,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "interval",
+    "chosen": "scalar",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189",
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e"
+    },
+    "cycles": 44,
+    "scratch_extent": 606,
+    "issues": {
+      "load": 23,
+      "flow": 40,
+      "valu": 4,
+      "alu": 440,
+      "store": 2
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "7e5c068053acd907c810e744b18f34c33dd06537d03f3045af44187692f36294",
+    "status": "OPTIMAL",
+    "bound": 44.0,
+    "deterministic": 1.921798792883327
+  },
+  {
+    "arm": "open",
+    "mixing": 18,
+    "late": true,
+    "budget": 16.0,
+    "encoding": "interval",
+    "chosen": "stores",
+    "graph_sha256": {
+      "scalar": "58e39b08f5178b50d6be2d7b77c90035edafbdcf1eb7262ebe569cd1ff1e1189",
+      "transpose": "f9f5f45843103d5f2bafe8e7b3bfaad331bfe1c08970bb79b717b699cbe2469e",
+      "stores": "f79604b13a40f0458ed3d379685078dd923934dc14a319e83455d829d0c5d93a"
+    },
+    "cycles": 43,
+    "scratch_extent": 646,
+    "issues": {
+      "load": 43,
+      "flow": 11,
+      "store": 52,
+      "valu": 4,
+      "alu": 440
+    },
+    "seeds": [
+      67,
+      123,
+      9241
+    ],
+    "tape_sha256": "e7bfa5707d4e9ddbb520d8077165ca408e55cee032e4b6613bc0b83344b13153",
+    "status": "FEASIBLE",
+    "bound": 42.0,
+    "deterministic": 16.000054497449774
+  },
+  {
+    "arm": "stores",
+    "horizon": 42,
+    "encoding": "interval-decision",
+    "budget": 16.0,
+    "mixing": 18,
+    "late": true,
+    "graph_sha256": {
+      "stores": "f79604b13a40f0458ed3d379685078dd923934dc14a319e83455d829d0c5d93a"
+    },
+    "status": "UNKNOWN",
+    "deterministic": 16.144347753322
+  }
+]

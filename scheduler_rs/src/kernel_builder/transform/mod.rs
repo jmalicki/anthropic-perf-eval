@@ -58,17 +58,24 @@ pub mod mirror_index;
 pub mod prune_index;
 pub(crate) mod address_cse;
 pub(crate) mod boolean_select_fma;
+pub(crate) mod affine_bit_join;
+#[cfg(feature = "cpsat")]
+pub(crate) mod unit_fma;
 pub(crate) mod pure_cse;
 pub(crate) mod rematerialize;
 #[cfg(all(test,feature="cpsat"))]
 mod tests_stock_rematerialization;
 #[cfg(all(test, feature = "cpsat"))]
 pub(crate) mod tests_lowered_fixture;
+#[cfg(all(test, feature = "cpsat"))]
+mod tests_packet_field_lease;
 pub(crate) mod pack_xor;
 pub(crate) mod packet_grandchild_bank;
 pub mod report;
 pub mod rule;
 pub(crate) mod route_produced_lanes;
+#[cfg(test)]
+mod restored_table;
 pub mod select_bits;
 pub mod surgery;
 pub mod temporary_memory;

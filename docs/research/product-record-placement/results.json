@@ -1,0 +1,569 @@
+{
+  "layouts": [
+    {
+      "bounds": {
+        "limit": 200,
+        "alignment": 1,
+        "parent_words": 3,
+        "child_words": 4
+      },
+      "optimal_layout_count": 18,
+      "witness": {
+        "origin": 64,
+        "first_addend_difference": 4,
+        "first_factors": [
+          16,
+          24
+        ],
+        "second_factors": [
+          -40,
+          40
+        ],
+        "span": 200,
+        "read_span": 204,
+        "occupied_packs": 20,
+        "mixed_packs": 0,
+        "parent_starts": [
+          80,
+          96,
+          88,
+          112,
+          84,
+          100,
+          92,
+          116
+        ],
+        "child_starts": [
+          40,
+          0,
+          120,
+          160,
+          56,
+          16,
+          136,
+          176,
+          48,
+          8,
+          128,
+          168,
+          72,
+          32,
+          152,
+          192,
+          44,
+          4,
+          124,
+          164,
+          60,
+          20,
+          140,
+          180,
+          52,
+          12,
+          132,
+          172,
+          76,
+          36,
+          156,
+          196
+        ]
+      }
+    },
+    {
+      "bounds": {
+        "limit": 200,
+        "alignment": 4,
+        "parent_words": 3,
+        "child_words": 4
+      },
+      "optimal_layout_count": 18,
+      "witness": {
+        "origin": 64,
+        "first_addend_difference": 4,
+        "first_factors": [
+          16,
+          24
+        ],
+        "second_factors": [
+          -40,
+          40
+        ],
+        "span": 200,
+        "read_span": 204,
+        "occupied_packs": 20,
+        "mixed_packs": 0,
+        "parent_starts": [
+          80,
+          96,
+          88,
+          112,
+          84,
+          100,
+          92,
+          116
+        ],
+        "child_starts": [
+          40,
+          0,
+          120,
+          160,
+          56,
+          16,
+          136,
+          176,
+          48,
+          8,
+          128,
+          168,
+          72,
+          32,
+          152,
+          192,
+          44,
+          4,
+          124,
+          164,
+          60,
+          20,
+          140,
+          180,
+          52,
+          12,
+          132,
+          172,
+          76,
+          36,
+          156,
+          196
+        ]
+      }
+    }
+  ],
+  "schedules": [
+    {
+      "arm": "original",
+      "chosen": "dense-hoisted",
+      "input": "flags",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 327,
+      "issues": {
+        "load": 23,
+        "valu": 18,
+        "alu": 8
+      },
+      "cycles": 17,
+      "bound": 17.0,
+      "status": "OPTIMAL",
+      "deterministic": 0.002452857000000249,
+      "graph_sha256": {
+        "dense": "65b40a58facae72fa1d1020c8459de9032ec861ee75e7000edc105d7ba962650",
+        "dense-hoisted": "0e2af3e779320ec15d66c4384c299289960365a85cff2917a91286092252c4d8"
+      },
+      "tape_sha256": "603d6196ff122a1241b6113fba831823619c430e8fbd6d3a5c607b377aed0f80",
+      "variables": 97,
+      "constraints": 408
+    },
+    {
+      "arm": "forced",
+      "chosen": "product",
+      "input": "flags",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 328,
+      "issues": {
+        "load": 24,
+        "valu": 15,
+        "flow": 3,
+        "alu": 8
+      },
+      "cycles": 17,
+      "bound": 17.0,
+      "status": "OPTIMAL",
+      "deterministic": 8.675184611617968e-05,
+      "graph_sha256": {
+        "product": "899ac852af1ba2e33373f2a87d3f7a79337e6d5c24e3780a714452971c9caa2a"
+      },
+      "tape_sha256": "e2a7886ac2fd836190a8164ac2c5d9d0980ce6fbf7a65bb5f1afc1e9a473b079",
+      "variables": 52,
+      "constraints": 216
+    },
+    {
+      "arm": "open",
+      "chosen": "dense-hoisted",
+      "input": "flags",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 327,
+      "issues": {
+        "load": 23,
+        "valu": 18,
+        "alu": 8
+      },
+      "cycles": 17,
+      "bound": 17.0,
+      "status": "OPTIMAL",
+      "deterministic": 0.00035454100000000476,
+      "graph_sha256": {
+        "dense": "65b40a58facae72fa1d1020c8459de9032ec861ee75e7000edc105d7ba962650",
+        "dense-hoisted": "0e2af3e779320ec15d66c4384c299289960365a85cff2917a91286092252c4d8",
+        "product": "899ac852af1ba2e33373f2a87d3f7a79337e6d5c24e3780a714452971c9caa2a"
+      },
+      "tape_sha256": "fbe42d8eddfc9a92a8ef27f10ef053d9c5045c10289f3753be66ec0ff795d364",
+      "variables": 148,
+      "constraints": 620
+    },
+    {
+      "arm": "original",
+      "chosen": "dense-hoisted",
+      "input": "packed",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 261,
+      "issues": {
+        "load": 21,
+        "valu": 10,
+        "alu": 8
+      },
+      "cycles": 15,
+      "bound": 15.0,
+      "status": "OPTIMAL",
+      "deterministic": 0.0016785730000000263,
+      "graph_sha256": {
+        "dense": "4a8a51e4ef8c397e929a2612f150180f8891f9b4ea378310554fc6baeed56c7a",
+        "dense-hoisted": "34dd6f35dcfba5b573ca0b2c435e7ece1b718dbe3fa455f4744f007f88601b3e"
+      },
+      "tape_sha256": "e7ed0b4b9fc1c9c8e093ed8a979bf6b0c8eb56dfaa90c7c53df8db2da00b8cdf",
+      "variables": 81,
+      "constraints": 332
+    },
+    {
+      "arm": "forced",
+      "chosen": "product",
+      "input": "packed",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 362,
+      "issues": {
+        "load": 26,
+        "valu": 19,
+        "flow": 3,
+        "alu": 8
+      },
+      "cycles": 18,
+      "bound": 18.0,
+      "status": "OPTIMAL",
+      "deterministic": 0.00011467610449029998,
+      "graph_sha256": {
+        "product": "e452f39fe340199c940fb2d9337507d2267928b29333e67db158daa8ae8ad525"
+      },
+      "tape_sha256": "9009856d2641f2d79ad7a5fa171de7bcad47f0bf2a275d63e2c0d8f979468081",
+      "variables": 58,
+      "constraints": 240
+    },
+    {
+      "arm": "open",
+      "chosen": "dense-hoisted",
+      "input": "packed",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 261,
+      "issues": {
+        "load": 21,
+        "valu": 10,
+        "alu": 8
+      },
+      "cycles": 15,
+      "bound": 15.0,
+      "status": "OPTIMAL",
+      "deterministic": 0.0003601480000000046,
+      "graph_sha256": {
+        "dense": "4a8a51e4ef8c397e929a2612f150180f8891f9b4ea378310554fc6baeed56c7a",
+        "dense-hoisted": "34dd6f35dcfba5b573ca0b2c435e7ece1b718dbe3fa455f4744f007f88601b3e",
+        "product": "e452f39fe340199c940fb2d9337507d2267928b29333e67db158daa8ae8ad525"
+      },
+      "tape_sha256": "49b7341d8996fe58d89fdb116b1851ea396f1cf292e9a74855383b174141d25d",
+      "variables": 138,
+      "constraints": 568
+    },
+    {
+      "arm": "original",
+      "chosen": "dense-hoisted",
+      "input": "cursor",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 261,
+      "issues": {
+        "load": 21,
+        "valu": 10,
+        "alu": 8
+      },
+      "cycles": 13,
+      "bound": 13.0,
+      "status": "OPTIMAL",
+      "deterministic": 0.001492804095518426,
+      "graph_sha256": {
+        "dense": "8287faa2dd7a7df32a39d2dbc1782283a879cbe94249510d82d97234ca9d77cd",
+        "dense-hoisted": "f8be5ea4b7e47ed94b15fcab19258c8664eb6c9fbde8a246f74811883b9d99da"
+      },
+      "tape_sha256": "2954c8e84a3393c08a28da4badea78be8ec0778cf0c1882a08c71f923d4cf827",
+      "variables": 82,
+      "constraints": 323
+    },
+    {
+      "arm": "forced",
+      "chosen": "product",
+      "input": "cursor",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 244,
+      "issues": {
+        "load": 20,
+        "valu": 7,
+        "alu": 8,
+        "flow": 1
+      },
+      "cycles": 13,
+      "bound": 13.0,
+      "status": "OPTIMAL",
+      "deterministic": 2.3887599999999985e-05,
+      "graph_sha256": {
+        "product": "479826afd5dc3fc8eeb3e810122b2a778f3c5bef62269243242fa795084a58d8"
+      },
+      "tape_sha256": "c3f404aeaa0b1190d7575f9c33fc5b6266c693509d2f0802f2ace37ced1dd181",
+      "variables": 38,
+      "constraints": 149
+    },
+    {
+      "arm": "open",
+      "chosen": "dense-hoisted",
+      "input": "cursor",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 261,
+      "issues": {
+        "load": 21,
+        "valu": 10,
+        "alu": 8
+      },
+      "cycles": 13,
+      "bound": 13.0,
+      "status": "OPTIMAL",
+      "deterministic": 0.0002430370000000019,
+      "graph_sha256": {
+        "dense": "8287faa2dd7a7df32a39d2dbc1782283a879cbe94249510d82d97234ca9d77cd",
+        "dense-hoisted": "f8be5ea4b7e47ed94b15fcab19258c8664eb6c9fbde8a246f74811883b9d99da",
+        "product": "479826afd5dc3fc8eeb3e810122b2a778f3c5bef62269243242fa795084a58d8"
+      },
+      "tape_sha256": "93c6fb8c6282a5380c55ba0c869064d449e37ef2eabe9eeff59e3cd9465fbe80",
+      "variables": 119,
+      "constraints": 468
+    },
+    {
+      "arm": "original",
+      "chosen": "dense",
+      "input": "warm",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 269,
+      "issues": {
+        "load": 13,
+        "valu": 11,
+        "alu": 8
+      },
+      "cycles": 10,
+      "bound": 10.0,
+      "status": "OPTIMAL",
+      "deterministic": 0.0006073899999999972,
+      "graph_sha256": {
+        "dense": "d54cc5828779ed274b3e8564c8ea77a9cd38aac101bf44e51e120b4bd1945228",
+        "dense-hoisted": "0e534097ca80b2d82e58b0e86361a534bc026038d6faaf5a395661cbf95d280e"
+      },
+      "tape_sha256": "fb178d71c1e45100ac4e809a4ba9f125997a6ddfefdd2543afe572455d703410",
+      "variables": 66,
+      "constraints": 259
+    },
+    {
+      "arm": "forced",
+      "chosen": "product",
+      "input": "warm",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 244,
+      "issues": {
+        "load": 12,
+        "valu": 7,
+        "alu": 8,
+        "flow": 1
+      },
+      "cycles": 9,
+      "bound": 9.0,
+      "status": "OPTIMAL",
+      "deterministic": 1.1589999999999992e-05,
+      "graph_sha256": {
+        "product": "5aa78cb664605ba541010930abf827b3f7bfc5186ac4b7bcd58a3fa0918bfbbc"
+      },
+      "tape_sha256": "f4f762570fd60910a5f4cb0d78a1c0ccea44c89ddc3ea96b07bc69d70390099a",
+      "variables": 30,
+      "constraints": 117
+    },
+    {
+      "arm": "open",
+      "chosen": "product",
+      "input": "warm",
+      "budget": 4,
+      "ortools": "9.15.6755",
+      "workers": 1,
+      "solver_seed": 0,
+      "replay_seeds": [
+        0,
+        123,
+        9241
+      ],
+      "abis": [
+        "local",
+        "frozen"
+      ],
+      "scratch_extent": 244,
+      "issues": {
+        "load": 12,
+        "valu": 7,
+        "alu": 8,
+        "flow": 1
+      },
+      "cycles": 9,
+      "bound": 9.0,
+      "status": "OPTIMAL",
+      "deterministic": 0.00025334500000000204,
+      "graph_sha256": {
+        "dense": "d54cc5828779ed274b3e8564c8ea77a9cd38aac101bf44e51e120b4bd1945228",
+        "dense-hoisted": "0e534097ca80b2d82e58b0e86361a534bc026038d6faaf5a395661cbf95d280e",
+        "product": "5aa78cb664605ba541010930abf827b3f7bfc5186ac4b7bcd58a3fa0918bfbbc"
+      },
+      "tape_sha256": "becf76c4384ef0d83b2ae67b5023f891dcd2cb8d0eb9afd450e56980140450b0",
+      "variables": 95,
+      "constraints": 372
+    }
+  ]
+}
