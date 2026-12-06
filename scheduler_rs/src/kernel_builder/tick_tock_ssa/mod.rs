@@ -1963,8 +1963,9 @@ impl SsaTickTockKernelBuilder {
                 header[word] = u32::try_from(value).ok();
             }
             let layout = super::transform::values::MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
-            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
-            let count = super::transform::constant_materialization::offer(&mut ctx, &header, layout, first_vreg)
+            let count = super::transform::constant_materialization::offer(
+                &mut ctx, &header, layout, &cse_groups, shift_hints,
+            )
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("constant-materialization".into(), count));
         }

@@ -3,8 +3,10 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
+use crate::cpsat_scheduler::CseGroup;
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::pipeline::PipelineContext;
+use crate::kernel_builder::round_budget::ScratchAliases;
 use crate::types::{Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::address_bounds::AddressBounds;
@@ -18,11 +20,15 @@ pub(crate) fn offer(
     ctx: &mut PipelineContext,
     header: &[Option<u32>; VLEN],
     layout: MemoryLayout,
-    first_vreg: u32,
+    cse_groups: &[CseGroup],
+    shift_hints: Option<&HashSet<usize>>,
 ) -> Result<usize, String> {
     if ctx.subprogram.is_some()
         || !ctx.alt_groups.is_empty()
-        || ctx.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt))
+        || ctx
+            .ops
+            .iter()
+            .any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Barrier))
     {
         return Ok(0);
     }
@@ -58,12 +64,34 @@ pub(crate) fn offer(
         return Ok(0);
     }
 
-    let implicit: HashSet<_> = ctx.ops.iter().flat_map(|op| [op.delta_vreg, op.sub_temp_vreg]).flatten().collect();
+    // Separate operand RAW edges from independent scheduler ordering. The
+    // latter carry no output value and cannot follow an implementation rename.
+    let aliases = ScratchAliases::new(&ctx.vector_group_lanes, |v| graph.def_index(*v).is_some());
+    let mut ordered = HashSet::new();
+    let mut implicit = HashSet::new();
+    for op in &ctx.ops {
+        let data: HashSet<_> = op
+            .reads()
+            .flat_map(|reg| aliases.resolve_owned(reg))
+            .filter_map(|reg| graph.def_op(reg).map(|source| source.id))
+            .collect();
+        for &from in op.dep_ids.iter().filter(|id| !data.contains(id)) {
+            ordered.extend([from, op.id]);
+        }
+        for from in op.mem_deps.iter().map(|(id, _)| id).chain(&op.fma_only_deps).chain(&op.vselect_only_deps) {
+            ordered.extend([*from, op.id]);
+        }
+        implicit.extend([op.delta_vreg, op.sub_temp_vreg].into_iter().flatten());
+    }
+    let hinted_shift =
+        |id| ctx.greedy_decisions.shifted_ops.contains(&id) || shift_hints.is_some_and(|ids| ids.contains(&id));
     let mut providers = BTreeMap::new();
     let ordinary = |op: &SsaOp, dest: VReg| {
         supported(op, dest)
             && !alias_regs.contains(&dest)
             && !implicit.contains(&dest)
+            && !ordered.contains(&op.id)
+            && !hinted_shift(op.id)
             && !graph.is_kept_live(dest)
             && !op.live_out
             && op.earliest_issue.is_none()
@@ -73,6 +101,7 @@ pub(crate) fn offer(
             && op.produces_constant.is_none()
     };
     let mut next_id = ctx.ops.iter().map(|op| op.id).max().map_or(0, |id| id + 1);
+    let first_vreg = cse_groups.iter().map(|group| group.sub_temp_vreg.id + 1).max().unwrap_or(0);
     let mut next_reg = ctx.vreg_count.max(first_vreg);
     let mut defs = ctx.vreg_def.clone();
     let mut make = |parent: &SsaOp, engine, opcode, args| {
@@ -178,8 +207,12 @@ pub(crate) fn offer(
         compute_ssa_dependencies(&mut template.ops, &defs, Some(zero), Some(&ctx.vector_group_lanes));
     }
     let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
-    let expanded = Expansion::build(&ctx.ops, &groups, &roots, Some(&ctx.vector_group_lanes))?;
-    let ordered: HashSet<_> = ctx.ops.iter().flat_map(|op| op.mem_deps.iter().map(|(id, _)| *id)).collect();
+    let Ok(expanded) = Expansion::build(&ctx.ops, &groups, &roots, Some(&ctx.vector_group_lanes)) else {
+        return Ok(0);
+    };
+    if expanded.check_shared_subtractions(cse_groups, Some(&ctx.vector_group_lanes)).is_err() {
+        return Ok(0);
+    }
     if expanded.optional.iter().zip(&expanded.ops).any(|(presence, op)| {
         presence.is_some()
             && (op.is_memory_op()
@@ -193,7 +226,7 @@ pub(crate) fn offer(
                 || (op.engine == Engine::Valu && op.opcode.can_shift_to_alu() && ctx.config.compiler.enable_valu_shift)
                 || !op.mem_deps.is_empty()
                 || ordered.contains(&op.id)
-                || ctx.greedy_decisions.shifted_ops.contains(&op.id))
+                || hinted_shift(op.id))
     }) {
         return Ok(0);
     }
@@ -216,7 +249,7 @@ mod tests {
 
     const K: i64 = 19;
 
-    fn fixture(vector_only: bool) -> PipelineContext {
+    fn fixture(vector_only: bool, with_shared_select: bool) -> PipelineContext {
         let mut emit = SsaEmitContext::new();
         let zero = emit.reserve_zero_vreg();
         let incoming = emit.emit_vload(zero);
@@ -233,7 +266,11 @@ mod tests {
             let address = emit.emit_alu(Opcode::Add, thirteen, six);
             (address, emit.emit_vbroadcast(address))
         };
-        let result = emit.emit_valu(Opcode::Xor, incoming, uniform);
+        let result = if with_shared_select {
+            emit.emit_select_choice(incoming, uniform, incoming)
+        } else {
+            emit.emit_valu(Opcode::Xor, incoming, uniform)
+        };
         emit.emit_vstore(address, result);
         emit.ops.last_mut().unwrap().mem_loc = Some(MemLocation::block(MemRegion::Tree, 11, VLEN as u32));
         let program = SsaProgram {
@@ -271,19 +308,48 @@ mod tests {
 
     #[test]
     fn does_not_borrow_an_unpromised_header_lane() {
-        let mut ctx = fixture(false);
-        assert_eq!(offer(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), 0).unwrap(), 1);
+        let mut ctx = fixture(false, false);
+        assert_eq!(offer(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None).unwrap(), 1);
         assert_eq!(ctx.alt_groups[0].outputs.len(), 1);
     }
 
     #[test]
     fn refuses_a_header_lane_when_a_store_can_alias_the_header() {
-        let mut ctx = fixture(false);
+        let mut ctx = fixture(false, false);
         let store = ctx.ops.last_mut().unwrap();
         store.srcs[0] = Operand::VReg(ctx.zero_vreg.unwrap());
         store.mem_loc = Some(MemLocation::block(MemRegion::Header, 0, VLEN as u32));
-        assert_eq!(offer(&mut ctx, &promise(), MemoryLayout::problem(0), 0).unwrap(), 1);
+        compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
+        assert_eq!(offer(&mut ctx, &promise(), MemoryLayout::problem(0), &[], None).unwrap(), 1);
         assert_eq!(ctx.alt_groups[0].outputs.len(), 1);
+    }
+
+    #[test]
+    fn preserves_an_independent_ordering_edge() {
+        let mut ctx = fixture(false, false);
+        let scalar = ctx.ops.iter().find(|op| op.engine == Engine::Alu && op.opcode == Opcode::Add).unwrap().id;
+        let consumer = ctx.ops.iter_mut().find(|op| op.engine == Engine::Valu && op.opcode == Opcode::Xor).unwrap();
+        assert!(consumer.dep_ids.insert(scalar));
+        assert_eq!(offer(&mut ctx, &promise(), MemoryLayout::problem(0), &[], None).unwrap(), 0);
+        assert!(ctx.alt_groups.is_empty());
+
+        let mut ctx = fixture(false, false);
+        let header = ctx.ops.iter().find(|op| op.opcode == Opcode::Vload).unwrap().id;
+        let scalar = ctx.ops.iter_mut().find(|op| op.engine == Engine::Alu && op.opcode == Opcode::Add).unwrap();
+        assert!(scalar.dep_ids.insert(header));
+        assert_eq!(offer(&mut ctx, &promise(), MemoryLayout::problem(0), &[], None).unwrap(), 0);
+        assert!(ctx.alt_groups.is_empty());
+    }
+
+    #[test]
+    fn preserves_a_shared_subtraction_operand() {
+        let mut baseline = fixture(false, true);
+        assert_eq!(offer(&mut baseline, &promise(), MemoryLayout::problem(0), &[], None).unwrap(), 1);
+        let mut ctx = fixture(false, true);
+        let shared = crate::cpsat_scheduler::build_cse_groups(&ctx.ops);
+        assert_eq!(shared.len(), 1);
+        assert_eq!(offer(&mut ctx, &promise(), MemoryLayout::problem(0), &shared, None).unwrap(), 0);
+        assert!(ctx.alt_groups.is_empty());
     }
 
     #[test]
@@ -304,9 +370,9 @@ mod tests {
     }
 
     fn solve_fixture(vector_only: bool, name: &str, fixed: Option<[usize; 1]>, makespan: usize) {
-        let mut ctx = fixture(vector_only);
+        let mut ctx = fixture(vector_only, false);
         if name != "original" {
-            assert_eq!(offer(&mut ctx, &promise(), MemoryLayout::problem(0), 0).unwrap(), 1);
+            assert_eq!(offer(&mut ctx, &promise(), MemoryLayout::problem(0), &[], None).unwrap(), 1);
             assert_eq!(ctx.alt_groups[0].outputs.len(), if vector_only { 1 } else { 2 });
         }
         let mut solution = schedule_ssa_cpsat(
