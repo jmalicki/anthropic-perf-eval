@@ -63,6 +63,8 @@ pub(crate) mod supplied_affine_select;
 #[cfg(feature = "cpsat")]
 pub(crate) mod unit_fma;
 pub(crate) mod pure_cse;
+#[cfg(feature = "cpsat")]
+pub(crate) mod resident_scalar_const;
 pub(crate) mod rematerialize;
 #[cfg(all(test,feature="cpsat"))]
 mod tests_stock_rematerialization;

@@ -1,0 +1,155 @@
+{
+  "original": {
+    "arm": "original",
+    "groups": 17,
+    "model_sha256": "04fa74571751fd616626c38dc179dc7b7c0b2bd10adb1c55cfb1c7fedd154c9f",
+    "budget": 2.0,
+    "status": "FEASIBLE",
+    "cycles": 883.0,
+    "bound": 878.0,
+    "relative_gap": 0.0056625141562853904,
+    "branches": 8244,
+    "deterministic_time": 2.0068809904505795,
+    "selected": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "physical_replay": {
+      "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+      "replay": {
+        "cycles": 883,
+        "samples": [
+          {
+            "layout": "problem",
+            "seed": 123,
+            "cycles": 883
+          },
+          {
+            "layout": "problem",
+            "seed": 9241,
+            "cycles": 883
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 883
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 883
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "admitted": 17,
+      "counts": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "proved": true,
+      "protected_frame": true
+    }
+  },
+  "forced": {
+    "arm": "forced",
+    "groups": 17,
+    "model_sha256": "04fa74571751fd616626c38dc179dc7b7c0b2bd10adb1c55cfb1c7fedd154c9f",
+    "budget": 2.0,
+    "status": "UNKNOWN",
+    "cycles": null,
+    "bound": 878.0,
+    "relative_gap": null,
+    "branches": 8196,
+    "deterministic_time": 2.114469814529596,
+    "selected": null
+  },
+  "open": {
+    "arm": "open",
+    "groups": 17,
+    "model_sha256": "04fa74571751fd616626c38dc179dc7b7c0b2bd10adb1c55cfb1c7fedd154c9f",
+    "budget": 2.0,
+    "status": "FEASIBLE",
+    "cycles": 883.0,
+    "bound": 878.0,
+    "relative_gap": 0.0056625141562853904,
+    "branches": 8404,
+    "deterministic_time": 2.0304596174470495,
+    "selected": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "physical_replay": {
+      "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+      "replay": {
+        "cycles": 883,
+        "samples": [
+          {
+            "layout": "problem",
+            "seed": 123,
+            "cycles": 883
+          },
+          {
+            "layout": "problem",
+            "seed": 9241,
+            "cycles": 883
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 883
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 883
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "admitted": 17,
+      "counts": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "proved": true,
+      "protected_frame": true
+    }
+  }
+}

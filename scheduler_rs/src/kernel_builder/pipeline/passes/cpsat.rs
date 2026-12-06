@@ -110,6 +110,14 @@ impl Pass for CpSatSchedulePass {
             let count = crate::kernel_builder::transform::supplied_affine_select::offer(ctx, &cse_groups, shift_hints)?;
             ctx.transform_sites.push(("supplied-affine-select".into(), count));
         }
+        if cpsat_config.tuning.resident_scalar_const
+            && ctx.subprogram.is_none()
+            && cse_groups.is_empty()
+            && cpsat_config.const_choice_mode == crate::cpsat_scheduler::ConstChoiceMode::Optimize
+        {
+            let count = crate::kernel_builder::transform::resident_scalar_const::offer(ctx, &greedy_hints)?;
+            ctx.transform_sites.push(("resident-scalar-const".into(), count));
+        }
         let cpsat_pipeline_config = ctx.config.cpsat.as_ref().expect("CP-SAT config");
         let forced_shifts = cpsat_pipeline_config.forced_shifts.as_ref();
         let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
