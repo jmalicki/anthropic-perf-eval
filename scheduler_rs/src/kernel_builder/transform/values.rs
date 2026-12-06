@@ -290,10 +290,14 @@ impl ValueFacts {
                 {
                     Some(1)
                 }
-                (Engine::Valu, _, [_, _] | [_, _, _]) if dest.is_vector() && operands_have_width(true) => {
+                (Engine::Valu, Opcode::MultiplyAdd, [_, _, _]) if dest.is_vector() && operands_have_width(true) => {
                     facts.evaluate(graph, op, &layout, false).0
                 }
-                (Engine::Alu, _, [_, _]) if dest.is_scalar() && operands_have_width(false) => {
+                (Engine::Alu | Engine::Valu, opcode, [_, _])
+                    if opcode.can_shift_to_alu()
+                        && dest.is_vector() == (op.engine == Engine::Valu)
+                        && operands_have_width(dest.is_vector()) =>
+                {
                     facts.evaluate(graph, op, &layout, false).0
                 }
                 _ => None,

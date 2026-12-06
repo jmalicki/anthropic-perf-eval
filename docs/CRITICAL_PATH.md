@@ -290,10 +290,11 @@ most three intervening vector arithmetic ops. It uses neither memory-layout
 assumptions nor emitter tags to establish the identity.
 
 Both early-bit transforms accept constants derived in the setup, including the
-tuned builder's equality mask `1`, multiplier `3 * 3`, and shift `1 << 4`.
+tuned builder's equality mask `1`, multiplier `3 * 3`, and shift `2 << 3`.
 The proof uses uniform word values in emission order and checks vector lane
 ownership. Arithmetic proofs use matching operand widths, with one exception
 for the tuned equality of two identical reads at the reserved zero address.
+Run `vector-constants` first when using both transforms in an emission plan.
 
 On the full height-10, batch-256, 16-round native SSA export at `65d011daf608`
 (`84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b`),

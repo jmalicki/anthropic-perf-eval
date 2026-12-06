@@ -982,9 +982,8 @@ fn uniform_tail_fixture(derived: bool, mixed_width_mask: bool) -> (SsaProgram, V
         emit.ops[emit.vreg_def[&one]].srcs = vec![Operand::VReg(scalar), Operand::VReg(scalar)];
         let two = emit.emit_valu(Opcode::Add, one, one);
         let three = emit.emit_valu(Opcode::Add, one, two);
-        let four = emit.emit_valu(Opcode::Add, two, two);
         let nine = emit.emit_valu(Opcode::Mul, three, three);
-        let sixteen = emit.emit_valu(Opcode::Shl, one, four);
+        let sixteen = emit.emit_valu(Opcode::Shl, two, three);
         (one, nine, sixteen)
     } else {
         (literal(&mut emit, 1), literal(&mut emit, 9), literal(&mut emit, 16))
