@@ -142,8 +142,7 @@ pub(crate) fn static_paths(ops: &[SsaOp], zero_latency_out: &HashSet<usize>) -> 
     dependency_paths(ops, zero_latency_out, None, |_, _| true).expect("dependency graph has a cycle")
 }
 
-/// The projection has two graphs so no path can use one implementation to strengthen
-/// a mandatory node and then pass that strengthening into a different implementation.
+/// Lower bounds on issue clocks and time remaining, conditional on each operation being present.
 pub(crate) fn projected_paths(
     ops: &[SsaOp],
     expansion: Option<&Expansion>,
@@ -1274,6 +1273,48 @@ mod tests {
         let paths = projected_paths(&ops, Some(&expansion), &HashSet::from([8]), &HashSet::new()).unwrap();
         assert_eq!(paths.head, [0, 1, 2, 0, 1, 1, 1, 0, 0]);
         assert_eq!(paths.tail, [0, 2, 1, 0, 1, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn projected_joins_match_or_relax_every_selected_dag() {
+        use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+        let group = || AltGroup {
+            inline_ops: vec![], outputs: vec![], address_bindings: vec![],
+            implementations: (0..2).map(|_| AltImpl { name: String::new(), ops: vec![], outputs: vec![] }).collect(),
+        };
+        let expansion = Expansion {
+            optional: vec![
+                None, Some(Optional::Impl { g: 0, k: 0 }), Some(Optional::Impl { g: 0, k: 1 }),
+                None, Some(Optional::Impl { g: 1, k: 0 }), Some(Optional::Impl { g: 1, k: 1 }), None,
+            ],
+            groups: vec![group(), group()], ..Default::default()
+        };
+        let edges = [(0,1), (0,2), (1,3), (2,3), (3,4), (3,5), (4,6), (5,6)];
+        let empty = HashSet::new();
+        for mask in 0..1 << edges.len() {
+            let mut ops: Vec<_> = (0..7).map(|id| op(id, Engine::Load, Opcode::Load, &[])).collect();
+            for (bit, &(source, target)) in edges.iter().enumerate() {
+                if mask & (1 << bit) != 0 { ops[target].dep_ids.insert(source); }
+            }
+            let inferred = projected_paths(&ops, Some(&expansion), &empty, &empty).unwrap();
+            for first in 0..2 {
+                for second in 0..2 {
+                    let active = [true, first == 0, first == 1, true, second == 0, second == 1, true];
+                    let exact = dependency_paths(&ops, &empty, None, |p, s| active[p] && active[s]).unwrap();
+                    for i in 0..7 {
+                        if active[i] {
+                            assert!(inferred.head[i] <= exact.head[i] && inferred.tail[i] <= exact.tail[i]);
+                        }
+                    }
+                }
+            }
+            if mask == (1 << edges.len()) - 1 {
+                assert_eq!((inferred.head[6], inferred.tail[0]), (4, 4));
+                let omitted = HashSet::from([1]);
+                let relaxed = projected_paths(&ops, Some(&expansion), &omitted, &empty).unwrap();
+                assert_eq!((relaxed.head[6], relaxed.tail[0]), (2, 0));
+            }
+        }
     }
 
     #[test]
