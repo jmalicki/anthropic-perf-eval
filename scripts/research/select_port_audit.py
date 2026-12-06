@@ -85,10 +85,7 @@ def project(archive, native_roles):
     # The joint builder inserts two selects around the original R9 sites.
     # Enumerate their source order, including two inserts sharing one bundle.
     positions = {
-        id(slot): (t, engine)
-        for t, bundle in enumerate(code)
-        for engine, slots in bundle.items()
-        for slot in slots
+        id(slot): (t, engine) for t, bundle in enumerate(code) for engine, slots in bundle.items() for slot in slots
     }
     additions, removals = defaultdict(list), Counter()
     for group, (high, middle, low) in enumerate(state["groups"]):
@@ -103,13 +100,9 @@ def project(archive, native_roles):
             assert joint[tick]["flow"][0][0] == "vselect"
             projected[tick] = tag
             tick += 1
-        live_slots = {
-            engine: len(slots) - removals[t, engine] for engine, slots in bundle.items()
-        }
+        live_slots = {engine: len(slots) - removals[t, engine] for engine, slots in bundle.items()}
         if any(live_slots.values()):
-            assert {
-                engine: len(slots) for engine, slots in joint[tick].items()
-            } == live_slots
+            assert {engine: len(slots) for engine, slots in joint[tick].items()} == live_slots
             if t in selected:
                 projected[tick] = selected[t]
             tick += 1
@@ -131,9 +124,7 @@ def version_pressure(calendar, births):
         starts_and_ends[last + 1] -= 1
     for version, site in births.items():
         first = 2 * site[0] + 1
-        last = max(
-            (2 * reader[0] for reader, _ in calendar.uses[version]), default=first
-        )
+        last = max((2 * reader[0] for reader, _ in calendar.uses[version]), default=first)
         starts_and_ends[first] += 1
         starts_and_ends[last + 1] -= 1
     count = 0
@@ -162,11 +153,7 @@ def census(code, tags):
         if role.startswith("R8"):
             left, right = operands[1][0], operands[2][0]
             required = {addr + lane for addr in (left, right) for lane in mask}
-            blocked = [
-                sum(addr + lane in required for addr in (left, right))
-                for lane in range(8)
-                if lane not in mask
-            ]
+            blocked = [sum(addr + lane in required for addr in (left, right)) for lane in range(8) if lane not in mask]
             pairs[right - left] += 1
             holes[sum(bool(count) for count in blocked)] += 1
             occupied[sum(blocked)] += 1
@@ -186,11 +173,7 @@ def census(code, tags):
         for role, _, _, _, _, operands, _ in records:
             if role in ("R9-tree_access", "R9-new-high"):
                 share[role] += operands[0][1] == predicate
-        readers = [
-            reader[0]
-            for lane in early[6]
-            for reader, _ in calendar.uses[early[4][lane]]
-        ]
+        readers = [reader[0] for lane in early[6] for reader, _ in calendar.uses[early[4][lane]]]
         overlap += max(readers) > late[1]
     return {
         "masks": dict(masks),
