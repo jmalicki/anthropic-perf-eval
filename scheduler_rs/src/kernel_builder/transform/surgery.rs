@@ -234,6 +234,13 @@ fn dce_live(ops: &[SsaOp], program: &SsaProgram) -> Vec<bool> {
     live
 }
 
+fn ignores_store_lane(op: &SsaOp, vector: VReg, lane: usize) -> bool {
+    op.opcode == Opcode::Vstore
+        && op.srcs.get(1) == Some(&Operand::VReg(vector))
+        && lane < u8::BITS as usize
+        && op.vstore_padding & (1 << lane) != 0
+}
+
 /// Check that every VReg an op reads (or keeps live) is defined by an earlier op: the zero
 /// register, a vector group alias whose lanes are all defined, or a lane of a defined vector.
 ///
@@ -252,7 +259,9 @@ fn check_def_before_use(ops: &[SsaOp], program: &SsaProgram) -> Result<(), Strin
                 continue;
             }
             let ok = defined.contains(&v)
-                || graph.group_lanes(v).map_or(false, |ls| ls.iter().all(|l| defined.contains(l)))
+                || graph.group_lanes(v).is_some_and(|ls| ls.iter().enumerate().all(|(lane, l)| {
+                    defined.contains(l) || ignores_store_lane(op, v, lane)
+                }))
                 || graph.element_of(v).map_or(false, |(vec, _)| defined.contains(&vec));
             if !ok {
                 return Err(match graph.def_index(v) {
@@ -833,7 +842,11 @@ impl Surgery {
                             continue;
                         }
                         if let Some(lanes) = graph.group_lanes(v) {
-                            if let Some(l) = lanes.iter().find(|&&l| Some(l) != program.zero_vreg && graph.def_index(l).is_none()) {
+                            if let Some((_, l)) = lanes.iter().enumerate().find(|&(lane, &l)| {
+                                Some(l) != program.zero_vreg
+                                    && graph.def_index(l).is_none()
+                                    && !ignores_store_lane(op, v, lane)
+                            }) {
                                 why = Some(format!(
                                     "the edit would drop lane {:?} of {:?}, which op {} reads as a vector group",
                                     l, v, op.id
