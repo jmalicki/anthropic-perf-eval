@@ -50,7 +50,7 @@ impl SignedProductParent {
 /// Chain part C (docs/research/chain-layout-plan.md): the record of the level-d node below the
 /// level-(d-2) record at p, reached by branch bits b (at d-2) and b' (at d-1,
 /// 1 on the left), starts at `p + strides[b] * (b' - 2)`. The source layout
-/// computes p from its linear stride or its validated signed-product placement.
+/// computes p from its physical linear row or its validated signed-product placement.
 /// The emitted address is
 /// `FMA(select(b, strides[1], strides[0]), lazy | !1, p)` from the grandparent's address p
 /// (R31: `lazy | !1 = b' - 2`; R38: the address equals the placement).
@@ -61,6 +61,9 @@ pub struct BilinearPlacement {
     pub source_offset: usize,
     pub source_stride: usize,
     pub source_signed_product: Option<SignedProductParent>,
+    /// Derived internally from the source packet descriptor.
+    #[serde(skip)]
+    pub(super) source_reverse_rows: bool,
 }
 
 impl BilinearPlacement {
@@ -70,9 +73,11 @@ impl BilinearPlacement {
         let child = (node - 1) / 2;
         let grand = (child - 1) / 2;
         let left = |n: usize| i64::from(n % 2 == 1);
-        let source = grand - ((1usize << (depth - 2)) - 1);
+        let source_rows = 1usize << (depth - 2);
+        let source = grand - (source_rows - 1);
+        let physical_source = if self.source_reverse_rows { source_rows - 1 - source } else { source };
         let base = self.source_signed_product.map_or_else(
-            || self.source_offset as i128 + self.source_stride as i128 * source as i128,
+            || self.source_offset as i128 + self.source_stride as i128 * physical_source as i128,
             |placement| placement.start(self.source_offset, source) as i128,
         );
         let offset = self.strides[left(child) as usize] as i128 * (left(node) - 2) as i128;
@@ -402,7 +407,7 @@ pub enum RecordLookup {
 }
 
 impl PacketRecord {
-    pub(super) fn table(&self, batch_size: usize) -> PacketTable {
+    pub(super) fn unlinked_table(&self, batch_size: usize) -> PacketTable {
         PacketTable {
             depth: self.depth, levels: if self.shared.is_some() { 3 } else { 2 },
             offset: self.tree_resident.unwrap_or(self.offset), aligned: false, reverse_rows: self.reverse_rows, unit_carry: self.unit_carry,
@@ -433,8 +438,9 @@ impl PacketRecord {
                 source_stride: 15,
                 source_signed_product: None,
                 strides: [-9, -6],
+                source_reverse_rows: false,
             }),
-            ..self.table(batch_size)
+            ..self.unlinked_table(batch_size)
         })
     }
 
@@ -740,7 +746,7 @@ impl SsaTickTockKernelBuilder {
     pub(super) fn check_tree_packet_observers(&self, ops: &[SsaOp]) -> Result<(), String> {
         let mut borrows = Vec::new();
         for record in &self.config.spec.packet_records {
-            let table = record.table(self.config.spec.batch_size);
+            let table = self.config.spec.packet_table(record);
             if let Some(lease) = record.tree_lease {
                 borrows.push((vec![table.read_location()], lease.offset, lease.offset + table.tree_words()));
             } else if record.tree_resident_restore {
@@ -749,7 +755,7 @@ impl SsaTickTockKernelBuilder {
         }
         if self.config.spec.two_hop_stored_prefix() {
             let readers = self.config.spec.packet_records.iter()
-                .map(|record| record.table(self.config.spec.batch_size).read_location()).collect();
+                .map(|record| self.config.spec.packet_table(record).read_location()).collect();
             let start = TerminalTwoHop::PREFIX_TREE_START;
             borrows.push((readers, start, start + TerminalTwoHop::PREFIX_TREE_WORDS));
         }
