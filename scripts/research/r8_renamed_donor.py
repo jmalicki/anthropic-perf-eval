@@ -175,12 +175,46 @@ def flow_tail_cut(graph):
     }
 
 
-def relaxation(graph, horizon, budget):
+def engine_cone_windows(graph, groups, head, tail, horizon):
+    """Tighten clocks by charging distinct strict ancestors or descendants per port."""
+    if any(len(members) != 1 for members in groups.members):
+        raise ValueError("expected singleton clock groups for the cone windows")
+    issue = [members[0] for members in groups.members]
+    masks = {engine: sum(1 << op.index for op in graph.ops if op.engine == engine) for engine in CAP}
+
+    def tighten(order, arcs, seed):
+        clocks = list(seed)
+        weak = [0] * graph.n
+        strict = [0] * graph.n
+        for group in order:
+            i = issue[group]
+            for neighbor, lag in arcs[group]:
+                j = issue[neighbor]
+                ancestors = weak[j] | (1 << j)
+                weak[i] |= ancestors
+                strict[i] |= ancestors if lag else strict[j]
+                clocks[i] = max(clocks[i], clocks[j] + lag)
+            for engine, cap in CAP.items():
+                count = (strict[i] & masks[engine]).bit_count()
+                clocks[i] = max(clocks[i], (count + cap - 1) // cap)
+        return clocks
+
+    first = tighten(groups.order, groups.preds, head)
+    end_distance = tighten(reversed(groups.order), groups.succs, [height - 1 for height in tail])
+    return first, [horizon - 1 - distance for distance in end_distance]
+
+
+def relaxation(graph, horizon, budget, *, capacity_cones=False):
     """A necessary fixed-engine calendar with no scratch allocation constraints."""
     from ortools.sat.python import cp_model
 
     groups = condense(graph)
-    first, last = asap(graph, groups), [horizon - tail for tail in heights(graph, groups)]
+    first, height = asap(graph, groups), heights(graph, groups)
+    last = [horizon - tail for tail in height]
+    wall_backstop = 120.0
+    if capacity_cones:
+        first, last = engine_cone_windows(graph, groups, first, height, horizon)
+        wall_backstop = 180.0
     if any(a > b for a, b in zip(first, last, strict=True)):
         return {"status": "EMPTY_WINDOW", "deterministic_time": 0.0, "horizon": horizon}
     model = cp_model.CpModel()
@@ -197,7 +231,12 @@ def relaxation(graph, horizon, budget):
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.max_deterministic_time = budget
-    solver.parameters.max_time_in_seconds = 120.0
+    solver.parameters.max_time_in_seconds = wall_backstop
+    if capacity_cones:
+        solver.parameters.use_timetable_edge_finding_in_cumulative = True
+        solver.parameters.use_overload_checker_in_cumulative = True
+        solver.parameters.use_hard_precedences_in_cumulative = True
+        solver.parameters.use_dynamic_precedence_in_disjunctive = True
     status = solver.solve(model)
     if status in (cp_model.FEASIBLE, cp_model.OPTIMAL):
         if failures := check_schedule(graph, [solver.value(clock) for clock in clocks]):
@@ -205,10 +244,15 @@ def relaxation(graph, horizon, budget):
     return {
         "status": solver.status_name(status),
         "stop": budget_stop(
-            solver.status_name(status), solver.response_proto.deterministic_time, budget, solver.wall_time, 120.0
+            solver.status_name(status),
+            solver.response_proto.deterministic_time,
+            budget,
+            solver.wall_time,
+            wall_backstop,
         ),
         "deterministic_time": solver.response_proto.deterministic_time,
         "horizon": horizon,
+        "issue_tick_choices": sum(b - a + 1 for a, b in zip(first, last, strict=True)),
     }
 
 

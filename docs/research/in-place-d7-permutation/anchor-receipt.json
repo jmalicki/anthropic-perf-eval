@@ -1,0 +1,66 @@
+{
+  "D5_queries_per_ABI": 256,
+  "actual_post_overlay_Index_spill_interval": [
+    184,
+    232
+  ],
+  "existing_D5_payload_words": 96,
+  "first_D5_query_tick": 75,
+  "full_kernel_possible_address_lane_removal_before_new_routing": 256,
+  "max_net_lane_saving_vs_ordinary_given_only_new_scalar_anchors": 235,
+  "missing_exact_early_anchor_words": 47,
+  "new_anchor_fields": 64,
+  "prefix_issue_vacancies": {
+    "arithmetic_lanes": 468,
+    "flow": 0,
+    "load": 8
+  },
+  "ready_exact_early_anchor_offsets": [
+    119,
+    143,
+    167,
+    191,
+    215,
+    239,
+    263,
+    287,
+    311,
+    335,
+    347,
+    359,
+    383,
+    407,
+    431,
+    455,
+    479
+  ],
+  "retained_old_Index_D5_table": [
+    24,
+    120
+  ],
+  "scalar_stage_STOREs_if_no_wide_packing": 160,
+  "scope": "one FMA retired in each of 32 groups, with a paid selected-anchor supply",
+  "size_five_D5_table_candidate": [
+    24,
+    184
+  ],
+  "still_live_exact_anchor_offsets_at_first_query": [
+    119,
+    143,
+    167,
+    191,
+    215,
+    239,
+    263,
+    287,
+    311,
+    335,
+    359,
+    383,
+    407,
+    431,
+    455,
+    479
+  ],
+  "total_prefix_STORE_slots_even_if_uncontested": 150
+}

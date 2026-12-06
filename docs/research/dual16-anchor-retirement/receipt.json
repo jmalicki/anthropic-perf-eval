@@ -1,0 +1,701 @@
+{
+  "source": "ff4f57c1c88cbadee419d838be1406b5d1322ed1a4e75625c4da38294c7971ae",
+  "source_slots": {
+    "load": 1720,
+    "valu": 5192,
+    "flow": 860,
+    "alu": 10518,
+    "store": 621
+  },
+  "preserved_predicate_producers": 197,
+  "fixed_store_retirement": {
+    "issues": {
+      "flow": 26,
+      "load": 60,
+      "valu": 40
+    },
+    "arithmetic": 320
+  },
+  "all_input": {
+    "source_cleanup": {
+      "whole_slots_removed": {
+        "issues": {
+          "alu": 1,
+          "flow": 9,
+          "load": 1,
+          "valu": 2
+        },
+        "arithmetic": 17
+      },
+      "frame_iterations": [
+        [
+          18866,
+          256,
+          256
+        ],
+        [
+          18898,
+          256,
+          0
+        ]
+      ],
+      "extra_frame_saves": {
+        "issues": {},
+        "arithmetic": 0
+      }
+    },
+    "oracle": {
+      "whole_slots_removed": {
+        "issues": {
+          "alu": 10,
+          "flow": 48,
+          "load": 62,
+          "store": 473,
+          "valu": 44
+        },
+        "arithmetic": 362
+      },
+      "frame_iterations": [
+        [
+          18248,
+          208,
+          208
+        ],
+        [
+          18274,
+          208,
+          0
+        ]
+      ],
+      "extra_frame_saves": {
+        "issues": {
+          "store": 6
+        },
+        "arithmetic": 0
+      }
+    },
+    "incremental": {
+      "issues": {
+        "alu": 9,
+        "flow": 39,
+        "load": 61,
+        "store": 473,
+        "valu": 42
+      },
+      "arithmetic": 345
+    },
+    "beyond_fixed_stores": {
+      "issues": {
+        "alu": 9,
+        "flow": 13,
+        "load": 1,
+        "store": 473,
+        "valu": 2
+      },
+      "arithmetic": 25
+    },
+    "newly_unused_lanes_of_retained_issues": {
+      "load": 464,
+      "store": 58
+    },
+    "supplier": {
+      "scalar_stores": 464,
+      "d5_table_fields": 64,
+      "identical_d7_staging_address_versions": 64,
+      "producers": {
+        "+": 63,
+        "load": 1
+      }
+    },
+    "full_physical_read_control": {
+      "candidates": {
+        "issues": {
+          "store": 464
+        },
+        "arithmetic": 0
+      },
+      "blocked": {
+        "issues": {
+          "store": 11
+        },
+        "arithmetic": 0
+      },
+      "removed": {
+        "issues": {
+          "store": 453
+        },
+        "arithmetic": 0
+      },
+      "increment": {
+        "issues": {
+          "alu": 9,
+          "flow": 13,
+          "load": 1,
+          "store": 453,
+          "valu": 2
+        },
+        "arithmetic": 25
+      },
+      "net": {
+        "issues": {
+          "alu": 9,
+          "flow": 39,
+          "load": 61,
+          "store": 453,
+          "valu": 42
+        },
+        "arithmetic": 345
+      }
+    },
+    "demanded_word_control": {
+      "candidates": {
+        "issues": {
+          "store": 464
+        },
+        "arithmetic": 0
+      },
+      "blocked": {
+        "issues": {},
+        "arithmetic": 0
+      },
+      "removed": {
+        "issues": {
+          "store": 464
+        },
+        "arithmetic": 0
+      },
+      "increment": {
+        "issues": {
+          "alu": 9,
+          "flow": 13,
+          "load": 1,
+          "store": 464,
+          "valu": 2
+        },
+        "arithmetic": 25
+      },
+      "net": {
+        "issues": {
+          "alu": 9,
+          "flow": 39,
+          "load": 61,
+          "store": 464,
+          "valu": 42
+        },
+        "arithmetic": 345
+      }
+    },
+    "newly_private_arithmetic": [
+      [
+        [
+          7,
+          "alu",
+          0
+        ],
+        [
+          "+",
+          443,
+          522,
+          9
+        ]
+      ],
+      [
+        [
+          8,
+          "alu",
+          1
+        ],
+        [
+          "+",
+          442,
+          443,
+          9
+        ]
+      ],
+      [
+        [
+          9,
+          "alu",
+          2
+        ],
+        [
+          "+",
+          305,
+          8,
+          1527
+        ]
+      ],
+      [
+        [
+          9,
+          "alu",
+          3
+        ],
+        [
+          "+",
+          445,
+          442,
+          9
+        ]
+      ],
+      [
+        [
+          10,
+          "alu",
+          7
+        ],
+        [
+          "+",
+          306,
+          305,
+          16
+        ]
+      ],
+      [
+        [
+          10,
+          "alu",
+          8
+        ],
+        [
+          "+",
+          444,
+          445,
+          9
+        ]
+      ],
+      [
+        [
+          11,
+          "alu",
+          11
+        ],
+        [
+          "+",
+          446,
+          444,
+          9
+        ]
+      ],
+      [
+        [
+          75,
+          "valu",
+          3
+        ],
+        [
+          "vbroadcast",
+          688,
+          402
+        ]
+      ],
+      [
+        [
+          76,
+          "valu",
+          4
+        ],
+        [
+          "+",
+          329,
+          305,
+          688
+        ]
+      ],
+      [
+        [
+          525,
+          "alu",
+          8
+        ],
+        [
+          "+",
+          1292,
+          446,
+          9
+        ]
+      ],
+      [
+        [
+          526,
+          "alu",
+          1
+        ],
+        [
+          "+",
+          1291,
+          1292,
+          9
+        ]
+      ]
+    ]
+  },
+  "source_cleanup_slots": [
+    [
+      [
+        12,
+        "load",
+        1
+      ],
+      [
+        "const",
+        422,
+        24
+      ]
+    ],
+    [
+      [
+        29,
+        "flow",
+        0
+      ],
+      [
+        "vselect",
+        326,
+        577,
+        281,
+        57
+      ]
+    ],
+    [
+      [
+        30,
+        "flow",
+        0
+      ],
+      [
+        "vselect",
+        1120,
+        361,
+        326,
+        577
+      ]
+    ],
+    [
+      [
+        66,
+        "alu",
+        2
+      ],
+      [
+        "-",
+        431,
+        422,
+        404
+      ]
+    ],
+    [
+      [
+        84,
+        "valu",
+        0
+      ],
+      [
+        "vbroadcast",
+        447,
+        431
+      ]
+    ],
+    [
+      [
+        89,
+        "flow",
+        0
+      ],
+      [
+        "vselect",
+        561,
+        377,
+        241,
+        233
+      ]
+    ],
+    [
+      [
+        90,
+        "flow",
+        0
+      ],
+      [
+        "vselect",
+        1201,
+        377,
+        321,
+        257
+      ]
+    ],
+    [
+      [
+        91,
+        "flow",
+        0
+      ],
+      [
+        "vselect",
+        641,
+        745,
+        1201,
+        561
+      ]
+    ],
+    [
+      [
+        102,
+        "valu",
+        2
+      ],
+      [
+        "&",
+        1072,
+        408,
+        9
+      ]
+    ],
+    [
+      [
+        104,
+        "flow",
+        0
+      ],
+      [
+        "vselect",
+        393,
+        826,
+        321,
+        257
+      ]
+    ],
+    [
+      [
+        802,
+        "flow",
+        0
+      ],
+      [
+        "vselect",
+        439,
+        407,
+        241,
+        233
+      ]
+    ],
+    [
+      [
+        805,
+        "flow",
+        0
+      ],
+      [
+        "vselect",
+        321,
+        407,
+        321,
+        257
+      ]
+    ],
+    [
+      [
+        819,
+        "flow",
+        0
+      ],
+      [
+        "vselect",
+        537,
+        457,
+        321,
+        439
+      ]
+    ]
+  ],
+  "source_cleanup_frame": [
+    {
+      "header": 7,
+      "protected_words": 2054,
+      "statically_checked_bundles": 889
+    },
+    {
+      "header": 8,
+      "protected_words": 2055,
+      "statically_checked_bundles": 889
+    }
+  ],
+  "additional_vector_stores": [
+    [
+      [
+        46,
+        "store",
+        0
+      ],
+      [
+        "vstore",
+        604,
+        275
+      ]
+    ],
+    [
+      [
+        60,
+        "store",
+        0
+      ],
+      [
+        "vstore",
+        557,
+        273
+      ]
+    ],
+    [
+      [
+        62,
+        "store",
+        1
+      ],
+      [
+        "vstore",
+        617,
+        455
+      ]
+    ],
+    [
+      [
+        857,
+        "store",
+        0
+      ],
+      [
+        "vstore",
+        523,
+        1366
+      ]
+    ],
+    [
+      [
+        860,
+        "store",
+        1
+      ],
+      [
+        "vstore",
+        604,
+        1358
+      ]
+    ],
+    [
+      [
+        863,
+        "store",
+        1
+      ],
+      [
+        "vstore",
+        557,
+        1414
+      ]
+    ],
+    [
+      [
+        867,
+        "store",
+        1
+      ],
+      [
+        "vstore",
+        617,
+        273
+      ]
+    ],
+    [
+      [
+        869,
+        "store",
+        1
+      ],
+      [
+        "vstore",
+        522,
+        1342
+      ]
+    ],
+    [
+      [
+        870,
+        "store",
+        0
+      ],
+      [
+        "vstore",
+        8,
+        1302
+      ]
+    ]
+  ],
+  "sampled_union_matches_all_input_slot_sets": true,
+  "sampled_union_incremental": {
+    "issues": {
+      "alu": 9,
+      "flow": 39,
+      "load": 61,
+      "store": 473,
+      "valu": 42
+    },
+    "arithmetic": 345
+  },
+  "cleaned_source": "6140c9d2808b7fa5f02a59f17c54a7feddcddfa43112d2ac5a2e541d5b348ff3",
+  "cleaned_slots": {
+    "load": 1719,
+    "valu": 5190,
+    "flow": 851,
+    "alu": 10517,
+    "store": 621
+  },
+  "oracle_slot_counts": {
+    "load": 1658,
+    "valu": 5148,
+    "flow": 812,
+    "alu": 10508,
+    "store": 148
+  },
+  "complete_memory_replays": [
+    [
+      "problem",
+      1,
+      889
+    ],
+    [
+      "problem",
+      67,
+      889
+    ],
+    [
+      "problem",
+      123,
+      889
+    ],
+    [
+      "problem",
+      9241,
+      889
+    ],
+    [
+      "upstream.tests.frozen_problem",
+      1,
+      889
+    ],
+    [
+      "upstream.tests.frozen_problem",
+      67,
+      889
+    ],
+    [
+      "upstream.tests.frozen_problem",
+      123,
+      889
+    ],
+    [
+      "upstream.tests.frozen_problem",
+      9241,
+      889
+    ]
+  ]
+}

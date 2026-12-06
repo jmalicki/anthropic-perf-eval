@@ -50,4 +50,9 @@ def solve_fixed(graph, hint, original_bundles, deterministic_time, *, workers=4,
         raise ValueError(f"fixed-instruction schedule violates the lifted graph: {errors[:4]}")
     bundles = emit(graph, schedule)
     check_identity(original_bundles, bundles)
-    return result | dict(bundles=bundles, instruction_identity=True, graph_checked=True)
+    return result | dict(
+        bundles=bundles,
+        instruction_identity=True,
+        graph_checked=True,
+        returned_hint_clocks=schedule == list(hint),
+    )
