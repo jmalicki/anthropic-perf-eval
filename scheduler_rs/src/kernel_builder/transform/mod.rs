@@ -54,6 +54,7 @@ pub mod interp;
 pub mod memory_bank_select;
 pub(crate) mod loaded_address_field;
 pub mod memory_forward;
+pub(crate) mod observed_loads;
 pub mod mirror_index;
 pub mod prune_index;
 pub(crate) mod address_cse;
@@ -122,6 +123,7 @@ pub use values::{Address, Assumption, MemoryLayout, ValueFacts};
 pub use values_only::{apply_values_only, IndexStoreSite, ValuesOnlyRule};
 
 mod address_bounds;
+mod constant_proofs;
 pub mod shared_route;
 
 #[cfg(test)]

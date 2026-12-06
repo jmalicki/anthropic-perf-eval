@@ -126,6 +126,7 @@ pub fn apply_transform_with(
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
         TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
         TransformKind::AddressCse => rule_outcome(apply_address_cse(program, layout()?)?),
+        TransformKind::ObservedVloadLanes => return Err("observed-vload-lanes runs in ComputeDependencies".into()),
         TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
         TransformKind::VectorConstantsChoice => rule_outcome(apply_vector_constant_offers(program)?),
         TransformKind::PureCse => {
@@ -258,7 +259,7 @@ impl Pass for TransformPass {
         let mut transforms = ctx.config.compiler.transforms.clone();
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
         let address_cse = transforms.contains(&TransformKind::AddressCse);
-        transforms.retain(|&transform| !matches!(transform, TransformKind::LatePureCse | TransformKind::AddressCse));
+        transforms.retain(|&transform| !matches!(transform, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes));
         let ordinal = ctx.config.compiler.route_lane_site;
         if ordinal.is_some() && !matches!(
             transforms.last(), Some(TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne)
@@ -447,6 +448,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
                         (None, TransformKind::VectorConstantsChoice) => " (no live broadcast of a derivable constant)".into(),
                         (None, TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse) => " (no eligible duplicate pure expressions)".into(),
+                        (None, TransformKind::ObservedVloadLanes) => String::new(),
                         (None, TransformKind::HashTailFold) => {
                             " (every restore's lazy word has another reader, e.g. the branch bit; values-only output?)".into()
                         }
