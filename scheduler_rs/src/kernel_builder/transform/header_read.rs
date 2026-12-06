@@ -27,7 +27,7 @@
 use std::collections::BTreeSet;
 
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{ConstEncoding, Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, sub, RuleReport};
@@ -275,6 +275,34 @@ pub(crate) fn apply_header_read(program: SsaProgram, layout: MemoryLayout) -> Re
     }
 }
 
+/// Prove a header address from the reserved zero or an explicit scalar literal.
+fn entry_header_word(graph: &SsaGraph, operand: &Operand, zero: Option<VReg>) -> Option<i64> {
+    let register = match operand {
+        Operand::Imm(0) if zero.is_some() => return Some(0),
+        Operand::VReg(register) if register.is_scalar() => *register,
+        _ => return None,
+    };
+    if Some(register) == zero {
+        return Some(0);
+    }
+
+    let producer = &graph.ops[graph.def_index(register)?];
+    let [Operand::Imm(word)] = producer.srcs.as_slice() else { return None };
+    let literal = match (producer.engine, producer.opcode, &producer.const_alternatives) {
+        (Engine::Load, Opcode::Const, None) => true,
+        (Engine::Load, Opcode::ConstChoice, Some(encodings)) => {
+            !encodings.is_empty()
+                && encodings.iter().all(|encoding| match encoding {
+                    ConstEncoding::Load => true,
+                    ConstEncoding::AddImm { value } => zero.is_some() && value == word,
+                    _ => false,
+                })
+        }
+        _ => false,
+    };
+    literal.then_some(*word)
+}
+
 /// Reuse a lane of an earlier, already live header VLOAD for a scalar load of the same
 /// entry version. Opt in separately from header-read: referring to the lane can extend
 /// the lifetime of the entire vector.
@@ -293,9 +321,18 @@ pub(crate) fn apply_header_load_forward(
     }
 
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-    let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
-    let live = graph.live();
     let grouped: BTreeSet<_> = program.vector_group_lanes.values().flatten().copied().collect();
+    let zero = program.zero_vreg;
+    if zero.is_some_and(|reg| {
+        !reg.is_scalar()
+            || graph.def_index(reg).is_some()
+            || grouped.contains(&reg)
+            || program.vector_group_lanes.contains_key(&reg)
+    }) {
+        report.refused = Some("reserved zero must be an unwritten scalar outside vector groups".into());
+        return Ok((program, report));
+    }
+    let live = graph.live();
     let header = MemLocation::block(MemRegion::Header, 0, VLEN as u32);
     // Word 7 is part of the tree in the frozen ABI.
     const COMMON_HEADER_WORDS: i64 = 7;
@@ -309,14 +346,11 @@ pub(crate) fn apply_header_load_forward(
             continue;
         }
         let [address] = op.srcs.as_slice() else { continue };
-        let word = match address {
-            Operand::VReg(reg) if reg.is_scalar() => facts.value(&graph, *reg),
-            Operand::Imm(0) if program.zero_vreg.is_some() => Some(0), // scratch 0 is reserved
-            _ => None,
-        };
-        let (Some(dest), Some(word)) = (op.dest, word) else { continue };
+        let (Some(dest), Some(word)) = (op.dest, entry_header_word(&graph, address, zero)) else { continue };
         if op.opcode == Opcode::Vload && dest.is_vector() && word == 0 && op.mem_loc == Some(header) {
-            if let Some(lanes) = program.vector_group_lanes.get(&dest) {
+            if let Some(lanes) =
+                graph.group_lanes(dest).filter(|lanes| lanes.len() == VLEN && lanes.iter().all(|lane| lane.is_scalar()))
+            {
                 source = Some((dest, lanes));
             }
         }
@@ -325,6 +359,8 @@ pub(crate) fn apply_header_load_forward(
             || grouped.contains(&dest)
             || op.keep_live.is_some()
             || op.trace_id.is_some()
+            || op.live_out
+            || op.produces_constant.is_some()
             || !(0..COMMON_HEADER_WORDS).contains(&word)
             || op.mem_loc != Some(MemLocation::word(MemRegion::Header, word))
         {
@@ -517,6 +553,53 @@ mod tests {
         let reload = outside_prefix.ops.iter_mut().find(|op| op.opcode == Opcode::Load).unwrap();
         reload.mem_loc = Some(MemLocation::word(MemRegion::Header, 7));
         assert_eq!(forward(outside_prefix).1, 0);
+    }
+
+    #[test]
+    fn refuses_defined_or_grouped_reserved_zero() {
+        let (mut defined, _, _) = forward_fixture(|_, _| {});
+        let zero = defined.zero_vreg.unwrap();
+        defined.ops.insert(0, SsaOp::new(0, Engine::Load, Opcode::Const, Some(zero), vec![Operand::Imm(1)]));
+        assert_eq!(forward(defined).1, 0);
+
+        let (mut grouped, vector, _) = forward_fixture(|_, _| {});
+        let zero = grouped.zero_vreg.unwrap();
+        grouped.vector_group_lanes.get_mut(&vector).unwrap()[0] = zero;
+        assert_eq!(forward(grouped).1, 0);
+    }
+
+    #[test]
+    fn refuses_wrong_literal_alternatives_and_live_out_loads() {
+        let (mut alternative, _, _) = forward_fixture(|_, _| {});
+        let literal = alternative.ops.iter_mut().find(|op| op.opcode == Opcode::ConstChoice).unwrap();
+        literal.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::AddImm { value: 6 }]);
+        assert_eq!(forward(alternative).1, 0);
+
+        let (mut live_out, _, _) = forward_fixture(|_, _| {});
+        let reload = live_out.ops.iter_mut().find(|op| op.opcode == Opcode::Load).unwrap();
+        reload.live_out = true;
+        assert_eq!(forward(live_out).1, 0);
+    }
+
+    #[test]
+    fn does_not_remove_a_faulting_address_cone_that_folds_to_zero() {
+        let mut computed = None;
+        let (mut program, _, _) = forward_fixture(|emit, _| {
+            let zero = emit.zero_vreg.unwrap();
+            let pointer = emit.emit_const_choice(1024);
+            emit.set_next_mem_loc(MemLocation::word(MemRegion::Tree, 0));
+            let possibly_faulting = emit.emit_load(pointer);
+            computed = Some(emit.emit_alu(Opcode::Mul, zero, possibly_faulting));
+        });
+        let reload =
+            program.ops.iter_mut().find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Header, 5))).unwrap();
+        reload.mem_loc = Some(MemLocation::word(MemRegion::Header, 0));
+        reload.srcs = vec![Operand::VReg(computed.unwrap())];
+        let n_ops = program.ops.len();
+        let (after, sites) = forward(program);
+        assert_eq!(sites, 0);
+        assert_eq!(after.ops.len(), n_ops);
+        assert_eq!(count(&after, Opcode::Load), 2);
     }
 
     #[test]
