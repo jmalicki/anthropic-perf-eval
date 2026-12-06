@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import dataclass, replace
+from math import ceil
 
 from .schedule import IssueGraph
 
@@ -96,8 +97,11 @@ def check(arm, dates, finish, capacities, pins=None):
         raise ValueError(f"{arm.name}: physical issue capacity exceeded")
 
 
-def solve_region(arms, capacities, *, horizon, budget, fixed=None, pinned=None):
-    """Share clocks by issue ID across arms while guarding all arm-specific checks."""
+def solve_region(arms, capacities, *, horizon, budget, fixed=None, pinned=None, tie_issue=None):
+    """Minimize finish, optionally breaking ties on a shared issue clock.
+
+    Clocks use source issue IDs and arm-specific constraints remain guarded.
+    """
     from ortools.sat.python import cp_model
 
     names = [a.name for a in arms]
@@ -148,7 +152,13 @@ def solve_region(arms, capacities, *, horizon, budget, fixed=None, pinned=None):
     for key, tick in zip(donor.names, donor.hint, strict=True):
         model.add_hint(clock[key], tick)
     model.add_hint(finish, max(donor.hint) + 1)
-    model.minimize(finish)
+    if tie_issue is None:
+        model.minimize(finish)
+    else:
+        if not all(tie_issue in arm.names for arm in arms):
+            raise ValueError("makespan tiebreak requires an issue shared by every arm")
+        weight = horizon + 1
+        model.minimize(weight * finish + clock[tie_issue])
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 0
@@ -163,13 +173,25 @@ def solve_region(arms, capacities, *, horizon, budget, fixed=None, pinned=None):
     if selected is not None:
         dates = [solver.value(clock[key]) for key in selected.names]
         check(selected, dates, length, capacities, pinned)
+    objective_bound = solver.best_objective_bound
+    extra = {}
+    if tie_issue is not None:
+        # Every secondary clock lies in [0, horizon - 1].
+        extra = {
+            "tie_issue": tie_issue,
+            "tie_tick": solver.value(clock[tie_issue]) if feasible else None,
+            "weighted_objective_bound": objective_bound,
+            "weighted_objective": solver.objective_value if feasible else None,
+        }
+        objective_bound = ceil((objective_bound - (horizon - 1)) / weight)
     return {
         "status": solver.status_name(status),
-        "bound": solver.best_objective_bound,
+        "bound": objective_bound,
         "cycles": length,
         "selected": selected.name if selected else None,
         "deterministic_time": solver.response_proto.deterministic_time,
         "branches": solver.num_branches,
         "conflicts": solver.num_conflicts,
         "static_bounds": floors,
+        **extra,
     }, dates

@@ -125,3 +125,22 @@ for split in (False, True):
     assert (r['status'], r['cycles'], r['implementation']) == ('OPTIMAL', 2, 'cheap')
 """
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_boundary_tiebreak_preserves_makespan_and_advances_shared_issue():
+    code = r"""
+from solver.control_dispatch.boundary import BoundaryArm, solve_region
+from solver.control_dispatch.schedule import IssueGraph
+
+ordinary = BoundaryArm("ordinary", ("before", "target"),
+                       IssueGraph(((("flow", 1),), (("valu", 1),)), ((0, 1, 1),)), (0, 0), (1, 1), (0, 1))
+packed = BoundaryArm("packed", ("before", "extra", "target"),
+                     IssueGraph(((("flow", 1),), (("flow", 1),), (("valu", 1),)), ()), (0, 0, 0), (1, 1, 1), (0, 1, 0))
+caps = {"flow": 1, "valu": 1}
+for fixed, expected, chosen in (("ordinary", 1, "ordinary"), ("packed", 0, "packed"), (None, 0, "packed")):
+    result, _ = solve_region((ordinary, packed), caps, horizon=4, budget=0.1, fixed=fixed, tie_issue="target")
+    assert (result["status"], result["bound"], result["cycles"]) == ("OPTIMAL", 2, 2)
+    assert (result["selected"], result["tie_tick"]) == (chosen, expected)
+    assert result["weighted_objective"] == result["weighted_objective_bound"] == 10 + expected
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
