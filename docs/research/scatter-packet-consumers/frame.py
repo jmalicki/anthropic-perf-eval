@@ -3,11 +3,13 @@
 from scripts.research.frame_provenance import Word, bundle_effect, commit, constant, N
 
 
-def prove(code, header_size, accesses=None, *, definite_writes=None, before_bundle=None):
+def prove(
+    code, header_size, accesses=None, *, definite_writes=None, before_bundle=None, before_effect=None, scratch_words=N
+):
     tree = header_size
     slab = tree + 2047
     hdr = [16, 2047, 256, 10, tree, slab, slab + 256, slab + 512][:header_size]
-    scratch = [constant(0)] * N
+    scratch = [constant(0)] * scratch_words
     original = [constant(v) for v in hdr] + [Word(origin=i) for i in range(tree, slab + 512)]
     memory = list(original)
     memory[slab : slab + 256] = [constant(0)] * 256
@@ -47,6 +49,8 @@ def prove(code, header_size, accesses=None, *, definite_writes=None, before_bund
                         frozenset((v * c + a + (v >> k) * g) & 0xFFFFFFFF for v in inputs)
                     )
 
+        if before_effect is not None:
+            before_effect(t, b, scratch, memory)
         ev = bundle_effect(b, scratch, memory, tick=t)
         for idx in ev.scratch_writes:
             if (t, idx) in refine:
