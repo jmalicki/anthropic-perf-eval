@@ -143,16 +143,23 @@ def splice(region, clocks, span):
     return region.tape[: region.begin] + bundles + region.tape[region.end :]
 
 
-def build(regions, fixed):
+def build(regions, fixed, *, capacity="conditional"):
+    if capacity not in {"cumulative", "common", "conditional", "affine"}:
+        raise ValueError("unknown capacity formulation")
     horizon = max(region.span for region in regions)
     model = cp_model.CpModel()
     packed = model.new_bool_var("packed")
-    span = model.new_int_var(min(max(region.caps.values()) for region in regions), horizon, "region_length")
+    common_floor = min(max(region.caps.values()) for region in regions) if capacity != "cumulative" else 1
+    span = model.new_int_var(common_floor, horizon, "region_length")
+    if capacity == "affine":
+        original_floor, packed_floor = (max(region.caps.values()) for region in regions)
+        model.add(span >= original_floor + (packed_floor - original_floor) * packed)
     intervals = defaultdict(list)
     starts = []
     for arm, (region, present) in enumerate(zip(regions, (~packed, packed), strict=True)):
         phase = {}
-        model.add(span >= max(region.caps.values())).only_enforce_if(present)
+        if capacity == "conditional":
+            model.add(span >= max(region.caps.values())).only_enforce_if(present)
         for op in region.ops:
             start = model.new_int_var(0, horizon - 1, f"clock_{arm}_{op.index}")
             box = model.new_optional_fixed_size_interval_var(start, 1, present, f"issue_{arm}_{op.index}")
@@ -182,13 +189,18 @@ def replay(tape):
     return frames, checked
 
 
-def solve(regions, fixed, budget):
-    model, packed, span, starts = build(regions, fixed)
+def configured_solver(budget):
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 0
     solver.parameters.max_deterministic_time = budget
     solver.parameters.linearization_level = 2
+    return solver
+
+
+def solve(regions, fixed, budget):
+    model, packed, span, starts = build(regions, fixed)
+    solver = configured_solver(budget)
     status = solver.solve(model)
     if status == cp_model.MODEL_INVALID:
         raise ValueError(solver.response_proto.solution_info)

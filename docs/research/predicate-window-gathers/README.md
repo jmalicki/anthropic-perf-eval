@@ -38,6 +38,19 @@ The smallest changed region has 296 common prefix bundles and 569 common suffix 
 
 The original issues 264 ALU instructions, 44 LOADs and 22 FLOW instructions in those 22 cycles. Each engine is saturated. The forced version needs 23 FLOW instructions, exactly the length CP-SAT attains. Each result passes the protected-memory proof for both headers and a full reference-output and protected-frame machine replay on two seeds per header. The proof of regional optimality fixes the incoming and outgoing schedule and the two candidate programs. [Model and replay](region.py) · [Clocks, bounds, budgets and machine receipts](region.json)
 
+## How the capacity formulation changes proof progress
+
+All four formulations keep the same cumulative constraints, optional issues, source hints, and semantic alternatives. The common floor sets the span domain to at least 22. The guarded formulation adds the per-implementation engine bound. The affine formulation expresses the same Boolean choice as `span >= 22 + packed`. We rebuilt each model at five matched deterministic budgets and checked the returned clocks. The table shows the forced early-load arm on one solver version, worker and seed.
+
+| Additional capacity information | Incumbent / bound at 0.06 units | Incumbent / bound at 0.25 units | Deterministic units to prove 23 |
+| --- | --- | --- | ---: |
+| Cumulative constraints alone | 24 / 22 | 24 / 23 | 0.6671 |
+| Common span floor | 24 / 22 | 23 / 23 | 0.2047 |
+| Common floor and guarded per-implementation bounds | 24 / 23 | 24 / 23 | 0.4382 |
+| Common floor and affine choice bound | 24 / 23 | 24 / 23 | 0.4382 |
+
+The conditional bound exposes the 23rd compulsory FLOW issue at the first checkpoint. With the common floor alone, the solver finds the 23-cycle incumbent earlier and proves the optimum with less total deterministic work. In the open arm, all four configurations immediately prove 22 from the source hint and bounds. This is evidence for collecting the incumbent and bound separately and checking each formulation on the actual open-choice model. [Comparison driver](strength.py) · [All 60 checkpoint results](strength.json)
+
 ## Which change could affect 860?
 
 Grant all eight results of every scaled-pointer gather as free, correct values at entry, including the 12 physically excluded sites. The normalized program still forces 51,569 arithmetic lanes into ticks [3, 859) at horizon 860. The 856 available ticks provide 51,360 lane slots. The 209-lane deficit implies **at least 864 cycles** under the parent study's lane-CSE and recoding assumptions. This relaxation covers any subset of the gather substitutions whose outputs are used in place of the original gather outputs. It grants the select, scratch and load for free. The 256 downstream address additions still consume their original inputs. [Normalized arithmetic accounting](../packet-recoding-proof/semantic_floor.py) · [Grant experiment](floor.py) · [Full results](floor.json)
@@ -46,7 +59,7 @@ For comparison, granting only the results of the 256 terminal address FMAs lower
 
 ## Reproduction
 
-Use the project Python environment from the repository root. The input is the physical dual16 tape archived in the parent study. The three-arm comparison uses the physical program extracted from that tape. Native SSA fixed-arm controls are tracked separately in [PR #724](https://github.com/jmalicki/anthropic-perf-eval/pull/724).
+Use the project Python environment from the repository root. The input is the physical dual16 tape archived in the parent study. The three-arm comparison uses the physical program extracted from that tape. Constructed native SSA controls independently prove 6 vs. 7 cycles with an immediate predicate and 29 vs. 28 with a delayed predicate and a dependent recurrence (original vs. forced). These fixtures check complete interpreter memory. [Native controls](https://github.com/jmalicki/anthropic-perf-eval/pull/724)
 
 ```sh
 study=docs/research/predicate-window-gathers
@@ -56,4 +69,5 @@ python "$study/experiment.py"
 python "$study/mobility.py"
 python "$study/floor.py"
 python "$study/region.py" --dtime 4
+python "$study/strength.py"
 ```
