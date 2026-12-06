@@ -61,7 +61,13 @@ def shift_successor_biases(index, ssa, groups, body, addr, displacement):
 
 
 def route(tape, ssa, report, *, fold_suffix=False, bank=False):
-    direct = report.get("direct_d5", False)
+    direct = report.get("direct_d5")
+    fingerprints = {
+        False: "6dc345552adec88410d3d5d9484adaf13b0e4208595c2b2fcaee47cd3ef9986b",
+        True: "0d1ca6377b652150ed04382f257a611690ab7e851684e355def0f4467c7802a1",
+    }
+    canonical = json.dumps(report, sort_keys=True, separators=(",", ":")).encode()
+    check(type(direct) is bool and sha256(canonical).hexdigest() == fingerprints[direct], "unexpected producer receipt")
     body = build_producer(tape, report)
     apply_readout(body, readout_patch(tape, ssa))
     index = Index(ssa)

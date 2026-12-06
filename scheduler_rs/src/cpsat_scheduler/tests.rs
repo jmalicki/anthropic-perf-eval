@@ -12,6 +12,43 @@ mod ssa_tests {
 
     #[cfg(feature = "cpsat")]
     #[test]
+    fn issue_stage_direct_call_rejects_invalid_tuning_before_building() {
+        for (target, objective) in [
+            (IssueHintTarget::Auto, CpsatObjective::MakespanTiebreak),
+            (IssueHintTarget::Explicit(-1), CpsatObjective::Makespan),
+        ] {
+            let config = SsaCpsatConfig {
+                tuning: CpsatTuning { issue_hint_target: Some(target), objective, ..Default::default() },
+                ..Default::default()
+            };
+            let error = schedule_ssa_cpsat(&[], config, SsaCpsatHints::default(), None).unwrap_err();
+            assert!(error.contains("issue_hint_target"));
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn issue_stage_skips_free_timing_cut_even_with_empty_live_ins() {
+        let mut emit = SsaEmitContext::new();
+        let a = emit.emit_const(1);
+        let b = emit.emit_const(2);
+        emit.emit_alu(Opcode::Add, a, b);
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+        for cut in [false, true] {
+            let config = SsaCpsatConfig {
+                deterministic_time_limit: Some(0.1),
+                tuning: CpsatTuning { issue_hint_target: Some(IssueHintTarget::Auto),
+                    objective: CpsatObjective::Makespan, workers: 1, ..Default::default() },
+                ..Default::default()
+            };
+            let hints = SsaCpsatHints { initial_live: cut.then_some(&[]), ..Default::default() };
+            let result = schedule_ssa_cpsat(&emit.ops, config, hints, None).unwrap().unwrap();
+            assert_eq!(result.solve_stats.unwrap().issue_hint.is_some(), !cut);
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
     fn test_ssa_cpsat_constchoice_decisions() {
         // Build a simple kernel with ConstChoice ops
         let mut emit = SsaEmitContext::new();
