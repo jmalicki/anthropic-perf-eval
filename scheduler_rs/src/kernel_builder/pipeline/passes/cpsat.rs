@@ -107,8 +107,7 @@ impl Pass for CpSatSchedulePass {
             ctx.transform_sites.push(("unit-fma-choice".into(), count));
         }
         if cpsat_config.tuning.alternating_splat && ctx.subprogram.is_none() {
-            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
-            let count = crate::kernel_builder::transform::semantic_splat::offer(ctx, first_vreg)?;
+            let count = crate::kernel_builder::transform::semantic_splat::offer(ctx, &cse_groups)?;
             ctx.transform_sites.push(("alternating-splat".into(), count));
         }
         let cpsat_pipeline_config = ctx.config.cpsat.as_ref().expect("CP-SAT config");

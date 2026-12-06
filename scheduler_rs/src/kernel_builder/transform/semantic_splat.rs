@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
+use crate::cpsat_scheduler::CseGroup;
 use crate::kernel_builder::alternating_splat;
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::pipeline::PipelineContext;
@@ -10,7 +11,7 @@ use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::graph::SsaGraph;
 
-pub(crate) fn offer(ctx: &mut PipelineContext, first_free_vreg: u32) -> Result<usize, String> {
+pub(crate) fn offer(ctx: &mut PipelineContext, shared: &[CseGroup]) -> Result<usize, String> {
     if ctx.subprogram.is_some()
         || ctx
             .ops
@@ -26,6 +27,15 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_free_vreg: u32) -> Result<u
     let placed: HashSet<_> =
         ctx.vector_group_lanes.iter().flat_map(|(&v, lanes)| std::iter::once(v).chain(lanes.iter().copied())).collect();
     let claimed: HashSet<_> = ctx.alt_groups.iter().flat_map(|group| group.inline_ops.iter().copied()).collect();
+    let earlier_templates =
+        ctx.alt_groups.iter().flat_map(|group| group.implementations.iter().flat_map(|form| &form.ops));
+    let protected: HashSet<_> = ctx
+        .ops
+        .iter()
+        .chain(earlier_templates)
+        .flat_map(|op| op.keep_live.iter().flatten().copied().chain(op.delta_vreg))
+        .chain(shared.iter().flat_map(|group| [group.true_val, group.false_val]))
+        .collect();
     let mut sources = HashSet::new();
     let mut candidates = Vec::new();
     for (index, op) in ctx.ops.iter().enumerate() {
@@ -36,6 +46,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_free_vreg: u32) -> Result<u
             || !src.is_scalar()
             || placed.contains(src)
             || placed.contains(&dest)
+            || protected.contains(&dest)
             || claimed.contains(&src_def.id)
             || claimed.contains(&op.id)
             || src_def.live_out
@@ -71,10 +82,13 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_free_vreg: u32) -> Result<u
             && !placed.contains(&dest)
             && (op.opcode == Opcode::ConstChoice
                 || graph.readers(index).iter().any(|&reader| {
-                    ctx.ops[reader].engine == Engine::Store && ctx.ops[reader].reads().any(|value| value == dest)
+                    ctx.ops[reader].engine == Engine::Store
+                        && !claimed.contains(&ctx.ops[reader].id)
+                        && ctx.ops[reader].reads().any(|value| value == dest)
                 })))
         .then_some(dest)
     });
+    let first_free_vreg = shared.iter().map(|group| group.sub_temp_vreg.id + 1).max().unwrap_or(0);
     let mut next_reg = ctx.vreg_count.max(first_free_vreg);
     let mut next_op = ctx
         .alt_groups
@@ -143,6 +157,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_free_vreg: u32) -> Result<u
     let validation = (|| {
         let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
         let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes))?;
+        expansion.check_shared_subtractions(shared, Some(&ctx.vector_group_lanes))?;
         alternating_splat::windows(&expansion.ops)?;
         if expansion
             .ops

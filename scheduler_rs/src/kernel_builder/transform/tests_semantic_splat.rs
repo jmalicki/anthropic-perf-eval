@@ -125,7 +125,7 @@ fn solve(
 ) -> (usize, usize, usize) {
     let mut ctx = fixture(pressure);
     if enable {
-        assert_eq!(super::semantic_splat::offer(&mut ctx, 0).unwrap(), CASES);
+        assert_eq!(super::semantic_splat::offer(&mut ctx, &[]).unwrap(), CASES);
     }
     let config = SsaCpsatConfig {
         deterministic_time_limit: Some(1.0),
@@ -245,4 +245,14 @@ fn whole_kernel_pipeline_offers_and_lowers_splats() {
     for (i, &value) in values.iter().enumerate() {
         assert_eq!(memory[64 + i * VLEN..64 + (i + 1) * VLEN], [value; VLEN]);
     }
+}
+
+#[test]
+fn auxiliary_only_use_leaves_that_broadcast_inline() {
+    let mut ctx = fixture(Engine::Valu);
+    let output = ctx.ops.iter().find(|op| op.opcode == Opcode::Vbroadcast).unwrap().dest.unwrap();
+    let store = ctx.ops.iter_mut().find(|op| op.opcode == Opcode::Vstore).unwrap();
+    store.keep_live = Some(vec![output]);
+    assert_eq!(super::semantic_splat::offer(&mut ctx, &[]).unwrap(), CASES - 1);
+    assert!(ctx.alt_groups.iter().all(|group| !group.outputs.contains(&output)));
 }

@@ -1960,8 +1960,7 @@ impl SsaTickTockKernelBuilder {
             if window_probe_spec.is_some() {
                 return Err(KernelBuilderError::Other("alternating splats require a whole-kernel solve".into()));
             }
-            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
-            let count = crate::kernel_builder::transform::semantic_splat::offer(&mut ctx, first_vreg)
+            let count = crate::kernel_builder::transform::semantic_splat::offer(&mut ctx, &cse_groups)
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("alternating-splat".into(), count));
         }
