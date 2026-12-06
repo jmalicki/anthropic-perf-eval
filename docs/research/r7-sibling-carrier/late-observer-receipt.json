@@ -52,42 +52,42 @@
       "status": "OPTIMAL"
     },
     "late-window": {
-      "bound": 81.0,
-      "consumed_dtime": 0.13363868573839452,
-      "issued_path_sha256": "40d0d4cf36cc1071498866058d46b634191721a6b23518bc8ee77c43e1142c35",
+      "bound": 71.0,
+      "consumed_dtime": 0.40140709939831,
+      "issued_path_sha256": "b5456e5a3e64e02ad7fa4e336a14954a833b941c2d4ee2cceaf018af85a6200d",
       "issues": {
         "alu": 93,
         "flow": 42,
         "load": 51,
         "store": 10,
-        "valu": 67
+        "valu": 66
       },
       "objective": 81,
       "replays": 8,
       "requested_dtime": 0.4,
       "selected": "late-window",
-      "status": "OPTIMAL"
+      "status": "FEASIBLE"
     },
     "open": {
       "bound": 13.0,
-      "consumed_dtime": 0.4000000960442812,
-      "issued_path_sha256": "0a708bd1c03ae648fbe3806bdeb563b6d878f9519fb4993136f43fbdd6095f16",
+      "consumed_dtime": 0.4035015289734379,
+      "issued_path_sha256": "3a13cc04b70f82575f02148213962baba3ffdc03b0cbc0ecd0b67996594f37cb",
       "issues": {
-        "alu": 66,
-        "flow": 24,
+        "alu": 90,
+        "flow": 32,
         "load": 51,
         "store": 10,
         "valu": 66
       },
-      "objective": 71,
+      "objective": 79,
       "replays": 8,
       "requested_dtime": 0.4,
-      "selected": "address",
+      "selected": "late-fma",
       "status": "FEASIBLE"
     },
     "open-with-control-hint": {
       "bound": 13.0,
-      "consumed_dtime": 0.4045021688645185,
+      "consumed_dtime": 0.40000768870177256,
       "issued_path_sha256": "ce201c75e18a9be619a732a76259b566d86842a172fb72cf5bf845132402872a",
       "issues": {
         "alu": 66,

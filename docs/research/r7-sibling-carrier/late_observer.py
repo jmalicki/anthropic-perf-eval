@@ -187,7 +187,7 @@ def fixture():
     anchor = b.select(h5, high1, high0)
     one_vec = b.vec("vbroadcast", one)
     low6 = b.vec("&", raw6, one_vec)
-    stride4 = b.vec("vbroadcast", negative_four)
+    stride4 = b.vec("vbroadcast", negative_four, mode=("address", "late-fma", "late-palette"))
     two_vec = b.vec("vbroadcast", two)
     vectors = {}
 

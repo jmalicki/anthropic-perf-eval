@@ -53,20 +53,21 @@ complete physical replays for each arm.
 | Original address | OPTIMAL | 70 / 70 | 66 | 66 | 51 | 10 | 24 | 594 |
 | Late FMA | FEASIBLE | 75 / 71 | 90 | 66 | 51 | 10 | 32 | 618 |
 | Late palette | OPTIMAL | 76 / 76 | 90 | 66 | 50 | 10 | 30 | 618 |
-| Late window | OPTIMAL | 81 / 81 | 93 | 67 | 51 | 10 | 42 | 629 |
-| Open | FEASIBLE | 71 / 13 | 66 | 66 | 51 | 10 | 24 | 594 |
+| Late window | FEASIBLE | 81 / 71 | 93 | 66 | 51 | 10 | 42 | 621 |
+| Open, late FMA | FEASIBLE | 79 / 13 | 90 | 66 | 51 | 10 | 32 | 618 |
 | Open with original hint | FEASIBLE | 70 / 13 | 66 | 66 | 51 | 10 | 24 | 594 |
 
 Each solve uses one worker, seed zero and 0.4 requested deterministic
 units. The hinted open solve uses the original arm's instruction
 dates, which cost 0.145623 deterministic units in the forced control.
 The minimum of the four forced bounds is 70. The original 70-cycle
-witness proves the minimum over the four offered shapes. Both open
-solves retain their reported FEASIBLE status.
+witness proves the minimum over the four offered shapes. The unhinted open solve returns a late FMA calendar worse than the
+forced original witness. Both open solves retain their reported
+FEASIBLE status.
 
 All late arms pay 24 scalar operations for the three sibling-select
 lanes per item. The first two add 24 pooled arithmetic lanes and
-the terminal-window version adds 35. They add eight, six and 18 FLOW
+the terminal-window version adds 27. They add eight, six and 18 FLOW
 issues, respectively. The full dual16 tape already consumes all 860
 FLOW issues available at 860 cycles. A different carrier would need
 to share or retire existing root/child selection work to make sinking
