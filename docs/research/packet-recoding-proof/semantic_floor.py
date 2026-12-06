@@ -87,7 +87,7 @@ class LaneTerms:
         return self.term("select", (cond, yes, no))
 
 
-def lift(code):
+def lift(code, *, vector_fmas=None):
     # decode validates each issue, bundle capacity, and write ambiguity before
     # we interpret scratch versions. Every bundle reads the preceding snapshot.
     terms = LaneTerms()
@@ -129,28 +129,32 @@ def lift(code):
                 else:
                     raise ValueError(f"unsupported issue {op.engine} {name}")
                 writes[word] = value
+            if vector_fmas is not None and op.engine == "valu" and name == "multiply_add":
+                vector_fmas.append(tuple(writes[word] for word in op.writes))
         scratch.update(writes)
     return terms, stores, load_addresses
 
 
 def floor(code, target):
     terms, stores, load_addresses = lift(code)
+    return account(terms, stores, load_addresses, target) | {"cycles": len(code)}
+
+
+def live_jobs(terms, stores, live_ins):
     # The store issues one tick after its last scratch operand becomes ready.
     tail = [-1] * len(terms.nodes)
     for pair in stores:
         for operand in pair:
             tail[operand] = 1
     for node in reversed(range(len(tail))):
-        if tail[node] >= 0:
+        if tail[node] >= 0 and node not in live_ins:
             for operand in terms.nodes[node][1]:
                 tail[operand] = max(tail[operand], tail[node] + 1)
 
     heads = [-1] * len(tail)
-    demand = Counter()
-    operators = Counter()
-    kinds = {}
+
     for node, (name, args) in enumerate(terms.nodes):
-        if name == "constant" or tail[node] < 0:
+        if name == "constant" or node in live_ins or tail[node] < 0:
             continue
         heads[node] = max((heads[arg] + 1 for arg in args), default=0)
         if name == "load":
@@ -161,22 +165,22 @@ def floor(code, target):
             kind = "add_immediate"
         else:
             kind = "arithmetic"
-        kinds[node] = kind
-        demand[heads[node], tail[node], kind] += 1
-        operators[name] += 1
+        yield node, heads[node], tail[node], kind
+
+
+def account(terms, stores, load_addresses, target, *, live_ins=frozenset()):
+    jobs = list(live_jobs(terms, stores, live_ins))
+    demand = Counter((head, tail, kind) for _, head, tail, kind in jobs)
+    operators = Counter(terms.nodes[node][0] for node, _, _, _ in jobs)
     capacities = {"arithmetic": CAP["alu"] + VLEN * CAP["valu"], "flow": CAP["flow"]}
     cuts = strongest_windows(demand, capacities)
     arithmetic = cuts.get("arithmetic")
     window_ops = Counter(
         terms.nodes[node][0]
-        for node, kind in kinds.items()
-        if arithmetic
-        and kind == "arithmetic"
-        and heads[node] >= arithmetic["head"]
-        and tail[node] >= arithmetic["tail"]
+        for node, head, tail, kind in jobs
+        if arithmetic and kind == "arithmetic" and head >= arithmetic["head"] and tail >= arithmetic["tail"]
     )
     return {
-        "cycles": len(code),
         "arithmetic_window_operators": dict(sorted(window_ops.items())),
         "load_address_operators": {
             name: {op: n for (engine, op), n in sorted(load_addresses.items()) if engine == name}
