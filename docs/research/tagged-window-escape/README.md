@@ -17,3 +17,27 @@ uv run pytest -q tests/test_window_escape.py
 study=docs/research/tagged-window-escape
 PYTHONPATH=. uv run python "$study/verify.py" "$TAGGED_886" "$study/receipt.json"
 ```
+
+## Let CP-SAT discover the deadline
+
+Use `--cpsat-window-escape` to enable the inference in fixed-physical retiming. It scans mandatory-engine windows with one free slot. From each pair of operations that can only escape to the left, it propagates the implied deadline to their common predecessors. If a propagated deadline makes a resource window infeasible, the makespan floor increases. A deadline proved at the model's upper horizon restricts the start domain directly. A deadline proved only at the lower horizon applies when the makespan equals that horizon. Issues with an optional engine never contribute to the window count for that engine.
+
+The benchmark runs used one worker, seed zero, the source tape as the hint, and two configured deterministic units. Each returned tape was checked symbolically under both ABIs.
+
+| Fixed physical graph | Baseline objective / bound | Inferred objective / bound | Baseline deterministic time | Inferred deterministic time |
+| --- | ---: | ---: | ---: | ---: |
+| Tagged parent cursor | 886 / 884 | 886 / 885 | 3.066940 | 3.073570 |
+| Independent reallocated table | 884 / 884 | 884 / 884 | 0.014165 | 0.014165 |
+
+On the tagged graph the H884 probe finds the overloaded LOAD prefix automatically. The H885 and H886 probes produce no deadlines. The solver starts at 885 with the original row and variable counts, while the best found schedule stays at 886. The independent graph already has a tight single-resource lower bound. The same discovery on the tagged value-dependency graph with scratch reuse edges removed finds no extra deadlines and leaves the floor at 879. The comparison does not install a bound in the freely allocated Rust SSA scheduler.
+
+Reconstruct the independent input with the reallocation commands in the cross-tick study. The driver's output includes the complete source digest, first incumbent and inferred windows. [Independent fixed tape](https://github.com/jmalicki/anthropic-perf-eval/pull/803) · [Comparison receipts](cpsat-receipt.json)
+
+```sh
+PYTHONPATH=. uv run python -m scripts.build_slot run --slot S --who window-escape --minutes 5 \
+  --purpose 'Compare inferred ALU and LOAD deadlines' -- \
+  python "$study/compare.py" "$TAGGED_886" "$OUT/tagged" --budget 2
+PYTHONPATH=. uv run python -m scripts.build_slot run --slot S --who window-escape --minutes 5 \
+  --purpose 'Verify an independent fixed calendar' -- \
+  python "$study/compare.py" "$INDEPENDENT_884" "$OUT/independent" --budget 2
+```
