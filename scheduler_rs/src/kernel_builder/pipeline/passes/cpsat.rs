@@ -87,6 +87,11 @@ impl Pass for CpSatSchedulePass {
 
         let enable_cse = cpsat_pipeline_config.enable_cse_groups;
         let mut cse_groups = if enable_cse { build_cse_groups(&ctx.ops) } else { vec![] };
+        if cpsat_config.tuning.gather_pack_choice {
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = ctx.offer_gather_pack_choices(first_vreg)?;
+            ctx.transform_sites.push(("gather-pack-choice".into(), count));
+        }
         if ctx.subprogram.is_none() && cse_groups.is_empty() {
             crate::kernel_builder::transform::rematerialize::offer(
                 &ctx.ops,
@@ -206,6 +211,7 @@ impl Pass for CpSatSchedulePass {
         // The offers describe pre-resolution operation IDs. A later pass
         // must discover its alternatives against the resolved SSA.
         if cpsat_result.alt_resolution.is_some() {
+            ctx.discard_unused_gather_pack_inputs();
             ctx.alt_groups.clear();
         }
 

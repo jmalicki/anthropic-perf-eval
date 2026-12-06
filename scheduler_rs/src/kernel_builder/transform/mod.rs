@@ -47,6 +47,8 @@ pub(crate) mod header_read;
 pub(crate) mod pointer_increments;
 pub mod cost;
 pub mod critical_path;
+#[cfg(feature = "cpsat")]
+pub(crate) mod gather_pack;
 pub mod graph;
 pub mod fused_load_window;
 pub mod hash_merge;
