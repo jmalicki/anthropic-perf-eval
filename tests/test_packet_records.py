@@ -135,6 +135,28 @@ def test_native_lookup_rejects_missing_anchor():
         build_tick_tock_kernel_ssa(**kwargs)
 
 
+def test_packet_anchor_can_address_its_target_setup_store(tmp_path):
+    options = _options(3, 136)
+    first, target = dict(plans(3))["anchored/anchor"]
+    first["anchor"]["share_staging_address"] = True
+    target["lookbehind"] = True
+    output = tmp_path / "schedule.json"
+    kwargs = args_to_build_kwargs(**options, packet_records=[first, target], output_json=str(output))
+    instructions, stats = build_tick_tock_kernel_ssa(**kwargs)
+    assert not stats["budget_exceeded"]
+    _replay(instructions, options)
+
+    graph = json.loads(output.read_text())
+    stores = [op for op in graph["ssa_ops"] if op["opcode"] == "vstore"]
+    lanes = graph["vector_group_lanes"]
+    setup_payload_words = {
+        word for op in stores if op["source_info"]["phase"] == "load_data"
+        for word in lanes.get(str(op["srcs"][1]["VReg"]["id"]), ())
+    }
+    shared = {op["srcs"][0]["VReg"]["id"] for op in stores} & setup_payload_words
+    assert len(shared) == 4
+
+
 def test_record_lease_covers_batch_256_and_restores_output():
     plan_path = Path(__file__).resolve().parents[1] / "docs/studies/stage1-shared-setup-address-897-plan.json"
     plan = json.loads(plan_path.read_text())
