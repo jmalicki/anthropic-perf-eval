@@ -12,16 +12,17 @@ from types import SimpleNamespace
 
 def main():
     from kernel_build_args import args_to_build_kwargs
-    from scheduler_rs import build_tick_tock_kernel_ssa
+    from scheduler_rs import ScratchBudgetExceeded, build_tick_tock_kernel_ssa
     from scripts.emission_record_choices import discover, verify
-    from solver.count_bounds.record_layouts import choose
+    from solver.count_bounds.record_layouts import choose, unplaced_schedule
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpsat", type=float, help="matched native deterministic budget per layout")
+    parser.add_argument("--shape", nargs=3, type=int, metavar=("HEIGHT", "BATCH", "ROUNDS"), default=(6, 136, 7))
     args = parser.parse_args()
     if args.cpsat is not None and (not math.isfinite(args.cpsat) or args.cpsat <= 0):
         parser.error("--cpsat must be finite and positive")
-    h, n, rounds = 6, 136, 7
+    h, n, rounds = args.shape
     options = dict(
         forest_height=h,
         batch_size=n,
@@ -49,12 +50,24 @@ def main():
         emit(options)
         source = json.loads(out.read_text())
         problem, recipes, scope = discover(source, rows=rows, options=options)
-        selection = choose(problem)
+        if problem is None:
+            recipes = {"native": {"packet_records": []}}
+            selection = {
+                "status": "NO_MATCH",
+                "objective": None,
+                "objective_lower": None,
+                "deterministic_time": 0.0,
+                "covers": [],
+            }
+        else:
+            selection = choose(problem)
         open_names = [name for name in recipes if any(name in cover for cover in selection["covers"])]
         arms = []
         trials = list(recipes.items())
         if args.cpsat:
-            trials = [(name, recipes[name]) for name in ("native", "packed/mirrored", "relative/parent-cursor")]
+            requested = ("native", "packed/mirrored", "relative/parent-cursor")
+            arms.extend({"name": name, "status": "unavailable"} for name in requested if name not in recipes)
+            trials = [(name, recipes[name]) for name in requested if name in recipes]
             trials += [("open:" + name, recipes[name]) for name in open_names]
         for name, recipe in trials:
             trial = options | recipe
@@ -67,7 +80,22 @@ def main():
                     cpsat_interleave=False,
                 )
             print("solving", name, file=sys.stderr, flush=True)
-            tape, stats = emit(trial)
+            graph = unplaced_schedule(options, recipe["packet_records"], out)
+            counts = {
+                e: sum(op["engine"] == e for op in graph["ssa_ops"]) for e in ("alu", "valu", "load", "store", "flow")
+            }
+            try:
+                tape, stats = emit(trial)
+            except ScratchBudgetExceeded as exc:
+                arms.append(
+                    {"name": name, "status": "scratch_budget_exceeded", "reason": str(exc), "unplaced_issues": counts}
+                )
+                continue
+            except RuntimeError as exc:
+                if not args.cpsat or "CP-SAT scheduling failed (Unknown, deterministic budget," not in str(exc):
+                    raise
+                arms.append({"name": name, "status": "unknown", "reason": str(exc), "unplaced_issues": counts})
+                continue
             result = verify(out, source, recipe["packet_records"], tape, ctx, trial)
             extra = (
                 {
@@ -81,6 +109,10 @@ def main():
             arms.append(
                 {
                     "name": name,
+                    "unplaced_issues": counts,
+                    "issues": {
+                        e: sum(len(b.get(e, ())) for b in tape) for e in ("alu", "valu", "load", "store", "flow")
+                    },
                     **extra,
                     "cycles": result["cycles"],
                     "sha256": hashlib.sha256(
@@ -92,6 +124,7 @@ def main():
         print(
             json.dumps(
                 {
+                    "shape": [h, n, rounds],
                     "scope": scope,
                     "recipes": recipes,
                     "ranking_status": selection["status"],
