@@ -1,0 +1,242 @@
+{
+  "arms": {
+    "address": {
+      "bound": 69.0,
+      "consumed_dtime": 0.11438562982874442,
+      "issued_path_sha256": "91f2d47c3f69b5b8160e977bd080f4be45e7f2166f0fc69de40f7b05e170a8d0",
+      "issues": {
+        "alu": 66,
+        "flow": 24,
+        "load": 51,
+        "store": 10,
+        "valu": 64
+      },
+      "objective": 69,
+      "replays": 8,
+      "requested_dtime": 0.4,
+      "selected": "address",
+      "status": "OPTIMAL"
+    },
+    "late-fma": {
+      "bound": 74.0,
+      "consumed_dtime": 0.17727015413510822,
+      "issued_path_sha256": "b17d16cf1accf068b84ffe4e7220198ff8057429ccaeb8e31b1c2dcdf3bbca62",
+      "issues": {
+        "alu": 90,
+        "flow": 32,
+        "load": 51,
+        "store": 10,
+        "valu": 64
+      },
+      "objective": 74,
+      "replays": 8,
+      "requested_dtime": 0.4,
+      "selected": "late-fma",
+      "status": "OPTIMAL"
+    },
+    "late-palette": {
+      "bound": 70.0,
+      "consumed_dtime": 0.4060216163820128,
+      "issued_path_sha256": "d0e7bc3e68b3f8e3ca48345c4256eebe023f23b444cc78144e5a659be56de485",
+      "issues": {
+        "alu": 90,
+        "flow": 30,
+        "load": 50,
+        "store": 10,
+        "valu": 64
+      },
+      "objective": 75,
+      "replays": 8,
+      "requested_dtime": 0.4,
+      "selected": "late-palette",
+      "status": "FEASIBLE"
+    },
+    "late-window": {
+      "bound": 80.0,
+      "consumed_dtime": 0.18792877844436012,
+      "issued_path_sha256": "90bbefee69e95177e23e1a8f25707b7735c9438d53c6be9272e58d524bd7c846",
+      "issues": {
+        "alu": 93,
+        "flow": 42,
+        "load": 51,
+        "store": 10,
+        "valu": 64
+      },
+      "objective": 80,
+      "replays": 8,
+      "requested_dtime": 0.4,
+      "selected": "late-window",
+      "status": "OPTIMAL"
+    },
+    "open": {
+      "bound": 13.0,
+      "consumed_dtime": 0.4276252931369062,
+      "issued_path_sha256": "04a25251314175366253a51ac1f5cffde88048e239d7f27676ddc2e75ebc010f",
+      "issues": {
+        "alu": 90,
+        "flow": 32,
+        "load": 51,
+        "store": 10,
+        "valu": 64
+      },
+      "objective": 75,
+      "replays": 8,
+      "requested_dtime": 0.4,
+      "selected": "late-fma",
+      "status": "FEASIBLE"
+    },
+    "open-with-control-hint": {
+      "bound": 13.0,
+      "consumed_dtime": 0.40928452551277805,
+      "issued_path_sha256": "91f2d47c3f69b5b8160e977bd080f4be45e7f2166f0fc69de40f7b05e170a8d0",
+      "issues": {
+        "alu": 66,
+        "flow": 24,
+        "load": 51,
+        "store": 10,
+        "valu": 64
+      },
+      "objective": 69,
+      "replays": 8,
+      "requested_dtime": 0.4,
+      "selected": "address",
+      "status": "FEASIBLE"
+    }
+  },
+  "palette": {
+    "direct_r10_result_user_slots": {
+      "vload": 256
+    },
+    "direct_r9_result_user_slots": {
+      "multiply_add": 32,
+      "vload": 256
+    },
+    "groups": 32,
+    "native_palette_replays": 8,
+    "r10_affine_assignments": 32,
+    "r10_unadjusted_sibling_address_span": 8,
+    "r9_affine_assignments": 8,
+    "source_seeded_exact_read_addresses": {
+      "R10": 2048,
+      "R9": 2048
+    }
+  },
+  "physical_scratch_extent": 1252,
+  "source_payloads": [
+    {
+      "abi": "problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "6de5229ab66805c134ac422d6c1febe72d15e3804b64deb606090a553b53c922",
+      "observed_loads": 256,
+      "seed": 1
+    },
+    {
+      "abi": "problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 64,
+      "distinct_pair_ranges": 64,
+      "fixture_payload_sha256": "25c7e6563a944560970a29f92a1cd4fbe241c5680af168955a274d614a776455",
+      "observed_loads": 256,
+      "seed": 67
+    },
+    {
+      "abi": "problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "9f170a929537fda09598714d71d4c9df55aa92b2b28f4fd4ad825fb22240e156",
+      "observed_loads": 256,
+      "seed": 123
+    },
+    {
+      "abi": "problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "8b52d24d4d677f16130672cdfe687ad89d3a17a7fc4b8f1c39ded223c79fdb72",
+      "observed_loads": 256,
+      "seed": 9241
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "451e730f974475418ee1521ed001d4e328e0c3ca8189e1128677dac3dc1751bb",
+      "observed_loads": 256,
+      "seed": 1
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 64,
+      "distinct_pair_ranges": 64,
+      "fixture_payload_sha256": "334e0090f97e157a0419f989580f931de487ed54a20e8f92d7487488f1dfd043",
+      "observed_loads": 256,
+      "seed": 67
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "7112511070fafe78f4032dd0369a21b02b3792f184fc72f3aba77d580598e7d3",
+      "observed_loads": 256,
+      "seed": 123
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "bdd2df5704e1e116e1501c09498013527e1f7c9a7863f68558c2d98ab9a20e42",
+      "observed_loads": 256,
+      "seed": 9241
+    }
+  ],
+  "source_sha256": "8ba50f954b5e9a384568285de24574fad4601a3256cc09bc87e82b3fabd2aac4",
+  "union_best_replayed_witness": 69,
+  "union_bound_from_fixed_arms": 69.0
+}

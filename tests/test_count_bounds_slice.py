@@ -314,6 +314,8 @@ def test_declared_symmetry_rows_with_restrictions_are_refused(tmp_path):
             sys.executable,
             str(ROOT / "generate_ssa_kernel.py"),
             *common,
+            "--cpsat-symmetry-rows",
+            "declared",
             "--choice-restrictions",
             str(path),
             "--output-json",

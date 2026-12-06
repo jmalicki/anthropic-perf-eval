@@ -1,0 +1,77 @@
+{
+  "retained_broadcast_inputs": {
+    "header_dependent_constant": 8,
+    "same_constant": 17,
+    "unresolved_scalar": 8
+  },
+  "seeds": {
+    "123": {
+      "retained_native": {
+        "arithmetic": 51692,
+        "roles": {
+          "broadcast": 231,
+          "constant/setup": 229,
+          "dead": 51,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 1280,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 493
+        },
+        "broadcast_issues": 33
+      },
+      "public": {
+        "arithmetic": 51499,
+        "roles": {
+          "broadcast": 48,
+          "constant/setup": 244,
+          "dead": 15,
+          "dispatch key": 16,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 1248,
+          "node xor": 4096,
+          "parity": 3580,
+          "select/route": 12,
+          "tree preprocessing": 512
+        },
+        "broadcast_issues": 6
+      }
+    },
+    "9241": {
+      "retained_native": {
+        "arithmetic": 51692,
+        "roles": {
+          "broadcast": 231,
+          "constant/setup": 229,
+          "dead": 69,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 1280,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 475
+        },
+        "broadcast_issues": 33
+      },
+      "public": {
+        "arithmetic": 51499,
+        "roles": {
+          "broadcast": 48,
+          "constant/setup": 241,
+          "dead": 19,
+          "dispatch key": 16,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 1248,
+          "node xor": 4096,
+          "parity": 3580,
+          "select/route": 12,
+          "tree preprocessing": 511
+        },
+        "broadcast_issues": 6
+      }
+    }
+  }
+}

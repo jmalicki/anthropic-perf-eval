@@ -1,11 +1,10 @@
 """Find checkable capacity-window conflicts among mandatory one-cycle issues."""
 
 import argparse
+from collections import Counter, defaultdict
 from heapq import heappop, heappush
 import json
 from pathlib import Path
-
-from ortools.sat import cp_model_pb2
 
 
 def _overload(jobs, capacity):
@@ -41,6 +40,22 @@ def _overload(jobs, capacity):
             heappop(available)
         tick += 1
     return None
+
+
+def saturated_windows(jobs, capacity):
+    """Yield tight windows of positive capacity with endpoints from job domains."""
+    releases = defaultdict(list)
+    for head, latest, _ in jobs:
+        releases[head].append(latest)
+    due = Counter()
+    deadlines = sorted({latest for _, latest, _ in jobs})
+    for first in sorted(releases, reverse=True):
+        due.update(releases[first])
+        required = 0
+        for last in deadlines:
+            required += due[last]
+            if first <= last and required == capacity * (last - first + 1):
+                yield first, last
 
 
 def _bounds(expression, variables):
@@ -110,6 +125,8 @@ def issue_capacity_windows(model):
 
 
 def main():
+    from ortools.sat import cp_model_pb2
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     args = parser.parse_args()

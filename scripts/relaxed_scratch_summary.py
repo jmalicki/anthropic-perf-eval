@@ -61,6 +61,7 @@ def summarize(d):
         "cpsat_scratch_budget": d.get("cpsat_scratch_budget"),
         "relaxed": bool(d.get("scratch_relaxed")),
         "lb_cycles": d.get("lb_cycles"),
+        "lb_scope": report["run"]["solver_bound_scope"],
         "capacity_floor": report["floor"]["cycles"],
         "groups_in_flight_at_peak": at_peak,
         "groups_in_flight_max": most,
@@ -78,6 +79,7 @@ COLUMNS = [
     ("scratch_size", "scratch"),
     ("cpsat_scratch_budget", "cpsat_budget"),
     ("lb_cycles", "lb_cycles"),
+    ("lb_scope", "lb_scope"),
     ("capacity_floor", "floor"),
     ("groups_in_flight_at_peak", "groups@peak"),
     ("groups_in_flight_max", "groups_max"),
@@ -107,8 +109,9 @@ def main(argv=None):
         print("  ".join(cell.ljust(w) for cell, w in zip(r, widths)))
     for path, row in rows:
         if row["relaxed"] and row["lb_cycles"] is not None:
+            proof_scope = f"scope {row['lb_scope']}" if row["lb_scope"] else "proof unverified"
             print(
-                f"{path}: relaxed run; lb_cycles {row['lb_cycles']} is CP-SAT's floor, "
+                f"{path}: relaxed run; recorded lb_cycles {row['lb_cycles']} ({proof_scope}), "
                 f"cycles {row['cycles']} is a schedule"
             )
     return 0
