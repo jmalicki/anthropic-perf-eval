@@ -62,6 +62,10 @@ def _active(row, values):
     return all(values.get(max(lit, ~lit)) == int(lit >= 0) for lit in row.enforcement_literal)
 
 
+def _in_domain(domain, value):
+    return any(lo <= value <= hi for lo, hi in zip(domain[::2], domain[1::2], strict=True))
+
+
 def _precedences(proto, jobs, values):
     """Contract scalar timing auxiliaries between the nearest resource clocks."""
     incoming = defaultdict(dict)
@@ -252,11 +256,23 @@ def prepare_priority_hint(source, *, cumulatives, assume=(), completion_budget=1
         for name, dates in _proposals(src, jobs, capacities, hinted_jobs, guide, before, after):
             finish = max(dates.values()) + 1
             report["proposals"][name] = finish
-            if best is None or finish < best[0]:
+            if (best is None or finish < best[0]) and all(
+                _in_domain(src.variables[i].domain, tick) for i, tick in dates.items()
+            ):
                 best = finish, name, dates
     except CycleError:
         return skip("CYCLIC_PROJECTION")
+    if best is None:
+        return skip("OUT_OF_DOMAIN")
     finish, name, dates = best
+    # The old end hint is an aspiration only on its original membership.
+    # A tentative value never becomes a bound in the returned optimizer.
+    cap = finish
+    if end in guide and all(guide.get(i) == value for i, value in fixed.items()):
+        cap = min(cap, guide[end])
+    end_domain = src.variables[end].domain
+    if cap < end_domain[0]:
+        return skip("OUT_OF_DOMAIN")
     checker = cp_model_pb2.CpModelProto()
     checker.CopyFrom(src)
     checker.ClearField("objective")
@@ -264,12 +280,8 @@ def prepare_priority_hint(source, *, cumulatives, assume=(), completion_budget=1
     model = load_model(checker)
     for i, value in [*fixed.items(), *dates.items()]:
         model.add(model.get_int_var_from_proto_index(i) == value)
-    # The old end hint is an aspiration only on its original membership.
-    # A tentative value never becomes a bound in the returned optimizer.
-    cap = finish
-    if end in guide and all(guide.get(i) == value for i, value in fixed.items()):
-        cap = min(cap, guide[end])
-    model.add(model.get_int_var_from_proto_index(end) <= cap)
+    if cap < end_domain[-1]:
+        model.add(model.get_int_var_from_proto_index(end) <= cap)
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 0

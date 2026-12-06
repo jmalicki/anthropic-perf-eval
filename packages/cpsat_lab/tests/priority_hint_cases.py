@@ -1,6 +1,7 @@
 """Completion keeps the original source semantics across partial clock projections."""
 
 import unittest
+from unittest.mock import patch
 
 from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
@@ -89,3 +90,59 @@ class PriorityHintCases(unittest.TestCase):
         prepared = prepare_priority_hint(original, cumulatives=[resource.index])
         self.assertEqual(prepared.report["status"], "CYCLIC_PROJECTION")
         self.assertEqual(prepared.model, original)
+
+    def test_large_guarded_lags_skip_unrepresentable_dates(self):
+        m = cp_model.CpModel()
+        clocks = [m.new_int_var(0, 20, f"clock{i}") for i in range(5)]
+        intervals = [m.new_fixed_size_interval_var(clock, 1, "") for clock in clocks]
+        resource = m.add_cumulative(intervals, [1] * 5, 5)
+        guard = m.new_bool_var("guard")
+        for before, after in zip(clocks[:-1], clocks[1:], strict=True):
+            m.add(after >= before + (1 << 61)).only_enforce_if(guard)
+        # The lag projection uses the hinted branch. The source is feasible
+        # with a false guard and every issue at tick zero.
+        m.add_hint(guard, 1)
+        end = m.new_int_var(0, 21, "end")
+        m.add_max_equality(end, [clock + 1 for clock in clocks])
+        m.minimize(end)
+        original = snapshot(m)
+        prepared = prepare_priority_hint(original, cumulatives=[resource.index])
+        self.assertEqual(prepared.report["status"], "OUT_OF_DOMAIN")
+        self.assertGreater(max(prepared.report["proposals"].values()), (1 << 63) - 1)
+        self.assertEqual(prepared.report["completion_deterministic_time"], 0)
+        self.assertEqual(prepared.assignment, ())
+        self.assertEqual(prepared.model, original)
+
+    def test_sparse_domain_hole_is_rejected_before_completion(self):
+        m = cp_model.CpModel()
+        first = m.new_constant(0)
+        second = m.new_int_var_from_domain(cp_model.Domain.from_values([0, 4]), "second")
+        intervals = [m.new_fixed_size_interval_var(clock, 1, "") for clock in (first, second)]
+        resource = m.add_cumulative(intervals, [1, 1], 1)
+        m.add(second >= first + 1)
+        end = m.new_int_var(0, 5, "end")
+        m.add_max_equality(end, [second + 1])
+        m.minimize(end)
+        original = snapshot(m)
+        prepared = prepare_priority_hint(original, cumulatives=[resource.index])
+        self.assertEqual(prepared.report["status"], "OUT_OF_DOMAIN")
+        self.assertEqual(set(prepared.report["proposals"].values()), {2})
+        self.assertEqual(prepared.report["completion_deterministic_time"], 0)
+        self.assertEqual(prepared.model, original)
+
+    def test_end_cap_below_domain_skips_and_redundant_cap_is_omitted(self):
+        for floor, ceiling, status in ((6, 7, "OUT_OF_DOMAIN"), (0, 5, "OPTIMAL"), (0, 4, "OPTIMAL")):
+            with self.subTest(floor=floor, ceiling=ceiling):
+                m = cp_model.CpModel()
+                clock = m.new_constant(4)
+                end = m.new_int_var(floor, ceiling, "end")
+                interval = m.new_fixed_size_interval_var(clock, 1, "")
+                resource = m.add_cumulative([interval], [1], 1)
+                m.minimize(end)
+                original = snapshot(m)
+                with patch.object(cp_model.CpModel, "add", autospec=True, side_effect=cp_model.CpModel.add) as add:
+                    prepared = prepare_priority_hint(original, cumulatives=[resource.index])
+                self.assertEqual(prepared.report["status"], status)
+                self.assertEqual(add.call_count, int(status == "OPTIMAL"))
+                if status == "OUT_OF_DOMAIN":
+                    self.assertEqual(prepared.model, original)
