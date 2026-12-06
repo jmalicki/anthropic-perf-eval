@@ -19,6 +19,28 @@ source and emitted instruction digests.
 R5, R7 and R9 are round numbers from data-flow attribution. The 880 also pays
 512 address lanes in R8. Its zero in R7 alone overstates its saving.
 
+## How far the issued instructions are from 860
+
+The machine can issue 12 scalar ALU operations and 6 eight-lane VALU
+operations per cycle. At 860 cycles the pooled arithmetic capacity is
+51,600 lanes. The traces give the following signed differences from that
+capacity. A positive value is work that must go away or move to another engine.
+
+| Program | Issued arithmetic lanes | Lanes above 860 capacity |
+| --- | ---: | ---: |
+| Ordinary native 883 | 52,655 | +1,055 |
+| rosadelmar 861 | 51,499 | −101 |
+| txdywy 864 | 51,665 | +65 |
+| Kiet1308 865 | 51,704 | +104 |
+| Sakauma 880 | 52,330 | +730 |
+
+Even before pooling ALU and VALU, the 861 trace fits each individual engine's
+860-cycle issue budget. It has room for 13 more ALU, 11 VALU, 36 LOAD, 286
+STORE and 11 FLOW instructions in aggregate. Whether those instructions can
+be scheduled in 860 cycles depends on their dependencies, ordering and scratch
+allocation. The 861 uses 1,156 fewer arithmetic lanes than native. Its 960-lane
+difference in R5, R7 and R9 accounts for 83% of that arithmetic difference.
+
 ## What feeds the address
 
 **R5 combines a signed digit with a selected factor.** All 256 address lanes in
