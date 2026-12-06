@@ -20,6 +20,9 @@ pub(super) struct PacketTable {
     pub tree_resident_restore: bool,
     /// Pad each record to this many words (`PacketRecord::stride`); `None` = natural width.
     pub pad_stride: Option<usize>,
+    /// Physical distance between sparse rows. `stride()` remains the stored
+    /// row width, including explicitly padded fields.
+    pub sparse_pitch: Option<usize>,
     /// Records placed relative to their grandparent's record (`PacketRecord::bilinear`).
     pub bilinear: Option<BilinearPlacement>,
     pub terminal_two_hop: bool,
@@ -316,6 +319,9 @@ pub struct PacketRecord {
     /// words are padding. A 4-word D3 record table lets bilinear D5 placements exist
     /// (docs/research/chain-layout-plan.md, stage 1).
     pub stride: Option<usize>,
+    /// Physical pitch for sparse linear rows. Setup only writes vector blocks
+    /// holding one of the row's fields.
+    pub pitch: Option<usize>,
     /// Store the whole table in tree memory at this heap offset (`offset` must then be 0),
     /// overwriting tree words that only setup reads. Permanent placement needs a memory
     /// contract that may write the tree. Set tree_resident_restore to borrow the original
@@ -380,6 +386,7 @@ impl PacketRecord {
             tree_lease: self.tree_lease,
             tree_resident_restore: self.tree_resident_restore,
             pad_stride: self.stride,
+            sparse_pitch: self.pitch,
             bilinear: self.bilinear,
             terminal_two_hop: self.terminal_two_hop,
             two_hop_stored_prefix: self.two_hop_stored_prefix,
@@ -445,9 +452,13 @@ impl PacketTable {
         }
     }
 
+    pub(super) fn pitch(self) -> usize {
+        self.sparse_pitch.unwrap_or_else(|| self.stride())
+    }
+
     /// Cancel the even part of the source stride before modular division.
     pub(super) fn carry_scale_terms(self, target_stride: u32, levels: usize) -> Option<(u32, u32)> {
-        let old_stride = self.stride() as u32;
+        let old_stride = self.pitch() as u32;
         if old_stride == 0 {
             return None;
         }
@@ -485,6 +496,9 @@ impl PacketTable {
     }
 
     pub fn read_end(self) -> usize {
+        if self.sparse_pitch.is_some() {
+            return self.offset + (self.parents() - 1) * self.pitch() + VLEN;
+        }
         if self.terminal_two_hop {
             let end = self.terminal_starts().max().unwrap() + VLEN as i64;
             return end as usize - if self.two_hop_stored_prefix { TerminalTwoHop::PREFIX_TREE_WORDS } else { 0 };
@@ -550,7 +564,59 @@ impl PacketTable {
                 (false, true) => {}
             }
         }
+        if self.sparse_pitch.is_some() {
+            let (parent, lane) = (word / self.stride(), word % self.stride());
+            return (self.region, self.offset + parent * self.pitch() + lane);
+        }
         (self.region, self.offset + word)
+    }
+
+    /// Actual vector writes and their field owners. A sparse or bilinear table
+    /// has physical block offsets. Dense offsets are logical and may cross a
+    /// storage boundary through `storage_at`.
+    pub(super) fn setup_blocks(self) -> Vec<(usize, [Option<usize>; VLEN])> {
+        let starts = self.bilinear_starts().or_else(|| {
+            self.sparse_pitch.map(|pitch| (0..self.parents()).map(|row| (self.offset + row * pitch) as i64).collect())
+        });
+        if let Some(starts) = starts {
+            let mut blocks = std::collections::BTreeMap::<usize, [Option<usize>; VLEN]>::new();
+            for (parent, &start) in starts.iter().enumerate() {
+                for field in 0..self.stride() {
+                    let position = start as usize + field;
+                    blocks.entry(position / VLEN * VLEN).or_insert([None; VLEN])[position % VLEN] =
+                        Some(parent * self.stride() + field);
+                }
+            }
+            blocks.into_iter().collect()
+        } else {
+            (0..self.stored_words()).step_by(VLEN)
+                .map(|offset| (offset, std::array::from_fn(|i| Some(offset + i)))).collect()
+        }
+    }
+
+    pub(super) fn setup_block_location(self, offset: usize) -> (MemRegion, usize) {
+        if self.sparse_pitch.is_some() || self.bilinear.is_some() {
+            (self.region, offset)
+        } else {
+            self.storage_at(offset)
+        }
+    }
+
+    /// The setup iterator is in physical order for each of these single-base
+    /// tables. Compare full writes, including padding outside the logical rows.
+    pub(super) fn setup_overlaps(self, other: Self) -> bool {
+        let starts = |table: Self| table.setup_blocks().into_iter()
+            .map(move |(offset, _)| table.setup_block_location(offset).1);
+        let mut other_starts = starts(other).peekable();
+        for start in starts(self) {
+            while other_starts.peek().is_some_and(|&right| right + VLEN <= start) {
+                other_starts.next();
+            }
+            if other_starts.peek().is_some_and(|&right| right < start + VLEN) {
+                return true;
+            }
+        }
+        false
     }
 
     pub(super) fn restore_round(self) -> Option<usize> {
@@ -559,6 +625,13 @@ impl PacketTable {
 
     pub fn read_location(self) -> MemLocation {
         let width = VLEN as u32;
+        if let Some(pitch) = self.sparse_pitch {
+            return MemLocation {
+                region: self.region,
+                offset: MemOffset::Strided { first: self.offset as i64, pitch: pitch as u32, count: self.parents() as u32 },
+                width,
+            };
+        }
         if let Some(lease) = self.tree_lease {
             let MemRegion::InputStorage { batch_size } = self.region else { unreachable!() };
             let tree_start = (lease.offset - self.read_prefix()) as i64;
@@ -620,7 +693,7 @@ impl PacketTable {
             region: self.region,
             offset: MemOffset::Range {
                 lo,
-                hi: lo + ((self.parents() - 1) * self.stride()) as i64 + 1,
+                hi: lo + ((self.parents() - 1) * self.pitch()) as i64 + 1,
             },
             width,
         }
@@ -907,24 +980,7 @@ impl SsaTickTockKernelBuilder {
 
         let mut setup_pointers = std::collections::BTreeMap::new();
         let shared_fields = table.shared.map(SharedRecord::field_map);
-        // (block, table word of each lane): a linear table stores its words in order; a
-        // bilinear table stores the aligned blocks that hold its records, other lanes zero
-        // (`check_bilinear_record` keeps those blocks clear of every other table).
-        let blocks: Vec<(usize, [Option<usize>; VLEN])> = if let Some(starts) = table.bilinear_starts() {
-            let mut blocks = std::collections::BTreeMap::<usize, [Option<usize>; VLEN]>::new();
-            for (parent, &start) in starts.iter().enumerate() {
-                for field in 0..table.stride() {
-                    let position = start as usize + field;
-                    blocks.entry(position / VLEN * VLEN).or_insert([None; VLEN])[position % VLEN] =
-                        Some(parent * table.stride() + field);
-                }
-            }
-            blocks.into_iter().collect()
-        } else {
-            (0..table.stored_words()).step_by(VLEN)
-                .map(|offset| (offset, std::array::from_fn(|i| Some(offset + i)))).collect()
-        };
-        for (offset, block_words) in blocks {
+        for (offset, block_words) in table.setup_blocks() {
             let (packet_block, lanes) = self.emit.fresh_vector_group();
             for (i, lane) in lanes.iter().copied().enumerate() {
                 let Some(word) = block_words[i] else {
@@ -984,7 +1040,7 @@ impl SsaTickTockKernelBuilder {
                 || self.config.spec.signed_revisit_table().is_some()) {
                 self.ctx.shallow_packet_words.extend(lanes);
             }
-            let (region, offset) = if table.bilinear.is_some() { (table.region, offset) } else { table.storage_at(offset) };
+            let (region, offset) = table.setup_block_location(offset);
             let base = self.packet_storage_base(region);
             let address = if offset == 0 {
                 base
@@ -1075,6 +1131,40 @@ mod tree_span_tests {
     use super::*;
 
     #[test]
+    fn sparse_pitch_separates_row_fields_and_vector_windows() {
+        let sparse = PacketTable {
+            depth: 3,
+            sparse_pitch: Some(20),
+            ..table(240, MemRegion::InputStorage { batch_size: 256 }, None)
+        };
+        assert_eq!(sparse.stride(), 3);
+        assert_eq!(sparse.pitch(), 20);
+        assert_eq!(sparse.stored_words(), 24);
+        assert_eq!(sparse.storage_at(5).1, 262);
+        assert_eq!(sparse.read_end(), 388);
+        assert_eq!(sparse.read_location().word_range(), (240, 388));
+        let read = sparse.read_location();
+        let gap = MemLocation::block(MemRegion::Values, 0, 4);
+        let first_values_lane = MemLocation::word(MemRegion::Values, 4);
+        assert!(!read.may_alias(&gap) && !gap.may_alias(&read));
+        assert!(read.may_alias(&first_values_lane) && first_values_lane.may_alias(&read));
+        let interleaved = MemLocation { offset: MemOffset::Strided { first: 248, pitch: 20, count: 8 }, ..read };
+        assert!(!read.may_alias(&interleaved) && !interleaved.may_alias(&read));
+        let overlapping = MemLocation { offset: MemOffset::Strided { first: 247, pitch: 20, count: 1 }, ..read };
+        assert!(read.may_alias(&overlapping) && overlapping.may_alias(&read));
+        let blocks = sparse.setup_blocks();
+        assert_eq!(blocks.iter().map(|(offset, _)| *offset).collect::<Vec<_>>(), [240, 256, 280, 296, 320, 336, 360, 376]);
+        assert_eq!(blocks[1].1, [None, None, None, None, Some(3), Some(4), Some(5), None]);
+
+        let dense = PacketTable { pad_stride: Some(5), ..table(80, MemRegion::Indices, None) };
+        assert!(!sparse.setup_overlaps(dense));
+        let dense = PacketTable { offset: 81, ..dense };
+        assert!(sparse.setup_overlaps(dense), "padded dense write reaches the first sparse row");
+        let gap = PacketTable { depth: 0, ..table(248, MemRegion::Indices, None) };
+        assert!(!sparse.setup_overlaps(gap));
+    }
+
+    #[test]
     fn signed_revisit_places_every_payload_in_four_saved_blocks() {
         let record: PacketRecord = serde_json::from_value(serde_json::json!({
             "depth": 3, "offset": 0, "fields": [2, 0, 1], "signed_revisit_tree_offset": 72
@@ -1150,7 +1240,7 @@ mod tree_span_tests {
     fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
         PacketTable {
             depth: 5, levels: 2, offset, aligned: false, fields: [0, 1, 2], region,
-            lookbehind: false, anchor: None, shared: None, tree_lease, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false,
+            lookbehind: false, anchor: None, shared: None, tree_lease, tree_resident_restore: false, pad_stride: None, sparse_pitch: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false,
         }
     }
 

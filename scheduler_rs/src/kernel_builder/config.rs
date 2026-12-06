@@ -594,7 +594,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, sparse_pitch: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -605,7 +605,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, sparse_pitch: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -761,13 +761,13 @@ impl ProblemSpec {
         if prefix == 0 {
             return None;
         }
-        // The rebase formula (`packet_address_reuse_terms`) assumes a linear record layout
-        // addressed from the index pointer. A bilinear table or a tree-resident table does
-        // not satisfy that assumption.
+        // Carry needs a linear layout. The sparse-pitch path also supports a
+        // checked linear destination based on the Tree pointer.
+        let sparse = self.packet_records.iter().any(|record| record.pitch.is_some());
         let next = self.carry_visit(round);
         if next
             .is_some_and(|(table, count, _)| table.depth != depth || prefix > count
-                || table.tree_lease.is_some_and(|lease| !lease.tree_first) || table.is_tree_resident()
+                || table.tree_lease.is_some_and(|lease| !lease.tree_first) || (table.is_tree_resident() && !sparse)
                 || table.bilinear.is_some())
         {
             return None;
@@ -792,7 +792,7 @@ impl ProblemSpec {
                     })
                 });
             (self.round_depth(prior) == old.depth && prior + levels == round
-                && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.stride() as u32), levels).is_some()
+                && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.pitch() as u32), levels).is_some()
                 && prefix <= eligible && read_old && joint_digit_available
                 && old.tree_lease.is_none_or(|lease| lease.tree_first)
                 && (!old.is_tree_resident() || old.tree_resident_restore)
@@ -1559,8 +1559,24 @@ impl ProblemSpec {
     }
 
     fn check_packet_records(&self) -> Result<(), String> {
+        use crate::types::VLEN;
+
         if self.packet_records.is_empty() {
             return Ok(());
+        }
+        let sparse = self.packet_records.iter().any(|record| record.pitch.is_some());
+        if sparse && 8 + self.n_nodes as u128 + 2 * self.batch_size as u128 > 1u128 << 32 {
+            return Err("sparse packet layout exceeds the machine word address space".into());
+        }
+        if sparse && (self.family_active() || self.encoded_gather_depth.is_some()
+            || self.packet_records.iter().any(|record| {
+                record.shared.is_some() || record.bilinear.is_some() || record.tree_lease.is_some()
+                    || record.signed_revisit_tree_offset.is_some() || record.terminal_two_hop
+                    || record.two_hop_stored_prefix || !record.anchor_banks.is_empty()
+                    || record.anchor_bank_count.is_some()
+            }))
+        {
+            return Err("sparse packet pitch needs linear record tables without a second bank layout".into());
         }
         // Carries require the preceding physical address to exist for all
         // checked groups. Shared layouts have a separate second lookup.
@@ -1654,6 +1670,25 @@ impl ProblemSpec {
                 }
             }
             let table = record.table(self.batch_size);
+            if let Some(pitch) = record.pitch {
+                if record.tree_resident.is_some() || record.lookbehind || record.anchor.is_some()
+                    || record.lookup != RecordLookup::Mirrored || record.continue_pointer
+                    || !(3..=VLEN).contains(&table.stride()) || pitch <= table.stride()
+                    || pitch > u32::MAX as usize
+                {
+                    return Err("sparse packet pitch needs a mirrored input table with pitch greater than its row width".into());
+                }
+                let Some(last_row) = ((1usize << record.depth) - 1).checked_mul(pitch)
+                    .and_then(|span| record.offset.checked_add(span))
+                    .filter(|&start| start <= capacity.saturating_sub(VLEN))
+                else {
+                    return Err("sparse packet full read windows leave the input lease".into());
+                };
+                let setup_end = (last_row + table.stride()).div_ceil(VLEN) * VLEN;
+                if setup_end > capacity {
+                    return Err("sparse packet setup blocks leave the input lease".into());
+                }
+            }
             if record.tree_resident_restore && record.tree_resident.is_none() {
                 return Err("tree_resident_restore needs a tree_resident packet".into());
             }
@@ -1801,11 +1836,14 @@ impl ProblemSpec {
                     .is_some_and(|((a, b), (c, d))| a < d && c < b);
                 let linear = record.bilinear.is_none() && other.bilinear.is_none()
                     && !record.terminal_two_hop && !other.terminal_two_hop;
-                if other.depth.abs_diff(record.depth) < depth_span
-                    || (table.shares_storage_with(other_table) && linear
-                        && table.offset < other_table.offset + other_table.input_words()
-                        && other_table.offset < table.offset + table.input_words())
-                    || tree_overlap
+                let input_overlap = table.shares_storage_with(other_table) && linear
+                    && if table.sparse_pitch.is_some() || other_table.sparse_pitch.is_some() {
+                        table.setup_overlaps(other_table)
+                    } else {
+                        table.offset < other_table.offset + other_table.input_words()
+                            && other_table.offset < table.offset + table.input_words()
+                    };
+                if other.depth.abs_diff(record.depth) < depth_span || input_overlap || tree_overlap
                 {
                     return Err(format!("packet records overlap at depths {} and {}", other.depth, record.depth));
                 }

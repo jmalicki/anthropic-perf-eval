@@ -1694,7 +1694,7 @@ impl SsaTickTockKernelBuilder {
         let (width, origin) = if table.terminal_two_hop && table.depth == 3 {
             (TerminalTwoHop::PITCH as i64, TerminalTwoHop::CENTER as i64)
         } else {
-            (table.stride() as i64, table.start_offset())
+            (table.pitch() as i64, table.start_offset())
         };
         let stride = self.v_constant(if mirrored { -width } else { width });
         let shift = width * ((1i64 << table.depth) - 1);
@@ -2491,7 +2491,7 @@ impl SsaTickTockKernelBuilder {
                 // Carries land in the family's table, or in the record table when the family
                 // is inactive; record users beside the family never carry (checked).
                 let (target_base, offset, stride) = match self.config.spec.carry_visit(round) {
-                    Some((next, _, _)) => (self.ctx.idx_p.unwrap(), next.start_offset() as u32, next.stride() as u32),
+                    Some((next, _, _)) => (self.packet_storage_base(next.region), next.start_offset() as u32, next.pitch() as u32),
                     None => {
                         let lane = self.config.spec.deep_pointer_mode.window_lane().unwrap_or(0);
                         (forest_p, (level_last_index(tree_depth) / 2 - lane as i64) as u32, 1)
