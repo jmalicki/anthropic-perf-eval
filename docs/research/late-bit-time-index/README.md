@@ -35,6 +35,11 @@ checkable certificate for a proof claim; this experiment produces none.
 The paired runs used OR-Tools 9.15.6755. The receipt transcribes the solver
 stdout returned by the leased process; no separate raw transcript was saved.
 
+At H124, a further four-unit pair also returned UNKNOWN: the interval model
+used 4.000012 units with 57,252 branches and 8,546 conflicts; the indexed model
+used 4.078426 units with no branches or conflicts. Its [raw solver output](h124-4.log)
+is retained. These outcomes do not establish H124 feasibility.
+
 As a source-bound sanity check, the archived `result-original` assignment has
 objective 134, chooses all seven original implementations, satisfies every
 retained difference and computed issue window, and has engine peaks exactly
