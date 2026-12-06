@@ -63,6 +63,32 @@ def test_positive_dependency_cycle_is_rejected():
         window_floor((graph,), {"alu": 1})
 
 
+def test_boundary_choice_preserves_arm_specific_absolute_deadlines():
+    code = r"""
+from solver.control_dispatch.boundary import BoundaryArm, check, solve_region
+from solver.control_dispatch.schedule import IssueGraph
+
+demands = ((("alu", 1),),) * 2
+capacities = {"alu": 1}
+arms = tuple(
+    BoundaryArm(str(i), ("a", "b"), IssueGraph(demands, (), ((i, 0),)), (0, 0), (1, 1), (i, 1 - i))
+    for i in (0, 1)
+)
+for fixed in ("0", "1", None):
+    result, dates = solve_region(arms, capacities, horizon=3, budget=0.1, fixed=fixed)
+    assert (result["status"], result["cycles"]) == ("OPTIMAL", 2)
+    arm = arms[int(result["selected"])]
+    assert dates == list(arm.hint)
+    try:
+        check(arm, dates[::-1], 2, capacities)
+    except ValueError as err:
+        assert "absolute issue deadline" in str(err)
+    else:
+        raise AssertionError("invalid absolute deadline accepted")
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
 def test_open_choice_keeps_original_when_it_wins():
     # OR-Tools must never be imported in pytest's parent process.
     code = r"""

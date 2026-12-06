@@ -17,6 +17,13 @@ class BoundaryArm:
     tail: tuple[int, ...]
     hint: tuple[int, ...]
 
+    def __post_init__(self):
+        if any(
+            type(i) is not int or not 0 <= i < len(self.names) or type(deadline) is not int
+            for i, deadline in self.graph.latest
+        ):
+            raise ValueError(f"{self.name}: invalid absolute issue deadline")
+
     def anchoring(self, pinned):
         """Pin selected issue clocks as an explicitly restricted timing control."""
         return replace(
@@ -75,6 +82,8 @@ def check(arm, dates, finish, capacities, pins=None):
         not low <= tick <= finish - late for low, tick, late in zip(arm.release, dates, arm.tail, strict=True)
     ):
         raise ValueError(f"{arm.name}: boundary dataflow window violated")
+    if any(dates[i] > latest for i, latest in arm.graph.latest):
+        raise ValueError(f"{arm.name}: absolute issue deadline violated")
     if any(dates[b] < dates[a] + lag for a, b, lag in arm.graph.edges):
         raise ValueError(f"{arm.name}: a source scratch, memory or case-order edge was violated")
     if any(tick != pins.get(key, tick) for key, tick in zip(arm.names, dates, strict=True)):
@@ -124,6 +133,8 @@ def solve_region(arms, capacities, *, horizon, budget, fixed=None, pinned=None):
                 model.add(issue == pinned[key]).only_enforce_if(guard)
         for a, b, lag in arm.graph.edges:
             model.add(times[b] >= times[a] + lag).only_enforce_if(guard)
+        for i, latest in arm.graph.latest:
+            model.add(times[i] <= latest).only_enforce_if(guard)
         for engine, jobs in groups.items():
             boxes, demands = zip(*jobs, strict=True)
             model.add_cumulative(boxes, demands, capacities[engine])
