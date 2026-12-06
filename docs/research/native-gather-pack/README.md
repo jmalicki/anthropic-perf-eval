@@ -40,6 +40,21 @@ All three interleaved runs consumed more than the configured deterministic limit
 
 With the clock bounds from [#758](https://github.com/jmalicki/anthropic-perf-eval/pull/758) and the gather choices from [#759](https://github.com/jmalicki/anthropic-perf-eval/pull/759), the ALU and VALU capacity row requires 52,629 ALU-equivalent lanes to issue in cycles `[1, H − 1)`, at 60 lanes per cycle. A makespan of 879 supplies 52,620 lanes, nine too few, so the combined model has a lower bound of 880. At 880 the row has 51 lanes of slack. At 860 only 51,480 lanes fit, a shortfall of 1,149. This is a capacity proof from the combined export. Its model was byte-identical before and after the explicit scratch-input change in #759 (`198d792b2c659cd0c5f8b885ea572676959ee242dbae3b04ddca561e28301161`, SHA-256).
 
+With this row enabled, native CP-SAT returned 883 with bound 880 in 12.001493
+deterministic units, versus 883 with bound 879 in 12.000065 without it.
+The 883-cycle tape is byte-identical and replayed on both ABIs and seeds.
+The lower bound moved while the schedule stayed the same.
+
+A separate test gave presolve the known 883-cycle upper bound directly.
+On the combined export above, set the upper endpoint of the sole objective
+variable's domain to the verified hint value 883, leaving the complete hint
+and all constraints intact. Run the native solver with the same parameters.
+Its initial makespan interval changed from [880, 12217] to [880, 883]; both
+solves then had the same incumbent and remaining [880, 882] search interval.
+At 12.000471 deterministic units the upper-bound treatment returned 883/880
+with the same solution fingerprint. Earlier access to the incumbent narrowed
+presolve domains but did not close another cycle in this comparison.
+
 ## Reproduction
 
 Use a full checkout with this branch and the changes from [#756](https://github.com/jmalicki/anthropic-perf-eval/pull/756) integrated, then install the release extension with `scripts/build_scheduler_rs.sh --release`. For the recorded experiment the [driver](run.py) expands the committed graded plan with the native option overrides in `compile_native`. The `ssa` arm exports the matching transformed SSA before scheduling. The native builder verifies the certificate against the SSA on import. With the compiler and solver versions above, the measured certificate has SHA-256 `7b88140cdbeb0d1ae487be195ca322e3c5efbb3d44b144be759b47e14f721293`.

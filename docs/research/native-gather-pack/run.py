@@ -160,7 +160,7 @@ def run_cold(args):
         response_path = output / "response.pb"
         model_path.write_bytes(arm.SerializeToString())
         with (output / "run.log").open("w") as log:
-            subprocess.run(
+            result = subprocess.run(
                 [
                     args.sat_runner,
                     f"--input={model_path}",
@@ -168,11 +168,18 @@ def run_cold(args):
                     f"--params={params}",
                     "--force_interleave_search=true",
                 ],
-                check=True,
+                check=False,
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
+        # Standalone sat_runner uses SAT-competition exit codes for solved models.
+        if result.returncode not in (0, 10, 20):
+            result.check_returncode()
         response = cp_model_pb2.CpSolverResponse.FromString(response_path.read_bytes())
+        if result.returncode == 10 and response.status not in (cp_model_pb2.FEASIBLE, cp_model_pb2.OPTIMAL):
+            raise ValueError("sat_runner reported feasibility without a feasible response")
+        if result.returncode == 20 and response.status != cp_model_pb2.INFEASIBLE:
+            raise ValueError("sat_runner reported infeasibility without an infeasible response")
         incumbent = response.objective_value if response.solution else None
         bound = response.best_objective_bound
         receipt = {
