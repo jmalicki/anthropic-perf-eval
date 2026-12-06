@@ -175,6 +175,14 @@ fn offer_impl(
                 op.engine == Engine::Valu && op.opcode.can_shift_to_alu()
             })
     };
+    for (i, op) in ctx.ops.iter().enumerate() {
+        if maybe_elided(i, op) {
+            ordered.insert(op.id);
+            if let Some(source) = op.srcs.first().and_then(Operand::as_vreg).and_then(|reg| graph.def_op(reg)) {
+                ordered.insert(source.id);
+            }
+        }
+    }
     let mut providers = BTreeMap::new();
     let ordinary = |op: &SsaOp, dest: VReg| {
         supported(op, dest)

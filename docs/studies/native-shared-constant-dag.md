@@ -10,13 +10,13 @@ A literal-backed vector broadcast can keep its original issue path or derive the
 
 ## Paid controls
 
-Each reduced fixture stores the exact words to addresses 29 and 31. Whole-memory replay checks three unrelated input images for every arm. The warm case has independent original arithmetic chains for the two targets. The cold control has nearer explicit literal operands and one scalar ALU slot per tick. The forced shared arm selects the same optional producer for both outputs and checks that the materialized program contains that producer exactly once.
+Each reduced fixture stores the exact words to addresses 29 and 31. Whole-memory replay checks three unrelated input images for every arm. The warm case has independent original arithmetic chains for the two targets. The cold control has nearer explicit literal operands and one scalar ALU slot per tick. The forced shared arm selects one helper and consumer recipes that depend only on existing entry literals and that helper. The materialized program contains that producer exactly once.
 
 | Case | Mode | Cycles / bound | ALU issues | Total issues | Deterministic work |
 | --- | --- | ---: | ---: | ---: | ---: |
 | Warm | Original | 5 / 5 | 4 | 12 | 0.0001770294 |
-| Warm | Forced shared | 4 / 4 | 3 | 11 | 0.0000223379 |
-| Warm | Open | 3 / 3 | 1 | 10 | 0.0069091375 |
+| Warm | Forced shared | 4 / 4 | 3 | 11 | 0.0000207249 |
+| Warm | Open | 3 / 3 | 1 | 10 | 0.0086791289 |
 | Cold | Original | 4 / 4 | 2 | 10 | 0.0006980969 |
 | Cold | Forced shared | 5 / 5 | 3 | 11 | 0.0000409602 |
 | Cold | Open | 3 / 3 | 1 | 10 | 0.0051375014 |
@@ -28,6 +28,8 @@ The ordinary height-4, batch-16, three-round calibration proves 53 cycles with a
 ## Full 883 control
 
 The full graded plan with the default shifts and no separate Boolean FMA offers admits two groups. One offers direct vector arithmetic to supply 4. The other can replace the literal LOAD/FLOW and VBROADCAST of 16,896 with the exact vector operation `33 << 9`, using the earlier SSA vectors. The original and open calendars both return **883 / 880** at requested deterministic time 4. They consume 4.00109 and 4.00016 units respectively. The open solution chooses the original implementation in both groups. The physical tapes are byte-identical at ordered instruction SHA-256 `4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b`. Each issues 10,471 ALU, 5,273 VALU, 1,655 LOAD, 861 FLOW and 95 STORE, including the LOAD of 16,896 at tick 4. Complete symbolic memory checks and eight reference and frame replays pass. [Fixed-calendar reference witness](https://github.com/jmalicki/anthropic-perf-eval/pull/791)
+
+A separate forced check fixes the 16,896 derivation, the other group to its original arm, the original binary encoding decisions and body clocks at or after tick 24. With the horizon fixed to 883, CP-SAT finds a feasible assignment at 0.0121642 deterministic units. Native replay checks all 71,181 coordinates against the exact open model, SHA-256 `b9d2468095b39b7cbc5a2c3633b88a0b44627476955c3f27705f2e02a896de89`, then lowers the shift at tick 5. The result issues 1,654 LOADs. ALU, VALU, FLOW and STORE totals match the original. The complete symbolic memory check and eight full reference and frame replays pass. The forced tape's ordered instruction SHA-256 is `af83fcad8a18164812ee408ab629b8e57eab21fd1b3be6fb7acd67333437915b`.
 
 ## Reproduce
 

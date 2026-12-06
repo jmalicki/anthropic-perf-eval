@@ -64,6 +64,23 @@ pub(super) fn valid_literal_menus(graph: &SsaGraph, facts: &ValueFacts) -> bool 
             let Some(value) = op.dest.and_then(|dest| facts.value(graph, dest)).map(|v| v as u32) else {
                 return false;
             };
+            let encodings = op.const_alternatives.as_deref().unwrap_or(&[]);
+            let has_arithmetic = encodings.iter().any(|encoding| encoding.alu_opcode().is_some());
+            if has_arithmetic {
+                let [ConstEncoding::Load, ConstEncoding::AddImm { .. }, arithmetic @ ..] = encodings else {
+                    return false;
+                };
+                if arithmetic.iter().any(|encoding| encoding.alu_opcode().is_none()) {
+                    return false;
+                }
+            } else if !matches!(
+                encodings,
+                [] | [ConstEncoding::Load]
+                    | [ConstEncoding::AddImm { .. }]
+                    | [ConstEncoding::Load, ConstEncoding::AddImm { .. }]
+            ) {
+                return false;
+            }
             if !op.const_alternatives.iter().flatten().all(|encoding| match encoding {
                 ConstEncoding::Load => true,
                 ConstEncoding::AddImm { value: addend } => *addend as u32 == value,
@@ -76,8 +93,8 @@ pub(super) fn valid_literal_menus(graph: &SsaGraph, facts: &ValueFacts) -> bool 
                         return false;
                     }
                     let supported = [a, b].into_iter().all(|word| {
-                        named.get(&word).is_some_and(|reg: &crate::types::VReg| {
-                            reg.is_scalar() && facts.value(graph, *reg).is_some_and(|v| v as u32 == word as u32)
+                        named.get(&word).copied().flatten().is_some_and(|reg: crate::types::VReg| {
+                            reg.is_scalar() && facts.value(graph, reg).is_some_and(|v| v as u32 == word as u32)
                         })
                     });
                     supported && (Recipe { opcode, operands: [a as u32, b as u32] }).result() == value
@@ -86,8 +103,8 @@ pub(super) fn valid_literal_menus(graph: &SsaGraph, facts: &ValueFacts) -> bool 
                 return false;
             }
         }
-        if let (Some(value), Some(dest)) = (op.produces_constant, op.dest) {
-            named.entry(value).or_insert(dest);
+        if let Some(value) = op.produces_constant {
+            named.entry(value).or_insert(op.dest);
         }
     }
     true
@@ -259,15 +276,27 @@ mod native {
             Some(&ctx.vector_group_lanes),
         )
         .unwrap();
+        let entry_word = |reg| {
+            Some(reg) == ctx.zero_vreg
+                || ctx.vreg_def.get(&reg).is_some_and(|id| {
+                    ctx.ops.iter().any(|op| op.id == *id && matches!(op.opcode, Opcode::Const | Opcode::ConstChoice))
+                })
+        };
         expanded.optional[len..ctx.ops.len()]
             .iter()
             .enumerate()
             .filter_map(|(i, optional)| {
                 let Some(Optional::Producer { readers }) = optional else { panic!("setup must be optional") };
+                let producer = &ctx.ops[len + i];
+                if !producer.reads().all(entry_word) {
+                    return None;
+                }
                 let mut modes = vec![0; ctx.alt_groups.len()];
                 for reader in readers {
                     if let Some(Optional::Impl { g, k }) = expanded.optional[*reader] {
-                        modes[g] = k;
+                        if expanded.ops[*reader].reads().all(|reg| Some(reg) == producer.dest || entry_word(reg)) {
+                            modes[g] = k;
+                        }
                     }
                 }
                 modes.iter().all(|&mode| mode != 0).then_some((len + i, modes))
@@ -360,6 +389,22 @@ mod native {
         producer.const_alternatives.as_mut().unwrap().push(ConstEncoding::Mul { a_value: 33, b_value: 33 });
         assert_eq!(offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None, None).unwrap(), 0);
         assert!(ctx.alt_groups.is_empty());
+
+        let (mut ctx, _, _, _) = literal_fixture();
+        let producer =
+            ctx.ops.iter_mut().find(|op| op.produces_constant == Some(9) && op.opcode == Opcode::ConstChoice).unwrap();
+        producer.const_alternatives.as_mut().unwrap().push(ConstEncoding::Load);
+        assert_eq!(offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None, None).unwrap(), 0);
+
+        let (mut ctx, _, _, _) = literal_fixture();
+        let producer =
+            ctx.ops.iter_mut().find(|op| op.produces_constant == Some(24) && op.opcode == Opcode::ConstChoice).unwrap();
+        producer.const_alternatives.as_mut().unwrap().push(ConstEncoding::Sub { a_value: 33, b_value: 9 });
+        let mut tagged_store = ctx.ops.last().unwrap().clone();
+        tagged_store.id += 1;
+        tagged_store.produces_constant = Some(33);
+        ctx.ops.insert(0, tagged_store);
+        assert_eq!(offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None, None).unwrap(), 0);
     }
 
     #[test]
@@ -393,6 +438,37 @@ mod native {
             ctx.zero_vreg,
             Some(&ctx.vector_group_lanes),
         );
+        assert_eq!(offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None, None).unwrap(), 0);
+        assert!(ctx.alt_groups.is_empty());
+    }
+
+    #[test]
+    fn protects_the_scalar_producer_of_an_eliminable_broadcast() {
+        let mut e = SsaEmitContext::new();
+        e.reserve_zero_vreg();
+        let four = e.emit_const_choice(4);
+        let five = e.emit_const_choice(5);
+        let scalar = e.emit_alu(Opcode::Add, four, five);
+        let vector = e.emit_vbroadcast(scalar);
+        let sum = e.emit_valu(Opcode::Add, vector, vector);
+        e.emit_store(scalar, five);
+        e.ops.last_mut().unwrap().mem_loc = Some(MemLocation::block(MemRegion::Tree, 1, 1));
+        let output = e.emit_const_choice(40);
+        e.emit_vstore(output, sum);
+        e.ops.last_mut().unwrap().mem_loc = Some(MemLocation::block(MemRegion::Tree, 32, VLEN as u32));
+        let program = SsaProgram {
+            ops: e.ops,
+            vreg_def: e.vreg_def,
+            vreg_count: e.next_vreg_id,
+            const_alternatives: e.const_alternatives,
+            zero_vreg: e.zero_vreg,
+            vector_group_lanes: e.vector_group_lanes,
+        };
+        let mut config = PipelineConfig::default();
+        config.compiler.enable_valu_shift = true;
+        config.cpsat = Some(CpSatPipelineConfig { enable_vbroadcast_elimination: true, ..Default::default() });
+        let mut ctx = PipelineContext::new(program, config);
+        ctx.run_unplaced_pipeline(false).unwrap();
         assert_eq!(offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None, None).unwrap(), 0);
         assert!(ctx.alt_groups.is_empty());
     }
