@@ -331,6 +331,7 @@ EMISSION_DEFAULTS = {
     "packet_child_shared_bank_sites": None,
     "packet_child_dedicated_bank": False,
     "relax_dead_sink_waw": False,
+    "allow_ordered_store_ties": False,
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
@@ -585,6 +586,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Maximum number of discovered packet-grandchild-bank sites")
     group.add_argument("--packet-child-dedicated-bank", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Give selected packet children a reload bank separate from the grandchild banks.")
+    group.add_argument("--allow-ordered-store-ties", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Allow overlapping STOREs to share a cycle in original write order.")
     group.add_argument("--relax-dead-sink-waw", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Relax sink-only output dependencies before a proven unobserved restore.")
     group.add_argument("--packet-child-shared-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
@@ -759,7 +762,7 @@ def emission_options(get) -> dict:
         if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
         options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
-    for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw"):
+    for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw", "allow_ordered_store_ties"):
         value = get(name, None)
         if value is None and isinstance(plan, dict):
             value = plan.get(name, plan.get("build_options", {}).get(name))

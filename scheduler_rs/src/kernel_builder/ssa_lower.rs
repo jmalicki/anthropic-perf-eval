@@ -666,6 +666,7 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
 
     // Post-pass: emit trace_input/trace_output debug ops for ops with trace_id
     emit_trace_debug_ops(&mut result, ctx);
+    super::memory_deps::check_ordered_store_slots(ctx.ssa_ops, &result)?;
 
     Ok(result)
 }
