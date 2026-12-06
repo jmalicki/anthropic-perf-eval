@@ -1,0 +1,628 @@
+{
+  "ortools": "9.15.6755",
+  "deterministic_budget": 1,
+  "workers": 1,
+  "seed": 0,
+  "runs": [
+    {
+      "profile": "normalized_input",
+      "arm": "original",
+      "source_sha256": "a9f683debc50b6e3061b72f1c77a5a51dcc8365f125da900f66d1de6a795784c",
+      "executions": 64,
+      "common": [
+        [
+          0,
+          "alu",
+          [
+            "*",
+            40,
+            1,
+            14
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            "+",
+            41,
+            40,
+            15
+          ]
+        ],
+        [
+          2,
+          "alu",
+          [
+            "^",
+            42,
+            41,
+            4
+          ]
+        ],
+        [
+          3,
+          "alu",
+          [
+            "+",
+            43,
+            42,
+            1
+          ]
+        ],
+        [
+          0,
+          "alu",
+          [
+            "+",
+            50,
+            2,
+            10
+          ]
+        ],
+        [
+          0,
+          "alu",
+          [
+            "+",
+            51,
+            3,
+            11
+          ]
+        ],
+        [
+          3,
+          "flow",
+          [
+            "jump_indirect",
+            50
+          ]
+        ],
+        [
+          6,
+          "alu",
+          [
+            "+",
+            62,
+            60,
+            61
+          ]
+        ]
+      ],
+      "families": [
+        [
+          32,
+          4
+        ],
+        [
+          36,
+          5
+        ]
+      ],
+      "status": "OPTIMAL",
+      "implementation": "original",
+      "cycles": 7,
+      "bound": 7.0,
+      "window_bounds": {
+        "original": 7
+      },
+      "deterministic": 8.337060000000005e-05,
+      "branches": 1
+    },
+    {
+      "profile": "normalized_input",
+      "arm": "fused",
+      "source_sha256": "1368169b08029478445c93baba3544b9aca82703d24e295180440c4f31aad970",
+      "executions": 64,
+      "common": [
+        [
+          0,
+          "alu",
+          [
+            "*",
+            40,
+            1,
+            14
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            "+",
+            41,
+            40,
+            15
+          ]
+        ],
+        [
+          2,
+          "alu",
+          [
+            "^",
+            42,
+            41,
+            4
+          ]
+        ],
+        [
+          3,
+          "alu",
+          [
+            "+",
+            43,
+            42,
+            1
+          ]
+        ],
+        [
+          0,
+          "alu",
+          [
+            "*",
+            48,
+            2,
+            12
+          ]
+        ],
+        [
+          0,
+          "alu",
+          [
+            "+",
+            49,
+            3,
+            10
+          ]
+        ],
+        [
+          2,
+          "alu",
+          [
+            "+",
+            50,
+            48,
+            49
+          ]
+        ],
+        [
+          3,
+          "flow",
+          [
+            "jump_indirect",
+            50
+          ]
+        ],
+        [
+          5,
+          "alu",
+          [
+            "+",
+            62,
+            60,
+            61
+          ]
+        ]
+      ],
+      "families": [
+        [
+          32,
+          4
+        ]
+      ],
+      "status": "OPTIMAL",
+      "implementation": "fused",
+      "cycles": 6,
+      "bound": 6.0,
+      "window_bounds": {
+        "fused": 6
+      },
+      "deterministic": 5.9312600000000005e-05,
+      "branches": 1
+    },
+    {
+      "profile": "normalized_input",
+      "arm": "open",
+      "source_sha256": "1368169b08029478445c93baba3544b9aca82703d24e295180440c4f31aad970",
+      "executions": 64,
+      "common": [
+        [
+          0,
+          "alu",
+          [
+            "*",
+            40,
+            1,
+            14
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            "+",
+            41,
+            40,
+            15
+          ]
+        ],
+        [
+          2,
+          "alu",
+          [
+            "^",
+            42,
+            41,
+            4
+          ]
+        ],
+        [
+          3,
+          "alu",
+          [
+            "+",
+            43,
+            42,
+            1
+          ]
+        ],
+        [
+          0,
+          "alu",
+          [
+            "*",
+            48,
+            2,
+            12
+          ]
+        ],
+        [
+          0,
+          "alu",
+          [
+            "+",
+            49,
+            3,
+            10
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            "+",
+            50,
+            48,
+            49
+          ]
+        ],
+        [
+          3,
+          "flow",
+          [
+            "jump_indirect",
+            50
+          ]
+        ],
+        [
+          5,
+          "alu",
+          [
+            "+",
+            62,
+            60,
+            61
+          ]
+        ]
+      ],
+      "families": [
+        [
+          32,
+          4
+        ]
+      ],
+      "status": "OPTIMAL",
+      "implementation": "fused",
+      "cycles": 6,
+      "bound": 6.0,
+      "window_bounds": {
+        "original": 7,
+        "fused": 6
+      },
+      "deterministic": 3.9761999999999935e-05,
+      "branches": 19
+    },
+    {
+      "profile": "encoded_bias",
+      "arm": "original",
+      "source_sha256": "4c7ad09761521721c71b5994eed92d54268803d2e9d4b0870fe6ec0543641c65",
+      "executions": 64,
+      "common": [
+        [
+          0,
+          "alu",
+          [
+            "^",
+            40,
+            3,
+            4
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            ">>",
+            41,
+            40,
+            14
+          ]
+        ],
+        [
+          2,
+          "alu",
+          [
+            "&",
+            42,
+            41,
+            13
+          ]
+        ],
+        [
+          0,
+          "alu",
+          [
+            "+",
+            50,
+            2,
+            10
+          ]
+        ],
+        [
+          3,
+          "alu",
+          [
+            "+",
+            51,
+            42,
+            11
+          ]
+        ],
+        [
+          3,
+          "flow",
+          [
+            "jump_indirect",
+            50
+          ]
+        ],
+        [
+          6,
+          "alu",
+          [
+            "+",
+            62,
+            60,
+            61
+          ]
+        ]
+      ],
+      "families": [
+        [
+          32,
+          4
+        ],
+        [
+          36,
+          5
+        ]
+      ],
+      "status": "OPTIMAL",
+      "implementation": "original",
+      "cycles": 7,
+      "bound": 7.0,
+      "window_bounds": {
+        "original": 7
+      },
+      "deterministic": 5.550259999999999e-05,
+      "branches": 5
+    },
+    {
+      "profile": "encoded_bias",
+      "arm": "fused",
+      "source_sha256": "01104fdeca6dade803db3311cfb5c6f9e36fe09de7d9152fa4e72a3477d50c98",
+      "executions": 64,
+      "common": [
+        [
+          0,
+          "alu",
+          [
+            "^",
+            40,
+            3,
+            4
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            ">>",
+            41,
+            40,
+            14
+          ]
+        ],
+        [
+          2,
+          "alu",
+          [
+            "&",
+            42,
+            41,
+            13
+          ]
+        ],
+        [
+          0,
+          "alu",
+          [
+            "*",
+            48,
+            2,
+            12
+          ]
+        ],
+        [
+          3,
+          "alu",
+          [
+            "+",
+            49,
+            42,
+            10
+          ]
+        ],
+        [
+          4,
+          "alu",
+          [
+            "+",
+            50,
+            48,
+            49
+          ]
+        ],
+        [
+          5,
+          "flow",
+          [
+            "jump_indirect",
+            50
+          ]
+        ],
+        [
+          7,
+          "alu",
+          [
+            "+",
+            62,
+            60,
+            61
+          ]
+        ]
+      ],
+      "families": [
+        [
+          32,
+          6
+        ]
+      ],
+      "status": "OPTIMAL",
+      "implementation": "fused",
+      "cycles": 8,
+      "bound": 8.0,
+      "window_bounds": {
+        "fused": 8
+      },
+      "deterministic": 1.1133999999999994e-05,
+      "branches": 0
+    },
+    {
+      "profile": "encoded_bias",
+      "arm": "open",
+      "source_sha256": "4c7ad09761521721c71b5994eed92d54268803d2e9d4b0870fe6ec0543641c65",
+      "executions": 64,
+      "common": [
+        [
+          0,
+          "alu",
+          [
+            "^",
+            40,
+            3,
+            4
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            ">>",
+            41,
+            40,
+            14
+          ]
+        ],
+        [
+          2,
+          "alu",
+          [
+            "&",
+            42,
+            41,
+            13
+          ]
+        ],
+        [
+          0,
+          "alu",
+          [
+            "+",
+            50,
+            2,
+            10
+          ]
+        ],
+        [
+          3,
+          "alu",
+          [
+            "+",
+            51,
+            42,
+            11
+          ]
+        ],
+        [
+          3,
+          "flow",
+          [
+            "jump_indirect",
+            50
+          ]
+        ],
+        [
+          6,
+          "alu",
+          [
+            "+",
+            62,
+            60,
+            61
+          ]
+        ]
+      ],
+      "families": [
+        [
+          32,
+          4
+        ],
+        [
+          36,
+          5
+        ]
+      ],
+      "status": "OPTIMAL",
+      "implementation": "original",
+      "cycles": 7,
+      "bound": 7.0,
+      "window_bounds": {
+        "original": 7,
+        "fused": 8
+      },
+      "deterministic": 6.082299999999994e-05,
+      "branches": 16
+    }
+  ]
+}

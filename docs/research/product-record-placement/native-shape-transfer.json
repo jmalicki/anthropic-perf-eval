@@ -1,0 +1,568 @@
+[
+  {
+    "open_candidates": [
+      "packed/mirrored"
+    ],
+    "programs": [
+      {
+        "cycles": 1097,
+        "issues": {
+          "alu": 2464,
+          "flow": 251,
+          "load": 1136,
+          "store": 33,
+          "valu": 4327
+        },
+        "name": "native",
+        "samples": [
+          {
+            "cycles": 1097,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1097,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 1097,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1097,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "sha256": "a104cad08a24aca74098c112374e89a8fcef7bae540f516a4abd432615a10a54",
+        "unplaced_issues": {
+          "alu": 104,
+          "flow": 231,
+          "load": 1156,
+          "store": 33,
+          "valu": 4622
+        }
+      },
+      {
+        "cycles": 1287,
+        "issues": {
+          "alu": 4270,
+          "flow": 219,
+          "load": 882,
+          "store": 48,
+          "valu": 3778
+        },
+        "name": "packed/mirrored",
+        "samples": [
+          {
+            "cycles": 1287,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1287,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 1287,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1287,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "sha256": "b9667102e1915b634f9e88181e815a2093c208754205d4563513730ff72e7ead",
+        "unplaced_issues": {
+          "alu": 1814,
+          "flow": 200,
+          "load": 901,
+          "store": 48,
+          "valu": 4085
+        }
+      },
+      {
+        "cycles": 1279,
+        "issues": {
+          "alu": 4279,
+          "flow": 222,
+          "load": 887,
+          "store": 49,
+          "valu": 3779
+        },
+        "name": "anchored/mirrored",
+        "samples": [
+          {
+            "cycles": 1279,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1279,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 1279,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1279,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "sha256": "6bb725542416f364037223cb465e10ff1b6063b0864a08c9d97230e534e8898c",
+        "unplaced_issues": {
+          "alu": 1823,
+          "flow": 200,
+          "load": 909,
+          "store": 49,
+          "valu": 4086
+        }
+      },
+      {
+        "name": "anchored/anchor",
+        "reason": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=1731 > budget=1536', 1731, 1536)",
+        "status": "scratch_budget_exceeded",
+        "unplaced_issues": {
+          "alu": 2086,
+          "flow": 200,
+          "load": 909,
+          "store": 49,
+          "valu": 4118
+        }
+      },
+      {
+        "name": "relative/parent-cursor",
+        "reason": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=1723 > budget=1536', 1723, 1536)",
+        "status": "scratch_budget_exceeded",
+        "unplaced_issues": {
+          "alu": 1813,
+          "flow": 233,
+          "load": 902,
+          "store": 48,
+          "valu": 4121
+        }
+      }
+    ],
+    "ranking_bound": 575.0,
+    "ranking_deterministic_time": 9.987e-06,
+    "ranking_score": 575,
+    "ranking_status": "OPTIMAL",
+    "recipes": {
+      "anchored/anchor": {
+        "packet_records": [
+          {
+            "anchor": {
+              "field": 3,
+              "target_depth": 5
+            },
+            "depth": 3,
+            "fields": [
+              0,
+              1,
+              2
+            ],
+            "offset": 0
+          },
+          {
+            "depth": 5,
+            "fields": [
+              2,
+              0,
+              1
+            ],
+            "lookup": "anchor",
+            "offset": 32
+          }
+        ]
+      },
+      "anchored/mirrored": {
+        "packet_records": [
+          {
+            "anchor": {
+              "field": 3,
+              "target_depth": 5
+            },
+            "depth": 3,
+            "fields": [
+              0,
+              1,
+              2
+            ],
+            "offset": 0
+          },
+          {
+            "depth": 5,
+            "fields": [
+              2,
+              0,
+              1
+            ],
+            "lookup": "mirrored",
+            "offset": 32
+          }
+        ]
+      },
+      "native": {
+        "packet_records": []
+      },
+      "packed/mirrored": {
+        "packet_records": [
+          {
+            "depth": 3,
+            "fields": [
+              0,
+              1,
+              2
+            ],
+            "offset": 0
+          },
+          {
+            "depth": 5,
+            "fields": [
+              2,
+              0,
+              1
+            ],
+            "lookup": "mirrored",
+            "offset": 24
+          }
+        ]
+      },
+      "relative/parent-cursor": {
+        "packet_records": [
+          {
+            "depth": 3,
+            "fields": [
+              0,
+              1,
+              2
+            ],
+            "offset": 48,
+            "stride": 3
+          },
+          {
+            "bilinear": {
+              "source_offset": 48,
+              "source_stride": 3,
+              "strides": [
+                -24,
+                24
+              ]
+            },
+            "depth": 5,
+            "fields": [
+              2,
+              0,
+              1
+            ],
+            "offset": 0
+          }
+        ]
+      }
+    },
+    "scope": {
+      "record_depth": 3,
+      "uncompared_depths": [
+        4
+      ]
+    },
+    "shape": [
+      7,
+      264,
+      8
+    ]
+  },
+  {
+    "open_candidates": [
+      "packed/mirrored",
+      "anchored/mirrored"
+    ],
+    "programs": [
+      {
+        "cycles": 2098,
+        "issues": {
+          "alu": 4714,
+          "flow": 470,
+          "load": 2127,
+          "store": 32,
+          "valu": 8295
+        },
+        "name": "native",
+        "samples": [
+          {
+            "cycles": 2098,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 2098,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 2098,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 2098,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "sha256": "00a6628d8a7f7781874271329ca395ced8ae189f2d51c11750fe44e254e08271",
+        "unplaced_issues": {
+          "alu": 106,
+          "flow": 448,
+          "load": 2149,
+          "store": 32,
+          "valu": 8871
+        }
+      },
+      {
+        "cycles": 2243,
+        "issues": {
+          "alu": 6936,
+          "flow": 376,
+          "load": 1880,
+          "store": 47,
+          "valu": 7384
+        },
+        "name": "packed/mirrored",
+        "samples": [
+          {
+            "cycles": 2243,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 2243,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 2243,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 2243,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "sha256": "ad8b5c5eabbaabc0a815e77f787d9cc2d1803306ec3640f627642868033f96eb",
+        "unplaced_issues": {
+          "alu": 2536,
+          "flow": 354,
+          "load": 1902,
+          "store": 47,
+          "valu": 7934
+        }
+      },
+      {
+        "cycles": 2246,
+        "issues": {
+          "alu": 6929,
+          "flow": 378,
+          "load": 1886,
+          "store": 48,
+          "valu": 7387
+        },
+        "name": "anchored/mirrored",
+        "samples": [
+          {
+            "cycles": 2246,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 2246,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 2246,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 2246,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "sha256": "dddfc9f40f5b99192536ded58c38ec01adc1321a473c58e9eef573077baa9029",
+        "unplaced_issues": {
+          "alu": 2545,
+          "flow": 354,
+          "load": 1910,
+          "store": 48,
+          "valu": 7935
+        }
+      },
+      {
+        "name": "anchored/anchor",
+        "reason": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=1749 > budget=1536', 1749, 1536)",
+        "status": "scratch_budget_exceeded",
+        "unplaced_issues": {
+          "alu": 2800,
+          "flow": 354,
+          "load": 1910,
+          "store": 48,
+          "valu": 7966
+        }
+      },
+      {
+        "name": "relative/parent-cursor",
+        "reason": "('SSA build failed: scratch budget exceeded in address assignment: peak_live=1741 > budget=1536', 1741, 1536)",
+        "status": "scratch_budget_exceeded",
+        "unplaced_issues": {
+          "alu": 2535,
+          "flow": 386,
+          "load": 1903,
+          "store": 47,
+          "valu": 7969
+        }
+      }
+    ],
+    "ranking_bound": 1101.0,
+    "ranking_deterministic_time": 1.7483e-05,
+    "ranking_score": 1101,
+    "ranking_status": "OPTIMAL",
+    "recipes": {
+      "anchored/anchor": {
+        "packet_records": [
+          {
+            "anchor": {
+              "field": 3,
+              "target_depth": 5
+            },
+            "depth": 3,
+            "fields": [
+              0,
+              1,
+              2
+            ],
+            "offset": 0
+          },
+          {
+            "depth": 5,
+            "fields": [
+              2,
+              0,
+              1
+            ],
+            "lookup": "anchor",
+            "offset": 32
+          }
+        ]
+      },
+      "anchored/mirrored": {
+        "packet_records": [
+          {
+            "anchor": {
+              "field": 3,
+              "target_depth": 5
+            },
+            "depth": 3,
+            "fields": [
+              0,
+              1,
+              2
+            ],
+            "offset": 0
+          },
+          {
+            "depth": 5,
+            "fields": [
+              2,
+              0,
+              1
+            ],
+            "lookup": "mirrored",
+            "offset": 32
+          }
+        ]
+      },
+      "native": {
+        "packet_records": []
+      },
+      "packed/mirrored": {
+        "packet_records": [
+          {
+            "depth": 3,
+            "fields": [
+              0,
+              1,
+              2
+            ],
+            "offset": 0
+          },
+          {
+            "depth": 5,
+            "fields": [
+              2,
+              0,
+              1
+            ],
+            "lookup": "mirrored",
+            "offset": 24
+          }
+        ]
+      },
+      "relative/parent-cursor": {
+        "packet_records": [
+          {
+            "depth": 3,
+            "fields": [
+              0,
+              1,
+              2
+            ],
+            "offset": 48,
+            "stride": 3
+          },
+          {
+            "bilinear": {
+              "source_offset": 48,
+              "source_stride": 3,
+              "strides": [
+                -24,
+                24
+              ]
+            },
+            "depth": 5,
+            "fields": [
+              2,
+              0,
+              1
+            ],
+            "offset": 0
+          }
+        ]
+      }
+    },
+    "scope": {
+      "record_depth": 3,
+      "uncompared_depths": [
+        4,
+        5
+      ]
+    },
+    "shape": [
+      10,
+      256,
+      16
+    ]
+  }
+]

@@ -15,6 +15,7 @@ from hints import port_hints
 from ortools.sat.python import cp_model
 
 from scripts.inspect_schedule import slot_effects
+from scripts.research.fixed_issue_bounds import issue_windows
 from scripts.research.predicate_store_routing import route_tables
 from upstream.tests import frozen_problem as isa
 
@@ -238,43 +239,8 @@ def greedy(program, *, tails=None):
     return [done[i] for i in range(len(succ))]
 
 
-def release_bounds(nodes, engines):
-    """Prove earliest releases using each ancestor's mandatory issue and path lag."""
-    ancestors = []
-    release = []
-    for i, (pred, eng) in enumerate(zip(nodes, engines, strict=True)):
-        lag = {i: 0}
-        bound = 0
-        for j, edge in pred.items():
-            bound = max(bound, release[j] + edge)
-            for k, dist in ancestors[j].items():
-                lag[k] = max(lag.get(k, 0), dist + edge)
-        ancestors.append(lag)
-        jobs = defaultdict(list)
-        for j, offset in lag.items():
-            if engines[j] in CAP:
-                jobs[engines[j]].append((release[j] if j < i else bound, offset))
-        for e, tasks in jobs.items():
-            for b in set(offset for _, offset in tasks):
-                starts = sorted((r for r, lag in tasks if lag >= b), reverse=True)
-                for n, start in enumerate(starts, 1):
-                    # n jobs must issue in inclusive [start, date(i)-b].
-                    bound = max(bound, start + b - 1 + (n + CAP[e] - 1) // CAP[e])
-        release.append(bound)
-    return release
-
-
 def windows(p):
-    n = len(p.ops)
-    edges = [o.pred for o in p.ops] + [{i: 1 for i in range(n)}]
-    engines = [o.engine for o in p.ops] + [None]
-    lo = release_bounds(edges, engines)
-    reverse = [{} for _ in range(n)]
-    for i, o in enumerate(p.ops):
-        for j, lag in o.pred.items():
-            reverse[n - j - 1][n - i - 1] = lag
-    tails = release_bounds(reverse, list(reversed(engines[:-1])))[::-1]
-    return lo[:-1], tails, lo[-1]
+    return issue_windows([o.pred for o in p.ops], [o.engine for o in p.ops], CAP)
 
 
 def solve_intervals(programs, budget, hints, bounds, decision=None):
