@@ -11,7 +11,7 @@ import random
 import problem
 from scripts import lane_role_attribution as attribution
 from scripts.inspect_schedule import slot_effects
-from verification.scratch_lane_demand import load_demand
+from verification.scratch_lane_demand import SLOT_ARITY, load_demand
 
 WIDTH = 8
 WHOLE_GAP = 520
@@ -57,14 +57,26 @@ class Scratch:
         for date, bundle in enumerate(tape):
             pending = {}
             for engine, slots in bundle.items():
+                require(
+                    engine in SLOT_ARITY and len(slots) <= problem.SLOT_LIMITS[engine],
+                    f"unsupported bundle engine or issue count at {date}: {engine}",
+                )
                 for index, slot in enumerate(slots):
                     ref = date, engine, index
                     require(
-                        slot[0] not in ("jump", "jump_indirect", "cond_jump", "cond_jump_rel", "pause", "halt"),
-                        "expected straight-line tape",
+                        isinstance(slot, (list, tuple))
+                        and bool(slot)
+                        and isinstance(slot[0], str)
+                        and SLOT_ARITY[engine].get(slot[0]) == len(slot)
+                        and all(type(operand) is int for operand in slot[1:]),
+                        f"unsupported instruction at {date}/{engine}: {slot}",
+                    )
+                    written, read = slot_effects(engine, slot)
+                    require(
+                        all(0 <= base and base + width <= problem.SCRATCH_SIZE for base, width in written + read),
+                        f"scratch access out of bounds at {date}/{engine}: {slot}",
                     )
                     self.slots[ref] = slot
-                    written, read = slot_effects(engine, slot)
                     self.read[ref] = tuple(self.source(word, date) for word in flatten(read))
                     self.write[ref] = flatten(written)
                     for word in flatten(read):
@@ -245,7 +257,7 @@ def lower_sparse(graph, removed, assignment, packs, moves):
     active = {}
     result = []
     for tick, bundle in enumerate(graph.tape):
-        out = {}
+        out = {engine: [] for engine in bundle}
         pending = {}
 
         def check(ref, slot):

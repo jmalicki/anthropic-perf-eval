@@ -28,6 +28,8 @@ constructs dates for scalar issues from old-value and overwrite
 ordering, and searches for compatible coissued scalar runs. It checks
 every retained read against its original scratch version, including
 reads by the packed XORs, the moved FMA and memory instructions.
+Inputs are restricted to the modeled straight-line ISA. Core-ID,
+trace and debug effects are rejected before planning.
 The input contains one additional partial vector AND. Its candidate
 ticks 101–104 have full ALU occupancy and no matching eight-lane pack.
 The pass preserves that issue.
