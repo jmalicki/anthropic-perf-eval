@@ -321,10 +321,12 @@ def _cycle_slack(model):
 
 
 @pytest.mark.deep
-def test_default_alap_cap_is_greedy_plus_15(tmp_path):
-    _, model_path, _, _ = _run(tmp_path, "base", [])
+def test_default_alap_is_not_hint_restricted(tmp_path):
+    _, model_path, sched, _ = _run(tmp_path, "base", [])
     slack = _cycle_slack(diff_cpsat_models.load(str(model_path)))
-    assert slack and max(slack) == 15
+    assert slack and max(slack) > 15
+    with open(sched) as f:
+        assert json.load(f)["lb_scope"] == "emission"
 
 
 @pytest.mark.deep
@@ -333,7 +335,9 @@ def test_alap_slack_reaches_the_model(tmp_path):
     slack = _cycle_slack(diff_cpsat_models.load(str(model_path)))
     assert slack and max(slack) == 5
     with open(sched) as f:
-        assert json.load(f)["run_options"]["cpsat_tuning"]["greedy_alap_slack"] == 5
+        recorded = json.load(f)
+    assert recorded["run_options"]["cpsat_tuning"]["greedy_alap_slack"] == 5
+    assert recorded["lb_scope"] == "greedy_alap_restricted"
 
 
 @pytest.mark.deep
@@ -377,7 +381,7 @@ def test_explicit_default_slack_and_horizon_are_the_default_model(tmp_path):
     _, same, _, _ = _run(
         tmp_path,
         "explicit",
-        ["--cpsat-greedy-alap-slack", "15", "--cpsat-horizon-num-ops", "--cpsat-horizon-max-latency"],
+        ["--cpsat-greedy-alap-slack", "none", "--cpsat-horizon-num-ops", "--cpsat-horizon-max-latency"],
     )
     assert not _model_diff(base, same)
 
@@ -706,20 +710,26 @@ SYMMETRY = ["--rounds", "4", "--batch-size", "64"]
 
 
 @pytest.mark.deep
-def test_symmetry_rows_declared_is_the_default_model(tmp_path):
+def test_declared_symmetry_rows_are_an_explicit_restriction(tmp_path):
     _, base, _, _ = _run(tmp_path, "base", SYMMETRY)
     _, explicit, sched, _ = _run(tmp_path, "declared", SYMMETRY + ["--cpsat-symmetry-rows", "declared"])
-    assert not _model_diff(base, explicit)
-    assert any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(base)))), (
+    assert not any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(base))))
+    assert any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(explicit)))), (
         "the instance has declared rows"
     )
     with open(sched) as f:
-        assert json.load(f)["run_options"]["cpsat_tuning"]["symmetry_rows"] == "declared"
+        declared = json.load(f)
+    assert declared["run_options"]["cpsat_tuning"]["symmetry_rows"] == "declared"
+    assert declared["lb_scope"] == "declared_symmetry_restricted"
 
 
 @pytest.mark.deep
 def test_symmetry_rows_none_and_checked(tmp_path):
-    _, none_path, _, _ = _run(tmp_path, "none", SYMMETRY + ["--cpsat-symmetry-rows", "none"])
+    _, none_path, sched, _ = _run(tmp_path, "none", SYMMETRY)
+    with open(sched) as f:
+        default = json.load(f)
+    assert default["lb_scope"] == "emission"
+    assert default["run_options"]["cpsat_tuning"]["symmetry_rows"] == "none"
     names = _constraint_names(diff_cpsat_models.load(str(none_path)))
     assert not any(n.startswith(("sym_ord_", "sym_lex_", "group_sym_")) for n in names)
     _, checked_path, _, _ = _run(tmp_path, "checked", SYMMETRY + ["--cpsat-symmetry-rows", "checked"])
