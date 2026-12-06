@@ -14,11 +14,7 @@ from upstream.tests import frozen_problem as frozen
 
 
 def read(path):
-    return json.loads(
-        gzip.decompress(path.read_bytes())
-        if path.suffix == ".gz"
-        else path.read_bytes()
-    )
+    return json.loads(gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes())
 
 
 def reg(name):
@@ -32,9 +28,7 @@ def args(op):
 
 def region(op, rnd, phase, opcode):
     loc = op.get("source_info") or {}
-    return (
-        loc.get("round") == rnd and loc.get("phase") == phase and op["opcode"] == opcode
-    )
+    return loc.get("round") == rnd and loc.get("phase") == phase and op["opcode"] == opcode
 
 
 def bind(artifact, tape):
@@ -47,10 +41,7 @@ def bind(artifact, tape):
         for value in args(op):
             reads[value].append(op)
     owners = {
-        lane: (group, i)
-        for group, lanes in groups.items()
-        if group in definitions
-        for i, lane in enumerate(lanes)
+        lane: (group, i) for group, lanes in groups.items() if group in definitions for i, lane in enumerate(lanes)
     }
     physical = {op["id"]: op for op in artifact["ops"] if op["opcode"] == "vload"}
     mapped = {}
@@ -59,12 +50,7 @@ def bind(artifact, tape):
     scale = set()
     tail_weight = set()
     for group in range(32):
-        packet = [
-            op
-            for op in ops
-            if region(op, 9, "tree_access", "vload")
-            and op["source_info"]["group"] == group
-        ]
+        packet = [op for op in ops if region(op, 9, "tree_access", "vload") and op["source_info"]["group"] == group]
         assert len(packet) == 8
         ((address,),) = {tuple(op["dep_ids"]) for op in packet}
         low = by_id[address]
@@ -120,8 +106,7 @@ def bind(artifact, tape):
                     "group": group,
                     "round": rnd,
                     "original_lane_addresses": target,
-                    "original_lane_row_contiguous": target
-                    == list(range(target[0], target[0] + 8)),
+                    "original_lane_row_contiguous": target == list(range(target[0], target[0] + 8)),
                 }
             )
     assert len(mapped) == 512
@@ -175,12 +160,7 @@ def check_banked_windows(model, image, history):
     bank = image[6] + 248  # This isolated fixture borrows one complete Values vector.
     packet, packed, saved = 80, 104, 48
     setup = [
-        {
-            "load": [
-                ("const", 40 + lane, lane) for lane in range(first, min(first + 2, 8))
-            ]
-        }
-        for first in range(1, 8, 2)
+        {"load": [("const", 40 + lane, lane) for lane in range(first, min(first + 2, 8))]} for first in range(1, 8, 2)
     ]
     setup.extend(
         [
@@ -205,14 +185,10 @@ def check_banked_windows(model, image, history):
             ]
         )
     tape.append({"store": [("vstore", 0, saved)]})
-    issue = Counter(
-        engine for bundle in tape for engine, slots in bundle.items() for _ in slots
-    )
+    issue = Counter(engine for bundle in tape for engine, slots in bundle.items() for _ in slots)
     assert issue == {"load": 26, "alu": 7, "store": 17, "flow": 2}
     for group in range(32):
-        machine = model.Machine(
-            image.copy(), tape, model.DebugInfo(scratch_map={}), n_cores=model.N_CORES
-        )
+        machine = model.Machine(image.copy(), tape, model.DebugInfo(scratch_map={}), n_cores=model.N_CORES)
         machine.enable_pause = False
         machine.enable_debug = False
         scratch = machine.cores[0].scratch
@@ -220,10 +196,7 @@ def check_banked_windows(model, image, history):
         for lane in range(8):
             item = group * 8 + lane
             j = history[7, item, "idx"] - 127
-            b7, b8, b9 = [
-                2 * history[r, item, "idx"] + 2 - history[r + 1, item, "idx"]
-                for r in (7, 8, 9)
-            ]
+            b7, b8, b9 = [2 * history[r, item, "idx"] + 2 - history[r + 1, item, "idx"] for r in (7, 8, 9)]
             row9, row10 = offsets(j, b7, b8, b9)
             scratch[16 + lane] = b8
             scratch[24 + lane] = image[4] + row9[1]
@@ -231,9 +204,7 @@ def check_banked_windows(model, image, history):
         machine.run()
         assert machine.mem == image
         for rnd, target in ((9, 112), (10, 120)):
-            assert scratch[target : target + 8] == [
-                history[rnd, group * 8 + lane, "node_val"] for lane in range(8)
-            ]
+            assert scratch[target : target + 8] == [history[rnd, group * 8 + lane, "node_val"] for lane in range(8)]
     return {"groups": 32, "issues_for_one_group_with_setup": dict(issue)}
 
 
@@ -269,19 +240,14 @@ def check_reaching_windows(model, seed, tape, mapped, padding):
                         if mask is not None:
                             assert all(addr + lane < bank for lane in mask)
                         effect = "padding" if mask is not None else "live"
-                        bank_touches.append(
-                            (core.pc - 1, engine, addr - bank, width, effect)
-                        )
+                        bank_touches.append((core.pc - 1, engine, addr - bank, width, effect))
             for slot in instr.get("load", ()):
                 site = core.pc - 1, tuple(slot)
                 if site not in mapped:
                     continue
                 rnd, item = mapped[site]
                 j = history[7, item, "idx"] - 127
-                b7, b8, b9 = [
-                    2 * history[r, item, "idx"] + 2 - history[r + 1, item, "idx"]
-                    for r in (7, 8, 9)
-                ]
+                b7, b8, b9 = [2 * history[r, item, "idx"] + 2 - history[r + 1, item, "idx"] for r in (7, 8, 9)]
                 old, new, lane = offsets(j, b7, b8, b9)[rnd - 9]
                 assert site not in seen
                 seen.add(site)
@@ -300,27 +266,22 @@ def check_reaching_windows(model, seed, tape, mapped, padding):
                 column_uses[rnd, lane] += 1
             return super().step(instr, core)
 
-    machine = Watch(
-        image.copy(), tape, model.DebugInfo(scratch_map={}), n_cores=model.N_CORES
-    )
+    machine = Watch(image.copy(), tape, model.DebugInfo(scratch_map={}), n_cores=model.N_CORES)
     machine.enable_pause = False
     machine.enable_debug = False
     machine.run()
     assert len(seen) == len(mapped)
-    assert [
-        (engine, offset, width)
-        for _, engine, offset, width, effect in bank_touches
-        if effect == "live"
-    ] == [("load", 0, 8), ("store", 0, 8)]
+    assert [(engine, offset, width) for _, engine, offset, width, effect in bank_touches if effect == "live"] == [
+        ("load", 0, 8),
+        ("store", 0, 8),
+    ]
     assert machine.mem[: image[5]] == image[: image[5]]
     assert machine.mem[image[6] : image[6] + 256] == expected[image[6] : image[6] + 256]
     return {
         "model": model.__name__,
         "seed": seed,
         "checked_loads": len(seen),
-        "columns": {
-            f"R{r}.lane{lane}": n for (r, lane), n in sorted(column_uses.items())
-        },
+        "columns": {f"R{r}.lane{lane}": n for (r, lane), n in sorted(column_uses.items())},
         "bank_touches": bank_touches,
         "banked_windows": check_banked_windows(model, image, history),
     }
@@ -334,22 +295,16 @@ def main():
     tape = read(args.kernel)["instrs"]
     mapped, rows, padding = bind(read(args.ssa), tape)
     replays = [
-        check_reaching_windows(model, seed, tape, mapped, padding)
-        for model in (frozen, local)
-        for seed in (123, 9241)
+        check_reaching_windows(model, seed, tape, mapped, padding) for model in (frozen, local) for seed in (123, 9241)
     ]
     print(
         json.dumps(
             {
-                "native_sha256": sha256(
-                    json.dumps(tape, separators=(",", ":")).encode()
-                ).hexdigest(),
+                "native_sha256": sha256(json.dumps(tape, separators=(",", ":")).encode()).hexdigest(),
                 "geometry_cases": prove_geometry(),
                 "groups": rows,
                 "d7_loads_with_live_columns_0_1_2": len(padding),
-                "raw_windows_after_all_d7_loads": sum(
-                    cycle > max(t for t, _ in padding) for cycle, _ in mapped
-                ),
+                "raw_windows_after_all_d7_loads": sum(cycle > max(t for t, _ in padding) for cycle, _ in mapped),
                 "replay": replays,
             },
             indent=2,
