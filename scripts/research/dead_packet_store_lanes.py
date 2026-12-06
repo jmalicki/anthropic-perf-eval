@@ -60,7 +60,7 @@ def observable(word, header, values_only):
     return not (values_only and header[5] <= word < header[6])
 
 
-def sampled_dead(tape, ops, candidates, seed):
+def sampled_dead(tape, ops, labels, candidates, seed):
     """Pre-screen by provenance of concrete words; symbolic verification decides acceptance."""
     memory, _ = _image(tape, seed)
     machine = frozen.Machine(memory, [], frozen.DebugInfo({}))
@@ -74,8 +74,9 @@ def sampled_dead(tape, ops, candidates, seed):
             pointer = address_word(op)
             if pointer is not None:
                 required |= taints.get(("scratch", pointer), 0)
+            outputs = labels.get(op.index, {})
             for target, dependencies in word_effects(op.engine, op.slot, core.scratch):
-                bits = ids.get(op.index, 0)
+                bits = ids.get(outputs.get(target[1]), 0) if target[0] == "scratch" else 0
                 for source in dependencies:
                     bits |= taints.get(source, 0)
                 updates[target] = bits
@@ -116,7 +117,7 @@ def state(ops, terms, header):
     return memory, events, checkpoints
 
 
-def symbolic_dead(tape, ops, candidates, layout):
+def symbolic_dead(tape, ops, labels, candidates, layout):
     """Give each proposed result its own arbitrary word and follow symbolic terms to observations."""
     terms = AliasTerms()
     header = layout.header()
@@ -132,11 +133,11 @@ def symbolic_dead(tape, ops, candidates, layout):
             roots.update(memory.words.values())
         issue(terms, memory, scratch, batch)
         for op in batch:
-            if op.index in candidates:
-                for lane, word in enumerate(op.writes):
-                    label = terms.live_in(op.index, lane)
+            for word, owner in labels.get(op.index, {}).items():
+                if owner in candidates:
+                    label = terms.live_in(op.index, word)
                     scratch[word] = label
-                    tags[label] = op.index
+                    tags[label] = owner
     roots.update(memory.words[w] for w in memory.written if observable(w, header, tape.get("values_only") is True))
     seen, pending = set(), list(roots)
     while pending:
@@ -177,12 +178,28 @@ def verify(tape, original, revised):
     return answers
 
 
-def lower(tape, *, transitive=False):
+def dead_output_labels(tape, ops, labels):
+    """Find unobservable write tags. A tag can cover an entire issue or one word."""
+    dead = {tag for outputs in labels.values() for tag in outputs.values()}
+    for seed in (123, 9241):
+        if dead:
+            dead = sampled_dead(tape, ops, labels, dead, seed)
+    for layout in layouts(tape, require_complete=True):
+        if dead:
+            dead = symbolic_dead(tape, ops, labels, dead, layout)
+    return dead
+
+
+def checked_tape(tape):
     validate_straight_line_tape(tape["instrs"])
     frozen_layout, _ = layouts(tape, require_complete=True)
     if "n_nodes" in tape and (type(tape["n_nodes"]) is not int or tape["n_nodes"] != frozen_layout.n_nodes):
         raise ValueError("node count disagrees with forest height")
-    original = checked_ops(tape)
+    return checked_ops(tape)
+
+
+def lower(tape, *, transitive=False):
+    original = checked_tape(tape)
     # The original study seeded this from scalar scratch writes read directly
     # by a VSTORE. Whole-tape liveness can also retire their ancestors, including
     # producers that first feed a vector selection or an unobserved reload.
@@ -191,20 +208,24 @@ def lower(tape, *, transitive=False):
         if transitive
         else payload_producers(original)
     )
-    dead = set(candidates)
-    for seed in (123, 9241):
-        dead &= sampled_dead(tape, original, dead, seed)
-    for layout in layouts(tape, require_complete=True):
-        if dead:
-            dead = symbolic_dead(tape, original, dead, layout)
+    result, dead = remove_dead_issues(tape, original, candidates)
+    proof = verify(tape, original, checked_ops(result))
+    return result, dict(
+        candidates=len(candidates), retired=len(dead), original=tape_sha(tape), result=tape_sha(result), proof=proof
+    )
+
+
+def remove_dead_issues(tape, ops, candidates):
+    labels = {op.index: dict.fromkeys(op.writes, op.index) for op in ops if op.index in candidates}
+    dead = dead_output_labels(tape, ops, labels)
     # Keep originally occupied ticks occupied so the calendar stays directly comparable.
-    for _, batch in groupby(original, key=lambda op: op.cycle):
+    for _, batch in groupby(ops, key=lambda op: op.cycle):
         indices = [op.index for op in batch]
         if all(i in dead for i in indices):
             dead.discard(indices[0])
     result = deepcopy(tape)
     rows = defaultdict(list)
-    for op in original:
+    for op in ops:
         if op.index in dead:
             rows[(op.cycle, op.engine)].append(tuple(op.slot))
     for (tick, engine), removed in rows.items():
@@ -215,12 +236,9 @@ def lower(tape, *, transitive=False):
             del result["instrs"][tick][engine]
         if not result["instrs"][tick]:
             raise ValueError("removal would empty a previously executed bundle")
-    proof = verify(tape, original, checked_ops(result))
     if dead:
         result.pop("physical_postpass", None)
-    return result, dict(
-        candidates=len(candidates), retired=len(dead), original=tape_sha(tape), result=tape_sha(result), proof=proof
-    )
+    return result, dead
 
 
 def main():

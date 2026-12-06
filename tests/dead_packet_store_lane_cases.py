@@ -213,3 +213,79 @@ def test_vector_load_bound_includes_the_full_width():
         verify(tape, checked_ops(tape), checked_ops(broken))
     with pytest.raises(ValueError, match="sampled memory access out of bounds"):
         lower(tape, transitive=True)
+
+
+def sparse_splat(*, full_alu=False):
+    from problem import SLOT_LIMITS
+
+    broadcast = {"valu": [["vbroadcast", 16, 7]]}
+    if full_alu:
+        broadcast["alu"] = [["|", 100 + i, 7, 7] for i in range(SLOT_LIMITS["alu"])]
+    return {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 1,
+        "values_only": False,
+        "instrs": [
+            {"load": [["const", 1, 6], ["const", 7, 19]]},
+            {"load": [["load", 2, 1], ["const", 64, 1]]},
+            broadcast,
+            {"store": [["store", 2, 16]]},
+        ],
+    }
+
+
+def test_partial_splat_copies_only_the_live_lane():
+    from scripts.research.partial_splat import lower as lower_splats
+
+    tape = sparse_splat()
+    result, report = lower_splats(tape)
+    assert report["copied"] == 1
+    assert result["instrs"][2] == {"alu": [["|", 16, 7, 7]]}
+    assert all(not layout["changed"] for layout in report["proof"])
+
+
+def test_partial_splat_preserves_full_demand_and_respects_alu_capacity():
+    from scripts.research.partial_splat import lower as lower_splats
+
+    tape = sparse_splat()
+    tape["instrs"][-1] = {"store": [["vstore", 2, 16]]}
+    assert lower_splats(tape)[0] == tape
+    tape = sparse_splat(full_alu=True)
+    assert lower_splats(tape)[0] == tape
+
+
+def test_single_lane_select_reuses_source_even_when_alu_is_full():
+    from scripts.research.partial_splat import lower as lower_splats
+
+    tape = sparse_splat(full_alu=True)
+    tape["instrs"].insert(3, {"flow": [["vselect", 32, 64, 16, 80]], "load": [["const", 7, 37]]})
+    tape["instrs"][-1]["store"][0][-1] = 32
+    result, report = lower_splats(tape)
+    # Both selects read scratch at the start of their bundle, before the load.
+    assert report["retired"] == report["scalar_selects"] == 1
+    assert report["copied"] == 0
+    assert result["instrs"][2] == {"alu": tape["instrs"][2]["alu"]}
+    assert result["instrs"][3]["flow"] == [["select", 32, 64, 7, 80]]
+
+
+def test_scalar_select_cannot_reuse_a_source_overwritten_in_an_earlier_bundle():
+    from scripts.research.partial_splat import lower as lower_splats
+
+    tape = sparse_splat(full_alu=True)
+    tape["instrs"][3:3] = [{"load": [["const", 7, 37]]}, {"flow": [["vselect", 32, 64, 16, 80]]}]
+    tape["instrs"][-1]["store"][0][-1] = 32
+    assert lower_splats(tape)[0] == tape
+
+
+def test_generator_records_partial_splat_proof():
+    from types import SimpleNamespace
+
+    from generate_ssa_kernel import lower_partial_splats, physical_instruction_sha256
+
+    tape = sparse_splat()
+    args = SimpleNamespace(forest_height=3, batch_size=8, rounds=1)
+    result, receipt = lower_partial_splats(tape["instrs"], args)
+    assert receipt["copied"] == 1
+    assert receipt["parent_instruction_sha256"] == physical_instruction_sha256(tape["instrs"])
+    assert receipt["result_instruction_sha256"] == physical_instruction_sha256(result)

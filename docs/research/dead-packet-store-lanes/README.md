@@ -8,6 +8,14 @@ On the 889-cycle [pooled tape](https://github.com/jmalicki/anthropic-perf-eval/p
 
 To apply the same proof to a saved straight-line kernel JSON, invoke `python -m scripts.research.dead_packet_store_lanes INPUT OUTPUT --transitive`. Set `values_only` to `false` in the input to use the compiler stage's full-memory observation.
 
+### Partial broadcasts
+
+`--physical-partial-splats` tags individual VBROADCAST and VSELECT result lanes with the same proof. A selected lane can use a scalar SELECT when its original broadcast sources still hold the same reaching values. The pass then retires broadcasts without an observable use. When a broadcast still has a few required lanes, the compiler can issue scalar OR copies in its original bundle if they fit the available ALU slots. Both paths preserve read-before-write behavior and use the existing scratch allocation.
+
+On each 889-cycle tape from #767 and #771, one VSELECT narrows to a scalar SELECT and makes two VBROADCASTs unnecessary. This frees two VALU slots, or 16 arithmetic lanes, without consuming ALU slots or changing the calendar. The other sparse broadcasts stay in the tape. All eight final-memory replays per tape passed on the two ABIs at seeds 1, 67, 123 and 9241. The rewritten digests are `0a13e4c443ce6f9b7e52a432eaa15c0432e7f0c3c59b003f4b42557b824cccb6` and `3dde1aabbbf84ed337a8785124bf1a597cc2d9ec12efd51fd4daf945a5af6d37`, respectively.
+
+For an existing kernel JSON, run `python -m scripts.research.partial_splat INPUT OUTPUT`. Set `values_only` to `false` to match the compiler stage. The generator runs partial splat lowering before dead producer retirement when both are enabled.
+
 ### Fixed-address retiming control
 
 With the audited memory order, fixed scratch addresses and synchronous VALU shifting, both the original and the retired tape are infeasible at horizon 888. Both proofs finished before branching and consumed zero deterministic time. The LOAD floor on the original is `118 + ceil(1541 / 2) = 889`. On the retired tape it is `113 + ceil(1551 / 2) = 889`. The available issue slots can be explored by a subsequent scheduler with more freedom.
