@@ -42,7 +42,7 @@ the kernel outside the model.
 The R7 probe uses an observed native address three words before the
 bank. Only probe columns 0–2 feed the default fixture. A forced
 schedule that reads the physical eight-word R7 packet strictly after
-the first bank overwrite remains optimal at 24 cycles and passes
+the first overwrite of bank word 0 remains optimal at 24 cycles and passes
 whole-memory replay. Adding a consumer of column 3 adds a WAR edge
 and makes that forced reorder infeasible. An unforced paid schedule
 with column 3 observed also passes physical replay. The normal

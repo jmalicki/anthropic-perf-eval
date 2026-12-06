@@ -105,7 +105,7 @@ def dependencies(ops, bank_route):
     return edges
 
 
-def solve(variant, probe_lanes=(0, 1, 2), probe_after_first_write=False):
+def solve(variant, probe_lanes=(0, 1, 2), probe_after_first_word_zero_write=False):
     model = cp_model.CpModel()
     choice = model.new_bool_var("bank")
     if variant != "open":
@@ -122,7 +122,7 @@ def solve(variant, probe_lanes=(0, 1, 2), probe_after_first_write=False):
             model.add(makespan >= time + 1).only_enforce_if(enabled)
             model.add(time == 0).only_enforce_if(~enabled)
         edges = dependencies(ops, route)
-        if route and probe_after_first_write:
+        if route and probe_after_first_word_zero_write:
             probe = next(i for i, op in enumerate(ops) if op.writes == row(PAD))
             writer = next(i for i, op in enumerate(ops) if op.memory_writes == (0,))
             model.add(times[probe] > times[writer]).only_enforce_if(enabled)
@@ -137,7 +137,7 @@ def solve(variant, probe_lanes=(0, 1, 2), probe_after_first_write=False):
     solver.parameters.random_seed = 0
     solver.parameters.max_deterministic_time = 1.0
     status = solver.solve(model)
-    if variant == "paid" and probe_after_first_write and 3 in probe_lanes:
+    if variant == "paid" and probe_after_first_word_zero_write and 3 in probe_lanes:
         assert status == cp_model.INFEASIBLE
         return (
             None,
@@ -259,13 +259,16 @@ def main():
         aliases = sum(edges.get((probe, writer)) == 0 for writer in writers)
         assert aliases == (3 in observations)
         route, tape, entry = solve(variant, observations)
-        entry["first_bank_writer_war"] = aliases
+        entry["first_bank_word_zero_writer_war"] = aliases
         entry["physical_replays"] = replay(route, tape, observations)
         if args.tapes:
             entry["instrs"] = tape
         receipt[name] = entry
-    for name, observations in (("paid_after_write", (0, 1, 2)), ("live_alias_after_write", (0, 1, 2, 3))):
-        route, tape, entry = solve("paid", observations, probe_after_first_write=True)
+    for name, observations in (
+        ("paid_after_word_zero_write", (0, 1, 2)),
+        ("live_alias_after_word_zero_write", (0, 1, 2, 3)),
+    ):
+        route, tape, entry = solve("paid", observations, probe_after_first_word_zero_write=True)
         if tape is not None:
             entry["physical_replays"] = replay(route, tape, observations)
             if args.tapes:
