@@ -56,7 +56,8 @@ The original and open arms emit identical physical tapes. Both pass
 native dataflow, four reference replays and protected frame checks on
 both ABIs. The forced full arm has no incumbent at this budget. Its reported bound
 applies to the forced choice model of this source. These runs use the
-native parent `136f2c41`.
+native parent `136f2c41`. Rebuilding on `dedabad1` generated the same
+model byte-for-byte and reproduced each available physical replay.
 
 A separate control forces only the constant 3 to use the ALU while keeping
 the original native operation issue clocks fixed. It proves 883 cycles

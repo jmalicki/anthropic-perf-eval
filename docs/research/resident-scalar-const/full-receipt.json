@@ -203,5 +203,15 @@
       "proved": true,
       "protected_frame": true
     }
+  },
+  "rebased_verification": {
+    "parent_revision": "dedabad14c939d7aef99ef9814b46f6e2ff07e1f",
+    "model_byte_identical": true,
+    "physical_replay_receipts_identical": [
+      "original",
+      "open",
+      "fixed_calendar"
+    ],
+    "targeted_rust_tests_passed": 2
   }
 }
