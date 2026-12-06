@@ -92,5 +92,33 @@
       "available_slots": 10512,
       "required_issues": 10517
     }
+  },
+  "split_d14": {
+    "source_sha256": "f950c7fe57c51e1bc01c82b53f6ee79056f186efa74faa0e71ff5f1935d8f695",
+    "digest": "bc7f9b3f81c028192768528b1354a816c23fe0125926f63a46085b3c4649c40c",
+    "cycles": 895,
+    "source_cycles": 1244,
+    "audits": [
+      {
+        "overlap_pairs": 48740,
+        "same_tick_pairs": 0
+      },
+      {
+        "overlap_pairs": 48739,
+        "same_tick_pairs": 0
+      }
+    ],
+    "unallocated_floor": {
+      "bound": 887,
+      "side": "head",
+      "threshold": 2,
+      "engine": "alu",
+      "work": 10614,
+      "capacity": 12
+    },
+    "arm": "forward-2",
+    "peak": 1132,
+    "components": 9901,
+    "checked_word_reads": 145985
   }
 }

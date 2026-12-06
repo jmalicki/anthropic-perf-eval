@@ -28,8 +28,9 @@ The two headers each cover 393,316 possible raw address instances, 4,096 D3/D14,
 | Four-bias arm with packed stage | 1,254 | 10,631 | 5,279 | 1,663 | 841 | 174 |
 | Same packed-stage operations, reallocated | 893 | 10,631 | 5,279 | 1,663 | 841 | 174 |
 | Packed stage with split D14 and 25 four-bias groups | 1,218 | 10,629 | 5,258 | 1,664 | 859 | 172 |
+| Same split D14 operations, reallocated | 895 | 10,629 | 5,258 | 1,664 | 859 | 172 |
 
-The primary tape uses 53,273 arithmetic lanes, 1,673 above the 860-cycle pooled limit. With both variants stripped of unused setup, the four-bias arm saves 246 arithmetic lanes for 64 additional FLOW issues, including its two scalar adds and one vector broadcast. It still uses 52,903 arithmetic lanes. The serialized schedules include every paid setup and overflow issue. The reallocation keeps the memory and scratch version constraints and verifies 145,633 scratch reads. The primary and palette head bounds follow from 10,729 and 10,671 ALU instructions, respectively, each released at tick one or later with capacity 12 per tick. The split D14 arm saves another 170 arithmetic lanes from the packed stage and still uses 52,693 lanes. The packed stage has a free-scratch bound of 887 with the existing instruction encodings and a pooled arithmetic floor of 882. On its fixed physical binding, 10,517 ALU operations need ticks 2–877 under an 889-cycle hypothesis, which provides only 10,512 issue slots. The checked fixed-graph floor is therefore 890. [Retime receipt](canonical-retiming.json)
+The primary tape uses 53,273 arithmetic lanes, 1,673 above the 860-cycle pooled limit. With both variants stripped of unused setup, the four-bias arm saves 246 arithmetic lanes for 64 additional FLOW issues, including its two scalar adds and one vector broadcast. It still uses 52,903 arithmetic lanes. The serialized schedules include every paid setup and overflow issue. The reallocation keeps the memory and scratch version constraints and verifies 145,633 scratch reads. The primary and palette head bounds follow from 10,729 and 10,671 ALU instructions, respectively, each released at tick one or later with capacity 12 per tick. The split D14 arm saves another 170 arithmetic lanes from the packed stage and still uses 52,693 lanes. It reaches 895 cycles after reallocation, with a free-scratch lower bound of 887. The packed stage has a free-scratch bound of 887 with the existing instruction encodings and a pooled arithmetic floor of 882. On its fixed physical binding, 10,517 ALU operations need ticks 2–877 under an 889-cycle hypothesis, which provides only 10,512 issue slots. The checked fixed-graph floor is therefore 890. [Retime receipt](canonical-retiming.json)
 
 Run from the repository root with the project Python and the [D3/D5 exchange checkout at `fa6424c3`](https://github.com/jmalicki/anthropic-perf-eval/commit/fa6424c3). Choose a fresh output directory.
 
@@ -60,6 +61,7 @@ Reallocate the primary tape from a checkout of [the #803 reproducer at `a57a8662
 PYTHONPATH=. python docs/research/vectorize-scalar-users/reallocate.py "$out/canonical.json" "$out/retimed.json"
 PYTHONPATH=. python docs/research/vectorize-scalar-users/reallocate.py "$out/palette.json" "$out/palette-retimed.json"
 PYTHONPATH=. python docs/research/vectorize-scalar-users/reallocate.py "$out/packed.json" "$out/packed-retimed.json"
+PYTHONPATH=. python docs/research/vectorize-scalar-users/reallocate.py "$out/d14.json" "$out/d14-retimed.json"
 # Set canonical_checkout to the absolute path of the canonical study checkout.
 PYTHONPATH=.:docs/research/vectorize-scalar-users python "$canonical_checkout/$study/fixed_window.py" "$out/packed-retimed.json" "$out/packed-window.json"
 # Back in the canonical study checkout.
@@ -69,4 +71,6 @@ PYTHONPATH=. python "$study/pure_replay.py" "$out/palette-retimed.json"
 PYTHONPATH=. python "$study/pure_replay.py" "$out/palette-retimed.json" --grader
 PYTHONPATH=. python "$study/pure_replay.py" "$out/packed-retimed.json"
 PYTHONPATH=. python "$study/pure_replay.py" "$out/packed-retimed.json" --grader
+PYTHONPATH=. python "$study/pure_replay.py" "$out/d14-retimed.json"
+PYTHONPATH=. python "$study/pure_replay.py" "$out/d14-retimed.json" --grader
 ```
