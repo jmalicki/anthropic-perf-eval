@@ -106,6 +106,10 @@ impl Pass for CpSatSchedulePass {
             let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(ctx, first_vreg)?;
             ctx.transform_sites.push(("unit-fma-choice".into(), count));
         }
+        if cpsat_config.tuning.carrier_rebias && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::carrier_rebias::offer(ctx, &cse_groups, shift_hints)?;
+            ctx.transform_sites.push(("carrier-rebias".into(), count));
+        }
         if cpsat_config.tuning.supplied_affine_select && ctx.subprogram.is_none() {
             let count = crate::kernel_builder::transform::supplied_affine_select::offer(ctx, &cse_groups, shift_hints)?;
             ctx.transform_sites.push(("supplied-affine-select".into(), count));
