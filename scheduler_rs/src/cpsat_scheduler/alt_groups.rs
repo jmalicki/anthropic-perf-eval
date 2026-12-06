@@ -57,6 +57,13 @@ pub(crate) struct ExpandedAddressBinding {
     pub producer: usize,
 }
 
+/// A synthetic assembly of scalar definitions that occupies a vector block in one alternate.
+#[derive(Clone, Copy, Debug)]
+pub struct ConditionalScratchInput {
+    pub alias: VReg,
+    pub implementation: usize,
+}
+
 /// A group: the inline ops it replaces and its implementations (implementation 0 = inline).
 #[derive(Clone, Debug)]
 pub struct AltGroup {
@@ -69,6 +76,8 @@ pub struct AltGroup {
     pub implementations: Vec<AltImpl>,
     /// Bind selected existing scalar memory-read operands instead of defining an output.
     pub address_bindings: Vec<AddressBinding>,
+    /// Synthetic input reserved by the producer for an alternate implementation.
+    pub conditional_scratch_input: Option<ConditionalScratchInput>,
 }
 
 /// Why an op of the expanded list may be absent.
@@ -548,36 +557,42 @@ impl Expansion {
                     lanes: group.outputs.iter().map(|&lane| (lane, def[&lane])).collect(),
                 });
             }
-            if let Some(groups) = vector_group_lanes {
-                for (k, implementation) in group.implementations.iter().enumerate().skip(1) {
-                    // A packed template can consume a new assembler consisting
-                    // entirely of the original private scalar loads. Their
-                    // addresses occupy eight consecutive words from the first
-                    // lane write when this template is selected.
-                    for input in implementation
-                        .ops
-                        .iter()
-                        .filter(|op| op.dest.is_some_and(|owner| vector_lanes.contains_key(&owner)))
-                        .flat_map(SsaOp::reads)
-                    {
-                        let Some(lanes) = groups.get(&input).filter(|_| !def.contains_key(&input)) else { continue };
-                        if let Some(writers) = lanes
-                            .iter()
-                            .map(|&lane| {
-                                let &d = def.get(&lane)?;
-                                (d < n && optional[d].is_none() && out[d].opcode == Opcode::Load).then_some((lane, d))
-                            })
-                            .collect::<Option<Vec<_>>>()
-                        {
-                            conditional_assemblies.push(ConditionalAssembly {
-                                group: g,
-                                implementation: k,
-                                alias: input,
-                                lanes: writers,
-                            });
-                        }
-                    }
+            if let Some(ConditionalScratchInput { alias, implementation }) = group.conditional_scratch_input {
+                let lanes = vector_group_lanes
+                    .and_then(|groups| groups.get(&alias))
+                    .filter(|lanes| {
+                        alias.is_vector()
+                            && !def.contains_key(&alias)
+                            && lanes.len() == crate::types::VLEN
+                            && lanes.iter().collect::<BTreeSet<_>>().len() == crate::types::VLEN
+                    })
+                    .ok_or_else(|| format!("group {g}: invalid conditional scratch assembly {alias:?}"))?;
+                if implementation == 0
+                    || !group.implementations.get(implementation).is_some_and(|imp| {
+                        imp.ops.iter().any(|op| {
+                            op.dest.is_some_and(|owner| vector_lanes.contains_key(&owner))
+                                && op.reads().any(|input| input == alias)
+                        })
+                    })
+                {
+                    return Err(format!("group {g}: alternate {implementation} does not use scratch input {alias:?}"));
                 }
+                let writers = lanes
+                    .iter()
+                    .map(|&lane| {
+                        let &d = def.get(&lane)?;
+                        (lane.is_scalar()
+                            && d < n
+                            && optional[d].is_none()
+                            && out[d].engine == Engine::Load
+                            && out[d].opcode == Opcode::Load)
+                            .then_some((lane, d))
+                    })
+                    .collect::<Option<_>>()
+                    .ok_or_else(|| {
+                        format!("group {g}: conditional scratch input {alias:?} needs mandatory scalar load writers")
+                    })?;
+                conditional_assemblies.push(ConditionalAssembly { group: g, implementation, alias, lanes: writers });
             }
         }
         Ok(Expansion {
@@ -1053,6 +1068,7 @@ mod tests {
         let group = AltGroup {
             inline_ops: vec![4],
             outputs: vec![v(4)],
+            conditional_scratch_input: None,
             address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "vselect".into(), ops: vec![], outputs: vec![v(4)] },
@@ -1377,6 +1393,7 @@ mod cpsat_tests {
             groups.push(AltGroup {
                 inline_ops: vec![sel],
                 outputs: vec![v(sel as u32)],
+                conditional_scratch_input: None,
                 address_bindings: Vec::new(),
                 implementations: vec![
                     AltImpl { name: "vselect".into(), ops: vec![], outputs: vec![v(sel as u32)] },
@@ -1686,6 +1703,7 @@ mod cpsat_tests {
         let group = AltGroup {
             inline_ops: vec![1],
             outputs: vec![v(1)],
+            conditional_scratch_input: None,
             address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "inline".into(), ops: vec![], outputs: vec![v(1)] },
@@ -1725,6 +1743,7 @@ mod cpsat_tests {
             groups.push(AltGroup {
                 inline_ops,
                 outputs: vec![output_vreg],
+                conditional_scratch_input: None,
                 address_bindings: Vec::new(),
                 implementations: vec![
                     AltImpl { name: "inline".into(), ops: vec![], outputs: vec![output_vreg] },

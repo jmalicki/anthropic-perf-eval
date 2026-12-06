@@ -119,9 +119,6 @@ pub struct PipelineContext {
     /// Alternative groups offered to the whole-kernel CP-SAT solve (cpsat_scheduler/alt_groups.rs);
     /// empty unless a pass adds them. Resolved right after the solve.
     pub alt_groups: Vec<crate::cpsat_scheduler::alt_groups::AltGroup>,
-    /// Synthetic assembled inputs of gather alternatives, removed when not selected.
-    #[cfg(feature = "cpsat")]
-    gather_pack_inputs: Vec<VReg>,
     /// Per transform applied by `TransformPass`, in order: its name and the sites it rewrote
     /// (0 when it matched nothing or refused the program).
     pub transform_sites: Vec<(String, usize)>,
@@ -220,8 +217,6 @@ impl PipelineContext {
             zero_vreg,
             vector_group_lanes,
             alt_groups: Vec::new(),
-            #[cfg(feature = "cpsat")]
-            gather_pack_inputs: Vec::new(),
             transform_sites: Vec::new(),
             two_bit_path_candidates: Vec::new(),
             early_branch_bit_sites: Vec::new(),
@@ -442,7 +437,6 @@ impl PipelineContext {
         let offers = crate::kernel_builder::transform::gather_pack::discover(&source)?;
         for offer in offers {
             self.vreg_count = offer.next_vreg_id;
-            self.gather_pack_inputs.push(offer.input_assembly);
             self.vector_group_lanes.extend(offer.aliases);
             self.alt_groups.push(offer.group);
         }
@@ -451,12 +445,9 @@ impl PipelineContext {
 
     #[cfg(feature = "cpsat")]
     pub(crate) fn discard_unused_gather_pack_inputs(&mut self) {
-        if !self.gather_pack_inputs.is_empty() {
-            crate::kernel_builder::transform::gather_pack::prune_unused_inputs(
-                &self.ops, &self.gather_pack_inputs, &mut self.vector_group_lanes,
-            );
-            self.gather_pack_inputs.clear();
-        }
+        crate::kernel_builder::transform::gather_pack::prune_unused_inputs(
+            &self.ops, &self.alt_groups, &mut self.vector_group_lanes,
+        );
     }
 
     /// Continue ordinary CP-SAT scheduling after a checked unplaced rewrite.

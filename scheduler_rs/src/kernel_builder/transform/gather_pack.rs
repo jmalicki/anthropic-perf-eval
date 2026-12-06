@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, ConditionalScratchInput};
 use crate::kernel_builder::SsaProgram;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
@@ -13,18 +13,21 @@ use super::graph::SsaGraph;
 pub(crate) struct GatherPack {
     pub(crate) group: AltGroup,
     pub(crate) aliases: HashMap<VReg, Vec<VReg>>,
-    pub(crate) input_assembly: VReg,
     pub(crate) next_vreg_id: u32,
 }
 
-pub(crate) fn prune_unused_inputs(ops: &[SsaOp], inputs: &[VReg], groups: &mut HashMap<VReg, Vec<VReg>>) {
+pub(crate) fn prune_unused_inputs(ops: &[SsaOp], groups: &[AltGroup], aliases: &mut HashMap<VReg, Vec<VReg>>) {
+    let mut inputs = groups.iter().filter_map(|group| group.conditional_scratch_input).peekable();
+    if inputs.peek().is_none() {
+        return;
+    }
     let reads: HashSet<_> = ops
         .iter()
         .flat_map(|op| op.reads().chain(op.delta_vreg).chain(op.keep_live.iter().flatten().copied()))
         .collect();
     for input in inputs {
-        if !reads.contains(input) {
-            groups.remove(input);
+        if !reads.contains(&input.alias) {
+            aliases.remove(&input.alias);
         }
     }
 }
@@ -180,9 +183,9 @@ pub(crate) fn discover(program: &SsaProgram) -> Result<Vec<GatherPack>, String> 
                     AltImpl { name: "packed".into(), ops: vec![packed], outputs: lanes.clone() },
                 ],
                 address_bindings: vec![],
+                conditional_scratch_input: Some(ConditionalScratchInput { alias: input_assembly, implementation: 1 }),
             },
             aliases: HashMap::from([(input_assembly, loads), (result, lanes)]),
-            input_assembly,
             next_vreg_id: next_reg,
         });
     }
@@ -200,13 +203,23 @@ mod tests {
     use crate::kernel_builder::{emit_ssa::compute_ssa_dependencies, SsaEmitContext};
     use crate::types::{MachineConfig, MemLocation, MemRegion};
 
-    fn fixture(valu_chain: usize) -> SsaProgram {
+    fn fixture(valu_chain: usize, assembled_other: bool) -> SsaProgram {
         let mut e = SsaEmitContext::new();
         let input = e.emit_const_force(0);
         let output = e.emit_const_force(16);
-        e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
-        let other = e.emit_vload(input);
-        let other_lanes = e.decompose_vector(other);
+        let (other, other_lanes) = if assembled_other {
+            let (other, lanes) = e.fresh_vector_group();
+            for (index, &lane) in lanes.iter().enumerate() {
+                let address = e.emit_const_force(index as i64);
+                e.set_next_mem_loc(MemLocation::word(MemRegion::Values, index as i64));
+                e.emit_load_into(address, lane);
+            }
+            (other, lanes)
+        } else {
+            e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+            let other = e.emit_vload(input);
+            (other, e.decompose_vector(other))
+        };
         let (result, lanes) = e.fresh_vector_group();
         for (&rhs, lane) in other_lanes.iter().zip(lanes) {
             e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
@@ -276,12 +289,13 @@ mod tests {
 
     #[test]
     fn original_and_packed_choices_both_lower_and_replay() {
-        let mut program = fixture(0);
+        let mut program = fixture(0, false);
         let mut offers = discover(&program).unwrap();
         assert_eq!(offers.len(), 1);
         let pack = offers.pop().unwrap();
         let mut aliases = program.vector_group_lanes.clone();
         aliases.extend(pack.aliases);
+        let input = pack.group.conditional_scratch_input.unwrap().alias;
         let groups = [pack.group];
         let roots = |op: &SsaOp| op.is_memory_op();
         let expansion = Expansion::build(&program.ops, &groups, &roots, Some(&aliases)).unwrap();
@@ -312,8 +326,8 @@ mod tests {
         let retain = AltResolution { chosen: vec![0], ..Default::default() };
         let kept = resolve(&expansion, &original.cycle_assignments, &retain).unwrap();
         let mut keep_groups = aliases.clone();
-        prune_unused_inputs(&kept, &[pack.input_assembly], &mut keep_groups);
-        assert!(!keep_groups.contains_key(&pack.input_assembly));
+        prune_unused_inputs(&kept, &groups, &mut keep_groups);
+        assert!(!keep_groups.contains_key(&input));
         assert!(kept.iter().zip(&program.ops).all(|(a, b)| a.id == b.id && a.dest == b.dest && a.srcs == b.srcs));
         replay(&kept, &program.vreg_def, &keep_groups, false);
 
@@ -359,18 +373,49 @@ mod tests {
             &mut vec![],
         )
         .unwrap();
-        prune_unused_inputs(&program.ops, &[pack.input_assembly], &mut aliases);
-        assert!(aliases.contains_key(&pack.input_assembly));
+        prune_unused_inputs(&program.ops, &groups, &mut aliases);
+        assert!(aliases.contains_key(&input));
         replay(&program.ops, &program.vreg_def, &aliases, false);
         eprintln!("gather pack fixture: original {} and open {} cycles", original.makespan, open.makespan);
     }
 
     #[test]
+    fn preexisting_scalar_load_assembly_stays_independent_of_the_choice() {
+        let program = fixture(0, true);
+        let offer = discover(&program).unwrap().pop().unwrap();
+        let input = offer.group.conditional_scratch_input.unwrap().alias;
+        let groups = [offer.group];
+        let mut aliases = program.vector_group_lanes.clone();
+        aliases.extend(offer.aliases);
+        let roots = |op: &SsaOp| op.is_memory_op();
+        let expansion = Expansion::build(&program.ops, &groups, &roots, Some(&aliases)).unwrap();
+        let conditional_inputs: Vec<_> = expansion
+            .conditional_assemblies
+            .iter()
+            .filter(|assembly| assembly.implementation != 0)
+            .map(|assembly| assembly.alias)
+            .collect();
+        assert_eq!(conditional_inputs, [input]);
+
+        for chosen in [0, 1] {
+            let resolution = AltResolution { chosen: vec![chosen], ..Default::default() };
+            let ops = resolve(&expansion, &[], &resolution).unwrap();
+            let mut resolved_aliases = aliases.clone();
+            prune_unused_inputs(&ops, &groups, &mut resolved_aliases);
+            assert_eq!(resolved_aliases.contains_key(&input), chosen == 1);
+            for (alias, lanes) in &program.vector_group_lanes {
+                assert_eq!(resolved_aliases.get(alias), Some(lanes));
+            }
+        }
+    }
+
+    #[test]
     fn competing_vector_chain_keeps_the_original_choice() {
-        let mut program = fixture(10);
+        let mut program = fixture(10, false);
         let offer = discover(&program).unwrap().pop().unwrap();
         let mut aliases = program.vector_group_lanes.clone();
         aliases.extend(offer.aliases);
+        let input = offer.group.conditional_scratch_input.unwrap().alias;
         let groups = [offer.group];
         let config = SsaCpsatConfig {
             deterministic_time_limit: Some(1.0),
@@ -436,8 +481,8 @@ mod tests {
             &mut vec![],
         )
         .unwrap();
-        prune_unused_inputs(&program.ops, &[offer.input_assembly], &mut aliases);
-        assert!(!aliases.contains_key(&offer.input_assembly));
+        prune_unused_inputs(&program.ops, &groups, &mut aliases);
+        assert!(!aliases.contains_key(&input));
         replay(&program.ops, &program.vreg_def, &aliases, true);
         eprintln!(
             "vector-pressure control: original {}, forced {}, open {} cycles",
