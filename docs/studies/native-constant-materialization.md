@@ -7,6 +7,11 @@ For an ordinary derived scalar whose exact word is proved, the model retains its
 The entry header facts come from the native builder's problem shape. The first four header words are shared by both supported input layouts. The matcher validates machine operand roles before computing memory facts. It checks that the header load is live, its base is zero, its lane has a unique definition, and no existing store can touch the complete eight-word read. The matcher also proves every selectable literal encoding and tagged supplier before
 using nominal constants in the header-address or uniform-word proofs. The native
 LOAD remains charged. CP-SAT sees each materialization as a physical issue and models its output scratch lifetime. The pass refuses cuts and overlapping existing alternative groups. It checks the actual shared-subtraction definitions and whole-kernel shift hints. It also rejects replacements that make an effect, independent ordering edge, or conditional selection dependency optional.
+The guard also protects descendants reached through ordinary scratch
+dependencies, including named ALU literal operands, from those order
+constraints or from an explicit release
+time. Replacing such a descendant could bypass the ordered ancestor even
+when another consumer keeps the ancestor live.
 
 The merged resident-scalar option offers an explicit ALU sum of two live
 words for an existing native scalar constant. This option offers the original

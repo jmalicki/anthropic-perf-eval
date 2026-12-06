@@ -100,6 +100,14 @@ pub(crate) fn offer(
     // latter carry no output value and cannot follow an implementation rename.
     let aliases = ScratchAliases::new(&ctx.vector_group_lanes, |v| graph.def_index(*v).is_some());
     let mut ordered = HashSet::new();
+    let mut ordered_targets = Vec::new();
+    let mut data_users = BTreeMap::<usize, Vec<usize>>::new();
+    let mut tagged_producers = BTreeMap::<i64, Vec<usize>>::new();
+    for op in &ctx.ops {
+        if let Some(tag) = op.produces_constant {
+            tagged_producers.entry(tag).or_default().push(op.id);
+        }
+    }
     let mut implicit = HashSet::new();
     for op in &ctx.ops {
         let data: HashSet<_> = op
@@ -107,14 +115,50 @@ pub(crate) fn offer(
             .flat_map(|reg| aliases.resolve_owned(reg))
             .filter_map(|reg| graph.def_op(reg).map(|source| source.id))
             .collect();
-        for &from in op.dep_ids.iter().filter(|id| !data.contains(id)) {
-            ordered.extend([from, op.id]);
+        for &source in &data {
+            data_users.entry(source).or_default().push(op.id);
         }
-        for from in op.mem_deps.iter().map(|(id, _)| id).chain(&op.fma_only_deps).chain(&op.vselect_only_deps) {
-            ordered.extend([*from, op.id]);
+        // Physical encodings can read words that are absent from the
+        // ordinary operand list. A forced ALU recipe may require a tagged
+        // supplier, including a later one after a dead-code removal.
+        for source in op
+            .delta_vreg
+            .into_iter()
+            .flat_map(|reg| aliases.resolve_owned(reg))
+            .filter_map(|reg| graph.def_op(reg).map(|op| op.id))
+            .chain(
+                op.const_alternatives
+                    .iter()
+                    .flatten()
+                    .flat_map(ConstEncoding::dependencies)
+                    .flat_map(|word| tagged_producers.get(&word).into_iter().flatten().copied()),
+            )
+        {
+            data_users.entry(source).or_default().push(op.id);
+        }
+        let mut has_independent_order = op.earliest_issue.is_some();
+        for &from in op.dep_ids.iter().filter(|id| !data.contains(id)) {
+            ordered.insert(from);
+            has_independent_order = true;
+        }
+        for &from in op.mem_deps.iter().map(|(id, _)| id).chain(&op.fma_only_deps).chain(&op.vselect_only_deps) {
+            ordered.insert(from);
+            has_independent_order = true;
+        }
+        if has_independent_order {
+            ordered_targets.push(op.id);
         }
         implicit.extend([op.delta_vreg, op.sub_temp_vreg].into_iter().flatten());
     }
+    // A replacement can drop a transitive ordering path even when every
+    // explicitly ordered producer is retained for another consumer.
+    let mut inherited_order = HashSet::new();
+    while let Some(op) = ordered_targets.pop() {
+        if inherited_order.insert(op) {
+            ordered_targets.extend(data_users.get(&op).into_iter().flatten().copied());
+        }
+    }
+    ordered.extend(inherited_order);
     let hinted_shift =
         |id| ctx.greedy_decisions.shifted_ops.contains(&id) || shift_hints.is_some_and(|ids| ids.contains(&id));
     let mut providers = BTreeMap::new();
@@ -413,6 +457,69 @@ mod tests {
         assert!(scalar.dep_ids.insert(header));
         assert_eq!(offer(&mut ctx, &promise(), MemoryLayout::problem(0), &[], None).unwrap(), 0);
         assert!(ctx.alt_groups.is_empty());
+    }
+
+    #[test]
+    fn preserves_order_through_retained_constant_ancestors() {
+        for (explicit, release, named_recipe) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+            (true, false, true),
+        ] {
+            let mut emit = SsaEmitContext::new();
+            emit.reserve_zero_vreg();
+            let ten = emit.emit_const_choice(10);
+            let out_of_bounds = emit.emit_const_choice(300);
+            emit.set_next_mem_loc(MemLocation::word(MemRegion::ExtraRoom, 0));
+            let fault = emit.emit_load(out_of_bounds);
+            let kept = emit.emit_alu(Opcode::Add, ten, ten);
+            let middle = if named_recipe {
+                emit.ops.last_mut().unwrap().produces_constant = Some(20);
+                let literal = emit.emit_const_choice(30);
+                emit.ops.last_mut().unwrap().const_alternatives = Some(vec![
+                    ConstEncoding::Load,
+                    ConstEncoding::AddImm { value: 30 },
+                    ConstEncoding::Add { a_value: 20, b_value: 10 },
+                ]);
+                literal
+            } else {
+                emit.emit_add_imm(kept, 1)
+            };
+            let descendant = emit.emit_alu(Opcode::Add, middle, ten);
+            let independent = emit.emit_alu(Opcode::Sub, ten, ten);
+            for (offset, result) in [fault, kept, descendant, independent].into_iter().enumerate() {
+                let address = emit.emit_const_choice(40 + offset as i64);
+                emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, offset as i64));
+                emit.emit_store(address, result);
+            }
+            let mut ctx = PipelineContext::new(
+                SsaProgram {
+                    ops: emit.ops,
+                    vreg_def: emit.vreg_def,
+                    vreg_count: emit.next_vreg_id,
+                    const_alternatives: emit.const_alternatives,
+                    zero_vreg: emit.zero_vreg,
+                    vector_group_lanes: emit.vector_group_lanes,
+                },
+                PipelineConfig::default(),
+            );
+            ctx.run_unplaced_pipeline(false).unwrap();
+            let fault_id = ctx.vreg_def[&fault];
+            let ancestor = ctx.ops.iter_mut().find(|op| op.dest == Some(kept)).unwrap();
+            if explicit {
+                ancestor.dep_ids.insert(fault_id);
+            }
+            if release {
+                ancestor.earliest_issue = Some(8);
+            }
+            offer(&mut ctx, &[None; VLEN], MemoryLayout::problem_with_tree(31, 8), &[], None).unwrap();
+            let offered = |reg| ctx.alt_groups.iter().any(|group| group.outputs.contains(&reg));
+            assert!(offered(independent), "unrelated pure arithmetic remains eligible");
+            assert_eq!(offered(descendant), !explicit && !release);
+            assert_eq!(offered(middle), !named_recipe && !explicit && !release);
+        }
     }
 
     #[test]
