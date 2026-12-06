@@ -33,6 +33,7 @@ from .resource_lags import (
     ResourceLagWitness,
     discover_resource_lags,
     replay_resource_lags,
+    resource_lag_bound,
 )
 from .resource_prices import UnitWindowPrice, price_unit_window
 from .suites import Probe, SuiteResult, run_suite
@@ -89,6 +90,7 @@ __all__ = [
     "project_boolean_separator",
     "project_bounded_lags",
     "replay_resource_lags",
+    "resource_lag_bound",
     "run_suite",
     "screen_optional_windows",
     "weighted_resource_work",

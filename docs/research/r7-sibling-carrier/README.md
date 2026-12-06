@@ -103,6 +103,8 @@ that rebinding alone cannot justify this representation. A useful third
 arm would need to share the pointer selection with already-paid
 root/child readout or remove other boundary work. [Existing reuse rule](../loaded-address-field/README.md)
 
+The [ancestor packet experiment](ancestor-packet.md) follows a third representation through the R9 and R10 consumers. The [optimality gap experiment](proof-gap.md) shows how to price the two physical implementations and close the open model's gap.
+
 ## Reproduce
 
 The archive is the native dual16 witness from revision
