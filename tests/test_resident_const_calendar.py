@@ -1,5 +1,6 @@
 """Reject mixed native replay artifacts before pinning a constant choice."""
 
+import builtins
 import json
 from hashlib import sha256
 from pathlib import Path
@@ -13,7 +14,15 @@ STUDY = Path(__file__).resolve().parents[1] / "docs/research/resident-scalar-con
 
 
 @pytest.fixture
-def baseline(tmp_path):
+def baseline(tmp_path, monkeypatch):
+    original_import = builtins.__import__
+
+    def import_without_solver(name, *args, **kwargs):
+        if name.split(".", 1)[0] in {"cpsat_lab", "ortools"}:
+            raise AssertionError(f"fixed-calendar verification tried to import {name}")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_without_solver)
     original = tmp_path / "original"
     original.mkdir()
     artifacts = {

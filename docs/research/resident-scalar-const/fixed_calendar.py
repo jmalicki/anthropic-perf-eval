@@ -6,10 +6,6 @@ import re
 from hashlib import sha256
 from pathlib import Path
 
-from cpsat_lab._model import load_model
-from ortools.sat import cp_model_pb2
-from ortools.sat.python import cp_model
-
 
 def operation_indices(proto, alternatives):
     """Find the primary one-cycle issue interval of each body."""
@@ -67,6 +63,10 @@ def baseline_issue_variables(proto, assignment, ssa_ops):
 
 
 def main():
+    from cpsat_lab._model import load_model
+    from ortools.sat import cp_model_pb2
+    from ortools.sat.python import cp_model
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path)
     parser.add_argument("word", type=int)
