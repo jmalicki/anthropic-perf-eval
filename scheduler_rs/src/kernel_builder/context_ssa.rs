@@ -127,8 +127,10 @@ pub struct SsaScratchContext {
     pub packet_digit: Vec<Option<(usize, VReg)>>,
     /// One rightmost target anchor or four ordinary-order target addresses per group.
     pub packet_anchors: Vec<Vec<VReg>>,
-    /// The original D5 VLOAD vectors for groups with a banked half-anchor transfer.
+    /// The original VLOAD vectors for groups with a banked anchor transfer.
     pub packet_anchor_rows: Vec<Vec<VReg>>,
+    /// The second views of even rows for a paired anchor transfer.
+    pub packet_anchor_views: Vec<Vec<VReg>>,
     /// Shared address vectors by restored values-bank start.
     pub packet_anchor_bank_setup: std::collections::BTreeMap<usize, (VReg, VReg, VReg)>,
     /// Per single-anchor bank k: its eight word addresses (`PacketRecord::anchor_bank_count`).
@@ -267,6 +269,7 @@ impl SsaScratchContext {
             packet_digit: vec![None; n_groups],
             packet_anchors: vec![Vec::new(); n_groups],
             packet_anchor_rows: vec![Vec::new(); n_groups],
+            packet_anchor_views: vec![Vec::new(); n_groups],
             packet_anchor_bank_setup: Default::default(),
             single_anchor_banks: Default::default(),
             constant_select_pairs: Default::default(),
