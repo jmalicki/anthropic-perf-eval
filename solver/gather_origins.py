@@ -214,7 +214,9 @@ def narrow_ssa(
                         op.get("select_fma_vector_ops"),
                         op.get("select_fma_slot_offset"),
                     )
-                    if shape not in ((2, 1), (1, 0)):
+                    # A cached delta may alias an explicit arm, so the
+                    # (1, 0) form cannot establish its hidden identity.
+                    if shape != (2, 1):
                         require_shift_zero(b)
                 if a != b:
                     model.add(offsets[a] == offsets[b])

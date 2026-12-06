@@ -115,6 +115,9 @@ def exercise():
     ]
     (_, _), audit = narrow_ssa(select_ops, lanes, {3})
     assert audit["selected"] == []
+    cached = [{**o, "select_fma_slot_offset": 0, "fma_only_deps": []} if o["id"] == 2 else o for o in select_ops]
+    (_, _), audit = narrow_ssa(cached, lanes, {3})
+    assert audit["selected"] == []
     traced = [{**o, "trace_id": 0} if o["id"] == 2 else o for o in ops]
     try:
         narrow_ssa(traced, lanes, {2})
