@@ -36,6 +36,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
 
 if __package__:
     from .ablation_proof import arm_proof
@@ -68,8 +69,10 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
     """
     # Sanitize arm name for filenames
     safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", arm_name.lower())
-    output_json = f"scheduler_output_{safe_name}.json"
-    log_file = f"ablation_log_{safe_name}.txt"
+    run_dir = Path.cwd() / f"ablation_run_{uuid4().hex}"
+    run_dir.mkdir(mode=0o700)
+    output_json = str(run_dir / f"scheduler_output_{safe_name}.json")
+    log_file = str(run_dir / f"ablation_log_{safe_name}.txt")
 
     print(f"\n{'=' * 80}")
     print(f"Running arm: {arm_name}")
@@ -430,7 +433,7 @@ def _make_result(
     failure_reason=None,
 ):
     """Build a result dict for one arm."""
-    if solver_status == "OPTIMAL" and (json_data or {}).get("lb_scope_version") != 1:
+    if solver_status == "OPTIMAL" and (return_code != 0 or (json_data or {}).get("lb_scope_version") != 1):
         solver_status = "PROOF UNVERIFIED"
         time_to_optimum = None
     return {

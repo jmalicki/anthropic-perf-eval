@@ -14,6 +14,8 @@ def arm_proof(result):
     schedule = result.get("json_data") or result
     cycles = schedule.get("total_cycles", result.get("makespan"))
     bound = verified_bound(schedule, cycles)
+    if result.get("return_code", 0) != 0:
+        bound = None
     if result.get("makespan") is not None and result["makespan"] != cycles:
         bound = None
     status = result.get("solver_status", "?")

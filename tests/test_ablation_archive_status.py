@@ -94,3 +94,42 @@ def test_reanalysis_requires_original_log_bytes(tmp_path, identity, capsys):
     passed = identity == "verified"
     assert f"Validation: {'PASSED' if passed else 'FAILED'}" in capsys.readouterr().out
     assert json.loads(archive.read_text())["results"][0]["validation_passed"] is passed
+
+
+def test_arm_owns_each_capture_even_when_subprocess_fails(tmp_path, monkeypatch, capsys):
+    import json
+    from pathlib import Path
+
+    from scripts.run_ablation import print_summary, run_arm
+
+    monkeypatch.chdir(tmp_path)
+    schedule = {"total_cycles": 13, "lb_cycles": 13, "lb_scope": "emission", "lb_scope_version": 1}
+    stale = tmp_path / "scheduler_output_repeat.json"
+    stale.write_text(json.dumps(schedule))
+    (tmp_path / "generate_ssa_kernel.py").write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        "dest = Path(sys.argv[sys.argv.index('--output-json') + 1])\n"
+        "assert not dest.exists()\n"
+        "if '--write' in sys.argv:\n"
+        f"    dest.write_text({json.dumps(schedule)!r})\n"
+        "print('status: OPTIMAL')\n"
+        "sys.exit(int('--fail' in sys.argv))\n"
+    )
+    arms = [run_arm("repeat", args, 1, 1, 1, "", quiet=True) for args in ("--write", "--fail", "--write --fail")]
+    assert [r["return_code"] for r in arms] == [0, 1, 1]
+    assert [r["json_data"] for r in arms] == [schedule, None, schedule]
+    assert [r["makespan"] for r in arms] == [13, None, 13]
+    for field in ("output_json", "log_file"):
+        assert len({r[field] for r in arms}) == 3
+    assert not Path(arms[1]["output_json"]).exists()
+    assert json.loads(stale.read_text()) == schedule
+    capsys.readouterr()
+    for i, arm in enumerate(arms):
+        print_summary([arm])
+        report = capsys.readouterr().out
+        assert ("Lower bound: 13 cycles" in report) == (i == 0)
+        assert ("Status: OPTIMAL" in report) == (i == 0)
+        if i:
+            assert "Gap:" not in report
+            assert "Status: PROOF UNVERIFIED" in report
