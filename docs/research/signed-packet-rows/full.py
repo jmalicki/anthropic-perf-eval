@@ -13,6 +13,8 @@ from solver.emission_plan import expand_plan
 from solver.memory_contract import MemoryContract
 from verification.kernel_dataflow import check
 
+from full_trace import verify_addresses
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -40,25 +42,7 @@ def main():
     replay = report(kernel, layouts="all")
     if not (proof.ok and replay["ok"]):
         raise ValueError((proof.findings[:3], replay["violations"]))
-    by_id = {op["id"]: op for op in schedule["ssa_ops"]}
-    addresses = {}
-    for op in schedule["ssa_ops"]:
-        site = op.get("source_info") or {}
-        if op["opcode"] != "vload" or site.get("phase") != "tree_access" or site.get("round") not in (7, 9):
-            continue
-        (parent,) = op["dep_ids"]
-        key = site["round"], site["group"]
-        if addresses.setdefault(key, by_id[parent]) != by_id[parent]:
-            raise ValueError(f"multiple native address producers for {key}")
-    if len(addresses) != 64:
-        raise ValueError("missing R7 or R9 address producer")
-    if args.full_bias_groups:
-        for group in range(32):
-            pointer = addresses[7, group]["dest"]
-            sub = addresses[9, group]
-            source = sub["srcs"][1]["VReg"]
-            if sub["opcode"] != "-" or pointer != f"v{source['id']}_{source['width'][0]}":
-                raise ValueError(f"group {group} lost the exact R7-to-R9 subtraction")
+    addresses = verify_addresses(tape, schedule, unit=args.full_bias_groups == 32)
     slots = Counter(engine for bundle in tape for engine, ops in bundle.items() for _ in ops)
     result = dict(
         cycles=len(tape),
@@ -68,6 +52,7 @@ def main():
         arithmetic=slots["alu"] + 8 * slots["valu"],
         peak_scratch=stats["peak_live"],
         graded=replay["summary"],
+        address_replays=addresses,
     )
     (args.output / "receipt.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))

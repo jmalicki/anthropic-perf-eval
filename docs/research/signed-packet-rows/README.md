@@ -36,7 +36,7 @@ The ordinary signed R5 relative-record recipe and single incoming R7 anchor also
 | 0 | 887 | 52,891 | 1,669 | 813 | 116 | 1,251 |
 | 32 | 887 | 52,645 | 1,670 | 877 | 116 | 1,247 |
 
-With all 32 suffix palettes, each R9 pointer is one SUB of the exact R7 vector, with no new bank reload. Both ABIs match all R7 and R9 physical addresses on four seeds. This composition still computes R7 from the stored anchor and has a different memory contract from the independent reduced workload.
+With all 32 suffix palettes, each R9 pointer is one SUB of the exact R7 vector, with no new bank reload. The full reproducer checks every R7 and R9 address against independent traversal on four seeds per ABI. This composition still computes R7 from the stored anchor and has a different memory contract from the independent reduced workload.
 
 ## What the 861 bank supplies
 
