@@ -18,6 +18,8 @@ from solver.control_dispatch.schedule import IssueGraph
 
 BASE = "d282b6b6b705427dfad2ebf1f29a06e04421fc46de2663552d84b884ebb41213"
 TRIAL = "4744e3d7be07db9edd2ef2e36aac2977b662d873ccda693cd1c3f96379441acd"
+RETAINED_BASE = "17a1209841e0120f6c3b944a7927b726bb9a8c34907cb2c500ecc9ca2e1e881b"
+RETAINED_TRIAL = "d2562407743dcb50315d76678710c9ba53e04f334489afedcb2d58137942ee9a"
 PLACEMENT = "a2e2eea67890a35ad4f6e9fa8aecb4616e76b2528a3caa6a36a0690bce4bb59a"
 PLACEMENT_FIELDS = (
     "cut",
@@ -69,24 +71,26 @@ def original_stages(code):
     ]
 
 
-def trial_stages(original, trial, receipt):
+def trial_stages(original, trial, receipt, retained=False):
     cut, shift = receipt["cut"], len(trial) - len(original)
     # The four contiguous 64-entry case tables end at the splice's old fixed exit PC.
     exit_pc = cut + shift
     first_case = exit_pc - 4 * 64
     entry_pc = first_case - 1
-    if shift != 272 or entry_pc != cut + 15 or len(original) != 883:
+    if shift != (268 if retained else 272) or len(original) != 883:
         raise ValueError("unexpected native dispatch splice layout")
     zero, _, _, pointer, offset = range(receipt["scratch_bases"]["scalars"], receipt["scratch_bases"]["scalars"] + 5)
     table = receipt["scratch_bases"]["table"]
-    if receipt["table_base_indices_relative"] != 0 or trial[cut : cut + 5] != [
+    paid_setup = [
         {"load": [["const", zero, 0], ["const", pointer, 5]]},
         {"load": [["load", pointer, pointer]]},
         {"load": [["vload", table, pointer]], "flow": [["add_imm", offset, pointer, 8]]},
         {"load": [["vload", table + 8, offset]], "flow": [["add_imm", offset, pointer, 16]]},
         {"load": [["vload", table + 16, offset]]},
-    ]:
-        raise ValueError("paid record-reader address expression differs")
+    ]
+    bootstrap = [{"load": [["const", zero, 0]]}] if retained else paid_setup
+    if receipt["table_base_indices_relative"] != 0 or trial[cut : cut + len(bootstrap)] != bootstrap:
+        raise ValueError("record-reader bootstrap differs from the pinned input")
     source = original_stages(original)
     removed = {tuple(ref) for ref in receipt["removed_source_slots"]}
     output = []
@@ -379,10 +383,7 @@ def key_release_audit(arm, issues, receipt, begin):
     (consumer,) = [
         i
         for i, op in enumerate(issues)
-        if op.pc_base == receipt["cut"] + 8
-        and op.engine == "valu"
-        and op.slot[0] == "multiply_add"
-        and lanes <= op.reads
+        if op.pc_base is not None and op.engine == "valu" and op.slot[0] == "multiply_add" and lanes <= op.reads
     ]
     if (writer, consumer, 1) not in arm.graph.edges:
         raise ValueError("expected physical RAW from the late bit vector")
@@ -429,11 +430,30 @@ def critical_path(arm):
     raise ValueError("no source provenance for a longest regional path")
 
 
-def run(base_file, trial_file, receipt_file, begin, end, budget, solve):
+def single_tick_overloads(arm, finish, begin):
+    """Count source issues whose two-sided bounds force the same clock."""
+    release = longest(arm.graph.edges, arm.release)
+    tail = longest(arm.graph.edges, arm.tail, reverse=True)
+    cohorts = defaultdict(dict)
+    for key, lo, late, demands in zip(arm.names, release, tail, arm.graph.demands, strict=True):
+        if lo == finish - late:
+            for engine, count in demands:
+                cohorts[lo, engine][key] = count
+    return [
+        dict(engine=engine, tick=begin + tick, capacity=CAPS[engine], demand=sum(jobs.values()), jobs=jobs)
+        for (tick, engine), jobs in sorted(cohorts.items())
+        if sum(jobs.values()) > CAPS[engine]
+    ]
+
+
+def run(base_file, trial_file, receipt_file, begin, end, budget, solve, retained=False):
     base_bytes, trial_bytes, receipt_bytes = (p.read_bytes() for p in (base_file, trial_file, receipt_file))
-    if tuple(sha256(data).hexdigest() for data in (base_bytes, trial_bytes)) != (BASE, TRIAL):
+    expected = (RETAINED_BASE, RETAINED_TRIAL) if retained else (BASE, TRIAL)
+    if tuple(sha256(data).hexdigest() for data in (base_bytes, trial_bytes)) != expected:
         raise ValueError("unexpected source or trial tape digest")
-    baseline = json.loads(base_bytes)["instrs"]
+    baseline = json.loads(base_bytes)
+    if not retained:
+        baseline = baseline["instrs"]
     trial = json.loads(trial_bytes)
     receipt = json.loads(receipt_bytes)
     placement = json.dumps({key: receipt[key] for key in PLACEMENT_FIELDS}, sort_keys=True, separators=(",", ":"))
@@ -441,7 +461,7 @@ def run(base_file, trial_file, receipt_file, begin, end, budget, solve):
         raise ValueError("unexpected source placement receipt")
     if not 0 < begin < 851 < 874 <= end < len(baseline):
         raise ValueError("fixed cut must leave the complete original/transform difference inside")
-    forced, _, _, exit_pc = trial_stages(baseline, trial, receipt)
+    forced, _, _, exit_pc = trial_stages(baseline, trial, receipt, retained)
     memory = old_addresses(baseline)
     baseline_stages = assign_memory(original_stages(baseline), memory, receipt)
     trial_st = assign_memory(forced, memory, receipt)
@@ -478,6 +498,12 @@ def run(base_file, trial_file, receipt_file, begin, end, budget, solve):
         )
     _, causal = key_release_audit(arms[1], regions["dispatch"], receipt, begin)
     print(json.dumps({"key_release": causal}), flush=True)
+    if retained:
+        target = bounds(arms[1], CAPS)["precedence"]
+        print(
+            json.dumps({"target": target, "single_tick_overloads": single_tick_overloads(arms[1], target, begin)}),
+            flush=True,
+        )
     if solve:
         for fixed in ("original", "dispatch", None):
             result, dates = solve_region(arms, CAPS, horizon=max(widths.values()), budget=budget, fixed=fixed)
@@ -514,6 +540,7 @@ if __name__ == "__main__":
     parser.add_argument("--begin", type=int, default=845)
     parser.add_argument("--end", type=int, default=874)
     parser.add_argument("--budget", type=float, default=2)
+    parser.add_argument("--retained-table", action="store_true")
     parser.add_argument("--solve", action="store_true")
     args = parser.parse_args()
-    run(args.base, args.trial, args.receipt, args.begin, args.end, args.budget, args.solve)
+    run(args.base, args.trial, args.receipt, args.begin, args.end, args.budget, args.solve, args.retained_table)
