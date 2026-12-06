@@ -265,6 +265,10 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
             ]
             if encodings != op["const_encodings"]:
                 updated.update(const_encodings=encodings, const_alu_derivable=any(e["enc"] == "alu" for e in encodings))
+        elif shifted and op.get("const_alu_derivable"):
+            # Legacy exports record no operands for this low-cost encoding.
+            # We cannot establish that its value and providers still match.
+            updated["const_alu_derivable"] = False
         if changed_constants and op.get("vector_const_alternatives"):
             encodings = []
             for e in op["vector_const_alternatives"]:

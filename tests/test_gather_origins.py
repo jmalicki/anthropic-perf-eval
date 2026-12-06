@@ -76,6 +76,9 @@ def exercise():
     assert audit["selected"] == [[2, 7]]
     assert out[0]["srcs"] == [{"Imm": 8}]
     assert out[1]["vector_const_alternatives"] == out[5]["vector_const_alternatives"] == [{"enc": "broadcast"}]
+    legacy = [{**o, "const_alu_derivable": True} if o["id"] in (0, 4) else o for o in broadcast_ops]
+    (out, _), _ = narrow_ssa(legacy, vec_lanes, {2})
+    assert not out[0]["const_alu_derivable"] and not out[4]["const_alu_derivable"]
     # A native select lowered as predicate*yes+no assumes no == 0.
     select_ops = [
         op(0, "const", "load", "v1_s", {"Imm": 2}),
