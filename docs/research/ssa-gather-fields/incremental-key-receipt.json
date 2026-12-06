@@ -1,0 +1,1635 @@
+{
+  "counts": {
+    "exclusive_address_cover": 30,
+    "first_bit_pair_has_free_valu_slot": 0,
+    "last_bit_has_free_valu_slot": 0,
+    "last_slot_after_conditional_retirement": 30,
+    "no_rolling_key_witness": 64,
+    "original_keys_not_colive": 60,
+    "prefix_slot_after_conditional_retirement": 1,
+    "rolling_key_witness": 0,
+    "scratch_possible_ignoring_slots": 57,
+    "source_equivalent_prefix": 2,
+    "source_prefix_still_live": 2,
+    "temporal_prerequisite": 64,
+    "two_constant_survives": 57,
+    "two_free_valu_slots": 0,
+    "two_slots_after_conditional_retirement": 0
+  },
+  "groups": [
+    {
+      "annotation": {
+        "group": 0,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 37,
+        "last_bit_tick": 36,
+        "prefix_tick": 25,
+        "scratch_base": 764,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [
+        1664
+      ],
+      "source_prefixes_live_at_last_bit": [
+        {
+          "base": 681,
+          "last_bit_tick": 36,
+          "op": 1664,
+          "writer": [
+            28,
+            "flow",
+            0
+          ]
+        }
+      ],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 1,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 44,
+        "last_bit_tick": 43,
+        "prefix_tick": 30,
+        "scratch_base": 868,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [
+        1667
+      ],
+      "source_prefixes_live_at_last_bit": [
+        {
+          "base": 401,
+          "last_bit_tick": 43,
+          "op": 1667,
+          "writer": [
+            35,
+            "flow",
+            0
+          ]
+        }
+      ],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 2,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 46,
+        "last_bit_tick": 45,
+        "prefix_tick": 32,
+        "scratch_base": 868,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 3,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 52,
+        "last_bit_tick": 51,
+        "prefix_tick": 37,
+        "scratch_base": 869,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 4,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 58,
+        "last_bit_tick": 57,
+        "prefix_tick": 42,
+        "scratch_base": 981,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 5,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 66,
+        "last_bit_tick": 65,
+        "prefix_tick": 54,
+        "scratch_base": 453,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 6,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 89,
+        "last_bit_tick": 88,
+        "prefix_tick": 66,
+        "scratch_base": 983,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 7,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 105,
+        "last_bit_tick": 104,
+        "prefix_tick": 73,
+        "scratch_base": 983,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 8,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 124,
+        "last_bit_tick": 123,
+        "prefix_tick": 103,
+        "scratch_base": 983,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 9,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 144,
+        "last_bit_tick": 143,
+        "prefix_tick": 123,
+        "scratch_base": 874,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 10,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 163,
+        "last_bit_tick": 162,
+        "prefix_tick": 139,
+        "scratch_base": 957,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 11,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 183,
+        "last_bit_tick": 182,
+        "prefix_tick": 162,
+        "scratch_base": 980,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 12,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 203,
+        "last_bit_tick": 202,
+        "prefix_tick": 176,
+        "scratch_base": 705,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 13,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 227,
+        "last_bit_tick": 226,
+        "prefix_tick": 201,
+        "scratch_base": 980,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 14,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 247,
+        "last_bit_tick": 246,
+        "prefix_tick": 222,
+        "scratch_base": 929,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 15,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 270,
+        "last_bit_tick": 269,
+        "prefix_tick": 247,
+        "scratch_base": 1192,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 16,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 284,
+        "last_bit_tick": 283,
+        "prefix_tick": 261,
+        "scratch_base": 297,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 17,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 314,
+        "last_bit_tick": 313,
+        "prefix_tick": 285,
+        "scratch_base": 297,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 18,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 337,
+        "last_bit_tick": 336,
+        "prefix_tick": 309,
+        "scratch_base": 297,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 19,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 366,
+        "last_bit_tick": 365,
+        "prefix_tick": 333,
+        "scratch_base": 297,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 20,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 391,
+        "last_bit_tick": 390,
+        "prefix_tick": 360,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 21,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 421,
+        "last_bit_tick": 420,
+        "prefix_tick": 389,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 22,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 447,
+        "last_bit_tick": 446,
+        "prefix_tick": 415,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 23,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 479,
+        "last_bit_tick": 478,
+        "prefix_tick": 443,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 24,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 497,
+        "last_bit_tick": 496,
+        "prefix_tick": 464,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 25,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 529,
+        "last_bit_tick": 528,
+        "prefix_tick": 494,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 26,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 555,
+        "last_bit_tick": 554,
+        "prefix_tick": 523,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": true,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 27,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 581,
+        "last_bit_tick": 580,
+        "prefix_tick": 553,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": true,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 28,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 606,
+        "last_bit_tick": 605,
+        "prefix_tick": 576,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 29,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 629,
+        "last_bit_tick": 628,
+        "prefix_tick": 604,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 30,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 657,
+        "last_bit_tick": 656,
+        "prefix_tick": 633,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 31,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 3,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 687,
+        "last_bit_tick": 686,
+        "prefix_tick": 659,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 0,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 251,
+        "last_bit_tick": 250,
+        "prefix_tick": 224,
+        "scratch_base": 1113,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 1,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 272,
+        "last_bit_tick": 271,
+        "prefix_tick": 245,
+        "scratch_base": 1192,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 2,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 294,
+        "last_bit_tick": 293,
+        "prefix_tick": 266,
+        "scratch_base": 297,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 3,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 320,
+        "last_bit_tick": 319,
+        "prefix_tick": 289,
+        "scratch_base": 297,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 4,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 342,
+        "last_bit_tick": 341,
+        "prefix_tick": 311,
+        "scratch_base": 297,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 5,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 371,
+        "last_bit_tick": 370,
+        "prefix_tick": 337,
+        "scratch_base": 297,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 6,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 397,
+        "last_bit_tick": 396,
+        "prefix_tick": 366,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 7,
+        "iter": 0,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 424,
+        "last_bit_tick": 423,
+        "prefix_tick": 392,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 8,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 440,
+        "last_bit_tick": 439,
+        "prefix_tick": 409,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 9,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 471,
+        "last_bit_tick": 470,
+        "prefix_tick": 435,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 10,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 497,
+        "last_bit_tick": 496,
+        "prefix_tick": 462,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 11,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 526,
+        "last_bit_tick": 525,
+        "prefix_tick": 493,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 12,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 549,
+        "last_bit_tick": 548,
+        "prefix_tick": 517,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 13,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 578,
+        "last_bit_tick": 577,
+        "prefix_tick": 545,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 14,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 601,
+        "last_bit_tick": 600,
+        "prefix_tick": 573,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 15,
+        "iter": 1,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 631,
+        "last_bit_tick": 630,
+        "prefix_tick": 603,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 16,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 649,
+        "last_bit_tick": 648,
+        "prefix_tick": 622,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 17,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 673,
+        "last_bit_tick": 672,
+        "prefix_tick": 647,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 18,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 699,
+        "last_bit_tick": 698,
+        "prefix_tick": 672,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 19,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 723,
+        "last_bit_tick": 722,
+        "prefix_tick": 697,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 20,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 740,
+        "last_bit_tick": 739,
+        "prefix_tick": 714,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 21,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 756,
+        "last_bit_tick": 755,
+        "prefix_tick": 736,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 22,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 784,
+        "last_bit_tick": 783,
+        "prefix_tick": 759,
+        "scratch_base": 273,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 23,
+        "iter": 2,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 809,
+        "last_bit_tick": 808,
+        "prefix_tick": 772,
+        "scratch_base": 305,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 24,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": {
+        "dispatch_cut": 808,
+        "last_bit_tick": 807,
+        "prefix_tick": 791,
+        "scratch_base": 305,
+        "two_op": 14
+      },
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": true,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 25,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": null,
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": false,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 26,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": null,
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": false,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 27,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": null,
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": false,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 28,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": null,
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": false,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 29,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": false,
+      "retirement_two_slots": false,
+      "scratch_witness": null,
+      "slots_possible": false,
+      "source_all_three_colive": true,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": false,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 30,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": null,
+      "slots_possible": false,
+      "source_all_three_colive": false,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": false,
+      "witness": null
+    },
+    {
+      "annotation": {
+        "group": 31,
+        "iter": 3,
+        "phase": "tree_access",
+        "round": 14,
+        "tree_depth": 3
+      },
+      "exclusive_address_cover": true,
+      "retirement_two_slots": false,
+      "scratch_witness": null,
+      "slots_possible": false,
+      "source_all_three_colive": true,
+      "source_equivalent_prefix_ops": [],
+      "source_prefixes_live_at_last_bit": [],
+      "timing_possible": true,
+      "two_available": false,
+      "witness": null
+    }
+  ],
+  "kernel_sha256": "d282b6b6b705427dfad2ebf1f29a06e04421fc46de2663552d84b884ebb41213",
+  "key_target_costs": {
+    "boolean_shift_baseline": {
+      "alu": 12,
+      "pooled": 28,
+      "valu": 2
+    },
+    "distributed_existing_prefix": {
+      "alu": 28,
+      "pooled": 28,
+      "valu": 0
+    },
+    "distributed_prefix": {
+      "alu": 28,
+      "pooled": 36,
+      "valu": 1
+    },
+    "emitted": {
+      "alu": 28,
+      "pooled": 44,
+      "valu": 2
+    }
+  },
+  "source_two_vectors": [
+    {
+      "base": 33,
+      "op": 14
+    }
+  ],
+  "ssa_sha256": "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b"
+}
