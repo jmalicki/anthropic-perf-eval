@@ -101,3 +101,7 @@ emitted instruction list after those replays pass.
 PYTHONPATH=. python -O docs/research/ssa-gather-fields/packed_placement.py \
   "$SSA" "$KERNEL" --output-tape trial.json
 ```
+
+The [stored payload forwarding comparison](packed-forwarding.md) places four
+of these regions on one tape, extends the original SSA payload lifetimes, and
+checks the remaining arithmetic budget across all 64 eligible lookups.
