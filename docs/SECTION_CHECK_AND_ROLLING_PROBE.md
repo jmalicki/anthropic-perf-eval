@@ -58,16 +58,21 @@ pipeline, so the 1,026 path kernel cannot be its warm start; the path runs below
 
 ### Assignable scratch in policy-only mode
 
-On the [one-bank graded plan](studies/stage1-graded-888-plan.json), the standalone
-greedy calendar finishes in 888 cycles. With split-shift hints enabled, policy-only
+The standalone greedy calendar for the one-bank graded plan finishes in 888 cycles. With split-shift hints enabled, policy-only
 CP-SAT previously supplied a 890-cycle calendar because the greedy and justification
 passes used the full 1,536 words for pressure accounting. Standalone greedy uses
 1,535 assignable words when address 0 is reserved. Capping the policy budget at
 the assignable count before subtracting configured headroom lets the normal native
-pipeline regenerate the 888-cycle hint from SSA.
+pipeline regenerate the 888-cycle hint from SSA. [One-bank plan](studies/stage1-graded-888-plan.json)
 
-Both solver exports share the same constraints and variable domains. The measured
-improvement comes from the native solution hint.
+Both solver exports share the same constraints and variable domains. With one
+worker, seed 0 and a budget of 2 deterministic units, each solve returned its
+complete hint and a lower bound of 886 after consuming 2.000843 units. A separate endpoint proof gives a floor of 887
+for this source. [Endpoint study](https://github.com/jmalicki/anthropic-perf-eval/pull/865)
+
+Native replay of the 888 hint emits the same kernel JSON as standalone greedy.
+The emitted program passes the scratch dataflow and graded memory checks and matches
+the local and frozen reference results at seeds 123 and 9241.
 
 ## 2. The CP-SAT model counted a select's delta on the vselect path
 
