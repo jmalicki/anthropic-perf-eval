@@ -125,3 +125,99 @@ for split in (False, True):
     assert (r['status'], r['cycles'], r['implementation']) == ('OPTIMAL', 2, 'cheap')
 """
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_boundary_tiebreak_preserves_makespan_and_advances_shared_issue():
+    code = r"""
+from solver.control_dispatch.boundary import BoundaryArm, solve_region
+from solver.control_dispatch.schedule import IssueGraph
+
+ordinary = BoundaryArm("ordinary", ("before", "target"),
+                       IssueGraph(((("flow", 1),), (("valu", 1),)), ((0, 1, 1),)), (0, 0), (1, 1), (0, 1))
+packed = BoundaryArm("packed", ("before", "extra", "target"),
+                     IssueGraph(((("flow", 1),), (("flow", 1),), (("valu", 1),)), ()), (0, 0, 0), (1, 1, 1), (0, 1, 0))
+caps = {"flow": 1, "valu": 1}
+for fixed, expected, chosen in (("ordinary", 1, "ordinary"), ("packed", 0, "packed"), (None, 0, "packed")):
+    result, _ = solve_region((ordinary, packed), caps, horizon=4, budget=0.1, fixed=fixed, tie_issue="target")
+    assert (result["status"], result["bound"], result["cycles"]) == ("OPTIMAL", 2, 2)
+    assert (result["selected"], result["tie_tick"]) == (chosen, expected)
+    assert result["weighted_objective"] == result["weighted_objective_bound"] == 10 + expected
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_clock_window_bound_counts_multi_unit_use_and_absolute_latest():
+    from solver.control_dispatch.boundary import BoundaryArm
+    from solver.control_dispatch.clock_windows import clock_window_bound
+
+    arm = BoundaryArm(
+        "original",
+        ("tag", "anchored"),
+        IssueGraph(((("valu", 2),), (("valu", 2),)), ((0, 1, -1),), ((1, 0),)),
+        (0, 0),
+        (1, 1),
+        (1, 0),
+    )
+    proof = clock_window_bound(arm, {"valu": 3}, issue="tag", horizon=2)
+    assert proof["initial_lower"] == 0 and proof["lower"] == 1
+    assert proof["exclusions"][0]["overload"] == {
+        "engine": "valu",
+        "window": [0, 1],
+        "demand": 4,
+        "capacity": 3,
+        "issues": [("tag", 2), ("anchored", 2)],
+    }
+    assert clock_window_bound(arm, {"valu": 3}, issue="tag", horizon=2, checks=0)["lower"] == 0
+
+
+def test_clock_window_cutoff_uses_the_model_issue_domain():
+    code = r"""
+from solver.control_dispatch.boundary import BoundaryArm, solve_region
+from solver.control_dispatch.schedule import IssueGraph
+
+zero_tail = BoundaryArm(
+    "zero", ("tag", "mobile"), IssueGraph(((("alu", 1),), (("alu", 1),)), ()),
+    (0, 0), (0, 0), (0, 1),
+)
+negative_tail = BoundaryArm(
+    "negative", ("tag", "first", "second"),
+    IssueGraph(((("alu", 1),), (("alu", 1),), (("alu", 1),)), (), ((1, 0), (2, 1))),
+    (0, 0, 1), (-1, 1, 0), (2, 0, 1),
+)
+for arm, horizon, expected_dates, expected_lower in (
+    (zero_tail, 2, [0, 1], 0),
+    (negative_tail, 3, [2, 0, 1], 2),
+):
+    for cutoff in (None, 1, horizon):
+        result, dates = solve_region(
+            (arm,), {"alu": 1}, horizon=horizon, budget=0.1, tie_issue="tag", clock_cutoff=cutoff
+        )
+        assert dates == expected_dates
+        assert (result["status"], result["cycles"], result["tie_tick"]) == ("OPTIMAL", 1, dates[0])
+        assert result["weighted_objective"] == horizon + 1 + dates[0]
+        if cutoff is not None:
+            proof = result["clock_window_proofs"][arm.name]
+            assert proof["lower"] == expected_lower
+            assert proof.get("model_horizon", cutoff) == horizon
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_clock_window_cut_ablation_keeps_longer_horizon_witness():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            'import runpy; runpy.run_path("docs/research/ssa-gather-fields/pack_clock_pressure.py", run_name="__main__")',
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    receipt = json.loads(result.stdout)
+    assert receipt["unpropagated"]["lower"] == 0
+    proof = receipt["strengthened"]["original"]["clock_window_proofs"]["original"]
+    assert proof["lower"] == 1
+    assert [step["engine"] for step in proof["exclusions"][0]["propagation"]] == ["load", "flow"]
+    assert receipt["strengthened"]["open"]["tie_tick"] == 0
+    assert receipt["longer_horizon_scope_check"]["dates"] == [0, 1, 3, 2]

@@ -1,0 +1,608 @@
+{
+  "baseline": {
+    "alternate": {
+      "binary_propagations": 0,
+      "bound": 4,
+      "branches": 0,
+      "conflicts": 0,
+      "cycles": 4,
+      "dates": [
+        0,
+        0,
+        1,
+        2
+      ],
+      "deterministic_time": 3.0000000000000004e-08,
+      "first_incumbent": {
+        "bound": 20.0,
+        "deterministic_time": 2e-08,
+        "objective": 20.0
+      },
+      "integer_propagations": 0,
+      "lp_iterations": 0,
+      "model_constraints": 41,
+      "model_variables": 7,
+      "selected": "alternate",
+      "static_bounds": {
+        "alternate": {
+          "alu": 4,
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        },
+        "original": {
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        }
+      },
+      "status": "OPTIMAL",
+      "tie_issue": "tag",
+      "tie_tick": 0,
+      "weighted_objective": 20.0,
+      "weighted_objective_bound": 20.0
+    },
+    "open": {
+      "binary_propagations": 0,
+      "bound": 4,
+      "branches": 0,
+      "conflicts": 0,
+      "cycles": 4,
+      "dates": [
+        0,
+        0,
+        1,
+        2
+      ],
+      "deterministic_time": 5.473e-06,
+      "first_incumbent": {
+        "bound": 20.0,
+        "deterministic_time": 5.463e-06,
+        "objective": 20.0
+      },
+      "integer_propagations": 0,
+      "lp_iterations": 0,
+      "model_constraints": 40,
+      "model_variables": 7,
+      "selected": "alternate",
+      "static_bounds": {
+        "alternate": {
+          "alu": 4,
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        },
+        "original": {
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        }
+      },
+      "status": "OPTIMAL",
+      "tie_issue": "tag",
+      "tie_tick": 0,
+      "weighted_objective": 20.0,
+      "weighted_objective_bound": 20.0
+    },
+    "original": {
+      "binary_propagations": 0,
+      "bound": 4,
+      "branches": 0,
+      "conflicts": 0,
+      "cycles": 4,
+      "dates": [
+        1,
+        0,
+        1,
+        2
+      ],
+      "deterministic_time": 3.0000000000000004e-08,
+      "first_incumbent": {
+        "bound": 21.0,
+        "deterministic_time": 2e-08,
+        "objective": 21.0
+      },
+      "integer_propagations": 0,
+      "lp_iterations": 0,
+      "model_constraints": 41,
+      "model_variables": 7,
+      "selected": "original",
+      "static_bounds": {
+        "alternate": {
+          "alu": 4,
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        },
+        "original": {
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        }
+      },
+      "status": "OPTIMAL",
+      "tie_issue": "tag",
+      "tie_tick": 1,
+      "weighted_objective": 21.0,
+      "weighted_objective_bound": 21.0
+    }
+  },
+  "exhaustive_earliest": {
+    "alternate:4": 0,
+    "alternate:5": 0,
+    "original:4": 1,
+    "original:5": 0
+  },
+  "longer_horizon_scope_check": {
+    "binary_propagations": 0,
+    "bound": 5,
+    "branches": 0,
+    "clock_window_proofs": {
+      "alternate": {
+        "arm": "alternate",
+        "exclusions": [],
+        "horizon": 4,
+        "initial_lower": 0,
+        "issue": "tag",
+        "lower": 0,
+        "model_horizon": 5
+      },
+      "original": {
+        "arm": "original",
+        "exclusions": [
+          {
+            "ceiling": 0,
+            "empty_clock": [
+              "mobile",
+              1,
+              0
+            ],
+            "propagation": [
+              {
+                "adjustments": [
+                  [
+                    "mobile",
+                    "release",
+                    0,
+                    1
+                  ]
+                ],
+                "capacity": 1,
+                "engine": "load",
+                "issues": [
+                  [
+                    "tag",
+                    1
+                  ]
+                ],
+                "window": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "adjustments": [
+                  [
+                    "follower",
+                    "latest",
+                    2,
+                    1
+                  ]
+                ],
+                "capacity": 1,
+                "engine": "flow",
+                "issues": [
+                  [
+                    "late",
+                    1
+                  ]
+                ],
+                "window": [
+                  2,
+                  3
+                ]
+              }
+            ]
+          }
+        ],
+        "horizon": 4,
+        "initial_lower": 0,
+        "issue": "tag",
+        "lower": 1,
+        "model_horizon": 5
+      }
+    },
+    "conflicts": 0,
+    "cycles": 5,
+    "dates": [
+      0,
+      1,
+      3,
+      2
+    ],
+    "deterministic_time": 1e-08,
+    "first_incumbent": {
+      "bound": 30.0,
+      "deterministic_time": 0.0,
+      "objective": 30.0
+    },
+    "integer_propagations": 0,
+    "lp_iterations": 0,
+    "model_constraints": 46,
+    "model_variables": 8,
+    "selected": "original",
+    "static_bounds": {
+      "alternate": {
+        "alu": 4,
+        "flow": 4,
+        "load": 4,
+        "precedence": 4
+      },
+      "original": {
+        "flow": 4,
+        "load": 4,
+        "precedence": 4
+      }
+    },
+    "status": "OPTIMAL",
+    "tie_issue": "tag",
+    "tie_tick": 0,
+    "weighted_objective": 30.0,
+    "weighted_objective_bound": 30.0
+  },
+  "strengthened": {
+    "alternate": {
+      "binary_propagations": 0,
+      "bound": 4,
+      "branches": 0,
+      "clock_window_proofs": {
+        "alternate": {
+          "arm": "alternate",
+          "exclusions": [],
+          "horizon": 4,
+          "initial_lower": 0,
+          "issue": "tag",
+          "lower": 0
+        },
+        "original": {
+          "arm": "original",
+          "exclusions": [
+            {
+              "ceiling": 0,
+              "empty_clock": [
+                "mobile",
+                1,
+                0
+              ],
+              "propagation": [
+                {
+                  "adjustments": [
+                    [
+                      "mobile",
+                      "release",
+                      0,
+                      1
+                    ]
+                  ],
+                  "capacity": 1,
+                  "engine": "load",
+                  "issues": [
+                    [
+                      "tag",
+                      1
+                    ]
+                  ],
+                  "window": [
+                    0,
+                    1
+                  ]
+                },
+                {
+                  "adjustments": [
+                    [
+                      "follower",
+                      "latest",
+                      2,
+                      1
+                    ]
+                  ],
+                  "capacity": 1,
+                  "engine": "flow",
+                  "issues": [
+                    [
+                      "late",
+                      1
+                    ]
+                  ],
+                  "window": [
+                    2,
+                    3
+                  ]
+                }
+              ]
+            }
+          ],
+          "horizon": 4,
+          "initial_lower": 0,
+          "issue": "tag",
+          "lower": 1
+        }
+      },
+      "conflicts": 0,
+      "cycles": 4,
+      "dates": [
+        0,
+        0,
+        1,
+        2
+      ],
+      "deterministic_time": 3.0000000000000004e-08,
+      "first_incumbent": {
+        "bound": 20.0,
+        "deterministic_time": 2e-08,
+        "objective": 20.0
+      },
+      "integer_propagations": 0,
+      "lp_iterations": 0,
+      "model_constraints": 42,
+      "model_variables": 7,
+      "selected": "alternate",
+      "static_bounds": {
+        "alternate": {
+          "alu": 4,
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        },
+        "original": {
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        }
+      },
+      "status": "OPTIMAL",
+      "tie_issue": "tag",
+      "tie_tick": 0,
+      "weighted_objective": 20.0,
+      "weighted_objective_bound": 20.0
+    },
+    "open": {
+      "binary_propagations": 4,
+      "bound": 4,
+      "branches": 4,
+      "clock_window_proofs": {
+        "alternate": {
+          "arm": "alternate",
+          "exclusions": [],
+          "horizon": 4,
+          "initial_lower": 0,
+          "issue": "tag",
+          "lower": 0
+        },
+        "original": {
+          "arm": "original",
+          "exclusions": [
+            {
+              "ceiling": 0,
+              "empty_clock": [
+                "mobile",
+                1,
+                0
+              ],
+              "propagation": [
+                {
+                  "adjustments": [
+                    [
+                      "mobile",
+                      "release",
+                      0,
+                      1
+                    ]
+                  ],
+                  "capacity": 1,
+                  "engine": "load",
+                  "issues": [
+                    [
+                      "tag",
+                      1
+                    ]
+                  ],
+                  "window": [
+                    0,
+                    1
+                  ]
+                },
+                {
+                  "adjustments": [
+                    [
+                      "follower",
+                      "latest",
+                      2,
+                      1
+                    ]
+                  ],
+                  "capacity": 1,
+                  "engine": "flow",
+                  "issues": [
+                    [
+                      "late",
+                      1
+                    ]
+                  ],
+                  "window": [
+                    2,
+                    3
+                  ]
+                }
+              ]
+            }
+          ],
+          "horizon": 4,
+          "initial_lower": 0,
+          "issue": "tag",
+          "lower": 1
+        }
+      },
+      "conflicts": 0,
+      "cycles": 4,
+      "dates": [
+        0,
+        0,
+        1,
+        2
+      ],
+      "deterministic_time": 5.916000000000001e-06,
+      "first_incumbent": {
+        "bound": 20.0,
+        "deterministic_time": 5.076e-06,
+        "objective": 21.0
+      },
+      "integer_propagations": 5,
+      "lp_iterations": 0,
+      "model_constraints": 41,
+      "model_variables": 7,
+      "selected": "alternate",
+      "static_bounds": {
+        "alternate": {
+          "alu": 4,
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        },
+        "original": {
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        }
+      },
+      "status": "OPTIMAL",
+      "tie_issue": "tag",
+      "tie_tick": 0,
+      "weighted_objective": 20.0,
+      "weighted_objective_bound": 20.0
+    },
+    "original": {
+      "binary_propagations": 0,
+      "bound": 4,
+      "branches": 0,
+      "clock_window_proofs": {
+        "alternate": {
+          "arm": "alternate",
+          "exclusions": [],
+          "horizon": 4,
+          "initial_lower": 0,
+          "issue": "tag",
+          "lower": 0
+        },
+        "original": {
+          "arm": "original",
+          "exclusions": [
+            {
+              "ceiling": 0,
+              "empty_clock": [
+                "mobile",
+                1,
+                0
+              ],
+              "propagation": [
+                {
+                  "adjustments": [
+                    [
+                      "mobile",
+                      "release",
+                      0,
+                      1
+                    ]
+                  ],
+                  "capacity": 1,
+                  "engine": "load",
+                  "issues": [
+                    [
+                      "tag",
+                      1
+                    ]
+                  ],
+                  "window": [
+                    0,
+                    1
+                  ]
+                },
+                {
+                  "adjustments": [
+                    [
+                      "follower",
+                      "latest",
+                      2,
+                      1
+                    ]
+                  ],
+                  "capacity": 1,
+                  "engine": "flow",
+                  "issues": [
+                    [
+                      "late",
+                      1
+                    ]
+                  ],
+                  "window": [
+                    2,
+                    3
+                  ]
+                }
+              ]
+            }
+          ],
+          "horizon": 4,
+          "initial_lower": 0,
+          "issue": "tag",
+          "lower": 1
+        }
+      },
+      "conflicts": 0,
+      "cycles": 4,
+      "dates": [
+        1,
+        0,
+        1,
+        2
+      ],
+      "deterministic_time": 3.0000000000000004e-08,
+      "first_incumbent": {
+        "bound": 21.0,
+        "deterministic_time": 2e-08,
+        "objective": 21.0
+      },
+      "integer_propagations": 0,
+      "lp_iterations": 0,
+      "model_constraints": 42,
+      "model_variables": 7,
+      "selected": "original",
+      "static_bounds": {
+        "alternate": {
+          "alu": 4,
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        },
+        "original": {
+          "flow": 4,
+          "load": 4,
+          "precedence": 4
+        }
+      },
+      "status": "OPTIMAL",
+      "tie_issue": "tag",
+      "tie_tick": 1,
+      "weighted_objective": 21.0,
+      "weighted_objective_bound": 21.0
+    }
+  },
+  "unpropagated": {
+    "arm": "original",
+    "exclusions": [],
+    "horizon": 4,
+    "initial_lower": 0,
+    "issue": "tag",
+    "lower": 0
+  }
+}

@@ -204,9 +204,8 @@ pub(super) fn recompute_alternatives(ops: &[SsaOp], zero: bool, foreign: impl Fn
 
 /// Which ops dead code elimination keeps, by index.
 ///
-/// A value named in a kept op's `keep_live` or `delta_vreg` is kept too (with what it reads):
-/// the emitter's dead code elimination follows `srcs` only, so on this private copy those
-/// entries are appended to `srcs`.
+/// A value named in a kept op's `keep_live` is kept too (with what it reads).
+/// The private copy appends those entries to `srcs` for the common DCE walk.
 fn dce_live(ops: &[SsaOp], program: &SsaProgram) -> Vec<bool> {
     let mut ops: Vec<SsaOp> = ops.to_vec();
     let mut vreg_def: HashMap<VReg, usize> = HashMap::new();
@@ -214,9 +213,6 @@ fn dce_live(ops: &[SsaOp], program: &SsaProgram) -> Vec<bool> {
         op.id = i;
         if let Some(keep) = op.keep_live.clone() {
             op.srcs.extend(keep.into_iter().map(Operand::VReg));
-        }
-        if let Some(delta) = op.delta_vreg {
-            op.srcs.push(Operand::VReg(delta));
         }
         if let Some(d) = op.dest {
             vreg_def.entry(d).or_insert(i);
