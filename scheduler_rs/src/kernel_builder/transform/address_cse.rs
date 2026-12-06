@@ -22,9 +22,8 @@ fn canonical_address(layout: &MemoryLayout, address: Address) -> Option<(i64, u3
     (address.word == layout.tree_word).then_some((address.word, address.offset as u32))
 }
 
-/// Identifying equal words does not imply their computations are interchangeable.
-/// A consumer must still follow every potentially failing ancestor that the
-/// old address required. A common mandatory input retains that ordering.
+/// Equal values can be interchanged only when consumers still follow
+/// exactly the same potentially failing ancestors.
 pub(super) fn can_reuse_address(
     graph: &SsaGraph,
     facts: &ValueFacts,
@@ -32,11 +31,22 @@ pub(super) fn can_reuse_address(
     retained: usize,
     zero: Option<VReg>,
 ) -> bool {
+    address_difference_is_total(graph, facts, removed, retained, zero)
+        && address_difference_is_total(graph, facts, retained, removed, zero)
+}
+
+fn address_difference_is_total(
+    graph: &SsaGraph,
+    facts: &ValueFacts,
+    checked: usize,
+    other: usize,
+    zero: Option<VReg>,
+) -> bool {
     let mut common = HashSet::new();
-    let mut pending = vec![retained];
+    let mut pending = vec![other];
     while let Some(index) = pending.pop() {
         if common.insert(index) {
-            // Optional choice inputs are not necessarily read by the new address.
+            // Optional choice inputs are not mandatory ancestors.
             if !matches!(graph.ops[index].opcode, Opcode::ConstChoice | Opcode::SelectChoice) {
                 for operand in &graph.ops[index].srcs {
                     if let Some(value) = operand.as_vreg() {
@@ -46,7 +56,7 @@ pub(super) fn can_reuse_address(
             }
         }
     }
-    pending.push(removed);
+    pending.push(checked);
     while let Some(index) = pending.pop() {
         if !common.insert(index) {
             continue;
@@ -498,6 +508,31 @@ mod tests {
             let (result, report) = apply_address_cse(finished(e), MemoryLayout::problem(BATCH)).unwrap();
             assert_eq!(report.n_sites(), 0, "{fault:?}");
             assert!(result.vreg_def.contains_key(&late), "{fault:?}");
+            assert!(result.ops.iter().any(|op| op.opcode == Opcode::Store && op.srcs[0] == Operand::VReg(late)));
+        }
+    }
+
+    #[test]
+    fn an_existing_address_cannot_add_a_potentially_failing_dependency() {
+        for fault in [Opcode::Div, Opcode::Load, Opcode::Vload] {
+            let mut e = SsaEmitContext::new();
+            let indices = load_header_word(&mut e, 5);
+            let input = load_header_word(&mut e, 0);
+            let sixteen = e.emit_const_choice(16);
+            let (dynamic_offset, _) = absorbing_fault(&mut e, fault, input, sixteen);
+            let (packet, lanes) = e.fresh_vector_group();
+            e.emit_alu_into(Opcode::Add, indices, dynamic_offset, lanes[0]);
+            for lane in &lanes[1..] {
+                e.emit_alu_into(Opcode::Add, indices, sixteen, *lane);
+            }
+            e.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 0, 8));
+            e.emit_vstore(indices, packet);
+
+            let late = e.emit_alu(Opcode::Add, indices, sixteen);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Indices, 16));
+            e.emit_store(late, sixteen);
+            let (result, report) = apply_address_cse(finished(e), MemoryLayout::problem(BATCH)).unwrap();
+            assert_eq!(report.n_sites(), 0, "{fault:?}");
             assert!(result.ops.iter().any(|op| op.opcode == Opcode::Store && op.srcs[0] == Operand::VReg(late)));
         }
     }
