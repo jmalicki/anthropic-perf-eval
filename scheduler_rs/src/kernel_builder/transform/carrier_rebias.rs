@@ -6,7 +6,7 @@ use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
 use crate::cpsat_scheduler::{CseGroup, ValuShiftMode};
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::kernel_builder::round_budget::ScratchAliases;
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
+use crate::types::{ConstEncoding, Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::address_bounds::valid_operand_kinds;
 use super::graph::SsaGraph;
@@ -36,12 +36,92 @@ impl Site {
     }
 }
 
+/// Match the model's first tagged producer, then prove every physical way of
+/// producing each literal. A tag on arbitrary arithmetic or a load cannot
+/// establish a literal or hide an effect path behind a named ALU operand.
+fn safe_literals(
+    graph: &SsaGraph<'_>,
+    zero_reserved: bool,
+    independently_ordered: &HashSet<usize>,
+) -> (HashMap<VReg, u32>, HashSet<usize>) {
+    let mut first_by_tag = HashMap::new();
+    for (index, op) in graph.ops.iter().enumerate() {
+        if let Some(value) = op.produces_constant {
+            first_by_tag.entry(value).or_insert(index);
+        }
+    }
+    let named = graph
+        .ops
+        .iter()
+        .flat_map(|op| op.const_alternatives.iter().flatten())
+        .flat_map(ConstEncoding::dependencies)
+        .filter_map(|value| first_by_tag.get(&value).map(|&index| graph.ops[index].id))
+        .collect();
+    let mut known = HashMap::new();
+    for op in graph.ops {
+        let Some(dest) = op.dest.filter(|dest| dest.is_scalar()) else { continue };
+        let Some(value) = graph.const_value(dest) else { continue };
+        if op.engine != Engine::Load
+            || op.mem_loc.is_some()
+            || op.trace_id.is_some()
+            || op.keep_live.is_some()
+            || op.delta_vreg.is_some()
+            || op.sub_temp_vreg.is_some()
+            || op.select_choice_parent.is_some()
+            || op.live_out
+            || op.earliest_issue.is_some()
+            || !op.mem_deps.is_empty()
+            || independently_ordered.contains(&op.id)
+        {
+            continue;
+        }
+        let value = value as u32;
+        let supplier = |tag| {
+            if let Some(&index) = first_by_tag.get(&tag) {
+                graph.ops[index].dest.and_then(|reg| known.get(&reg).copied())
+            } else {
+                (tag == 0 && zero_reserved).then_some(0)
+            }
+        };
+        let valid = match (op.opcode, op.const_alternatives.as_deref()) {
+            (Opcode::Const, None) => true,
+            (
+                Opcode::ConstChoice,
+                Some([ConstEncoding::Load, ConstEncoding::AddImm { value: immediate }, alu @ ..]),
+            ) => {
+                zero_reserved
+                    && *immediate as u32 == value
+                    && alu.iter().all(|encoding| {
+                        let operands = encoding.dependencies();
+                        let [a, b] = operands.as_slice() else { return false };
+                        let (Some(a), Some(b)) = (supplier(*a), supplier(*b)) else { return false };
+                        let actual = match encoding {
+                            ConstEncoding::Add { .. } => Some(u32::wrapping_add(a, b)),
+                            ConstEncoding::Sub { .. } => Some(u32::wrapping_sub(a, b)),
+                            ConstEncoding::Mul { .. } => Some(u32::wrapping_mul(a, b)),
+                            ConstEncoding::Shift { .. } => u32::checked_shl(a, b),
+                            _ => None,
+                        };
+                        actual == Some(value)
+                    })
+            }
+            _ => false,
+        };
+        if valid {
+            known.insert(dest, value);
+        }
+    }
+    (known, named)
+}
+
 struct MatchGraph<'a> {
     graph: SsaGraph<'a>,
     aliases: ScratchAliases,
     readers: HashMap<VReg, Vec<usize>>,
     unavailable: HashSet<usize>,
     hidden: HashSet<VReg>,
+    literals: HashMap<VReg, u32>,
+    named_suppliers: HashSet<usize>,
 }
 
 impl<'a> MatchGraph<'a> {
@@ -72,7 +152,13 @@ impl<'a> MatchGraph<'a> {
             unavailable.extend(op.mem_deps.iter().map(|(id, _)| *id));
             unavailable.extend(op.vselect_only_deps.iter().chain(&op.fma_only_deps));
         }
-        Self { graph, aliases, readers, unavailable, hidden }
+        let zero_reserved = ctx.zero_vreg.is_some_and(|zero| {
+            zero.is_scalar()
+                && graph.def_index(zero).is_none()
+                && !ctx.vector_group_lanes.iter().any(|(group, lanes)| *group == zero || lanes.contains(&zero))
+        });
+        let (literals, named_suppliers) = safe_literals(&graph, zero_reserved, &unavailable);
+        Self { graph, aliases, readers, unavailable, hidden, literals, named_suppliers }
     }
 
     fn users(&self, value: VReg) -> &[usize] {
@@ -119,18 +205,7 @@ impl<'a> MatchGraph<'a> {
     fn literal_vector(&self, value: VReg) -> Option<u32> {
         let scalar = self.graph.broadcast_source(value)?;
         self.plain(self.graph.def_index(value)?)?;
-        let op = self.graph.def_op(scalar)?;
-        if op.engine != Engine::Load
-            || !matches!(op.opcode, Opcode::ConstChoice | Opcode::Const)
-            || op.mem_loc.is_some()
-            || op.trace_id.is_some()
-            || op.keep_live.is_some()
-            || !op.mem_deps.is_empty()
-            || self.unavailable.contains(&op.id)
-        {
-            return None;
-        }
-        self.graph.const_value(scalar).map(|value| value as u32)
+        self.literals.get(&scalar).copied()
     }
 
     fn correction(&self, i: usize, carrier: VReg, bias: u32) -> Option<Correction> {
@@ -316,10 +391,11 @@ pub(crate) fn offer(
     let matched = MatchGraph::new(ctx);
     let mut decomposed = HashSet::new();
     let ambiguous_lanes = ctx.vector_group_lanes.iter().any(|(&owner, lanes)| {
-        matched.graph.def_index(owner).is_some()
-            && lanes
-                .iter()
-                .any(|&lane| !lane.is_scalar() || matched.graph.def_index(lane).is_some() || !decomposed.insert(lane))
+        !owner.is_vector()
+            || lanes.len() != VLEN
+            || lanes.iter().any(|lane| !lane.is_scalar())
+            || (matched.graph.def_index(owner).is_some()
+                && lanes.iter().any(|&lane| matched.graph.def_index(lane).is_some() || !decomposed.insert(lane)))
     });
     if ambiguous_lanes || !matched.graph.redefined().is_empty() {
         return Ok(0);
@@ -410,6 +486,7 @@ pub(crate) fn offer(
             && (shift_hints.is_some_and(|hints| hints.contains(&op.id))
                 || forced_shift(op)
                 || matched.unavailable.contains(&op.id)
+                || matched.named_suppliers.contains(&op.id)
                 || op.live_out
                 || op.earliest_issue.is_some()
                 || !op.mem_deps.is_empty()
@@ -622,6 +699,78 @@ mod tests {
             cycles.push(cycles_found);
         }
         assert!(cycles[1] < cycles[0], "{cycles:?}");
+    }
+
+    fn with_derived_displacement(rhs: i64, faulting_first_supplier: bool) -> PipelineContext {
+        let mut ctx = fixture(1, -8, -7, false, 0);
+        let index =
+            ctx.ops.iter().position(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(8)).unwrap();
+        let tree = ctx
+            .ops
+            .iter()
+            .find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Header, 4)))
+            .unwrap()
+            .dest
+            .unwrap();
+        let values = ctx
+            .ops
+            .iter()
+            .find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Header, 6)))
+            .unwrap()
+            .dest
+            .unwrap();
+        let one = ctx.ops.iter().find(|op| op.produces_constant == Some(1)).unwrap().dest.unwrap();
+        let mut new = Vec::new();
+        let mut next_id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let mut make = |engine, opcode, srcs, tag| {
+            let dest = VReg::scalar(ctx.vreg_count);
+            ctx.vreg_count += 1;
+            let mut op = SsaOp::new(next_id, engine, opcode, Some(dest), srcs);
+            op.produces_constant = tag;
+            new.push(op);
+            ctx.vreg_def.insert(dest, next_id);
+            next_id += 1;
+            dest
+        };
+        let three = make(Engine::Load, Opcode::Const, vec![Operand::Imm(3)], (!faulting_first_supplier).then_some(3));
+        let tagged_three = if faulting_first_supplier {
+            let denom = make(Engine::Alu, Opcode::And, vec![Operand::VReg(tree), Operand::VReg(one)], None);
+            // This really equals three on the odd ABI pointer, but traps on
+            // the even pointer. Its constant tag is not a pure literal proof.
+            make(Engine::Alu, Opcode::Div, vec![Operand::VReg(three), Operand::VReg(denom)], Some(3))
+        } else {
+            three
+        };
+        make(Engine::Load, Opcode::Const, vec![Operand::Imm(5)], Some(5));
+        ctx.ops[index].const_alternatives.as_mut().unwrap().push(ConstEncoding::Add { a_value: 3, b_value: rhs });
+        ctx.ops.splice(index..index, new);
+        if faulting_first_supplier {
+            let mut observable = SsaOp::new(
+                next_id,
+                Engine::Store,
+                Opcode::Store,
+                None,
+                vec![Operand::VReg(values), Operand::VReg(tagged_three)],
+            );
+            observable.mem_loc = Some(MemLocation::word(MemRegion::Values, 0));
+            ctx.ops.push(observable);
+        }
+        compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
+        ctx
+    }
+
+    #[test]
+    fn selectable_literal_encodings_must_all_produce_the_same_word() {
+        let mut equivalent = with_derived_displacement(5, false);
+        assert_eq!(offer(&mut equivalent, &[], None).unwrap(), 1);
+        let mut incorrect = with_derived_displacement(2, false);
+        assert_eq!(offer(&mut incorrect, &[], None).unwrap(), 0);
+    }
+
+    #[test]
+    fn nominally_constant_first_supplier_cannot_hide_a_trap() {
+        let mut faulting = with_derived_displacement(5, true);
+        assert_eq!(offer(&mut faulting, &[], None).unwrap(), 0);
     }
 
     #[test]
