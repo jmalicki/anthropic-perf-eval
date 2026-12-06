@@ -25,6 +25,8 @@ The small CP-SAT projection minimizes makespan separately at every count. It kee
 
 The solver used one worker, random seed zero and a four-unit deterministic budget per arm. The pricing rows raised the protected source-fixed bound from 879 to 887 while retaining its physically replayed incumbent of 888. On the protected open arm, the bound rose from 879 to 883 and the incumbent remained 888. On the ordinary two-choice export the new rows gave 882 against the 883-cycle incumbent. Neither forced solve returned an assignment at that budget. The earlier pinned feasibility queries produced physical witnesses for both. All four nonempty comparison assignments matched the already replayed assignment files byte-for-byte.
 
+Adding the count envelope to the same four-unit optimization runs on the protected export raised the forced-arm solver bound from 883 to 884. The source-fixed run remained 887–888, and the open run remained 883–888. Both returned exactly the previously replayed assignments.
+
 The decision probes compare the full native feasibility model at exactly 883 cycles on the two sides of the permitted count range. They use the same two-unit deterministic cap in each arm. The source left both probes unresolved. The price rows alone disproved `k ≥ 7` and left `k = 0` open. The count-envelope rows allowed presolve to disprove both cases with zero search branches.
 
 | Condition at 883 | Source status / deterministic work | Resource prices | Resource prices and count envelope |
@@ -45,6 +47,7 @@ for kind in full protected; do
   python "$study/compare.py" "$OUT/$kind" --with-prices "$kind"
   python "$study/choice_service.py" "$OUT/$kind" "$kind" "$OUT/$kind-envelope" --branch-budget 2
 done
+python "$study/compare.py" "$OUT/protected" --with-envelope protected
 ```
 
 [Source-bound results and matched measurements](choice-service.json) · [Endpoint certificate](endpoint-floor.md) · [Count-bound implementation](../../../packages/cpsat_lab/cpsat_lab/count_envelope.py)

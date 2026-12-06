@@ -379,7 +379,15 @@
           "budget": 4.0,
           "branches": 8884
         },
-        "unchanged_solution_sha256": "047cd11b7c6a10addff243d8816adb0d562d9fcaf77739e72358c9607f6e8614"
+        "unchanged_solution_sha256": "047cd11b7c6a10addff243d8816adb0d562d9fcaf77739e72358c9607f6e8614",
+        "envelope": {
+          "status": "FEASIBLE",
+          "cycles": 888.0,
+          "bound": 887.0,
+          "deterministic_time": 4.001107128524634,
+          "budget": 4.0,
+          "branches": 8884
+        }
       },
       {
         "arm": "forced",
@@ -398,6 +406,14 @@
           "deterministic_time": 4.001340761604892,
           "budget": 4.0,
           "branches": 8884
+        },
+        "envelope": {
+          "status": "UNKNOWN",
+          "cycles": null,
+          "bound": 884.0,
+          "deterministic_time": 4.001121700583178,
+          "budget": 4.0,
+          "branches": 8870
         }
       },
       {
@@ -418,7 +434,15 @@
           "budget": 4.0,
           "branches": 9534
         },
-        "unchanged_solution_sha256": "dcd1c3aa7db2fc9b17ef72c84e02f0b5daf87db579eddc08614e514649fb9887"
+        "unchanged_solution_sha256": "dcd1c3aa7db2fc9b17ef72c84e02f0b5daf87db579eddc08614e514649fb9887",
+        "envelope": {
+          "status": "FEASIBLE",
+          "cycles": 888.0,
+          "bound": 883.0,
+          "deterministic_time": 4.00117439982655,
+          "budget": 4.0,
+          "branches": 9525
+        }
       }
     ]
   }

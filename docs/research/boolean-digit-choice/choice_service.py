@@ -146,6 +146,33 @@ def solve(model, budget):
     return solver, status
 
 
+def count_profile(raw, end, rhs, extra, rows):
+    master, choices = project(raw, end, rhs, extra, rows)
+    profile = []
+    for count in range(len(choices) + 1):
+        arm = master.clone()
+        arm.add(sum(choices.values()) == count)
+        solver, status = solve(arm, 1.0)
+        if status != cp_model.OPTIMAL:
+            raise ValueError(solver.status_name(status))
+        profile.append(
+            dict(
+                original_fmas=count,
+                floor=int(solver.objective_value),
+                deterministic=solver.response_proto.deterministic_time,
+            )
+        )
+    return tuple(choices), profile
+
+
+def add_count_bounds(model, end, choices, profile):
+    supports = count_bound_envelope([arm["floor"] for arm in profile])
+    for j, row in enumerate(supports):
+        terms = [(end, row.objective_weight), *((i, row.count_weight) for i in choices if row.count_weight)]
+        linear(model, f"count_support_{j}", terms, row.minimum, MAX)
+    return supports
+
+
 def native_probe(source, end, horizon, choices, minimum, maximum, budget):
     model = cp_model_pb2.CpModelProto()
     model.CopyFrom(source)
@@ -180,21 +207,7 @@ def main():
     args.output.mkdir()
     raw, end, certificate, extra, rows = derive(args.export / "model.pb", args.kind, args.threshold)
     rhs = certificate["capacity_rhs"]
-    master, choices = project(raw, end, rhs, extra, rows)
-    profile = []
-    for count in range(len(choices) + 1):
-        arm = master.clone()
-        arm.add(sum(choices.values()) == count)
-        solver, status = solve(arm, 1.0)
-        if status != cp_model.OPTIMAL:
-            raise ValueError(solver.status_name(status))
-        profile.append(
-            dict(
-                original_fmas=count,
-                floor=int(solver.objective_value),
-                deterministic=solver.response_proto.deterministic_time,
-            )
-        )
+    choices, profile = count_profile(raw, end, rhs, extra, rows)
 
     model = cp_model_pb2.CpModelProto.FromString(raw)
     strengthen(model, end, rhs, extra, rows)
@@ -202,10 +215,7 @@ def main():
     before = len(base.constraints)
     priced = cp_model_pb2.CpModelProto()
     priced.CopyFrom(model)
-    supports = count_bound_envelope([arm["floor"] for arm in profile])
-    for j, row in enumerate(supports):
-        terms = [(end, row.objective_weight), *((i, row.count_weight) for i in choices if row.count_weight)]
-        linear(model, f"count_support_{j}", terms, row.minimum, MAX)
+    supports = add_count_bounds(model, end, choices, profile)
     probes = []
     if args.branch_budget is not None:
         if args.branch_budget <= 0:
