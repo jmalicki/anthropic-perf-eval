@@ -122,6 +122,8 @@ pub struct SsaScratchContext {
     pub shallow_packet_words: Vec<VReg>,
     /// Most recent packet producer round and physical address vector by group.
     pub packet_address: Vec<Option<(usize, VReg)>>,
+    /// The linear parent pointer saved at a bilinear lookup, tagged with the parent's round.
+    pub packet_ancestor_address: Vec<Option<(usize, VReg)>>,
     /// Partial raw tree rank across the first D3/D5/D7 visits of a two-hop packet.
     pub two_hop_rank: Vec<Option<VReg>>,
     pub packet_digit: Vec<Option<(usize, VReg)>>,
@@ -263,6 +265,7 @@ impl SsaScratchContext {
             packet_select_inputs: vec![Vec::new(); n_groups],
             shallow_packet_words: Vec::new(),
             packet_address: vec![None; n_groups],
+            packet_ancestor_address: vec![None; n_groups],
             two_hop_rank: vec![None; n_groups],
             packet_digit: vec![None; n_groups],
             packet_anchors: vec![Vec::new(); n_groups],

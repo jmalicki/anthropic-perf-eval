@@ -101,6 +101,41 @@ def test_rejects_linear_carry_into_a_bilinear_record():
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options), emit_only=True)
 
 
+def test_reuses_the_linear_ancestor_through_a_bilinear_record(tmp_path):
+    import json
+
+    from scripts.research.r5_signed_address import census, region
+    from verification.kernel_dataflow import check, format_report
+
+    shallow, deep = _records(strides=[24, -24], offset=48)
+    shallow["stride"] = deep["bilinear"]["source_stride"] = 3
+    deep["digit_flow"] = True
+    records = [shallow, deep, {"depth": 7, "offset": 120, "fields": [2, 0, 1], "lease_values": True}]
+    options = _options(
+        forest_height=8,
+        rounds=9,
+        packet_records=records,
+        packet_address_reuse_prefix=[0, 0, 0, 0, 0, 0, 0, 32, 0],
+        packet_address_full_bias_sites=[[7, group] for group in range(8)],
+    )
+    output = tmp_path / "schedule.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(output), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    schedule = json.loads(output.read_text())
+    ops = {op["id"]: op for op in schedule["ssa_ops"]}
+    routes = census(schedule)[7]
+    assert len(routes) == 32
+    for route in routes:
+        assert route["address_ops"]["multiply_add"] == (3 if route["group"] < 8 else 4)
+        (ancestor,) = route["input_producers"]["multiply_add"]
+        assert region(ops[ancestor]) == (3, route["group"], "tree_access:gather")
+    report = check(instructions, schedule)
+    assert report.ok, format_report(report)
+    _replay_values(instructions, options)
+
+
 def test_rejects_bilinear_blocks_overlapping_encoded_gather_values():
     shallow, deep = _records(strides=[-96, 32], offset=128)
     shallow["lease_values"] = deep["lease_values"] = True

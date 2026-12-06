@@ -8,6 +8,15 @@ from pathlib import Path
 from scripts.research.solver_budget import budget_stop
 
 PLAN = Path("docs/studies/stage1-graded-883-plan.json")
+BASE_ARMS = (
+    "pinned",
+    "linear",
+    "linear-without-r7-carry",
+    "signed",
+    "signed-select",
+    "ancestor-carry",
+    "ancestor-carry-pinned",
+)
 
 
 def place(*, limit=120, parents=8, width=3, dtime=1.0, source_offset=None, steps=None):
@@ -58,7 +67,8 @@ def place(*, limit=120, parents=8, width=3, dtime=1.0, source_offset=None, steps
 
 def build_options(plan, arm, layout):
     options = dict(plan["build_options"])
-    if arm == "pinned":
+    palette = arm.startswith("ancestor-palette-")
+    if arm in ("pinned", "ancestor-carry-pinned") or (palette and "default" not in arm):
         options["address_forms"] = {
             f"r3.g{group}": form for group, form in enumerate(plan["incumbent"]["address_encoding"])
         }
@@ -66,7 +76,7 @@ def build_options(plan, arm, layout):
         return options
     reuse = list(options["packet_address_reuse_prefix"])
     reuse[7] = 0
-    if arm in ("signed", "signed-select"):
+    if arm.startswith(("signed", "ancestor")):
         source, child, later = [dict(record) for record in options["packet_records"]]
         source["offset"] = layout["source_offset"]
         child["offset"] = min(layout["child_offsets"])
@@ -75,10 +85,15 @@ def build_options(plan, arm, layout):
             "source_offset": source["offset"],
             "source_stride": 3,
         }
-        child["digit_flow"] = arm == "signed-select"
+        child["digit_flow"] = arm != "signed"
         options["packet_records"] = [source, child, later]
         options["packet_address_full_bias_sites"] = []
         reuse[5] = 0
+        if arm.startswith("ancestor"):
+            reuse[7] = plan["build_options"]["packet_address_reuse_prefix"][7]
+        if palette:
+            prefix = int(arm.rsplit("-", 1)[1])
+            options["packet_address_full_bias_sites"] = [[7, group] for group in range(prefix)]
     options["packet_address_reuse_prefix"] = reuse
     return options
 
@@ -175,12 +190,12 @@ def census(schedule):
     return results
 
 
-def measure(plan, layout, output):
+def measure(plan, layout, output, arms=BASE_ARMS):
     from scripts.research.greedy_neighbourhood import build_one
 
     output.mkdir()
     failed = []
-    for arm in ("pinned", "linear", "linear-without-r7-carry", "signed", "signed-select"):
+    for arm in arms:
         options = build_options(plan, arm, layout)
         result = build_one(plan | options | {"build_options": options}, options, 16, output, arm, None)
         if tape := result.pop("instrs", None):
@@ -254,6 +269,7 @@ def main():
     replay.add_argument("layout", type=Path)
     replay.add_argument("output", type=Path)
     replay.add_argument("--plan", type=Path, default=PLAN)
+    replay.add_argument("--palette", action="store_true", help="Run the fixed R7 early-bit palette controls")
     donor = commands.add_parser("trace-public")
     donor.add_argument("archive", type=Path)
     args = parser.parse_args()
@@ -261,7 +277,12 @@ def main():
         result = place(limit=args.limit, dtime=args.dtime, source_offset=args.source_offset, steps=args.steps)
         print(json.dumps(result, indent=2))
     elif args.command == "measure":
-        measure(json.loads(args.plan.read_bytes()), json.loads(args.layout.read_bytes()), args.output)
+        arms = (
+            ("ancestor-palette-3", "ancestor-palette-8", "ancestor-palette-16", "ancestor-palette-default-16")
+            if args.palette
+            else BASE_ARMS
+        )
+        measure(json.loads(args.plan.read_bytes()), json.loads(args.layout.read_bytes()), args.output, arms)
     else:
         trace_public(args.archive)
 
