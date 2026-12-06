@@ -11,6 +11,18 @@ from runpy import run_path
 from choice_cover import compile_cover
 
 
+LATER_DEADLINES = {
+    "c609": 41,
+    "c626": 45,
+    "c643": 49,
+    "c999": 69,
+    "c660": 53,
+    "c677": 57,
+    "c694": 60,
+    "c711": 64,
+}
+
+
 def source_difference_extensions(study, calendar):
     prior = study / "late-bit-load-precedence"
     checker = run_path(str(prior / "check.py"))
@@ -52,6 +64,17 @@ def source_difference_extensions(study, calendar):
 
 
 def later_valu_gap(study, source, calendar, gap):
+    window = gap["window"]
+    deadlines = gap["deadlines"]
+    if (
+        window != [3, 47]
+        or any(type(tick) is not int for tick in window)
+        or type(gap["horizon"]) is not int
+        or gap["horizon"] != 123
+        or deadlines != LATER_DEADLINES
+        or any(type(tick) is not int for tick in deadlines.values())
+    ):
+        raise ValueError("unexpected later VALU window or deadline assumptions")
     helper = run_path(str(study / "late-bit-load-precedence/check.py"))
     jobs, capacity = helper["jobs"](source, "cumul_valu")
     loads, _ = helper["jobs"](source, "cumul_load")
@@ -59,10 +82,12 @@ def later_valu_gap(study, source, calendar, gap):
     zero = len(source.variables)
     (goal,) = source.objective.vars
     edges = helper["differences"](source)[()] + [(goal, zero, -123)]
-    for name, deadline in gap["deadlines"].items():
-        if names[name] not in loads or calendar[name] > deadline:
+    for name, deadline in deadlines.items():
+        clock = names[name]
+        domain = source.variables[clock].domain
+        if clock not in loads or not domain[0] <= deadline <= domain[-1] or calendar[name] > deadline:
             raise ValueError("does not meet the VALU overload's LOAD deadlines")
-        edges.append((names[name], zero, -deadline))
+        edges.append((clock, zero, -deadline))
     lower = helper["close"](zero + 1, edges, zero)
     negative_upper = helper["close"](zero + 1, [(v, u, lag) for u, v, lag in edges], zero)
     first, last = gap["window"]
