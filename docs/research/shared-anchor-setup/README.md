@@ -19,6 +19,21 @@ The first anchored graph adds 256 D5 scalar copies, 36 setup address additions a
 
 The native bank transfer can replace the scalar copies with 256 STOREs and 32 group VLOADs when the required bank is available. The current input-slab lease excludes that provider. At the unchanged digit-select binding, removing just those copies leaves 52,941 arithmetic lanes. The measured LOAD count would rise from 1,711 to 1,743 before any bank setup. With chained offsets the analogous LOAD count is 1,725. Neither prospective binding fits 860 ticks with the existing ports.
 
+## Interaction with affine address CSE
+
+The emitter flag uses the record geometry while constructing the setup graph. The post-emission [affine address pass](../packet-stage-address-cse/README.md) instead proves equality from SSA and can also share with earlier standalone definitions or later memory readers. The passes were checked alone and together on the same canonical split geometry on main `697187f0`.
+
+| Emitter share | Address CSE | Cycles | LOAD | Arithmetic lanes | Distinct physical address pairs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Off | Off | 930 | 1,712 | 53,467 | 0 |
+| On | Off | 929 | 1,711 | 53,453 | 14 |
+| Off | On | 916 | 1,690 | 53,423 | 16 |
+| On | On | 920 | 1,693 | 53,426 | 16 |
+
+The post-emission pass covers all 14 emitter pairs and two more. Physical pairs count a repeated store to the same address once for a given supplier. Without the emitter flag the address pass reports 44 rewrites across the graph. With it the pass reports 27. The same pair coverage can therefore give different dependency and issue calendars. The explicit emitter flag gives the one-cycle improvement when address CSE is absent. On this recipe the best of the four uses address CSE alone. Every arm replayed four seeds on each ABI. [Matched overlap receipt](overlap.json)
+
+Run the same two canonical commands below with `--address-cse` and fresh output directories to reproduce the two post-emission arms.
+
 ## Matched deterministic scheduling
 
 Each model used one worker, seed zero, and four configured deterministic units. Each compiler run generated a fresh feasible greedy hint for its own graph. The ordinary 883 and the three direct-offset anchor graphs used the same scheduling settings. The digit-select graph lets CP-SAT choose the engine implementations of the 64 digit selects together with its ordinary shift and constant choices.

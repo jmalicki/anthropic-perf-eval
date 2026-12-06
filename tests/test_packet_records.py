@@ -135,10 +135,11 @@ def test_native_lookup_rejects_missing_anchor():
         build_tick_tock_kernel_ssa(**kwargs)
 
 
-def test_packet_anchor_can_address_its_target_setup_store(tmp_path):
+@pytest.mark.parametrize("share_staging_address", [False, True])
+def test_packet_anchor_can_address_its_target_setup_store(share_staging_address, tmp_path):
     options = _options(3, 136)
     first, target = dict(plans(3))["anchored/anchor"]
-    first["anchor"]["share_staging_address"] = True
+    first["anchor"]["share_staging_address"] = share_staging_address
     target["lookbehind"] = True
     output = tmp_path / "schedule.json"
     kwargs = args_to_build_kwargs(**options, packet_records=[first, target], output_json=str(output))
@@ -150,11 +151,13 @@ def test_packet_anchor_can_address_its_target_setup_store(tmp_path):
     stores = [op for op in graph["ssa_ops"] if op["opcode"] == "vstore"]
     lanes = graph["vector_group_lanes"]
     setup_payload_words = {
-        word for op in stores if op["source_info"]["phase"] == "load_data"
+        word
+        for op in stores
+        if op["source_info"]["phase"] == "load_data"
         for word in lanes.get(str(op["srcs"][1]["VReg"]["id"]), ())
     }
     shared = {op["srcs"][0]["VReg"]["id"] for op in stores} & setup_payload_words
-    assert len(shared) == 4
+    assert len(shared) == (4 if share_staging_address else 0)
 
 
 def test_record_lease_covers_batch_256_and_restores_output():
