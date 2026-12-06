@@ -461,11 +461,9 @@ mod tests {
     fn fixture(observed: usize) -> SsaProgram {
         let mut e = SsaEmitContext::new();
         let zero = e.reserve_zero_vreg();
-        let header = [4, 6].map(|word| {
-            let pointer = e.emit_const_choice(word);
-            e.set_next_mem_loc(MemLocation::word(MemRegion::Header, word));
-            e.emit_load(pointer)
-        });
+        let tree_header_word = e.emit_const_choice(4);
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 4));
+        let tree = e.emit_load(tree_header_word);
         let (vec, words) = e.fresh_vector_group();
         for (i, word) in words.into_iter().enumerate() {
             let value = e.emit_const_choice((i + 2) as i64);
@@ -473,18 +471,18 @@ mod tests {
         }
         let tree_location = MemLocation::block(MemRegion::Tree, 0, VLEN as u32);
         e.set_next_mem_loc(tree_location);
-        e.emit_vstore(header[0], vec);
-        e.set_next_mem_loc(tree_location);
-        let loaded = e.emit_vload(header[0]);
-        if observed == 0 {
-            // Keep the original load as a physical observation of the address, but
-            // use only a different, independently-defined value at exit.
-            e.ops.last_mut().unwrap().keep_live = Some(vec![header[0]]);
-        }
-        for (lane, value) in e.decompose_vector(loaded).into_iter().enumerate().take(observed) {
-            let pointer = e.emit_add_imm(header[1], lane as i64);
-            e.set_next_mem_loc(MemLocation::word(MemRegion::Values, lane as i64));
-            e.emit_store(pointer, value);
+        e.emit_vstore(tree, vec);
+        if observed != 0 {
+            let values_header_word = e.emit_const_choice(6);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
+            let values = e.emit_load(values_header_word);
+            e.set_next_mem_loc(tree_location);
+            let loaded = e.emit_vload(tree);
+            for (lane, value) in e.decompose_vector(loaded).into_iter().enumerate().take(observed) {
+                let pointer = e.emit_add_imm(values, lane as i64);
+                e.set_next_mem_loc(MemLocation::word(MemRegion::Values, lane as i64));
+                e.emit_store(pointer, value);
+            }
         }
         SsaProgram {
             ops: e.ops,
@@ -508,16 +506,30 @@ mod tests {
         let store = after.ops.iter().find(|op| op.opcode == Opcode::Vstore).unwrap();
         assert_eq!(store.vstore_padding, 128);
         assert_eq!(store.mem_loc, origin);
-        let mut ctx = PipelineContext::new(after, PipelineConfig::default());
-        ctx.run_greedy_pipeline(false).unwrap();
-        let concrete = ctx.lowered_ops.unwrap();
-        for h in [7, 8] {
-            let values = h + NODES + BATCH;
-            let mut memory = vec![0; values + BATCH];
-            memory[4] = h as u32;
-            memory[6] = values as u32;
-            replay_lowered_fixture(&concrete, &mut memory);
-            assert_eq!(&memory[values..values + 7], &[2, 3, 4, 5, 6, 7, 8]);
+        for use_cpsat in [false, cfg!(feature = "cpsat")] {
+            let mut ctx = PipelineContext::new(after.clone(), PipelineConfig::default());
+            if use_cpsat {
+                let mut config = crate::kernel_builder::pipeline::CpSatPipelineConfig {
+                    deterministic_time_limit: Some(1.0),
+                    force_zero_gap: true,
+                    ..Default::default()
+                };
+                config.tuning.workers = 1;
+                config.tuning.random_seed = Some(0);
+                ctx.config.cpsat = Some(config);
+                ctx.run_cpsat_pipeline(false).unwrap();
+            } else {
+                ctx.run_greedy_pipeline(false).unwrap();
+            }
+            let concrete = ctx.lowered_ops.unwrap();
+            for h in [7, 8] {
+                let values = h + NODES + BATCH;
+                let mut memory = vec![0; values + BATCH];
+                memory[4] = h as u32;
+                memory[6] = values as u32;
+                replay_lowered_fixture(&concrete, &mut memory);
+                assert_eq!(&memory[values..values + 7], &[2, 3, 4, 5, 6, 7, 8]);
+            }
         }
     }
 

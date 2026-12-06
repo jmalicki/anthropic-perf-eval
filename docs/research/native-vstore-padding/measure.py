@@ -79,7 +79,7 @@ def compare(base, changed):
             terms.const_value(key) for key, (value, _) in updated.stores.items() if value != prior.stores[key][0]
         }
         tree_padding = {header + word for word in range(3, 511, 4)}
-        assert tree_padding <= changed_words
+        assert changed_words & set(range(header, indices)) == tree_padding
         assert header + 511 not in changed_words
         assert all(word is not None and header <= word < values for word in changed_words)
         lanes = sum(word.bit_count() for op in changed["ssa_ops"] if (word := op.get("vstore_padding", 0)))
