@@ -420,6 +420,8 @@ pub struct CpsatTuning {
     pub unit_fma_choice: bool,
     /// Offer SSA constant materialization through absolute FLOW, LOAD, or a live header lane.
     pub constant_materialization: bool,
+    /// Also offer region-wide shared scalar and vector constant recipes.
+    pub shared_constant_dag: bool,
     /// Symmetry-breaking ordering rows (default: the ones emission declares). See [`SymmetryRows`].
     pub symmetry_rows: SymmetryRows,
     /// Seed for CP-SAT (default: `None`, CP-SAT's own default).
@@ -574,6 +576,7 @@ impl Default for CpsatTuning {
             loaded_address_field_choice: false,
             unit_fma_choice: false,
             constant_materialization: false,
+            shared_constant_dag: false,
             symmetry_rows: SymmetryRows::Declared,
             random_seed: None,
             choice_restrictions: ChoiceRestrictions::default(),
