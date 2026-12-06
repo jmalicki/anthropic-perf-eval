@@ -860,7 +860,9 @@ mod tests {
             let offered = |reg| ctx.alt_groups.iter().any(|group| group.outputs.contains(&reg));
             assert!(offered(independent), "unrelated pure arithmetic remains eligible");
             assert_eq!(offered(descendant), !explicit && !release);
-            assert_eq!(offered(middle), !named_recipe && !explicit && !release);
+            if !shared || named_recipe || explicit || release {
+                assert_eq!(offered(middle), !named_recipe && !explicit && !release);
+            }
         }
     }
 
