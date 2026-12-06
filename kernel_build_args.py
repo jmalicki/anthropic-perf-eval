@@ -332,6 +332,7 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_reload_banks": None,
     "packet_child_shared_bank_sites": None,
     "packet_child_dedicated_bank": False,
+    "packet_child_exchanged_bank_sites": None,
     "relax_dead_sink_waw": False,
     "allow_ordered_store_ties": False,
     "shared_route": None,
@@ -587,6 +588,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of eligible groups to begin a pointer chain per round")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
+    group.add_argument("--packet-child-exchanged-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
+                       help="Exchange leased bank and sink roles between child and grandchild routes.")
     group.add_argument("--packet-child-dedicated-bank", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Give selected packet children a reload bank separate from the grandchild banks.")
     group.add_argument("--allow-ordered-store-ties", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
@@ -753,18 +756,23 @@ def emission_options(get) -> dict:
         raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):
         options["pack_xor_prefix"] = plan.get("pack_xor_prefix")
-    child_sites = options["packet_child_shared_bank_sites"]
-    if child_sites is None and isinstance(plan, dict):
-        child_sites = plan.get("packet_child_shared_bank_sites", plan.get("build_options", {}).get("packet_child_shared_bank_sites"))
-    if child_sites is not None:
-        if not isinstance(child_sites, (list, tuple)) or any(
+    for key in ("packet_child_shared_bank_sites", "packet_child_exchanged_bank_sites"):
+        entries = options[key]
+        if entries is None and isinstance(plan, dict):
+            entries = plan.get(key, plan.get("build_options", {}).get(key))
+        if entries is None:
+            continue
+        if not isinstance(entries, (list, tuple)) or any(
             not isinstance(row, (list, tuple)) or len(row) != 2 or any(type(x) is not int or x < 0 for x in row)
-            for row in child_sites
-        ) or len(set(map(tuple, child_sites))) != len(child_sites):
-            raise ValueError("packet_child_shared_bank_sites requires distinct nonnegative [round, group] pairs")
-        if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
-            raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
-        options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
+            for row in entries
+        ) or len(set(map(tuple, entries))) != len(entries):
+            raise ValueError(f"{key} requires distinct nonnegative [round, group] pairs")
+        if entries and "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError(f"{key} requires packet-grandchild-bank")
+        options[key] = sorted(map(tuple, entries))
+    child_sites = options["packet_child_shared_bank_sites"] or []
+    if not set(options["packet_child_exchanged_bank_sites"] or []) <= set(child_sites):
+        raise ValueError("exchanged child banks require selected child sites")
     for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw", "allow_ordered_store_ties"):
         value = get(name, None)
         if value is None and isinstance(plan, dict):

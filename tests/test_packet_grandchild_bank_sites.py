@@ -74,7 +74,8 @@ def test_shared_sink_survives_seed_and_run_options(nested):
     assert override[key] is False
 
 
-def test_child_and_grandchild_bank_choice_is_structural(tmp_path):
+@pytest.mark.parametrize("exchange", [False, True])
+def test_child_and_grandchild_bank_choice_is_structural(tmp_path, exchange):
     options = dict(
         forest_height=7,
         batch_size=256,
@@ -88,6 +89,7 @@ def test_child_and_grandchild_bank_choice_is_structural(tmp_path):
         transform=["pack-xor", "packet-grandchild-bank"],
         packet_grandchild_shared_sink=True,
         packet_child_shared_bank_sites=[[6, 1], [6, 2]],
+        packet_child_exchanged_bank_sites=[[6, 1], [6, 2]] if exchange else [],
         use_git_sha=False,
         verbose=False,
     )
@@ -96,12 +98,35 @@ def test_child_and_grandchild_bank_choice_is_structural(tmp_path):
         op for op in graph["ssa_ops"] if op["opcode"] == "store" and (op.get("region") or {}).get("round") == 6
     ]
     for group in (1, 2):
-        assert sum(op["region"]["group"] == group for op in child_stores) == 16
+        assert sum(op["region"].get("group") == group for op in child_stores) == 16
     assert len(child_stores) == 32
+    for group in (1, 2):
+        child, descendant = (
+            [
+                op
+                for op in graph["ssa_ops"]
+                if (op.get("region") or {}).get("round") == r and op["region"].get("group") == group
+            ]
+            for r in (6, 7)
+        )
+        (first_route,) = [op for op in child if op["opcode"] == "vselect"]
+        second, both = [op for op in descendant if op["opcode"] == "vselect"]
+        assert both["srcs"][1]["VReg"]["id"] == int(first_route["dest"][1:-2])
+        expected = list(reversed(first_route["srcs"][1:])) if exchange else first_route["srcs"][1:]
+        assert second["srcs"][1:] == expected
+        child_read, grandchild_read = (
+            [op for op in group_ops if op["opcode"] == "vload"][-1] for group_ops in (child, descendant)
+        )
+        assert (child_read["srcs"][0] != grandchild_read["srcs"][0]) == exchange
     with pytest.raises(ValueError, match="no matching banked packet children"):
-        unplaced_graph(options | {"packet_child_shared_bank_sites": [[6, 5]]}, tmp_path / "unmatched.ssa.json")
+        unplaced_graph(
+            options | {"packet_child_shared_bank_sites": [[6, 5]], "packet_child_exchanged_bank_sites": []},
+            tmp_path / "unmatched.ssa.json",
+        )
     with pytest.raises(ValueError, match="distinct"):
         args_to_build_kwargs(**(options | {"packet_child_shared_bank_sites": [[6, 1], [6, 1]]}))
+    with pytest.raises(ValueError, match="require selected"):
+        args_to_build_kwargs(**(options | {"packet_child_exchanged_bank_sites": [[6, 3]]}))
 
 
 def test_shared_child_bank_sites_survive_refinement_and_replay():

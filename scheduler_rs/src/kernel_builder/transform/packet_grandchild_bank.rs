@@ -200,13 +200,18 @@ impl BankPair {
     }
 }
 
-struct Addresses {
-    bank: VReg,
-    bank_lanes: VReg,
-    sink_lanes: VReg,
+#[derive(Clone, Copy)]
+struct WindowAddress {
+    base: VReg,
+    lanes: VReg,
 }
 
-fn addresses(edit: &mut Surgery, window: Window, at: usize, stamp: &Stamp) -> (VReg, VReg) {
+struct Addresses {
+    bank: WindowAddress,
+    sink: WindowAddress,
+}
+
+fn addresses(edit: &mut Surgery, window: Window, at: usize, stamp: &Stamp) -> WindowAddress {
     let start = window.location.word_range().0;
     let (vector, lanes) = edit.fresh_decomposed_vector();
     let first = fixed_address(edit, at, window.base, start, stamp);
@@ -219,7 +224,7 @@ fn addresses(edit: &mut Surgery, window: Window, at: usize, stamp: &Stamp) -> (V
             stamp,
         );
     }
-    (first, vector)
+    WindowAddress { base: first, lanes: vector }
 }
 
 fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addresses, child_route: Option<VReg>) {
@@ -234,7 +239,7 @@ fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addres
                 Engine::Flow,
                 Opcode::Vselect,
                 Some(dest),
-                [cond, when_true, shared.sink_lanes].into_iter().map(Operand::VReg).collect(),
+                [cond, when_true, shared.sink.lanes].into_iter().map(Operand::VReg).collect(),
             ),
             &stamp,
         );
@@ -242,16 +247,16 @@ fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addres
     };
     // The bank receives default FF, TF on the first predicate, FT on the second
     // predicate, and TT only on both. Every other write goes to the lane's sink.
-    let first = child_route.unwrap_or_else(|| choose(site.first, shared.bank_lanes));
-    let second = choose(site.second, shared.bank_lanes);
+    let first = child_route.unwrap_or_else(|| choose(site.first, shared.bank.lanes));
+    let second = choose(site.second, shared.bank.lanes);
     let both = choose(site.second, first);
     write_and_reload(
         edit,
         at,
         &stamp,
         pair,
-        shared.bank,
-        [shared.bank_lanes, first, second, both],
+        shared.bank.base,
+        [shared.bank.lanes, first, second, both],
         site.payloads,
         Some(site.dest),
     );
@@ -373,11 +378,12 @@ fn lower_child(edit: &mut Surgery, site: ChildChoice, pair: BankPair, shared: &A
             Engine::Flow,
             Opcode::Vselect,
             Some(routed),
-            [site.select.cond, shared.bank_lanes, shared.sink_lanes].into_iter().map(Operand::VReg).collect(),
+            [site.select.cond, shared.bank.lanes, shared.sink.lanes].into_iter().map(Operand::VReg).collect(),
         ),
         &stamp,
     );
-    let node = write_and_reload(edit, at, &stamp, pair, shared.bank, [shared.bank_lanes, routed], site.payloads, None);
+    let node =
+        write_and_reload(edit, at, &stamp, pair, shared.bank.base, [shared.bank.lanes, routed], site.payloads, None);
     edit.insert_before(
         at,
         SsaOp::new(
@@ -406,6 +412,7 @@ pub(crate) fn apply(
     reload_banks: Option<usize>,
     child_sites: &[(usize, usize)],
     dedicated: bool,
+    exchanged_sites: &[(usize, usize)],
 ) -> Result<(SsaProgram, TransformOutcome), String> {
     let requested: HashSet<_> = explicit.into_iter().flatten().copied().collect();
     let unchanged = |program, summary: String, refused| {
@@ -580,9 +587,16 @@ pub(crate) fn apply(
                     .is_some_and(|key| remaining.remove(&key))
             })
         };
+        let exchanged = child.as_ref().is_some_and(|c| {
+            graph.ops[c.select.index]
+                .region
+                .and_then(|r| Some((r.round? as usize, r.group? as usize)))
+                .is_some_and(|site| exchanged_sites.contains(&site))
+        });
+        let private = dedicated && !exchanged;
         if let Some(c) = &child {
             let start = c.select.index;
-            let (child_bank, end) = if dedicated {
+            let (child_bank, end) = if private {
                 let bank = match private_window {
                     Some(bank) => bank,
                     None => {
@@ -619,11 +633,11 @@ pub(crate) fn apply(
             }
         }
         let start = child.as_ref().map_or(at, |c| c.select.index);
-        let bank_start = if dedicated { at } else { start };
+        let bank_start = if private { at } else { start };
         bank_earliest.entry(i).and_modify(|a| *a = (*a).min(bank_start)).or_insert(bank_start);
         let sink = (pair.sink.base, pair.sink.location.word_range().0);
         sink_earliest.entry(sink).and_modify(|a| *a = (*a).min(start)).or_insert(start);
-        joint.push((site, i, child));
+        joint.push((site, i, child, private, exchanged));
     }
     if !remaining.is_empty() {
         let mut missing: Vec<_> = remaining.into_iter().collect();
@@ -635,29 +649,38 @@ pub(crate) fn apply(
     let mut shared = BTreeMap::new();
     let mut sinks = BTreeMap::new();
     let mut private_addresses = None;
-    for (site, i, child) in joint {
+    for (mut site, i, child, private, exchanged) in joint {
         let pair = pairs[i];
         let pointers = shared.entry(i).or_insert_with(|| {
             let at = bank_earliest[&i];
             let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
-            let (bank, bank_lanes) = addresses(&mut edit, pair.bank, at, &stamp);
+            let bank = addresses(&mut edit, pair.bank, at, &stamp);
             let key = (pair.sink.base, pair.sink.location.word_range().0);
-            let sink_lanes = *sinks.entry(key).or_insert_with(|| {
+            let sink = *sinks.entry(key).or_insert_with(|| {
                 let at = sink_earliest[&key];
                 let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
-                addresses(&mut edit, pair.sink, at, &stamp).1
+                addresses(&mut edit, pair.sink, at, &stamp)
             });
-            Addresses { bank, bank_lanes, sink_lanes }
+            Addresses { bank, sink }
         });
-        let child_route = match (child, private_window) {
+        let child_route = match (child, private_window.filter(|_| private)) {
             (Some(c), Some(bank)) => {
-                let (bank_pointer, bank_lanes) = *private_addresses.get_or_insert_with(|| {
+                let bank_address = *private_addresses.get_or_insert_with(|| {
                     let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[private_first]) };
                     addresses(&mut edit, bank, private_first, &stamp)
                 });
-                let addresses = Addresses { bank: bank_pointer, bank_lanes, sink_lanes: pointers.sink_lanes };
+                let addresses = Addresses { bank: bank_address, sink: pointers.sink };
                 lower_child(&mut edit, c, BankPair { bank, sink: pair.sink }, &addresses);
                 None
+            }
+            (Some(c), None) if exchanged => {
+                // Child writes S for true, G for false. Reuse that exact route
+                // at the descendant by making false the overriding first bit.
+                let reversed = BankPair { bank: pair.sink, sink: pair.bank };
+                let pointers = Addresses { bank: pointers.sink, sink: pointers.bank };
+                site.payloads.swap(0, 1);
+                site.payloads.swap(2, 3);
+                Some(lower_child(&mut edit, c, reversed, &pointers))
             }
             (Some(c), None) => Some(lower_child(&mut edit, c, pair, pointers)),
             (None, _) => None,
@@ -705,9 +728,19 @@ mod tests {
         };
         let original = raw_program(&spec);
         for (cap, expected_banks) in [(None, 4), (Some(1), 1)] {
-            let (edited, report) =
-                apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(4), None, true, cap, &[], false)
-                    .unwrap();
+            let (edited, report) = apply(
+                clone_program(&original),
+                spec.n_nodes,
+                spec.batch_size,
+                Some(4),
+                None,
+                true,
+                cap,
+                &[],
+                false,
+                &[],
+            )
+            .unwrap();
             assert_eq!(report.sites, 4, "{}", report.summary);
             let mut banks = HashSet::new();
             let mut sinks = HashSet::new();
@@ -744,7 +777,7 @@ mod tests {
         };
         let original = raw_program(&spec);
         let (edited, report) =
-            apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(2), None, false, None, &[], false)
+            apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(2), None, false, None, &[], false, &[])
                 .unwrap();
         assert_eq!(report.sites, 2, "{}", report.summary);
         for seed in [1, 7, 12345] {
@@ -764,7 +797,8 @@ mod tests {
             .unwrap();
         let site = plain_select(&graph, &facts, site.at).unwrap();
         pinned.ops.last_mut().unwrap().keep_live = Some(vec![site.when_true]);
-        let (_, report) = apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false).unwrap();
+        let (_, report) =
+            apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false, &[]).unwrap();
         assert_eq!(report.sites, 1, "{}", report.summary);
     }
 }
