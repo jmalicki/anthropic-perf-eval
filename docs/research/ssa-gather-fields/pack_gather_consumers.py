@@ -280,7 +280,8 @@ def run(source, baseline, logical, tape, budget, export):
         t, e, i = physical.refs[op["id"]]
         mapping.append({**op, "slot": tape[t][e][i]})
     f = Physical({**source, "ops": mapping}, tape)
-    packs = discover(logical["ssa_ops"], logical["vector_group_lanes"])
+    auxiliary = logical.get("auxiliary_uses", ())
+    packs = discover(logical["ssa_ops"], logical["vector_group_lanes"], auxiliary)
     rows = []
     chosen = []
     improving = []
@@ -315,7 +316,7 @@ def run(source, baseline, logical, tape, budget, export):
         virtual, origins = realize(f, pairs)
         signatures(virtual, origins, expected)
         physical, cert = repack(virtual, source_words=SCRATCH_SIZE + WIDTH * len(pairs), budget=SCRATCH_SIZE)
-        ops, groups = apply(logical["ssa_ops"], logical["vector_group_lanes"], [p for p, _ in pairs])
+        ops, groups = apply(logical["ssa_ops"], logical["vector_group_lanes"], [p for p, _ in pairs], auxiliary)
         rewritten = {**logical, "ssa_ops": ops, "vector_group_lanes": groups}
         proofs = check_temporal_equivalence(logical, rewritten, samples=2) if pairs else []
         require(all(p.ok for p in proofs), "packed SSA equivalence unresolved")

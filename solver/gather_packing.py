@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import dataclass
+import re
 
 from problem import VLEN
 
@@ -20,7 +21,7 @@ def dest(op):
     return int(op["dest"][1:].split("_")[0]) if op.get("dest") else None
 
 
-def discover(ops, lanes):
+def discover(ops, lanes, auxiliary_uses=()):
     """Find packs whose definitions may move to the last member in program order."""
     index = {op["id"]: pos for pos, op in enumerate(ops)}
     if len(index) != len(ops):
@@ -47,6 +48,31 @@ def discover(ops, lanes):
         for encoding in op.get("const_encodings", ()):
             encoding_inputs.update(encoding.get("producers", ()))
 
+    observed = set()
+    for entry in auxiliary_uses:
+        owner = entry["op"]
+        if (
+            owner not in index
+            or owner in observed
+            or not isinstance(entry["reads"], list)
+            or type(entry["observed"]) is not bool
+        ):
+            raise ValueError("malformed auxiliary SSA use")
+        observed.add(owner)
+        for name in entry["reads"]:
+            match = re.fullmatch(r"v([0-9]+)_([sv])", name)
+            if not match:
+                raise ValueError("malformed auxiliary SSA register")
+            reg = int(match[1])
+            if reg not in by_reg and reg not in owned and reg not in group_ids and reg not in uses and reg != 0:
+                raise ValueError("unknown auxiliary SSA register")
+            uses[reg].append(index[owner])
+
+    # These legacy inline fields can name additional register reads. Their
+    # serialization differs from the native top-level auxiliary-use table.
+    if any(op.get("keep_live") or op.get("delta_vreg") is not None for op in ops):
+        return []
+
     def private_load(reg):
         op = by_reg.get(reg)
         return (
@@ -60,6 +86,7 @@ def discover(ops, lanes):
             and not op.get("keep_live")
             and op.get("trace_id") is None
             and op["id"] not in encoding_inputs
+            and op["id"] not in observed
         )
 
     packs = []
@@ -85,7 +112,11 @@ def discover(ops, lanes):
             continue
         ids = tuple(op["id"] for op in scalars)
         last = max(index[i] for i in ids)
-        if len({op["opcode"] for op in scalars}) != 1 or encoding_inputs.intersection(ids):
+        if (
+            len({op["opcode"] for op in scalars}) != 1
+            or encoding_inputs.intersection(ids)
+            or observed.intersection(ids)
+        ):
             continue
         if any(op.get("region") != scalars[0].get("region") for op in scalars):
             continue
@@ -116,12 +147,12 @@ def discover(ops, lanes):
     return packs
 
 
-def apply(ops, lanes, packs):
+def apply(ops, lanes, packs, auxiliary_uses=()):
     """Replace selected scalar users with vector operations, retaining dependency edges."""
     packs = tuple(packs)
     if len(set(packs)) != len(packs):
         raise ValueError("overlapping scalar packs")
-    if not set(packs).issubset(discover(ops, lanes)):
+    if not set(packs).issubset(discover(ops, lanes, auxiliary_uses)):
         raise ValueError("selected pack is not available in this program")
     op_index = {op["id"]: p for p, op in enumerate(ops)}
     regs = set(map(int, lanes)) | {w for ws in lanes.values() for w in ws}
@@ -176,8 +207,11 @@ def main():
         parser.error("expected closed unplaced SSA")
     source = well_formed(source, "input")
     ops, lanes = source["ssa_ops"], source["vector_group_lanes"]
-    packs = discover(ops, lanes)
-    rewritten, groups = apply(ops, lanes, packs)
+    auxiliary = source.get("auxiliary_uses")
+    if not isinstance(auxiliary, list):
+        parser.error("export unplaced SSA with its auxiliary_uses table")
+    packs = discover(ops, lanes, auxiliary)
+    rewritten, groups = apply(ops, lanes, packs, auxiliary)
     with args.output.open("x") as out:
         json.dump({**source, "ssa_ops": rewritten, "vector_group_lanes": groups}, out, separators=(",", ":"))
     print(json.dumps({"groups": [p.group for p in packs], "scalar_ops_replaced": VLEN * len(packs)}))

@@ -228,3 +228,46 @@ def test_rejects_ambiguous_lane_ownership():
     lanes["300"] = list(OTHER_WORDS)
     with pytest.raises(ValueError, match="overlapping vector aliases"):
         discover(ops, lanes)
+
+
+@pytest.mark.parametrize(
+    "auxiliary",
+    [
+        [{"op": SCALAR_IDS[7], "reads": [], "observed": True}],
+        [{"op": SCALAR_IDS[0], "reads": ["v107_s"], "observed": False}],
+        [{"op": 40, "reads": ["v200_s"], "observed": False}],
+    ],
+)
+def test_native_auxiliary_metadata_survives_packing_cli(auxiliary, tmp_path, monkeypatch):
+    import json
+    import sys
+    from solver.gather_packing import main
+
+    ops, lanes = workload_add()
+    graph = {**scheduler(ops, lanes), "ssa_placement": "unplaced", "auxiliary_uses": auxiliary}
+    src, out = tmp_path / "input.json", tmp_path / "output.json"
+    src.write_text(json.dumps(graph))
+    monkeypatch.setattr(sys, "argv", ["gather_packing", str(src), str(out)])
+    main()
+    assert json.loads(out.read_text()) == graph
+
+
+def test_unrelated_observation_allows_packing_but_missing_native_table_is_ambiguous(tmp_path, monkeypatch):
+    import json
+    import sys
+    from solver.gather_packing import main
+
+    ops, lanes = workload_add()
+    graph = {**scheduler(ops, lanes), "ssa_placement": "unplaced"}
+    src, out = tmp_path / "input.json", tmp_path / "output.json"
+    monkeypatch.setattr(sys, "argv", ["gather_packing", str(src), str(out)])
+    src.write_text(json.dumps(graph))
+    with pytest.raises(SystemExit):
+        main()
+    assert not out.exists()
+    aux = [{"op": 40, "reads": ["v1_s"], "observed": True}]
+    src.write_text(json.dumps({**graph, "auxiliary_uses": aux}))
+    main()
+    result = json.loads(out.read_text())
+    assert result["auxiliary_uses"] == aux
+    assert len(result["ssa_ops"]) == len(ops) - VLEN + 1
