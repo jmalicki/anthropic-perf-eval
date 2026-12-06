@@ -22,14 +22,31 @@ SINK = HOME + 16
 WIDE_LANES = (0, 4)
 
 
-def schedule(programs, budget):
+def precedences(program, idx):
+    """A same-cycle store-order edge is valid when issue order breaks ties."""
+    weak = getattr(program, "store_order", {}).get(idx, ())
+    return {j: 0 for j in weak} | {j: 1 for j in program.ops[idx].parents}
+
+
+def path_windows(edges):
+    heads = []
+    for pred in edges:
+        heads.append(max((heads[j] + lag for j, lag in pred.items()), default=0))
+    tails = [0] * len(edges)
+    for i in reversed(range(len(edges))):
+        for j, lag in edges[i].items():
+            tails[j] = max(tails[j], tails[i] + lag)
+    return heads, tails, max(heads) + 1
+
+
+def schedule(programs, budget, *, symmetry=None, resource_windows=True):
     capacity = problem.SLOT_LIMITS
     hints = {}
     for name, program in programs.items():
         busy = Counter()
         times = []
-        for op in program.ops:
-            tick = max((times[i] + 1 for i in op.parents), default=0)
+        for i, op in enumerate(program.ops):
+            tick = max((times[j] + lag for j, lag in precedences(program, i).items()), default=0)
             while busy[tick, op.engine] == capacity[op.engine]:
                 tick += 1
             times.append(tick)
@@ -46,11 +63,11 @@ def schedule(programs, budget):
         chosen_times = times[label] = [
             model.new_int_var(0, horizon - 1, f"{label}{i}") for i in range(len(program.ops))
         ]
-        heads, tails, window_floor = issue_windows(
-            [{j: 1 for j in op.parents} for op in program.ops],
-            [op.engine for op in program.ops],
-            capacity,
-        )
+        edges = [precedences(program, i) for i in range(len(program.ops))]
+        if resource_windows:
+            heads, tails, window_floor = issue_windows(edges, [op.engine for op in program.ops], capacity)
+        else:
+            heads, tails, window_floor = path_windows(edges)
         counts = Counter(op.engine for op in program.ops)
         port_floor = max((n + capacity[engine] - 1) // capacity[engine] for engine, n in counts.items())
         model.add(end >= max(window_floor, port_floor)).only_enforce_if(active)
@@ -60,8 +77,8 @@ def schedule(programs, budget):
             model.add_hint(tick, hints[label][i] if label == incumbent else 0)
             tasks[op.engine].append(model.new_optional_fixed_size_interval_var(tick, 1, active, f"{label}:{i}"))
             model.add(end >= tick + tails[i] + 1).only_enforce_if(active)
-            for j in op.parents:
-                model.add(tick > chosen_times[j]).only_enforce_if(active)
+            for j, lag in edges[i].items():
+                model.add(tick >= chosen_times[j] + lag).only_enforce_if(active)
     model.add_exactly_one(choices.values())
     model.add_hint(end, horizon)
     for engine, intervals in tasks.items():
@@ -71,6 +88,8 @@ def schedule(programs, budget):
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 0
     solver.parameters.max_deterministic_time = budget
+    if symmetry is not None:
+        solver.parameters.symmetry_level = symmetry
     status = solver.solve(model)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         raise RuntimeError(solver.status_name(status))
@@ -78,7 +97,7 @@ def schedule(programs, budget):
     ticks = [solver.value(x) for x in times[name]]
     tape = [{} for _ in range(solver.value(end))]
     for i, op in enumerate(programs[name].ops):
-        assert all(ticks[j] < ticks[i] for j in op.parents)
+        assert all(ticks[j] + lag <= ticks[i] for j, lag in precedences(programs[name], i).items())
         slots = tape[ticks[i]].setdefault(op.engine, [])
         slots.append(op.slot)
         assert len(slots) <= capacity[op.engine]
@@ -90,6 +109,7 @@ def schedule(programs, budget):
             bound=solver.best_objective_bound,
             status=solver.status_name(status),
             deterministic=solver.response_proto.deterministic_time,
+            branches=solver.num_branches,
         ),
     )
 
@@ -101,6 +121,14 @@ class Continuation:
     count: int
     source_pitch: int
     target_pitch: int
+    transposed_fields: bool = False
+
+    def field(self, high, low):
+        return 3 + (2 * low + high if self.transposed_fields else 2 * high + low)
+
+    def in_slot(self, ordinal, slot):
+        high, low = divmod(slot, 2)
+        return self.pointer(ordinal, low, high) if self.transposed_fields else self.pointer(ordinal, high, low)
 
     def pointer(self, ordinal, high, low):
         return self.output + self.target_pitch * (4 * ordinal + 2 * high + low)
@@ -120,7 +148,7 @@ class Continuation:
             row_footprints.update(touched)
             for high, low in product((0, 1), repeat=2):
                 target = self.pointer(ordinal, high, low)
-                key = row + 3 + 2 * high + low
+                key = row + self.field(high, low)
                 if recorded.get(key) != target or not bounds[0] <= target <= bounds[1] - V:
                     return False
         target_reads = set(range(self.output, self.pointer(self.count - 1, 1, 1) + V))
@@ -137,7 +165,61 @@ class Slice(Program):
         return len(self.ops) - 1
 
 
-def compile_arm(case, mode, *, paid):
+def bank_columns(wide_lanes):
+    # A separate sink for each lane makes discarded writes independent.
+    sinks = [SINK + i * V for i in range(V)]
+    low_yes = [HOME + i - (i in wide_lanes) for i in range(V)]
+    low_no = [HOME + i if i in wide_lanes else sinks[i] for i in range(V)]
+    return sinks, low_yes, low_no
+
+
+def paired_bank(p, records, high, low, paid, wide_lanes):
+    """Transpose selected fields into one VLOAD using two-word conditional views."""
+    if not wide_lanes or any(b - a < 2 for a, b in zip(wide_lanes, wide_lanes[1:])):
+        raise ValueError("wide homes must be ordered and at least two words apart")
+    if wide_lanes[0] < 0 or wide_lanes[-1] + 1 >= V:
+        raise ValueError("each shifted source needs a following initialized record")
+    p.wide_lanes = wide_lanes
+    columns = []
+    for i, column in enumerate(bank_columns(wide_lanes)):
+        base = p.reserve(V) if paid else (4 + i) * V
+        if paid:
+            for lane, word in enumerate(column):
+                p.emit("load", ("const", base + lane, word))
+        columns.append(base)
+    sink, low_yes, low_no = columns
+    primary = p.vector("vselect", low, low_yes, low_no)
+    override = p.vector("vselect", high, primary, sink)
+    high_dest = p.vector("vselect", high, low_yes, sink)
+    p.store_order = {}
+
+    def ordered(dest, source, predecessors, wide=False):
+        i = p.store(dest, source, (), wide=wide)
+        p.store_order[i] = predecessors
+        return i
+
+    wide_ends = []
+    for lane in wide_lanes:
+        first = ordered(primary + lane, records[lane] + 3, wide_ends[-1:], wide=True)
+        wide_ends.append(ordered(override + lane, records[lane] + 5, [first], wide=True))
+    scalar_done = []
+    for lane in range(V):
+        if lane in wide_lanes:
+            continue
+        # Wait only for the wide writes whose guarded footprint can hit this home.
+        prior = [e for w, e in zip(wide_lanes, wide_ends, strict=True) if w - 1 <= lane < w + V][-1:]
+        for field, addr in enumerate((low_yes, primary, high_dest, override), 3):
+            prior = [ordered(addr + lane, records[lane] + field, prior)]
+        scalar_done.extend(prior)
+    address = p.reserve(V)
+    # The reload needs HOME even when lane zero uses scalar stores.
+    home_ptr = low_no if 0 in wide_lanes else low_yes
+    p.emit("load", ("vload", address, home_ptr))
+    p.ops[-1].parents.update([*scalar_done, *wide_ends])
+    return address
+
+
+def compile_arm(case, mode, *, paid, wide_lanes=(0, 2, 4, 6)):
     p = Slice(warm=False)
     p.input_words = p.next_word = 8 * V
     v, c = p.vector, p.const
@@ -168,6 +250,9 @@ def compile_arm(case, mode, *, paid):
         p.emit("alu", ("^", low_signal + lane, low_state + lane, child + lane))
     low = v("&", low_signal, c(1))
     address_begin = len(p.ops)
+    if mode != "arithmetic" and case.transposed_fields:
+        # The low physical field bit can be the earlier program predicate.
+        high, low = low, high
     if mode == "arithmetic":
         scale = (4 * case.target_pitch) // case.source_pitch
         assert scale * case.source_pitch == 4 * case.target_pitch
@@ -205,6 +290,8 @@ def compile_arm(case, mode, *, paid):
         address = p.reserve(V)
         p.emit("load", ("vload", address, home))
         p.ops[-1].parents.update(last)
+    elif mode == "paired-bank":
+        address = paired_bank(p, records, high, low, paid, wide_lanes)
     else:
         raise ValueError(mode)
     address_issues = dict(Counter(op.engine for op in p.ops[address_begin:]))
@@ -223,7 +310,7 @@ def make_image(case, seed, header):
         records[ordinal] = tuple(memory[row : row + 3])
         if case.source_pitch >= 7:
             for high, low in product((0, 1), repeat=2):
-                memory[row + 3 + 2 * high + low] = case.pointer(ordinal, high, low)
+                memory[row + case.field(high, low)] = case.pointer(ordinal, high, low)
     return memory, records
 
 
@@ -246,12 +333,34 @@ def replay(case, tape, entry, mode, seed):
                 scratch[3 * V + lane] = HOME + lane
                 scratch[4 * V + lane] = SINK + lane
             scratch[5 * V : 6 * V + 3] = range(HOME - 3, HOME + V)
+            if mode == "paired-bank":
+                for i, column in enumerate(bank_columns(p.wide_lanes), 4):
+                    scratch[i * V : (i + 1) * V] = column
             machine.run()
             assert machine.cycle == len(tape)
             expected_memory = memory.copy()
+            bank_high, bank_low = (l, h) if case.transposed_fields else (h, l)
+            if mode == "paired-bank":
+                sinks, _, _ = bank_columns(p.wide_lanes)
+                for lane in p.wide_lanes:
+                    a = case.source + rows[lane] * case.source_pitch
+                    b = case.source + rows[lane + 1] * case.source_pitch
+                    pair = memory[a : a + V] + memory[b : b + V]
+                    base = HOME + lane - bank_low[lane]
+                    expected_memory[base : base + V] = pair[3 : 3 + V]
+                    dst = base if bank_high[lane] else sinks[lane]
+                    expected_memory[dst : dst + V] = pair[5 : 5 + V]
+                for lane in range(V):
+                    if lane in p.wide_lanes:
+                        continue
+                    for selected, active in enumerate(
+                        (True, bank_low[lane], bank_high[lane], bank_low[lane] and bank_high[lane])
+                    ):
+                        dest = HOME + lane if active else sinks[lane]
+                        expected_memory[dest] = case.in_slot(rows[lane], selected)
             if mode == "wide-bank":
                 for lane in WIDE_LANES:
-                    dst = HOME + lane - (2 * h[lane] + l[lane])
+                    dst = HOME + lane - (2 * bank_high[lane] + bank_low[lane])
                     row = case.source + rows[lane] * case.source_pitch
                     following = case.source + rows[lane + 1] * case.source_pitch
                     expected_memory[dst : dst + V] = memory[row + 3 : row + V] + memory[following : following + 3]
