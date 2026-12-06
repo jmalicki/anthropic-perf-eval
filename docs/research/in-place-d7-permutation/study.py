@@ -324,8 +324,17 @@ def main():
                 "permutation_cycles": permutation_cycles(),
                 "restore_only_native": retain.run(tape, entry, keep=45),
                 "affine_hybrid": overlay.run(
-                    tape, entry, after, tree_reads, affine=True, spill_count=6, emit=args.emit
+                    tape,
+                    entry,
+                    after,
+                    tree_reads,
+                    affine=True,
+                    spill_count=6,
+                    spill_offset=64,
+                    keep_fringe=False,
+                    emit=args.emit,
                 ),
+                "affine_with_fringe": overlay.run(tape, entry, after, tree_reads, affine=True, spill_count=6),
                 "direct_hybrid": overlay.run(tape, entry, after, tree_reads, affine=False, spill_count=8),
                 "native": [ledger(tape, header, after) for header in (7, 8)],
                 "independent_permutation_controls": [restore_control(mask) for mask in (0, XOR_MASK)],

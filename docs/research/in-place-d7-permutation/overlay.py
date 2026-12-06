@@ -187,6 +187,10 @@ def affine_biases(slots, uses, delta, entry, tape):
         (continued,) = r9
         require(members[continued][1] == members[producer][0], "unexpected R9 addressing expression")
         prior = definitions[members[producer][3][0]]
+        require(
+            set.union(*(users[v] for v in members[prior][0])) == {(producer, 3)},
+            "changed first R7 affine result has another reader",
+        )
         for ptr, change in ((prior, delta), (continued, -2863311532 * delta)):
             require(slots[ptr][2][0] == "multiply_add", "unexpected affine address update")
             incoming = definitions[members[ptr][3][0]]
@@ -201,17 +205,18 @@ def affine_biases(slots, uses, delta, entry, tape):
                 selected[incoming, field] = (broadcast, change)
         scales[continued] = 2863311532
 
-    words, _, values = entry(7)
-    memory = list(map(constant, words)) + [Word(origin=i) for i in range(7, values + 256)]
-    scratch = [constant(0)] * isa.SCRATCH_SIZE
-    checks = defaultdict(list)
-    for idx, coefficient in scales.items():
-        tick, _, opcode, _ = slots[idx]
-        checks[tick].append((opcode[3], coefficient))
-    for tick, bundle in enumerate(tape):
-        for addr, coefficient in checks[tick]:
-            require(all(scratch[a].const == coefficient for a in range(addr, addr + 8)), "unexpected R9 scale")
-        commit(bundle_effect(bundle, scratch, memory, tick=tick), scratch, memory)
+    for header in (7, 8):
+        words, _, values = entry(header)
+        memory = list(map(constant, words)) + [Word(origin=i) for i in range(header, values + 256)]
+        scratch = [constant(0)] * isa.SCRATCH_SIZE
+        checks = defaultdict(list)
+        for idx, coefficient in scales.items():
+            tick, _, opcode, _ = slots[idx]
+            checks[tick].append((opcode[3], coefficient))
+        for tick, bundle in enumerate(tape):
+            for addr, coefficient in checks[tick]:
+                require(all(scratch[a].const == coefficient for a in range(addr, addr + 8)), "unexpected R9 scale")
+            commit(bundle_effect(bundle, scratch, memory, tick=tick), scratch, memory)
     return selected, users, members
 
 
@@ -252,7 +257,7 @@ def drop_dead_stage_address_setup(plan, stages):
     return dict(retired)
 
 
-def capture_clocks(tape, layout, entry, home_reads, *, affine, spills, spill_offset):
+def capture_clocks(tape, layout, entry, home_reads, *, affine, spills, spill_offset, keep_fringe):
     stages, uses, pad, values, indices = identify(tape, layout, entry)
     words, _, _ = entry(7)
     raw = scratch_sources(tape, layout, words, 7, values + 256, start=HOME)
@@ -288,7 +293,7 @@ def capture_clocks(tape, layout, entry, home_reads, *, affine, spills, spill_off
             )
             shifted[idx] = addr
 
-    stage_slots = set(stages.values()) - {stages[0]}
+    stage_slots = set(stages.values()) - ({stages[0]} if keep_fringe else set())
     for i, (old_tick, engine, opcode, operands) in enumerate(p.old):
         if i in stage_slots:
             continue
@@ -374,7 +379,7 @@ def capture_clocks(tape, layout, entry, home_reads, *, affine, spills, spill_off
         )
         earliest = max(new_clock[t], new_clock[old_reader], p.ready(ptr), p.ready(data))
         tick = p.reserve("store", earliest, new_clock[first] - 1)
-        if offset == 0:
+        if offset == 0 and keep_fringe:
             payload = p.original_members[idx][1]
             p.issue(
                 tick,
@@ -415,6 +420,27 @@ def capture_clocks(tape, layout, entry, home_reads, *, affine, spills, spill_off
     return p, stages, uses, restores
 
 
+def semantic_load_ports(slots, members):
+    # Preserve every old store and every address, even a dead LOAD's address.
+    # Arithmetic ports follow wordwise operands and both arms of any select.
+    demand = set()
+    ports = {}
+    for idx in reversed(range(len(slots))):
+        _, engine, operation, _ = slots[idx]
+        writes, reads = straight_line_slot_effects(engine, operation)
+        operands = members[idx][len(writes) :]
+        if engine == "store":
+            demand.update(v for group in operands for v in group)
+        elif engine == "load":
+            demand.update(v for group in operands for v in group)
+            ports[idx] = {lane for lane, v in enumerate(members[idx][0]) if v in demand}
+        elif writes:
+            for lane, vertex in enumerate(members[idx][0]):
+                if vertex in demand:
+                    demand.update(group[lane] if len(group) > 1 else group[0] for group in operands)
+    return ports
+
+
 def verify_scratch(plan, result):
     slots = defaultdict(list)
     for row in plan.layout.slots:
@@ -444,9 +470,10 @@ def verify_scratch(plan, result):
             scratch[word] = version
 
 
-def verify(original, result, plan, stages, uses, entry, after):
+def verify(original, result, plan, stages, uses, entry, after, *, keep_fringe):
     # Pair original slots at their preserved or retimed ticks. Added instructions
     # are checked separately through their actual memory state and full replay.
+    semantic = semantic_load_ports(plan.old, plan.original_members)
     output_slots = {}
     c = defaultdict(Counter)
     for idx, (tick, engine, _, _) in plan.kept.items():
@@ -464,7 +491,7 @@ def verify(original, result, plan, stages, uses, entry, after):
                 original_reads[tick].append((idx, slot))
         check_stage = defaultdict(list)
         for offset, idx in stages.items():
-            if offset == 0:
+            if offset == 0 and keep_fringe:
                 continue
             moved_tick, _ = plan.kept[idx][:2]
             _, physical = output_slots[idx]
@@ -496,7 +523,11 @@ def verify(original, result, plan, stages, uses, entry, after):
                         f"changed native read domain at {header=}, {old_tick=}, {slot=}",
                     )
                     for lane in range(8 if slot[0] == "vload" else 1):
-                        if slot[1] + off + lane not in after[old_tick]:
+                        if (
+                            lane not in semantic[idx]
+                            if not keep_fringe
+                            else slot[1] + off + lane not in after[old_tick]
+                        ):
                             continue
                         for base in old_bases:
                             word = base + lane
@@ -525,16 +556,23 @@ def verify(original, result, plan, stages, uses, entry, after):
             )
 
 
-def run(tape, entry, after, home_reads, *, affine, spill_count, spill_offset=8, emit=None):
+def run(tape, entry, after, home_reads, *, affine, spill_count, spill_offset=8, keep_fringe=True, emit=None):
     layout = ScratchLayout(tape, isa.SCRATCH_SIZE)
     spills = tuple(range(503 - 8 * spill_count, 503, 8))
     plan, stages, uses, restores = capture_clocks(
-        tape, layout, entry, home_reads, affine=affine, spills=spills, spill_offset=spill_offset
+        tape,
+        layout,
+        entry,
+        home_reads,
+        affine=affine,
+        spills=spills,
+        spill_offset=spill_offset,
+        keep_fringe=keep_fringe,
     )
     retired = drop_dead_stage_address_setup(plan, stages)
     result, peak = plan.finish()
     verify_scratch(plan, result)
-    verify(tape, result, plan, stages, uses, entry, after)
+    verify(tape, result, plan, stages, uses, entry, after, keep_fringe=keep_fringe)
     if emit is not None:
         emit.write_text(json.dumps(result, separators=(",", ":")) + "\n")
     old_counts = Counter(e for bundle in tape for e, slots in bundle.items() for _ in slots)
@@ -545,10 +583,11 @@ def run(tape, entry, after, home_reads, *, affine, spill_count, spill_offset=8, 
         "net_arithmetic_lanes": now_counts["alu"] + 8 * now_counts["valu"] - old_counts["alu"] - 8 * old_counts["valu"],
         "peak_live_scratch_words": peak,
         "restores": len(restores),
+        "retained_Index_fringe_words": 8 * keep_fringe,
         "spill_blocks": list(spills),
         "Index_spill_offsets": [OLD + spill_offset, OLD + spill_offset + 8 * len(spills)],
-        "released_resident_slab_words": WORDS - 8 * (len(spills) + 1),
-        "released_resident_Index_words": 136 - 8 * (len(spills) + 1),
+        "released_resident_slab_words": WORDS - 8 * (len(spills) + keep_fringe),
+        "released_resident_Index_words": 136 - 8 * (len(spills) + keep_fringe),
         "retired_old_stage_address_slots": retired,
         "extra_slots": dict(Counter(engine for _, engine, *_ in plan.inserted)),
         "ordered_program_sha256": sha256(json.dumps(result, separators=(",", ":")).encode()).hexdigest(),

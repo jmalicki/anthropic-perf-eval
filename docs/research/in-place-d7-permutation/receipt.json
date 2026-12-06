@@ -1,6 +1,44 @@
 {
   "affine_hybrid": {
     "Index_spill_offsets": [
+      184,
+      232
+    ],
+    "cycles": 888,
+    "extra_slots": {
+      "flow": 4,
+      "load": 6,
+      "store": 56,
+      "valu": 2
+    },
+    "issue_counts": {
+      "alu": 10429,
+      "flow": 865,
+      "load": 1661,
+      "store": 151,
+      "valu": 5275
+    },
+    "net_arithmetic_lanes": -26,
+    "ordered_program_sha256": "9e9a9cf624a2b853faaef3a02c798a3e96b5a91aa52d8514600cb9859a4aaa55",
+    "peak_live_scratch_words": 1436,
+    "released_resident_Index_words": 88,
+    "released_resident_slab_words": 336,
+    "restores": 49,
+    "retained_Index_fringe_words": 0,
+    "retired_old_stage_address_slots": {
+      "alu": 42
+    },
+    "spill_blocks": [
+      455,
+      463,
+      471,
+      479,
+      487,
+      495
+    ]
+  },
+  "affine_with_fringe": {
+    "Index_spill_offsets": [
       128,
       176
     ],
@@ -24,6 +62,7 @@
     "released_resident_Index_words": 80,
     "released_resident_slab_words": 328,
     "restores": 49,
+    "retained_Index_fringe_words": 8,
     "retired_old_stage_address_slots": {
       "alu": 41
     },
@@ -60,6 +99,7 @@
     "released_resident_Index_words": 64,
     "released_resident_slab_words": 312,
     "restores": 49,
+    "retained_Index_fringe_words": 8,
     "retired_old_stage_address_slots": {
       "alu": 39
     },
