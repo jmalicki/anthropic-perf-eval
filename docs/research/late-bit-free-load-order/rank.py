@@ -95,6 +95,8 @@ def forced(fixed, implications, dates):
 
 
 def check_assignment(loads, domains, lags, dates):
+    if any(type(tick) is not int for tick in dates.values()):
+        raise ValueError("LOAD calendar dates must be integers")
     actual = Counter(dates.values())
     if set(dates) != set(loads) or actual != {t: CAPACITY for t in range(FIRST, LAST + 1)}:
         raise ValueError("calendar does not fill the saturated LOAD band")
@@ -259,8 +261,21 @@ def check_guarded_gap(study, source, calendar, paths):
 def verify_run(data, study, donor, archive):
     source, _, loads, domains, lags, fixed, implications = data
     names = {v.name: i for i, v in enumerate(source.variables)}
-    for limited, recorded in enumerate(archive["prefix_ablation"]["arms"]):
-        model, _, hint, _ = build(data, donor, limited)
+    trials = archive["prefix_ablation"]
+    arms = trials["arms"]
+    if len(arms) != 2 or not isfinite(trials["dtime_limit"]) or trials["dtime_limit"] <= 0:
+        raise ValueError("expected both matched ablation arms and a positive deterministic budget")
+    for limited, recorded in zip((False, True), arms, strict=True):
+        if recorded["prefix_capacity"] is not limited or recorded["status"] not in ("OPTIMAL", "FEASIBLE"):
+            raise ValueError("unexpected ablation arm or missing projected witness")
+        model, _, hint, metrics = build(data, donor, limited)
+        metrics.update(
+            variables=len(model.proto.variables),
+            rows=len(model.proto.constraints),
+            hint_forced_valu=len(forced(fixed, implications, hint)),
+        )
+        if any(type(recorded[k]) is not int or recorded[k] != v for k, v in metrics.items()):
+            raise ValueError("recorded model metrics mismatch")
         dates = {names[c]: t for c, t in recorded["calendar"].items()}
         check_assignment(loads, domains, lags, dates)
         demand = len(forced(fixed, implications, dates))
@@ -268,8 +283,6 @@ def verify_run(data, study, donor, archive):
             raise ValueError("recorded VALU charge mismatch")
         if sum(dates[i] != hint[i] for i in loads) != recorded["changed_load_dates"]:
             raise ValueError("recorded calendar difference mismatch")
-        if len(model.proto.variables) != recorded["variables"] or len(model.proto.constraints) != recorded["rows"]:
-            raise ValueError("recorded model size mismatch")
     return check_guarded_gap(study, source, archive["prefix_ablation"]["arms"][1]["calendar"], archive["guard_paths"])
 
 
