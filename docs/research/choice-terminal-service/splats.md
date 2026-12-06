@@ -1,6 +1,6 @@
 # Terminal service with native splat choices open
 
-The ordinary full 883-cycle plan in [#768](https://github.com/jmalicki/anthropic-perf-eval/pull/768) has 124 Boolean select/FMA choices. Offering 20 splats changes the raw capacity floor from 878 to 875 and the native head/tail floor from 880 to 878. Both four-unit runs begin search at their respective head/tail floors and end with those bounds. Both retain the same 883-cycle tape. This plan uses the ordinary gather implementation. The [original terminal study](README.md) used the origin certificate and gather alternatives. [Matched splat receipt](splat-receipt.json)
+The ordinary full 883-cycle plan in [#768](https://github.com/jmalicki/anthropic-perf-eval/pull/768) has 124 Boolean select/FMA choices. Offering 20 splats changes the raw capacity floor from 878 to 875 and the native head/tail floor from 880 to 878. This plan uses the ordinary gather implementation. The [original terminal study](README.md) used the origin certificate and gather alternatives. [Matched splat receipt](splat-receipt.json)
 
 The raw capacity floor minimizes demand separately on each engine. For a splat site this can count zero ALU issues from the inline arm and zero VALU issues from the shifted arm. The pooled head/tail floor sees the shared arithmetic work, but the shifted arm still costs fewer lanes. The native model therefore needs a bound over both arms.
 
@@ -19,7 +19,7 @@ Here `F` counts the 124 FMA alternatives and `I` counts inline broadcasts at the
 | Original | 878 | 883 / 878 | 4.0017842726 |
 | With the verified terminal row | 879 | 883 / 879 | 4.0001283763 |
 
-The matched native runs use one worker, seed 0, interleaving and a four-unit deterministic budget. They accept the same complete feasible 883 hint and return identical full response vectors. These experiments leave feasibility at 879 and 880 open.
+The matched native runs use one worker, seed 0, interleaving and a four-unit deterministic budget. They accept the same complete feasible 883 hint and return identical values for every model variable. These experiments leave feasibility at 879 and 880 open.
 
 ## Reproduce
 
