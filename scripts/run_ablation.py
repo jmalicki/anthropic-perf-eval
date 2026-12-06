@@ -28,6 +28,7 @@ Output: ablation_general_results.json (configurable with --output)
 """
 
 import argparse
+from hashlib import sha256
 import json
 import re
 import shlex
@@ -35,6 +36,12 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
+
+if __package__:
+    from .ablation_proof import arm_proof
+else:  # Standalone script invocation.
+    from ablation_proof import arm_proof
 
 
 def parse_arm(arm_str):
@@ -62,8 +69,10 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
     """
     # Sanitize arm name for filenames
     safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", arm_name.lower())
-    output_json = f"scheduler_output_{safe_name}.json"
-    log_file = f"ablation_log_{safe_name}.txt"
+    run_dir = Path.cwd() / f"ablation_run_{uuid4().hex}"
+    run_dir.mkdir(mode=0o700)
+    output_json = str(run_dir / f"scheduler_output_{safe_name}.json")
+    log_file = str(run_dir / f"ablation_log_{safe_name}.txt")
 
     print(f"\n{'=' * 80}")
     print(f"Running arm: {arm_name}")
@@ -98,7 +107,7 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
 
     # Run and stream output
     start_time = time.time()
-    with open(log_file, "w") as log_f:
+    with open(log_file, "w+") as log_f:
         log_f.write(f"{'=' * 80}\n")
         log_f.write(f"Arm: {arm_name}\n")
         log_f.write(f"Command: {' '.join(cmd)}\n")
@@ -128,6 +137,8 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
         log_f.write(f"Return code: {proc.returncode}\n")
         log_f.write(f"{'=' * 80}\n")
         log_f.flush()
+        log_f.seek(0)
+        log_digest = sha256(log_f.buffer.read()).hexdigest()
 
     elapsed_time = time.time() - start_time
 
@@ -180,6 +191,7 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
         return_code=proc.returncode,
         output_json=output_json,
         log_file=log_file,
+        log_sha256=log_digest,
         json_data=json_data,
         lb_cycles=lb_cycles,
         optimization_milestones=optimization_milestones or [],
@@ -407,6 +419,7 @@ def _make_result(
     return_code,
     output_json,
     log_file,
+    log_sha256=None,
     json_data=None,
     solve_time_secs=None,
     time_to_feasibility=None,
@@ -420,6 +433,9 @@ def _make_result(
     failure_reason=None,
 ):
     """Build a result dict for one arm."""
+    if solver_status == "OPTIMAL" and (return_code != 0 or (json_data or {}).get("lb_scope_version") != 1):
+        solver_status = "PROOF UNVERIFIED"
+        time_to_optimum = None
     return {
         "arm_name": arm_name,
         "extra_args": extra_args,
@@ -437,8 +453,11 @@ def _make_result(
         "return_code": return_code,
         "output_json": output_json,
         "log_file": log_file,
+        "log_sha256": log_sha256,
         "json_data": json_data,
         "lb_cycles": lb_cycles,
+        "lb_scope": (json_data or {}).get("lb_scope"),
+        "lb_scope_version": (json_data or {}).get("lb_scope_version"),
         "optimization_milestones": optimization_milestones or [],
         "validation_passed": validation_passed,
         "failure_reason": failure_reason,
@@ -446,7 +465,7 @@ def _make_result(
 
 
 def _do_reanalyze(path: str) -> int:
-    """Re-parse existing ablation logs/JSON; extract lb_cycles and milestones; save in-place."""
+    """Reanalyze embedded schedules and content-verified logs, then save in place."""
     p = Path(path)
     if not p.exists():
         print(f"ERROR: --reanalyze path not found: {path}")
@@ -462,10 +481,11 @@ def _do_reanalyze(path: str) -> int:
 
     for r in results:
         log_file = r.get("log_file")
-        output_json = r.get("output_json")
-        if log_file and Path(log_file).exists():
-            with open(log_file, "r") as f:
-                log_content = f.read()
+        log_bytes = (
+            Path(log_file).read_bytes() if log_file and r.get("log_sha256") and Path(log_file).is_file() else None
+        )
+        if log_bytes is not None and sha256(log_bytes).hexdigest() == r["log_sha256"]:
+            log_content = log_bytes.decode()
             scale = _parse_objective_scale(log_content)
             r["optimization_milestones"] = _parse_optimization_milestones(log_content, scale=scale)
             # Fill makespan / failure_reason from log when missing (e.g. from a run before we stored them on failure)
@@ -477,17 +497,12 @@ def _do_reanalyze(path: str) -> int:
         else:
             r["optimization_milestones"] = r.get("optimization_milestones") or []
 
-        if output_json and Path(output_json).exists():
-            try:
-                with open(output_json, "r") as f:
-                    sched = json.load(f)
-                r["lb_cycles"] = _parse_lower_bound(sched)
-                # Fill json_data if missing (e.g. from a run that exited with 1 before we stored it)
-                if r.get("json_data") is None:
-                    r["json_data"] = sched
-            except Exception as e:
-                print(f"Warning: Could not parse {output_json}: {e}")
-                r["lb_cycles"] = r.get("lb_cycles")
+        # Arm filenames are reused. Only the embedded schedule belongs to this observation.
+        sched = r.get("json_data")
+        if sched:
+            r["lb_cycles"] = _parse_lower_bound(sched)
+            r["lb_scope"] = sched.get("lb_scope")
+            r["lb_scope_version"] = sched.get("lb_scope_version")
 
     print_summary(results)
     with open(p, "w") as f:
@@ -506,7 +521,7 @@ def print_summary(results):
 
     for i, r in enumerate(results):
         label = "BASELINE" if i == 0 else f"arm {i}"
-        status = r.get("solver_status", "?")
+        status, bound, gap = arm_proof(r)
         makespan = r.get("makespan")
 
         print(f"\n  [{label}] {r['arm_name']}")
@@ -522,11 +537,11 @@ def print_summary(results):
         if r.get("solve_time_secs"):
             print(f"    Solve time: {r['solve_time_secs']:.2f}s")
         if r.get("solver_status"):
-            print(f"    Status: {r['solver_status']}")
-        if r.get("optimality_gap") is not None:
-            print(f"    Gap: {r['optimality_gap']:.4f}")
-        if r.get("lb_cycles") is not None:
-            print(f"    Lower bound for this emission: {r['lb_cycles']} cycles")
+            print(f"    Status: {status}")
+        if gap is not None:
+            print(f"    Gap: {gap:.4f}")
+        if bound:
+            print(f"    Lower bound: {bound[0]} cycles (scope {bound[1]})")
         if r.get("solver_iterations"):
             print(f"    Branches: {r['solver_iterations']}")
         if r.get("solution_count"):
@@ -613,7 +628,7 @@ Examples:
         "--reanalyze",
         type=str,
         metavar="PATH",
-        help="Re-parse existing ablation logs/JSON; skip running. Loads PATH, "
+        help="Reanalyze embedded schedules and content-verified logs. Loads PATH, "
         "re-extracts lb_cycles and optimization_milestones, prints summary, saves.",
     )
     parser.add_argument(
