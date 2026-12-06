@@ -34,6 +34,24 @@ source window rules allow them. Arithmetic outside the weighted demand
 can still count toward the measured upper bound, which weakens the
 exclusion.
 
+A deletion pass grouped the observed arithmetic issues by engine and date.
+The checked [reduced support](central-reduced-startup.json) uses 32
+positive events and their 19 required guards.
+
+| Retained resource | Issue events |
+| --- | --- |
+| LOAD | Both slots on ticks 0–5 |
+| FLOW | One slot on ticks 0–5 |
+| VALU | Both shared subtracts on tick 5 |
+| ALU | All twelve scalar issues on tick 6 |
+
+With only these events pinned, the eight-tick weighted upper bound
+is 357. The two subtracts still imply at least four optional vector
+issues, so the source still requires 363 lanes. The static replay checks
+that every retained event came from the observed calendar and recomputes
+both sides of the contradiction. The matched solver comparison below
+uses the original 106-event branch.
+
 ## Source timing and capacity separation
 
 A pinned issue occupying the last available slot on an engine forbids
@@ -113,6 +131,8 @@ study=docs/research/native-suffix-projection
 export PYTHONPATH=packages/cpsat_lab:.
 python "$study/central_windows.py"
 python -m pytest -q tests/test_native_central_hall.py
+python "$study/central_decision.py" --positive-only --minimum-k 0 --check-only \
+  --support "$study/central-reduced-startup.json"
 python -m scripts.build_slot run --slot S --who exact883-startup-hall --minutes 6 \
   --purpose 'Compare the checked startup branch exclusion' -- \
   python "$study/central_decision.py" --positive-only --minimum-k 0 --budget 2

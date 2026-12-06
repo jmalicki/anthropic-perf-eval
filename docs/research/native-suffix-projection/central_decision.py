@@ -3,6 +3,7 @@
 import argparse
 import json
 from math import isfinite
+from pathlib import Path
 
 from ortools import __version__ as ortools_version
 from ortools.sat import cp_model_pb2
@@ -20,9 +21,17 @@ from scripts.research.solver_budget import budget_stop
 STRENGTH = SOURCE.parent
 
 
-def models(minimum_k, positive_only):
+def models(minimum_k, positive_only, support=None):
     raw = read_model(SOURCE)
-    _, _, _, (modes, dates) = original_coordinates()
+    _, _, source_sha256, (modes, dates) = original_coordinates()
+    if support is not None:
+        require(support["source_sha256"] == source_sha256, "reduced support belongs to different source")
+        reduced = dict(support["events"])
+        require(
+            len(reduced) == len(support["events"]) and reduced.items() <= dates.items(),
+            "reduced support differs from observed positive startup events",
+        )
+        dates = reduced
     source, _, model = verified_candidates(raw, json.loads((STRENGTH / "composite-rows.json").read_bytes()))
     tasks = task_list(source)
     if positive_only:
@@ -47,6 +56,8 @@ def models(minimum_k, positive_only):
     required_k = max(minimum_k, implied_k)
     needed = compulsory + 8 * required_k - drain - 60 * (HORIZON - 8 - 3)
     require(upper < needed, "the selected startup premises do not yield an overload")
+    if support is not None:
+        require(upper == support["upper"], "reduced support Hall upper changed")
     model.ClearField("solution_hint")
     model.ClearField("objective")
     linear(model, "central_query_makespan", [(goal, 1)], HORIZON, HORIZON)
@@ -107,10 +118,16 @@ def main():
     parser.add_argument("--budget", type=float, default=2)
     parser.add_argument("--minimum-k", type=int, choices=range(6), default=5)
     parser.add_argument("--positive-only", action="store_true")
+    parser.add_argument("--support", type=Path, help="check a subset of the archived positive startup events")
+    parser.add_argument("--check-only", action="store_true", help="reconstruct and check the proof without CP-SAT")
     args = parser.parse_args()
     require(isfinite(args.budget) and args.budget > 0, "expected finite deterministic budget")
-    baseline, candidate, evidence = models(args.minimum_k, args.positive_only)
+    support = json.loads(args.support.read_text()) if args.support else None
+    require(support is None or args.positive_only, "reduced support requires --positive-only")
+    baseline, candidate, evidence = models(args.minimum_k, args.positive_only, support)
     print(json.dumps({"certificate": evidence}), flush=True)
+    if args.check_only:
+        return
     for label, model in (("composite", baseline), ("plus_checked_branch_exclusion", candidate)):
         print(json.dumps({"arm": label, **solve(model, args.budget)}), flush=True)
 
