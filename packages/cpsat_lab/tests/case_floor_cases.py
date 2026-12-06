@@ -32,7 +32,7 @@ def fixture():
     model.add(end >= tick + 1).only_enforce_if(spare)
     ports = [model.add_cumulative(jobs, [1] * len(jobs), 1).index for jobs in engines]
     model.minimize(end)
-    return model, dict(end=end.index, exactly_one=route.index, cumulatives=ports)
+    return model, {"end": end.index, "exactly_one": route.index, "cumulatives": ports}
 
 
 class CaseFloorTests(unittest.TestCase):
@@ -41,8 +41,12 @@ class CaseFloorTests(unittest.TestCase):
         source = snapshot(model)
         cert = case_issue_floor(source, **args)
         for arm, (left, right) in zip(cert["arms"], ((3, 2), (2, 3)), strict=True):
-            expected = min(max(b) + 1 for a in itertools.combinations(range(-2, 6), left)
-                           for b in itertools.combinations(range(-2, 6), right) if max(a) < min(b))
+            expected = min(
+                max(b) + 1
+                for a in itertools.combinations(range(-2, 6), left)
+                for b in itertools.combinations(range(-2, 6), right)
+                if max(a) < min(b)
+            )
             self.assertEqual(arm["floor"], expected)
             self.assertEqual(len(arm["intervals"]), 5)
         self.assertEqual(cert["floor"], 3)
