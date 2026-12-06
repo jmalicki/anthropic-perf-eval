@@ -27,7 +27,7 @@ Physical instructions with unused destinations still occupy a slot, although a r
 
 ## Reproduce
 
-Generate the 924-cycle producer with the `--bank-alu --no-deferred-copies` arm from the native Tree staging study at `325be82b`. Supply that producer and the exact 885- and 884-cycle Values-only balanced fused tapes from the paired retiming study. Each receipt pins the ordered instruction SHA-256 and uses operation IDs in physical bundle order. Empty bundle dictionaries are omitted before assigning IDs. [Native Tree staging and producer commands](https://github.com/jmalicki/anthropic-perf-eval/pull/801)
+Generate the 924-cycle producer with the `--bank-alu --no-deferred-copies` arm from the native Tree staging study at `325be82b`. For the exact certificate inputs, start with `table-885.json.gz` from the cross-tick retiming study at `8f1813a1`. Run its `fuse.py --limit 20` command to produce the balanced 885 tape, then its `reallocate.py` command for the 884 tape. Each receipt pins the ordered instruction SHA-256 and uses operation IDs in physical bundle order. Empty bundle dictionaries are omitted before assigning IDs. [Native Tree staging and producer commands](https://github.com/jmalicki/anthropic-perf-eval/pull/801) · [Cross-tick retiming inputs and commands](https://github.com/jmalicki/anthropic-perf-eval/pull/803)
 
 ```sh
 study=docs/research/staged-load-tail
