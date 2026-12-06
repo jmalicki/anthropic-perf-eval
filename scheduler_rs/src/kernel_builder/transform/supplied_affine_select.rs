@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
+use crate::cpsat_scheduler::CseGroup;
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::kernel_builder::round_budget::ScratchAliases;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
@@ -33,12 +34,16 @@ struct Site {
     supplier: Option<VReg>,
 }
 
-pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize, String> {
-    if ctx
-        .ops
-        .iter()
-        .any(|op| op.live_out || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Barrier))
-    {
+pub(crate) fn offer(
+    ctx: &mut PipelineContext,
+    cse_groups: &[CseGroup],
+    shift_hints: Option<&HashSet<usize>>,
+) -> Result<usize, String> {
+    if ctx.ops.iter().any(|op| {
+        op.live_out
+            || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Barrier)
+            || !valid_operand_kinds(op)
+    }) {
         return Ok(0);
     }
     let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
@@ -47,6 +52,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     {
         return Ok(0);
     }
+    let hinted_shift = |id| shift_hints.is_some_and(|ids| ids.contains(&id));
     let compiler = &ctx.config.compiler;
     let layout = compiler
         .transform_n_nodes
@@ -92,7 +98,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
             && !order_readers.contains(&op.id)
             && !hidden.contains(&dest)
             && graph.group_lanes(dest).is_none_or(|lanes| lanes.iter().all(|lane| !hidden.contains(lane)))
-            && !ctx.greedy_decisions.shifted_ops.contains(&op.id)
+            && !hinted_shift(op.id)
             && supported(op, dest)
             && op.earliest_issue.is_none()
             && op.produces_constant.is_none()
@@ -110,9 +116,6 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     let mut sites = Vec::new();
     for (index, op) in ctx.ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
-        if !valid_operand_kinds(op) {
-            continue;
-        }
         if boolean_definition(op, |v| bits.contains(&v)) || known(dest).is_some_and(|v| v <= 1) {
             bits.insert(dest);
         }
@@ -166,10 +169,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     }
 
     // Only build memory provenance if the cheap affine proof left work.
-    // Unsupported operand roles anywhere in the input disable memory proofs.
-    if sites.iter().any(|site| site.supplier.is_none() && site.offset.is_some())
-        && ctx.ops.iter().all(valid_operand_kinds)
-    {
+    if sites.iter().any(|site| site.supplier.is_none() && site.offset.is_some()) {
         if let Some(layout) = &layout {
             let bounds = AddressBounds::compute(&graph, &facts, layout);
             let mut needed =
@@ -198,7 +198,8 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     let mut groups = ctx.alt_groups.clone();
     let original_groups = groups.len();
     let mut next_op = ctx.ops.iter().chain(templates()).map(|op| op.id).max().unwrap_or(0) + 1;
-    let mut next_reg = first_vreg.max(ctx.vreg_count);
+    let first_free_cse_reg = cse_groups.iter().map(|group| group.sub_temp_vreg.id + 1).max().unwrap_or(0);
+    let mut next_reg = first_free_cse_reg.max(ctx.vreg_count);
     for site in sites {
         let Some(supplier) = site.supplier else { continue };
         let op = &ctx.ops[site.index];
@@ -235,11 +236,35 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     let Ok(expansion) = Expansion::build(&ctx.ops, &groups, &root, Some(&ctx.vector_group_lanes)) else {
         return Ok(0);
     };
+    // Shared subtraction keeps its operands and consumers mandatory. Validate
+    // the complete expansion because even an upstream producer can become optional.
+    #[cfg(feature = "cpsat")]
+    if !cse_groups.is_empty() && expansion.check_shared_subtractions(cse_groups, Some(&ctx.vector_group_lanes)).is_err()
+    {
+        return Ok(0);
+    }
+    // Optional producers have no shift literals. Preserve both the greedy
+    // hint and encoding requirements that the greedy schedule may have missed.
+    #[cfg(feature = "cpsat")]
+    let requires_shift = |op: &SsaOp| {
+        use crate::cpsat_scheduler::ValuShiftMode;
+        compiler.enable_valu_shift
+            && op.engine == Engine::Valu
+            && op.opcode.can_shift_to_alu()
+            && ctx.config.cpsat.as_ref().is_some_and(|config| match config.valu_shift_mode {
+                ValuShiftMode::ForceAlu => true,
+                ValuShiftMode::Optimize => config.forced_shifts.as_ref().is_some_and(|ids| ids.contains(&op.id)),
+                ValuShiftMode::ForceValu => false,
+            })
+    };
+    #[cfg(not(feature = "cpsat"))]
+    let requires_shift = |_: &SsaOp| false;
     // Do not drop a newly optional effect or an independent ordering edge.
     for (index, op) in ctx.ops.iter().enumerate() {
         if expansion.optional[index].is_some()
             && baseline.optional[index].is_none()
-            && (ctx.greedy_decisions.shifted_ops.contains(&op.id)
+            && (hinted_shift(op.id)
+                || requires_shift(op)
                 || ordered.contains(&op.id)
                 || order_readers.contains(&op.id)
                 || op.is_memory_op()
@@ -377,7 +402,7 @@ mod tests {
         {
             let mut ctx = fixture(true, wrong_lane, mask, unordered, 2);
             let inline = ctx.ops.len();
-            assert_eq!(offer(&mut ctx, 0).unwrap(), expected);
+            assert_eq!(offer(&mut ctx, &[], None).unwrap(), expected);
             assert_eq!(ctx.ops.len(), inline);
             for group in &ctx.alt_groups {
                 let [select] = group.implementations[1].ops.as_slice() else { panic!("one vselect template") };
@@ -402,12 +427,94 @@ mod tests {
         store_vector(&mut emit, values, MemRegion::Values, 0, supplied);
         store_vector(&mut emit, values, MemRegion::Values, 8, result);
         let mut ctx = context(emit);
-        assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
+        assert_eq!(offer(&mut ctx, &[], None).unwrap(), 1);
         assert_eq!(ctx.alt_groups[0].implementations[1].ops[0].srcs[1], Operand::VReg(supplied));
     }
 
+    #[test]
+    fn malformed_arithmetic_operand_does_not_supply_a_constant_delta() {
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let tree = header(&mut emit, 4);
+        let values = header(&mut emit, 6);
+        let salt = load_vector(&mut emit, tree, MemRegion::Tree, 0);
+        let one = emit.emit_const_choice(1);
+        let bitmask = emit.emit_vbroadcast(one);
+        let bit = emit.emit_valu(Opcode::And, salt, bitmask);
+        let base = emit.emit_vbroadcast(tree);
+        let target = address(&mut emit, tree, 1);
+        let target = emit.emit_vbroadcast(target);
+        let scalar_delta = emit.emit_alu(Opcode::Add, zero, one);
+        let delta = emit.emit_vbroadcast(scalar_delta);
+        let chosen = emit.emit_fma(bit, delta, base);
+        store_vector(&mut emit, values, MemRegion::Values, 0, target);
+        store_vector(&mut emit, values, MemRegion::Values, 8, chosen);
+        let mut valid = context(emit);
+        let mut malformed = PipelineContext::new(
+            SsaProgram {
+                ops: valid.ops.clone(),
+                vreg_def: valid.vreg_def.clone(),
+                vreg_count: valid.vreg_count,
+                const_alternatives: valid.const_alternatives.clone(),
+                zero_vreg: valid.zero_vreg,
+                vector_group_lanes: valid.vector_group_lanes.clone(),
+            },
+            valid.config.clone(),
+        );
+        assert_eq!(offer(&mut valid, &[], None).unwrap(), 1);
+        let op = malformed.ops.iter_mut().find(|op| op.dest == Some(scalar_delta)).unwrap();
+        op.srcs = vec![Operand::Imm(0), Operand::Imm(1)];
+        assert_eq!(offer(&mut malformed, &[], None).unwrap(), 0);
+    }
+
     #[cfg(feature = "cpsat")]
-    fn cold_fixture() -> PipelineContext {
+    #[test]
+    fn default_shared_subtraction_preserves_its_fma_operand() {
+        use crate::cpsat_scheduler::{build_cse_groups, CpsatTuning};
+        use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+
+        let program = || {
+            let mut emit = SsaEmitContext::new();
+            emit.reserve_zero_vreg();
+            let tree = header(&mut emit, 4);
+            let values = header(&mut emit, 6);
+            let base = load_vector(&mut emit, tree, MemRegion::Tree, 0);
+            let delta = load_vector(&mut emit, tree, MemRegion::Tree, 8);
+            let bit = emit.emit_valu(Opcode::Lt, base, delta);
+            let supplied = emit.emit_valu(Opcode::Add, base, delta);
+            let fma = emit.emit_fma(bit, delta, base);
+            let choice = emit.emit_select_choice(bit, fma, base);
+            store_vector(&mut emit, values, MemRegion::Values, 0, supplied);
+            store_vector(&mut emit, values, MemRegion::Values, 8, choice);
+            context(emit)
+        };
+
+        let mut without_cse = program();
+        assert_eq!(offer(&mut without_cse, &[], None).unwrap(), 1);
+
+        let mut with_cse = program();
+        let shared = build_cse_groups(&with_cse.ops);
+        assert_eq!(shared.len(), 1);
+        assert_eq!(with_cse.ops[shared[0].producer_true_idx.unwrap()].opcode, Opcode::MultiplyAdd);
+        let config = CpSatPipelineConfig {
+            deterministic_time_limit: Some(0.5),
+            tuning: CpsatTuning {
+                supplied_affine_select: true,
+                workers: 1,
+                random_seed: Some(0),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(config.enable_cse_groups);
+        with_cse.config.cpsat = Some(config);
+        with_cse.run_cpsat_pipeline(true).unwrap();
+        assert!(with_cse.transform_sites.iter().any(|(rule, count)| rule == "supplied-affine-select" && *count == 0));
+        assert!(with_cse.ops.iter().any(|op| op.opcode == Opcode::MultiplyAdd));
+    }
+
+    #[cfg(feature = "cpsat")]
+    fn cold_fixture(compute_delta: bool) -> PipelineContext {
         let mut emit = SsaEmitContext::new();
         emit.reserve_zero_vreg();
         let tree = header(&mut emit, 4);
@@ -418,8 +525,16 @@ mod tests {
         let bitmask = emit.emit_vbroadcast(single);
         let bit = emit.emit_valu(Opcode::And, salt, bitmask);
         let base = emit.emit_vbroadcast(tree);
-        let delta = emit.emit_const_choice(-8);
-        let delta = emit.emit_vbroadcast(delta);
+        let delta = if compute_delta {
+            let a = emit.emit_const_choice(-3);
+            let b = emit.emit_const_choice(-5);
+            let a = emit.emit_vbroadcast(a);
+            let b = emit.emit_vbroadcast(b);
+            emit.emit_valu(Opcode::Add, a, b)
+        } else {
+            let delta = emit.emit_const_choice(-8);
+            emit.emit_vbroadcast(delta)
+        };
         let mut payload = tree;
         for _ in 0..8 {
             payload = emit.emit_add_imm(payload, -1);
@@ -440,6 +555,30 @@ mod tests {
 
     #[cfg(feature = "cpsat")]
     #[test]
+    fn optional_delta_keeps_forced_alu_encoding() {
+        use crate::cpsat_scheduler::ValuShiftMode;
+        use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+
+        for (mode, forced, expected) in [
+            (ValuShiftMode::Optimize, false, 1),
+            (ValuShiftMode::ForceAlu, false, 0),
+            (ValuShiftMode::Optimize, true, 0),
+        ] {
+            let mut ctx = cold_fixture(true);
+            let delta = ctx.ops.iter().find(|op| op.opcode == Opcode::Add && op.engine == Engine::Valu).unwrap().id;
+            assert!(ctx.greedy_decisions.shifted_ops.is_empty());
+            ctx.config.compiler.enable_valu_shift = true;
+            ctx.config.cpsat = Some(CpSatPipelineConfig {
+                valu_shift_mode: mode,
+                forced_shifts: forced.then(|| [delta].into_iter().collect()),
+                ..Default::default()
+            });
+            assert_eq!(offer(&mut ctx, &[], None).unwrap(), expected);
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
     #[cfg_attr(not(feature = "deep-tests"), ignore = "matched deterministic schedule experiment")]
     fn matched_fixed_and_open_schedules_allocate_and_replay() {
         use crate::cpsat_scheduler::alt_groups::apply_resolution;
@@ -454,7 +593,7 @@ mod tests {
         for (loaded, count) in [(true, 1), (false, 10)] {
             let mut measures = Vec::new();
             for fixed in [Some(0), Some(1), None] {
-                let mut ctx = if loaded { cold_fixture() } else { fixture(false, false, 1, false, count) };
+                let mut ctx = if loaded { cold_fixture(false) } else { fixture(false, false, 1, false, count) };
                 ctx.config.compiler.enable_valu_shift = false;
                 ctx.config.cpsat = Some(CpSatPipelineConfig {
                     const_choice_mode: ConstChoiceMode::ForceLoad,
@@ -479,7 +618,7 @@ mod tests {
                     zero_vreg: ctx.zero_vreg,
                     vector_group_lanes: ctx.vector_group_lanes.clone(),
                 };
-                assert_eq!(offer(&mut ctx, 0).unwrap(), count);
+                assert_eq!(offer(&mut ctx, &[], None).unwrap(), count);
                 let budget = ctx.cpsat_scratch_budget();
                 let choices = fixed.map(|choice| vec![choice; count]);
                 let mut solve = schedule_ssa_cpsat(
@@ -547,7 +686,7 @@ mod tests {
     #[test]
     fn reuses_a_broadcast_of_a_symbolic_pointer_with_an_immediate_offset() {
         let mut ctx = fixture(false, false, 1, false, 2);
-        assert_eq!(offer(&mut ctx, 0).unwrap(), 2);
+        assert_eq!(offer(&mut ctx, &[], None).unwrap(), 2);
         assert!(ctx.alt_groups.iter().all(|g| g.implementations[1].ops[0].opcode == Opcode::Vselect));
     }
 }

@@ -1957,8 +1957,7 @@ impl SsaTickTockKernelBuilder {
             ctx.transform_sites.push(("affine-bit-join".into(), count));
         }
         if cpsat_config.tuning.supplied_affine_select && window_probe_spec.is_none() {
-            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
-            let count = crate::kernel_builder::transform::supplied_affine_select::offer(&mut ctx, first_vreg)
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer(&mut ctx, &cse_groups, shift_hints)
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("supplied-affine-select".into(), count));
         }

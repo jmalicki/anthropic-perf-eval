@@ -396,13 +396,13 @@ impl<'a> AddressBounds<'a> {
                 // later store address was still uncomputed. Retry against the
                 // completed address map without reusing that failed lookup.
                 if let Some(load) = self.graph.def_index(*source) {
-                    (self.graph.ops[load].opcode == Opcode::Load)
-                        .then(|| self.compute_load_lane(load, 0)).flatten()
+                    (self.graph.ops[load].opcode == Opcode::Load).then(|| self.compute_load_lane(load, 0)).flatten()
                 } else {
                     let (packet, lane) = self.graph.element_of(*source)?;
                     let load = self.graph.def_index(packet)?;
                     (self.graph.ops[load].opcode == Opcode::Vload)
-                        .then(|| self.compute_load_lane(load, lane as i64)).flatten()
+                        .then(|| self.compute_load_lane(load, lane as i64))
+                        .flatten()
                 }
             })?
         } else {

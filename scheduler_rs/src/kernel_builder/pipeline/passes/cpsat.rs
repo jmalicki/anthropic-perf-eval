@@ -107,8 +107,7 @@ impl Pass for CpSatSchedulePass {
             ctx.transform_sites.push(("unit-fma-choice".into(), count));
         }
         if cpsat_config.tuning.supplied_affine_select && ctx.subprogram.is_none() {
-            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
-            let count = crate::kernel_builder::transform::supplied_affine_select::offer(ctx, first_vreg)?;
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer(ctx, &cse_groups, shift_hints)?;
             ctx.transform_sites.push(("supplied-affine-select".into(), count));
         }
         let cpsat_pipeline_config = ctx.config.cpsat.as_ref().expect("CP-SAT config");
