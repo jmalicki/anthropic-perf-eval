@@ -49,6 +49,8 @@ def sample(tape, seed):
     mixed_root_nodes = set()
     mixed_load_issues = set()
     mixed_store_issues = defaultdict(set)
+    transferred_by_opcode = defaultdict(set)
+    transferred_words = defaultdict(set)
     window_offsets = Counter()
     store_regions = defaultdict(set)
     for nodes in selects.values():
@@ -80,12 +82,30 @@ def sample(tape, seed):
                     raise ValueError("seven lanes traced to one non-vector load")
                 window_offsets[select_base - load[1]] += 1
             for w in words:
+                node = w
+                while node not in definitions:
+                    engine = graph.kind[node]
+                    info = graph.info[node]
+                    if engine == "store":
+                        opcode, issue = info[5:7]
+                        transferred_words[layout(info[1])].add(info[1])
+                    else:
+                        opcode, issue = info[4:6]
+                    transferred_by_opcode[opcode].add(issue)
+                    node = next(p for p, edge in graph.preds[node] if edge == roles.DATA)
+            for w in words:
                 if graph.kind[w] == "load":
                     writer = next(p for p, edge in graph.preds[w] if edge == roles.DATA)
                     if graph.kind[writer] == "store":
                         written = graph.info[writer]
                         mixed_store_issues[written[5]].add(written[6])
                         store_regions[layout(written[1])].add(written[1])
+    store_footprint = defaultdict(set)
+    for node, kind in enumerate(graph.kind):
+        if kind == "store":
+            _, addr, _, _, _, opcode, issue = graph.info[node]
+            if issue in mixed_store_issues.get(opcode, ()):
+                store_footprint[layout(addr)].add(addr)
     return {
         "cycles": machine.cycle,
         "vselect": len(selects),
@@ -98,6 +118,9 @@ def sample(tape, seed):
         "mixed_one_definition_distinct_immediate_store_issues": {
             k: len(v) for k, v in sorted(mixed_store_issues.items())
         },
+        "full_footprint_of_immediate_store_issues": {k: len(v) for k, v in sorted(store_footprint.items())},
+        "mixed_one_definition_all_copy_issues": {k: len(v) for k, v in sorted(transferred_by_opcode.items())},
+        "mixed_one_definition_all_copy_store_words": {k: len(v) for k, v in sorted(transferred_words.items())},
         "mixed_one_definition_stored_words_by_region": {r: len(v) for r, v in sorted(store_regions.items())},
         "seven_load_lanes_select_base_minus_load_base": dict(sorted(window_offsets.items())),
         "mixed_one_definition_load_issues_per_arm": dict(sorted(mixed_loads.items())),

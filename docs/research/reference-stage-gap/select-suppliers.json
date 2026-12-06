@@ -13,6 +13,17 @@
           "vselect": 366
         },
         "cycles": 861,
+        "full_footprint_of_immediate_store_issues": {
+          "indices": 19
+        },
+        "mixed_one_definition_all_copy_issues": {
+          "store": 31,
+          "vload": 8,
+          "vstore": 25
+        },
+        "mixed_one_definition_all_copy_store_words": {
+          "indices": 13
+        },
         "mixed_one_definition_distinct_immediate_store_issues": {
           "store": 31,
           "vstore": 25
@@ -64,6 +75,17 @@
           "vselect": 366
         },
         "cycles": 861,
+        "full_footprint_of_immediate_store_issues": {
+          "indices": 19
+        },
+        "mixed_one_definition_all_copy_issues": {
+          "store": 31,
+          "vload": 8,
+          "vstore": 25
+        },
+        "mixed_one_definition_all_copy_store_words": {
+          "indices": 13
+        },
         "mixed_one_definition_distinct_immediate_store_issues": {
           "store": 31,
           "vstore": 25
@@ -118,6 +140,9 @@
           "vselect": 224
         },
         "cycles": 864,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
         "mixed_one_definition_distinct_immediate_store_issues": {},
         "mixed_one_definition_distinct_load_issues": 0,
         "mixed_one_definition_load_issues_per_arm": {},
@@ -151,6 +176,9 @@
           "vselect": 224
         },
         "cycles": 864,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
         "mixed_one_definition_distinct_immediate_store_issues": {},
         "mixed_one_definition_distinct_load_issues": 0,
         "mixed_one_definition_load_issues_per_arm": {},
@@ -187,6 +215,9 @@
           "vselect": 704
         },
         "cycles": 865,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
         "mixed_one_definition_distinct_immediate_store_issues": {},
         "mixed_one_definition_distinct_load_issues": 0,
         "mixed_one_definition_load_issues_per_arm": {},
@@ -220,6 +251,9 @@
           "vselect": 704
         },
         "cycles": 865,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
         "mixed_one_definition_distinct_immediate_store_issues": {},
         "mixed_one_definition_distinct_load_issues": 0,
         "mixed_one_definition_load_issues_per_arm": {},
@@ -260,6 +294,9 @@
           "vselect": 362
         },
         "cycles": 880,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
         "mixed_one_definition_distinct_immediate_store_issues": {},
         "mixed_one_definition_distinct_load_issues": 0,
         "mixed_one_definition_load_issues_per_arm": {},
@@ -296,6 +333,9 @@
           "vselect": 362
         },
         "cycles": 880,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
         "mixed_one_definition_distinct_immediate_store_issues": {},
         "mixed_one_definition_distinct_load_issues": 0,
         "mixed_one_definition_load_issues_per_arm": {},
@@ -334,6 +374,9 @@
           "vselect": 200
         },
         "cycles": 889,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
         "mixed_one_definition_distinct_immediate_store_issues": {},
         "mixed_one_definition_distinct_load_issues": 0,
         "mixed_one_definition_load_issues_per_arm": {},
@@ -367,6 +410,9 @@
           "vselect": 200
         },
         "cycles": 889,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
         "mixed_one_definition_distinct_immediate_store_issues": {},
         "mixed_one_definition_distinct_load_issues": 0,
         "mixed_one_definition_load_issues_per_arm": {},
