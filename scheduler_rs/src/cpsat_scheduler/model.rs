@@ -2899,6 +2899,7 @@ pub fn schedule_ssa_cpsat(
             // probe leaves some out).
             let mut size_var_vregs: Vec<VReg> = Vec::new();
             let mut assembly_starts = HashMap::new();
+            let mut hinted_assembly_starts = HashMap::new();
             if let (Some(expansion), Some(vars)) = (&alt_exp, &alt_vars) {
                 if scratch_pools && !expansion.conditional_assemblies.is_empty() {
                     return Err("conditional gather assemblies require the word scratch model".into());
@@ -2907,7 +2908,20 @@ pub fn schedule_ssa_cpsat(
                     let earliest = model.new_int_var_with_name([(0, horizon)], format!("gather_assembly_start_{index}"));
                     model.add_min_eq(earliest, assembly.lanes.iter().map(|&(_, def)| LinearExpr::from(times[def].issue())));
                     let present = vars.u[assembly.group][assembly.implementation];
+                    // A scalar warm start still has to assign the minimum for an
+                    // unselected assembly. All lane writers have native issue clocks.
+                    let earliest_hint = assembly.lanes.iter().map(|&(_, def)| hinted_issue(def))
+                        .collect::<Option<Vec<_>>>().and_then(|clocks| clocks.into_iter().min());
+                    if let Some(clock) = earliest_hint {
+                        model.add_hint(earliest, i64::from(clock));
+                    }
+                    let selected = hints.fixed_alt_choices.map_or(0, |choices| choices[assembly.group]);
                     for &(lane, _) in &assembly.lanes {
+                        if selected == assembly.implementation {
+                            if let Some(clock) = earliest_hint {
+                                hinted_assembly_starts.insert(lane, clock);
+                            }
+                        }
                         if assembly_starts.insert(lane, (earliest, present)).is_some() {
                             return Err("one vector lane has multiple conditional assemblies".into());
                         }
@@ -3173,6 +3187,9 @@ pub fn schedule_ssa_cpsat(
                     model.only_enforce_if(packed, [present]);
                     let scalar = model.add_eq(conditional, start);
                     model.only_enforce_if(scalar, [!present]);
+                    if let Some(clock) = hinted_assembly_starts.get(vreg).copied().or_else(|| hinted_first_write(def_idx)) {
+                        model.add_hint(conditional, i64::from(clock));
+                    }
                     conditional
                 } else {
                     start
@@ -3649,7 +3666,8 @@ pub fn schedule_ssa_cpsat(
                         continue;
                     }
                     // A split shift reserves its destination from its first lane.
-                    let def_cycle = hinted_first_write(*def_idx).unwrap_or(hints[*def_idx]);
+                    let def_cycle = hinted_assembly_starts.get(vreg).copied()
+                        .or_else(|| hinted_first_write(*def_idx)).unwrap_or(hints[*def_idx]);
                     let expected_size = if is_live_out {
                         (max_hint - def_cycle + 1).max(1)
                     } else {
@@ -3715,7 +3733,8 @@ pub fn schedule_ssa_cpsat(
                         continue;
                     }
                     let last_use_idx = vreg_last_use[vreg];
-                    let def_cycle = hinted_first_write(def_idx).unwrap_or(0);
+                    let def_cycle = hinted_assembly_starts.get(vreg).copied()
+                        .or_else(|| hinted_first_write(def_idx)).unwrap_or(0);
                     let live_end = if live_out_vregs.is_some_and(|s| s.contains(vreg)) {
                         after_seg(max_hint + 1)
                     } else {
