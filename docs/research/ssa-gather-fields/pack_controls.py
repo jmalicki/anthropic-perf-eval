@@ -32,9 +32,7 @@ def require(condition, reason):
 
 
 def digest(value):
-    return hashlib.sha256(
-        json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
-    ).hexdigest()
+    return hashlib.sha256(json.dumps(value, separators=(",", ":"), sort_keys=True).encode()).hexdigest()
 
 
 def operand(reg, vector=False):
@@ -117,10 +115,7 @@ def lower(ops, groups):
 def pressure(engine, count):
     """Real, separately observed ADDs on disjoint ingress and output words."""
     width = WIDTH if engine == "valu" else 1
-    return [
-        Job(engine, ("+", OUTPUT + i, LEFT + i, RIGHT + i))
-        for i in range(0, count * width, width)
-    ]
+    return [Job(engine, ("+", OUTPUT + i, LEFT + i, RIGHT + i)) for i in range(0, count * width, width)]
 
 
 def lower_bound(jobs):
@@ -128,16 +123,12 @@ def lower_bound(jobs):
     # the live memory STORE. A chosen arm also pays all actual engine issues.
     issues = Counter(job.engine for job in jobs)
     gather_path = (WIDTH + CAPACITY["load"] - 1) // CAPACITY["load"] + 2
-    return max(
-        gather_path, *((n + CAPACITY[e] - 1) // CAPACITY[e] for e, n in issues.items())
-    )
+    return max(gather_path, *((n + CAPACITY[e] - 1) // CAPACITY[e] for e, n in issues.items()))
 
 
 def check_calendar(jobs, clocks, horizon):
     require(len(clocks) == len(jobs), "incomplete calendar")
-    occupied = Counter(
-        (job.engine, tick) for job, tick in zip(jobs, clocks, strict=True)
-    )
+    occupied = Counter((job.engine, tick) for job, tick in zip(jobs, clocks, strict=True))
     require(
         all(0 <= t < horizon and n <= CAPACITY[e] for (e, t), n in occupied.items()),
         "issue capacity",
@@ -171,9 +162,7 @@ def check_calendar(jobs, clocks, horizon):
         return seen, state
 
     source = versions(([i] for i in range(len(jobs))))
-    scheduled = versions(
-        ([i for i, t in enumerate(clocks) if t == tick] for tick in range(horizon))
-    )
+    scheduled = versions(([i for i, t in enumerate(clocks) if t == tick] for tick in range(horizon)))
     require(source == scheduled, "scratch versions changed")
     require(
         all(clocks[p] < clocks[i] for i, job in enumerate(jobs) for p in job.parents),
@@ -192,13 +181,9 @@ def solve(arms, work, fixed):
     dates = {}
     for name, jobs in arms.items():
         active = selected[name]
-        ticks = [
-            model.new_int_var(0, HORIZON - 1, f"{name}_{i}") for i in range(len(jobs))
-        ]
+        ticks = [model.new_int_var(0, HORIZON - 1, f"{name}_{i}") for i in range(len(jobs))]
         for i, (job, tick) in enumerate(zip(jobs, ticks, strict=True)):
-            intervals[job.engine].append(
-                model.new_optional_fixed_size_interval_var(tick, 1, active, tick.name)
-            )
+            intervals[job.engine].append(model.new_optional_fixed_size_interval_var(tick, 1, active, tick.name))
             model.add(tick + 1 <= finish).only_enforce_if(active)
             model.add(tick == 0).only_enforce_if(~active)
             for parent in job.parents:
@@ -222,11 +207,7 @@ def solve(arms, work, fixed):
     )
     name = next(name for name, flag in selected.items() if solver.boolean_value(flag))
     length = solver.value(finish)
-    expected = (
-        lower_bound(arms[fixed])
-        if fixed
-        else min(lower_bound(jobs) for jobs in arms.values())
-    )
+    expected = lower_bound(arms[fixed]) if fixed else min(lower_bound(jobs) for jobs in arms.values())
     require(
         length == solver.best_objective_bound == expected,
         "analytical lower bound and witness differ",
@@ -260,22 +241,15 @@ def replay(tape, work):
         for seed in SEEDS:
             rng = random.Random(seed)
             tree = simulator.Tree(10, [rng.randrange(1 << 32) for _ in range(2047)])
-            case = simulator.Input(
-                [0] * 256, [rng.randrange(1 << 32) for _ in range(256)], 16
-            )
+            case = simulator.Input([0] * 256, [rng.randrange(1 << 32) for _ in range(256)], 16)
             image = simulator.build_mem_image(tree, case)
             forest, bank = image[4], image[6] + 8
             addresses = [forest + i for i in rng.sample(range(2047), WIDTH)]
             operands = [rng.randrange(1 << 32) for _ in range(WIDTH)]
-            result = [
-                (image[a] + b) & WORD_MASK
-                for a, b in zip(addresses, operands, strict=True)
-            ]
+            result = [(image[a] + b) & WORD_MASK for a, b in zip(addresses, operands, strict=True)]
             expected = image.copy()
             expected[bank : bank + WIDTH] = result
-            machine = simulator.Machine(
-                image.copy(), tape, simulator.DebugInfo({}), n_cores=1
-            )
+            machine = simulator.Machine(image.copy(), tape, simulator.DebugInfo({}), n_cores=1)
             machine.enable_pause = machine.enable_debug = False
             scratch = machine.cores[0].scratch
             scratch[:WIDTH] = addresses
@@ -288,9 +262,7 @@ def replay(tape, work):
             scratch[LEFT : LEFT + length] = left
             scratch[RIGHT : RIGHT + length] = right
             machine.run()
-            pressure_result = [
-                (a + b) & WORD_MASK for a, b in zip(left, right, strict=True)
-            ]
+            pressure_result = [(a + b) & WORD_MASK for a, b in zip(left, right, strict=True)]
             require(
                 machine.mem == expected and machine.cycle == len(tape),
                 "physical memory or cycle mismatch",
@@ -337,9 +309,7 @@ def main():
             row["replays"] = replay(tape, work)
             cases[fixed or "open"] = row
         require(
-            cases["original"]["replays"]
-            == cases["packed"]["replays"]
-            == cases["open"]["replays"],
+            cases["original"]["replays"] == cases["packed"]["replays"] == cases["open"]["replays"],
             "matched controls disagree on witnessed payloads",
         )
         receipt["workloads"][label] = {
