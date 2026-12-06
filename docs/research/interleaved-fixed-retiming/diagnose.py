@@ -17,12 +17,10 @@ def measures(graph, source_horizon):
     head = asap(graph, groups)
     tail = heights(graph, groups)
     critical = max(a + b for a, b in zip(head, tail, strict=True))
-    engines = {
-        engine: [i for i, op in enumerate(graph.ops) if op.engine == engine]
-        for engine in CAP
-    }
+    engines = {engine: [i for i, op in enumerate(graph.ops) if op.engine == engine] for engine in CAP}
     result = {"path": critical, "windows": {}}
     for engine, members in engines.items():
+
         def conflict(horizon):
             return _overload([(head[i], horizon - tail[i], i) for i in members], CAP[engine])
 
@@ -41,9 +39,7 @@ def measures(graph, source_horizon):
         if witness:
             a, b, ids = witness
             slots = CAP[engine] * (b - a + 1)
-            if not (slots < len(ids) and set(ids) == {
-                i for i in members if head[i] >= a and lo - 1 - tail[i] <= b
-            }):
+            if not (slots < len(ids) and set(ids) == {i for i in members if head[i] >= a and lo - 1 - tail[i] <= b}):
                 raise ValueError("invalid capacity witness")
             ops = [graph.ops[i] for i in ids]
             row["witness"] = {
