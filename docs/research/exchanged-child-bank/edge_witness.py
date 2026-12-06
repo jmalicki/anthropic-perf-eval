@@ -1,4 +1,5 @@
 """Check retained two-edge timing witnesses in a fixed emitted memory graph."""
+
 import collections
 import json
 import sys
@@ -7,10 +8,9 @@ import sys
 def certify(ops):
     by_id = {op["id"]: op for op in ops}
     incoming = {
-        op["id"]: {edge["source"]: (edge["kind"], edge["latency"])
-                   for edge in op.get("mem_deps", [])}
-        for op in ops
+        op["id"]: {edge["source"]: (edge["kind"], edge["latency"]) for edge in op.get("mem_deps", [])} for op in ops
     }
+
     def round_of(node):
         return by_id[node].get("region", {}).get("round")
 
