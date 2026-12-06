@@ -2,7 +2,11 @@
 
 use crate::types::{MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
+use super::memory_deps::region_contains_access;
+use super::packet_select::PacketSelect;
 use super::tick_tock_ssa::SsaTickTockKernelBuilder;
+use super::transform::graph::op_reads;
+use super::SsaProgram;
 
 #[derive(Clone, Copy)]
 pub(super) struct PacketTable {
@@ -319,7 +323,9 @@ pub struct PacketRecord {
     /// Store the whole table in tree memory at this heap offset (`offset` must then be 0),
     /// overwriting tree words that only setup reads. Permanent placement needs a memory
     /// contract that may write the tree. Set tree_resident_restore to borrow the original
-    /// record band and return its words after the final visit.
+    /// record band and return its words after the final visit. A disjoint tree
+    /// offset snapshots its own destination blocks and keeps the original heap
+    /// loads as payload sources.
     pub tree_resident: Option<usize>,
     /// Restore the original contiguous source blocks after the final packet visit.
     #[serde(default)]
@@ -412,6 +418,14 @@ impl PacketRecord {
 }
 
 impl PacketTable {
+    pub(super) fn heap_source_offset(self) -> usize {
+        self.parents() - 1
+    }
+
+    pub(super) fn relocated_restore(self) -> bool {
+        self.tree_resident_restore && self.offset != self.heap_source_offset()
+    }
+
     fn parents(self) -> usize {
         1 << self.depth
     }
@@ -662,9 +676,59 @@ impl PacketTable {
     }
 }
 
+/// Rows retain their three live fields under a uniform displacement. A full
+/// VLOAD at the last row can see five different words beyond the staged bank.
+/// Verify that none of those words can escape through a scalar or whole-vector
+/// reader in the actual emitted program, including the packet scratch readout.
+fn check_relocated_packet_readers(program: &SsaProgram, table: PacketTable) -> Result<(), String> {
+    use std::collections::HashSet;
+
+    let mut packets = HashSet::new();
+    let mut unused = HashSet::<VReg>::new();
+    let read_location = table.read_location();
+    for op in program.ops.iter().filter(|op| op.mem_loc == Some(read_location)) {
+        let Some(dest) = op.dest.filter(|dest| dest.is_vector()) else {
+            return Err("relocated packet read needs a vector result".into());
+        };
+        let Some(lanes) = program.vector_group_lanes.get(&dest).filter(|lanes| lanes.len() == VLEN) else {
+            return Err("relocated packet read needs explicit word aliases".into());
+        };
+        if op.opcode != Opcode::Vload || op.live_out || op.trace_id.is_some() || !packets.insert(dest) {
+            return Err("relocated packet footprint needs private full-vector loads".into());
+        }
+        unused.extend(&lanes[table.stride()..]);
+    }
+    if packets.is_empty() {
+        return Err("relocated packet has no emitted reads".into());
+    }
+    if program.vector_group_lanes.iter().any(|(dest, lanes)| {
+        !packets.contains(dest) && lanes.iter().any(|lane| unused.contains(lane))
+    }) {
+        return Err("a relocated packet's trailing words escape through another vector alias".into());
+    }
+    for op in &program.ops {
+        if op_reads(op).any(|reg| unused.contains(&reg)) {
+            return Err(format!("op {} reads an unstaged trailing packet word", op.id));
+        }
+        if op_reads(op).any(|reg| packets.contains(&reg)) {
+            if op.opcode != Opcode::DemandedPacketSelect {
+                return Err(format!("op {} reads a whole relocated packet outside a demanded packet select", op.id));
+            }
+            let select = PacketSelect::parse(op)?;
+            if select.tail || packets.contains(&select.predicate)
+                || op.delta_vreg.is_some_and(|reg| packets.contains(&reg))
+            {
+                return Err(format!("op {} reads unstaged words from a relocated packet vector", op.id));
+            }
+        }
+    }
+    Ok(())
+}
+
 impl SsaTickTockKernelBuilder {
     /// Audit the actual original observers, including setup loads and full windows.
-    pub(super) fn check_tree_packet_observers(&self, ops: &[SsaOp]) -> Result<(), String> {
+    pub(super) fn check_tree_packet_observers(&self, program: &SsaProgram) -> Result<(), String> {
+        let ops = &program.ops;
         let mut borrows = Vec::new();
         for record in &self.config.spec.packet_records {
             let table = record.table(self.config.spec.batch_size);
@@ -672,6 +736,15 @@ impl SsaTickTockKernelBuilder {
                 borrows.push((vec![table.read_location()], lease.offset, lease.offset + table.tree_words()));
             } else if record.tree_resident_restore {
                 borrows.push((vec![table.read_location()], table.offset, table.offset + table.stored_words()));
+                if table.relocated_restore() {
+                    let spec = &self.config.spec;
+                    if let Some(op) = ops.iter().find(|op| op.is_memory_op() && !op.mem_loc.is_some_and(|loc| {
+                        region_contains_access(op.opcode, loc, spec.n_nodes, spec.batch_size)
+                    })) {
+                        return Err(format!("relocated packet has an unproved memory region at op {}", op.id));
+                    }
+                    check_relocated_packet_readers(program, table)?;
+                }
             }
         }
         if self.config.spec.two_hop_stored_prefix() {
@@ -736,9 +809,10 @@ impl SsaTickTockKernelBuilder {
         // Nodes at the packet depths form a contiguous band in heap order.
         // Each batch vector already materializes its offset. Reuse those scalars
         // for the packet addresses so only the band origin needs a flow slot.
-        let band = self.emit.emit_add_imm(forest, (parents - 1) as i64);
+        let band_start = table.heap_source_offset();
+        let band = self.emit.emit_add_imm(forest, band_start as i64);
         for offset in (0..words).step_by(VLEN) {
-            let tree_offset = (parents - 1 + offset) as i64;
+            let tree_offset = (band_start + offset) as i64;
             let address = if offset == 0 {
                 band
             } else {
@@ -894,7 +968,7 @@ impl SsaTickTockKernelBuilder {
         let mut saved = Vec::with_capacity(table.tree_words() / VLEN);
         let heap_words = if copied_fields.is_some() {
             Vec::new()
-        } else if table.tree_resident_restore {
+        } else if table.tree_resident_restore && !table.relocated_restore() {
             let mut words = Vec::with_capacity(table.stored_words());
             self.read_packet_heap(table, |builder, offset, address, block| {
                 words.extend(builder.emit.decompose_vector(block));
@@ -993,9 +1067,11 @@ impl SsaTickTockKernelBuilder {
                 self.emit.emit_alu(Opcode::Add, base, off)
             };
             let location = MemLocation::block(region, offset as i64, VLEN as u32);
-            // Split leases and the signed revisit bank need a separate save.
-            // A restored source-band table already saved its original blocks above.
-            if region == MemRegion::Tree && (table.tree_lease.is_some() || copied_fields.is_some()) {
+            // Borrowed destination blocks need their own save unless the payload
+            // loads above already read the destination's entry version.
+            if region == MemRegion::Tree
+                && (table.tree_lease.is_some() || table.relocated_restore() || copied_fields.is_some())
+            {
                 self.emit.set_next_mem_loc(location);
                 let original = self.emit.emit_vload(address);
                 saved.push((offset, address, original));
@@ -1073,6 +1149,49 @@ impl SsaTickTockKernelBuilder {
 #[cfg(test)]
 mod tree_span_tests {
     use super::*;
+
+    #[test]
+    fn relocated_packet_checks_scalar_and_full_vector_tail_reads() {
+        use crate::kernel_builder::SsaEmitContext;
+
+        let table = PacketTable {
+            depth: 3,
+            tree_resident_restore: true,
+            ..table(600, MemRegion::Tree, None)
+        };
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let address = emit.emit_add_imm(zero, 600);
+        let packets: [VReg; VLEN / 2] = std::array::from_fn(|_| {
+            emit.set_next_mem_loc(table.read_location());
+            let packet = emit.emit_vload(address);
+            emit.decompose_vector(packet);
+            packet
+        });
+        let [first, ..] = packets;
+        let fields = emit.vector_group_lanes[&first].clone();
+        let predicate = emit.emit_vbroadcast(zero);
+        emit.emit_alu(Opcode::Xor, fields[2], zero);
+        emit.emit_demanded_packet_select(predicate, packets, 0, false);
+        let mut program = SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: Some(zero),
+            vector_group_lanes: emit.vector_group_lanes,
+        };
+        check_relocated_packet_readers(&program, table).unwrap();
+
+        let consumer = program.ops.len() - 2;
+        program.ops[consumer].srcs[0] = Operand::VReg(fields[3]);
+        assert!(check_relocated_packet_readers(&program, table).unwrap_err().contains("trailing packet word"));
+        program.ops[consumer].srcs[0] = Operand::VReg(fields[2]);
+        *program.ops.last_mut().unwrap().srcs.last_mut().unwrap() = Operand::Imm(2);
+        assert!(check_relocated_packet_readers(&program, table).unwrap_err().contains("unstaged words"));
+        program.ops.last_mut().unwrap().opcode = Opcode::Vselect;
+        assert!(check_relocated_packet_readers(&program, table).unwrap_err().contains("packet select"));
+    }
 
     #[test]
     fn signed_revisit_places_every_payload_in_four_saved_blocks() {

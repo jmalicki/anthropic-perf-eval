@@ -187,18 +187,12 @@ def test_single_anchor_bank_replays(overlap):
     _replay_values(instructions, options)
 
 
-@pytest.mark.parametrize("anchored", [False, True])
-def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tmp_path):
-    import json
-
-    from tests.test_packet_records import _replay
-    from verification.kernel_dataflow import check, format_report
-
+def restored_record_options(anchored, tree_offset):
     d3 = {
         "depth": 3,
         "offset": 0,
         "fields": [2, 0, 1],
-        "tree_resident": 7,
+        "tree_resident": tree_offset,
         "tree_resident_restore": True,
     }
     d5 = {
@@ -212,7 +206,7 @@ def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tmp_pat
     d7 = {"depth": 7, "offset": 0, "fields": [2, 0, 1], "lease_values": True}
     if anchored:
         d7["lookup"] = "anchor"
-    options = _graded_options() | {
+    return _graded_options() | {
         "memory_contract": "frame-preserving",
         "forest_height": 9,
         "batch_size": 256,
@@ -221,6 +215,17 @@ def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tmp_pat
         "packet_address_reuse_prefix": [32 if r == 5 or r == 7 and not anchored else 0 for r in range(9)],
         "packet_strided_selects": [[r, g, 2] for r in (4, 6, 8) for g in range(32)],
     }
+
+
+@pytest.mark.parametrize("anchored", [False, True])
+@pytest.mark.parametrize("tree_offset", [7, 600])
+def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tree_offset, tmp_path):
+    import json
+
+    from tests.test_packet_records import _replay
+    from verification.kernel_dataflow import check, format_report
+
+    options = restored_record_options(anchored, tree_offset)
     out = tmp_path / "sched.json"
     instructions, stats = build_tick_tock_kernel_ssa(
         **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
@@ -229,3 +234,15 @@ def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tmp_pat
     report = check(instructions, json.loads(out.read_bytes()))
     assert report.ok, format_report(report)
     _replay(instructions, options, path_depth=8)
+
+
+@pytest.mark.parametrize(("offset", "message"), [
+    (30, "overlaps the original packet window"),
+    (384, "overlaps observer"),
+    (1000, "reads past the tree"),
+])
+def test_relocated_tree_record_refuses_conflicting_footprints(offset, message, tmp_path):
+    options = restored_record_options(False, offset)
+    kwargs = args_to_build_kwargs(**options, output_json=str(tmp_path / "ssa.json"))
+    with pytest.raises(ValueError, match=message):
+        build_tick_tock_kernel_ssa(**(kwargs | {"emit_only": True, "verbose": False}))
