@@ -1,0 +1,128 @@
+{
+  "actual_source": [
+    {
+      "abi": "problem",
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "observed_loads": 256,
+      "seed": 1
+    },
+    {
+      "abi": "problem",
+      "distinct_last_writers": 64,
+      "distinct_pair_ranges": 64,
+      "observed_loads": 256,
+      "seed": 67
+    },
+    {
+      "abi": "problem",
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "observed_loads": 256,
+      "seed": 123
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "observed_loads": 256,
+      "seed": 1
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "distinct_last_writers": 64,
+      "distinct_pair_ranges": 64,
+      "observed_loads": 256,
+      "seed": 67
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "observed_loads": 256,
+      "seed": 123
+    }
+  ],
+  "producer_packs_in_fixture": 4,
+  "results": {
+    "address": {
+      "bound": 23.0,
+      "consumed_dtime": 0.00014942400000000396,
+      "issued_path_sha256": "4ec3b915c6d49ae9cd3a412e4537965886e5af2bcc241b8b33a82b6fd1020b04",
+      "issues": {
+        "alu": 48,
+        "flow": 20,
+        "load": 17,
+        "store": 10,
+        "valu": 7
+      },
+      "objective": 23,
+      "replays": 8,
+      "requested_dtime": 0.4,
+      "selected": "address",
+      "status": "OPTIMAL"
+    },
+    "open": {
+      "bound": 23.0,
+      "consumed_dtime": 0.03471263760000792,
+      "issued_path_sha256": "01e53acab37091c0489bd58f752f4779e6e948948fc8f4fa3867c250e7411a1a",
+      "issues": {
+        "alu": 48,
+        "flow": 20,
+        "load": 17,
+        "store": 10,
+        "valu": 7
+      },
+      "objective": 23,
+      "replays": 8,
+      "requested_dtime": 0.4,
+      "selected": "address",
+      "status": "OPTIMAL"
+    },
+    "pair-scalar": {
+      "bound": 31.0,
+      "consumed_dtime": 0.00026506300000000787,
+      "issued_path_sha256": "40dbb1f068fdee748a6ed5da7666e88b71c82fc36e0a191cc04f4fac8f93a785",
+      "issues": {
+        "alu": 120,
+        "flow": 28,
+        "load": 17,
+        "store": 10,
+        "valu": 4
+      },
+      "objective": 31,
+      "replays": 8,
+      "requested_dtime": 0.4,
+      "selected": "pair-scalar",
+      "status": "OPTIMAL"
+    },
+    "pair-vector": {
+      "bound": 31.0,
+      "consumed_dtime": 0.0002371580000000095,
+      "issued_path_sha256": "afe54a16a90b8f0b4cd0ed856f9c72aea9102908b6ad5ebc18adb84781af8bb4",
+      "issues": {
+        "alu": 88,
+        "flow": 28,
+        "load": 17,
+        "store": 10,
+        "valu": 12
+      },
+      "objective": 31,
+      "replays": 8,
+      "requested_dtime": 0.4,
+      "selected": "pair-vector",
+      "status": "OPTIMAL"
+    }
+  },
+  "scratch_extent_for_both_graphs": 980,
+  "source_groups": 32,
+  "source_issues": {
+    "alu": 10496,
+    "flow": 860,
+    "load": 1715,
+    "store": 541,
+    "valu": 5203
+  },
+  "source_pooled_arithmetic": 52120,
+  "source_sha256": "8ba50f954b5e9a384568285de24574fad4601a3256cc09bc87e82b3fabd2aac4"
+}
