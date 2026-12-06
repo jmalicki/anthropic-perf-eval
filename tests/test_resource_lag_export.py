@@ -1,38 +1,44 @@
-"""The study can create a new model file without replacing an existing destination."""
+"""Keep native CP-SAT imports out of the pytest process that loads scheduler_rs."""
 
 import os
 from pathlib import Path
 import runpy
-from unittest.mock import patch
+import subprocess
 import sys
 
-from ortools.sat import cp_model_pb2 as pb
-import pytest
 
+def exercise_export(directory):
+    from ortools.sat import cp_model_pb2 as pb
 
-def test_export_protects_existing_files_and_links(tmp_path, monkeypatch):
     root = Path(__file__).resolve().parents[1]
     study = root / "docs/research/resource-lag-closure"
-    monkeypatch.syspath_prepend(str(root / "packages/cpsat_lab"))
-    monkeypatch.syspath_prepend(str(study))
-    with patch.dict(sys.modules):
-        for name in ("study", "native_input"):
-            sys.modules.pop(name, None)
-        export_model = runpy.run_path(str(study / "single_choices.py"))["export_model"]
-    source = tmp_path / "source.pb"
+    sys.path[:0] = [str(study), str(root / "packages/cpsat_lab")]
+    export_model = runpy.run_path(str(study / "single_choices.py"))["export_model"]
+    source = directory / "source.pb"
     source.write_bytes(b"existing source")
-    symlink = tmp_path / "symlink.pb"
+    symlink = directory / "symlink.pb"
     symlink.symlink_to(source)
-    hardlink = tmp_path / "hardlink.pb"
+    hardlink = directory / "hardlink.pb"
     os.link(source, hardlink)
-    dangling = tmp_path / "dangling.pb"
-    dangling.symlink_to(tmp_path / "missing")
+    dangling = directory / "dangling.pb"
+    dangling.symlink_to(directory / "missing")
     model = pb.CpModelProto(name="priced")
     for dest in (source, hardlink, symlink, dangling):
-        with pytest.raises(FileExistsError):
+        try:
             export_model(dest, model)
-    assert not (tmp_path / "missing").exists()
+        except FileExistsError:
+            continue
+        raise AssertionError(f"existing destination was replaced: {dest}")
+    assert not (directory / "missing").exists()
     assert source.read_bytes() == b"existing source"
-    fresh = tmp_path / "priced.pb"
+    fresh = directory / "priced.pb"
     export_model(fresh, model)
     assert pb.CpModelProto.FromString(fresh.read_bytes()) == model
+
+
+def test_export_protects_existing_files_and_links(tmp_path):
+    subprocess.run([sys.executable, __file__, str(tmp_path)], check=True)
+
+
+if __name__ == "__main__":
+    exercise_export(Path(sys.argv[1]))
