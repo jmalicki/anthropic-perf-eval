@@ -43,4 +43,4 @@ PYTHONPATH="$NATIVE:." python "$study/full.py" "$OUT/comparison/forced" --four -
 python -m verification.verify -t signed-mask-record-bounds
 ```
 
-The greedy mode accepts the same site limit and optional `--reload-banks`. To regenerate the optimality certificates, run the #852 `consumer_split.py` driver on each export with its replayed assignment file. The receipt pins the model, assignment and ordered tape for each arm.
+The greedy mode accepts the same site limit and optional `--reload-banks`. To regenerate the optimality certificates, run the #852 `consumer_split.py` driver on each export with its replayed assignment file. The receipt pins the model, assignment and ordered tape for each arm. Its startup arrays include four ticks. The driver’s default three-tick window gives the same 903-cycle bound and case totals because the fourth tick contributes the full 60 arithmetic lanes.
