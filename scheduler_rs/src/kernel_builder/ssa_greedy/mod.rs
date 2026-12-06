@@ -955,6 +955,9 @@ struct WriteGroups {
     pending_writes: HashMap<VReg, usize>,
     /// First cycle at which the group may be released, set by writes of unread lanes.
     hold_until: HashMap<VReg, i32>,
+    /// The cycle after the latest physical lane write, even if a potential
+    /// reader appeared to use the lane when it was written.
+    last_write_end: HashMap<VReg, i32>,
 }
 
 impl WriteGroups {
@@ -1072,6 +1075,7 @@ fn count_written_dest(
     let unread = |vreg: &VReg| vreg_remaining_users.get(vreg).map_or(true, |&n| n == 0);
     let counted = write_groups.counted(dest);
     if counted != dest {
+        write_groups.last_write_end.insert(counted, (cycle + 1) as i32);
         if let Some(pending) = write_groups.pending_writes.get_mut(&counted) {
             *pending = pending.saturating_sub(1);
         }
@@ -1135,11 +1139,14 @@ fn release_read_values(
         let delta_only = delta_read && !fma && op.delta_vreg == Some(*vreg) && !real_reads.contains(vreg);
         // Likewise a delta select's multiply_add form does not read its true arm
         // (`SsaOp::true_arm_read_only_by_vselect`); with no other reader the allocator holds it
-        // as a dead value, to its write cycle + 1.
+        // as a dead value. An assembled column still occupies its block
+        // through the last unread lane's physical write.
         let true_arm_only = fma && op.true_arm_read_only_by_vselect() == Some(*vreg);
         if true_arm_only {
             if let Some(&(start, _)) = trace.spans.get(vreg) {
-                trace.read_end.entry(*vreg).or_insert(start + 1);
+                let dead_end = write_groups.last_write_end.get(vreg).copied().unwrap_or(start + 1);
+                let read_end = trace.read_end.entry(*vreg).or_insert(dead_end);
+                *read_end = (*read_end).max(dead_end);
             }
         } else if !delta_only {
             let end = cycle as i32 + i32::from(fma && fma_reads.contains(vreg));
@@ -2084,7 +2091,7 @@ fn check_liveness_agreement(
 /// holds it back. The memory-edge counterpart of the `consumers` loops in
 /// `schedule_ssa_greedy_core`.
 fn release_memory_successors(
-    successors: &[(usize, i32)],
+    successors: &[(usize, crate::types::MemEdgeKind)],
     cycle: i32,
     ops: &[SsaOp],
     bounds_usage: &GreedyBoundsUsage,
@@ -2093,7 +2100,8 @@ fn release_memory_successors(
     ready_heap: &mut BinaryHeap<Reverse<(i32, usize)>>,
     mut try_coissue: impl FnMut(usize) -> bool,
 ) {
-    for &(target, latency) in successors {
+    for &(target, kind) in successors {
+        let latency = kind.latency();
         max_ready_cycle[target] = max_ready_cycle[target].max(cycle + latency);
         remaining_deps[target] -= 1;
         if remaining_deps[target] == 0 {
@@ -2102,10 +2110,11 @@ fn release_memory_successors(
                 .and_then(|(a, _)| a.get(&ops[target].id).copied())
                 .map(|lb| max_ready_cycle[target].max(lb))
                 .unwrap_or(max_ready_cycle[target]);
-            // A zero-lag edge into a VLOAD is the packet scratch WAR.
-            // Main-memory WAR targets a store and keeps the existing path.
-            if latency != 0 || priority > cycle || ops[target].opcode != Opcode::Vload
-                || !try_coissue(target)
+            // Packet scratch WAR can release a VLOAD immediately. Ordered STORE
+            // ties can do the same; ordinary main-memory WAR keeps the ready heap.
+            let coissue = ops[target].opcode == Opcode::Vload
+                || kind == crate::types::MemEdgeKind::OrderedWaw;
+            if latency != 0 || priority > cycle || !coissue || !try_coissue(target)
             {
                 ready_heap.push(Reverse((priority, target)));
             }
@@ -3083,8 +3092,8 @@ fn schedule_ssa_greedy_core(
             };
 
             let mut ordinary = ops_to_try.into_iter();
-            let mut coissue_loads = Vec::new();
-            while let Some(idx) = coissue_loads.pop().or_else(|| ordinary.next()) {
+            let mut coissue_memory = Vec::new();
+            while let Some(idx) = coissue_memory.pop().or_else(|| ordinary.next()) {
                 if scheduled.contains(&idx) {
                     continue;
                 }
@@ -3561,7 +3570,7 @@ fn schedule_ssa_greedy_core(
                         let eligible = bounds_usage.core_bounds().is_none()
                             && wavefront.as_ref().is_none_or(|w| w.in_window(target));
                         if eligible {
-                            coissue_loads.push(target);
+                            coissue_memory.push(target);
                         }
                         eligible
                     },
