@@ -525,6 +525,18 @@ impl PacketTable {
         self.region == MemRegion::Tree && self.tree_lease.is_none()
     }
 
+    /// A tree-resident table whose visits use a single affine base and row stride.
+    pub(super) fn is_linear_tree_carry(self) -> bool {
+        self.is_tree_resident()
+            && self.levels == 2
+            && self.anchor.is_none()
+            && self.shared.is_none()
+            && self.bilinear.is_none()
+            && !self.lookbehind
+            && !self.terminal_two_hop
+            && !self.two_hop_stored_prefix
+    }
+
     /// Heap words (half-open) this table holds in tree memory: a tree lease's band, or every
     /// word a tree-resident table stores or reads. `None` for a table wholly on the index side.
     /// Two tables whose spans meet overlap, whatever kind each is (`check_packet_records`).
