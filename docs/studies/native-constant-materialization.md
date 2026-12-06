@@ -30,9 +30,15 @@ The inputs are arbitrary 48-word images with entry header word 0 fixed to 19. Ev
 
 All seven solves were optimal. They use one worker, seed 0, native OR-Tools 9.15.9999 and a requested budget of 0.25 deterministic units. Presolve starts the paired open arm at a lower bound of 3 and the direct-vector open arm at 4. Both reach the exact bound of 4. The logs expose LP subsolver activity but no separate LP relaxation bound. Existing scalar literal choices remain charged even when their arithmetic consumer retires. These controls leave vector shifting disabled in both arms because an optional vector operation cannot be shifted by the existing alternative-group model.
 
-A matched run through the ordinary compiler entry point used height 4, batch 16 and three rounds. Both arms proved 53 scheduled cycles. The open arm selected one of three offers. Issued ALU, VALU, LOAD and FLOW changed from 21, 137, 20 and 14 to 19, 136, 21 and 16. Both arms issue two STOREs. The original and open solves consumed 0.0440503 and 0.0600196 deterministic units respectively against the same 0.25 budget. Both generated tapes passed the all-input SSA-to-machine proof and reference and frame replay on both layouts. Both arms start search with a lower bound of 52. This control has equal makespans.
+On the refreshed main base, the ordinary compiler's height-4, batch-16,
+three-round control proved 53 scheduled cycles in both arms. Excluding the
+two pause instructions, ALU, VALU, LOAD and FLOW changed from 21, 137, 19 and
+15 to 19, 136, 21 and 16. Both arms issue two STOREs. The original and open
+solves consumed 0.0812168 and 0.0905005 deterministic units against the same
+0.25 budget. Both tapes passed the symbolic SSA-to-machine check and reference
+and frame replay on both layouts.
 
-The full graded 883 emission plan, with its original VALU shifts enabled and separate Boolean FMA offers disabled, accepts zero constant materialization sites. With export-only enabled, the original and open native protobufs are byte-identical at SHA-256 `2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7`. The shared physical D7 slab from the startup study is a different producer layout.
+On the original study base, the full graded 883 emission plan, with its original VALU shifts enabled and separate Boolean FMA offers disabled, accepts zero constant materialization sites. With export-only enabled, the original and open native protobufs are byte-identical at SHA-256 `2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7`. The shared physical D7 slab from the startup study is a different producer layout.
 
 The whole-kernel flag is `--cpsat-constant-materialization`. It defaults off. The reduced controls are Rust tests that enter the standard native dependency computation, scheduler, address allocator and lowering passes. Run them under the project solver slot with the local native OR-Tools prefix configured.
 
