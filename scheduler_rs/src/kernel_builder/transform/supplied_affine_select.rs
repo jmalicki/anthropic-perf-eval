@@ -39,6 +39,23 @@ pub(crate) fn offer(
     cse_groups: &[CseGroup],
     shift_hints: Option<&HashSet<usize>>,
 ) -> Result<usize, String> {
+    offer_mode(ctx, cse_groups, shift_hints, false)
+}
+
+pub(crate) fn offer_cursor_masks(
+    ctx: &mut PipelineContext,
+    cse_groups: &[CseGroup],
+    shift_hints: Option<&HashSet<usize>>,
+) -> Result<usize, String> {
+    offer_mode(ctx, cse_groups, shift_hints, true)
+}
+
+fn offer_mode(
+    ctx: &mut PipelineContext,
+    cse_groups: &[CseGroup],
+    shift_hints: Option<&HashSet<usize>>,
+    cursor_masks: bool,
+) -> Result<usize, String> {
     if ctx.ops.iter().any(|op| {
         op.live_out
             || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Barrier)
@@ -114,7 +131,8 @@ pub(crate) fn offer(
     let mut sums = HashMap::new();
     let sum_key = |a: VReg, b: VReg| (a.min(b), a.max(b));
     let mut sites = Vec::new();
-    for (index, op) in ctx.ops.iter().enumerate() {
+    let affine_ops = if cursor_masks { &[][..] } else { ctx.ops.as_slice() };
+    for (index, op) in affine_ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
         if boolean_definition(op, |v| bits.contains(&v)) || known(dest).is_some_and(|v| v <= 1) {
             bits.insert(dest);
@@ -200,6 +218,18 @@ pub(crate) fn offer(
     let mut next_op = ctx.ops.iter().chain(templates()).map(|op| op.id).max().unwrap_or(0) + 1;
     let first_free_cse_reg = cse_groups.iter().map(|group| group.sub_temp_vreg.id + 1).max().unwrap_or(0);
     let mut next_reg = first_free_cse_reg.max(ctx.vreg_count);
+    if cursor_masks {
+        super::cursor_mask::append(
+            &graph,
+            ctx.zero_vreg,
+            &producers,
+            &eligible,
+            &supplied,
+            &mut groups,
+            &mut next_op,
+            &mut next_reg,
+        );
+    }
     for site in sites {
         let Some(supplier) = site.supplier else { continue };
         let op = &ctx.ops[site.index];
@@ -395,6 +425,261 @@ mod tests {
         PipelineContext::new(program, config)
     }
 
+    fn cursor_fixture(second: i64, hot: bool) -> PipelineContext {
+        cursor_observers_fixture(second, hot, false, false)
+    }
+
+    fn cursor_observers_fixture(second: i64, hot: bool, observe_operands: bool, grouped: bool) -> PipelineContext {
+        let mut e = SsaEmitContext::new();
+        e.reserve_zero_vreg();
+        let tree = header(&mut e, 4);
+        let values = header(&mut e, 6);
+        let input = load_vector(&mut e, tree, MemRegion::Tree, 0);
+        let mut constant = |k| {
+            let lit = e.emit_const_choice(k);
+            e.emit_vbroadcast(lit)
+        };
+        let (first, second) = (constant(2051), constant(second));
+        let (page, yes, no, one) = (constant(-16), constant(139), constant(143), constant(1));
+        let (m1, m0) = (constant(136), constant(140));
+        if hot {
+            store_vector(&mut e, values, MemRegion::Values, 8, m1);
+            store_vector(&mut e, values, MemRegion::Values, 16, m0);
+        }
+        let bit = e.emit_valu(Opcode::And, input, one);
+        let parent = e.emit_vselect(input, first, second);
+        store_vector(&mut e, values, MemRegion::Values, 24, parent);
+        let aligned = e.emit_valu(Opcode::And, parent, page);
+        let predicate = if grouped {
+            let (group, lanes) = e.fresh_vector_group();
+            for (i, lane) in lanes.into_iter().enumerate() {
+                let offset = VLEN as i64 + i as i64;
+                let where_ = address(&mut e, tree, offset);
+                e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, offset));
+                e.emit_load_into(where_, lane);
+            }
+            store_vector(&mut e, values, MemRegion::Values, 48, group);
+            group
+        } else {
+            bit
+        };
+        let bias = e.emit_vselect(predicate, yes, no);
+        let out = e.emit_valu(Opcode::Add, aligned, bias);
+        store_vector(&mut e, values, MemRegion::Values, 0, out);
+        // Independent users keep both original arithmetic operands alive. Each
+        // output also reads a different literal, competing for shared LOAD issue.
+        if observe_operands {
+            let literal = e.emit_const_choice(37);
+            let v = e.emit_vbroadcast(literal);
+            let observed = e.emit_vselect(input, aligned, bias);
+            let observed = e.emit_valu(Opcode::Xor, observed, v);
+            store_vector(&mut e, values, MemRegion::Values, 32, observed);
+        }
+        context(e)
+    }
+
+    #[test]
+    fn cursor_masks_check_all_rows_and_charge_suppliers() {
+        for (second, hot, expected) in [(2067, false, 1), (2067, true, 1), (2071, true, 0)] {
+            let mut ctx = cursor_fixture(second, hot);
+            assert_eq!(offer_cursor_masks(&mut ctx, &[], None).unwrap(), expected);
+            if expected == 1 {
+                let group = &ctx.alt_groups[0];
+                assert_eq!(group.implementations[0].name, "paged-add");
+                let ops = &group.implementations[1].ops;
+                assert_eq!(ops.len(), if hot { 2 } else { 6 });
+                assert_eq!(ops.last().unwrap().opcode, Opcode::Or);
+            }
+        }
+    }
+
+    #[test]
+    fn cursor_mask_rejects_a_nominal_constant_with_a_conflicting_physical_encoding() {
+        use crate::types::ConstEncoding;
+        let mut ctx = cursor_fixture(2067, true);
+        let bias = ctx
+            .ops
+            .iter_mut()
+            .find(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(139))
+            .unwrap();
+        // Both operand constants have valid suppliers in this fixture.
+        bias.const_alternatives.as_mut().unwrap().push(ConstEncoding::Sub { a_value: 2067, b_value: 2051 });
+        assert_eq!(offer_cursor_masks(&mut ctx, &[], None).unwrap(), 0);
+    }
+
+    #[test]
+    fn cursor_mask_rejects_derived_bias_when_a_foreign_declaration_shadows_its_scalar_source() {
+        use crate::types::ConstEncoding;
+        for (shadow, expected) in [(None, 1), (Some(Engine::Load), 0), (Some(Engine::Store), 0)] {
+            let mut ctx = cursor_fixture(2067, true);
+            // Keep both cursor rows unchanged. Give bias 139 a valid derive
+            // alternative referencing two earlier constants by value.
+            let next = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+            let value = VReg::scalar(ctx.vreg_count);
+            ctx.vreg_count += 1;
+            let mut lit = SsaOp::new(next, Engine::Load, Opcode::Const, Some(value), vec![Operand::Imm(1912)]);
+            lit.produces_constant = Some(1912);
+            ctx.ops.insert(0, lit);
+            if let Some(engine) = shadow {
+                let i = ctx.ops.iter().position(|op| op.opcode == Opcode::Vload).unwrap();
+                if engine == Engine::Load {
+                    ctx.ops[i].produces_constant = Some(2051);
+                } else {
+                    let zero = ctx.zero_vreg.unwrap();
+                    let mut extra =
+                        SsaOp::new(next + 1, Engine::Store, Opcode::Store, None, vec![Operand::VReg(zero); 2]);
+                    extra.produces_constant = Some(2051);
+                    ctx.ops.insert(i, extra);
+                }
+            }
+            let bias = ctx
+                .ops
+                .iter_mut()
+                .find(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(139))
+                .unwrap();
+            bias.const_alternatives.as_mut().unwrap().push(ConstEncoding::Sub { a_value: 2051, b_value: 1912 });
+            assert_eq!(offer_cursor_masks(&mut ctx, &[], None).unwrap(), expected);
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn cursor_mask_grouped_predicate_keeps_all_eight_physical_raw_edges() {
+        let mut ctx = cursor_observers_fixture(2067, true, false, true);
+        ctx.run_unplaced_pipeline(true).unwrap();
+        assert_eq!(offer_cursor_masks(&mut ctx, &[], None).unwrap(), 1);
+        let select = ctx.alt_groups[0].implementations[1].ops.iter().find(|op| op.opcode == Opcode::Vselect).unwrap();
+        let group = select.srcs[0].as_vreg().unwrap();
+        let lanes = &ctx.vector_group_lanes[&group];
+        assert_eq!(lanes.len(), VLEN);
+        for lane in lanes {
+            let producer = ctx.ops.iter().find(|op| op.dest == Some(*lane)).unwrap();
+            assert_eq!(producer.opcode, Opcode::Load);
+            assert!(select.dep_ids.contains(&producer.id));
+        }
+        let measurement = measure_choice(cursor_observers_fixture(2067, true, false, true), 1, Some(1), 1.0, true);
+        assert_eq!(measurement.selected, 1);
+    }
+
+    fn signed_cursor_fixture() -> PipelineContext {
+        signed_cursor_tail(false)
+    }
+
+    fn signed_cursor_tail(multiply: bool) -> PipelineContext {
+        let mut e = SsaEmitContext::new();
+        e.reserve_zero_vreg();
+        let tree = header(&mut e, 4);
+        let values = header(&mut e, 6);
+        let input = load_vector(&mut e, tree, MemRegion::Tree, 0);
+        let mut constant = |k| {
+            let literal = e.emit_const_choice(k);
+            e.emit_vbroadcast(literal)
+        };
+        let (b0, b1, step0, step1, digit, page, bias0, bias1, four, two, eight) = (
+            constant(2054),
+            constant(2118),
+            constant(-26),
+            constant(-5),
+            constant(-2),
+            constant(-16),
+            constant(139),
+            constant(143),
+            constant(4),
+            constant(2),
+            constant(8),
+        );
+        let p1 = e.emit_valu(Opcode::And, input, four);
+        let p2 = e.emit_valu(Opcode::And, input, two);
+        let base = e.emit_vselect(p1, b0, b1);
+        let step = e.emit_vselect(p2, step0, step1);
+        let digit = e.emit_valu(Opcode::Or, input, digit);
+        let parent = e.emit_fma(step, digit, base);
+        store_vector(&mut e, values, MemRegion::Values, 24, parent);
+        let aligned = e.emit_valu(Opcode::And, parent, page);
+        let choice = e.emit_valu(Opcode::And, input, eight);
+        let low = e.emit_vselect(choice, bias0, bias1);
+        let mut output = e.emit_valu(Opcode::Add, aligned, low);
+        if multiply {
+            output = e.emit_valu(Opcode::Mul, output, input);
+        }
+        store_vector(&mut e, values, MemRegion::Values, 0, output);
+        context(e)
+    }
+
+    #[test]
+    fn cursor_mask_recovers_modular_signed_product_rows_from_producers() {
+        let mut ctx = signed_cursor_fixture();
+        assert_eq!(offer_cursor_masks(&mut ctx, &[], None).unwrap(), 1);
+        let ops = &ctx.alt_groups[0].implementations[1].ops;
+        assert_eq!(ops.last().unwrap().opcode, Opcode::Or);
+        // All eight rows, including combinations of correlated flags that might be unreachable,
+        // must agree. The original selected bias already is the full selected mask.
+        assert_eq!(ops.len(), 1);
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn cursor_mask_pipeline_schedules_and_replays() {
+        use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, CpsatTuning};
+        use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+        use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
+        for (signed, enabled) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut ctx = if signed { signed_cursor_fixture() } else { cursor_fixture(2067, true) };
+            ctx.config.cpsat = Some(CpSatPipelineConfig {
+                deterministic_time_limit: Some(1.0),
+                force_zero_gap: true,
+                const_choice_mode: ConstChoiceMode::ForceLoad,
+                tuning: CpsatTuning {
+                    workers: 1,
+                    objective: CpsatObjective::Makespan,
+                    cursor_mask_choice: enabled,
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+            ctx.run_cpsat_pipeline(true).unwrap();
+            assert_eq!(
+                ctx.transform_sites.iter().find(|(k, _)| k == "cursor-mask-choice").map(|p| p.1),
+                enabled.then_some(1)
+            );
+            for h in [7usize, 8] {
+                let vals = h + NODES + BATCH;
+                let mut memory = vec![17; vals + BATCH];
+                memory[4..7].copy_from_slice(&[h as u32, (h + NODES) as u32, vals as u32]);
+                for choice in [0, 8] {
+                    let inputs = std::array::from_fn::<_, VLEN, _>(|i| i as u32 | choice);
+                    memory[h..h + VLEN].copy_from_slice(&inputs);
+                    let mut expected = memory.clone();
+                    for (i, x) in inputs.into_iter().enumerate() {
+                        let parent = if signed {
+                            let base: u32 = if x & 4 != 0 { 2054 } else { 2118 };
+                            let step = if x & 2 != 0 { -26i32 } else { -5 };
+                            base.wrapping_add((step as u32).wrapping_mul(x | !1))
+                        } else if x != 0 {
+                            2051
+                        } else {
+                            2067
+                        };
+                        let flag = if signed { 8 } else { 1 };
+                        expected[vals + i] = (parent & !15) + if x & flag != 0 { 139 } else { 143 };
+                        expected[vals + 24 + i] = parent;
+                        if !signed {
+                            expected[vals + 8 + i] = 136;
+                            expected[vals + 16 + i] = 140;
+                        }
+                    }
+                    replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut memory);
+                    assert_eq!(memory, expected);
+                }
+            }
+            eprintln!(
+                "cursor-mask signed={signed} enabled={enabled} cycles={} or_count={}",
+                ctx.final_metrics.cycles,
+                ctx.ops.iter().filter(|op| op.opcode == Opcode::Or).count()
+            );
+        }
+    }
+
     #[test]
     fn each_loaded_lane_and_its_order_must_prove_the_true_arm() {
         for (wrong_lane, mask, unordered, expected) in
@@ -578,107 +863,174 @@ mod tests {
     }
 
     #[cfg(feature = "cpsat")]
-    #[test]
-    #[cfg_attr(not(feature = "deep-tests"), ignore = "matched deterministic schedule experiment")]
-    fn matched_fixed_and_open_schedules_allocate_and_replay() {
+    struct ChoiceMeasurement {
+        cycles: usize,
+        selected: usize,
+        status: crate::cpsat_scheduler::CpsatStatus,
+        bound: Option<usize>,
+        dtime: f64,
+        peak: usize,
+    }
+
+    #[cfg(feature = "cpsat")]
+    fn measure_choice(
+        mut ctx: PipelineContext,
+        count: usize,
+        fixed: Option<usize>,
+        cap: f64,
+        cursor: bool,
+    ) -> ChoiceMeasurement {
         use crate::cpsat_scheduler::alt_groups::apply_resolution;
         use crate::cpsat_scheduler::{
-            schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SsaCpsatHints, SymmetryRows,
+            schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatTuning, SsaCpsatHints, SymmetryRows,
         };
         use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
         use crate::kernel_builder::pipeline::CpSatPipelineConfig;
         use crate::kernel_builder::transform::{interp, tests_lowered_fixture::replay_lowered_fixture};
 
+        ctx.config.compiler.enable_valu_shift = false;
+        ctx.config.cpsat = Some(CpSatPipelineConfig {
+            const_choice_mode: ConstChoiceMode::ForceLoad,
+            force_zero_gap: true,
+            deterministic_time_limit: Some(cap),
+            verbose: false,
+            tuning: CpsatTuning {
+                workers: 1,
+                random_seed: Some(0),
+                objective: CpsatObjective::Makespan,
+                symmetry_rows: SymmetryRows::None,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        ctx.run_unplaced_pipeline(true).unwrap();
+        let original = SsaProgram {
+            ops: ctx.ops.clone(),
+            vreg_def: ctx.vreg_def.clone(),
+            vreg_count: ctx.vreg_count,
+            const_alternatives: ctx.const_alternatives.clone(),
+            zero_vreg: ctx.zero_vreg,
+            vector_group_lanes: ctx.vector_group_lanes.clone(),
+        };
+        assert_eq!(
+            if cursor { offer_cursor_masks(&mut ctx, &[], None) } else { offer(&mut ctx, &[], None) }.unwrap(),
+            count
+        );
+        let budget = ctx.cpsat_scratch_budget();
+        let choices = fixed.map(|choice| vec![choice; count]);
+        let mut solve = schedule_ssa_cpsat(
+            &ctx.ops,
+            ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(budget),
+            SsaCpsatHints {
+                alt_groups: Some(&ctx.alt_groups),
+                fixed_alt_choices: choices.as_deref(),
+                zero_reserved: ctx.zero_vreg.is_some(),
+                vector_group_lanes: Some(&ctx.vector_group_lanes),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        let resolution = solve.alt_resolution.as_ref().unwrap();
+        let selected = resolution.chosen.iter().filter(|&&implementation| implementation == 1).count();
+        if let Some(choice) = fixed {
+            assert_eq!(selected, choice * count);
+        }
+        apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &ctx.alt_groups,
+            Some(&ctx.vector_group_lanes),
+            &solve.cycle_assignments,
+            Some(resolution),
+            &mut solve.schedule_constraints,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        ctx.final_metrics.cycles = solve.makespan;
+        ctx.final_decisions.const_choice_encoding = solve.const_choice_encoding;
+        ctx.run_pass(&AssignAddressesPass).unwrap();
+        ctx.run_pass(&LowerToOpsPass).unwrap();
+        for header in [7, 8] {
+            let indices = header + NODES;
+            let values = indices + BATCH;
+            let mut memory: Vec<u32> = (0..values + BATCH).map(|i| (i as u32).wrapping_mul(37)).collect();
+            memory[4..=6].copy_from_slice(&[header as u32, indices as u32, values as u32]);
+            let mut expected = memory.clone();
+            interp::run(&original, &mut expected).unwrap();
+            replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut memory);
+            assert_eq!(memory, expected, "header words {header}, fixed {fixed:?}");
+        }
+        ChoiceMeasurement {
+            cycles: solve.makespan,
+            selected,
+            status: solve.status,
+            bound: solve.lb_cycles,
+            dtime: solve.solve_stats.unwrap().deterministic_time,
+            peak: ctx.final_metrics.peak_live,
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    #[cfg_attr(not(feature = "deep-tests"), ignore = "matched deterministic schedule experiment")]
+    fn matched_fixed_and_open_schedules_allocate_and_replay() {
+        use crate::cpsat_scheduler::CpsatStatus;
         const CAP: f64 = 3.0;
         for (loaded, count) in [(true, 1), (false, 10)] {
             let mut measures = Vec::new();
             for fixed in [Some(0), Some(1), None] {
-                let mut ctx = if loaded { cold_fixture(false) } else { fixture(false, false, 1, false, count) };
-                ctx.config.compiler.enable_valu_shift = false;
-                ctx.config.cpsat = Some(CpSatPipelineConfig {
-                    const_choice_mode: ConstChoiceMode::ForceLoad,
-                    force_zero_gap: true,
-                    deterministic_time_limit: Some(CAP),
-                    verbose: false,
-                    tuning: CpsatTuning {
-                        workers: 1,
-                        random_seed: Some(0),
-                        objective: CpsatObjective::Makespan,
-                        symmetry_rows: SymmetryRows::None,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                });
-                ctx.run_unplaced_pipeline(true).unwrap();
-                let original = SsaProgram {
-                    ops: ctx.ops.clone(),
-                    vreg_def: ctx.vreg_def.clone(),
-                    vreg_count: ctx.vreg_count,
-                    const_alternatives: ctx.const_alternatives.clone(),
-                    zero_vreg: ctx.zero_vreg,
-                    vector_group_lanes: ctx.vector_group_lanes.clone(),
-                };
-                assert_eq!(offer(&mut ctx, &[], None).unwrap(), count);
-                let budget = ctx.cpsat_scratch_budget();
-                let choices = fixed.map(|choice| vec![choice; count]);
-                let mut solve = schedule_ssa_cpsat(
-                    &ctx.ops,
-                    ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(budget),
-                    SsaCpsatHints {
-                        alt_groups: Some(&ctx.alt_groups),
-                        fixed_alt_choices: choices.as_deref(),
-                        zero_reserved: ctx.zero_vreg.is_some(),
-                        vector_group_lanes: Some(&ctx.vector_group_lanes),
-                        ..Default::default()
-                    },
-                    None,
-                )
-                .unwrap()
-                .unwrap();
-                let resolution = solve.alt_resolution.as_ref().unwrap();
-                let selected = resolution.chosen.iter().filter(|&&implementation| implementation == 1).count();
-                if let Some(choice) = fixed {
-                    assert_eq!(selected, choice * count);
-                }
-                apply_resolution(
-                    &mut ctx.ops,
-                    &mut ctx.vreg_def,
-                    &ctx.alt_groups,
-                    Some(&ctx.vector_group_lanes),
-                    &solve.cycle_assignments,
-                    Some(resolution),
-                    &mut solve.schedule_constraints,
-                    &mut Vec::new(),
-                )
-                .unwrap();
-                ctx.final_metrics.cycles = solve.makespan;
-                ctx.final_decisions.const_choice_encoding = solve.const_choice_encoding;
-                ctx.run_pass(&AssignAddressesPass).unwrap();
-                ctx.run_pass(&LowerToOpsPass).unwrap();
-                for header in [7, 8] {
-                    let indices = header + NODES;
-                    let values = indices + BATCH;
-                    let mut memory: Vec<u32> = (0..values + BATCH).map(|i| (i as u32).wrapping_mul(37)).collect();
-                    memory[4..=6].copy_from_slice(&[header as u32, indices as u32, values as u32]);
-                    let mut expected = memory.clone();
-                    interp::run(&original, &mut expected).unwrap();
-                    replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut memory);
-                    assert_eq!(memory, expected, "header words {header}, fixed {fixed:?}");
-                }
-                eprintln!("loaded={loaded} fixed={fixed:?} selected={selected}/{count} status={:?} cycles={} bound={:?} dtime={:.9}",
-                    solve.status, solve.makespan, solve.lb_cycles, solve.solve_stats.unwrap().deterministic_time);
+                let ctx = if loaded { cold_fixture(false) } else { fixture(false, false, 1, false, count) };
+                let ChoiceMeasurement { cycles, selected, status, bound, dtime, .. } =
+                    measure_choice(ctx, count, fixed, CAP, false);
+                eprintln!("loaded={loaded} fixed={fixed:?} selected={selected}/{count} status={status:?} cycles={cycles} bound={bound:?} dtime={dtime:.9}");
                 if loaded {
-                    assert_eq!(solve.status, CpsatStatus::Optimal);
+                    assert_eq!(status, CpsatStatus::Optimal);
                 } else {
-                    assert!(matches!(solve.status, CpsatStatus::Feasible | CpsatStatus::Optimal));
+                    assert!(matches!(status, CpsatStatus::Feasible | CpsatStatus::Optimal));
                 }
-                measures.push((solve.makespan, selected));
+                measures.push((cycles, selected));
             }
             if loaded {
                 assert!(measures[0].0 < measures[1].0, "{measures:?}");
                 assert_eq!(measures[2], measures[0]);
             } else {
                 assert!(measures[2].0 < measures[0].0 && measures[2].1 > 0, "{measures:?}");
+            }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn matched_cursor_mask_decisions_allocate_and_replay() {
+        use crate::cpsat_scheduler::CpsatStatus;
+        for kind in ["signed", "hot", "cold", "observed", "multiply"] {
+            let mut scores = Vec::new();
+            for fixed in [Some(0), Some(1), None] {
+                let ctx = if kind == "observed" {
+                    cursor_observers_fixture(2067, false, true, false)
+                } else if kind == "multiply" {
+                    signed_cursor_tail(true)
+                } else if kind == "signed" {
+                    signed_cursor_fixture()
+                } else {
+                    cursor_fixture(2067, kind == "hot")
+                };
+                let ChoiceMeasurement { cycles, selected, status, bound, dtime, peak } =
+                    measure_choice(ctx, 1, fixed, 1.0, true);
+                assert_eq!(status, CpsatStatus::Optimal);
+                assert_eq!(bound, Some(cycles));
+                scores.push((cycles, selected));
+                eprintln!("cursor={kind} fixed={fixed:?} selected={selected} status={status:?} cycles={cycles} bound={bound:?} dtime={dtime:.9} peak={peak}");
+            }
+            if kind == "multiply" {
+                assert!(scores[1].0 < scores[0].0);
+                assert_eq!(scores[2], scores[1]);
+            }
+            if kind == "observed" {
+                assert!(scores[0].0 < scores[1].0);
+                assert_eq!(scores[2], scores[0]);
             }
         }
     }

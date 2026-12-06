@@ -1961,6 +1961,11 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("supplied-affine-select".into(), count));
         }
+        if cpsat_config.tuning.cursor_mask_choice && window_probe_spec.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer_cursor_masks(&mut ctx, &cse_groups, shift_hints)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("cursor-mask-choice".into(), count));
+        }
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
             .filter(|lanes| !lanes.is_empty());
