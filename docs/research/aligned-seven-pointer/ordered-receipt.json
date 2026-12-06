@@ -1,0 +1,739 @@
+{
+  "checked_word_reads": 150112,
+  "rerouted_equal_reads": 62,
+  "providers": 128,
+  "candidates": 85,
+  "removed": [
+    {
+      "slot": [
+        62,
+        "alu",
+        6
+      ],
+      "values": [
+        2062,
+        2063
+      ]
+    },
+    {
+      "slot": [
+        62,
+        "alu",
+        10
+      ],
+      "values": [
+        2070,
+        2071
+      ]
+    },
+    {
+      "slot": [
+        66,
+        "alu",
+        6
+      ],
+      "values": [
+        2086,
+        2087
+      ]
+    },
+    {
+      "slot": [
+        66,
+        "alu",
+        9
+      ],
+      "values": [
+        2094,
+        2095
+      ]
+    },
+    {
+      "slot": [
+        67,
+        "alu",
+        0
+      ],
+      "values": [
+        2078,
+        2079
+      ]
+    },
+    {
+      "slot": [
+        68,
+        "alu",
+        3
+      ],
+      "values": [
+        2102,
+        2103
+      ]
+    },
+    {
+      "slot": [
+        69,
+        "alu",
+        6
+      ],
+      "values": [
+        2118,
+        2119
+      ]
+    },
+    {
+      "slot": [
+        69,
+        "alu",
+        11
+      ],
+      "values": [
+        2126,
+        2127
+      ]
+    },
+    {
+      "slot": [
+        70,
+        "alu",
+        0
+      ],
+      "values": [
+        2110,
+        2111
+      ]
+    },
+    {
+      "slot": [
+        73,
+        "alu",
+        3
+      ],
+      "values": [
+        2134,
+        2135
+      ]
+    },
+    {
+      "slot": [
+        74,
+        "alu",
+        0
+      ],
+      "values": [
+        2142,
+        2143
+      ]
+    },
+    {
+      "slot": [
+        74,
+        "alu",
+        4
+      ],
+      "values": [
+        2158,
+        2159
+      ]
+    },
+    {
+      "slot": [
+        77,
+        "alu",
+        3
+      ],
+      "values": [
+        2166,
+        2167
+      ]
+    },
+    {
+      "slot": [
+        78,
+        "alu",
+        0
+      ],
+      "values": [
+        2174,
+        2175
+      ]
+    },
+    {
+      "slot": [
+        78,
+        "alu",
+        2
+      ],
+      "values": [
+        2182,
+        2183
+      ]
+    },
+    {
+      "slot": [
+        78,
+        "alu",
+        7
+      ],
+      "values": [
+        2190,
+        2191
+      ]
+    },
+    {
+      "slot": [
+        79,
+        "alu",
+        7
+      ],
+      "values": [
+        2198,
+        2199
+      ]
+    },
+    {
+      "slot": [
+        80,
+        "alu",
+        2
+      ],
+      "values": [
+        2206,
+        2207
+      ]
+    },
+    {
+      "slot": [
+        82,
+        "alu",
+        7
+      ],
+      "values": [
+        2230,
+        2231
+      ]
+    },
+    {
+      "slot": [
+        83,
+        "alu",
+        0
+      ],
+      "values": [
+        2214,
+        2215
+      ]
+    },
+    {
+      "slot": [
+        83,
+        "alu",
+        3
+      ],
+      "values": [
+        2222,
+        2223
+      ]
+    },
+    {
+      "slot": [
+        83,
+        "alu",
+        6
+      ],
+      "values": [
+        2238,
+        2239
+      ]
+    },
+    {
+      "slot": [
+        84,
+        "alu",
+        5
+      ],
+      "values": [
+        2246,
+        2247
+      ]
+    },
+    {
+      "slot": [
+        85,
+        "alu",
+        4
+      ],
+      "values": [
+        2270,
+        2271
+      ]
+    },
+    {
+      "slot": [
+        85,
+        "alu",
+        5
+      ],
+      "values": [
+        2278,
+        2279
+      ]
+    },
+    {
+      "slot": [
+        85,
+        "alu",
+        6
+      ],
+      "values": [
+        2286,
+        2287
+      ]
+    },
+    {
+      "slot": [
+        85,
+        "alu",
+        7
+      ],
+      "values": [
+        2294,
+        2295
+      ]
+    },
+    {
+      "slot": [
+        85,
+        "alu",
+        8
+      ],
+      "values": [
+        2302,
+        2303
+      ]
+    },
+    {
+      "slot": [
+        85,
+        "alu",
+        9
+      ],
+      "values": [
+        2310,
+        2311
+      ]
+    },
+    {
+      "slot": [
+        86,
+        "alu",
+        4
+      ],
+      "values": [
+        2254,
+        2255
+      ]
+    },
+    {
+      "slot": [
+        86,
+        "alu",
+        8
+      ],
+      "values": [
+        2382,
+        2383
+      ]
+    },
+    {
+      "slot": [
+        86,
+        "alu",
+        9
+      ],
+      "values": [
+        2390,
+        2391
+      ]
+    },
+    {
+      "slot": [
+        87,
+        "alu",
+        0
+      ],
+      "values": [
+        2262,
+        2263
+      ]
+    },
+    {
+      "slot": [
+        87,
+        "alu",
+        1
+      ],
+      "values": [
+        2318,
+        2319
+      ]
+    },
+    {
+      "slot": [
+        87,
+        "alu",
+        2
+      ],
+      "values": [
+        2326,
+        2327
+      ]
+    },
+    {
+      "slot": [
+        87,
+        "alu",
+        3
+      ],
+      "values": [
+        2334,
+        2335
+      ]
+    },
+    {
+      "slot": [
+        87,
+        "alu",
+        4
+      ],
+      "values": [
+        2342,
+        2343
+      ]
+    },
+    {
+      "slot": [
+        87,
+        "alu",
+        5
+      ],
+      "values": [
+        2350,
+        2351
+      ]
+    },
+    {
+      "slot": [
+        87,
+        "alu",
+        6
+      ],
+      "values": [
+        2366,
+        2367
+      ]
+    },
+    {
+      "slot": [
+        87,
+        "alu",
+        7
+      ],
+      "values": [
+        2374,
+        2375
+      ]
+    },
+    {
+      "slot": [
+        87,
+        "alu",
+        9
+      ],
+      "values": [
+        2470,
+        2471
+      ]
+    },
+    {
+      "slot": [
+        88,
+        "alu",
+        0
+      ],
+      "values": [
+        2358,
+        2359
+      ]
+    },
+    {
+      "slot": [
+        88,
+        "alu",
+        1
+      ],
+      "values": [
+        2398,
+        2399
+      ]
+    },
+    {
+      "slot": [
+        88,
+        "alu",
+        2
+      ],
+      "values": [
+        2406,
+        2407
+      ]
+    },
+    {
+      "slot": [
+        88,
+        "alu",
+        3
+      ],
+      "values": [
+        2414,
+        2415
+      ]
+    },
+    {
+      "slot": [
+        88,
+        "alu",
+        5
+      ],
+      "values": [
+        2430,
+        2431
+      ]
+    },
+    {
+      "slot": [
+        89,
+        "alu",
+        1
+      ],
+      "values": [
+        2438,
+        2439
+      ]
+    },
+    {
+      "slot": [
+        89,
+        "alu",
+        2
+      ],
+      "values": [
+        2478,
+        2479
+      ]
+    }
+  ],
+  "unaligned_control": {
+    "candidates": 0,
+    "removed": []
+  },
+  "input_sha256": "e948769c4a396fbe1016356269fad70191c70c762c0c435df4e68e943a8ce265",
+  "translated": {
+    "digest": "631eadfdf501f75fb259b18f387c742024446764ac6ebae89d4645207526a775",
+    "cycles": 1852,
+    "issues": {
+      "alu": 10599,
+      "valu": 5216,
+      "load": 1728,
+      "store": 1314,
+      "flow": 878,
+      "debug": 0
+    },
+    "frame": [
+      {
+        "header": 7,
+        "protected_words": 2054,
+        "statically_checked_bundles": 1852
+      },
+      {
+        "header": 8,
+        "protected_words": 2055,
+        "statically_checked_bundles": 1852
+      }
+    ],
+    "replay": [
+      [
+        "problem",
+        1,
+        1852
+      ],
+      [
+        "problem",
+        67,
+        1852
+      ],
+      [
+        "problem",
+        123,
+        1852
+      ],
+      [
+        "problem",
+        9241,
+        1852
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        1,
+        1852
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        67,
+        1852
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        123,
+        1852
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        9241,
+        1852
+      ]
+    ]
+  },
+  "shared": {
+    "digest": "d2c130bd8a280c6da874863ae17ce5f5a8ae17a7802020e63a68bd64366384b2",
+    "cycles": 1852,
+    "issues": {
+      "alu": 10551,
+      "valu": 5216,
+      "load": 1728,
+      "store": 1314,
+      "flow": 878,
+      "debug": 0
+    },
+    "frame": [
+      {
+        "header": 7,
+        "protected_words": 2054,
+        "statically_checked_bundles": 1852
+      },
+      {
+        "header": 8,
+        "protected_words": 2055,
+        "statically_checked_bundles": 1852
+      }
+    ],
+    "replay": [
+      [
+        "problem",
+        1,
+        1852
+      ],
+      [
+        "problem",
+        67,
+        1852
+      ],
+      [
+        "problem",
+        123,
+        1852
+      ],
+      [
+        "problem",
+        9241,
+        1852
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        1,
+        1852
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        67,
+        1852
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        123,
+        1852
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        9241,
+        1852
+      ]
+    ]
+  },
+  "compacted": {
+    "digest": "9cc9add8403e27ac7b52f731b3952f2d4b1043751c105d385eee4b461843054d",
+    "cycles": 1729,
+    "issues": {
+      "alu": 10551,
+      "valu": 5216,
+      "load": 1728,
+      "store": 1314,
+      "flow": 878,
+      "debug": 0
+    },
+    "frame": [
+      {
+        "header": 7,
+        "protected_words": 2054,
+        "statically_checked_bundles": 1729
+      },
+      {
+        "header": 8,
+        "protected_words": 2055,
+        "statically_checked_bundles": 1729
+      }
+    ],
+    "replay": [
+      [
+        "problem",
+        1,
+        1729
+      ],
+      [
+        "problem",
+        67,
+        1729
+      ],
+      [
+        "problem",
+        123,
+        1729
+      ],
+      [
+        "problem",
+        9241,
+        1729
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        1,
+        1729
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        67,
+        1729
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        123,
+        1729
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        9241,
+        1729
+      ]
+    ]
+  }
+}

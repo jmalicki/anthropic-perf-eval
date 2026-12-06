@@ -1455,6 +1455,10 @@ pub struct SsaOp {
     /// edges are exact, never conservative. See [`MemLocation`].
     pub mem_loc: Option<MemLocation>,
 
+    /// VSTORE-only read-lane mask whose values were proved unobservable. The full physical
+    /// store and contiguous eight-word scratch source remain required.
+    pub(crate) vstore_padding: u8,
+
     /// Main-memory and bound scratch ordering edges into this op, sorted by (source id, kind).
     ///
     /// Separate from `dep_ids`, which carry SSA values and extend live intervals. Ordering
@@ -1737,6 +1741,8 @@ pub enum MemEdgeKind {
     War,
     /// Write before an aliasing write that supplies the later value.
     Waw,
+    /// Two real stores ordered by their slot positions if they issue together.
+    OrderedWaw,
 }
 
 impl MemEdgeKind {
@@ -1747,11 +1753,11 @@ impl MemEdgeKind {
     /// start of the cycle, collecting memory writes in `mem_write`, and applies them after all
     /// slots ran. So a load in the same cycle as a store reads the old word: RAW needs 1, WAR
     /// needs 0 (same cycle is allowed). Two stores to one word in one cycle would leave
-    /// whichever slot ran last, so WAW needs 1.
+    /// whichever STORE slot ran last. Only explicitly ordered STORE pairs may tie.
     pub fn latency(self) -> i32 {
         match self {
             MemEdgeKind::Raw => 1,
-            MemEdgeKind::War => 0,
+            MemEdgeKind::War | MemEdgeKind::OrderedWaw => 0,
             MemEdgeKind::Waw => 1,
         }
     }
@@ -1760,7 +1766,7 @@ impl MemEdgeKind {
         match self {
             MemEdgeKind::Raw => "raw",
             MemEdgeKind::War => "war",
-            MemEdgeKind::Waw => "waw",
+            MemEdgeKind::Waw | MemEdgeKind::OrderedWaw => "waw",
         }
     }
 }
@@ -1813,6 +1819,7 @@ impl SsaOp {
             trace_id: None,
             keep_live: None,
             packet_address_alternative: false,
+            vstore_padding: 0,
             mem_loc: None,
             mem_deps: Vec::new(),
             region: None,

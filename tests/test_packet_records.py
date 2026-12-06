@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import random
 
@@ -65,7 +66,7 @@ def _replay(instructions, options, *, path_depth=None):
 
 
 @pytest.mark.parametrize(("depth", "batch"), [(3, 136), (4, 264), (5, 520)])
-def test_native_layout_and_lookup_choices(depth, batch):
+def test_native_layout_and_lookup_choices(depth, batch, tmp_path):
     options = _options(depth, batch)
     if depth == 5:
         options |= {
@@ -80,15 +81,49 @@ def test_native_layout_and_lookup_choices(depth, batch):
     selected = choose(problem)
     assert selected["status"] == "OPTIMAL"
     assert selected["ties_complete"]
-    assert len(recipes) == 4
+    assert len(recipes) == 5
+    assert "relative/parent-cursor" in recipes
     for cover in selected["covers"]:
         validate_cover(problem, cover)
         assert recipe_for(cover, recipes) in recipes.values()
-    for recipe in recipes.values():
-        kwargs = args_to_build_kwargs(**(options | recipe))
+    for name, recipe in recipes.items():
+        path = tmp_path / "schedule.json"
+        capture = name == "relative/parent-cursor" and depth == 3
+        kwargs = args_to_build_kwargs(**(options | recipe), output_json=str(path) if capture else os.devnull)
         instructions, stats = build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False}))
         assert not stats["budget_exceeded"]
         _replay(instructions, options)
+        if capture:
+            from scripts.emission_record_choices import verify_lookup_edges
+            from solver.count_bounds.replay import ReplayFailure
+
+            actual = json.loads(path.read_text())
+            verify_lookup_edges(actual, recipe["packet_records"])
+            ops = {op["id"]: op for op in actual["ssa_ops"]}
+            for visit in (depth, depth + 2):
+                reads = [
+                    op
+                    for op in ops.values()
+                    if op["opcode"] == "vload"
+                    and op.get("region", {}).get("depth") == visit
+                    and op["region"].get("group") == 0
+                ]
+                left, right = reads[:2]
+                left["srcs"], right["srcs"] = right["srcs"], left["srcs"]
+                with pytest.raises(ReplayFailure, match="lost its parent cursor"):
+                    verify_lookup_edges(actual, recipe["packet_records"])
+                left["srcs"], right["srcs"] = right["srcs"], left["srcs"]
+                scalar = left["srcs"][0]["VReg"]
+                scalar["width"] = "vector"
+                with pytest.raises(ReplayFailure, match="lost its parent cursor"):
+                    verify_lookup_edges(actual, recipe["packet_records"])
+                scalar["width"] = "scalar"
+                lookup = left
+            address = ops[lookup["dep_ids"][0]]
+            # Keep every dependency ID but redirect the FMA's actual addend.
+            address["srcs"][2] = address["srcs"][0]
+            with pytest.raises(ReplayFailure, match="lost its parent cursor"):
+                verify_lookup_edges(actual, recipe["packet_records"])
     with pytest.raises(ValueError, match="missing required typed port"):
         validate_cover(problem, ("anchored/anchor",))
 
@@ -403,3 +438,99 @@ def test_joint_digit_feeds_four_level_tree_pointer(displacement, tmp_path):
     proof = check(tape, json.loads(graph.read_text()))
     assert proof.ok, proof.findings[:1]
     _replay(tape, options)
+
+
+@pytest.mark.parametrize("reverse_rows", [False, True])
+def test_terminal_scratch_uses_the_selected_standalone_record(reverse_rows, tmp_path):
+    options = {
+        "forest_height": 4,
+        "batch_size": 32,
+        "rounds": 10,
+        "index_form": "mirrored",
+        "values_only": True,
+        "select_bit_source": "path",
+        "use_greedy": True,
+        "execution_contract": "graded",
+        "packet_records": [{"depth": 3, "offset": 0, "fields": [2, 0, 1], "reverse_rows": reverse_rows}],
+    }
+    path = tmp_path / "schedule.json"
+    kwargs = args_to_build_kwargs(**options, output_json=str(path), use_git_sha=False)
+    instructions, _ = build_tick_tock_kernel_ssa(
+        **(kwargs | {"verbose": False}), _shallow_scratch_groups=[0], _shallow_scratch_fma_leaves=2
+    )
+    ops = json.loads(path.read_text())["ssa_ops"]
+    visits = [
+        op["region"]["group"]
+        for op in ops
+        if op["opcode"] == "vload"
+        and op.get("region", {}).get("round") == 8
+        and op["region"]["kind"].startswith("tree_access:")
+    ]
+    assert sorted(visits) == [group for group in (1, 2, 3) for _ in range(8)]
+    _replay(instructions, options)
+
+
+@pytest.mark.parametrize(
+    ("reverse_rows", "unit_carry", "anchored"),
+    [(False, False, False), (False, True, False), (True, False, False), (True, True, False), (True, True, True)],
+)
+def test_signed_stride_packet_carry_preserves_full_frame(reverse_rows, unit_carry, anchored, tmp_path):
+    """The same real stored row feeds both packet lookup and a one-unit raw gather."""
+    import json
+
+    from verification.kernel_dataflow import check, format_report
+
+    groups = 17
+    options = _options(3, 8 * groups) | {
+        "forest_height": 8,
+        "rounds": 9,
+        "cached_select": "bits",
+        "tree_reduce_max_depth": 2,
+        "greedy_barriers": "none",
+        "greedy_stagger_cycles": 9,
+        "greedy_groups_in_flight": 8,
+        "packet_records": [
+            {"depth": 3, "offset": 0, "fields": [2, 0, 1]},
+            {
+                "depth": 5,
+                "offset": 24,
+                "fields": [2, 0, 1],
+                "stride": 4,
+                "lease_values": True,
+                "reverse_rows": reverse_rows,
+                "unit_carry": unit_carry,
+            },
+        ],
+        "packet_address_reuse_prefix": [groups if r in (5, 7) else 0 for r in range(9)],
+        "deep_pointer_mode": "window-flow",
+        "deep_pointer_prefix": [groups if r >= 7 else 0 for r in range(9)],
+        "packet_address_full_bias_sites": [[7, g] for g in range(groups)],
+    }
+    if anchored:
+        options["batch_size"] += 8
+        groups += 1
+        options["packet_records"][0]["anchor"] = {"field": 3, "target_depth": 5}
+        options["packet_records"][1].update(offset=32, lookup="anchor")
+        options["packet_address_reuse_prefix"] = [groups if r == 7 else 0 for r in range(9)]
+        options["deep_pointer_prefix"] = [groups if r >= 7 else 0 for r in range(9)]
+        options["packet_address_full_bias_sites"] = [[7, g] for g in range(groups)]
+    output = tmp_path / "schedule.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(output), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    schedule = json.loads(output.read_bytes())
+    checked = check(instructions, schedule)
+    assert checked.ok, format_report(checked)
+    _replay(instructions, options, path_depth=7)
+    address_producers = {
+        parent
+        for op in schedule["ssa_ops"]
+        if op["opcode"] == "vload"
+        and (op.get("source_info") or {}).get("round") == 7
+        and (op.get("source_info") or {}).get("phase") == "tree_access"
+        for parent in op["dep_ids"]
+    }
+    addresses = [op for op in schedule["ssa_ops"] if op["id"] in address_producers]
+    chosen = "-" if reverse_rows and unit_carry else "+" if unit_carry else "multiply_add"
+    assert len([op for op in addresses if op["opcode"] == chosen]) == groups

@@ -1,0 +1,171 @@
+{
+  "cp_sat": {
+    "deterministic_budget_per_arm": 16,
+    "workers": 1,
+    "seed": 0,
+    "constants": "load",
+    "makespan_rows": "static",
+    "greedy_alap_slack": null,
+    "original": {
+      "cycles": 52,
+      "bound": 52,
+      "status": "OPTIMAL",
+      "deterministic_time": 0.4944692771849581,
+      "slots": {
+        "load": 36,
+        "store": 13,
+        "flow": 44,
+        "alu": 2,
+        "valu": 7
+      },
+      "peak": 93
+    },
+    "forced": {
+      "cycles": 45,
+      "bound": 45,
+      "status": "OPTIMAL",
+      "deterministic_time": 9.813152318330346,
+      "slots": {
+        "load": 40,
+        "store": 45,
+        "flow": 23,
+        "alu": 19,
+        "valu": 7
+      },
+      "peak": 127
+    },
+    "open": {
+      "cycles": 45,
+      "bound": 45,
+      "selected": "forced",
+      "deterministic_time": 10.307621595515304
+    }
+  },
+  "full": [
+    {
+      "four": false,
+      "force": false,
+      "sites": 0,
+      "cycles": 883,
+      "peak": 1224,
+      "slots": {
+        "load": 1655,
+        "store": 95,
+        "flow": 861,
+        "alu": 10471,
+        "valu": 5273
+      },
+      "digest": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+      "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 0 changed/0 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written"
+    },
+    {
+      "four": false,
+      "force": true,
+      "sites": 0,
+      "cycles": 883,
+      "peak": 1224,
+      "slots": {
+        "load": 1655,
+        "store": 95,
+        "flow": 861,
+        "alu": 10471,
+        "valu": 5273
+      },
+      "digest": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+      "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 0 changed/0 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written"
+    },
+    {
+      "four": true,
+      "force": false,
+      "sites": 0,
+      "cycles": 910,
+      "peak": 1343,
+      "slots": {
+        "load": 1746,
+        "store": 115,
+        "flow": 814,
+        "alu": 10564,
+        "valu": 5419
+      },
+      "digest": "f6a0ae8fad919d7d522e188367278c8e92e79c14485abe705ce46f49f4a9dd92",
+      "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written"
+    },
+    {
+      "four": true,
+      "force": true,
+      "sites": 0,
+      "cycles": 910,
+      "peak": 1343,
+      "slots": {
+        "load": 1746,
+        "store": 115,
+        "flow": 814,
+        "alu": 10564,
+        "valu": 5419
+      },
+      "digest": "f6a0ae8fad919d7d522e188367278c8e92e79c14485abe705ce46f49f4a9dd92",
+      "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written"
+    }
+  ],
+  "store_pressure": {
+    "rows": 96,
+    "additional_observed_words": 768,
+    "deterministic_budget_per_arm": 16,
+    "workers": 1,
+    "seed": 0,
+    "constants": "load",
+    "makespan_rows": "static",
+    "greedy_alap_slack": null,
+    "greedy_sized_horizon": true,
+    "subsolvers": [
+      "default_lp",
+      "reduced_costs"
+    ],
+    "replay": {
+      "header_layouts": [
+        7,
+        8
+      ],
+      "salts": [
+        0,
+        1,
+        2147483650
+      ],
+      "complete_memory": true
+    },
+    "original": {
+      "cycles": 58,
+      "bound": 58,
+      "status": "OPTIMAL",
+      "deterministic_time": 9.374182239603604,
+      "slots": {
+        "load": 39,
+        "store": 109,
+        "flow": 48,
+        "alu": 94,
+        "valu": 105
+      },
+      "peak": 527
+    },
+    "forced": {
+      "cycles": 74,
+      "bound": 74,
+      "status": "OPTIMAL",
+      "deterministic_time": 14.850345543927006,
+      "slots": {
+        "load": 41,
+        "store": 141,
+        "flow": 27,
+        "alu": 111,
+        "valu": 105
+      },
+      "peak": 441
+    },
+    "open": {
+      "cycles": 58,
+      "bound": 58,
+      "selected": "original",
+      "deterministic_time": 24.22452778353061
+    }
+  }
+}

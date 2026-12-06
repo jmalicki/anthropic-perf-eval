@@ -50,16 +50,16 @@ class Trace(attribution.TraceMachine):
         self.indirect_jump_ticks = []
         self.access = {}
 
-    def step(self, bundle, core):
+    def step(self, instr, core):
         tick = self.cycle
         if tick != len(self.path):
             raise ValueError("expected one committed bundle per counted cycle")
-        self.flow_ops.update(s[0] for s in bundle.get("flow", ()))
-        if any(s[0] == "jump_indirect" for s in bundle.get("flow", ())):
+        self.flow_ops.update(s[0] for s in instr.get("flow", ()))
+        if any(s[0] == "jump_indirect" for s in instr.get("flow", ())):
             self.indirect_jump_ticks.append(tick)
-        self.path.append({e: [sl for sl in ops if sl[0] not in ("jump", "jump_indirect")] for e, ops in bundle.items()})
+        self.path.append({e: [sl for sl in ops if sl[0] not in ("jump", "jump_indirect")] for e, ops in instr.items()})
         for engine in ("load", "store"):
-            for i, slot in enumerate(bundle.get(engine, ())):
+            for i, slot in enumerate(instr.get(engine, ())):
                 op = slot[0]
                 if op == "const":
                     continue
@@ -72,7 +72,7 @@ class Trace(attribution.TraceMachine):
                 if len(words) != width:
                     raise ValueError(f"out-of-range access at {tick}/{engine}/{i}")
                 self.access[tick, engine, i] = Access(op, base, words)
-        super().step(bundle, core)
+        super().step(instr, core)
 
 
 def logical_indices(tree, inputs):

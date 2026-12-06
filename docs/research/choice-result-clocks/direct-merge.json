@@ -1,0 +1,102 @@
+{
+  "full": {
+    "deterministic_budget_per_arm": 4.0,
+    "mapped_hint_sha256": "aa8997e7f08bdbf72e2195dc84881026df5833b35b93e821f504ce4d7efd74d4",
+    "merged_pairs": 124,
+    "ortools_version": "9.15.6755",
+    "removed_rows": {
+      "common_raw": 124,
+      "duplicate_makespan": 124
+    },
+    "results": [
+      {
+        "arm": "source",
+        "bound": 880.0,
+        "branches": 11195,
+        "checked_both_models": true,
+        "conflicts": 0,
+        "constraints": 348333,
+        "deterministic_time": 4.000804427555133,
+        "merged_assignment_sha256": "aa8997e7f08bdbf72e2195dc84881026df5833b35b93e821f504ce4d7efd74d4",
+        "model_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+        "objective": 883.0,
+        "parameters": "random_seed: 0\nmax_deterministic_time: 4\nlinearization_level: 2\nnum_workers: 1",
+        "selected_templates": 0,
+        "source_assignment_sha256": "0bba72c278efb499594c2d660339e3d03893ddee269afa581ceae452c269ccd2",
+        "status": "FEASIBLE",
+        "variables": 72396
+      },
+      {
+        "arm": "coalesced",
+        "bound": 880.0,
+        "branches": 11175,
+        "checked_both_models": true,
+        "conflicts": 0,
+        "constraints": 348085,
+        "deterministic_time": 4.000315486533278,
+        "merged_assignment_sha256": "aa8997e7f08bdbf72e2195dc84881026df5833b35b93e821f504ce4d7efd74d4",
+        "model_sha256": "94a646059ecbb7312a167ed4f40d7597f8316bdc8708f9685eb31ed55b67fcc9",
+        "objective": 883.0,
+        "parameters": "random_seed: 0\nmax_deterministic_time: 4\nlinearization_level: 2\nnum_workers: 1",
+        "selected_templates": 0,
+        "source_assignment_sha256": "0bba72c278efb499594c2d660339e3d03893ddee269afa581ceae452c269ccd2",
+        "status": "FEASIBLE",
+        "variables": 72272
+      }
+    ],
+    "source_archive": "native-affine-expanded/model.pb.gz",
+    "source_hint_makespan": 883,
+    "source_hint_sha256": "0bba72c278efb499594c2d660339e3d03893ddee269afa581ceae452c269ccd2",
+    "source_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0"
+  },
+  "reduced": {
+    "deterministic_budget_per_arm": 3.0,
+    "mapped_hint_sha256": "ae8a7b179704848caf57e3e0af70c84aaa5e01ee4c0f806edd9d0f0858bc6f27",
+    "merged_pairs": 7,
+    "ortools_version": "9.15.6755",
+    "removed_rows": {
+      "common_raw": 28,
+      "duplicate_makespan": 7
+    },
+    "results": [
+      {
+        "arm": "source",
+        "bound": 116.0,
+        "branches": 7484,
+        "checked_both_models": true,
+        "conflicts": 746,
+        "constraints": 13238,
+        "deterministic_time": 3.0006258994997057,
+        "merged_assignment_sha256": "7e37d1047e043e22824c216abc0b55e7117cc6958322031c75549e3260172676",
+        "model_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c",
+        "objective": 134.0,
+        "parameters": "random_seed: 0\nmax_deterministic_time: 3\nlinearization_level: 2\nnum_workers: 1",
+        "selected_templates": 0,
+        "source_assignment_sha256": "03aa26b533b4767d8189b34396efaa6f17c041271b179f4e04e06c4637e7846c",
+        "status": "FEASIBLE",
+        "variables": 3552
+      },
+      {
+        "arm": "coalesced",
+        "bound": 116.0,
+        "branches": 9648,
+        "checked_both_models": true,
+        "conflicts": 701,
+        "constraints": 13203,
+        "deterministic_time": 3.00105252486374,
+        "merged_assignment_sha256": "7e37d1047e043e22824c216abc0b55e7117cc6958322031c75549e3260172676",
+        "model_sha256": "8fd3d5a677f7260bd7527869c296aeb81b8800e730504aaeb05d63024c226046",
+        "objective": 134.0,
+        "parameters": "random_seed: 0\nmax_deterministic_time: 3\nlinearization_level: 2\nnum_workers: 1",
+        "selected_templates": 0,
+        "source_assignment_sha256": "03aa26b533b4767d8189b34396efaa6f17c041271b179f4e04e06c4637e7846c",
+        "status": "FEASIBLE",
+        "variables": 3545
+      }
+    ],
+    "source_archive": "late-bit-affine-join/open.pb.gz",
+    "source_hint_makespan": 134,
+    "source_hint_sha256": "63c35680562038dfe84db4f7d50b73d81d998e823b05be1840701644e47edb59",
+    "source_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c"
+  }
+}
