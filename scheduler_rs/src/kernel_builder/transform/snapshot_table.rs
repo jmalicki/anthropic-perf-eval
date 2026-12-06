@@ -280,7 +280,12 @@ mod tests {
         let mut stores: Vec<_> = context.ops.iter().filter(|op| op.writes_memory()).map(|op| release[&op.id]).collect();
         stores.sort_unstable();
         let ports = Engine::Store.slot_limit();
-        stores.iter().enumerate().map(|(i, &first)| usize::try_from(first).unwrap() + (stores.len() - i).div_ceil(ports)).max().unwrap()
+        stores
+            .iter()
+            .enumerate()
+            .map(|(i, &first)| usize::try_from(first).unwrap() + (stores.len() - i).div_ceil(ports))
+            .max()
+            .unwrap()
     }
 
     #[test]

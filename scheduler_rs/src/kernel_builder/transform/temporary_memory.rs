@@ -132,7 +132,8 @@ impl TemporaryMemory {
         if backing.region != MemRegion::Tree || width != VLEN as i64 || !self.layout.located(address, width) {
             return Err(Rejection("snapshot packet exceeds the tree".into()));
         }
-        let start = self.layout.relative_to_indices(address).ok_or_else(|| Rejection("unbounded tree packet".into()))?;
+        let start =
+            self.layout.relative_to_indices(address).ok_or_else(|| Rejection("unbounded tree packet".into()))?;
         let bank = start..start + width;
         let tree_start = -self.layout.n_nodes.unwrap();
         for access in &self.accesses {
@@ -143,7 +144,8 @@ impl TemporaryMemory {
             if !self.checked_footprint(access, backing, &bank) {
                 return Err(Rejection(format!(
                     "op {} ({}) has no proven footprint for an access that could overlap the snapshot",
-                    access.index, access.opcode.as_str()
+                    access.index,
+                    access.opcode.as_str()
                 )));
             }
         }
