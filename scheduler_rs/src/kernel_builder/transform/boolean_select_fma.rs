@@ -73,7 +73,8 @@ pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u3
     let mut groups = Vec::new();
     let mut setup_ops = Vec::new();
     let mut next_reg = ctx.vreg_count.max(first_vreg);
-    let mut next_op = ctx.ops.iter().map(|op| op.id).max().map_or(0, |id| id + 1);
+    let existing_templates = ctx.alt_groups.iter().flat_map(|group| &group.implementations).flat_map(|imp| &imp.ops);
+    let mut next_op = ctx.ops.iter().chain(existing_templates).map(|op| op.id).max().map_or(0, |id| id + 1);
     let mut make_op = |engine, opcode, operands: Vec<Operand>| {
         let reg = if engine == Engine::Valu { VReg::vector(next_reg) } else { VReg::scalar(next_reg) };
         let op = SsaOp::new(next_op, engine, opcode, Some(reg), operands);
@@ -184,8 +185,15 @@ pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u3
     let start = ctx.ops.len();
     ctx.ops.extend(setup_ops);
     let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
-    let expansion =
-        crate::cpsat_scheduler::alt_groups::Expansion::build(&ctx.ops, &groups, &roots, Some(&ctx.vector_group_lanes));
+    let count = groups.len();
+    let mut combined = ctx.alt_groups.clone();
+    combined.extend(groups);
+    let expansion = crate::cpsat_scheduler::alt_groups::Expansion::build(
+        &ctx.ops,
+        &combined,
+        &roots,
+        Some(&ctx.vector_group_lanes),
+    );
     let preserves_shifted_hint = expansion.as_ref().is_ok_and(|exp| {
         exp.optional
             .iter()
@@ -200,8 +208,7 @@ pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u3
     }
     ctx.vreg_def = defs;
     ctx.vreg_count = next_reg;
-    let count = groups.len();
-    ctx.alt_groups.extend(groups);
+    ctx.alt_groups = combined;
     Ok(count)
 }
 
