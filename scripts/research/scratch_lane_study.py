@@ -23,9 +23,11 @@ def split_guard(tape):
         raise ValueError("expected two straight-line continuations with an exit jump")
     if any(slot[0] == "jump" and pc != target - 1 for pc, row in enumerate(tape) for slot in row.get("flow", ())):
         raise ValueError("unexpected jump inside a guarded path")
-    prefix = tape[: tick + 1]
-    prefix[-1] = {engine: slots for engine, slots in prefix[-1].items() if engine != "flow"}
-    paths = tape[tick + 1 : target], tape[target:]
+    # Keep the complete transfer bundle fixed. Its predicate and co-issued
+    # operands read the pre-commit state, even when this bundle overwrites them.
+    prefix = tape[:tick]
+    guard_data = {engine: slots for engine, slots in tape[tick].items() if engine != "flow"}
+    paths = [guard_data, *tape[tick + 1 : target]], [guard_data, *tape[target:]]
 
     live_out = {condition}
     for path in paths:
@@ -65,7 +67,7 @@ def study(tape, *, guarded, budget, seeds):
             if guarded:
                 if len(code) != len(prefix):
                     raise ValueError("prefix layout must keep the control transfer clock")
-                code = [*code[:-1], code[-1] | {"flow": tape[len(prefix) - 1]["flow"]}, *tape[len(prefix) :]]
+                code = [*code, *tape[len(prefix) :]]
             row.update(
                 tape_sha256=tape_key(code),
                 static_issues=issue_counts(code),

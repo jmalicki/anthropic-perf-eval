@@ -82,3 +82,18 @@ def test_forwarding_refuses_scalar_producer_with_another_reaching_reader():
     assert plan.forwardable((group,)) == {}
     with pytest.raises(ValueError, match="exclusive scalar producer"):
         plan.recolor_forwarded({group.broadcast: 23})
+
+
+def test_guard_bundle_retains_precommit_predicate_and_coissued_read():
+    from scripts.research.scratch_lane_study import split_guard
+
+    tape = [
+        {"load": [["const", 9, 1]]},
+        {"flow": [["cond_jump", 9, 4]], "alu": [["|", 9, 15, 15]]},
+        {"store": [["store", 0, 9]]},
+        {"flow": [["jump", 5]]},
+        {"store": [["store", 0, 11]]},
+    ]
+    prefix, live = split_guard(tape)
+    assert prefix == tape[:1]
+    assert live == [0, 9, 11, 15]
