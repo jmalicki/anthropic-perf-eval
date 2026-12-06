@@ -2211,6 +2211,8 @@ pub struct CompilerConfig {
     pub packet_child_dedicated_bank: bool,
     /// Omit sink-only WAW edges with an unobserved interval and guaranteed restore.
     pub relax_dead_sink_waw: bool,
+    /// Permit tied, program-ordered real STORE slots in straight-line SSA.
+    pub allow_ordered_store_ties: bool,
     /// Child selectors borrowing the bank and first route of a matched grandchild.
     pub packet_child_shared_bank_sites: Vec<(usize, usize)>,
     /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
@@ -2282,7 +2284,12 @@ pub enum TransformKind {
     TreeAccess,
     /// Forward a preceding store of the same value width to an in-bounds load.
     MemoryForward,
+    /// Recover exclusive address packs from live packet fields.
     LoadedAddressField,
+    /// Offer a Boolean select's existing direct FMA arm when both columns have a constant displacement.
+    CollectedFieldSelectDelta,
+    /// Force the proved direct FMA and remove dead column assembly producers.
+    CollectedFieldSelectFma,
     /// Share one in-bounds vector read among adjacent scalar loads.
     CoalesceLoads,
     /// Read the header pointers with one vector load from the zero word, and drop `p + 0`
@@ -2336,7 +2343,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 37] = [
+    pub const ALL: [TransformKind; 39] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2352,6 +2359,8 @@ impl TransformKind {
         TransformKind::TreeAccess,
         TransformKind::MemoryForward,
         TransformKind::LoadedAddressField,
+        TransformKind::CollectedFieldSelectDelta,
+        TransformKind::CollectedFieldSelectFma,
         TransformKind::CoalesceLoads,
         TransformKind::MemoryBankSelect,
         TransformKind::MemoryBankSelectForceOne,
@@ -2409,6 +2418,8 @@ impl TransformKind {
             TransformKind::TreeAccess => "tree-access",
             TransformKind::MemoryForward => "memory-forward",
             TransformKind::LoadedAddressField => "loaded-address-field",
+            TransformKind::CollectedFieldSelectDelta => "collected-field-select-delta",
+            TransformKind::CollectedFieldSelectFma => "collected-field-select-fma",
             TransformKind::CoalesceLoads => "coalesce-loads",
             TransformKind::MemoryBankSelect => "memory-bank-select",
             TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",
@@ -2502,6 +2513,7 @@ impl Default for CompilerConfig {
             packet_grandchild_reload_banks: None,
             packet_child_dedicated_bank: false,
             relax_dead_sink_waw: false,
+            allow_ordered_store_ties: false,
             packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,
             route_lane_sites: None,

@@ -704,3 +704,41 @@ def test_independent_cli_only_writes_tapes_meeting_target(monkeypatch, tmp_path,
     if output.exists():
         emitted = json.loads(output.read_text())
         assert kernel_lift.simulator_cycles(emitted["instrs"]) == 2
+
+
+def test_split_scalar_producers_offer_only_the_vector_readers_reaching_values():
+    from scripts.research.constant_issue_repair import checked_ops
+    from scripts.research.retiming_revectorization import alu_octets
+
+    lanes = [slot for _, slot in _physical_octet()]
+    reader = ["vstore", 64, 0]
+    other = ["+", 3, 67, 68]
+
+    def candidates(last_early, read_bundle):
+        tape = [{"alu": lanes[:4]}, {"alu": lanes[4:]}]
+        if last_early:
+            tape.append({"alu": [other]})
+        tape.append(read_bundle)
+        return alu_octets(checked_ops({"instrs": tape}))
+
+    assert candidates(False, {"alu": [other], "store": [reader]}) == (tuple(range(8)),)
+    assert candidates(True, {"store": [reader]}) == ()
+    assert candidates(False, {"store": [["store", 64, 0]]}) == ()
+
+
+@pytest.mark.parametrize("opcode", ["//", "cdiv", "%", "-"])
+def test_scalar_pack_respects_division_trap_across_store(opcode):
+    from scripts.research.constant_issue_repair import checked_ops
+    from scripts.research.retiming_revectorization import alu_octets
+
+    # Early lanes have valid divisors. The first late lane reads initial zero.
+    lanes = [[opcode, i, 16 + i, 32 + i] for i in range(8)]
+    for split in (True, False):
+        tape = [{"load": [["const", 80, 8], ["const", 81, 19]]}]
+        tape += [{"load": [["const", i, 1], ["const", i + 1, 1]]} for i in (32, 34)]
+        if split:
+            tape += [{"alu": lanes[:4]}, {"store": [["store", 80, 81]]}, {"alu": lanes[4:]}]
+        else:
+            tape += [{"store": [["store", 80, 81]]}, {"alu": lanes}]
+        tape.append({"store": [["vstore", 80, 0]]})
+        assert bool(alu_octets(checked_ops({"instrs": tape}))) == (opcode == "-")
