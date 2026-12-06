@@ -7555,7 +7555,9 @@ mod tuning_tests {
     fn test_choice_restrictions_parse_validate_and_admit() {
         assert!(CpsatTuning::default().choice_restrictions.is_empty());
         // declared ordering rows plus a per-site restriction are refused
-        let err = CpsatTuning::from_json(Some(r#"{"choice_restrictions": {"fix_not": {"7": ["fma"]}}}"#)).unwrap_err();
+        let err = CpsatTuning::from_json(Some(
+            r#"{"symmetry_rows": "declared", "choice_restrictions": {"fix_not": {"7": ["fma"]}}}"#,
+        )).unwrap_err();
         assert!(err.contains("symmetry_rows"), "{}", err);
         let t = CpsatTuning::from_json(Some(
             r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"7": ["fma"]},
@@ -7784,9 +7786,9 @@ mod tuning_alap_tests {
 
     #[cfg(feature = "cpsat")]
     #[test]
-    fn test_hint_alap_optimum_is_not_an_emission_optimum() {
+    fn test_local_search_can_exclude_the_emission_optimum() {
         use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
-        use crate::types::Opcode;
+        use crate::types::{Opcode, SymmetryHint};
 
         let mut emit = SsaEmitContext::new();
         let zero = emit.reserve_zero_vreg();
@@ -7803,7 +7805,19 @@ mod tuning_alap_tests {
         // The hint issues independent FLOWs first. Without clipping, the
         // solver can issue the other 16 first and overlap the chain with these.
         let hint: Vec<i32> = (0..48).collect();
-        for (slack, optimum, scope) in [(None, 32, "emission"), (Some(15), 48, "greedy_alap_restricted")] {
+        for (idx, op) in emit.ops[..32].iter_mut().enumerate() {
+            op.symmetry_hint = Some(SymmetryHint {
+                ordering_group: vec![],
+                lexicographic_stream: Some((vec![91], idx as i64)),
+            });
+        }
+        for (slack, symmetry_rows, optimum, scope) in [
+            (None, SymmetryRows::default(), 32, "emission"),
+            (None, SymmetryRows::Checked, 32, "emission"),
+            (Some(15), SymmetryRows::None, 48, "greedy_alap_restricted"),
+            (None, SymmetryRows::Declared, 48, "declared_symmetry_restricted"),
+            (Some(15), SymmetryRows::Declared, 48, "greedy_alap_and_declared_symmetry_restricted"),
+        ] {
             let result = schedule_ssa_cpsat(
                 &emit.ops,
                 SsaCpsatConfig {
@@ -7815,7 +7829,7 @@ mod tuning_alap_tests {
                         workers: 1,
                         objective: CpsatObjective::Makespan,
                         greedy_alap_slack: slack,
-                        symmetry_rows: SymmetryRows::None,
+                        symmetry_rows,
                         ..Default::default()
                     },
                     ..Default::default()

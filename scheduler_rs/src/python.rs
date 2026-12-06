@@ -1263,6 +1263,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     // solve was proved optimal for this model).
     stats.set_item("lb_cycles", result.lb_cycles)?;
     stats.set_item("lb_scope", result.lb_scope)?;
+    stats.set_item("lb_scope_version", result.lb_scope.map(|_| 1u8))?;
     if let Some(boundary) = &result.subprogram {
         use crate::kernel_builder::subprogram::vreg_name;
         let addr = |v: &crate::types::VReg| result.address_result.vreg_to_addr.get(v).copied();

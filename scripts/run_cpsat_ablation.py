@@ -404,6 +404,7 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
             {
                 "cycles": report["run"]["cycles"],
                 "lb_cycles": data.get("lb_cycles"),
+                "lb_scope": report["run"]["solver_bound_scope"],
                 "capacity_floor": report["floor"]["cycles"],
                 "peak_live_words": data.get("peak_live_words"),
                 "valu_shifted": data.get("valu_shifted"),
@@ -411,6 +412,8 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
                 "disabled_cpsat_constraints": (data.get("run_options") or {}).get("disabled_cpsat_constraints"),
             }
         )
+        if result["status"] == "OPTIMAL" and result["lb_cycles"] is not None and result["lb_cycles"] < result["cycles"]:
+            result["status"] = "FEASIBLE"
     # When the final makespan was first reached. Wall seconds come from the log; the solver
     # does not print deterministic time per solution, so that figure is an estimate that
     # assumes deterministic time advanced evenly over the solve.
@@ -508,6 +511,7 @@ def summarise(cells: list) -> dict:
         "best_cycles": min((c["cycles"] for c in ok), default=None),
         "status": sorted({c.get("status") or "?" for c in cells}),
         "lb_cycles": [c.get("lb_cycles") for c in ok],
+        "lb_scope": sorted({c.get("lb_scope") or "unspecified" for c in ok if c.get("lb_cycles") is not None}),
         "capacity_floor": [c.get("capacity_floor") for c in ok],
         "greedy_cycles": first.get("greedy_cycles"),
         "final_incumbent_dtime_estimate": [c.get("final_incumbent_dtime_estimate") for c in ok],
@@ -582,10 +586,10 @@ def markdown(results: list, instances: list, configs: list) -> str:
         )
         lines.append("")
         lines.append(
-            "| Configuration | Cycles | vs baseline | Status | Bound (lb_cycles) | Floor | "
+            "| Configuration | Cycles | vs baseline | Status | Bound (lb_cycles) | Bound scope | Floor | "
             "Final incumbent at: dtime (est) | wall s | Solver dtime | Solver wall s | Peak live | Valid |"
         )
-        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for row in rows:
             cycles = _spread(row["cycles"], median=True)
             if row["runs"] > 1:
@@ -603,6 +607,7 @@ def markdown(results: list, instances: list, configs: list) -> str:
             name = row["config"] + ("" if row["deterministic"] else " (not reproducible)")
             lines.append(
                 f"| {name} | {cycles} | {delta} | {', '.join(row['status'])} | {_spread(row['lb_cycles'])} "
+                f"| {', '.join(row['lb_scope']) or '-'} "
                 f"| {_spread(row['capacity_floor'])} "
                 f"| {_spread(row['final_incumbent_dtime_estimate'], '{:.1f}')} "
                 f"| {_spread(row['final_incumbent_wall'], '{:.1f}')} "
@@ -775,6 +780,7 @@ def main(argv=None) -> int:
             print(
                 f"{result['instance']:>9} {name:<32} run {repeat}: cycles={result.get('cycles')} "
                 f"status={result.get('status')} lb={result.get('lb_cycles')} "
+                f"scope={result.get('lb_scope') or 'unspecified'} "
                 f"dtime={result.get('deterministic_time')} wall={result.get('solver_walltime')} {valid}",
                 flush=True,
             )

@@ -213,7 +213,14 @@ def test_cpsat_bound_is_labelled_as_emission_scoped(cpsat):
     "scope, label",
     [
         ("greedy_alap_restricted", "the greedy-ALAP-restricted search"),
+        ("declared_symmetry_restricted", "the declared-symmetry-restricted search"),
+        (
+            "greedy_alap_and_declared_symmetry_restricted",
+            "the search restricted by both greedy ALAP and declared symmetry",
+        ),
         ("local_window", "the local scheduling window"),
+        ("local_window_greedy_alap_restricted", "the local window with greedy ALAP deadlines"),
+        ("emission", "the recorded model with unspecified scope"),
         (None, "the recorded model with unspecified scope"),
     ],
 )

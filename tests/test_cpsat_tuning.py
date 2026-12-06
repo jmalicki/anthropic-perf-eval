@@ -710,20 +710,26 @@ SYMMETRY = ["--rounds", "4", "--batch-size", "64"]
 
 
 @pytest.mark.deep
-def test_symmetry_rows_declared_is_the_default_model(tmp_path):
+def test_declared_symmetry_rows_are_an_explicit_restriction(tmp_path):
     _, base, _, _ = _run(tmp_path, "base", SYMMETRY)
     _, explicit, sched, _ = _run(tmp_path, "declared", SYMMETRY + ["--cpsat-symmetry-rows", "declared"])
-    assert not _model_diff(base, explicit)
-    assert any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(base)))), (
+    assert not any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(base))))
+    assert any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(explicit)))), (
         "the instance has declared rows"
     )
     with open(sched) as f:
-        assert json.load(f)["run_options"]["cpsat_tuning"]["symmetry_rows"] == "declared"
+        declared = json.load(f)
+    assert declared["run_options"]["cpsat_tuning"]["symmetry_rows"] == "declared"
+    assert declared["lb_scope"] == "declared_symmetry_restricted"
 
 
 @pytest.mark.deep
 def test_symmetry_rows_none_and_checked(tmp_path):
-    _, none_path, _, _ = _run(tmp_path, "none", SYMMETRY + ["--cpsat-symmetry-rows", "none"])
+    _, none_path, sched, _ = _run(tmp_path, "none", SYMMETRY)
+    with open(sched) as f:
+        default = json.load(f)
+    assert default["lb_scope"] == "emission"
+    assert default["run_options"]["cpsat_tuning"]["symmetry_rows"] == "none"
     names = _constraint_names(diff_cpsat_models.load(str(none_path)))
     assert not any(n.startswith(("sym_ord_", "sym_lex_", "group_sym_")) for n in names)
     _, checked_path, _, _ = _run(tmp_path, "checked", SYMMETRY + ["--cpsat-symmetry-rows", "checked"])

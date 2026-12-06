@@ -299,7 +299,12 @@ def native_cpsat_result(
     applies_to = {
         "emission": "native op graph (this emission; CP-SAT model)",
         "greedy_alap_restricted": "native op graph with hint-relative deadlines",
+        "declared_symmetry_restricted": "native op graph with unchecked declared ordering",
+        "greedy_alap_and_declared_symmetry_restricted": "native op graph with hint-relative deadlines and unchecked declared ordering",
         "local_window": "native local scheduling window",
+        "local_window_greedy_alap_restricted": "native local scheduling window with hint-relative deadlines",
+        "local_window_declared_symmetry_restricted": "native local scheduling window with unchecked declared ordering",
+        "local_window_greedy_alap_and_declared_symmetry_restricted": "native local scheduling window with hint-relative deadlines and unchecked declared ordering",
     }.get(lb_scope, "recorded native CP-SAT model (unspecified scope)")
     return status, [Bound(lb_cycles, applies_to, f"CP-SAT {status}")], cost
 

@@ -195,7 +195,7 @@ def native_control(height, batch, overrides=None, output_json=None):
     if output_json:
         schedule = json.loads(Path(output_json).read_text())
         kernel.update(schedule_cycles=schedule.get("total_cycles"), lb_cycles=schedule.get("lb_cycles"),
-                      lb_scope=schedule.get("lb_scope"))
+                      lb_scope=schedule.get("lb_scope") if schedule.get("lb_scope_version") == 1 else None)
     return kernel
 
 

@@ -605,7 +605,7 @@ pub struct SsaCpsatResult {
     pub solve_time_secs: f64,
     /// Native solver response diagnostics. Absent when a solve was unnecessary.
     pub(crate) solve_stats: Option<super::window::WindowSolveStats>,
-    /// Optimality gap (0.0 = optimal)
+    /// Makespan gap relative to the incumbent (0.0 when the integer makespan is proved).
     pub gap: f64,
     /// Set of op IDs that should be shifted from VALU to ALU
     pub shifted_ops: HashSet<usize>,
@@ -620,10 +620,10 @@ pub struct SsaCpsatResult {
     pub empty_cycle_count: usize,
     /// True when makespan equals capacity lower bound (structural bound caused the gap).
     pub makespan_driven_by_capacity: bool,
-    /// Proven lower bound on makespan (cycles). When status is Optimal, equals makespan; when Feasible, solver's best_bound in cycles.
+    /// Proven lower bound from CP-SAT's objective bound, converted to cycles.
     pub lb_cycles: Option<usize>,
-    /// Scope of the bound, including any search restrictions on issue dates.
-    pub(crate) lb_scope: &'static str,
+    /// Scope of `lb_cycles`, including any heuristic search restrictions on issue dates.
+    pub lb_scope: &'static str,
     /// Op IDs of vbroadcasts that were eliminated (not emitted; consumers use scalar producer).
     pub eliminated_vbroadcast_ops: HashSet<usize>,
     /// For each eliminated vb op ID, the op ID of its scalar producer (for lowering).

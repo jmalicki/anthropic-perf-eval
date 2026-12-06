@@ -170,7 +170,8 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     print(f"   VALU shifted: {json_data.get('valu_shifted', 0)} ops")
     print(f"   Budget exceeded: {json_data.get('budget_exceeded', False)}")
     if json_data.get("lb_cycles") is not None:
-        print(f"   Lower bound cycles (scope {json_data.get('lb_scope') or 'unspecified'}): {json_data['lb_cycles']}")
+        scope = json_data.get("lb_scope") if json_data.get("lb_scope_version") == 1 else None
+        print(f"   Lower bound cycles (scope {scope or 'unspecified'}): {json_data['lb_cycles']}")
 
     # Liveness analysis
     if "liveness_curve" in json_data:

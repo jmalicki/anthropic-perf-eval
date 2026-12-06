@@ -6,7 +6,9 @@ Record git SHA, exact command, cycles, peak liveness, solver status, and validat
 
 Data sources: scheduler output JSON files (`scheduler_output*.json`) and manual runs.
 
-**Solver status.** OPTIMAL means the solver proved the optimum of the model it ran. FEASIBLE means the solver found a schedule with optimality still open. GREEDY records a schedule without a solver proof. Use `lb_scope` to interpret `lb_cycles`. `emission` covers the emitted operations and their modeled encoding choices. `greedy_alap_restricted` covers only schedules that respect the opt-in hint-relative deadlines. `local_window` covers the local window model. Other emissions can be faster. Older releases could report `emission` even with active greedy-relative deadlines.
+**Solver status.** OPTIMAL means the solver proved the optimum of the model it ran. FEASIBLE means the solver found a schedule with optimality still open. GREEDY records a schedule without a solver proof. Use `lb_scope` to interpret `lb_cycles`. `emission` covers the emitted operations and their modeled encoding choices. `greedy_alap_restricted` covers the opt-in hint-relative deadlines. `declared_symmetry_restricted` covers the opt-in unchecked declared ordering rows. `greedy_alap_and_declared_symmetry_restricted` records both restrictions. `local_window` covers the local window model. Other emissions can be faster. Older releases used `emission` even when heuristic search restrictions were active.
+
+The scope version is `1` for labels that account for these restrictions. Local-window labels also record any combined restrictions. If CP-SAT stops within the objective tolerance with a weaker makespan bound, the schedule is reported as FEASIBLE with stop reason `objective gap limit`.
 
 ---
 

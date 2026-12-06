@@ -1076,8 +1076,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Set the CP-SAT solver seed (default: CP-SAT's own). Reproducible parallel search "
                             "requires deterministic interleaving and must finish before the wall-clock limit.")
     group.add_argument("--cpsat-symmetry-rows", choices=["declared", "none", "checked"], default=None,
-                       help="Symmetry-breaking ordering rows (default: declared = the sym_ord/sym_lex rows emission "
-                            "declares, unchecked). none = no ordering rows. checked = only orderings justified by a "
+                       help="Symmetry-breaking ordering rows (default: none). declared = search constrained by "
+                            "unchecked sym_ord/sym_lex rows from emission. checked = only orderings justified by a "
                             "swap of structurally identical vector groups (one anchor per group; "
                             "scheduler_rs/src/cpsat_scheduler/group_symmetry.rs)")
     group.add_argument("--per-section-optimize-secs", type=float, default=None, metavar="SECS",
@@ -1102,7 +1102,7 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "'valu' none. Also under --use-greedy, where 'alu' is very slow (about one shifted "
                             "op per cycle: 7,148 cycles at 16 rounds against 2,007; a warning is printed)")
     group.add_argument("--force-zero-gap", action="store_true",
-                       help="Force 0 integral gap: prove the schedule optimal for the emitted ops (not for the problem)")
+                       help="Force 0 integral gap for the model being solved. See lb_scope for the scope of a result.")
     group.add_argument("--asap-alap-tightening", choices=["none", "simple", "symmetry-aware", "energetic"],
                        default="energetic",
                        help="ASAP/ALAP tightening mode: none, simple (precedence only), symmetry-aware, or energetic (default: symmetry-aware plus resource-aware earliest/latest cycles). "
@@ -1439,8 +1439,8 @@ def args_to_build_kwargs(
         restr = dict(cpsat_tuning["choice_restrictions"])
         cert_model_options = restr.pop("_model_options", None)
         cpsat_tuning["choice_restrictions"] = restr
-        if (restr.get("fix_not") or restr.get("count_rows")) and cpsat_tuning.get("symmetry_rows") != "none":
-            raise ValueError("--choice-restrictions with restrictions needs --cpsat-symmetry-rows none: the declared "
+        if (restr.get("fix_not") or restr.get("count_rows")) and cpsat_tuning.get("symmetry_rows", "none") != "none":
+            raise ValueError("--choice-restrictions with restrictions needs --cpsat-symmetry-rows none: "
                              "ordering rows are not invariant under a per-site restriction")
     cpsat_tuning_json = json.dumps(cpsat_tuning) if cpsat_tuning else None
     cpsat_tuning_effective = json.loads(scheduler_rs.resolve_cpsat_tuning(cpsat_tuning_json))

@@ -40,6 +40,12 @@ SCOPE_NOTE = "Fewer emitted ops lower it; it is not a bound on the problem."
 PAUSE_BUNDLES = 2
 
 
+def recorded_bound_scope(record):
+    """Older writers unconditionally labeled solver bounds as emission-wide."""
+    scope = record.get("lb_scope")
+    return None if scope == "emission" and record.get("lb_scope_version") != 1 else scope
+
+
 # ----------------------------------------------------------------------------
 # Floor arithmetic (pure functions; unit-tested on hand-made inputs)
 # ----------------------------------------------------------------------------
@@ -173,7 +179,7 @@ def analyze(d, buckets=10):
             "git_sha": d.get("git_sha"),
             "total_ops": len(ops),
             "solver_bound_for_emission": d.get("lb_cycles"),
-            "solver_bound_scope": d.get("lb_scope"),
+            "solver_bound_scope": recorded_bound_scope(d),
             "peak_live_words": d.get("peak_live_words"),
         },
         "engines": engines,
@@ -443,7 +449,12 @@ def format_report(rep, verbose_rounds=True, scheduled=True):
         scope = {
             "emission": "this emission",
             "greedy_alap_restricted": "the greedy-ALAP-restricted search",
+            "declared_symmetry_restricted": "the declared-symmetry-restricted search",
+            "greedy_alap_and_declared_symmetry_restricted": "the search restricted by both greedy ALAP and declared symmetry",
             "local_window": "the local scheduling window",
+            "local_window_greedy_alap_restricted": "the local window with greedy ALAP deadlines",
+            "local_window_declared_symmetry_restricted": "the local window with declared symmetry",
+            "local_window_greedy_alap_and_declared_symmetry_restricted": "the local window with greedy ALAP deadlines and declared symmetry",
         }.get(run.get("solver_bound_scope"), "the recorded model with unspecified scope")
         status = "optimal within that scope" if lb == run["cycles"] else "optimality unproven"
         out.append(

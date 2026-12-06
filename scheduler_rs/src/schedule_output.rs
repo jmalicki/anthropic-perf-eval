@@ -77,6 +77,9 @@ struct SsaScheduleOutput {
     /// What `lb_cycles` is a bound on: the emission or a restricted search inside it.
     #[serde(skip_serializing_if = "Option::is_none")]
     lb_scope: Option<&'static str>,
+    /// Distinguishes checked scope metadata from older unconditional emission labels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lb_scope_version: Option<u8>,
     /// Scratch words the allocator was allowed (1,536 on the machine). Larger only for the
     /// relaxed-scratch reference, whose kernel is not valid on the machine.
     scratch_size: usize,
@@ -682,6 +685,7 @@ pub fn write_ssa_schedule_json(
         comment,
         lb_cycles: result.lb_cycles,
         lb_scope: result.lb_scope,
+        lb_scope_version: result.lb_scope.map(|_| 1),
         scratch_size: result.address_result.budget,
         scratch_relaxed: result.scratch_relaxed,
         pure_cse: result.pure_cse.clone(),
