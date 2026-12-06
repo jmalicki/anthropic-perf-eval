@@ -154,6 +154,39 @@ pub(super) fn check(
         }
     }
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let mut widths = HashMap::new();
+    let named_registers = zero
+        .into_iter()
+        .chain(program.ops.iter().flat_map(|op| {
+            op.dest
+                .into_iter()
+                .chain(op.reads())
+                .chain(op.keep_live.iter().flatten().copied())
+                .chain(op.delta_vreg)
+                .chain(op.sub_temp_vreg)
+        }))
+        .chain(
+            program
+                .vector_group_lanes
+                .iter()
+                .flat_map(|(&owner, lanes)| std::iter::once(owner).chain(lanes.iter().copied())),
+        );
+    for reg in named_registers {
+        if widths.insert(reg.id, reg.is_vector()).is_some_and(|was_vector| was_vector != reg.is_vector()) {
+            return Err(format!("VReg {} has both scalar and vector names", reg.id));
+        }
+    }
+    let def_id = |reg| {
+        graph
+            .def_index(reg)
+            .or_else(|| graph.element_of(reg).and_then(|(owner, _)| graph.def_index(owner)))
+            .map(|index| program.ops[index].id)
+    };
+    if program.vreg_def.iter().any(|(&reg, &id)| def_id(reg) != Some(id))
+        || program.ops.iter().any(|op| op.dest.is_some_and(|reg| program.vreg_def.get(&reg) != Some(&op.id)))
+    {
+        return Err("SSA definer metadata does not name the actual producer IDs".into());
+    }
     let known = known_words(&graph, zero)?;
     let layout = MemoryLayout::problem_with_tree(nodes, batch);
     let facts = ValueFacts::compute(&graph, zero, &layout, &[]);
@@ -258,5 +291,16 @@ mod tests {
         let constant = program.ops.iter_mut().find(|op| op.id == header).unwrap();
         constant.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::AddImm { value: 5 }]);
         assert!(check(&program, (31, 16), &[(load, 0)], &[]).unwrap_err().contains("scalar constant encoding"));
+    }
+
+    #[test]
+    fn refuses_stale_producer_indices() {
+        let (mut program, load, header) = fixture(8);
+        let source = program.ops.iter_mut().find(|op| op.id == header).unwrap();
+        source.id = 50;
+        let dest = source.dest.unwrap();
+        assert!(check(&program, (31, 16), &[(load, 0)], &[]).unwrap_err().contains("actual producer IDs"));
+        program.vreg_def.insert(dest, 50);
+        assert!(check(&program, (31, 16), &[(load, 0)], &[]).is_ok());
     }
 }
