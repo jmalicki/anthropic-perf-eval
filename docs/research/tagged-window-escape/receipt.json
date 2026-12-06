@@ -1,0 +1,8 @@
+{
+  "source_sha256": "940c4e25bd1067d309db05dbae9609d7e787277df8cbec1542c85863c75fe3b6",
+  "horizon": 884,
+  "tight_window": ["alu", 88, 880],
+  "escape_issues": [1771, 1773],
+  "prefix": ["load", 5],
+  "common_predecessors": [0, 1, 2, 3, 6, 8, 9, 11, 12, 19, 20, 30, 31]
+}

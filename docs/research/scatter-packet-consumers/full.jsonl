@@ -1,0 +1,9 @@
+{"digest": "5d448e93f7f17d718306ad38642379f8426ec5a4e604f9843feb0c66ee7d0b88", "bundles": 1846, "resources": {"alu": 10599, "valu": 5210, "load": 1728, "store": 1698, "flow": 878, "debug": 0}, "repack": {"version": 1, "input_sha256": "f5e594cf4b7678ef4d14f016092f1b18b8880e69733b8c35112edd0781ed2775", "output_sha256": "5d448e93f7f17d718306ad38642379f8426ec5a4e604f9843feb0c66ee7d0b88", "bundle_count": 1846, "input_scratch_words": 7201, "output_scratch_words": 1536, "checked_read_lanes": 148282, "rewritten_slots": 17925}}
+["problem", 1, 1846]
+["problem", 67, 1846]
+["problem", 123, 1846]
+["problem", 9241, 1846]
+["upstream.tests.frozen_problem", 1, 1846]
+["upstream.tests.frozen_problem", 67, 1846]
+["upstream.tests.frozen_problem", 123, 1846]
+["upstream.tests.frozen_problem", 9241, 1846]

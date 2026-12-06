@@ -1,0 +1,3 @@
+{"certificate": {"explicit_minimum_k": 0, "minimum_k_implied_by_pins": 4, "positive_event_guards_only": true, "window": [0, 8], "upper": 356, "required": 363, "known_modes": 29, "positive_issue_pins": 106}}
+{"arm": "composite", "status": "UNKNOWN", "model_sha256": "f374a845536d9ee2df8d33d98ea42a843b151fb5bf9fe2cbff9e2a9e6881ab1c", "deterministic_budget": 2.0, "consumed": 2.05034823357087, "stop": "dtime", "branches": 8170, "conflicts": 6, "ortools_version": "9.15.6755"}
+{"arm": "plus_checked_branch_exclusion", "status": "INFEASIBLE", "model_sha256": "43db35673569049a0167cb2077fd245cb75604acb9db39be49d671f87c5496a5", "deterministic_budget": 2.0, "consumed": 0.0, "stop": "proof", "branches": 0, "conflicts": 0, "ortools_version": "9.15.6755"}

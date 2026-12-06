@@ -4,11 +4,9 @@
 //! `ops`, whose op ids equal their indices). Dependencies follow dead code elimination
 //! (`eliminate_ssa_dead_code`): a read of a vector group alias depends on the 8 lane
 //! definers, a read of a decomposed lane on the decomposed vector's definer, and a load on
-//! the stores of its memory RAW edges; roots are `is_dce_root`. One addition: a
-//! `SelectChoice`'s `delta_vreg` (read by its multiply_add lowering, not in `srcs`) counts as
-//! a read (`op_reads`), so no rewrite can remove or move a delta under its select. In emitted
-//! programs the delta's definer is also reached through the select's true value, so liveness
-//! is the same as DCE's. Two differences, neither of which occurs in programs emitted with
+//! the stores of its memory RAW edges; roots are `is_dce_root`. A `SelectChoice`'s
+//! `delta_vreg` counts as a read before the scheduler chooses an encoding (`op_reads`).
+//! Two differences, neither of which occurs in programs emitted with
 //! `emit_const_choice` (every program today): DCE keeps the Load/AddImm encodings of an
 //! `emit_const` constant together through its `const_alternatives` list, which this view
 //! approximates by keeping ops that define the same VReg together (`live`); and `producers`
