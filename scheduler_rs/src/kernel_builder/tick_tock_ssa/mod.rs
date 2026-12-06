@@ -1956,17 +1956,23 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("affine-bit-join".into(), count));
         }
-        if cpsat_config.tuning.constant_materialization && window_probe_spec.is_none() {
+        if (cpsat_config.tuning.constant_materialization || cpsat_config.tuning.shared_constant_dag) && window_probe_spec.is_none() {
             let spec = &self.config.spec;
             let mut header = [None; crate::types::VLEN];
             for (word, value) in [spec.rounds, spec.n_nodes, spec.batch_size, spec.forest_height].into_iter().enumerate() {
                 header[word] = u32::try_from(value).ok();
             }
             let layout = super::transform::values::MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
-            let count = super::transform::constant_materialization::offer(
-                &mut ctx, &header, layout, &cse_groups, shift_hints,
-            )
-                .map_err(KernelBuilderError::Other)?;
+            let count = if cpsat_config.tuning.shared_constant_dag {
+                super::transform::constant_materialization::offer_shared(
+                    &mut ctx, &header, layout, &cse_groups, shift_hints, const_add_imm_hints,
+                )
+            } else {
+                super::transform::constant_materialization::offer(
+                    &mut ctx, &header, layout, &cse_groups, shift_hints,
+                )
+            }
+            .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("constant-materialization".into(), count));
         }
         if cpsat_config.tuning.supplied_affine_select && window_probe_spec.is_none() {
