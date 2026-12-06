@@ -2,8 +2,9 @@ from dataclasses import replace
 
 import pytest
 
-from scripts.kernel_lift import CAP, Graph, KOp, check_schedule
-from scripts.research.window_escape import verify_window_escape
+from scripts.kernel_lift import CAP, Graph, KOp, asap, check_schedule, condense, heights
+from scripts.research.window_escape import infer_window_escapes, verify_window_escape
+from scripts.reschedule_kernel import cpsat
 
 
 def example():
@@ -66,3 +67,37 @@ def test_cross_engine_window_rejects_additional_slack():
     edges = {key: value for key, value in graph.edges.items() if key != (0, 2)}
     with pytest.raises(ValueError, match="no issue is compelled"):
         verify_window_escape(replace(graph, edges=edges), proof)
+
+
+def test_fixed_solver_discovers_escape_without_a_certificate():
+    graph, _ = example()
+    hint = [0, 3, *([1] * (CAP["alu"] - 1)), 1, 2, 0, 0, 1]
+    clocks, _, result = cpsat(graph, hint, 1, 60, workers=1, log=False, target_horizon=3, use_window_escape=True)
+    assert clocks is None
+    assert result["proof_source"] == "window_escape"
+    assert result["bound"] == 4
+    assert result["deterministic_time"] == 0
+    assert result["window_escape"]["probes"][0]["conflict"]["engine"] == "load"
+
+
+def test_optional_escape_cannot_certify_the_fixed_engine_window():
+    graph, proof = example()
+    groups = condense(graph)
+    latest = [3 - tail for tail in heights(graph, groups)]
+    _, deadlines, info = infer_window_escapes(
+        graph, groups, asap(graph, groups), latest, excluded=[proof["escape_issues"][0]]
+    )
+    assert deadlines == latest
+    assert "conflict" not in info
+
+
+def test_window_escape_deadlines_are_guarded_at_their_horizon():
+    graph, proof = example()
+    last_load = proof["common_predecessors"][-1]
+    ops = [replace(op, engine="store") if i == last_load else op for i, op in enumerate(graph.ops)]
+    graph = replace(graph, ops=ops)
+    hint = [0, 3, *([1] * (CAP["alu"] - 1)), 1, 2, 0, 0, 1]
+    clocks, _, result = cpsat(graph, hint, 1, 60, workers=1, log=False, use_window_escape=True)
+    assert result["objective"] == result["bound"] == 3
+    assert result["window_escape"]["guarded_deadlines"] >= 3
+    assert check_schedule(graph, clocks) == []
