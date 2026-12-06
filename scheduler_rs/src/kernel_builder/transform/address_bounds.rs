@@ -6,7 +6,104 @@ use std::ops::Range;
 
 use super::graph::SsaGraph;
 use super::values::{Address, MemoryLayout, ValueFacts};
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{ConstEncoding, Engine, Opcode, Operand, SsaOp, VReg, VLEN};
+
+/// Check every scalar constant choice and its actual first tagged suppliers.
+/// The scheduler selects suppliers by the first `produces_constant` tag, so
+/// arithmetic tags alone are not a proof of an encoding's runtime value.
+fn checked_constant_choices(graph: &SsaGraph, zero: Option<VReg>) -> bool {
+    // Optimize may add an implicit AddImm even to a Load-only choice, so all
+    // accepted constant facts require the scheduler's immutable zero contract.
+    if zero.is_none() {
+        return false;
+    }
+    if zero.is_some_and(|z| !z.is_scalar() || graph.def_index(z).is_some() || graph.element_of(z).is_some()) {
+        return false;
+    }
+    let mut suppliers = HashMap::new();
+    for (i, op) in graph.ops.iter().enumerate() {
+        if let Some(value) = op.produces_constant {
+            suppliers.entry(value).or_insert(i);
+        }
+    }
+    fn check(
+        i: usize,
+        graph: &SsaGraph,
+        zero: Option<VReg>,
+        suppliers: &HashMap<i64, usize>,
+        active: &mut BTreeSet<usize>,
+        done: &mut BTreeSet<usize>,
+    ) -> bool {
+        if done.contains(&i) {
+            return true;
+        }
+        if !active.insert(i) {
+            return false;
+        }
+        let op = &graph.ops[i];
+        let valid = (|| {
+            let [Operand::Imm(value)] = op.srcs.as_slice() else { return None };
+            if op.engine != Engine::Load
+                || !op.dest.is_some_and(|d| d.is_scalar())
+                || op.produces_constant != Some(*value)
+            {
+                return None;
+            }
+            match op.opcode {
+                Opcode::Const => Some(true),
+                Opcode::ConstChoice => {
+                    let alternatives = op.const_alternatives.as_ref().filter(|a| !a.is_empty())?;
+                    for enc in alternatives {
+                        let word = match enc {
+                            ConstEncoding::Load => *value as u32,
+                            ConstEncoding::AddImm { value } => {
+                                if zero.is_none() {
+                                    return None;
+                                }
+                                *value as u32
+                            }
+                            ConstEncoding::Add { a_value, b_value } => (*a_value as u32).wrapping_add(*b_value as u32),
+                            ConstEncoding::Sub { a_value, b_value } => (*a_value as u32).wrapping_sub(*b_value as u32),
+                            ConstEncoding::Mul { a_value, b_value } => (*a_value as u32).wrapping_mul(*b_value as u32),
+                            ConstEncoding::Shift { base_value, shift_amount } if *shift_amount < 32 => {
+                                (*base_value as u32).wrapping_shl(*shift_amount as u32)
+                            }
+                            _ => return None,
+                        };
+                        if word != *value as u32 {
+                            return None;
+                        }
+                        for dependency in enc.dependencies() {
+                            if dependency == 0 && zero.is_some() && !suppliers.contains_key(&dependency) {
+                                continue;
+                            }
+                            let supplier = *suppliers.get(&dependency)?;
+                            if !check(supplier, graph, zero, suppliers, active, done) {
+                                return None;
+                            }
+                        }
+                    }
+                    Some(true)
+                }
+                _ => None,
+            }
+        })()
+        .unwrap_or(false);
+        active.remove(&i);
+        if valid {
+            done.insert(i);
+        }
+        valid
+    }
+    let mut active = BTreeSet::new();
+    let mut done = BTreeSet::new();
+    graph
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|(_, op)| op.opcode == Opcode::ConstChoice)
+        .all(|(i, _)| check(i, graph, zero, &suppliers, &mut active, &mut done))
+}
 
 /// Check the operand roles before using arithmetic facts. Except in the ISA's
 /// literal fields, a concrete slot contains a scratch address, not a value.
@@ -195,6 +292,9 @@ pub(super) struct AddressBounds<'a> {
     bounds: Vec<Option<Bound>>,
     /// Stored-pointer bounds of load lanes, computed on demand: (load op, lane) -> bound.
     loaded: RefCell<HashMap<(usize, i64), Option<Bound>>>,
+    /// Whether the source already contains every materialized memory edge.
+    full_memory_order: RefCell<Option<bool>>,
+    checked_choices: RefCell<HashMap<Option<VReg>, bool>>,
 }
 
 /// Largest word set a strided access may name before the stored-pointer bound gives up.
@@ -219,6 +319,8 @@ impl<'a> AddressBounds<'a> {
             layout,
             bounds: Vec::with_capacity(graph.ops.len()),
             loaded: RefCell::new(HashMap::new()),
+            full_memory_order: RefCell::new(None),
+            checked_choices: RefCell::new(HashMap::new()),
         };
         for op in graph.ops {
             let bound = this.eval(op);
@@ -374,6 +476,93 @@ impl<'a> AddressBounds<'a> {
             return false;
         };
         self.check_field(packet, field, (address, 0), expected, &mut Vec::new())
+    }
+
+    /// Prove one modular word difference for two fields of the *same* packet.
+    /// Enumerate every possible record address before comparing values: taking
+    /// independent hulls would lose the row correlation. The underlying load
+    /// proof rejects uncovered words, unproved aliases, and unordered stores.
+    pub(super) fn loaded_fields_difference(
+        &self,
+        packet: usize,
+        first: usize,
+        second: usize,
+        zero: Option<VReg>,
+    ) -> Option<u32> {
+        if first >= VLEN || second >= VLEN {
+            return None;
+        }
+        // Provenance may consult lanes of any defined vector upstream of the
+        // packet. Reject ambiguous physical writers before using graph facts.
+        let mut owned = BTreeSet::new();
+        for owner in self.graph.ops.iter().filter_map(|op| op.dest) {
+            if let Some(lanes) = self.graph.group_lanes(owner) {
+                if lanes.len() != VLEN
+                    || lanes.iter().any(|v| !v.is_scalar() || self.graph.def_index(*v).is_some() || !owned.insert(*v))
+                {
+                    return None;
+                }
+            }
+        }
+        let load = self.graph.ops.get(packet)?;
+        let [Operand::VReg(address)] = load.srcs.as_slice() else { return None };
+        if (load.engine, load.opcode) != (Engine::Load, Opcode::Vload)
+            || !load.dest.is_some_and(|d| d.is_vector())
+            || !address.is_scalar()
+            || self.graph.ops.iter().map(|op| op.id).collect::<BTreeSet<_>>().len() != self.graph.ops.len()
+            || self.graph.ops.iter().any(|op| {
+                !valid_operand_kinds(op)
+                    || op.vector_const_alternatives.is_some()
+                    || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)
+            })
+            || self.graph.ops.iter().filter_map(|op| op.dest).any(|v| self.facts.relies_on_assumption(self.graph, v))
+        {
+            return None;
+        }
+        let checked = self.checked_choices.borrow().get(&zero).copied();
+        let checked = checked.unwrap_or_else(|| {
+            let valid = checked_constant_choices(self.graph, zero);
+            self.checked_choices.borrow_mut().insert(zero, valid);
+            valid
+        });
+        if !checked {
+            return None;
+        }
+        // Recompute complete alias precedences and require them in the actual
+        // scheduler input, including every recursively consulted load. The
+        // scheduler may prune implied edges; conservatively refuse those cases
+        // until a separate path proof is available.
+        let cached = *self.full_memory_order.borrow();
+        let ordered = cached.unwrap_or_else(|| {
+            let mut complete = self.graph.ops.to_vec();
+            let valid = crate::kernel_builder::memory_deps::materialize_memory_dependencies(&mut complete).is_ok()
+                && complete
+                    .iter()
+                    .enumerate()
+                    .all(|(i, op)| op.mem_deps.iter().all(|edge| self.graph.ops[i].mem_deps.contains(edge)));
+            *self.full_memory_order.borrow_mut() = Some(valid);
+            valid
+        });
+        if !ordered {
+            return None;
+        }
+        let bound = self.reg(*address)?;
+        let mut difference = None;
+        // Bound compile-time work independently of the general interval limit.
+        for offset in bound.words(0, 64)? {
+            let row = Bound { base: bound.base, lo: offset, hi: offset, step: 0 };
+            let a = self.load_lane_at(packet, first as i64, row)?;
+            let b = self.load_lane_at(packet, second as i64, row)?;
+            if a.base != b.base || a.lo != a.hi || b.lo != b.hi {
+                return None;
+            }
+            let delta = (b.lo as u32).wrapping_sub(a.lo as u32);
+            if difference.is_some_and(|old| old != delta) {
+                return None;
+            }
+            difference = Some(delta);
+        }
+        difference
     }
 
     fn check_field(
@@ -783,6 +972,79 @@ mod tests {
         let pointer = bounds.reg(record_lanes[0]).expect("pointer lane is bounded");
         assert_eq!((pointer.base, pointer.lo, pointer.hi, pointer.step), ([0, 1, 0], 64, 88, 8));
         assert!(bounds.reg(record_lanes[1]).is_none(), "a data lane stays unbounded");
+        assert!(bounds.loaded_fields_difference(record_at, 0, 1, None).is_none());
+
+        // A four-record table whose second field is exactly first + 4 on
+        // every row. Comparing only the two independent hulls would lose the
+        // record correlation and could not prove this relationship.
+        let mut related = ops.clone();
+        let four = VReg::scalar(100);
+        let plus: Vec<_> = (0..4).map(|t| VReg::scalar(101 + t)).collect();
+        let insert = related.iter().position(|o| o.opcode == Opcode::Vstore).unwrap();
+        related.insert(insert, constant(four, 4));
+        for t in 0..4 {
+            related.insert(insert + 1 + t, op(Engine::Alu, Opcode::Add, Some(plus[t]), vec![r(ps[t]), r(four)]));
+        }
+        for (id, item) in related.iter_mut().enumerate() {
+            item.id = id;
+            if item.opcode == Opcode::ConstChoice {
+                item.const_alternatives = Some(vec![ConstEncoding::Load]);
+            } else if item.dest == Some(idx_p) {
+                item.mem_loc = Some(MemLocation::word(MemRegion::Header, 5));
+            } else if item.dest == Some(unknown) {
+                item.mem_loc = Some(block);
+            }
+        }
+        crate::kernel_builder::memory_deps::materialize_memory_dependencies(&mut related).unwrap();
+        let mut related_groups = groups.clone();
+        related_groups.insert(table, vec![ps[0], plus[0], ps[1], plus[1], ps[2], plus[2], ps[3], plus[3]]);
+        let related_record = related.iter().position(|o| o.dest == Some(record)).unwrap();
+        let graph = SsaGraph::new(&related, &related_groups);
+        let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
+        let zero = Some(VReg::scalar(0));
+        assert_eq!(bounds.loaded_fields_difference(related_record, 0, 1, zero), Some(4));
+        assert_eq!(bounds.loaded_fields_difference(related_record, 1, 0, zero), Some(u32::MAX - 3));
+        assert!(bounds.loaded_fields_difference(related_record, 0, VLEN, zero).is_none());
+        assert!(bounds.loaded_fields_difference(insert + 5, 0, 1, zero).is_none());
+        assert!(bounds.loaded_fields_difference(related_record, 0, 1, None).is_none());
+        let mut unordered = related.clone();
+        unordered[related_record].mem_deps.clear();
+        let graph = SsaGraph::new(&unordered, &related_groups);
+        let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
+        assert!(bounds.loaded_fields_difference(related_record, 0, 1, zero).is_none());
+        let mut remote_unordered = related.clone();
+        let source_load = remote_unordered.iter_mut().find(|op| op.dest == Some(unknown)).unwrap();
+        source_load.mem_deps.clear();
+        let graph = SsaGraph::new(&remote_unordered, &related_groups);
+        let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
+        assert!(bounds.loaded_fields_difference(related_record, 0, 1, zero).is_none());
+        let mut forged = related.clone();
+        let bad_constant = forged.iter_mut().find(|op| op.dest == Some(four)).unwrap();
+        bad_constant.const_alternatives.as_mut().unwrap().push(ConstEncoding::Add { a_value: 3, b_value: 3 });
+        let graph = SsaGraph::new(&forged, &related_groups);
+        let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
+        assert!(bounds.loaded_fields_difference(related_record, 0, 1, zero).is_none());
+        // One nonmatching row must refuse rather than extrapolate from a sample.
+        let mut bad_groups = related_groups.clone();
+        bad_groups.insert(table, vec![ps[0], plus[0], ps[1], plus[1], ps[2], plus[0], ps[3], plus[3]]);
+        let graph = SsaGraph::new(&related, &bad_groups);
+        let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
+        assert!(bounds.loaded_fields_difference(related_record, 0, 1, zero).is_none());
+        let mut overwritten = related.clone();
+        let mut write = op(Engine::Store, Opcode::Store, None, vec![r(idx_p), r(d)]);
+        write.id = related.len();
+        write.mem_loc = Some(MemLocation::word(MemRegion::Indices, 0));
+        overwritten.insert(related_record, write);
+        crate::kernel_builder::memory_deps::materialize_memory_dependencies(&mut overwritten).unwrap();
+        let graph = SsaGraph::new(&overwritten, &related_groups);
+        let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
+        assert!(bounds.loaded_fields_difference(related_record + 1, 0, 1, zero).is_none());
 
         // Without the setup store the table words hold input data: refuse.
         let setup_at = ops.iter().position(|o| o.opcode == Opcode::Vstore).unwrap();
