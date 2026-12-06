@@ -17,9 +17,11 @@ from .boolean_separator import (
     audit_boolean_separator,
     project_boolean_separator,
 )
+from .case_floor import apply_case_issue_floor, case_issue_floor
 from .choice_readiness import ReadinessGroup, factor_choice_readiness
 from .choice_windows import choice_window_bound
 from .clock_lags import ClockLag, project_bounded_lags
+from .count_envelope import CountBound, count_bound_envelope
 from .domains import compare_domains
 from .issue_hint import HintPreparation, prepare_issue_hint
 from .linear_aggregation import LinearAggregation, LinearRowSide, add_linear_aggregation
@@ -52,6 +54,7 @@ __all__ = [
     "BooleanSeparatorRow",
     "ClockLag",
     "Comparison",
+    "CountBound",
     "HintPreparation",
     "LinearAggregation",
     "LinearRowSide",
@@ -69,8 +72,10 @@ __all__ = [
     "WindowCover",
     "add_linear_aggregation",
     "add_unit_window_cover",
+    "apply_case_issue_floor",
     "audit_boolean_separator",
     "build_boolean_lp",
+    "case_issue_floor",
     "check_boolean_lp_bound",
     "check_boolean_lp_point",
     "choice_window_bound",
@@ -78,6 +83,7 @@ __all__ = [
     "compare_domains",
     "compare_models",
     "compare_proof_effort",
+    "count_bound_envelope",
     "diagnose_boolean_lp",
     "discover_resource_lags",
     "explain_boolean_lp_bound",

@@ -1200,7 +1200,7 @@ def check_select_forms(ctx=None) -> tuple[str, str, float, dict]:
     select(c, t, t) = t for every c; for cond in {0, 1}, multiply_add(cond, d, f) =
     select(cond, f + d, f) (R4 with t = f + d, R5) and cond * d = select(cond, d, 0).
     A select over constants is f + c * (t - f) when c is a bit.
-    For two bits c and f, the shifted path is select(c, select(f, 3, 2), f).
+    For Boolean c and f, c*d + f selects between f and one of the consecutive words d, d+1.
     """
     c, t, f, d = _bv("c"), _bv("t"), _bv("f"), _bv("d")
     tt, tf, ft, ff = map(_bv, ("tt", "tf", "ft", "ff"))
@@ -1218,7 +1218,7 @@ def check_select_forms(ctx=None) -> tuple[str, str, float, dict]:
         And(boolean, Or(d == _const(0), d == _const(1)), tt - tf == ft - ff,
             ff + c * (tf - ff) + d * (ft - ff) != sel(c, sel(d, tt, tf), sel(d, ft, ff))),
         And(boolean, Or(f == _const(0), f == _const(1)),
-            _const(2) * c + f != sel(c, sel(f, _const(3), _const(2)), f)),
+            d * c + f != sel(c, sel(f, d + _const(1), d), f)),
         ctx=ctx,
     )
 
