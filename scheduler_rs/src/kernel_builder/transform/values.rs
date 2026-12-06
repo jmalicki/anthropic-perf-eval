@@ -348,6 +348,10 @@ impl ValueFacts {
         }
     }
 
+    pub(super) fn reserved_zero(&self) -> Option<VReg> {
+        self.zero
+    }
+
     /// Unconditional word values for a validated, straight-line builder program.
     /// Vector arithmetic reads a full vector at each operand's address. A
     /// scalar value alone says nothing about its seven neighboring words.

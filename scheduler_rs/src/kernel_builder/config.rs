@@ -593,7 +593,7 @@ impl ProblemSpec {
     }
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
-        PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
+        PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets, reverse_rows: false, unit_carry: false,
             fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
@@ -605,7 +605,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, reverse_rows: false, unit_carry: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
@@ -793,7 +793,7 @@ impl ProblemSpec {
                     })
                 });
             (self.round_depth(prior) == old.depth && prior + levels == round
-                && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.stride() as u32), levels).is_some()
+                && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.signed_stride()), levels).is_some()
                 && prefix <= eligible && read_old && joint_digit_available
                 && old.tree_lease.is_none_or(|lease| lease.tree_first)
                 && (!old.is_tree_resident() || old.tree_resident_restore || old.is_linear_tree_carry())
@@ -1655,6 +1655,20 @@ impl ProblemSpec {
                 }
             }
             let table = record.table(self.batch_size);
+            if record.reverse_rows
+                && (record.shared.is_some()
+                    || record.anchor.is_some()
+                    || record.bilinear.is_some()
+                    || record.tree_lease.is_some()
+                    || record.tree_resident_restore
+                    || record.continue_pointer
+                    || record.signed_revisit_tree_offset.is_some()
+                    || table.stored_words() % crate::types::VLEN != 0
+                    || record.terminal_two_hop
+                    || record.two_hop_stored_prefix)
+            {
+                return Err("reverse_rows needs a linear record band without shared, outward anchor fields, or restored setup".into());
+            }
             if record.tree_resident_restore && record.tree_resident.is_none() {
                 return Err("tree_resident_restore needs a tree_resident packet".into());
             }

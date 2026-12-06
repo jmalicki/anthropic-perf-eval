@@ -32,6 +32,30 @@ In a separate feasibility check, we opened issue slots around the source calenda
 
 For comparison, an earlier physical reallocation achieved 880 cycles with the protected frame intact. The 882 and 883 lower bounds above apply to the exported program choices and exclude that different instruction graph. [880-cycle physical record](../packed-pooled-880/README.md) · [Where the 861 reference saves work](../reference-stage-gap/README.md)
 
+## Alternate-heavy warm start
+
+The protected plan's ordinary greedy scheduler can build a 903-cycle donor by choosing the two-FLOW spelling for every R7 digit. The donor retains the source spelling at the two R1 sites. The study reconstructs the native export's choice ownership from guarded issue intervals and matches the donor and target through typed SSA definitions, memory provenance and lane roles. It pins dates for 12,335 of 12,341 active operations. The six ambiguous definitions are duplicate literals and remain free. All 786 vector-to-scalar shifts come from physical lane issues, including 329 same-tick shifts absent from the donor's spread-clock map.
+
+We completed two schedules in the original native choice model with a cap of 903 cycles. The second lets CP-SAT choose which R7 groups to switch back to FMA, with between 26 and 31 FLOW pairs. Dates from the donor remain fixed for matching operations that stay active. Dates for newly selected FMAs are free. Both R1 site choices remain as in the donor during completion.
+
+| Completion | R7 FLOW pairs | R7 FMAs | Deterministic time | Physical cycles |
+| --- | ---: | ---: | ---: | ---: |
+| Donor selection fixed | 32 | 0 | 0.03649 | 903 |
+| Mixed selection | 27 | 5 | 0.03725 | 903 |
+
+Both assignments pass native scratch allocation and lowered-to-SSA dataflow validation. Both replay all words outside Indices, with reference Values and preserved header and Tree, for seeds 123 and 9241 on both ABIs. The mixed witness meets the necessary choice-count condition at the 883 bound. Its witnessed schedule is 903 cycles. [Necessary choice counts at 883](https://github.com/jmalicki/anthropic-perf-eval/blob/fd38f2e20c438e29567e0bb4c3bec49e347957f4/docs/research/boolean-digit-choice/choice-service.md) · [Warm-start measurements](transport-receipt.json)
+
+The matched search controls use one worker and seed zero. In the range-restricted model, only the 26–31 R7 FLOW-pair count is added. The open model keeps all 34 choices and every original constraint. Both arms optimize makespan without a new cycle cap.
+
+| Model | Budget | Export hint incumbent / bound | Mixed hint incumbent / bound | First incumbent deterministic time, export / mixed |
+| --- | ---: | ---: | ---: | ---: |
+| R7 count 26–31 | 2 | none / 879 | 903 / 879 | none / 1.47136 |
+| Open | 4 | 888 / 879 | 903 / 879 | 1.47128 / 1.47128 |
+
+The mixed hint provides a feasible incumbent at the requested choice count. Open search retains the incumbent supplied by each hint. The 903 assignments exactly match the physically replayed mixed completion, and the 888 assignment exactly matches the original open-run replay.
+
+A first-incumbent diagnostic with presolve disabled, a 903-cycle cap and the same R7 count admits the complete mixed hint before CP-SAT records any deterministic work or branches. The export hint finds no assignment within 0.25 deterministic units under those same settings. The returned mixed assignment is byte-for-byte the earlier replay.
+
 ## Reproduce
 
 Use separate Python processes for the native extension and Python OR-Tools. Build the native extension with the `cpsat` feature and run from the checkout root with fresh output directories. Set `NATIVE` to the directory containing that extension.
@@ -51,6 +75,26 @@ for arm in original open open-floor placed; do
   PYTHONPATH="$NATIVE:." python "$study/native.py" replay "$OUT/full/$arm"
   PYTHONPATH="$NATIVE:." python "$study/native.py" replay "$OUT/protected/$arm" --protected
 done
+```
+
+After the earlier replay commands generate the original and placed SSA schedules, compile the donor from the same ordinary plan and project its clocks into the protected export.
+
+```sh
+PYTHONPATH="$NATIVE:." python "$study/native.py" donor "$OUT/donor"
+PYTHONPATH=packages/cpsat_lab:. python "$study/transport.py" \
+  "$OUT/protected" "$OUT/donor/result.ssa.json" "$OUT/transport-fixed"
+PYTHONPATH=packages/cpsat_lab:. python "$study/transport.py" \
+  "$OUT/protected" "$OUT/donor/result.ssa.json" "$OUT/transport-mixed" --mix 26 31
+for arm in transport-fixed transport-mixed; do
+  PYTHONPATH="$NATIVE:." python "$study/native.py" replay "$OUT/$arm" --protected
+done
+PYTHONPATH=packages/cpsat_lab:. python "$study/transport_search.py" \
+  "$OUT/protected/model.pb" "$OUT/transport-mixed" "$OUT/mixed-search" --count 26 31 --budget 2 --optimize
+PYTHONPATH=packages/cpsat_lab:. python "$study/transport_search.py" \
+  "$OUT/protected/model.pb" "$OUT/transport-mixed" "$OUT/open-search" --budget 4 --optimize
+PYTHONPATH=packages/cpsat_lab:. python "$study/transport_search.py" \
+  "$OUT/protected/model.pb" "$OUT/transport-mixed" "$OUT/no-presolve-first" \
+  --count 26 31 --cap 903 --budget 0.25 --without-presolve
 ```
 
 [Bounds by number of retained R7 multiply-adds](choice-service.md) · [Endpoint proof and reproduction](endpoint-floor.md) · [Full and reduced measurements](receipt.json) · [Earlier single-select matcher](../../studies/supplied-affine-select.md)

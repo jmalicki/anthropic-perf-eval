@@ -1,4 +1,4 @@
-"""Export or replay a native model for the full pinned graded input."""
+"""Export or replay the graded input, or compile a protected alternate donor."""
 
 import argparse
 import json
@@ -14,14 +14,45 @@ from verification.kernel_dataflow import check
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("mode", choices=("export", "replay"))
+    ap.add_argument("mode", choices=("export", "replay", "donor"))
     ap.add_argument("out", type=Path)
     ap.add_argument("--protected", action="store_true")
     args = ap.parse_args()
     out = args.out.resolve()
-    out.mkdir(parents=True, exist_ok=True)
     plan = json.loads(Path("docs/studies/stage1-graded-883-plan.json").read_text())
     encoding = plan["incumbent"]["address_encoding"]
+    forms = {f"r3.g{i}": f for i, f in enumerate(encoding)}
+    if args.mode == "donor":
+        from scripts.memory_contract_report import report
+        from scripts.research.greedy_neighbourhood import build_one
+
+        out.mkdir()
+        records = json.loads(Path(__file__).with_name("protected-records.json").read_text())
+        for record in records:
+            if record.get("lookup") == "anchor":
+                record["digit_flow"] = True
+        options = plan["build_options"] | dict(
+            use_greedy=True,
+            address_forms=forms,
+            packet_records=records,
+            greedy_priority="wavefront",
+            greedy_groups_in_flight=32,
+        )
+        built = build_one(plan, options, 16, out, "result", None)
+        if not (
+            built.get("passed")
+            and built.get("proved")
+            and report(Path(built["kernel"]), spec="frame-preserving", layouts="all")["ok"]
+        ):
+            raise ValueError(built.get("error", "donor did not pass both-layout replay and frame checks"))
+        print(
+            json.dumps(
+                dict(cycles=built["cycles"], ssa_sha256=sha256((out / "result.ssa.json").read_bytes()).hexdigest())
+            )
+        )
+        return
+
+    out.mkdir(parents=True, exist_ok=True)
     options = plan["build_options"] | dict(
         rounds=16,
         batch_size=256,
@@ -40,7 +71,7 @@ def main():
         cpsat_random_seed=0,
         cpsat_supplied_affine_select=True,
         force_zero_gap=True,
-        address_forms={f"r3.g{i}": f for i, f in enumerate(encoding)},
+        address_forms=forms,
     )
     if args.protected:
         options["packet_records"] = json.loads(Path(__file__).with_name("protected-records.json").read_text())
