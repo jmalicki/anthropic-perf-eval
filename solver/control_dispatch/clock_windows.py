@@ -118,10 +118,13 @@ def clock_window_bound(arm, capacities, *, issue, horizon, model_horizon=None, c
     """
     if model_horizon is None:
         model_horizon = horizon
-    if any(
-        type(n) is not int or n < minimum
-        for n, minimum in ((horizon, 1), (model_horizon, 1), (checks, 0), (passes, 0))
-    ) or model_horizon < horizon:
+    if (
+        any(
+            type(n) is not int or n < minimum
+            for n, minimum in ((horizon, 1), (model_horizon, 1), (checks, 0), (passes, 0))
+        )
+        or model_horizon < horizon
+    ):
         raise ValueError("invalid clock proof horizon or work limit")
     if issue not in arm.names:
         raise ValueError("tagged issue is absent")
