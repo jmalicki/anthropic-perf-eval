@@ -1,0 +1,119 @@
+{
+  "producer": "5b54b39465270b1b0db545a2cec4d2e8d061f868",
+  "two_slot_retime": {
+    "priority": "first-use",
+    "source_sha256": "89a5e01fc9da8df1eaf2affdb603052d5c59e2b3de1a793b3fef2b4326070796",
+    "digest": "17499abe53be8bc51de1a6b6618be7cdd424e76294cc187b6e87b45a93356d08",
+    "cycles": 923,
+    "audits": [
+      {
+        "overlap_pairs": 29412,
+        "same_tick_pairs": 0
+      },
+      {
+        "overlap_pairs": 29411,
+        "same_tick_pairs": 0
+      }
+    ],
+    "arm": "backward-4",
+    "peak": 1200,
+    "components": 9898,
+    "checked_word_reads": 144620
+  },
+  "full_path_proof": {
+    "7": {
+      "possible_addresses": {
+        "raw": 393316,
+        "d3": 4096,
+        "d5": 8192,
+        "bank_words": 256,
+        "d7": 32768
+      },
+      "final_values": 256,
+      "address_and_value_checks": {
+        "bitvector_checks": 1536,
+        "structurally_identical": 256
+      },
+      "distinct_unsat_queries": 10
+    },
+    "8": {
+      "possible_addresses": {
+        "raw": 393316,
+        "d3": 4096,
+        "d5": 8192,
+        "bank_words": 256,
+        "d7": 32768
+      },
+      "final_values": 256,
+      "address_and_value_checks": {
+        "bitvector_checks": 1536,
+        "structurally_identical": 256
+      },
+      "distinct_unsat_queries": 10
+    }
+  },
+  "bank_binding": [
+    {
+      "banks": "actual",
+      "path": 314,
+      "memory_edges": 24131,
+      "all_edges": 73172,
+      "floor": {
+        "bound": 897,
+        "side": "tail",
+        "threshold": 10,
+        "engine": "flow",
+        "work": 887,
+        "capacity": 1
+      },
+      "greedy": 928
+    },
+    {
+      "banks": "private",
+      "path": 314,
+      "memory_edges": 23651,
+      "all_edges": 72692,
+      "floor": {
+        "bound": 897,
+        "side": "tail",
+        "threshold": 10,
+        "engine": "flow",
+        "work": 887,
+        "capacity": 1
+      },
+      "greedy": 928
+    }
+  ],
+  "literal_materialization": {
+    "replaced": 12,
+    "source": "89a5e01fc9da8df1eaf2affdb603052d5c59e2b3de1a793b3fef2b4326070796",
+    "result": "05bc3d0ce9baa4b99e157e3fadad541a1431daa22f782a95935a3df36808cd8e",
+    "issues": {
+      "load": 1697,
+      "valu": 5212,
+      "alu": 10642,
+      "flow": 875,
+      "store": 372
+    }
+  },
+  "literal_retime": {
+    "priority": "first-use",
+    "source_sha256": "05bc3d0ce9baa4b99e157e3fadad541a1431daa22f782a95935a3df36808cd8e",
+    "digest": "556b4dd7becfe5515225f68ddb8f18a866c935f1ce3a0a75b36e8fd7c08505a8",
+    "cycles": 912,
+    "audits": [
+      {
+        "overlap_pairs": 29412,
+        "same_tick_pairs": 0
+      },
+      {
+        "overlap_pairs": 29411,
+        "same_tick_pairs": 0
+      }
+    ],
+    "arm": "backward-2",
+    "peak": 1169,
+    "components": 9898,
+    "checked_word_reads": 144608
+  }
+}

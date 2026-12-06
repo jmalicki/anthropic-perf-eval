@@ -78,7 +78,7 @@ class Relations:
         self.stats["bitvector_checks"] += 1
 
 
-def verify(source, after, kinds, retained, places, header):
+def verify(source, after, kinds, retained, places, header, *, bank_reads=frozenset()):
     terms = AliasTerms()
     prover = Relations(terms)
     fresh = count()
@@ -99,9 +99,11 @@ def verify(source, after, kinds, retained, places, header):
         memory = initial_memory(header)
         regs = [terms.const(0)] * 1536
         observed = {}
+        stored = {}
         masks = load_demand(tape)
         for tick, bundle in enumerate(tape):
             pending = {}
+            stores = {}
             for engine, slots in bundle.items():
                 for i, op in enumerate(slots):
                     ref = (tick, engine, i)
@@ -115,6 +117,7 @@ def verify(source, after, kinds, retained, places, header):
                             width,
                         )
                         for lane in range(width):
+                            stores[addr + lane] = regs[op[2] + lane]
                             if addr + lane >= slab + 256:
                                 observed[addr + lane] = regs[op[2] + lane]
                         continue
@@ -123,6 +126,16 @@ def verify(source, after, kinds, retained, places, header):
                         pending.update(zip(dest, values, strict=True))
                         continue
                     assert op[0] in ("load", "vload")
+                    if not original and ref in bank_reads:
+                        assert op[0] == "vload"
+                        (start,) = finite[op[2]].values
+                        assert slab <= start <= slab + 256 - 8
+                        # Recover the actual reaching scalar stores, respecting
+                        # the machine's pre-bundle snapshot on a same-tick read.
+                        for lane in range(8):
+                            pending[op[1] + lane] = stored[start + lane]
+                        count_by_kind["bank_words"] += 8
+                        continue
                     old = ref if original else mapping[ref]
                     kind = kinds[old]
                     width = 8 if op[0] == "vload" else 1
@@ -152,7 +165,7 @@ def verify(source, after, kinds, retained, places, header):
                                 raise ValueError((header, old, ref, kind, exc)) from exc
                         result = []
                         for j in range(width):
-                            if kind == "d5" and 3 <= j <= 6:
+                            if kind == "d5" and 3 <= j <= (3 if bank_reads else 6):
                                 for a, location in pairs.items():
                                     word = memory[location + j].const
                                     assert (
@@ -174,6 +187,7 @@ def verify(source, after, kinds, retained, places, header):
                                 result.append(atom())
                         count_by_kind[kind] += len(bases)
                     pending.update((op[1] + j, word) for j, word in enumerate(result))
+            stored.update(stores)
             commit(bundle_effect(bundle, finite, memory, tick=tick), finite, memory)
             for addr, value in pending.items():
                 regs[addr] = value
@@ -203,9 +217,15 @@ def main():
     kinds = {tuple(dest): kind for _, dest, kind in links}
     retained = {tuple(dest): tuple(old) for old, dest, _ in provenance["retained"] if tuple(old) in kinds}
     assert set(retained.values()) == set(kinds) and len(retained) == len(kinds)
-    places = {tuple(row["bits"]): row["relative_word"] for row in plan["best"]["stage"]}
+    banks = {tuple(bank["load"]) for bank in provenance.get("banks", ())}
+    if banks:
+        rows = [row for stage in provenance["stages"] for row in stage["rows"]]
+    else:
+        rows = plan["best"]["stage"]
+    places = {tuple(row["bits"]): row["relative_word"] for row in rows}
+    assert places.keys() == set(record_map().values()) and banks.isdisjoint(retained)
     for header in (7, 8):
-        print(header, json.dumps(verify(source, tape, kinds, retained, places, header)), flush=True)
+        print(header, json.dumps(verify(source, tape, kinds, retained, places, header, bank_reads=banks)), flush=True)
 
 
 if __name__ == "__main__":

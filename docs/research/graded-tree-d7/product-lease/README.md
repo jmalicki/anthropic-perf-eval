@@ -59,3 +59,24 @@ PYTHONPATH=. python "$study/pure_replay.py" "$out/998.json"
 PYTHONPATH=. python "$study/pure_replay.py" "$out/998.json" --grader
 (cd "$retimer" && PYTHONPATH=. python docs/research/vectorize-scalar-users/full.py "$out/998.json" "$out/fixed-998" --arms original --budget 2)
 ```
+
+## A single base and two reusable banks
+
+[PR #817](https://github.com/jmalicki/anthropic-perf-eval/pull/817) stores only the first outgoing pointer in each D5 row. Eight scalar STOREs collect the per-item bases for a group. A VLOAD returns those eight bases as one vector, and two FMAs select the D7 addresses. This fits the entire lookup table and both banks in Indices. Keeping the input Values resident in memory is legal for this implementation.
+
+The resulting **923-cycle** tape passes the same relational proof on both ABIs. At a new bank VLOAD the verifier obtains each of the eight symbolic words from the actual reaching STORE in the emitted program. This covers all 256 bank words. It then proves the original and new D7 and R9 addresses agree on the same branch decisions, and compares all 256 output words. The full emitted counts are 10,642 ALU, 5,212 VALU, 1,685 LOAD, 887 FLOW and 372 STORE.
+
+Even if every group gets its own private bank and scratch reuse is free, the 887 FLOW instructions must issue at least ten ticks before program completion. That gives a floor of **897** for these instruction encodings on the source graph. Giving the groups private banks removes 480 memory edges and leaves the 314-tick dependency path, the 897 bound and the 928-cycle greedy value-graph schedule unchanged. The private-bank model diagnoses memory ordering; the program itself uses two banks.
+
+The port experiment materializes an immediate addition with a literal LOAD whenever the addition has the same proven constant result on both ABIs. It changes 12 FLOW issues into 12 LOAD issues and checks symbolic equality of all written memory before rescheduling. With the same first-use scheduler and scratch reallocator this program reaches **912 cycles**. It passes four seeds per ABI and all nine vendored tests. This experiment concerns the single-base program. The tagged 886 tape remains faster. [Two-slot proof and matched scheduling receipts](single-base.json)
+
+Set `bank` to the output directory of the [single-base producer at 5b54b394](https://github.com/jmalicki/anthropic-perf-eval/tree/5b54b39465270b1b0db545a2cec4d2e8d061f868/docs/research/graded-tree-d7/product-lease). For `verify_tape.py`, use the two-slot tape/provenance pair produced there; the same command accepts the retimed pair when supplied with the updated slot mapping. The bank binding diagnostic uses the schedule before retiming.
+
+```sh
+PYTHONPATH=. python "$s/verify_tape.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$bank/bank-2.json" "$bank/bank-2-provenance.json"
+(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/product-lease/bank_binding.py" "$bank/bank-2.json" "$bank/bank-2-provenance.json")
+PYTHONPATH=. python "$s/literal_port.py" "$bank/bank-2.json" "$out/literal-bank.json"
+(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/first_use_retime.py" "$out/literal-bank.json" "$out/912.json")
+PYTHONPATH=. python "$study/pure_replay.py" "$out/912.json"
+PYTHONPATH=. python "$study/pure_replay.py" "$out/912.json" --grader
+```
