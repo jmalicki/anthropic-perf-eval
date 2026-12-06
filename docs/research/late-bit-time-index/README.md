@@ -32,6 +32,8 @@ improves the 123 global bound or settles H123 even for this mode. The indexed
 model spent the four-unit budget before branching, then reached search in the
 longer run. A solver infeasibility here would still need an independently
 checkable certificate for a proof claim; this experiment produces none.
+The paired runs used OR-Tools 9.15.6755. The receipt transcribes the solver
+stdout returned by the leased process; no separate raw transcript was saved.
 
 As a source-bound sanity check, the archived `result-original` assignment has
 objective 134, chooses all seven original implementations, satisfies every
