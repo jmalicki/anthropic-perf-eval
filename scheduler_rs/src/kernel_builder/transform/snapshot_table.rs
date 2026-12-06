@@ -183,16 +183,30 @@ mod tests {
     use crate::kernel_builder::SsaEmitContext;
     use std::sync::Arc;
 
-    const REGIONS: BenchmarkRegions = BenchmarkRegions { n_nodes: 63, batch_size: 32 };
+    const REGIONS: BenchmarkRegions = BenchmarkRegions { n_nodes: 63, batch_size: 64 };
 
-    fn fixture(store_pressure: bool) -> SsaProgram {
+    fn fixture(stores_per_stream: usize) -> SsaProgram {
         let mut emit = SsaEmitContext::new();
         emit.reserve_zero_vreg();
-        let [tree, values] = [4, 6].map(|offset| {
+        let [tree, indices, values] = [4, 5, 6].map(|offset| {
             let pointer = emit.emit_const_choice(offset);
             emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, offset));
             emit.emit_load(pointer)
         });
+        if stores_per_stream > 0 {
+            let stride = emit.emit_const_choice(1);
+            let values_start = emit.emit_add_imm(values, 16);
+            let mut streams = [(indices, MemRegion::Indices, 0), (values_start, MemRegion::Values, 16)];
+            for i in 0..stores_per_stream {
+                for (addr, region, start) in &mut streams {
+                    emit.set_next_mem_loc(MemLocation::word(*region, *start + i as i64));
+                    emit.emit_store(*addr, indices);
+                    if i + 1 < stores_per_stream {
+                        *addr = emit.emit_alu(Opcode::Add, *addr, stride);
+                    }
+                }
+            }
+        }
         let [lo, hi] = [16, 24].map(|offset| {
             let address = emit.emit_add_imm(tree, offset);
             emit.set_next_mem_loc(MemLocation::block(MemRegion::Tree, offset, VLEN as u32));
@@ -216,15 +230,6 @@ mod tests {
             let entry = emit.emit_load(address);
             emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, (VLEN + index) as i64));
             emit.emit_store(destinations[VLEN + index], entry);
-        }
-        if store_pressure {
-            let sinks = [16, 24].map(|offset| emit.emit_add_imm(values, offset));
-            for i in 0..24 {
-                for (j, addr) in sinks.into_iter().enumerate() {
-                    emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, (16 + j * VLEN) as i64, VLEN as u32));
-                    emit.emit_vstore(addr, [lo, hi][(i + j) % 2]);
-                }
-            }
         }
         SsaProgram {
             ops: emit.ops,
@@ -269,27 +274,49 @@ mod tests {
         }
     }
 
+    fn forced_store_floor(context: &PipelineContext) -> usize {
+        use crate::cpsat_scheduler::bounds::compute_ssa_asap;
+        let release = compute_ssa_asap(&context.ops, &Default::default());
+        let mut stores: Vec<_> = context.ops.iter().filter(|op| op.writes_memory()).map(|op| release[&op.id]).collect();
+        stores.sort_unstable();
+        let ports = Engine::Store.slot_limit();
+        stores.iter().enumerate().map(|(i, &first)| usize::try_from(first).unwrap() + (stores.len() - i).div_ceil(ports)).max().unwrap()
+    }
+
     #[test]
     fn schedules_and_replays_both_routes() {
-        for store_pressure in [false, true] {
-            let program = fixture(store_pressure);
-            let cycles = [false, true].map(|transformed| {
+        for stores_per_stream in [0, 24, 40] {
+            let program = fixture(stores_per_stream);
+            let source_stores: Vec<_> =
+                program.ops.iter().filter(|op| op.writes_memory()).map(|op| op.mem_loc.unwrap()).collect();
+            for (i, loc) in source_stores.iter().enumerate() {
+                assert!(source_stores[..i].iter().all(|earlier| !earlier.may_alias(loc)));
+            }
+            assert_eq!(source_stores.len(), 2 * stores_per_stream + VLEN + 2);
+            let measured = [false, true].map(|transformed| {
                 let mut ctx = context(clone_program(&program), transformed);
                 ctx.run_greedy_pipeline(true).unwrap();
                 if transformed {
                     assert_eq!(ctx.transform_sites, vec![("snapshot-table".into(), 1)]);
                 }
                 replay(&program, &ctx);
-                ctx.final_metrics.cycles
+                let store_count =
+                    ctx.lowered_ops.as_ref().unwrap().iter().filter(|op| op.engine == Engine::Store).count();
+                assert_eq!(store_count, source_stores.len() + if transformed { 4 } else { 0 });
+                (ctx.final_metrics.cycles, forced_store_floor(&ctx))
             });
-            eprintln!("snapshot table store_pressure={store_pressure}, original/forced cycles={cycles:?}");
+            let [(original, _), (forced, forced_floor)] = measured;
+            if stores_per_stream > 0 {
+                assert!(original < forced_floor, "original {original} vs forced floor {forced_floor}");
+            }
+            eprintln!("snapshot table stores_per_stream={stores_per_stream}: original={original}, forced={forced}, forced STORE floor={forced_floor}");
         }
     }
 
     #[test]
     fn refuses_unproved_observers_and_protected_storage() {
         use crate::kernel_builder::memory_contract::{FinalRule, RegionRule};
-        let mut original = fixture(false);
+        let mut original = fixture(0);
         let mut strict = benchmark::frame_preserving();
         strict.regions.insert(benchmark::TREE.into(), RegionRule::new(FinalRule::Preserved, false));
         let (retained, outcome) =
@@ -314,8 +341,8 @@ mod tests {
         use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, CpsatTuning, SymmetryRows};
         use crate::kernel_builder::pipeline::CpSatPipelineConfig;
 
-        for store_pressure in [false, true] {
-            let program = fixture(store_pressure);
+        for stores_per_stream in [0, 24, 40] {
+            let program = fixture(stores_per_stream);
             let cycles = [false, true].map(|transformed| {
                 let mut ctx = context(clone_program(&program), transformed);
                 ctx.config.compiler.enable_valu_shift = false;
@@ -341,13 +368,13 @@ mod tests {
                 let cycles = ctx.final_metrics.cycles;
                 let extra = ctx.cpsat_extra.unwrap();
                 let (stats, status) = extra.solve.unwrap();
-                eprintln!("snapshot table store_pressure={store_pressure}, transformed={transformed}, cycles={cycles}, bound={:?}, status={status:?}, deterministic_time={}", extra.lb_cycles, stats.deterministic_time);
+                eprintln!("snapshot table stores_per_stream={stores_per_stream}, transformed={transformed}, cycles={cycles}, bound={:?}, status={status:?}, deterministic_time={}", extra.lb_cycles, stats.deterministic_time);
                 cycles
             });
             let original_wins = cycles[0] <= cycles[1];
-            assert_eq!(original_wins, store_pressure);
+            assert_eq!(original_wins, stores_per_stream > 0);
             eprintln!(
-                "snapshot table store_pressure={store_pressure}, selected={}",
+                "snapshot table stores_per_stream={stores_per_stream}, selected={}",
                 if original_wins { "original" } else { "snapshot" }
             );
         }
