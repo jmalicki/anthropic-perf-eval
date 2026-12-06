@@ -139,7 +139,7 @@ pub(crate) struct StaticPaths {
 /// # Returns
 /// Heads and tails indexed like `ops`.
 pub(crate) fn static_paths(ops: &[SsaOp], zero_latency_out: &HashSet<usize>) -> StaticPaths {
-    dependency_paths(ops, zero_latency_out, |_, _| true).expect("dependency graph has a cycle")
+    dependency_paths(ops, zero_latency_out, None, |_, _| true).expect("dependency graph has a cycle")
 }
 
 /// The projection has two graphs so no path can use one implementation to strengthen
@@ -151,21 +151,59 @@ pub(crate) fn projected_paths(
     zero_latency_out: &HashSet<usize>,
 ) -> Option<StaticPaths> {
     if expansion.is_none() && omitted.is_empty() {
-        return dependency_paths(ops, zero_latency_out, |_, _| true);
+        return dependency_paths(ops, zero_latency_out, None, |_, _| true);
     }
     let owner = |i: usize| expansion.and_then(|e| e.optional[i].as_ref());
     let retained = |i| !omitted.contains(&i) && !matches!(owner(i), Some(Optional::Producer { .. }));
+    // An active predecessor in every implementation can constrain a common join,
+    // even when no individual predecessor is mandatory. The same rule in
+    // reverse applies to an output consumed in every implementation.
+    if let Some(e) = expansion.filter(|e| !e.groups.is_empty()) {
+        let compatible = |p: usize, s: usize| {
+            retained(p) && retained(s) && !matches!((owner(p), owner(s)),
+                (Some(Optional::Impl { g: a, k: x }), Some(Optional::Impl { g: b, k: y })) if a == b && x != y)
+        };
+        if let Some(paths) = dependency_paths(ops, zero_latency_out, Some(e), compatible) {
+            return Some(paths);
+        }
+    }
+    // Alternative dependency orders can make the union cyclic. Its simpler
+    // guarded projections still give independently valid distances.
     let keep = |p, s, boundary| {
         retained(p) && retained(s) && (owner(boundary).is_none() || owner(p) == owner(s))
     };
-    let head = dependency_paths(ops, zero_latency_out, |p, s| keep(p, s, p))?.head;
-    let tail = dependency_paths(ops, zero_latency_out, |p, s| keep(p, s, s))?.tail;
+    let head = dependency_paths(ops, zero_latency_out, None, |p, s| keep(p, s, p))?.head;
+    let tail = dependency_paths(ops, zero_latency_out, None, |p, s| keep(p, s, s))?.tail;
     Some(StaticPaths { head, tail })
+}
+
+/// For any active job, every mandatory neighbor and every neighbor in its own
+/// implementation is present. For another group, one implementation is present:
+/// within each arm take the largest known lag, then take the cheapest arm.
+/// An arm without an edge contributes zero. The argument works in either direction.
+fn adjacent_floor(values: &[i64], edges: &[(usize, i64)], node: usize, choices: Option<&Expansion>) -> i64 {
+    let Some(expansion) = choices else {
+        return edges.iter().map(|&(p, lag)| values[p] + lag).max().unwrap_or(0);
+    };
+    let mut floor = 0;
+    let mut alternatives: BTreeMap<usize, Vec<i64>> = BTreeMap::new();
+    for &(p, lag) in edges {
+        let distance = values[p] + lag;
+        let neighbor = expansion.optional[p].as_ref();
+        if neighbor.is_none() || neighbor == expansion.optional[node].as_ref() {
+            floor = floor.max(distance);
+        } else if let Some(&Optional::Impl { g, k }) = neighbor {
+            let arms = alternatives.entry(g).or_insert_with(|| vec![0; expansion.groups[g].implementations.len()]);
+            arms[k] = arms[k].max(distance);
+        }
+    }
+    alternatives.values().filter_map(|arms| arms.iter().min()).copied().fold(floor, i64::max)
 }
 
 fn dependency_paths(
     ops: &[SsaOp],
     zero_latency_out: &HashSet<usize>,
+    choices: Option<&Expansion>,
     keep: impl Fn(usize, usize) -> bool,
 ) -> Option<StaticPaths> {
     let n = ops.len();
@@ -211,15 +249,11 @@ fn dependency_paths(
     }
     let mut head = vec![0i64; n];
     for &i in &order {
-        for &(p, l) in &preds[i] {
-            head[i] = head[i].max(head[p] + l);
-        }
+        head[i] = adjacent_floor(&head, &preds[i], i, choices);
     }
     let mut tail = vec![0i64; n];
     for &i in order.iter().rev() {
-        for &(s, l) in &succs[i] {
-            tail[i] = tail[i].max(tail[s] + l);
-        }
+        tail[i] = adjacent_floor(&tail, &succs[i], i, choices);
     }
     Some(StaticPaths { head, tail })
 }
