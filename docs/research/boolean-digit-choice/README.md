@@ -53,4 +53,4 @@ for arm in original open open-floor placed; do
 done
 ```
 
-[Endpoint proof and reproduction](endpoint-floor.md) · [Full and reduced measurements](receipt.json) · [Earlier single-select matcher](../../studies/supplied-affine-select.md)
+[Bounds by number of retained R7 multiply-adds](choice-service.md) · [Endpoint proof and reproduction](endpoint-floor.md) · [Full and reduced measurements](receipt.json) · [Earlier single-select matcher](../../studies/supplied-affine-select.md)
