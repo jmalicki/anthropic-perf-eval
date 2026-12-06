@@ -10,6 +10,8 @@ pub(super) struct PacketTable {
     pub levels: usize,
     pub offset: usize,
     pub aligned: bool,
+    pub reverse_rows: bool,
+    pub unit_carry: bool,
     /// Explicit physical slots for the parent, left child and right child.
     pub fields: [usize; 3],
     pub region: MemRegion,
@@ -316,6 +318,12 @@ pub struct PacketRecord {
     /// words are padding. A 4-word D3 record table lets bilinear D5 placements exist
     /// (docs/research/chain-layout-plan.md, stage 1).
     pub stride: Option<usize>,
+    /// Place plain records in descending ordinal order within the same storage band.
+    #[serde(default)]
+    pub reverse_rows: bool,
+    /// Use ADD or SUB for an outgoing affine carry whose multiplier is exactly +1 or -1.
+    #[serde(default)]
+    pub unit_carry: bool,
     /// Store the whole table in tree memory at this heap offset (`offset` must then be 0),
     /// overwriting tree words that only setup reads. Permanent placement needs a memory
     /// contract that may write the tree. Set tree_resident_restore to borrow the original
@@ -370,7 +378,7 @@ impl PacketRecord {
     pub(super) fn table(&self, batch_size: usize) -> PacketTable {
         PacketTable {
             depth: self.depth, levels: if self.shared.is_some() { 3 } else { 2 },
-            offset: self.tree_resident.unwrap_or(self.offset), aligned: false,
+            offset: self.tree_resident.unwrap_or(self.offset), aligned: false, reverse_rows: self.reverse_rows, unit_carry: self.unit_carry,
             fields: self.fields, anchor: self.anchor, shared: self.shared, lookbehind: self.lookbehind,
             region: match (self.tree_resident, self.lease_values) {
                 (Some(_), _) => MemRegion::Tree,
@@ -445,15 +453,32 @@ impl PacketTable {
         }
     }
 
-    /// Cancel the even part of the source stride before modular division.
-    pub(super) fn carry_scale_terms(self, target_stride: u32, levels: usize) -> Option<(u32, u32)> {
-        let old_stride = self.stride() as u32;
+    pub(super) fn signed_stride(self) -> i64 {
+        let width = self.stride() as i64;
+        if self.reverse_rows { -width } else { width }
+    }
+
+    /// The address of ordinal zero relative to the table's runtime storage base.
+    pub(super) fn carry_origin(self) -> i64 {
+        self.start_offset() + (self.row_position(0) * self.stride()) as i64
+    }
+
+    /// Reversal is its own inverse, so physical and logical row ordinals use the same map.
+    pub(super) fn row_position(self, ordinal: usize) -> usize {
+        if self.reverse_rows { self.parents() - 1 - ordinal } else { ordinal }
+    }
+
+    /// Cancel the even part of the signed source stride before modular division.
+    pub(super) fn carry_scale_terms(self, target_stride: i64, levels: usize) -> Option<(u32, u32)> {
+        let old_stride = self.signed_stride();
         if old_stride == 0 {
             return None;
         }
-        let even = old_stride.trailing_zeros();
-        let numerator = target_stride << levels;
-        (numerator.trailing_zeros() >= even).then(|| (numerator >> even, old_stride >> even))
+        let even = old_stride.unsigned_abs().trailing_zeros();
+        let span = 1i64.checked_shl(levels.try_into().ok()?)?;
+        let numerator = target_stride.checked_mul(span)?;
+        (numerator.unsigned_abs().trailing_zeros() >= even)
+            .then(|| ((numerator >> even) as u32, (old_stride >> even) as u32))
     }
 
     pub fn stored_words(self) -> usize {
@@ -523,6 +548,18 @@ impl PacketTable {
     /// Wholly in tree memory, no lease (`PacketRecord::tree_resident`).
     pub(super) fn is_tree_resident(self) -> bool {
         self.region == MemRegion::Tree && self.tree_lease.is_none()
+    }
+
+    /// A tree-resident table whose visits use a single affine base and row stride.
+    pub(super) fn is_linear_tree_carry(self) -> bool {
+        self.is_tree_resident()
+            && self.levels == 2
+            && self.anchor.is_none()
+            && self.shared.is_none()
+            && self.bilinear.is_none()
+            && !self.lookbehind
+            && !self.terminal_two_hop
+            && !self.two_hop_stored_prefix
     }
 
     /// Heap words (half-open) this table holds in tree memory: a tree lease's band, or every
@@ -935,7 +972,7 @@ impl SsaTickTockKernelBuilder {
                     self.emit.emit_alu_into(Opcode::Add, copied[word], self.zero_vreg.unwrap(), lane);
                     continue;
                 }
-                let parent = word / table.stride();
+                let parent = table.row_position(word / table.stride());
                 let field = word % table.stride();
                 let pointer = table.anchor.and_then(|anchor| anchor.target_child(field));
                 if table.writes_through(word) {
@@ -949,7 +986,7 @@ impl SsaTickTockKernelBuilder {
                         (MemRegion::Tree, (1i64 << (table.depth + 2)) - 1 + (4 * parent + child) as i64)
                     } else {
                         let target = target.expect("validated anchor has a target packet table");
-                        let (region, offset) = target.storage_at(target.stride() * (4 * parent + child));
+                        let (region, offset) = target.storage_at(target.stride() * target.row_position(4 * parent + child));
                         (region, offset as i64 - target.read_prefix() as i64)
                     };
                     let mut source = self.packet_storage_base(region);
@@ -1149,7 +1186,7 @@ mod tree_span_tests {
 
     fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
         PacketTable {
-            depth: 5, levels: 2, offset, aligned: false, fields: [0, 1, 2], region,
+            depth: 5, levels: 2, offset, aligned: false, reverse_rows: false, unit_carry: false, fields: [0, 1, 2], region,
             lookbehind: false, anchor: None, shared: None, tree_lease, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false,
         }
     }
