@@ -148,3 +148,23 @@ def test_native_signed_product_parent_discovery_and_replay(tmp_path, depth, batc
             build_tick_tock_kernel_ssa(
                 **args_to_build_kwargs(**(options | {"packet_records": incompatible})), emit_only=True
             )
+
+
+def test_terminal_scratch_rejects_scattered_signed_product_rows():
+    from solver.count_bounds.record_layouts import propose
+
+    options = _options(
+        packet_records=None,
+        forest_height=6,
+        batch_size=168,
+        rounds=12,
+        select_bit_source="path",
+        greedy_barriers="none",
+        greedy_groups_in_flight=8,
+    )
+    _, recipes = propose(options, depth_filter=3)[3]
+    records = recipes["signed-product/parent-cursor"]["packet_records"]
+    kwargs = args_to_build_kwargs(**(options | {"packet_records": records}))
+    build_tick_tock_kernel_ssa(**kwargs, emit_only=True)
+    with pytest.raises(ValueError, match="shallow scratch selection needs a terminal packed"):
+        build_tick_tock_kernel_ssa(**kwargs, emit_only=True, _shallow_scratch_groups=[0])
