@@ -39,6 +39,36 @@ the comparator and
 `c099c369d019eb61316ba580d47e84d52b8ab26ebf4919411df602341eb6d977` with
 the clock link.
 
+## Tight-credit clock propagation
+
+With horizon 882 and tight terminal credit required in both arms, CP-SAT
+reported the following domains on the original variables.
+
+| Clock | Composite and terminal staircase | With launch link |
+| --- | --- | --- |
+| c1 | 0–2 | 0 |
+| c24 | 1–680 | 1 |
+| c875 | 2–681 | 2 |
+| c22 | 0–218 | 0–1 |
+| c23 | 1–799 | 1–2 |
+| c2 | 0–88 | 2–88 |
+| c3 | 1–215 | 3–215 |
+
+The two clock-domain runs used 2.067939 and 2.109050 deterministic units
+with the same requested two-unit limit. Both returned UNKNOWN. The counters
+include probing, with 8,426 and 8,430 branches respectively. These are
+conditional clock domains. The full model still has a certified floor of 882
+and the replayed 883 incumbent.
+
+The separate escape query requires `c24 >= 2` under the same horizon and
+tight-credit conditions. The comparator returned UNKNOWN after 2.074454
+deterministic units. The launch link proved the query INFEASIBLE in
+0.00000013 deterministic units without branching. With the original
+objective and all queries removed, both arms returned UNKNOWN after
+2.006763 deterministic units with no incumbent or bound callback. The
+external certificate and checked source hint therefore still give the
+strongest interval, 882–883. [Paired measurements](terminal-launch-link-receipt.jsonl)
+
 ## Reproduction
 
 Use OR-Tools 9.15.6755 from the project environment. The first command

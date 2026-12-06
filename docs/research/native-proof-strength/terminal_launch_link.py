@@ -43,7 +43,9 @@ def build(raw):
         == [(r["k"], r["stores_880"], r["stores_881"]) for r in proof["tight_terminal_cases"]],
         "terminal cases differ from launch proof",
     )
-    _, _, model = verified_candidates(raw, json.loads((HERE / "composite-rows.json").read_text()))
+    source, _, model = verified_candidates(raw, json.loads((HERE / "composite-rows.json").read_text()))
+    original_hint = hint_values(source)
+    require(original_hint[goal] == 883 and not replay(source, original_hint)["violations"], "invalid source hint")
     hint = dict(enumerate(hint_values(model)))
     short = equality_flag(model, "terminal_launch_h882", [(goal, 1)], 882, hint)
     terms = []
@@ -67,6 +69,13 @@ def build(raw):
     for name, (index, lower, upper) in indices.items():
         linear(candidate, f"terminal_launch_{name}", [(index, 1)], lower, upper, short)
         candidate.constraints[-1].enforcement_literal.append(tight)
+    require(
+        candidate.variables == model.variables
+        and candidate.objective == model.objective
+        and candidate.solution_hint == model.solution_hint
+        and list(candidate.constraints[: len(model.constraints)]) == list(model.constraints),
+        "launch link changed the comparator",
+    )
     require(
         all(not replay(p, hint_values(p))["violations"] for p in (model, candidate)),
         "full original hint does not extend",
