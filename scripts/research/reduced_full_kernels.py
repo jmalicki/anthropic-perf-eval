@@ -100,6 +100,7 @@ def run(out, height, batch, rounds, mode, *, seeds=SEEDS, scheduler_args=None):
             'allocated_scratch_words': max_addr + 1 if max_addr is not None else None,
             'dataflow_proved': True, 'reference_passed': True, 'write_frame_passed': True,
             'schedule_cycles': schedule.get('total_cycles'), 'lb_cycles': schedule.get('lb_cycles'),
+            'lb_scope': schedule.get('lb_scope') if schedule.get('lb_scope_version') == 1 else None,
             'kernel': kernel.name, 'ssa': ssa.name}
 
 

@@ -6,6 +6,12 @@ The native model fixes this emission but retains its ordinary scheduling and ins
 
 A later formulation study closes this export at **79 cycles**. The native backend emitted a checked 79-bundle tape, matching the lower bound in the original-model arm below. [Optional ALU windows and physical replay](../native-proof-strength/optional-windows.md)
 
+## The existing compiler floor
+
+The ordinary generator command below with `--cpsat-makespan-rows none` reproduces the archived protobuf byte for byte. Changing that option to `--cpsat-makespan-rows floor` adds the single unconditional row `makespan_ge_static_headtail` with `makespan >= 79`. The LOAD cohort contains 32 mandatory issues released at cycle 51 or later. Each issue has at least 12 subsequent cycles before the end, so capacity two gives the bound `51 + ceil(32 / 2) + 12 = 79`.
+
+The native export regression pairs this case with a height-4, batch-16, one-round control. The control adds only its existing 17-cycle temporal floor. Both comparisons check that deleting the one floor row recovers the `none` model, including the objective and hint. [Export regression](../../../tests/test_cpsat_tuning.py)
+
 ## Implication and root observation
 
 The candidate adds a row for every distinct two-step path of unconditional `prec_raw` unit lower bounds. The inequalities `c_mid >= c_first + 1` and `c_last >= c_mid + 1` imply `c_last >= c_first + 2`. For example, the existing `c0 → c3 → c7` rows imply `c7 >= c0 + 2`. The script checks the exact row type, coefficients, domain, and absence of enforcement before using an edge. It found 663 such direct edges and added 756 deduplicated two-hop rows. Every added row is implied by the original model, so the full feasible assignment set and objective are unchanged.
