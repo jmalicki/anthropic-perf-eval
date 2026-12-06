@@ -26,10 +26,20 @@ To fit unchanged arithmetic work in 860 cycles, startup needs at least 50 lanes 
 
 Under the additional constraint that all original physical scratch version order is preserved, the unchanged engine work yields stronger windows. At 888 cycles, the literal tape has 1,551 LOADs due in ticks 0–774, with room for 1,550. At 880 cycles, the 32-relay tape has 91 FLOW issues due in ticks 0–89, with room for 90. Thus the respective lower bounds are 889 and 881 under that physical assumption. These two windows treat grants as ordinary after-bundle writes with no slot charge and freely movable dates.
 
+## Physical control
+
+One CP-SAT solve on the 32-relay tape found 13 fusions using a radius of 12 ticks around their original bundles. It moved 263 existing VALU issues and one fused octet. All other operations and grant dates stayed fixed. The solve used 0.0016887764 deterministic units. The verified control still has 945 bundles, with 10,342 ALU and 5,156 VALU issues. With the 32 exact R7 grants, symbolic replay matches every final memory word written by either tape under both headers, including Indices. Four seeded reference replays per header also pass.
+
 ## Replay
 
 The [checker](revector_prefix.py) recreates and hashes both source tapes, checks every octet, recomputes both dependency graphs, and emits the [structured receipt](revector-prefix-receipt.json). It runs without a scheduler build or a solver.
 
 ```sh
 PYTHONPATH=. uv run --locked python docs/research/shared-d7-staging/revector_prefix.py
+```
+
+The [control replay](revector_control.py) verifies and materializes the [recorded assignment](revector-control-receipt.json), then runs the conditional memory checks.
+
+```sh
+PYTHONPATH=. uv run --locked python docs/research/shared-d7-staging/revector_control.py
 ```
