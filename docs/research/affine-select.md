@@ -36,7 +36,17 @@ retaining all four original arm computations also favored the alternate:
 original 20/20 at .050049d, forced 18/18 at .055022d, and open 18/18 at
 .060109d, all optimal. Each schedule passed per-tick engine-capacity checks;
 the original reached all six VALU slots and the single FLOW slot.
-These are fixed native SSA programs, not compiled full packet kernels. A new
-pressure variant whose stream continuations consume the selected result remains
-to be measured. [First hosted log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47581578746/job/145867072503),
-[all-arms-live log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47582985976/job/145871564674).
+These are fixed native SSA programs, not compiled full packet kernels.
+
+In a further variant, six mandatory arithmetic streams each depend on the
+selected value before a 12-FMA continuation. All four original arms remain
+independently observed. With the same settings and 2d configured per arm,
+original returned feasible 29/bound 27 at 1.6261d, forced affine 29/bound 27
+at 1.7541d, and open 29/bound 26 at 1.8401d. The first two report a wall-clock
+backstop and the third reports early stop; all three are incomplete. Every
+returned schedule passed the per-tick issue-capacity check, and full-memory
+replay passed both implementations. This does not establish a winner.
+
+[First hosted log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47581578746/job/145867072503),
+[all-arms-live log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47582985976/job/145871564674),
+[gated-stream log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47584222160/job/145875459613).
