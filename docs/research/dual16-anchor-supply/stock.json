@@ -1,0 +1,85 @@
+{
+  "components": 9744,
+  "checked_word_reads": 145488,
+  "cycles": 889,
+  "peak_live_words": 1382,
+  "synchronous_shifts": 1,
+  "priority": "reallocated-backward-4",
+  "memory_source": "audited two-ABI compact frontier",
+  "instruction_sha": "6a90c576244f25b7e1a7b6f010fa4b573dcf15c893464316dc7a9f7668141d4d",
+  "policy": "stock",
+  "source_sha256": "e661c7490379ff60f0dc09039cdd0b3f4671aa6902bbb67b740b9c6139671523",
+  "source_cycles": 939,
+  "source_issues": {
+    "alu": 10510,
+    "flow": 860,
+    "load": 1720,
+    "store": 621,
+    "valu": 5193
+  },
+  "emitted_issues": {
+    "alu": 10518,
+    "flow": 860,
+    "load": 1720,
+    "store": 621,
+    "valu": 5192
+  },
+  "emitted_ordered_sha256": "ff4f57c1c88cbadee419d838be1406b5d1322ed1a4e75625c4da38294c7971ae",
+  "emitted_canonical_sha256": "6a90c576244f25b7e1a7b6f010fa4b573dcf15c893464316dc7a9f7668141d4d",
+  "clock_vector_sha256": "eb586cdd5d9adfad076d6385aedc6b60ce7428a108e5d646bc08f233112fe1eb",
+  "memory_rows": 44902,
+  "memory_receipt_sha256": "583700d54a8832ff5cfc2eb21e94a75f7829d2d18657d304c3cc1a5fdff89b6c",
+  "memory_audit": [
+    {
+      "overlap_pairs": 63108,
+      "same_tick_pairs": 31
+    },
+    {
+      "overlap_pairs": 63108,
+      "same_tick_pairs": 31
+    }
+  ],
+  "symbolic_memory_equal": true,
+  "physical_replay": [
+    {
+      "header_words": 7,
+      "seed": 1,
+      "cycles": 889
+    },
+    {
+      "header_words": 7,
+      "seed": 67,
+      "cycles": 889
+    },
+    {
+      "header_words": 7,
+      "seed": 123,
+      "cycles": 889
+    },
+    {
+      "header_words": 7,
+      "seed": 9241,
+      "cycles": 889
+    },
+    {
+      "header_words": 8,
+      "seed": 1,
+      "cycles": 889
+    },
+    {
+      "header_words": 8,
+      "seed": 67,
+      "cycles": 889
+    },
+    {
+      "header_words": 8,
+      "seed": 123,
+      "cycles": 889
+    },
+    {
+      "header_words": 8,
+      "seed": 9241,
+      "cycles": 889
+    }
+  ]
+}

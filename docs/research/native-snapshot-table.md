@@ -13,15 +13,23 @@ scalar selects. The second packet address also needs scalar arithmetic.
 The scratch allocator assigns both saved vectors and the result through the
 ordinary pipeline.
 
-The pass checks the active memory contract and proves original addresses
-against the Tree windows on both layouts. Each generated access advertises
+The pass checks the active memory contract and proves the bounds of every
+memory access on both layouts. It verifies the footprint of each possible
+observer of the Tree windows against its actual address, including
+observers that run before staging. The base can come from a scalar
+header load or the Tree pointer lane of an entry header vector load.
+Each generated access advertises
 its exact block or the pair of possible selected blocks. The ordinary
 dependency pass orders the snapshot reads before staging and both staging
 stores before the conditional packet load. The selected load and a restore
 may share a bundle because bundle loads observe memory before stores
 commit. A later original observer reads the restored packet. An unproved
-overlap, potentially trapping or externally observed instruction, or a
-contract forbidding restoration makes the program ineligible.
+overlap, possible fault, independent scheduling constraint, or contract
+that forbids even a temporary overwrite makes the program ineligible.
+A fault could expose the Tree before the restore commits. The pass
+also checks the scheduler's constant menu order and authenticates
+every tagged supplier, including duplicates that could survive removal
+of an earlier supplier.
 
 ## Relation to the seven-field producer
 
@@ -79,14 +87,14 @@ bounds. Taking the maximum over the individual SSA release times tightens
 the STORE floors to 34 and 50. The test computes these floors from the
 forced graph and checks the exact lowered STORE counts.
 
-## A joint CP-SAT choice
+## Requirements for a joint CP-SAT choice
 
-The existing alternative-group formulation can gate typed memory edges.
-It already uses each endpoint’s presence literal for RAW, WAR, and WAW
-constraints. The packet-field lease test validates each projected source order
-and supplies its edges to the solver. The scheduler now drops optional memory
-edges from unconditional bounds and discards edges to absent nodes after it
-resolves a choice. A standalone test exercises both resolutions with an
+The selected replay in the table is a comparison of separately compiled
+fixed routes. The snapshot transform currently exposes only those
+routes. The existing scheduler gates RAW, WAR, and WAW constraints
+with each optional endpoint’s presence literal, drops those edges from
+unconditional bounds, and keeps only the selected effects in the resolved
+program. A standalone scheduler test exercises both resolutions with an
 unchanged mandatory memory edge and a guarded staging edge.
 
 The normal alternative-group interface still requires each output VReg to

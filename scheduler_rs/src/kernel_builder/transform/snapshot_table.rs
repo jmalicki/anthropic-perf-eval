@@ -3,7 +3,7 @@
 use crate::kernel_builder::memory_contract::{benchmark, check_store_legality, MemoryContract, RegionMap};
 use crate::kernel_builder::pipeline::passes::transform::TransformOutcome;
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{ConstEncoding, Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::graph::SsaGraph;
 use super::surgery::{Finished, Stamp, Surgery};
@@ -49,7 +49,9 @@ fn find_site(graph: &SsaGraph<'_>, at: usize) -> Option<Site> {
         output[lane] = dst;
     }
     let input = input?;
-    if input[0] == input[1] || input.iter().any(|&v| !graph.def_index(v).is_some_and(|index| index < at)) {
+    if input[0] == input[1]
+        || input.iter().any(|&v| !v.is_vector() || !graph.def_index(v).is_some_and(|index| index < at))
+    {
         return None;
     }
     Some(Site { at, predicate, input, output })
@@ -84,6 +86,13 @@ pub(crate) fn apply(
     }
     if program.ops.iter().any(|op| {
         op.trace_id.is_some()
+            || op.live_out
+            || op.earliest_issue.is_some()
+            || !op.vselect_only_deps.is_empty()
+            || !op.fma_only_deps.is_empty()
+            || op.packet_address_alternative
+            || op.vstore_padding != 0
+            || op.engine == Engine::Barrier
             || matches!(
                 op.opcode,
                 Opcode::Div
@@ -94,14 +103,32 @@ pub(crate) fn apply(
                     | Opcode::Halt
                     | Opcode::Pause
                     | Opcode::DebugPrint
+                    | Opcode::Barrier
+                    | Opcode::SelectChoice
+                    | Opcode::DemandedPacketSelect
             )
     }) {
-        return unchanged(program, "requires straight-line SSA without traps or tracing".into());
+        return unchanged(
+            program,
+            "requires a closed, unplaced straight-line program without trapping or guarded operations".into(),
+        );
     }
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     let Some(site) = (0..program.ops.len()).find_map(|at| find_site(&graph, at)) else {
         return unchanged(program, "no live packed row of scalar selects".into());
     };
+    // The scheduler dispatches the first two menu entries to LOAD and FLOW,
+    // regardless of the enumeration variants. Then the bounded memory query
+    // proves the actual values and authenticates all tagged suppliers.
+    if !program.ops.iter().all(|op| match (op.opcode, op.const_alternatives.as_deref()) {
+        (Opcode::ConstChoice, Some([ConstEncoding::Load, ConstEncoding::AddImm { .. }, alu @ ..])) => {
+            alu.iter().all(|entry| entry.alu_opcode().is_some())
+        }
+        (Opcode::ConstChoice, _) => false,
+        (_, menu) => menu.is_none(),
+    }) {
+        return unchanged(program, "requires canonical constant encoding menus".into());
+    }
     let proof = match TemporaryMemory::analyze_bounded(&program, nodes, batch) {
         Ok(proof) => proof,
         Err(reason) => return unchanged(program, reason.0),
@@ -111,7 +138,8 @@ pub(crate) fn apply(
     let Some(tree) = program.ops[..site.at]
         .iter()
         .filter_map(|op| op.dest)
-        .find(|&v| facts.address(&graph, v) == Some(Address { word: layout.tree_word, offset: 0 }))
+        .flat_map(|v| std::iter::once(v).chain(graph.group_lanes(v).into_iter().flatten().copied()))
+        .find(|&v| v.is_scalar() && facts.address(&graph, v) == Some(Address { word: layout.tree_word, offset: 0 }))
     else {
         return unchanged(program, "no available Tree base".into());
     };
@@ -319,6 +347,21 @@ mod tests {
     }
 
     #[test]
+    fn accepts_an_entry_header_vector_lane_as_the_tree_supplier() {
+        let source = fixture(0);
+        let layout = MemoryLayout::problem_with_tree(REGIONS.n_nodes, REGIONS.batch_size);
+        let (header, _) = super::super::header_read::apply_header_read(clone_program(&source), layout).unwrap();
+        assert!(!header
+            .ops
+            .iter()
+            .any(|op| { op.opcode == Opcode::Load && op.mem_loc == Some(MemLocation::word(MemRegion::Header, 4)) }));
+        let mut ctx = context(header, true);
+        ctx.run_greedy_pipeline(true).unwrap();
+        assert_eq!(ctx.transform_sites, vec![("snapshot-table".into(), 1)]);
+        replay(&source, &ctx);
+    }
+
+    #[test]
     fn refuses_unproved_observers_and_protected_storage() {
         use crate::kernel_builder::memory_contract::{FinalRule, RegionRule};
         let mut original = fixture(0);
@@ -337,6 +380,60 @@ mod tests {
             apply(original, REGIONS.n_nodes, REGIONS.batch_size, &benchmark::frame_preserving(), &REGIONS).unwrap();
         assert_eq!(outcome.sites, 0);
         assert!(outcome.refused.unwrap().contains("no proven footprint"));
+    }
+
+    #[test]
+    fn refuses_a_possible_fault_after_staging() {
+        let mut program = fixture(0);
+        let predicate = program
+            .ops
+            .iter()
+            .find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Values, 0)) && op.opcode == Opcode::Load)
+            .unwrap()
+            .dest
+            .unwrap();
+        let observer =
+            program.ops.iter_mut().find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Tree, 0))).unwrap();
+        observer.srcs[0] = Operand::VReg(predicate);
+        let (_, outcome) =
+            apply(program, REGIONS.n_nodes, REGIONS.batch_size, &benchmark::frame_preserving(), &REGIONS).unwrap();
+        assert_eq!(outcome.sites, 0);
+        assert!(outcome.refused.unwrap().contains("possible out-of-bounds"));
+    }
+
+    #[test]
+    fn refuses_malformed_menus_and_counterfeit_constant_suppliers() {
+        for malformed_menu in [false, true] {
+            let mut program = fixture(0);
+            if malformed_menu {
+                let literal = program.ops.iter_mut().find(|op| op.produces_constant == Some(4)).unwrap();
+                literal.const_alternatives.as_mut().unwrap().push(ConstEncoding::Load);
+            } else {
+                let pointer = program
+                    .ops
+                    .iter_mut()
+                    .find(|op| op.mem_loc == Some(MemLocation::word(MemRegion::Header, 4)))
+                    .unwrap();
+                // The earlier real 4 does not authenticate this duplicate tag.
+                pointer.produces_constant = Some(4);
+            }
+            let (_, outcome) =
+                apply(program, REGIONS.n_nodes, REGIONS.batch_size, &benchmark::frame_preserving(), &REGIONS).unwrap();
+            assert_eq!(outcome.sites, 0);
+            let expected = if malformed_menu { "canonical constant" } else { "authenticated constant" };
+            assert!(outcome.refused.unwrap().contains(expected));
+        }
+    }
+
+    #[test]
+    fn refuses_independent_ordering_at_the_row() {
+        let mut program = fixture(0);
+        let select = program.ops.iter_mut().find(|op| op.opcode == Opcode::Select).unwrap();
+        select.earliest_issue = Some(40);
+        let (_, outcome) =
+            apply(program, REGIONS.n_nodes, REGIONS.batch_size, &benchmark::frame_preserving(), &REGIONS).unwrap();
+        assert_eq!(outcome.sites, 0);
+        assert!(outcome.refused.unwrap().contains("unplaced"));
     }
 
     #[cfg(feature = "cpsat")]

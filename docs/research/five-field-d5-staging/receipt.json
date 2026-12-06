@@ -1,0 +1,90 @@
+{
+  "baseline_prefix_counts": {
+    "alu": 728,
+    "flow": 75,
+    "load": 142,
+    "store": 34,
+    "valu": 413
+  },
+  "controls": {
+    "independent_prefix": {
+      "added_anchor_rematerializations": 0,
+      "checked_live_prefix_reads_in_new_records": 0,
+      "cycles": 75,
+      "issue_counts": {
+        "alu": 783,
+        "flow": 75,
+        "load": 142,
+        "store": 42,
+        "valu": 413
+      },
+      "ordered_prefix_sha256": "b2be301b3ad447ba8a70948e365bd2dd63dcbe61f4d2b6be6597331808a6e8f0",
+      "peak_live_scratch_words": 735,
+      "pinned_liveout_words": 0,
+      "wide_stage_ticks": {
+        "0": 37,
+        "1": 37,
+        "2": 38,
+        "3": 38,
+        "4": 40,
+        "5": 39,
+        "6": 39,
+        "7": 43,
+        "8": 49,
+        "9": 52,
+        "10": 54,
+        "11": 55,
+        "12": 58,
+        "13": 58,
+        "14": 59,
+        "15": 59,
+        "16": 60,
+        "17": 60,
+        "18": 61,
+        "19": 62
+      }
+    },
+    "prefix_pinned_to_native_liveouts": {
+      "added_anchor_rematerializations": 16,
+      "checked_live_prefix_reads_in_new_records": 0,
+      "cycles": 75,
+      "issue_counts": {
+        "alu": 799,
+        "flow": 75,
+        "load": 142,
+        "store": 42,
+        "valu": 413
+      },
+      "ordered_prefix_sha256": "a070be569690e6fb210535f46d30ccc7b429b2824c70f9816b1843640beeb93d",
+      "peak_live_scratch_words": 1150,
+      "pinned_liveout_words": 1136,
+      "wide_stage_ticks": {
+        "0": 37,
+        "1": 37,
+        "2": 38,
+        "3": 38,
+        "4": 40,
+        "5": 39,
+        "6": 39,
+        "7": 43,
+        "8": 49,
+        "9": 50,
+        "10": 52,
+        "11": 55,
+        "12": 58,
+        "13": 58,
+        "14": 59,
+        "15": 59,
+        "16": 60,
+        "17": 60,
+        "18": 61,
+        "19": 62
+      }
+    }
+  },
+  "full_unchanged_consumer_scratch_scope": {
+    "allocated": false,
+    "placement_message": "no physical scratch placement for component at 1446, peak 1436"
+  },
+  "input_tape_sha256": "9e9a9cf624a2b853faaef3a02c798a3e96b5a91aa52d8514600cb9859a4aaa55"
+}

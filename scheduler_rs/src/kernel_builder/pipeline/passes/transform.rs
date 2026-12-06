@@ -27,7 +27,7 @@ use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 use crate::kernel_builder::transform::affine_packet_address::apply_affine_packet_address;
 use crate::kernel_builder::transform::two_bit_path::apply_two_bit_path;
 use crate::kernel_builder::transform::coalesce_loads::apply_coalesce_loads;
-use crate::kernel_builder::transform::header_read::apply_header_read;
+use crate::kernel_builder::transform::header_read::{apply_header_load_forward, apply_header_read};
 use crate::kernel_builder::transform::pointer_increments::apply_pointer_increments;
 use crate::kernel_builder::transform::route_produced_lanes::{apply_selected, RouteSelection};
 use crate::kernel_builder::transform::{
@@ -104,9 +104,18 @@ pub fn apply_transform_with(
     Ok(match t {
         TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
         TransformKind::HeaderRead => rule_outcome(apply_header_read(program, layout()?)?),
+        TransformKind::HeaderLoadForward => rule_outcome(apply_header_load_forward(program, layout()?)?),
+        TransformKind::DeadVstorePadding => rule_outcome(crate::kernel_builder::transform::dead_vstore_padding::apply_dead_vstore_padding(program, layout()?, &crate::kernel_builder::memory_contract::benchmark::frame_preserving())?),
         TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
         TransformKind::LoadedAddressField => rule_outcome(
             crate::kernel_builder::transform::loaded_address_field::apply_loaded_address_field(program, layout()?)?,
+        ),
+        TransformKind::CollectedFieldSelectDelta | TransformKind::CollectedFieldSelectFma => rule_outcome(
+            crate::kernel_builder::transform::collected_field_select::apply_collected_field_select(
+                program,
+                layout()?,
+                t == TransformKind::CollectedFieldSelectFma,
+            )?,
         ),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
@@ -385,6 +394,13 @@ impl Pass for TransformPass {
                 )?;
                 ctx.shared_route_report = Some(report);
                 (program, outcome)
+            } else if t == TransformKind::DeadVstorePadding {
+                let b = batch_size.ok_or("dead-vstore-padding requires the batch size")?;
+                let n = n_nodes.ok_or("dead-vstore-padding requires the tree size")?;
+                let contract = ctx.memory_contract.as_ref().ok_or("dead-vstore-padding requires a memory contract")?;
+                rule_outcome(crate::kernel_builder::transform::dead_vstore_padding::apply_dead_vstore_padding(
+                    program, MemoryLayout::problem_with_tree(n, b), &contract.contract
+                )?)
             } else if t == TransformKind::PureCse {
                 let (p, report, stats) = apply_pure_cse(
                     program,
@@ -416,9 +432,13 @@ impl Pass for TransformPass {
                         (Some(r), _) => format!(" (program refused: {})", r),
                         (None, TransformKind::CoalesceLoads) => " (no eligible contiguous scalar loads)".into(),
                         (None, TransformKind::HeaderRead) => " (no early header load or zero-offset address)".into(),
+                        (None, TransformKind::HeaderLoadForward) => " (no repeated read from an earlier live header vector)".into(),
+                        (None, TransformKind::DeadVstorePadding) => " (no unobservable VSTORE lane producers)".into(),
                         (None, TransformKind::PointerIncrements) => " (no pointer + 8k address to rebase)".into(),
                         (None, TransformKind::MemoryForward) => " (no eligible store-to-load forwarding pair)".into(),
                         (None, TransformKind::LoadedAddressField) => " (no proved packet field for an exclusive address pack)".into(),
+                        (None, TransformKind::CollectedFieldSelectDelta | TransformKind::CollectedFieldSelectFma) =>
+                            " (no Boolean select of packet columns with a uniform displacement)".into(),
                         (None, TransformKind::HashMerge) => " (already merged, e.g. with --merge-hash-stages?)".into(),
                         (None, TransformKind::PruneIndex) => " (mirrored index or --prune-dead-index?)".into(),
                         (None, TransformKind::ValuesOnly) => " (--values-only already set?)".into(),

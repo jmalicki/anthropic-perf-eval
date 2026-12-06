@@ -1,0 +1,76 @@
+{
+  "packet_address_reuse_prefix": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    32,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "packet_records": [
+    {
+      "depth": 3,
+      "offset": 64,
+      "fields": [
+        2,
+        0,
+        1
+      ],
+      "lease_values": false,
+      "stride": 4
+    },
+    {
+      "depth": 5,
+      "offset": 0,
+      "fields": [
+        2,
+        0,
+        1
+      ],
+      "lease_values": false,
+      "anchor": {
+        "field": 3,
+        "target_depth": 7,
+        "half_anchors": false,
+        "chain_setup_offsets": true
+      },
+      "bilinear": {
+        "source_offset": 64,
+        "source_stride": 4,
+        "strides": [
+          -32,
+          32
+        ]
+      }
+    },
+    {
+      "depth": 7,
+      "offset": 0,
+      "fields": [
+        2,
+        0,
+        1
+      ],
+      "lease_values": false,
+      "tree_resident": 0,
+      "lookup": "anchor",
+      "digit_flow": false,
+      "stride": 4,
+      "reverse_rows": true,
+      "unit_carry": true
+    }
+  ],
+  "forest_height": 10,
+  "batch_size": 256,
+  "memory_contract": "graded"
+}

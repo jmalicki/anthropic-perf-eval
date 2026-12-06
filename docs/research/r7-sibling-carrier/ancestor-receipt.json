@@ -1,0 +1,547 @@
+{
+  "arms": {
+    "address": {
+      "arithmetic_lanes": 762,
+      "bound": 97.0,
+      "consumed_dtime": 0.16162524919331328,
+      "issued_path_sha256": "46c7453b5895974cf6797197526da5fdc289e3cf708e07e00b19e2b9123db6d7",
+      "issues": {
+        "alu": 66,
+        "flow": 24,
+        "load": 51,
+        "store": 10,
+        "valu": 87
+      },
+      "objective": 97,
+      "replays": [
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 1
+        },
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 67
+        },
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 123
+        },
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 9241
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 1
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 67
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 123
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 9241
+        }
+      ],
+      "requested_dtime": 0.4,
+      "selected": "address",
+      "status": "OPTIMAL"
+    },
+    "ancestor": {
+      "arithmetic_lanes": 818,
+      "bound": 99.0,
+      "consumed_dtime": 0.32058059533957256,
+      "issued_path_sha256": "18efbaf3980d19724d4e5106c31663aaed9a2b2de2ad09d5f281e1fa485b476c",
+      "issues": {
+        "alu": 122,
+        "flow": 24,
+        "load": 51,
+        "store": 10,
+        "valu": 87
+      },
+      "objective": 99,
+      "replays": [
+        {
+          "abi": "problem",
+          "cycles": 99,
+          "seed": 1
+        },
+        {
+          "abi": "problem",
+          "cycles": 99,
+          "seed": 67
+        },
+        {
+          "abi": "problem",
+          "cycles": 99,
+          "seed": 123
+        },
+        {
+          "abi": "problem",
+          "cycles": 99,
+          "seed": 9241
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 99,
+          "seed": 1
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 99,
+          "seed": 67
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 99,
+          "seed": 123
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 99,
+          "seed": 9241
+        }
+      ],
+      "requested_dtime": 0.4,
+      "selected": "ancestor",
+      "status": "OPTIMAL"
+    },
+    "open": {
+      "arithmetic_lanes": 762,
+      "bound": 72.0,
+      "consumed_dtime": 0.40001617359166697,
+      "issued_path_sha256": "46c7453b5895974cf6797197526da5fdc289e3cf708e07e00b19e2b9123db6d7",
+      "issues": {
+        "alu": 66,
+        "flow": 24,
+        "load": 51,
+        "store": 10,
+        "valu": 87
+      },
+      "objective": 97,
+      "replays": [
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 1
+        },
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 67
+        },
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 123
+        },
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 9241
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 1
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 67
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 123
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 9241
+        }
+      ],
+      "requested_dtime": 0.4,
+      "selected": "address",
+      "status": "FEASIBLE"
+    }
+  },
+  "forced_union_bound": 97.0,
+  "geometry": {
+    "boolean_assignments": 4,
+    "direct_selector_maximum_useful_words": 4,
+    "direct_three_field_vselect_floor_per_group": 6,
+    "independent_two_row_seven_field_positions": 14,
+    "maximum_rows_with_a_sixth_field_when_all_keep_five": 18,
+    "minimum_rows_missing_at_least_two_when_all_keep_five": 14,
+    "native_stride_five_run_lengths": [
+      6,
+      2,
+      6,
+      2,
+      6,
+      8,
+      2
+    ],
+    "native_tree_relative_d5_starts": [
+      15,
+      20,
+      25,
+      30,
+      35,
+      40,
+      55,
+      60,
+      135,
+      140,
+      145,
+      150,
+      155,
+      160,
+      175,
+      180,
+      305,
+      310,
+      315,
+      320,
+      325,
+      330,
+      345,
+      350,
+      355,
+      360,
+      365,
+      370,
+      375,
+      380,
+      395,
+      400
+    ],
+    "positions_in_union": 23,
+    "resident_pair_minimum_scratch_separation": 7,
+    "six_field_hall_witness_tree_starts": [
+      15,
+      20,
+      25,
+      30
+    ],
+    "six_field_words_required": 24
+  },
+  "physical_scratch_extent": 1424,
+  "producer_provenance": [
+    {
+      "abi": "problem",
+      "ancestor_resident_at_store": 52,
+      "original_pad_demanded_reads_after_staging": 0,
+      "original_pad_physical_reads_after_staging": 256,
+      "pack_trace_sha256": "9080688f99ff702494cc730d4b66e7b062eb3dc568f02cd66b03d555811d7538",
+      "proved_native_pair_stores": 64,
+      "rows_needing_lifetime_extension": [
+        22,
+        23,
+        32,
+        33,
+        36,
+        44,
+        50,
+        51,
+        56,
+        57,
+        62,
+        63
+      ],
+      "seed": 1
+    },
+    {
+      "abi": "problem",
+      "ancestor_resident_at_store": 54,
+      "original_pad_demanded_reads_after_staging": 0,
+      "original_pad_physical_reads_after_staging": 256,
+      "pack_trace_sha256": "1f6746e77ba30142d07e407ae648c2336319cd435900c1a20ebfe05329569132",
+      "proved_native_pair_stores": 64,
+      "rows_needing_lifetime_extension": [
+        22,
+        23,
+        33,
+        36,
+        48,
+        49,
+        58,
+        59,
+        60,
+        61
+      ],
+      "seed": 67
+    },
+    {
+      "abi": "problem",
+      "ancestor_resident_at_store": 54,
+      "original_pad_demanded_reads_after_staging": 0,
+      "original_pad_physical_reads_after_staging": 256,
+      "pack_trace_sha256": "169c004d9c555b3d96f36de6fc40d4f423754c968b787189ccd461d61c6dd2f5",
+      "proved_native_pair_stores": 64,
+      "rows_needing_lifetime_extension": [
+        22,
+        23,
+        32,
+        33,
+        56,
+        57,
+        58,
+        59,
+        62,
+        63
+      ],
+      "seed": 123
+    },
+    {
+      "abi": "problem",
+      "ancestor_resident_at_store": 51,
+      "original_pad_demanded_reads_after_staging": 0,
+      "original_pad_physical_reads_after_staging": 256,
+      "pack_trace_sha256": "20cc189814bf40805c9b466bd3d6d96b658dde45a0c5fec12a8c756af358bb30",
+      "proved_native_pair_stores": 64,
+      "rows_needing_lifetime_extension": [
+        22,
+        23,
+        32,
+        33,
+        36,
+        44,
+        45,
+        46,
+        47,
+        50,
+        51,
+        52,
+        53
+      ],
+      "seed": 9241
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "ancestor_resident_at_store": 52,
+      "original_pad_demanded_reads_after_staging": 0,
+      "original_pad_physical_reads_after_staging": 256,
+      "pack_trace_sha256": "9080688f99ff702494cc730d4b66e7b062eb3dc568f02cd66b03d555811d7538",
+      "proved_native_pair_stores": 64,
+      "rows_needing_lifetime_extension": [
+        22,
+        23,
+        32,
+        33,
+        36,
+        44,
+        50,
+        51,
+        56,
+        57,
+        62,
+        63
+      ],
+      "seed": 1
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "ancestor_resident_at_store": 54,
+      "original_pad_demanded_reads_after_staging": 0,
+      "original_pad_physical_reads_after_staging": 256,
+      "pack_trace_sha256": "1f6746e77ba30142d07e407ae648c2336319cd435900c1a20ebfe05329569132",
+      "proved_native_pair_stores": 64,
+      "rows_needing_lifetime_extension": [
+        22,
+        23,
+        33,
+        36,
+        48,
+        49,
+        58,
+        59,
+        60,
+        61
+      ],
+      "seed": 67
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "ancestor_resident_at_store": 54,
+      "original_pad_demanded_reads_after_staging": 0,
+      "original_pad_physical_reads_after_staging": 256,
+      "pack_trace_sha256": "169c004d9c555b3d96f36de6fc40d4f423754c968b787189ccd461d61c6dd2f5",
+      "proved_native_pair_stores": 64,
+      "rows_needing_lifetime_extension": [
+        22,
+        23,
+        32,
+        33,
+        56,
+        57,
+        58,
+        59,
+        62,
+        63
+      ],
+      "seed": 123
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "ancestor_resident_at_store": 51,
+      "original_pad_demanded_reads_after_staging": 0,
+      "original_pad_physical_reads_after_staging": 256,
+      "pack_trace_sha256": "20cc189814bf40805c9b466bd3d6d96b658dde45a0c5fec12a8c756af358bb30",
+      "proved_native_pair_stores": 64,
+      "rows_needing_lifetime_extension": [
+        22,
+        23,
+        32,
+        33,
+        36,
+        44,
+        45,
+        46,
+        47,
+        50,
+        51,
+        52,
+        53
+      ],
+      "seed": 9241
+    }
+  ],
+  "solver": {
+    "forced_pair_consumed_dtime": 0.48220584453288584,
+    "forced_pair_requested_dtime": 0.8,
+    "open_hint_from_forced_address": true,
+    "ortools": "9.15.6755",
+    "random_seed": 0,
+    "requested_per_arm_dtime": 0.4,
+    "workers": 1
+  },
+  "source_replays": [
+    {
+      "abi": "problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "6de5229ab66805c134ac422d6c1febe72d15e3804b64deb606090a553b53c922",
+      "observed_loads": 256,
+      "seed": 1
+    },
+    {
+      "abi": "problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 64,
+      "distinct_pair_ranges": 64,
+      "fixture_payload_sha256": "25c7e6563a944560970a29f92a1cd4fbe241c5680af168955a274d614a776455",
+      "observed_loads": 256,
+      "seed": 67
+    },
+    {
+      "abi": "problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "9f170a929537fda09598714d71d4c9df55aa92b2b28f4fd4ad825fb22240e156",
+      "observed_loads": 256,
+      "seed": 123
+    },
+    {
+      "abi": "problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "8b52d24d4d677f16130672cdfe687ad89d3a17a7fc4b8f1c39ded223c79fdb72",
+      "observed_loads": 256,
+      "seed": 9241
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "451e730f974475418ee1521ed001d4e328e0c3ca8189e1128677dac3dc1751bb",
+      "observed_loads": 256,
+      "seed": 1
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 64,
+      "distinct_pair_ranges": 64,
+      "fixture_payload_sha256": "334e0090f97e157a0419f989580f931de487ed54a20e8f92d7487488f1dfd043",
+      "observed_loads": 256,
+      "seed": 67
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "7112511070fafe78f4032dd0369a21b02b3792f184fc72f3aba77d580598e7d3",
+      "observed_loads": 256,
+      "seed": 123
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "d7_fixture_writer_cycles": [
+        45,
+        44,
+        42,
+        48
+      ],
+      "distinct_last_writers": 63,
+      "distinct_pair_ranges": 63,
+      "fixture_payload_sha256": "bdd2df5704e1e116e1501c09498013527e1f7c9a7863f68558c2d98ab9a20e42",
+      "observed_loads": 256,
+      "seed": 9241
+    }
+  ],
+  "source_sha256": "8ba50f954b5e9a384568285de24574fad4601a3256cc09bc87e82b3fabd2aac4"
+}

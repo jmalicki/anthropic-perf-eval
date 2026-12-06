@@ -593,7 +593,7 @@ impl ProblemSpec {
     }
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
-        PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets,
+        PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets, reverse_rows: false, unit_carry: false,
             fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
@@ -605,11 +605,21 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, reverse_rows: false, unit_carry: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
+    }
+
+    pub(super) fn packet_table(&self, record: &PacketRecord) -> PacketTable {
+        let mut table = record.unlinked_table(self.batch_size);
+        if let Some(placement) = table.bilinear.as_mut() {
+            placement.source_reverse_rows = self.packet_records.iter().any(|source| {
+                source.depth.checked_add(2) == Some(record.depth) && source.reverse_rows
+            });
+        }
+        table
     }
 
     pub(super) fn packet_record_at(&self, depth: usize) -> Option<PacketTable> {
-        self.packet_records.iter().find(|r| r.depth == depth).map(|r| r.table(self.batch_size))
+        self.packet_records.iter().find(|r| r.depth == depth).map(|r| self.packet_table(r))
     }
 
     pub(super) fn packet_record_uses(&self, depth: usize, group: usize) -> bool {
@@ -665,6 +675,24 @@ impl ProblemSpec {
             Some(visit) if self.packet_group_reads(visit.0, depth, g) => Some(visit),
             _ => self.family_visit(rnd).filter(|_| self.in_family(g)),
         }
+    }
+
+    /// Table whose packed scalar fields back a terminal scratch readout.
+    pub(super) fn shallow_scratch_table(&self, round: usize, group: usize) -> Option<PacketTable> {
+        let (table, count, levels) = self.packet_visit_for(round, group)?;
+        let record = self.is_record_table(table);
+        (group < count
+            && levels == 2
+            && table.depth == 3
+            && table.stride() == 3
+            && table.region == crate::types::MemRegion::Indices
+            && table.shared.is_none()
+            && table.anchor.is_none()
+            && table.bilinear.is_none()
+            && table.tree_lease.is_none()
+            && !table.terminal_two_hop
+            && !(record && self.family_active()))
+            .then_some(table)
     }
 
     /// The packet record table covering round `rnd`, if any.
@@ -761,13 +789,14 @@ impl ProblemSpec {
         if prefix == 0 {
             return None;
         }
-        // The rebase formula (`packet_address_reuse_terms`) assumes a linear record layout
-        // addressed from the index pointer. A bilinear table or a tree-resident table does
-        // not satisfy that assumption.
+        // The affine carry needs a linear row stride in each storage region. Ordinary
+        // tree-resident rows use the runtime tree pointer as their origin; the record
+        // lifetime, overlap, and Tree write permission are validated separately.
         let next = self.carry_visit(round);
         if next
             .is_some_and(|(table, count, _)| table.depth != depth || prefix > count
-                || table.tree_lease.is_some_and(|lease| !lease.tree_first) || table.is_tree_resident()
+                || table.tree_lease.is_some_and(|lease| !lease.tree_first)
+                || (table.is_tree_resident() && !table.is_linear_tree_carry())
                 || table.bilinear.is_some())
         {
             return None;
@@ -792,10 +821,10 @@ impl ProblemSpec {
                     })
                 });
             (self.round_depth(prior) == old.depth && prior + levels == round
-                && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.stride() as u32), levels).is_some()
+                && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.signed_stride()), levels).is_some()
                 && prefix <= eligible && read_old && joint_digit_available
                 && old.tree_lease.is_none_or(|lease| lease.tree_first)
-                && (!old.is_tree_resident() || old.tree_resident_restore)
+                && (!old.is_tree_resident() || old.tree_resident_restore || old.is_linear_tree_carry())
                 && old.bilinear.is_none())
                 .then_some((prior, old))
         })
@@ -874,7 +903,7 @@ impl ProblemSpec {
     pub(super) fn record_pointer_source(&self, round: usize, group: usize) -> Option<PacketTable> {
         let depth = self.round_depth(round).checked_sub(2)?;
         let record = self.packet_records.iter().find(|r| r.depth == depth && r.continue_pointer)?;
-        let table = record.table(self.batch_size);
+        let table = self.packet_table(record);
         (round >= 2 && self.round_depth(round - 2) == depth
             && self.packet_group_reads(table, depth, group)
             && self.raw_gather_site(round, group))
@@ -1173,7 +1202,6 @@ impl ProblemSpec {
         if !self.shallow_scratch_groups.is_empty() {
             let last_visit = self.rounds.saturating_sub(1) / self.tree_height();
             let last_packet = last_visit * self.tree_height() + 3;
-            let staged_groups = self.shallow_packet_count(last_packet, 3);
             if self.shallow_scratch_groups.iter().any(|&group|
                 self.packet_strided_parity(last_packet + 1, group).is_some()
             ) {
@@ -1182,9 +1210,9 @@ impl ProblemSpec {
             if last_visit == 0 || self.forest_height < 4 || last_packet + 2 != self.rounds
                 || self.select_bit_source != SelectBitSource::Path
                 || self.shallow_scratch_fma_leaves > 12
-                || self.shallow_scratch_groups.iter().any(|&group| group >= staged_groups)
+                || self.shallow_scratch_groups.iter().any(|&group| self.shallow_scratch_table(last_packet, group).is_none())
             {
-                return Err("shallow scratch selection needs a terminal legacy D3/D4 packet visit, path bits, and valid group and leaf choices".into());
+                return Err("shallow scratch selection needs a terminal packed D3/D4 packet visit, path bits, and valid group and leaf choices".into());
             }
         }
 
@@ -1305,7 +1333,7 @@ impl ProblemSpec {
             let Some(users) = record.users.as_deref() else {
                 return Err(format!("packet record at depth {} beside the packet family needs explicit users", record.depth));
             };
-            let table = record.table(self.batch_size);
+            let table = self.packet_table(record);
             let covered = record.depth..record.depth + table.levels;
             for &g in users {
                 let in_deep = self.in_family(g) && deep.is_some_and(|t| g < self.packet_groups
@@ -1385,7 +1413,7 @@ impl ProblemSpec {
             return Err(format!("tree-resident packet record at depth {} covers the encoded gather level", record.depth));
         }
         for later in &self.packet_records[index + 1..] {
-            let source = later.table(self.batch_size);
+            let source = self.packet_table(later);
             let parents = 1usize << source.depth;
             let band = (parents - 1, parents - 1 + source.record_words() * parents);
             if overlaps(band) {
@@ -1407,7 +1435,7 @@ impl ProblemSpec {
         let Some(source) = self.packet_records.iter().find(|r| r.depth + 2 == record.depth) else {
             return fail("needs a packet record two levels up");
         };
-        let source_table = source.table(self.batch_size);
+        let source_table = self.packet_table(source);
         if self.family_active() {
             return fail("not beside the packet family");
         }
@@ -1441,7 +1469,7 @@ impl ProblemSpec {
         // includes index storage, even when it also extends into the values array.
         let mut others = std::collections::BTreeSet::new();
         for other in self.packet_records.iter().filter(|r| r.depth != record.depth) {
-            let t = other.table(self.batch_size);
+            let t = self.packet_table(other);
             if !t.shares_storage_with(table) {
                 continue;
             }
@@ -1520,7 +1548,7 @@ impl ProblemSpec {
             let bank_offset = TerminalTwoHop::PREFIX_INPUT_WORDS - self.batch_size;
             let bank = MemLocation::block(MemRegion::Values, bank_offset as i64, VLEN as u32);
             if self.packet_records.iter().any(|record|
-                record.table(self.batch_size).read_location().may_alias(&bank)
+                self.packet_table(record).read_location().may_alias(&bank)
             ) {
                 return fail("the early prefix transfer bank to be outside all packet reads");
             }
@@ -1529,7 +1557,7 @@ impl ProblemSpec {
         let cells = if stored_prefix { TerminalTwoHop::PREFIX_CELLS } else { TerminalTwoHop::CELLS };
         let mut fields = vec![false; cells];
         for record in &self.packet_records {
-            let table = record.table(self.batch_size);
+            let table = self.packet_table(record);
             for start in table.terminal_starts() {
                 let in_bounds = if stored_prefix {
                     -4 <= start && start + VLEN as i64 <= cells as i64
@@ -1653,7 +1681,21 @@ impl ProblemSpec {
                     return Err(format!("invalid shared record geometry: {record:?}"));
                 }
             }
-            let table = record.table(self.batch_size);
+            let table = self.packet_table(record);
+            if record.reverse_rows
+                && (record.shared.is_some()
+                    || record.anchor.is_some()
+                    || record.bilinear.is_some()
+                    || record.tree_lease.is_some()
+                    || record.tree_resident_restore
+                    || record.continue_pointer
+                    || record.signed_revisit_tree_offset.is_some()
+                    || table.stored_words() % crate::types::VLEN != 0
+                    || record.terminal_two_hop
+                    || record.two_hop_stored_prefix)
+            {
+                return Err("reverse_rows needs a linear record band without shared, outward anchor fields, or restored setup".into());
+            }
             if record.tree_resident_restore && record.tree_resident.is_none() {
                 return Err("tree_resident_restore needs a tree_resident packet".into());
             }
@@ -1790,7 +1832,7 @@ impl ProblemSpec {
                 }
             }
             for other in &self.packet_records[..i] {
-                let other_table = other.table(self.batch_size);
+                let other_table = self.packet_table(other);
                 let earlier = if other.depth < record.depth { other } else { record };
                 let depth_span = if earlier.shared.is_some() { 4 } else { 2 };
                 // Tree words each table holds (a lease's band or a tree-resident table's words):
@@ -1835,7 +1877,7 @@ impl ProblemSpec {
                 }
                 let backing = MemLocation::block(MemRegion::Values, bank.offset as i64, width as u32);
                 let packet_observer = self.packet_records.iter().any(|reader| {
-                    let table = reader.table(self.batch_size);
+                    let table = self.packet_table(reader);
                     let input = MemLocation::block(table.region, table.offset as i64, table.input_words() as u32);
                     input.may_alias(&backing) || table.read_location().may_alias(&backing)
                         || table.shared.is_some_and(|layout| table.shared_read_location(layout).may_alias(&backing))
@@ -2196,6 +2238,8 @@ pub struct CompilerConfig {
     pub packet_child_dedicated_bank: bool,
     /// Omit sink-only WAW edges with an unobserved interval and guaranteed restore.
     pub relax_dead_sink_waw: bool,
+    /// Permit tied, program-ordered real STORE slots in straight-line SSA.
+    pub allow_ordered_store_ties: bool,
     /// Child selectors borrowing the bank and first route of a matched grandchild.
     pub packet_child_shared_bank_sites: Vec<(usize, usize)>,
     /// Explicit (round, group) grandchild bank sites, mutually exclusive with the limit.
@@ -2267,19 +2311,28 @@ pub enum TransformKind {
     TreeAccess,
     /// Forward a preceding store of the same value width to an in-bounds load.
     MemoryForward,
+    /// Recover exclusive address packs from live packet fields.
     LoadedAddressField,
+    /// Offer a Boolean select's existing direct FMA arm when both columns have a constant displacement.
+    CollectedFieldSelectDelta,
+    /// Force the proved direct FMA and remove dead column assembly producers.
+    CollectedFieldSelectFma,
     /// Share one in-bounds vector read among adjacent scalar loads.
     CoalesceLoads,
     /// Read the header pointers with one vector load from the zero word, and drop `p + 0`
     /// address copies (`transform::header_read`).
     HeaderRead,
+    /// Reuse an earlier live header vector lane in place of a duplicate scalar header read.
+    HeaderLoadForward,
     /// Rebase `B + 8k` addresses on earlier addresses of `B` (`transform::pointer_increments`).
     PointerIncrements,
+    /// Elide scalar sources of VSTORE words that no observer can read.
+    DeadVstorePadding,
     /// Consider a vector select backed by restored output memory under the conservative cost policy.
     MemoryBankSelect,
     /// Materialize one legal vector select regardless of cost, for experiments.
     MemoryBankSelectForceOne,
-    /// Route one packed scalar-select row through two saved and restored Tree packets.
+    /// Stage a packed scalar select row in two restored Tree packets.
     SnapshotTable,
     /// Route one eligible select's producer lanes into a scratch vector group.
     RouteLanesScratchOne,
@@ -2319,7 +2372,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 36] = [
+    pub const ALL: [TransformKind; 40] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2335,6 +2388,8 @@ impl TransformKind {
         TransformKind::TreeAccess,
         TransformKind::MemoryForward,
         TransformKind::LoadedAddressField,
+        TransformKind::CollectedFieldSelectDelta,
+        TransformKind::CollectedFieldSelectFma,
         TransformKind::CoalesceLoads,
         TransformKind::MemoryBankSelect,
         TransformKind::MemoryBankSelectForceOne,
@@ -2352,7 +2407,9 @@ impl TransformKind {
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
         TransformKind::HeaderRead,
+        TransformKind::HeaderLoadForward,
         TransformKind::PointerIncrements,
+        TransformKind::DeadVstorePadding,
         TransformKind::VectorConstants,
         TransformKind::VectorConstantsChoice,
         TransformKind::HashTailFold,
@@ -2391,6 +2448,8 @@ impl TransformKind {
             TransformKind::TreeAccess => "tree-access",
             TransformKind::MemoryForward => "memory-forward",
             TransformKind::LoadedAddressField => "loaded-address-field",
+            TransformKind::CollectedFieldSelectDelta => "collected-field-select-delta",
+            TransformKind::CollectedFieldSelectFma => "collected-field-select-fma",
             TransformKind::CoalesceLoads => "coalesce-loads",
             TransformKind::MemoryBankSelect => "memory-bank-select",
             TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",
@@ -2408,7 +2467,9 @@ impl TransformKind {
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
             TransformKind::HeaderRead => "header-read",
+            TransformKind::HeaderLoadForward => "header-load-forward",
             TransformKind::PointerIncrements => "pointer-increments",
+            TransformKind::DeadVstorePadding => "dead-vstore-padding",
             TransformKind::VectorConstants => "vector-constants",
             TransformKind::VectorConstantsChoice => "vector-constants-choice",
             TransformKind::HashTailFold => "hash-tail-fold",
@@ -2483,6 +2544,7 @@ impl Default for CompilerConfig {
             packet_grandchild_reload_banks: None,
             packet_child_dedicated_bank: false,
             relax_dead_sink_waw: false,
+            allow_ordered_store_ties: false,
             packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,
             route_lane_sites: None,
@@ -2712,7 +2774,7 @@ impl KernelConfig {
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
                 TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
-                    | TransformKind::HeaderRead | TransformKind::PointerIncrements
+                    | TransformKind::HeaderRead | TransformKind::HeaderLoadForward | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());

@@ -7,7 +7,9 @@ use crate::kernel_builder::barrier_elision::{count_barriers, elide_barriers};
 use crate::kernel_builder::config::GreedyBarrierMode;
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::memory_contract::check_store_legality;
-use crate::kernel_builder::memory_deps::{add_barrier_dependencies, compute_memory_dependencies_with_sinks};
+use crate::kernel_builder::memory_deps::{
+    add_barrier_dependencies, compute_memory_dependencies_with_sinks, order_tied_stores,
+};
 use crate::kernel_builder::packet_select;
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 
@@ -51,6 +53,11 @@ impl Pass for ComputeDependenciesPass {
         let shape = compiler.transform_n_nodes.zip(compiler.transform_batch_size)
             .filter(|_| compiler.relax_dead_sink_waw);
         let mem = compute_memory_dependencies_with_sinks(&mut ctx.ops, shape)?;
+        let ordered_stores = if compiler.allow_ordered_store_ties && ctx.alt_groups.is_empty() {
+            order_tied_stores(&mut ctx.ops, compiler.transform_n_nodes.zip(compiler.transform_batch_size))
+        } else {
+            0
+        };
         // These edges order scratch versions of overlapping packet loads. They
         // have the same issue latencies as the main-memory ordering edges.
         for (source, target, kind) in packet_select::scratch_edges(
@@ -64,10 +71,15 @@ impl Pass for ComputeDependenciesPass {
         if ctx.config.compiler.greedy_barriers == GreedyBarrierMode::Round {
             add_barrier_dependencies(&mut ctx.ops);
         }
-        Ok(if removed > 0 {
-            format!("{} ops ({} round barriers dropped); {}", ctx.ops.len(), removed, mem.summary())
+        let summary = if ordered_stores > 0 {
+            format!("{}; {ordered_stores} WAW edges allow ordered STORE slots", mem.summary())
         } else {
-            format!("{} ops; {}", ctx.ops.len(), mem.summary())
+            mem.summary()
+        };
+        Ok(if removed > 0 {
+            format!("{} ops ({} round barriers dropped); {summary}", ctx.ops.len(), removed)
+        } else {
+            format!("{} ops; {summary}", ctx.ops.len())
         })
     }
 }
