@@ -275,6 +275,101 @@ pub(crate) fn apply_header_read(program: SsaProgram, layout: MemoryLayout) -> Re
     }
 }
 
+/// Reuse a lane of an earlier, already live header VLOAD for a scalar load of the same
+/// entry version. Opt in separately from header-read: referring to the lane can extend
+/// the lifetime of the entire vector.
+pub(crate) fn apply_header_load_forward(
+    program: SsaProgram,
+    layout: MemoryLayout,
+) -> Result<(SsaProgram, RuleReport), String> {
+    let mut report = RuleReport { rule: "header-load-forward", ..Default::default() };
+    if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump)) {
+        report.refused = Some("control flow requires a dominance proof".into());
+        return Ok((program, report));
+    }
+    if let Err(reason) = Surgery::check(&program) {
+        report.refused = Some(reason);
+        return Ok((program, report));
+    }
+
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    let live = graph.live();
+    let grouped: BTreeSet<_> = program.vector_group_lanes.values().flatten().copied().collect();
+    let header = MemLocation::block(MemRegion::Header, 0, VLEN as u32);
+    // Word 7 is part of the tree in the frozen ABI.
+    const COMMON_HEADER_WORDS: i64 = 7;
+    let mut source = None;
+    let mut sites = Vec::new();
+    for (i, op) in program.ops.iter().enumerate() {
+        if op.writes_memory() || matches!(op.opcode, Opcode::Barrier | Opcode::Pause | Opcode::Halt) {
+            break;
+        }
+        if !live[i] || op.engine != Engine::Load {
+            continue;
+        }
+        let [address] = op.srcs.as_slice() else { continue };
+        let word = match address {
+            Operand::VReg(reg) if reg.is_scalar() => facts.value(&graph, *reg),
+            Operand::Imm(0) if program.zero_vreg.is_some() => Some(0), // scratch 0 is reserved
+            _ => None,
+        };
+        let (Some(dest), Some(word)) = (op.dest, word) else { continue };
+        if op.opcode == Opcode::Vload && dest.is_vector() && word == 0 && op.mem_loc == Some(header) {
+            if let Some(lanes) = program.vector_group_lanes.get(&dest) {
+                source = Some((dest, lanes));
+            }
+        }
+        if op.opcode != Opcode::Load
+            || !dest.is_scalar()
+            || grouped.contains(&dest)
+            || op.keep_live.is_some()
+            || op.trace_id.is_some()
+            || !(0..COMMON_HEADER_WORDS).contains(&word)
+            || op.mem_loc != Some(MemLocation::word(MemRegion::Header, word))
+        {
+            continue;
+        }
+        if let Some((vector, lanes)) = source {
+            let lane = word as usize;
+            if let Some(&value) = lanes.get(lane) {
+                if graph.element_of(value) == Some((vector, lane)) && graph.def_index(value).is_none() {
+                    sites.push((i, dest, value));
+                }
+            }
+        }
+    }
+    if sites.is_empty() {
+        return Ok((program, report));
+    }
+
+    let before = dce_counts(&program);
+    let mut surgery = Surgery::new(program)?;
+    for &(index, dest, lane) in &sites {
+        let delta = sub(&Default::default(), &counts_of([&surgery.ops()[index]])?);
+        *report.site_classes.entry(("reload", delta)).or_default() += 1;
+        surgery.remove(index);
+        surgery.replace_uses(dest, lane);
+    }
+    match surgery.finish_or_refuse()? {
+        Finished::Refused(p, why) => {
+            report.refused = Some(why);
+            report.site_classes.clear();
+            Ok((p, report))
+        }
+        Finished::Done(p, edits) => {
+            report.surgery = edits;
+            report.sites.insert("reload", sites.len());
+            report.add_facts(&[layout.fact()]);
+            match before.and_then(|before| Ok((before, dce_counts(&p)?))) {
+                Ok((before, after)) => report.close(&before, &after),
+                Err(e) => report.cost_error = Some(e),
+            }
+            Ok((p, report))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,6 +426,121 @@ mod tests {
 
     fn count(p: &SsaProgram, opcode: Opcode) -> usize {
         p.ops.iter().filter(|op| op.opcode == opcode).count()
+    }
+
+    fn forward_fixture(
+        between: impl FnOnce(&mut SsaEmitContext, VReg),
+    ) -> (SsaProgram, VReg, VReg) {
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let word = emit.emit_const_choice(5);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Header, 0, VLEN as u32));
+        let vector = emit.emit_vload(zero);
+        let lanes = emit.decompose_vector(vector);
+        between(&mut emit, word);
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 5));
+        let reload = emit.emit_load(word);
+        let input_address = emit.emit_alu(Opcode::Add, lanes[6], zero);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        let input = emit.emit_vload(input_address);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 0, VLEN as u32));
+        emit.emit_vstore(reload, input);
+        (
+            SsaProgram {
+                ops: emit.ops,
+                vreg_def: emit.vreg_def,
+                vreg_count: emit.next_vreg_id,
+                const_alternatives: emit.const_alternatives,
+                zero_vreg: emit.zero_vreg,
+                vector_group_lanes: emit.vector_group_lanes,
+            },
+            vector,
+            lanes[5],
+        )
+    }
+
+    fn forward(program: SsaProgram) -> (SsaProgram, usize) {
+        let rule = TransformKind::from_str("header-load-forward").unwrap();
+        let (program, outcome) = apply_transform(program, rule, Some(8)).unwrap();
+        (program, outcome.sites)
+    }
+
+    #[test]
+    fn forwards_live_vector_lane_without_copy_on_both_layouts() {
+        let (before, vector, lane) = forward_fixture(|_, _| {});
+        let (after, sites) = forward(clone_program(&before));
+        assert_eq!(sites, 1);
+        assert_eq!(count(&before, Opcode::Load), 1);
+        assert_eq!(count(&after, Opcode::Load), 0);
+        assert_eq!(count(&before, Opcode::Vload), count(&after, Opcode::Vload));
+        assert_eq!(after.vector_group_lanes[&vector][5], lane);
+        assert_eq!(after.ops.last().unwrap().srcs[0], Operand::VReg(lane));
+        for header in [7usize, 8] {
+            let mut actual: Vec<u32> = (0..header + 17).map(|i| 1000 + i as u32).collect();
+            actual[4] = header as u32;
+            actual[5] = actual[4] + 1;
+            actual[6] = actual[5] + 8;
+            let mut expected = actual.clone();
+            interp::run(&before, &mut expected).unwrap();
+            interp::run(&after, &mut actual).unwrap();
+            assert_eq!(actual, expected);
+        }
+        assert_eq!(forward(after).1, 0);
+    }
+
+    #[test]
+    fn forwarding_stops_at_writes_and_observation_boundaries() {
+        assert_eq!(forward(forward_fixture(|emit, addr| {
+            let other = emit.emit_const_choice(42);
+            emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 5));
+            emit.emit_store(addr, other);
+        }).0).1, 0);
+        assert_eq!(forward(forward_fixture(|emit, _| emit.emit_pause()).0).1, 0);
+        assert_eq!(forward(forward_fixture(|emit, _| emit.emit_barrier()).0).1, 0);
+    }
+
+    #[test]
+    fn ignores_annotation_without_matching_address_and_excludes_word_seven() {
+        let (mut wrong_address, _, _) = forward_fixture(|_, _| {});
+        let reload = wrong_address.ops.iter_mut().find(|op| op.opcode == Opcode::Load).unwrap();
+        reload.srcs = vec![Operand::Imm(5)];
+        assert_eq!(forward(wrong_address).1, 0);
+
+        let (mut outside_prefix, _, _) = forward_fixture(|_, _| {});
+        let constant = outside_prefix.ops.iter_mut().find(|op| op.opcode == Opcode::ConstChoice).unwrap();
+        constant.srcs = vec![Operand::Imm(7)];
+        let reload = outside_prefix.ops.iter_mut().find(|op| op.opcode == Opcode::Load).unwrap();
+        reload.mem_loc = Some(MemLocation::word(MemRegion::Header, 7));
+        assert_eq!(forward(outside_prefix).1, 0);
+    }
+
+    #[test]
+    fn store_only_reload_remains_available_under_scratch_pressure() {
+        use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
+
+        let (program, _, _) = forward_fixture(|_, _| {});
+        let mut config = PipelineConfig::default();
+        config.compiler.transform_batch_size = Some(8);
+        config.compiler.scratch_size = 16;
+        config.scratch_budget = 16;
+        let mut original = PipelineContext::new(clone_program(&program), config.clone());
+        original.run_greedy_pipeline(true).unwrap();
+        assert!(!original.address_result.as_ref().unwrap().budget_exceeded);
+
+        config.compiler.transforms = vec![TransformKind::HeaderLoadForward];
+        let mut constrained = PipelineContext::new(clone_program(&program), config.clone());
+        constrained.run_greedy_pipeline(true).unwrap();
+        let allocation = constrained.address_result.as_ref().unwrap();
+        assert_eq!(allocation.peak_live, 17);
+        assert!(allocation.budget_exceeded);
+
+        config.compiler.scratch_size = 32;
+        config.scratch_budget = 32;
+        let mut forwarded = PipelineContext::new(program, config);
+        forwarded.run_greedy_pipeline(true).unwrap();
+        assert_eq!(forwarded.transform_sites, vec![("header-load-forward".into(), 1)]);
+        assert!(forwarded.lowered_ops.is_some());
+        assert!(!forwarded.address_result.as_ref().unwrap().budget_exceeded);
     }
 
     #[test]

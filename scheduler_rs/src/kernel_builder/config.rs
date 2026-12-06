@@ -2273,6 +2273,8 @@ pub enum TransformKind {
     /// Read the header pointers with one vector load from the zero word, and drop `p + 0`
     /// address copies (`transform::header_read`).
     HeaderRead,
+    /// Reuse an earlier live header vector lane in place of a duplicate scalar header read.
+    HeaderLoadForward,
     /// Rebase `B + 8k` addresses on earlier addresses of `B` (`transform::pointer_increments`).
     PointerIncrements,
     /// Consider a vector select backed by restored output memory under the conservative cost policy.
@@ -2317,7 +2319,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 35] = [
+    pub const ALL: [TransformKind; 36] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2349,6 +2351,7 @@ impl TransformKind {
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
         TransformKind::HeaderRead,
+        TransformKind::HeaderLoadForward,
         TransformKind::PointerIncrements,
         TransformKind::VectorConstants,
         TransformKind::VectorConstantsChoice,
@@ -2404,6 +2407,7 @@ impl TransformKind {
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
             TransformKind::HeaderRead => "header-read",
+            TransformKind::HeaderLoadForward => "header-load-forward",
             TransformKind::PointerIncrements => "pointer-increments",
             TransformKind::VectorConstants => "vector-constants",
             TransformKind::VectorConstantsChoice => "vector-constants-choice",
@@ -2708,7 +2712,7 @@ impl KernelConfig {
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
                 TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
-                    | TransformKind::HeaderRead | TransformKind::PointerIncrements
+                    | TransformKind::HeaderRead | TransformKind::HeaderLoadForward | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
