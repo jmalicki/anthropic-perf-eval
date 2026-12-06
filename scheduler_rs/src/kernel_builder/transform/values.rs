@@ -249,6 +249,14 @@ fn fold(opcode: Opcode, a: i64, b: i64) -> Option<i64> {
     Some(r & MASK)
 }
 
+/// The native all-ones idiom compares the same scratch window at reserved word zero.
+/// Every lane compares equal regardless of the contents of its neighboring words.
+pub(super) fn reserved_zero_vector_equality(op: &SsaOp, zero: Option<VReg>) -> bool {
+    matches!((op.engine, op.opcode, op.dest, op.srcs.as_slice()),
+        (Engine::Valu, Opcode::Eq, Some(dest), [Operand::VReg(a), Operand::VReg(b)])
+            if dest.is_vector() && a.is_scalar() && a == b && Some(*a) == zero)
+}
+
 impl ValueFacts {
     fn empty(n: usize, zero: Option<VReg>) -> Self {
         Self {
@@ -292,11 +300,7 @@ impl ValueFacts {
                 // The tuned builder forms all ones with a vector equality of
                 // the reserved zero address with itself. Both lane reads use
                 // the same address, regardless of the other words there.
-                (Engine::Valu, Opcode::Eq, [Operand::VReg(a), Operand::VReg(b)])
-                    if dest.is_vector() && a == b && Some(*a) == zero =>
-                {
-                    Some(1)
-                }
+                _ if reserved_zero_vector_equality(op, zero) => Some(1),
                 (Engine::Valu, Opcode::MultiplyAdd, [_, _, _]) if dest.is_vector() && proven_operands(true) => {
                     facts.evaluate(graph, op, &layout, false).0
                 }

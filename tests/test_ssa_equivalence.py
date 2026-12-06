@@ -292,6 +292,18 @@ def test_guarded_two_bit_path_select_normalizes_to_mirror_update():
     assert T.defs[path(first, b)][0] == "sel"
 
 
+def test_two_select_digit_with_dynamic_or_wrapping_weight():
+    terms, layout = _terms()
+    words = [terms.mem(terms.const(layout.values_p + i)) for i in range(3)]
+    high, low = [terms.binop("&", value, terms.const(1)) for value in words[:2]]
+    for delta in (words[2], terms.const(0xffff_ffff)):
+        upper = terms.binop("+", delta, terms.const(1))
+        inner = terms.select(low, upper, delta)
+        assert terms.select(high, inner, low) == terms.fma(high, delta, low)
+        wrong = terms.select(low, terms.binop("+", delta, terms.const(2)), delta)
+        assert terms.select(high, wrong, low) != terms.fma(high, delta, low)
+
+
 def test_precondition_folding_matches_layout():
     T, layout = _terms()
     assert T.const_value(T.mem(T.const(4))) == layout.forest_p
