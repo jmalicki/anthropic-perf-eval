@@ -54,6 +54,7 @@ pub mod interp;
 pub mod memory_bank_select;
 pub(crate) mod loaded_address_field;
 pub(crate) mod collected_field_select;
+pub(crate) mod dead_vstore_padding;
 pub mod memory_forward;
 pub mod mirror_index;
 pub mod prune_index;
