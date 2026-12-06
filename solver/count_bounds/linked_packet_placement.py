@@ -206,7 +206,7 @@ def translations(tables, moving, batch, *, allow_values=False):
     for shift in domain(moving):
         for rest in domain(other) if other else (0,):
             placed = {d: t.start + (shift if d in moving else rest) for d, t in tables.items()}
-            ordered = sorted(placed, key=placed.get)
+            ordered = sorted(placed, key=placed.__getitem__)
             if all(placed[a] + tables[a].stored <= placed[b] for a, b in zip(ordered, ordered[1:])):
                 valid.append((shift, rest))
     return valid
