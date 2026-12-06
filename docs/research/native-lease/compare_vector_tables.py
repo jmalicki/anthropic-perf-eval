@@ -48,9 +48,16 @@ def run(output, offset, *, reduced):
         "tree_offset": offset,
         "budget": budget,
         "engine_counts": dict(counts),
-        **{key: stats.get(key) for key in (
-            "cycles", "lb_cycles", "cpsat_status", "cpsat_stop", "cpsat_deterministic_time",
-        )},
+        **{
+            key: stats.get(key)
+            for key in (
+                "cycles",
+                "lb_cycles",
+                "cpsat_status",
+                "cpsat_stop",
+                "cpsat_deterministic_time",
+            )
+        },
     }
 
 
@@ -60,17 +67,21 @@ def main():
     parser.add_argument("--reduced", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
-    costs = [run(args.output, offset, reduced=args.reduced)
-             for offset in (7, 80 if args.reduced else 600)]
+    costs = [run(args.output, offset, reduced=args.reduced) for offset in (7, 80 if args.reduced else 600)]
     completed = [row for row in costs if row["cpsat_stop"] in ("deterministic budget", "proved")]
     selected = min(completed, key=lambda row: (row["cycles"], row["tree_offset"])) if len(completed) == 2 else None
     times = [row["cpsat_deterministic_time"] for row in costs]
-    print(json.dumps({
-        "arms": costs,
-        "selected": None if selected is None else selected["tree_offset"],
-        "total_budget": sum(row["budget"] for row in costs),
-        "total_consumed": None if None in times else sum(times),
-    }, indent=2))
+    print(
+        json.dumps(
+            {
+                "arms": costs,
+                "selected": None if selected is None else selected["tree_offset"],
+                "total_budget": sum(row["budget"] for row in costs),
+                "total_consumed": None if None in times else sum(times),
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -236,11 +236,14 @@ def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tree_of
     _replay(instructions, options, path_depth=8)
 
 
-@pytest.mark.parametrize(("offset", "message"), [
-    (30, "overlaps the original packet window"),
-    (384, "overlaps observer"),
-    (1000, "reads past the tree"),
-])
+@pytest.mark.parametrize(
+    ("offset", "message"),
+    [
+        (30, "overlaps the original packet window"),
+        (384, "overlaps observer"),
+        (1000, "reads past the tree"),
+    ],
+)
 def test_relocated_tree_record_refuses_conflicting_footprints(offset, message, tmp_path):
     options = restored_record_options(False, offset)
     kwargs = args_to_build_kwargs(**options, output_json=str(tmp_path / "ssa.json"))
