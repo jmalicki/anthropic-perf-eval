@@ -138,3 +138,11 @@ def test_native_signed_product_parent_discovery_and_replay(tmp_path, depth, batc
     malformed[1]["bilinear"]["source_signed_product"]["pitch"] += 8
     with pytest.raises(ValueError, match="signed-product parent|source geometry"):
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**(options | {"packet_records": malformed})), emit_only=True)
+
+    for option in ("reverse_rows", "unit_carry"):
+        incompatible = json.loads(json.dumps(records))
+        incompatible[0][option] = True
+        with pytest.raises(ValueError, match="reverse_rows needs a linear record|signed-product parent"):
+            build_tick_tock_kernel_ssa(
+                **args_to_build_kwargs(**(options | {"packet_records": incompatible})), emit_only=True
+            )
