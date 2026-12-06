@@ -122,6 +122,10 @@ def main():
                         help="Opt in to post-allocation scalar issue selection with this deterministic budget per block")
     parser.add_argument("--scalar-issue-radius", type=int,
                         help="Maximum movement from the original physical issue tick (default: 1)")
+    parser.add_argument("--physical-dead-store-producers", action="store_true",
+                        help="After allocation, remove pure producers with no path to any observed memory word")
+    parser.add_argument("--physical-partial-splats", action="store_true",
+                        help="After allocation, lower splats with unobserved lanes without moving issue bundles")
 
     args = parser.parse_args()
     if args.scalar_issue_dtime is not None and (
@@ -136,6 +140,11 @@ def main():
         args.validate_only or (args.n_nodes is not None and args.n_nodes != n_nodes_for_height(args.forest_height))
     ):
         parser.error("--scalar-issue-dtime requires a new build with the full benchmark tree")
+    for flag in ("physical_dead_store_producers", "physical_partial_splats"):
+        if getattr(args, flag) and (
+            args.validate_only or (args.n_nodes is not None and args.n_nodes != n_nodes_for_height(args.forest_height))
+        ):
+            parser.error(f"--{flag.replace('_', '-')} requires a new build with the full benchmark tree")
     if args.physical_operand_sharing is not None:
         if not math.isfinite(args.physical_operand_sharing) or args.physical_operand_sharing <= 0:
             parser.error("--physical-operand-sharing needs a finite positive deterministic budget")
@@ -184,7 +193,8 @@ def main():
                   file=sys.stderr)
             return 2
 
-    if args.physical_operand_sharing is not None or args.scalar_issue_dtime is not None:
+    if (args.physical_operand_sharing is not None or args.scalar_issue_dtime is not None
+            or args.physical_dead_store_producers or args.physical_partial_splats):
         schedule = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
         if args.save_kernel is None and args.validate:
             args.save_kernel = "kernel_to_validate.json"
@@ -326,7 +336,11 @@ def main():
     if args.count_bounds and (restricted.get("fix_not") or restricted.get("count_rows")):
         with open(output_json_path) as f:
             sched = json.load(f)
-        if sched.get("lb_cycles") != sched.get("total_cycles"):
+        if (
+            sched.get("lb_scope_version") != 1
+            or sched.get("lb_scope") != "emission"
+            or sched.get("lb_cycles") != sched.get("total_cycles")
+        ):
             # fail open: a restricted solve that is not proved optimal gives the default kernel
             print("count bounds: the restricted CP-SAT solve is not proved optimal; rebuilding without "
                   "restrictions (default kernel)")
@@ -357,17 +371,25 @@ def main():
             print("  Scalar issue selection skipped: requires a valid machine-scratch allocation")
         else:
             instrs, selection = select_scalar_issues(instrs, args)
-            if selection and postpass:
-                postpass = {
-                    "kind": "physical post-allocation passes",
-                    "schedule_role": "native pre-pass scheduler mapping",
-                    "parent_kernel": postpass["parent_kernel"],
-                    "parent_instruction_sha256": postpass["parent_instruction_sha256"],
-                    "result_instruction_sha256": selection["result_instruction_sha256"],
-                    "stages": [postpass, selection],
-                }
-            elif selection:
-                postpass = selection | {"schedule_role": "native pre-selection scheduler mapping"}
+            if selection:
+                if postpass is None:
+                    selection["schedule_role"] = "native pre-selection scheduler mapping"
+                postpass = append_physical_postpass(postpass, selection)
+    for enabled, rewrite in (
+        (args.physical_partial_splats, lower_partial_splats),
+        (args.physical_dead_store_producers, retire_dead_store_producers),
+    ):
+        if not enabled:
+            continue
+        if relaxed or stats.get("budget_exceeded"):
+            print("  Physical word rewrite skipped: requires a valid machine-scratch allocation")
+            continue
+        try:
+            instrs, stage = rewrite(instrs, args)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        if stage:
+            postpass = append_physical_postpass(postpass, stage)
     if postpass:
         schedule = Path(output_json_path)
         data = json.loads(schedule.read_text())
@@ -419,6 +441,8 @@ def main():
     schedule_role = {
         "physical operand sharing": "Pre-sharing schedule JSON",
         "scalar issue selection": "Pre-selection schedule JSON",
+        "physical dead store producers": "Pre-retirement schedule JSON",
+        "physical partial splats": "Pre-scalarization schedule JSON",
         "physical post-allocation passes": "Native pre-pass schedule JSON",
     }.get(postpass["kind"], "Schedule JSON") if postpass else "Schedule JSON"
     print(f"\n  {schedule_role} written to: {output_json_path}")
@@ -577,6 +601,77 @@ def select_scalar_issues(instrs, args):
         "moves": report["moves"],
         "deterministic_time": report["deterministic_time"],
         "retimed": report["retimed"],
+    }
+
+
+def append_physical_postpass(previous, stage):
+    if previous is None:
+        return stage
+    return {
+        "kind": "physical post-allocation passes",
+        "schedule_role": "native pre-pass scheduler mapping",
+        **({"parent_kernel": previous["parent_kernel"]} if "parent_kernel" in previous else {}),
+        "parent_instruction_sha256": previous["parent_instruction_sha256"],
+        "result_instruction_sha256": stage["result_instruction_sha256"],
+        "stages": [*previous.get("stages", [previous]), stage],
+    }
+
+
+def retire_dead_store_producers(instrs, args):
+    return apply_physical_word_rewrite(
+        instrs, args, module="dead_packet_store_lanes", kind="physical dead store producers",
+        schedule_role="native pre-retirement scheduler mapping", options=("--transitive",), counts=("retired",),
+    )
+
+
+def lower_partial_splats(instrs, args):
+    return apply_physical_word_rewrite(
+        instrs, args, module="partial_splat", kind="physical partial splats",
+        schedule_role="native pre-scalarization scheduler mapping", counts=("retired", "copied", "scalar_selects"),
+    )
+
+
+def apply_physical_word_rewrite(instrs, args, *, module, kind, schedule_role, counts, options=()):
+    """Run the symbolic proof outside the native solver process."""
+    wrapped = linear_pause_wrapped(instrs)
+    if not wrapped and not linear_unpaused(instrs):
+        print(f"  {kind.capitalize()} skipped: requires a straight-line schedule")
+        return instrs, None
+    body = instrs[1:-1] if wrapped else instrs
+    with TemporaryDirectory(prefix=f"{module}-") as temp:
+        source = Path(temp) / "source.json"
+        output = Path(temp) / "rewritten.json"
+        source.write_text(json.dumps({
+            "instrs": body, "forest_height": args.forest_height, "batch_size": args.batch_size,
+            "rounds": args.rounds, "values_only": False,
+        }))
+        process = subprocess.run(
+            [sys.executable, "-m", f"scripts.research.{module}", str(source), str(output),
+             *options, "--allow-unsupported"],
+            cwd=Path(__file__).resolve().parent, capture_output=True, text=True, check=False,
+        )
+        if process.returncode:
+            raise ValueError(f"{kind} proof failed: {process.stderr.strip()}")
+        report = json.loads(process.stdout)
+        if "skipped" in report:
+            print(f"  {kind.capitalize()} skipped: {report['skipped']}")
+            return instrs, None
+        tally = {key: report[key] for key in counts}
+        print(f"  {kind.capitalize()}: " + ", ".join(f"{key.replace('_', ' ')} {value}" for key, value in tally.items()))
+        if report["original"] == report["result"]:
+            return instrs, None
+        rewritten = json.loads(output.read_text())["instrs"]
+    if (report["original"] != physical_instruction_sha256(body)
+            or report["result"] != physical_instruction_sha256(rewritten)):
+        raise ValueError(f"{kind} proof does not match its tapes")
+    result = [instrs[0], *rewritten, instrs[-1]] if wrapped else rewritten
+    return result, {
+        "kind": kind,
+        "schedule_role": schedule_role,
+        "parent_instruction_sha256": physical_instruction_sha256(instrs),
+        "result_instruction_sha256": physical_instruction_sha256(result),
+        **tally,
+        "proof": report["proof"],
     }
 
 

@@ -525,8 +525,9 @@ class NormTerms(Terms):
         # both conditions are known to be 0 or 1.
         inner = self.defs[t]
         if inner[0] == "sel" and inner[1] == f and self.is_bool(c) and self.is_bool(f):
-            if self.const_value(inner[2]) == 3 and self.const_value(inner[3]) == 2:
-                return self.linear(0, [(c, 2), (f, 1)])
+            delta = inner[3]
+            if self.linear(1, [(delta, 1)]) == inner[2]:
+                return self._fma(c, delta, f)
         # XOR distributes over a select (R18). Share factors that both arms
         # already carry so the factored and unfactored expressions intern alike.
         if self.defs[t][0] != "xor" or self.defs[f][0] != "xor":

@@ -1,0 +1,341 @@
+{
+  "memory_mode": "ordered-commits",
+  "native_tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+  "native_ssa_sha256": "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b",
+  "route_replay_sha256": "042b139ed008ac4b44d3f1f0e2e7323e3c29368c3035070216f90468bffc4eae",
+  "ortools_version": "9.15.6755",
+  "settings": {
+    "deterministic_limit": 4.0,
+    "seed": 0,
+    "workers": 1,
+    "wall_backstop_seconds": 240,
+    "hint": "better of original and generic height-greedy (tie original)",
+    "encoding": "fixed physical scratch and exact instruction multiset"
+  },
+  "arms": [
+    {
+      "fields": 0,
+      "sites": {},
+      "issue_counts": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "resource_floor": 879,
+      "source_cycles": 883,
+      "source_bundles": 883,
+      "ops": 18355,
+      "ordering_edges": 127519,
+      "memory_edge_count": 3341,
+      "store_groups": 75,
+      "scratch_high_water": 1302,
+      "source_tape_sha256": "cfb6c2e08b918c64122935d0be3497cf0120ec9c7c4595d99d5c83ffa3a8dac5",
+      "physical_cycles": 883,
+      "physical_tape_sha256": "cfb6c2e08b918c64122935d0be3497cf0120ec9c7c4595d99d5c83ffa3a8dac5",
+      "issue_cycles_sha256": "5ca80e0a4919ad28bf9e70f11181c118dacff421818c09ff7d1abd537d7dd124",
+      "replay": [
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 883
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 883
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 883
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 883
+        }
+      ],
+      "greedy_cycles": 909,
+      "hint_cycles": 883,
+      "solve": {
+        "status": "OPTIMAL",
+        "objective": 883.0,
+        "bound": 883.0,
+        "deterministic_time": 0.045822921999997546,
+        "wall_seconds": 7.1,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 883,
+        "encoding": "fixed",
+        "model_variables": 18356,
+        "model_constraints": 145880,
+        "branches": 0,
+        "critical_path": 882,
+        "capacity_floor": {
+          "bound": 883,
+          "side": "tail",
+          "threshold": 180,
+          "engine": "flow",
+          "work": 703,
+          "capacity": 1
+        },
+        "first_incumbent": {
+          "objective": 883,
+          "deterministic_time": 0.045822921999997546
+        }
+      },
+      "incumbent_source": "CP-SAT"
+    },
+    {
+      "fields": 1,
+      "sites": {
+        "rebound_packet_loads": 252,
+        "replaced_producers": 32,
+        "preserved_padding_reads": 4,
+        "dropped_valu": 32,
+        "dropped_flow": 32,
+        "written_fields": 128,
+        "backing_reads": 18
+      },
+      "issue_counts": {
+        "load": 1702,
+        "flow": 925,
+        "valu": 5308,
+        "alu": 10953,
+        "store": 127
+      },
+      "resource_floor": 925,
+      "source_cycles": 1378,
+      "source_bundles": 1378,
+      "ops": 19015,
+      "ordering_edges": 130859,
+      "memory_edge_count": 3447,
+      "store_groups": 107,
+      "scratch_high_water": 1420,
+      "source_tape_sha256": "183ef3c0139bdcc6a053e76a602578801428122470a19808beaff473535dde90",
+      "physical_cycles": 1032,
+      "physical_tape_sha256": "23507a442c2a7a50b04dc20543e826e091009a266f908c51f571cee37fa04869",
+      "issue_cycles_sha256": "66089e31639d351812872c5bbed4ab65ff802a722b4fd2843dd0438281431104",
+      "replay": [
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 1032
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 1032
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 1032
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 1032
+        }
+      ],
+      "greedy_cycles": 1032,
+      "hint_cycles": 1032,
+      "solve": {
+        "status": "FEASIBLE",
+        "objective": 1032.0,
+        "bound": 975.0,
+        "deterministic_time": 5.437083706285904,
+        "wall_seconds": 20.7,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 1032,
+        "encoding": "fixed",
+        "model_variables": 19016,
+        "model_constraints": 149880,
+        "branches": 18096,
+        "critical_path": 960,
+        "capacity_floor": {
+          "bound": 975,
+          "side": "tail",
+          "threshold": 840,
+          "engine": "flow",
+          "work": 135,
+          "capacity": 1
+        },
+        "first_incumbent": {
+          "objective": 1032,
+          "deterministic_time": 0.016372251999966187
+        }
+      },
+      "incumbent_source": "CP-SAT"
+    },
+    {
+      "fields": 2,
+      "sites": {
+        "rebound_packet_loads": 252,
+        "replaced_producers": 32,
+        "preserved_padding_reads": 4,
+        "dropped_valu": 32,
+        "dropped_flow": 32,
+        "written_fields": 160,
+        "backing_reads": 29
+      },
+      "issue_counts": {
+        "load": 1712,
+        "flow": 1008,
+        "valu": 5275,
+        "alu": 11241,
+        "store": 135
+      },
+      "resource_floor": 1008,
+      "source_cycles": 1446,
+      "source_bundles": 1446,
+      "ops": 19371,
+      "ordering_edges": 133418,
+      "memory_edge_count": 3477,
+      "store_groups": 115,
+      "scratch_high_water": 1412,
+      "source_tape_sha256": "46b78010a26b4e9c8b054c6d808263825a2c981879bb99e56785deaf3ae023d5",
+      "physical_cycles": 1094,
+      "physical_tape_sha256": "a7b5ee970b04dc3373110c5589e4086b87a251b4f0ae497f6f87be2a5589e7ff",
+      "issue_cycles_sha256": "5f84b7e4fe8b3ceea402fc6b6d096bb243e136519ff87035fc650440b1f1b9bb",
+      "replay": [
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 1094
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 1094
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 1094
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 1094
+        }
+      ],
+      "greedy_cycles": 1094,
+      "hint_cycles": 1094,
+      "solve": {
+        "status": "FEASIBLE",
+        "objective": 1094.0,
+        "bound": 1035.0,
+        "deterministic_time": 5.710208772718018,
+        "wall_seconds": 22.3,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 1094,
+        "encoding": "fixed",
+        "model_variables": 19372,
+        "model_constraints": 152795,
+        "branches": 18688,
+        "critical_path": 982,
+        "capacity_floor": {
+          "bound": 1035,
+          "side": "tail",
+          "threshold": 197,
+          "engine": "flow",
+          "work": 838,
+          "capacity": 1
+        },
+        "first_incumbent": {
+          "objective": 1094,
+          "deterministic_time": 0.017082561999963757
+        }
+      },
+      "incumbent_source": "CP-SAT"
+    },
+    {
+      "fields": 4,
+      "sites": {
+        "rebound_packet_loads": 252,
+        "replaced_producers": 32,
+        "preserved_padding_reads": 4,
+        "dropped_valu": 32,
+        "dropped_flow": 32,
+        "written_fields": 224,
+        "backing_reads": 31
+      },
+      "issue_counts": {
+        "load": 1717,
+        "flow": 1154,
+        "valu": 5375,
+        "alu": 11935,
+        "store": 151
+      },
+      "resource_floor": 1154,
+      "source_cycles": 1724,
+      "source_bundles": 1724,
+      "ops": 20332,
+      "ordering_edges": 138105,
+      "memory_edge_count": 3497,
+      "store_groups": 131,
+      "scratch_high_water": 1493,
+      "source_tape_sha256": "d4863eed7af10f00e7b6f09ff1a398ffaa8f48c6113a52b9ba5c59660abfa348",
+      "physical_cycles": 1241,
+      "physical_tape_sha256": "58d78b660f21f8886b3864492af9f46abb021785fbc6ffe6473fb13bdc8a4a99",
+      "issue_cycles_sha256": "40d7d71e973d6ae05ceae29e571a37973be818fc7c257459cdd53bdeb64feeb9",
+      "replay": [
+        {
+          "header": 7,
+          "seed": 123,
+          "cycles": 1241
+        },
+        {
+          "header": 7,
+          "seed": 9241,
+          "cycles": 1241
+        },
+        {
+          "header": 8,
+          "seed": 123,
+          "cycles": 1241
+        },
+        {
+          "header": 8,
+          "seed": 9241,
+          "cycles": 1241
+        }
+      ],
+      "greedy_cycles": 1241,
+      "hint_cycles": 1241,
+      "solve": {
+        "status": "FEASIBLE",
+        "objective": 1241.0,
+        "bound": 1180.0,
+        "deterministic_time": 6.223029042097102,
+        "wall_seconds": 28.7,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 1241,
+        "encoding": "fixed",
+        "model_variables": 20333,
+        "model_constraints": 158443,
+        "branches": 20099,
+        "critical_path": 1026,
+        "capacity_floor": {
+          "bound": 1180,
+          "side": "tail",
+          "threshold": 212,
+          "engine": "flow",
+          "work": 968,
+          "capacity": 1
+        },
+        "first_incumbent": {
+          "objective": 1241,
+          "deterministic_time": 0.01856556099995823
+        }
+      },
+      "incumbent_source": "CP-SAT"
+    }
+  ]
+}

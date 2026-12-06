@@ -27,9 +27,16 @@ pub(super) enum GatherNodeForm {
     Stage5Adjusted,
 }
 
+#[derive(Clone, Copy)]
+enum PacketCarryScale {
+    Fma(VReg),
+    Add,
+    Sub,
+}
+
 /// Packed constants shared across all groups for one address carry.
 struct PacketAddressTerms {
-    scale: VReg,
+    scale: PacketCarryScale,
     biases: Vec<VReg>,
     tail: Vec<VReg>,
     full: Vec<VReg>,
@@ -76,7 +83,7 @@ impl SsaTickTockKernelBuilder {
             self.emit_packet_setup(self.config.spec.shallow_packet_table());
         }
         let record_tables: Vec<_> = self.config.spec.packet_records.iter()
-            .map(|record| record.table(self.config.spec.batch_size)).collect();
+            .map(|record| self.config.spec.packet_table(record)).collect();
         let mut tree_restores = std::collections::BTreeMap::<usize, Vec<_>>::new();
         let mut final_tree_restores = Vec::new();
         if self.config.spec.two_hop_stored_prefix() {
@@ -1694,7 +1701,7 @@ impl SsaTickTockKernelBuilder {
         let (width, origin) = if table.terminal_two_hop && table.depth == 3 {
             (TerminalTwoHop::PITCH as i64, TerminalTwoHop::CENTER as i64)
         } else {
-            (table.stride() as i64, table.start_offset())
+            (table.signed_stride(), table.carry_origin())
         };
         let stride = self.v_constant(if mirrored { -width } else { width });
         let shift = width * ((1i64 << table.depth) - 1);
@@ -1738,20 +1745,27 @@ impl SsaTickTockKernelBuilder {
         depth: usize,
         target_base: VReg,
         offset: u32,
-        stride: u32,
+        stride: i64,
         full_bias: bool,
     ) -> PacketAddressTerms {
         let k = depth - old.depth;
         let span = 1u32 << k;
         let (numerator, divisor) = old.carry_scale_terms(stride, k).expect("validated packet carry scale");
         let multiplier = numerator.wrapping_mul(inverse_odd_word(divisor));
+        let stride_word = stride as u32;
         let bias = offset
-            .wrapping_add(stride * (span - 1))
-            .wrapping_sub(multiplier.wrapping_mul(old.start_offset() as u32));
+            .wrapping_add(stride_word.wrapping_mul(span - 1))
+            .wrapping_sub(multiplier.wrapping_mul(old.carry_origin() as u32));
         let index_base = self.packet_storage_base(old.region);
         let factor = multiplier.wrapping_sub(u32::from(index_base == target_base));
-        let factor = self.emit.emit_const_choice(factor as i64);
-        let product = self.emit.emit_alu(Opcode::Mul, index_base, factor);
+        let product = match factor {
+            0 => None,
+            1 => Some(index_base),
+            _ => {
+                let factor = self.emit.emit_const_choice(factor as i64);
+                Some(self.emit.emit_alu(Opcode::Mul, index_base, factor))
+            }
+        };
         let mut adjusted_bias = |offset| {
             let constant = self.emit.emit_const_choice(offset as i64);
             let input = if index_base == target_base {
@@ -1759,7 +1773,7 @@ impl SsaTickTockKernelBuilder {
             } else {
                 self.emit.emit_alu(Opcode::Add, target_base, constant)
             };
-            let scalar = self.emit.emit_alu(Opcode::Sub, input, product);
+            let scalar = product.map_or(input, |product| self.emit.emit_alu(Opcode::Sub, input, product));
             self.emit.emit_vbroadcast(scalar)
         };
         if let Some(layout) = old.shared.filter(|l| k == 4 && l.joint_digit_stride.is_some()) {
@@ -1768,16 +1782,16 @@ impl SsaTickTockKernelBuilder {
             // The saved auxiliary is step * q + displacement. With zero displacement
             // we keep q directly and use one FMA for each of the two D7 outputs.
             let step_inverse = if displacement == 0 { 1 } else { inverse_odd_word(step as u32) };
-            let coefficient = 0u32.wrapping_sub(4u32.wrapping_mul(stride).wrapping_mul(step_inverse));
+            let coefficient = 0u32.wrapping_sub(4u32.wrapping_mul(stride_word).wrapping_mul(step_inverse));
             let base = bias.wrapping_sub(coefficient.wrapping_mul(displacement as u32));
-            let low_biases = vec![adjusted_bias(base), adjusted_bias(base.wrapping_sub(2 * stride))];
+            let low_biases = vec![adjusted_bias(base), adjusted_bias(base.wrapping_sub(2u32.wrapping_mul(stride_word)))];
             let paired = if full_bias {
-                vec![low_biases[0], adjusted_bias(base.wrapping_sub(stride)), low_biases[1],
-                     adjusted_bias(base.wrapping_sub(3 * stride))]
+                vec![low_biases[0], adjusted_bias(base.wrapping_sub(stride_word)), low_biases[1],
+                     adjusted_bias(base.wrapping_sub(3u32.wrapping_mul(stride_word)))]
             } else { Vec::new() };
             return PacketAddressTerms {
-                scale: self.v_constant(multiplier as i64), biases: low_biases,
-                tail: vec![self.v_constant(coefficient as i64), self.v_constant(-(stride as i64))],
+                scale: PacketCarryScale::Fma(self.v_constant(multiplier as i64)), biases: low_biases,
+                tail: vec![self.v_constant(coefficient as i64), self.v_constant(-stride)],
                 full: paired, uses_saved_digit: true,
             };
         }
@@ -1787,10 +1801,10 @@ impl SsaTickTockKernelBuilder {
             && index_base != target_base && k == 3 && stride == 1;
         let biases = if wide {
             (0..4)
-                .map(|prefix| adjusted_bias(bias.wrapping_sub(stride * (prefix << 1))))
+                .map(|prefix| adjusted_bias(bias.wrapping_sub(stride_word.wrapping_mul(prefix << 1))))
                 .collect()
         } else {
-            let left = adjusted_bias(bias.wrapping_sub(stride * (span / 2)));
+            let left = adjusted_bias(bias.wrapping_sub(stride_word.wrapping_mul(span / 2)));
             let right = adjusted_bias(bias);
             vec![right, left]
         };
@@ -1798,18 +1812,35 @@ impl SsaTickTockKernelBuilder {
             debug_assert_eq!(k, 2);
             // Reuse the two baseline arm constants. Additional constants
             // pay only for the low-bit-one offsets, once for the whole round.
-            vec![biases[0], adjusted_bias(bias.wrapping_sub(stride)),
-                 biases[1], adjusted_bias(bias.wrapping_sub(3 * stride))]
+            vec![biases[0], adjusted_bias(bias.wrapping_sub(stride_word)),
+                 biases[1], adjusted_bias(bias.wrapping_sub(3u32.wrapping_mul(stride_word)))]
         } else {
             Vec::new()
         };
-        let scale = self.v_constant(multiplier as i64);
+        let scale = match (old.unit_carry, multiplier) {
+            (true, 1) => PacketCarryScale::Add,
+            (true, u32::MAX) => PacketCarryScale::Sub,
+            _ => PacketCarryScale::Fma(self.v_constant(multiplier as i64)),
+        };
         let tail = if wide {
             Vec::new()
         } else {
-            (0..k - 1).rev().map(|bit| self.v_constant(-((stride as i64) << bit))).collect()
+            (0..k - 1).rev().map(|bit| self.v_constant(-(stride << bit))).collect()
         };
         PacketAddressTerms { scale, biases, tail, full, uses_saved_digit: false }
+    }
+
+    fn emit_scaled_packet_address(
+        emit: &mut super::emit_ssa::SsaEmitContext,
+        address: VReg,
+        scale: PacketCarryScale,
+        bias: VReg,
+    ) -> VReg {
+        match scale {
+            PacketCarryScale::Fma(weight) => emit.emit_fma(address, weight, bias),
+            PacketCarryScale::Add => emit.emit_valu(Opcode::Add, bias, address),
+            PacketCarryScale::Sub => emit.emit_valu(Opcode::Sub, bias, address),
+        }
     }
 
     fn emit_reused_packet_address(
@@ -1841,7 +1872,7 @@ impl SsaTickTockKernelBuilder {
             } else {
                 self.emit.emit_vselect(first, narrow[1], narrow[0])
             };
-            let base = self.emit.emit_fma(old_address, *scale, bias);
+            let base = Self::emit_scaled_packet_address(&mut self.emit, old_address, *scale, bias);
             let address = self.emit.emit_fma(digit, tail[0], base);
             return if full_bias { address } else { self.emit.emit_fma(second, tail[1], address) };
         }
@@ -1856,7 +1887,7 @@ impl SsaTickTockKernelBuilder {
             }
             _ => unreachable!("packet address bias cardinality"),
         };
-        let mut address = self.emit.emit_fma(old_address, *scale, bias);
+        let mut address = Self::emit_scaled_packet_address(&mut self.emit, old_address, *scale, bias);
         if full_bias {
             return address;
         }
@@ -1886,8 +1917,9 @@ impl SsaTickTockKernelBuilder {
     /// words across groups. A complemented path bit chooses the left half.
     fn shallow_scratch_leaves(&mut self, table: PacketTable) -> [[(VReg, VReg); 4]; 3] {
         std::array::from_fn(|field| std::array::from_fn(|pair| {
-            let left = self.ctx.shallow_packet_words[(2 * pair) * table.stride() + table.field(field)];
-            let right = self.ctx.shallow_packet_words[(2 * pair + 1) * table.stride() + table.field(field)];
+            let word = |row| table.row_position(row) * table.stride() + table.field(field);
+            let left = self.ctx.shallow_packet_words[word(2 * pair)];
+            let right = self.ctx.shallow_packet_words[word(2 * pair + 1)];
             let left_or_delta = if field * 4 + pair < self.config.spec.shallow_scratch_fma_leaves {
                 self.emit.emit_alu(Opcode::Sub, left, right)
             } else {
@@ -2437,11 +2469,14 @@ impl SsaTickTockKernelBuilder {
         // (`check_packet_records`); each group reads the table `packet_visit_for` names.
         let record = self.emit.current_round.and_then(|rnd| self.config.spec.record_visit(rnd));
         let family = self.emit.current_round.and_then(|rnd| self.config.spec.family_visit(rnd));
-        let scratch_groups = &self.config.spec.shallow_scratch_groups;
-        let scratch_packet = self.emit.current_round.is_some_and(|round| {
-            usize::from(round) + 2 == self.config.spec.rounds && tree_depth == 3
-        }) && scratch_groups.iter().any(|&group| self.emits_group(group, n_groups));
-        let scratch_leaves = scratch_packet.then(|| self.shallow_scratch_leaves(family.unwrap().0));
+        let scratch_table = self.emit.current_round
+            .filter(|&round| round + 2 == self.config.spec.rounds && tree_depth == 3)
+            .and_then(|round| {
+                self.config.spec.shallow_scratch_groups.iter()
+                    .find(|&&group| self.emits_group(group, n_groups))
+                    .and_then(|&group| self.config.spec.shallow_scratch_table(round, group))
+            });
+        let scratch_leaves = scratch_table.map(|table| self.shallow_scratch_leaves(table));
         let record_terms = record
             .filter(|(table, _, _)| tree_depth == table.depth)
             .map(|(table, _, _)| self.packet_address_terms(table));
@@ -2491,7 +2526,11 @@ impl SsaTickTockKernelBuilder {
                 // Carries land in the family's table, or in the record table when the family
                 // is inactive; record users beside the family never carry (checked).
                 let (target_base, offset, stride) = match self.config.spec.carry_visit(round) {
-                    Some((next, _, _)) => (self.ctx.idx_p.unwrap(), next.start_offset() as u32, next.stride() as u32),
+                    Some((next, _, _)) => (
+                        self.packet_storage_base(next.region),
+                        next.carry_origin() as u32,
+                        next.signed_stride(),
+                    ),
                     None => {
                         let lane = self.config.spec.deep_pointer_mode.window_lane().unwrap_or(0);
                         (forest_p, (level_last_index(tree_depth) / 2 - lane as i64) as u32, 1)
@@ -2598,12 +2637,12 @@ impl SsaTickTockKernelBuilder {
                                     let offset = self.config.spec.packet_anchor_bank(tree_depth - 2, g).unwrap();
                                     let rows = std::mem::take(&mut self.ctx.packet_anchor_rows[g]);
                                     let half = self.emit_packet_anchor_bank(offset, left, &rows);
-                                    let step = self.v_constant(-(table.stride() as i64));
+                                    let step = self.v_constant(-table.signed_stride());
                                     self.emit.emit_fma(right, step, half)
                                 }
                                 [lr, rr] => {
                                     let half = self.select_2way(left, *lr, *rr);
-                                    let step = self.v_constant(-(table.stride() as i64));
+                                    let step = self.v_constant(-table.signed_stride());
                                     self.emit.emit_fma(right, step, half)
                                 }
                                 [anchor] => {
@@ -2617,7 +2656,7 @@ impl SsaTickTockKernelBuilder {
                                     } else {
                                         self.emit.emit_fma(left, self.ctx.v_2.unwrap(), right)
                                     };
-                                    let negative_stride = self.v_constant(-(table.stride() as i64));
+                                    let negative_stride = self.v_constant(-table.signed_stride());
                                     self.emit.emit_fma(digit, negative_stride, *anchor)
                                 }
                                 [ll, lr, rl, rr] => {
