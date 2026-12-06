@@ -69,6 +69,18 @@ def affine_residue_counts(family, target, samples, bits):
 
         def encode(p, x):
             return (p[:, 0] * (x ^ p[:, 2]) + p[:, 1]) ^ p[:, 3]
+    elif family == "two-affines-xor-mask":
+        # One slope must be odd and the other even. Swap the branches to put
+        # the odd slope first. Complementing one whole branch or the XOR
+        # mask complements the output, which is absorbed by the decoder.
+        # Hence both intercepts and the mask may be taken even. At width w
+        # the top bits change the output only by 2^(w-1) times a constant
+        # or the input parity, both absorbable by an odd affine decoder.
+        initial = ((1, 0, 0, 0, 0),)
+        arity, start = 5, 2
+
+        def encode(p, x):
+            return ((p[:, 0] * x + p[:, 1]) ^ (p[:, 2] * x + p[:, 3])) ^ p[:, 4]
     elif family == "affine-xor-mask":
         initial = ((0, 0, 0),)
         arity, start = 3, 1
@@ -89,7 +101,7 @@ def affine_residue_counts(family, target, samples, bits):
     counts = {}
     for width in range(start, bits + 1):
         mask = (1 << width) - 1
-        if family == "mask-affine-mask":
+        if family in ("mask-affine-mask", "two-affines-xor-mask"):
             step = 1 << (width - 2) if width > start else 0
         else:
             step = 1 << (width - 1)

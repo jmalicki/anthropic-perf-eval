@@ -91,7 +91,10 @@ def run(source, digest, output, mode):
     code = read_tape(source, digest)
     tape = {"forest_height": 10, "batch_size": 256, "rounds": 16, "instrs": code}
     graph, audit, memory_sha = lift(tape)
-    print(json.dumps({"source": digest, "mode": mode, "memory_rows": len(graph.memory), "memory_audit": audit}), flush=True)
+    print(
+        json.dumps({"source": digest, "mode": mode, "memory_rows": len(graph.memory), "memory_audit": audit}),
+        flush=True,
+    )
     if mode == "stock":
         result = reallocate(tape, graph, output, pooled=True, memory_source="audited two-ABI compact frontier")
     else:
