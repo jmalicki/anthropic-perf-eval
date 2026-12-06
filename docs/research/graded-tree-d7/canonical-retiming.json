@@ -1,0 +1,28 @@
+{
+  "source_sha256": "f50f3873dadb5e59cb62dd78280eaf433baebc3314a1c67b8d713554b9262031",
+  "digest": "82de04ddecbcd6055f11dbe9b2e3cf2e71c9241859092335a2eb00ab78405527",
+  "cycles": 900,
+  "source_cycles": 1304,
+  "audits": [
+    {
+      "overlap_pairs": 71780,
+      "same_tick_pairs": 0
+    },
+    {
+      "overlap_pairs": 71779,
+      "same_tick_pairs": 0
+    }
+  ],
+  "unallocated_floor": {
+    "bound": 896,
+    "side": "head",
+    "threshold": 1,
+    "engine": "alu",
+    "work": 10729,
+    "capacity": 12
+  },
+  "arm": "forward-1",
+  "peak": 1105,
+  "components": 10128,
+  "checked_word_reads": 145633
+}
