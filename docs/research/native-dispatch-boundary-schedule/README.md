@@ -88,3 +88,52 @@ PYTHONPATH=. python -m scripts.build_slot run --slot S \
   --who native-dispatch-cut --minutes 6 --purpose 'Matched regional scheduling' -- \
   python "$study" "$KERNEL" "$TRIAL" "$PLACEMENT" --solve
 ```
+
+## Dispatch with table payloads retained in scratch
+
+Retain the three eight-word table inputs at bases 1318, 1310 and 1302.
+Both arms use the same renamed exterior. This removes the header and
+address setup for the three table VLOADs, and the original VLOAD into
+`[318,326)` no longer overwrites a dispatch table input. The serial
+dispatch seed drops from 903 to 899 executed ticks.
+
+The same `[845,874)` cut, one worker, seed 0 and 2-unit deterministic
+budget give the following optima at a common 45-tick horizon.
+
+| Scheduling choice | Region optimum | Whole tape | Deterministic time |
+| --- | ---: | ---: | ---: |
+| Renamed ordinary | 29 | 883 | 0.570 |
+| Forced retained-table dispatch | 36 | 890 | 0.343 |
+| Open | 29 | 883 | 0.006 |
+
+Each winner passed both Machines and the same four seeds. The forced
+arm uses 400 ALU, 176 VALU, 27 LOAD, 28 FLOW and seven STORE issues in
+the region. The late key and the independent scratch-word-40 reuse still
+imply 35 ticks from precedence. At that width, the final case family
+and 16 original shifts and XORs all have earliest and latest tick 865.
+The family contributes six scalar issues, so 22 ALU issues require a
+tick with capacity 12. That window certifies the 36-tick bound.
+The [retained-table receipt](retained-table-receipt.jsonl) lists every
+charged issue. Compared with the paid optimum, retaining the table
+recovers one scheduled tick and leaves a seven-tick penalty relative
+to ordinary code at the same fixed cut.
+
+With `SSA` and `KERNEL` from the same ordinary compiler archive, use the
+retained-table exporter to generate the matched tapes in a fresh directory
+`MATCHED`. Run the exporter from its pinned checkout `FORWARDING_TREE`.
+The regional measurements consume the same `PLACEMENT` receipt and run
+from the regional study checkout. [Pinned retained-table exporter](https://github.com/jmalicki/anthropic-perf-eval/blob/1a91d6d1d2af0d66b483460d53a0a4f8b12f8e28/docs/research/ssa-gather-fields/packed_forwarding.py)
+
+```sh
+(
+  cd "$FORWARDING_TREE"
+  PYTHONPATH=. python -m scripts.build_slot run --slot S \
+    --who native-table-export --minutes 6 --purpose 'Generate matched retained inputs' -- \
+    python -O docs/research/ssa-gather-fields/packed_forwarding.py \
+    "$SSA" "$KERNEL" --export-matched "$MATCHED"
+)
+PYTHONPATH=. python -m scripts.build_slot run --slot S \
+  --who native-table-cut --minutes 6 --purpose 'Matched retained-table scheduling' -- \
+  python "$study" "$MATCHED/renamed-original.json" "$MATCHED/retained-trial.json" "$PLACEMENT" \
+  --retained-table --solve
+```
