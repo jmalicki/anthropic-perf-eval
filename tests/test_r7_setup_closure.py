@@ -56,3 +56,22 @@ def test_supported_empty_engine_keeps_its_counted_bundle(sparse):
     tape = [{"alu": []}, {"load": [("const", 1, 7)]}]
     changed, _ = sparse(tape)
     assert changed == tape
+
+
+def test_does_not_spend_an_uncounted_bundle_as_a_scalar_slot(sparse):
+    full = [("+", 100 + lane, 0, 0) for lane in range(problem.SLOT_LIMITS["alu"])]
+    tape = [
+        {"load": [("const", 1, 7)]},
+        {"alu": full, "valu": [("vbroadcast", 16, 1)]},
+        {"alu": full},
+        {},
+        {"store": [("store", 0, 16)]},
+    ]
+    changed, edits = sparse(tape)
+    assert not edits["narrowed_vector_writes"]
+    assert changed == tape
+    for program in (tape, changed):
+        machine = problem.Machine([0], program, problem.DebugInfo({}))
+        machine.run()
+        assert machine.cycle == 4
+        assert machine.mem == [7]

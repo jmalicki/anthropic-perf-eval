@@ -205,6 +205,7 @@ def match_jobs(jobs, tape, packs):
         key: [
             (date, port)
             for date in dates
+            if tape[date]
             for port in range(len(tape[date].get("alu", ())) - rescued.get(date, 0), problem.SLOT_LIMITS["alu"])
         ]
         for key, dates in jobs.items()
@@ -297,6 +298,7 @@ def lower_sparse(graph, removed, assignment, packs, moves):
         require(
             all(len(slots) <= problem.SLOT_LIMITS[engine] for engine, slots in out.items()), "issue capacity exceeded"
         )
+        require(bool(out) == bool(bundle), "changed the source counted-cycle mask")
         active.update(pending)
         result.append(out)
     return result
