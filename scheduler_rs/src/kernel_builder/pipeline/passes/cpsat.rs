@@ -114,6 +114,14 @@ impl Pass for CpSatSchedulePass {
             let count = crate::kernel_builder::transform::supplied_affine_select::offer(ctx, &cse_groups, shift_hints)?;
             ctx.transform_sites.push(("supplied-affine-select".into(), count));
         }
+        if cpsat_config.tuning.cursor_mask_choice && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer_cursor_masks(
+                ctx,
+                &cse_groups,
+                shift_hints,
+            )?;
+            ctx.transform_sites.push(("cursor-mask-choice".into(), count));
+        }
         if cpsat_config.tuning.resident_scalar_const
             && ctx.subprogram.is_none()
             && cse_groups.is_empty()

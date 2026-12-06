@@ -45,7 +45,7 @@ def coordinates(model):
     return names, end
 
 
-def recover(model):
+def recover(model, *, count_verified_subset=False):
     names, end = coordinates(model)
     require(model.variables[end].domain[0] >= 4, "terminal cycles could precede the counted window")
     resources = engine_inventory(model)
@@ -74,11 +74,12 @@ def recover(model):
         "unexpected terminal window geometry",
     )
     require(outer.capacity == previous.capacity == core.capacity > 0, "inconsistent arithmetic capacity")
-    require(
-        outer.prices == previous.prices == core.prices
-        and outer.choice_minimum == previous.choice_minimum == core.choice_minimum,
-        "a priced implementation may issue in the terminal band",
-    )
+    if not count_verified_subset:
+        require(
+            outer.prices == previous.prices == core.prices
+            and outer.choice_minimum == previous.choice_minimum == core.choice_minimum,
+            "a priced implementation may issue in the terminal band",
+        )
     late = []
     for shift, op in shifts.items():
         # The core already charges its unconditional minimum on this switch.
@@ -96,16 +97,22 @@ def recover(model):
     rows, _ = differences(model, end)
     terminals, parents, last, penultimate = terminal_caps(model, resources, names, end, rows, late, core.capacity)
     require(terminals + parents == len(late), "terminal chains do not cover every late group")
+    # A late group's core minimum is zero, so its separately charged work
+    # does not overlap the core minimum. Conditional prices below likewise
+    # charge only work already proved inside the core.
     work = core.common + sum(job.weight for job in late)
-    require(work == outer.common, "unclassified common arithmetic in the terminal band")
-    # Core issues finish by M-4. Only the separately counted late groups can
-    # consume the two remaining ticks of [1,M-2]. Other model issues can use
-    # slots there but pay none of the demand in this inequality.
+    uncharged = outer.common - work
+    require(uncharged >= 0, "duplicate common charge in the terminal band")
+    if not count_verified_subset:
+        require(uncharged == 0, "unclassified common arithmetic in the terminal band")
+    # Among charged intervals, only the separately counted late groups can
+    # consume the last two ticks. Other intervals can use those slots without
+    # contributing to the demand in this inequality.
     unavailable = 2 * core.capacity - last - penultimate
     rhs = work + (outer.release + outer.tail - 1) * core.capacity + unavailable
     require(0 <= unavailable <= 2 * core.capacity and rhs <= MAX_INT, "invalid weighted arithmetic bound")
     floor = (rhs + core.capacity - 1) // core.capacity
-    return {
+    proof = {
         "core": core.common,
         "terminals": terminals,
         "parents": parents,
@@ -117,6 +124,9 @@ def recover(model):
         "floor": floor,
         "choice_costs": {model.variables[i].name: price for i, price in core.prices.items()},
     }
+    if count_verified_subset:
+        proof["uncharged_common_work"] = uncharged
+    return proof
 
 
 def strengthened_proto(model, proof, *, floor_only=False):
@@ -159,10 +169,15 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("--export", type=Path, help="new protobuf path for the verified row")
     parser.add_argument("--floor-only", action="store_true", help="use only the rounded common floor when exporting")
+    parser.add_argument(
+        "--count-verified-subset",
+        action="store_true",
+        help="leave arithmetic with an unproved terminal service limit uncharged",
+    )
     args = parser.parse_args()
     raw = args.source.read_bytes()
     model = pb.CpModelProto.FromString(raw)
-    proof = recover(model)
+    proof = recover(model, count_verified_subset=args.count_verified_subset)
     if args.export:
         checked = strengthened_proto(model, proof, floor_only=args.floor_only)
         with args.export.open("xb") as output:

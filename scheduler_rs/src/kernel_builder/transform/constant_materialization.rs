@@ -795,13 +795,16 @@ mod tests {
 
     #[test]
     fn preserves_order_through_retained_constant_ancestors() {
-        for (explicit, release, named_recipe) in [
+        let cases = [
             (false, false, false),
             (true, false, false),
             (false, true, false),
             (false, false, true),
             (true, false, true),
-        ] {
+        ];
+        for (shared, (explicit, release, named_recipe)) in
+            [false, true].into_iter().flat_map(|shared| cases.into_iter().map(move |case| (shared, case)))
+        {
             let mut emit = SsaEmitContext::new();
             emit.reserve_zero_vreg();
             let ten = emit.emit_const_choice(10);
@@ -848,7 +851,12 @@ mod tests {
             if release {
                 ancestor.earliest_issue = Some(8);
             }
-            offer(&mut ctx, &[None; VLEN], MemoryLayout::problem_with_tree(31, 8), &[], None).unwrap();
+            let layout = MemoryLayout::problem_with_tree(31, 8);
+            if shared {
+                offer_shared(&mut ctx, &[None; VLEN], layout, &[], None, None).unwrap();
+            } else {
+                offer(&mut ctx, &[None; VLEN], layout, &[], None).unwrap();
+            }
             let offered = |reg| ctx.alt_groups.iter().any(|group| group.outputs.contains(&reg));
             assert!(offered(independent), "unrelated pure arithmetic remains eligible");
             assert_eq!(offered(descendant), !explicit && !release);

@@ -5196,6 +5196,27 @@ pub fn schedule_ssa_cpsat(
     } else {
         Vec::new()
     };
+    if tuning.terminal_store_bound && window.is_none() && initial_live.is_none() && issue_calendar.is_none() {
+        let omitted = HashSet::new();
+        let eliminable = eliminable_vbs.iter().map(|(idx, _, _)| *idx).collect();
+        if let Some(paths) = projected_paths(ops, alt_exp.as_ref(), &omitted, &eliminable) {
+            let classes = OpClasses { shiftable: &shiftable_set, eliminable_vbs: &eliminable };
+            if let Some(bound) = super::terminal_store_bound::discover(
+                model.proto(), makespan.index(), max_cycle.index(), ops, times, &paths, &classes,
+                alt_exp.as_ref().zip(alt_vars.as_ref()),
+            ) {
+                let row = model.add_ge(makespan, bound.lower);
+                model.set_constraint_name(row, "makespan_ge_terminal_store_service");
+                if verbose {
+                    eprintln!(
+                        "  Terminal store bound: makespan >= {} ({} lane slots at {} per cycle, final two caps {} and {}; {} terminals, {} parents)",
+                        bound.lower, bound.work, bound.capacity, bound.last, bound.penultimate,
+                        bound.terminals, bound.parents,
+                    );
+                }
+            }
+        }
+    }
     if tuning.compact_precedence && window.is_none() {
         let started = std::time::Instant::now();
         let removed = super::precedence_compaction::compact_precedence(model.proto_mut());

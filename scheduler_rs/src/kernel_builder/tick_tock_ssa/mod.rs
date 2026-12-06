@@ -1969,6 +1969,11 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("supplied-affine-select".into(), count));
         }
+        if cpsat_config.tuning.cursor_mask_choice && window_probe_spec.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer_cursor_masks(&mut ctx, &cse_groups, shift_hints)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("cursor-mask-choice".into(), count));
+        }
         if cpsat_config.tuning.resident_scalar_const
             && window_probe_spec.is_none()
             && cse_groups.is_empty()
