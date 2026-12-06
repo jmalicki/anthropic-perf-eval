@@ -1,0 +1,154 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "original_shift_bits": 3816,
+  "conditional_original_shift_equality": "S-X+V4=924",
+  "equality_reference": "e2fe1c2e1d7a8f2be2ecb1b433112b98ac0491cf",
+  "original_schedule_extension_checked": false,
+  "witnesses": [
+    {
+      "kind": "reverse",
+      "width": 5,
+      "X": 2,
+      "present_shift_true": 46,
+      "present_shift_bits": 128,
+      "absent_shift_bits": 3688,
+      "covered_shift_sum_interval": [
+        46,
+        3734
+      ],
+      "options": [
+        {
+          "V4": 12,
+          "S": 914,
+          "required_absent_true": 868,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "c9986674ec2e1708575b6d6a6172b0812213e30bb9ac8a5b8d13281ed0023aa4"
+        },
+        {
+          "V4": 13,
+          "S": 913,
+          "required_absent_true": 867,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "6cdde176aaa37768b53d67cd98f3ef12ec0fc4e27238c3451084d6d876df7f8a"
+        },
+        {
+          "V4": 14,
+          "S": 912,
+          "required_absent_true": 866,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "d1ed30b4eda761746a7994f01ba56daa76d6e06f48d687711bb7009b3e7f1fb9"
+        }
+      ],
+      "every_projected_row_replayed": true
+    },
+    {
+      "kind": "direct",
+      "width": 5,
+      "X": 0,
+      "present_shift_true": 71,
+      "present_shift_bits": 128,
+      "absent_shift_bits": 3688,
+      "covered_shift_sum_interval": [
+        71,
+        3759
+      ],
+      "options": [
+        {
+          "V4": 12,
+          "S": 912,
+          "required_absent_true": 841,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "761fae17396281f9193415b9a79458d3b57b0d96eb71bead9cf36120ecdc48b3"
+        },
+        {
+          "V4": 13,
+          "S": 911,
+          "required_absent_true": 840,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "f8cdc28c3d38ff5ddc59fa3b9ad3c7a32d5c72f1424c0cf749954aba141af719"
+        },
+        {
+          "V4": 14,
+          "S": 910,
+          "required_absent_true": 839,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "ed77aceedb5c3c20f5a98eca829893abdbfe6eceb9c4939c263a5d74fef84710"
+        }
+      ],
+      "every_projected_row_replayed": true
+    },
+    {
+      "kind": "direct",
+      "width": 7,
+      "X": 0,
+      "present_shift_true": 76,
+      "present_shift_bits": 160,
+      "absent_shift_bits": 3656,
+      "covered_shift_sum_interval": [
+        76,
+        3732
+      ],
+      "options": [
+        {
+          "V4": 12,
+          "S": 912,
+          "required_absent_true": 836,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "0f415c8c919a0424dde2f6cdece42697230ad2a7dfcff545fa9f5894669bdcb0"
+        },
+        {
+          "V4": 13,
+          "S": 911,
+          "required_absent_true": 835,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "b04cd24d455fc29d1fb28a363216daa8fb5a7965121281c0a9590bab12f12ef0"
+        },
+        {
+          "V4": 14,
+          "S": 910,
+          "required_absent_true": 834,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "ea8ec542ac7a2ffb7094ba3c469ab89a8f5e56cd061255a479d7303e6ed7464a"
+        }
+      ],
+      "every_projected_row_replayed": true
+    },
+    {
+      "kind": "direct",
+      "width": 10,
+      "X": 0,
+      "present_shift_true": 86,
+      "present_shift_bits": 224,
+      "absent_shift_bits": 3592,
+      "covered_shift_sum_interval": [
+        86,
+        3678
+      ],
+      "options": [
+        {
+          "V4": 12,
+          "S": 912,
+          "required_absent_true": 826,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "595f77b0962cb00d66a5d41ecd03334eaaa33476c4aba763f369299b5ebc9f6d"
+        },
+        {
+          "V4": 13,
+          "S": 911,
+          "required_absent_true": 825,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "7685b7eedb01858961db46b1a5118554df6c018ca07b54591f4769f21c4dc16b"
+        },
+        {
+          "V4": 14,
+          "S": 910,
+          "required_absent_true": 824,
+          "compatible_with_projected_shift_bits": true,
+          "first_needed_absent_true_ids_sha256": "37a5f20d27ec2e6420630b6e3842fb9b6461618f98d585a76c671d3b6a232624"
+        }
+      ],
+      "every_projected_row_replayed": true
+    }
+  ],
+  "absent_shift_rule": "Set the first required original shift IDs absent from the projection true in ascending order."
+}

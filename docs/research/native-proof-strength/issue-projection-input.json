@@ -1,0 +1,84 @@
+{
+  "compiler_options": {
+    "forest_height": 4,
+    "batch_size": 32,
+    "rounds": 5,
+    "execution_contract": "graded",
+    "values_only": true,
+    "merge_hash_stages": true,
+    "index_form": "mirrored",
+    "index_early_terms": "final",
+    "select_bit_source": "path",
+    "packet_records": [
+      {
+        "depth": 3,
+        "offset": 0,
+        "fields": [
+          2,
+          0,
+          1
+        ]
+      }
+    ],
+    "emission_plan": [
+      [
+        "bits",
+        "bits",
+        "bits",
+        "bits"
+      ],
+      [
+        "bits-flow",
+        "bits-flow",
+        "bits-flow",
+        "bits-flow"
+      ],
+      [
+        "bits-flow",
+        "bits-flow",
+        "bits-flow",
+        "bits-flow"
+      ],
+      [
+        "gather",
+        "gather",
+        "gather",
+        "gather"
+      ],
+      [
+        "gather",
+        "gather",
+        "gather",
+        "gather"
+      ]
+    ],
+    "transform": [
+      "pure-cse"
+    ],
+    "use_greedy": false,
+    "enable_valu_shift": false,
+    "enable_eliminate_vbroadcast": false,
+    "const_choice": "load",
+    "select_choice": "vselect",
+    "emit_pauses": false,
+    "force_zero_gap": true,
+    "cpsat_makespan_rows": "none",
+    "cpsat_greedy_alap_slack": "none",
+    "cpsat_symmetry_rows": "none",
+    "cpsat_objective": "makespan",
+    "cpsat_workers": 1,
+    "cpsat_random_seed": 0,
+    "cpsat_deterministic_time": 2,
+    "cpsat_time_limit": 90,
+    "address_forms": {
+      "r3.g0": "a",
+      "r3.g1": "a",
+      "r3.g2": "b",
+      "r3.g3": "b"
+    }
+  },
+  "models": {
+    "fixed": "8a292626f36e3896141708672d5969f200f23549c2bb40b1cf3dddcaeeb31894",
+    "open": "8ec0e8b28bbc47f8d3d810513a8c509b1cbe2d46a562a7a30db9c8f69b38dbbe"
+  }
+}

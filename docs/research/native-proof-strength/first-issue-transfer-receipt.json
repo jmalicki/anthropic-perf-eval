@@ -1,0 +1,610 @@
+{
+  "mode_variable": {
+    "index": 12027,
+    "name": "shift_10"
+  },
+  "optional_at_tick_zero": 3,
+  "optional_resource_census": {
+    "cumul_valu": 323,
+    "cumul_alu": 3
+  },
+  "optional_scalar_policy": "kept in original and projected capacity; excluded from new rows on both sides",
+  "weighted_drain_bound": 64,
+  "scalar_drain_bound": 24,
+  "rows": [
+    {
+      "price": [
+        1,
+        0
+      ],
+      "head": [
+        {
+          "mode": 0,
+          "upper": 34,
+          "deterministic_time": 0.18876284152962416
+        },
+        {
+          "mode": 1,
+          "upper": 42,
+          "deterministic_time": 0.10561696626505365
+        }
+      ],
+      "tail": 24,
+      "rhs": 817,
+      "first_mode_coefficient": 2,
+      "coefficient_histogram": {
+        "-2": 1,
+        "2": 1,
+        "3": 1
+      }
+    },
+    {
+      "price": [
+        1,
+        4
+      ],
+      "head": [
+        {
+          "mode": 0,
+          "upper": 82,
+          "deterministic_time": 0.3094671463327254
+        },
+        {
+          "mode": 1,
+          "upper": 86,
+          "deterministic_time": 0.2205862205116674
+        }
+      ],
+      "tail": 44,
+      "rhs": 7018,
+      "first_mode_coefficient": 1,
+      "coefficient_histogram": {
+        "-1": 324,
+        "1": 1,
+        "9": 1
+      }
+    },
+    {
+      "price": [
+        0,
+        1
+      ],
+      "head": [
+        {
+          "mode": 0,
+          "upper": 14,
+          "deterministic_time": 0.06875307550494902
+        },
+        {
+          "mode": 1,
+          "upper": 13,
+          "deterministic_time": 0.05052373912907874
+        }
+      ],
+      "tail": 8,
+      "rhs": 6196,
+      "first_mode_coefficient": -1,
+      "coefficient_histogram": {
+        "-1": 324,
+        "1": 1,
+        "6": 1
+      }
+    }
+  ],
+  "source_sha256": "c1914ff723e6f5fee4d7458cd0f09577a02e7b16927b4e0cc3b05238b8fcb78a",
+  "baseline_sha256": "53853baa2e7cbea8a7dee9dd597cd94ea463d58b58d00065a1f8a1c8c677e78d",
+  "candidate_sha256": "80ae185f16461b3071a586bd2da08d14c9bbd321c6c7a41f84e6b57fa5ed868c",
+  "hint_check": {
+    "status": "OPTIMAL",
+    "makespan": 884.0,
+    "deterministic_time": 1e-08,
+    "hint_variables": 71126
+  },
+  "original_variables": 71133,
+  "added_rows": 3,
+  "comparisons": [
+    {
+      "schema_version": 1,
+      "stage": "root",
+      "projections": [
+        "^shift_10$",
+        "^total_shifted_ops$"
+      ],
+      "fixes": {
+        "makespan": 882
+      },
+      "upper": {},
+      "deterministic_budget_per_arm": 0.2,
+      "baseline": {
+        "sha256": "53853baa2e7cbea8a7dee9dd597cd94ea463d58b58d00065a1f8a1c8c677e78d",
+        "ortools_version": "9.15.6755",
+        "status": "UNKNOWN",
+        "deterministic_time": 0.19649575189883273,
+        "budget_reached": false,
+        "branches": 0,
+        "integer_propagations": 144971,
+        "lp_iterations": 1000,
+        "parameters": "random_seed: 0\nmax_deterministic_time: 0.2\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+        "within_arm": {
+          "^shift_10$": {
+            "variables": 1,
+            "relations": {
+              "equal": 1
+            },
+            "baseline_values": 2,
+            "candidate_values": 2,
+            "removed_values": 0,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": []
+          },
+          "^total_shifted_ops$": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 3817,
+            "candidate_values": 12,
+            "removed_values": 3805,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": [
+              {
+                "name": "total_shifted_ops",
+                "baseline": [
+                  0,
+                  3816
+                ],
+                "candidate": [
+                  904,
+                  915
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "candidate": {
+        "sha256": "80ae185f16461b3071a586bd2da08d14c9bbd321c6c7a41f84e6b57fa5ed868c",
+        "ortools_version": "9.15.6755",
+        "status": "UNKNOWN",
+        "deterministic_time": 0.19833596429883654,
+        "budget_reached": false,
+        "branches": 0,
+        "integer_propagations": 144976,
+        "lp_iterations": 1000,
+        "parameters": "random_seed: 0\nmax_deterministic_time: 0.2\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+        "within_arm": {
+          "^shift_10$": {
+            "variables": 1,
+            "relations": {
+              "equal": 1
+            },
+            "baseline_values": 2,
+            "candidate_values": 2,
+            "removed_values": 0,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": []
+          },
+          "^total_shifted_ops$": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 3817,
+            "candidate_values": 12,
+            "removed_values": 3805,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": [
+              {
+                "name": "total_shifted_ops",
+                "baseline": [
+                  0,
+                  3816
+                ],
+                "candidate": [
+                  904,
+                  915
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "between_arms": {
+        "^shift_10$": {
+          "variables": 1,
+          "relations": {
+            "equal": 1
+          },
+          "baseline_values": 2,
+          "candidate_values": 2,
+          "removed_values": 0,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": []
+        },
+        "^total_shifted_ops$": {
+          "variables": 1,
+          "relations": {
+            "equal": 1
+          },
+          "baseline_values": 12,
+          "candidate_values": 12,
+          "removed_values": 0,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": []
+        }
+      }
+    },
+    {
+      "schema_version": 1,
+      "stage": "root",
+      "projections": [
+        "^shift_10$",
+        "^total_shifted_ops$"
+      ],
+      "fixes": {
+        "makespan": 882,
+        "shift_10": 0
+      },
+      "upper": {},
+      "deterministic_budget_per_arm": 0.2,
+      "baseline": {
+        "sha256": "53853baa2e7cbea8a7dee9dd597cd94ea463d58b58d00065a1f8a1c8c677e78d",
+        "ortools_version": "9.15.6755",
+        "status": "UNKNOWN",
+        "deterministic_time": 0.19571050739887264,
+        "budget_reached": false,
+        "branches": 0,
+        "integer_propagations": 144966,
+        "lp_iterations": 1000,
+        "parameters": "random_seed: 0\nmax_deterministic_time: 0.2\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+        "within_arm": {
+          "^shift_10$": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 2,
+            "candidate_values": 1,
+            "removed_values": 1,
+            "added_values": 0,
+            "newly_fixed": 1,
+            "released": 0,
+            "examples": [
+              {
+                "name": "shift_10",
+                "baseline": [
+                  0,
+                  1
+                ],
+                "candidate": [
+                  0,
+                  0
+                ]
+              }
+            ]
+          },
+          "^total_shifted_ops$": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 3817,
+            "candidate_values": 12,
+            "removed_values": 3805,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": [
+              {
+                "name": "total_shifted_ops",
+                "baseline": [
+                  0,
+                  3816
+                ],
+                "candidate": [
+                  904,
+                  915
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "candidate": {
+        "sha256": "80ae185f16461b3071a586bd2da08d14c9bbd321c6c7a41f84e6b57fa5ed868c",
+        "ortools_version": "9.15.6755",
+        "status": "UNKNOWN",
+        "deterministic_time": 0.19571302239887273,
+        "budget_reached": false,
+        "branches": 0,
+        "integer_propagations": 144966,
+        "lp_iterations": 1000,
+        "parameters": "random_seed: 0\nmax_deterministic_time: 0.2\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+        "within_arm": {
+          "^shift_10$": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 2,
+            "candidate_values": 1,
+            "removed_values": 1,
+            "added_values": 0,
+            "newly_fixed": 1,
+            "released": 0,
+            "examples": [
+              {
+                "name": "shift_10",
+                "baseline": [
+                  0,
+                  1
+                ],
+                "candidate": [
+                  0,
+                  0
+                ]
+              }
+            ]
+          },
+          "^total_shifted_ops$": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 3817,
+            "candidate_values": 11,
+            "removed_values": 3806,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": [
+              {
+                "name": "total_shifted_ops",
+                "baseline": [
+                  0,
+                  3816
+                ],
+                "candidate": [
+                  904,
+                  914
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "between_arms": {
+        "^shift_10$": {
+          "variables": 1,
+          "relations": {
+            "equal": 1
+          },
+          "baseline_values": 1,
+          "candidate_values": 1,
+          "removed_values": 0,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": []
+        },
+        "^total_shifted_ops$": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 12,
+          "candidate_values": 11,
+          "removed_values": 1,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "total_shifted_ops",
+              "baseline": [
+                904,
+                915
+              ],
+              "candidate": [
+                904,
+                914
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "schema_version": 1,
+      "stage": "root",
+      "projections": [
+        "^shift_10$",
+        "^total_shifted_ops$"
+      ],
+      "fixes": {
+        "makespan": 882,
+        "shift_10": 1
+      },
+      "upper": {},
+      "deterministic_budget_per_arm": 0.2,
+      "baseline": {
+        "sha256": "53853baa2e7cbea8a7dee9dd597cd94ea463d58b58d00065a1f8a1c8c677e78d",
+        "ortools_version": "9.15.6755",
+        "status": "UNKNOWN",
+        "deterministic_time": 0.19571142339887232,
+        "budget_reached": false,
+        "branches": 0,
+        "integer_propagations": 144971,
+        "lp_iterations": 1000,
+        "parameters": "random_seed: 0\nmax_deterministic_time: 0.2\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+        "within_arm": {
+          "^shift_10$": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 2,
+            "candidate_values": 1,
+            "removed_values": 1,
+            "added_values": 0,
+            "newly_fixed": 1,
+            "released": 0,
+            "examples": [
+              {
+                "name": "shift_10",
+                "baseline": [
+                  0,
+                  1
+                ],
+                "candidate": [
+                  1,
+                  1
+                ]
+              }
+            ]
+          },
+          "^total_shifted_ops$": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 3817,
+            "candidate_values": 12,
+            "removed_values": 3805,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": [
+              {
+                "name": "total_shifted_ops",
+                "baseline": [
+                  0,
+                  3816
+                ],
+                "candidate": [
+                  904,
+                  915
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "candidate": {
+        "sha256": "80ae185f16461b3071a586bd2da08d14c9bbd321c6c7a41f84e6b57fa5ed868c",
+        "ortools_version": "9.15.6755",
+        "status": "UNKNOWN",
+        "deterministic_time": 0.1957139383988722,
+        "budget_reached": false,
+        "branches": 0,
+        "integer_propagations": 144971,
+        "lp_iterations": 1000,
+        "parameters": "random_seed: 0\nmax_deterministic_time: 0.2\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+        "within_arm": {
+          "^shift_10$": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 2,
+            "candidate_values": 1,
+            "removed_values": 1,
+            "added_values": 0,
+            "newly_fixed": 1,
+            "released": 0,
+            "examples": [
+              {
+                "name": "shift_10",
+                "baseline": [
+                  0,
+                  1
+                ],
+                "candidate": [
+                  1,
+                  1
+                ]
+              }
+            ]
+          },
+          "^total_shifted_ops$": {
+            "variables": 1,
+            "relations": {
+              "tighter": 1
+            },
+            "baseline_values": 3817,
+            "candidate_values": 11,
+            "removed_values": 3806,
+            "added_values": 0,
+            "newly_fixed": 0,
+            "released": 0,
+            "examples": [
+              {
+                "name": "total_shifted_ops",
+                "baseline": [
+                  0,
+                  3816
+                ],
+                "candidate": [
+                  905,
+                  915
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "between_arms": {
+        "^shift_10$": {
+          "variables": 1,
+          "relations": {
+            "equal": 1
+          },
+          "baseline_values": 1,
+          "candidate_values": 1,
+          "removed_values": 0,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": []
+        },
+        "^total_shifted_ops$": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 12,
+          "candidate_values": 11,
+          "removed_values": 1,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "total_shifted_ops",
+              "baseline": [
+                904,
+                915
+              ],
+              "candidate": [
+                905,
+                915
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

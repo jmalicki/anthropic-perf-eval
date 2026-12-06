@@ -97,9 +97,10 @@ def test_two_round_combination_is_proved(tmp_path_factory):
     assert result.verdict == "proved", se.format_result(result)
 
 
-# =============================================================================
+# ======================================================================
+
 # Mutations: the same change in the SSA program and in the kernel
-# =============================================================================
+# ======================================================================
 
 
 def _run_machine(instrs, image):
@@ -208,9 +209,10 @@ def test_z3_unknown_is_never_a_pass(monkeypatch, default, bits):
     assert result.verdict == "unproved"
 
 
-# =============================================================================
+# ======================================================================
+
 # Normaliser and memory model
-# =============================================================================
+# ======================================================================
 
 
 def _terms():
@@ -288,6 +290,18 @@ def test_guarded_two_bit_path_select_normalizes_to_mirror_update():
     assert path(first, second) == T.fma(first, two, second)
     assert T.defs[path(a, second)][0] == "sel"
     assert T.defs[path(first, b)][0] == "sel"
+
+
+def test_two_select_digit_with_dynamic_or_wrapping_weight():
+    terms, layout = _terms()
+    words = [terms.mem(terms.const(layout.values_p + i)) for i in range(3)]
+    high, low = [terms.binop("&", value, terms.const(1)) for value in words[:2]]
+    for delta in (words[2], terms.const(0xFFFF_FFFF)):
+        upper = terms.binop("+", delta, terms.const(1))
+        inner = terms.select(low, upper, delta)
+        assert terms.select(high, inner, low) == terms.fma(high, delta, low)
+        wrong = terms.select(low, terms.binop("+", delta, terms.const(2)), delta)
+        assert terms.select(high, wrong, low) != terms.fma(high, delta, low)
 
 
 def test_precondition_folding_matches_layout():
@@ -495,9 +509,11 @@ def test_temporal_cli_requires_both_proofs(tmp_path):
     assert _main(tmp_path, a, b, "--temporal-memory", "--shape", "2", "16", "2", "--values-only") == 0
 
 
-# =============================================================================
+# ======================================================================
+
 # Small synthetic programs: A computes values[0] + 7 and stores it to values[0]
-# =============================================================================
+# ======================================================================
+
 
 TINY = (2, 8, 2)
 TINY_LAYOUT = se.Layout.from_params(*TINY)
@@ -678,9 +694,10 @@ def test_shape_must_match_recorded_run_options():
     assert se.check_equivalence(a, _a()).verdict == "proved"
 
 
-# =============================================================================
+# ======================================================================
+
 # Malformed programs are input errors or not proved, never PROVED (pre-merge review)
-# =============================================================================
+# ======================================================================
 
 
 def _redefine(prog, vid, opcode, srcs, cycle=0):
@@ -781,9 +798,10 @@ def test_nothing_to_compare_is_an_error():
         se.check_equivalence(empty, empty, shape=TINY)
 
 
-# =============================================================================
+# ======================================================================
+
 # main(): exit codes 0 proved, 1 counterexample, 2 not proved, 3 input error / checker error
-# =============================================================================
+# ======================================================================
 
 
 def _main(tmp_path, a, b, *extra):
@@ -810,9 +828,10 @@ def test_main_exit_codes(tmp_path):
     assert _main(tmp_path, empty, empty) == 3
 
 
-# =============================================================================
+# ======================================================================
+
 # Inequivalent pairs for the remaining opcodes
-# =============================================================================
+# ======================================================================
 
 
 @pytest.mark.parametrize(
@@ -828,9 +847,10 @@ def test_inequivalent_pairs_for_each_opcode(opcode, k_a, k_b):
     assert result.verdict == "counterexample", se.format_result(result)
 
 
-# =============================================================================
+# ======================================================================
+
 # Real-emission mutants: lanes of vector groups, multiply_add / Mobius coefficients
-# =============================================================================
+# ======================================================================
 
 
 def _groups(sched, read):
@@ -881,9 +901,10 @@ def test_wrong_mobius_coefficient_is_rejected(tmp_path_factory):
     assert result.verdict == "counterexample", se.format_result(result)
 
 
-# =============================================================================
+# ======================================================================
+
 # Review threads on #70 (second round): each a reproduced wrong verdict or crash
-# =============================================================================
+# ======================================================================
 
 
 class _TreeProg(_Prog):
@@ -1060,3 +1081,126 @@ def test_temporal_affine_table_requires_every_possible_word():
     wraps = t.linear(0, [(bit, -1)])
     memory.store(t.const(0), t.const(1))
     assert memory.covered_affine_words(t.defs[wraps]) is None
+
+
+def test_strided_field_requires_complete_affine_immutable_sources():
+    layout = se.Layout.from_params(4, 32, 2)
+    t = se.NormTerms(layout, layout.sample_images(8, 0))
+    memory = se._TemporalMemory(t)
+    src, dest = layout.forest_p, layout.values_p
+    index = t.binop("&", t.mem(t.const(src)), t.const(3))
+    lookup = t.linear(dest, [(index, 3)])
+    expected = t.binop("^", t.mem(t.linear(src, [(index, 2)])), t.const(37))
+
+    def entry(i, source, mask=37):
+        memory.store(t.const(dest + 3 * i), t.binop("^", t.mem(t.const(source)), t.const(mask)))
+
+    for i in range(4):
+        entry(i, src + 2 * i)
+    assert memory.strided_source(lookup) == expected
+    entry(2, src + 5)
+    assert memory.strided_source(lookup) is None
+    entry(2, src + 4, mask=2)
+    assert memory.strided_source(lookup) is None
+    del memory.words[dest + 6]
+    assert memory.strided_source(lookup) is None
+
+
+def test_boolean_record_field_checks_every_physical_word():
+    layout = se.Layout.from_params(4, 32, 4)
+    t = se.NormTerms(layout, layout.sample_images(8, 0))
+    memory = se._TemporalMemory(t)
+    src = layout.forest_p + 8
+    dest = layout.indices_p
+    bits = [t.binop("&", t.mem(t.const(src + i)), t.const(1)) for i in range(2)]
+    address = t.linear(dest, list(zip(bits, [15, 3])))
+    expected = t.xor([t.mem(t.linear(src, list(zip(bits, [4, -1]))), record=False), t.const(21)])
+
+    def write(offset, source, mask=21):
+        value = t.xor([t.mem(t.const(source), record=False), t.const(mask)])
+        memory.store(t.const(dest + offset), value)
+
+    for i in range(2):
+        for j in range(2):
+            write(15 * i + 3 * j, src + 4 * i - j)
+    assert memory.strided_source(address) is None
+    assert memory.boolean_field_source(address) == expected
+    assert memory.load(address) == expected
+
+    # A nonlinear fourth corner, a changed mask, and an uncovered word must each fail.
+    write(18, src + 2)
+    assert memory.boolean_field_source(address) is None
+    write(18, src + 3, 20)
+    assert memory.boolean_field_source(address) is None
+    del memory.words[dest + 18]
+    assert memory.boolean_field_source(address) is None
+
+
+def test_unplaced_output_stores_cannot_disappear_from_the_proof():
+    def program(value):
+        ops = [_op(0, "load", "v1_s", [6]), _op(1, "store", None, [(1,), value])]
+        for op in ops:
+            op["cycle"] = -1
+        return {"ssa_ops": ops, "vector_group_lanes": {}}
+
+    a, b = program(11), program(12)
+    for check in (se.check_equivalence, se.check_temporal_equivalence):
+        with pytest.raises(se.EquivalenceError, match="placement is ambiguous"):
+            check(a, b, shape=(2, 8, 2))
+    with pytest.raises(ValueError, match="placement is ambiguous"):
+        dataflow_check([], a)
+    for sched in (a, b):
+        sched["ssa_ops"][0]["cycle"] = None
+    for check in (se.check_equivalence, se.check_temporal_equivalence):
+        with pytest.raises(se.EquivalenceError, match="placement is ambiguous"):
+            check(a, b, shape=(2, 8, 2))
+    with pytest.raises(ValueError, match="placement is ambiguous"):
+        dataflow_check([], a)
+    a["ssa_placement"] = b["ssa_placement"] = "unplaced"
+    options = {"shape": (2, 8, 2), "samples": 2, "node_budget": 0}
+    assert se.check_equivalence(a, b, **options).verdict == "counterexample"
+    assert [result.verdict for result in se.check_temporal_equivalence(a, b, **options)] == ["counterexample"] * 2
+    assert [result.verdict for result in se.check_temporal_equivalence(a, a, **options)] == ["proved"] * 2
+    assert [op["cycle"] for op in a["ssa_ops"]] == [None, -1]
+    a["ssa_ops"][0]["cycle"] = 0
+    with pytest.raises(se.EquivalenceError, match="assigned or invalid cycle"):
+        se.well_formed(a, "mixed")
+
+
+def test_native_emit_only_declares_source_order_for_verification(tmp_path):
+    from scheduler_rs import build_tick_tock_kernel_ssa
+
+    path = tmp_path / "unplaced.json"
+    build_tick_tock_kernel_ssa(
+        forest_height=4,
+        n_nodes=31,
+        batch_size=8,
+        rounds=2,
+        greedy_barriers="none",
+        emit_only=True,
+        output_json=str(path),
+    )
+    source = json.loads(path.read_text())
+    assert source["ssa_placement"] == "unplaced"
+    assert source["run_options"]["n_nodes"] == 31
+    assert source["ssa_ops"] and all(op["cycle"] == -1 for op in source["ssa_ops"])
+    assert len(se.well_formed(source, "native source")["ssa_ops"]) == len(source["ssa_ops"])
+
+
+def test_temporal_select_can_move_before_reads_of_the_same_initial_image():
+    layout = se.Layout.from_params(4, 32, 2)
+    terms = se.NormTerms(layout, layout.sample_images(8, 0), temporal_memory=True)
+    memory = se._TemporalMemory(terms)
+    src = layout.forest_p
+    bit = terms.binop("&", terms.mem(terms.const(layout.values_p)), terms.const(1))
+    a, b = terms.const(src), terms.const(src + 1)
+    address = terms.sel(bit, a, b)
+    expected = terms.mem(address, record=False)
+    assert terms.select(bit, memory.load(a), memory.load(b)) == expected
+
+    # An intervening write changes one arm's source. It must stay visible
+    # even when the other arm still reads the initial image.
+    memory.store(b, terms.const(97))
+    rewritten = terms.select(bit, memory.load(a), memory.load(b))
+    assert terms.defs[rewritten] == ("sel", bit, terms.mem(a), terms.const(97))
+    assert rewritten != expected

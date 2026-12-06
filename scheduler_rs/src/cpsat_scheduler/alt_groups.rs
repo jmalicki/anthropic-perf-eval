@@ -23,9 +23,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
 use crate::kernel_builder::round_budget::ScratchAliases;
+use crate::kernel_builder::transform::pure_cse;
 use crate::schedule_constraints::{remap_resolved_constraints, ScheduleConstraint};
-use crate::types::{SsaOp, VReg};
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 
 /// One implementation of a group.
 #[derive(Clone, Debug)]
@@ -39,6 +41,22 @@ pub struct AltImpl {
     pub outputs: Vec<VReg>,
 }
 
+/// Rebind the address operand of an existing memory read in implementation 1.
+#[derive(Clone, Copy, Debug)]
+pub struct AddressBinding {
+    pub reader_id: usize,
+    pub field: VReg,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ExpandedAddressBinding {
+    pub group: usize,
+    pub reader: usize,
+    pub field: VReg,
+    pub owner: VReg,
+    pub producer: usize,
+}
+
 /// A group: the inline ops it replaces and its implementations (implementation 0 = inline).
 #[derive(Clone, Debug)]
 pub struct AltGroup {
@@ -49,6 +67,8 @@ pub struct AltGroup {
     pub outputs: Vec<VReg>,
     /// Implementations; `implementations[0].ops` is empty and its outputs equal `outputs`
     pub implementations: Vec<AltImpl>,
+    /// Bind selected existing scalar memory-read operands instead of defining an output.
+    pub address_bindings: Vec<AddressBinding>,
 }
 
 /// Why an op of the expanded list may be absent.
@@ -73,6 +93,8 @@ pub struct Expansion {
     /// Extra reads of outputs: (template output VReg, reader index) for every outside reader of
     /// the group output it stands for (the reader's srcs name the inline VReg)
     pub output_reads: Vec<(VReg, usize)>,
+    /// Target read indexes with address uses guarded by an implementation literal.
+    pub(crate) address_bindings: BTreeMap<usize, ExpandedAddressBinding>,
     /// Groups, as given
     pub groups: Vec<AltGroup>,
 }
@@ -155,6 +177,14 @@ impl Expansion {
                 if imp.outputs.len() != group.outputs.len() {
                     return Err(format!("group {} implementation {}: output count differs", g, k));
                 }
+                if imp
+                    .outputs
+                    .iter()
+                    .zip(&group.outputs)
+                    .any(|(alternate, inline)| alternate.is_vector() != inline.is_vector())
+                {
+                    return Err(format!("group {} implementation {}: output width differs", g, k));
+                }
                 let start = out.len();
                 for op in &imp.ops {
                     if !used_ids.insert(op.id) {
@@ -181,6 +211,77 @@ impl Expansion {
         // group's output in any implementation, regardless of the order of the group table.
         let aliases = vector_group_lanes
             .map_or_else(ScratchAliases::default, |groups| ScratchAliases::new(groups, |v| def.contains_key(v)));
+        let mut address_bindings = BTreeMap::new();
+        for (g, group) in groups.iter().enumerate() {
+            if group.address_bindings.is_empty() {
+                continue;
+            }
+            if !group.outputs.is_empty()
+                || group.implementations.len() != 2
+                || !group.implementations[1].ops.is_empty()
+                || group.inline_ops.len() != 1
+            {
+                return Err(format!("group {g}: address bindings require one inline pack and an empty alternate"));
+            }
+            let pack = id_to_idx[&group.inline_ops[0]];
+            if (out[pack].engine, out[pack].opcode) != (Engine::Valu, Opcode::MultiplyAdd)
+                || out[pack].live_out
+                || out[pack].trace_id.is_some()
+                || out[pack].keep_live.is_some()
+            {
+                return Err(format!("group {g}: address binding inline op must be an address pack"));
+            }
+            for binding in &group.address_bindings {
+                let reader = id_to_idx
+                    .get(&binding.reader_id)
+                    .copied()
+                    .ok_or_else(|| format!("group {g}: bound read {} is missing", binding.reader_id))?;
+                let op = &out[reader];
+                let [Operand::VReg(original)] = op.srcs.as_slice() else {
+                    return Err(format!("group {g}: bound read requires one scratch address"));
+                };
+                let [owner] = aliases.resolve(&binding.field) else {
+                    return Err(format!("group {g}: address field has no unique owner"));
+                };
+                let producer =
+                    def.get(owner).copied().ok_or_else(|| format!("group {g}: address field has no producer"))?;
+                if op.engine != Engine::Load
+                    || !matches!(op.opcode, Opcode::Load | Opcode::Vload)
+                    || op.keep_live.is_some()
+                    || op.delta_vreg.is_some()
+                    || op.trace_id.is_some()
+                    || !original.is_scalar()
+                    || !binding.field.is_scalar()
+                    || aliases.resolve(original) != [out[pack].dest.ok_or("address pack has no result")?]
+                    || !op.dep_ids.contains(&out[pack].id)
+                    || producer >= reader
+                    || out[producer].engine != Engine::Load
+                    || out[producer].opcode != Opcode::Vload
+                    || optional[producer].is_some()
+                    || optional[reader].is_some()
+                {
+                    return Err(format!("group {g}: invalid inline address or existing packet field"));
+                }
+                let expanded =
+                    ExpandedAddressBinding { group: g, reader, field: binding.field, owner: *owner, producer };
+                if address_bindings.insert(reader, expanded).is_some() {
+                    return Err(format!("group {g}: address of read {} already bound", op.id));
+                }
+            }
+        }
+        if !address_bindings.is_empty() {
+            if out.iter().zip(&optional).any(|(op, presence)| {
+                presence.is_some()
+                    && (op.is_memory_op()
+                        || crate::kernel_builder::emit_ssa::is_dce_root(op)
+                        || op.live_out
+                        || op.trace_id.is_some()
+                        || matches!(op.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv))
+            }) {
+                return Err("address bindings cannot mix with optional effects".into());
+            }
+            materialize_memory_dependencies(&mut out[..n])?;
+        }
         let mut value_readers: HashMap<VReg, Vec<usize>> = HashMap::new();
         let mut readers: Vec<Vec<usize>> = vec![Vec::new(); out.len()];
         for (i, op) in out.iter().enumerate() {
@@ -200,6 +301,30 @@ impl Expansion {
                 }
                 for owner in owners {
                     let Some(&d) = def.get(owner) else { continue };
+                    // The inline pack's ordinary RAW edge already covers this
+                    // operand when the pack is present. No template defines it.
+                    if kind.is_none()
+                        && address_bindings.get(&i).is_some_and(
+                            |binding| matches!(optional[d], Some(Optional::Impl { g, k: 0 }) if g == binding.group),
+                        )
+                    {
+                        continue;
+                    }
+                    // A scalar lane of a decomposed vector is a direct use of its
+                    // vector owner. Treat declared group outputs exactly like direct
+                    // vector reads, including the chosen template's dependencies.
+                    if kind.is_none()
+                        && owners.len() == 1
+                        && owner.is_vector()
+                        && !v.is_vector()
+                        && matches!(optional[d], Some(Optional::Impl { g, k: 0 }) if groups[g].outputs.contains(owner))
+                    {
+                        let direct_readers = value_readers.entry(*owner).or_default();
+                        if direct_readers.last() != Some(&i) {
+                            direct_readers.push(i);
+                        }
+                        continue;
+                    }
                     if let Some(Optional::Impl { g, k }) = optional[d] {
                         return Err(format!(
                             "group {} implementation {}: op {} references {:?} through unsupported {} {:?}",
@@ -266,6 +391,10 @@ impl Expansion {
                 if optional[i].is_some()
                     || readers[i].is_empty()
                     || roots(&out[i])
+                    // dep_ids can also carry effect ordering. Only known pure
+                    // definitions may disappear because a binding removes their last use.
+                    || (!address_bindings.is_empty()
+                        && (out[i].live_out || !out[i].dest.is_some_and(|dest| pure_cse::supported(&out[i], dest))))
                     || out[i].keep_live.is_some()
                     || choice
                 {
@@ -290,7 +419,73 @@ impl Expansion {
                 break;
             }
         }
-        Ok(Expansion { ops: out, program_len: n, optional, output_reads, groups: groups.to_vec() })
+        if !address_bindings.is_empty() {
+            let template_edges: BTreeSet<_> =
+                output_reads.iter().map(|(value, reader)| (*reader, out[def[value]].id)).collect();
+            // Rebinding can detach any ancestor of the arithmetic output,
+            // even one still needed by an unrelated mandatory reader.
+            let mut ancestors = BTreeSet::new();
+            let mut pending: Vec<_> = groups
+                .iter()
+                .filter(|group| !group.address_bindings.is_empty())
+                .map(|group| idx_of[&group.inline_ops[0]])
+                .collect();
+            while let Some(index) = pending.pop() {
+                if ancestors.insert(index) {
+                    pending.extend(
+                        out[index]
+                            .dep_ids
+                            .iter()
+                            .chain(&out[index].fma_only_deps)
+                            .filter_map(|id| idx_of.get(id).copied()),
+                    );
+                }
+            }
+            for (reader, op) in out.iter().enumerate() {
+                let can_lose_order = |id| {
+                    ancestors.contains(&reader)
+                        || optional[reader].is_some()
+                        || idx_of.get(&id).is_some_and(|&producer| optional[producer].is_some())
+                };
+                let data_edges: BTreeSet<_> =
+                    aliases.reads(op).filter_map(|value| def.get(&value).map(|&producer| out[producer].id)).collect();
+                let removes_explicit = op.dep_ids.iter().find(|&&id| {
+                    can_lose_order(id) && !data_edges.contains(&id) && !template_edges.contains(&(reader, id))
+                });
+                let removes_memory = op.mem_deps.iter().find(|&&(id, _)| can_lose_order(id)).map(|(id, _)| id);
+                if let Some(id) = removes_explicit.or(removes_memory) {
+                    return Err(format!("address binding would remove explicit precedence {id} -> {}", op.id));
+                }
+            }
+        }
+        Ok(Expansion { ops: out, program_len: n, optional, output_reads, address_bindings, groups: groups.to_vec() })
+    }
+
+    /// Shared SUB timing and scratch model reads fixed SSA definitions. Those
+    /// definitions must remain present under every group choice.
+    #[cfg(feature = "cpsat")]
+    pub(crate) fn check_shared_subtractions(
+        &self,
+        groups: &[super::cse_groups::CseGroup],
+        vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
+    ) -> Result<(), String> {
+        let defs: HashMap<_, _> = self.ops.iter().enumerate().filter_map(|(i, op)| Some((op.dest?, i))).collect();
+        let aliases = vector_group_lanes
+            .map_or_else(ScratchAliases::default, |lanes| ScratchAliases::new(lanes, |v| defs.contains_key(v)));
+        for group in groups {
+            if defs.contains_key(&group.sub_temp_vreg) {
+                return Err("alternative groups and shared CSE groups use the same temporary VReg".into());
+            }
+            if group
+                .input_producers(&defs, &aliases)
+                .iter()
+                .chain(&group.consumer_indices)
+                .any(|&i| self.optional.get(i).is_none_or(Option::is_some))
+            {
+                return Err("alternative groups overlap the mandatory definitions of shared CSE groups".into());
+            }
+        }
+        Ok(())
     }
 
     /// True when some op is optional.
@@ -360,7 +555,11 @@ impl AltVars {
     /// Create the literals, their constraints (exactly one implementation per group; an optional
     /// producer is present iff one of its readers is) and their hint (implementation 0, every
     /// producer present iff a reader is present in the hint).
-    pub(crate) fn create(model: &mut cp_sat::builder::CpModelBuilder, exp: &Expansion) -> AltVars {
+    pub(crate) fn create(
+        model: &mut cp_sat::builder::CpModelBuilder,
+        exp: &Expansion,
+        fixed: Option<&[usize]>,
+    ) -> AltVars {
         use cp_sat::builder::LinearExpr;
         let u: Vec<Vec<_>> = exp
             .groups
@@ -376,7 +575,7 @@ impl AltVars {
             let c = model.add_exactly_one(lits.iter().copied());
             model.set_constraint_name(c, &format!("alt_one_{}", g));
             for (k, &b) in lits.iter().enumerate() {
-                model.add_hint(b, i64::from(k == 0));
+                model.add_hint(b, i64::from(k == fixed.map_or(0, |choices| choices[g])));
             }
         }
         let mut presence: Vec<Option<cp_sat::builder::BoolVar>> = vec![None; exp.ops.len()];
@@ -385,7 +584,7 @@ impl AltVars {
             match o {
                 Some(Optional::Impl { g, k }) => {
                     presence[i] = Some(u[*g][*k]);
-                    hinted[i] = *k == 0;
+                    hinted[i] = *k == fixed.map_or(0, |choices| choices[*g]);
                 }
                 Some(Optional::Producer { .. }) => {
                     presence[i] = Some(model.new_bool_var_with_name(format!("alt_present_{}", i)));
@@ -517,8 +716,16 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
             order.extend(t.iter().copied());
         }
     }
-    let mut out: Vec<SsaOp> = Vec::with_capacity(exp.ops.len());
+    // A compiler may reserve shared pure setup at the end of the inline
+    // program to keep original hint indices. Once a chosen template reads
+    // that setup, restore its def-before-use order without moving memory ops.
+    let mut seen = vec![None; exp.ops.len()];
+    let mut ordered = Vec::with_capacity(order.len());
     for i in order {
+        place_optional_setup(i, exp, &idx_of, &present, &mut seen, &mut ordered)?;
+    }
+    let mut out: Vec<SsaOp> = Vec::with_capacity(exp.ops.len());
+    for i in ordered {
         let op = &exp.ops[i];
         if !present[i] {
             continue;
@@ -542,6 +749,10 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
         op.dep_ids.retain(is_present);
         op.vselect_only_deps.retain(is_present);
         op.fma_only_deps.retain(is_present);
+        if let Some(binding) = exp.address_bindings.get(&i).filter(|binding| res.chosen[binding.group] == 1) {
+            op.srcs[0] = Operand::VReg(binding.field);
+            op.dep_ids.insert(exp.ops[binding.producer].id);
+        }
         for v in op.reads().collect::<Vec<_>>() {
             if let Some(&id) = def_of_output.get(&v) {
                 op.dep_ids.insert(id);
@@ -562,6 +773,44 @@ pub fn resolve(exp: &Expansion, cycles: &[i32], res: &AltResolution) -> Result<V
     Ok(out)
 }
 
+fn place_optional_setup(
+    i: usize,
+    exp: &Expansion,
+    idx_of: &HashMap<usize, usize>,
+    present: &[bool],
+    seen: &mut [Option<bool>],
+    order: &mut Vec<usize>,
+) -> Result<(), String> {
+    if !present[i] || seen[i] == Some(true) {
+        return Ok(());
+    }
+    if seen[i] == Some(false) {
+        return Err(format!("cycle through optional setup at op {}", exp.ops[i].id));
+    }
+    seen[i] = Some(false);
+    let op = &exp.ops[i];
+    for &d in &op.dep_ids {
+        let Some(&j) = idx_of.get(&d) else { continue };
+        if !present[j] || seen[j] == Some(true) || !matches!(exp.optional[j], Some(Optional::Producer { .. })) {
+            continue;
+        }
+        let setup = &exp.ops[j];
+        if !setup.mem_deps.is_empty()
+            || !matches!(
+                (setup.engine, setup.opcode),
+                (crate::types::Engine::Alu | crate::types::Engine::Valu, _)
+                    | (crate::types::Engine::Load, crate::types::Opcode::Const)
+            )
+        {
+            continue;
+        }
+        place_optional_setup(j, exp, idx_of, present, seen, order)?;
+    }
+    order.push(i);
+    seen[i] = Some(true);
+    Ok(())
+}
+
 /// Apply a whole-kernel solve's alternative-group choice to the builder's program: rebuild the
 /// expansion the solve used, resolve it with the solve's cycles (program ops then template ops)
 /// and rebuild `vreg_def`. Move the exported constraint rows to the same index space as
@@ -574,6 +823,7 @@ pub fn apply_resolution(
     cycles: &[i32],
     resolution: Option<&AltResolution>,
     schedule_constraints: &mut Vec<ScheduleConstraint>,
+    cse_groups: &mut Vec<super::cse_groups::CseGroup>,
 ) -> Result<(), String> {
     let Some(res) = resolution else { return Ok(()) };
     if groups.is_empty() {
@@ -589,7 +839,28 @@ pub fn apply_resolution(
         res.absent_producers.len()
     );
     let resolved = resolve(&exp, cycles, res)?;
-    *schedule_constraints = remap_resolved_constraints(schedule_constraints, &exp.ops, &resolved)?;
+    let constraints = remap_resolved_constraints(schedule_constraints, &exp.ops, &resolved)?;
+    if !cse_groups.is_empty() {
+        let positions: HashMap<_, _> = resolved.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
+        let old_to_new: Vec<_> = ops.iter().map(|op| positions.get(&op.id).copied()).collect();
+        super::cse_groups::remap_cse_indices(cse_groups, &old_to_new)?;
+    }
+    *schedule_constraints = constraints;
+    // Scalar aliases of a decomposed output shared the old vector definer.
+    // Retarget those aliases to the chosen vector definer before removing old ids.
+    if let Some(groups) = vector_group_lanes {
+        let new_defs: HashMap<VReg, usize> = resolved.iter().filter_map(|op| Some((op.dest?, op.id))).collect();
+        for (vector, lanes) in groups {
+            let (Some(&old), Some(&new)) = (vreg_def.get(vector), new_defs.get(vector)) else { continue };
+            if old != new {
+                for lane in lanes {
+                    if vreg_def.get(lane) == Some(&old) {
+                        vreg_def.insert(*lane, new);
+                    }
+                }
+            }
+        }
+    }
     *ops = resolved;
     // Definers follow the choice; entries of absent ops go (vector-group aliases of present
     // definers stay).
@@ -628,6 +899,7 @@ mod tests {
         let group = AltGroup {
             inline_ops: vec![4],
             outputs: vec![v(4)],
+            address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "vselect".into(), ops: vec![], outputs: vec![v(4)] },
                 AltImpl {
@@ -662,6 +934,47 @@ mod tests {
         assert_eq!(exp.min_optional_demand(Engine::Flow), 0);
         assert_eq!(exp.min_optional_demand(Engine::Valu), 0);
         assert_eq!(exp.optional_count(Engine::Valu), 2);
+    }
+
+    #[test]
+    fn alternative_output_width_must_match_the_inline_output() {
+        let (ops, mut group) = program();
+        let scalar = VReg::scalar(102);
+        group.implementations[1].ops[1].dest = Some(scalar);
+        group.implementations[1].outputs[0] = scalar;
+        let error = Expansion::build(&ops, &[group], &is_store, None).unwrap_err();
+        assert!(error.contains("output width differs"), "{error}");
+    }
+
+    #[test]
+    fn decomposed_output_lanes_follow_the_selected_vector_definer() {
+        let (mut ops, group) = program();
+        let vector = VReg::vector(4);
+        let lanes: Vec<_> = (10..18).map(VReg::scalar).collect();
+        let lane_map = HashMap::from([(vector, lanes.clone())]);
+        ops[4] = op(5, Engine::Alu, Opcode::Add, Some(VReg::scalar(20)), &[lanes[0], lanes[0]], &[4]);
+        let exp = Expansion::build(&ops, &[group.clone()], &|o| o.id == 5, Some(&lane_map)).unwrap();
+        assert!(exp.ops[4].dep_ids.contains(&4));
+        assert!(exp.ops[4].dep_ids.contains(&102));
+        assert_eq!(exp.output_reads, vec![(VReg::vector(102), 4)]);
+        let mut definitions = HashMap::from([(vector, 4)]);
+        definitions.extend(lanes.iter().copied().map(|lane| (lane, 4)));
+        let selection = AltResolution { chosen: vec![1], ..Default::default() };
+        apply_resolution(
+            &mut ops,
+            &mut definitions,
+            &[group],
+            Some(&lane_map),
+            &vec![0; exp.ops.len()],
+            Some(&selection),
+            &mut vec![],
+            &mut vec![],
+        )
+        .unwrap();
+        assert_eq!(definitions[&vector], 102);
+        assert!(lanes.iter().all(|lane| definitions.get(lane) == Some(&102)));
+        let reader = ops.iter().find(|o| o.id == 5).unwrap();
+        assert_eq!(reader.dep_ids.iter().copied().collect::<Vec<_>>(), vec![102]);
     }
 
     #[test]
@@ -804,22 +1117,19 @@ mod tests {
     }
 
     #[test]
-    fn vector_group_aliases_cannot_read_group_values() {
+    fn assembled_vector_aliases_cannot_read_group_values() {
         let (mut ops, mut group) = program();
         let (vector, lane) = (VReg::vector(4), VReg::scalar(20));
         let aliases = HashMap::from([(vector, vec![lane])]);
-
-        // A lane read refers to the group-defined decomposed vector.
-        ops[4].srcs[0] = Operand::VReg(lane);
-        assert!(Expansion::build(&ops, &[group.clone()], &is_store, Some(&aliases))
-            .unwrap_err()
-            .contains("unsupported vector-group alias"));
 
         // A vector read refers to the group-defined lane of an assembled vector.
         ops[3].dest = Some(lane);
         ops[4].srcs[0] = Operand::VReg(vector);
         group.outputs = vec![lane];
         group.implementations[0].outputs = vec![lane];
+        let alternate = VReg::scalar(102);
+        group.implementations[1].ops[1].dest = Some(alternate);
+        group.implementations[1].outputs = vec![alternate];
         assert!(Expansion::build(&ops, &[group], &is_store, Some(&aliases))
             .unwrap_err()
             .contains("unsupported vector-group alias"));
@@ -853,7 +1163,17 @@ mod tests {
             Ordering { before_idx: 1, after_idx: 7 },
         ];
 
-        apply_resolution(&mut ops, &mut vreg_def, &[group], None, &cycles, Some(&resolution), &mut rows).unwrap();
+        apply_resolution(
+            &mut ops,
+            &mut vreg_def,
+            &[group],
+            None,
+            &cycles,
+            Some(&resolution),
+            &mut rows,
+            &mut Vec::new(),
+        )
+        .unwrap();
 
         assert_eq!(ops.iter().map(|op| op.id).collect::<Vec<_>>(), [1, 2, 3, 101, 102, 5]);
         assert_eq!(
@@ -903,6 +1223,7 @@ mod cpsat_tests {
             groups.push(AltGroup {
                 inline_ops: vec![sel],
                 outputs: vec![v(sel as u32)],
+                address_bindings: Vec::new(),
                 implementations: vec![
                     AltImpl { name: "vselect".into(), ops: vec![], outputs: vec![v(sel as u32)] },
                     AltImpl {
@@ -970,6 +1291,204 @@ mod cpsat_tests {
         }
     }
 
+    /// A shared broadcast feeds an early store and a later arithmetic use. Three
+    /// ordered memory operations keep another vector live between those uses.
+    /// Both broadcasts read the same SSA scalar. The early store writes
+    /// that scalar back into the first lane of the memory it updates.
+    #[test]
+    fn pure_recomputation_preserves_early_use_and_releases_shared_vector() {
+        use crate::cpsat_scheduler::{CpsatStatus, CpsatTuning};
+        let s = VReg::scalar;
+        let v = VReg::vector;
+        let mut address = op(1, Engine::Load, Opcode::Const, Some(s(1)), &[], &[]);
+        address.srcs.push(Operand::Imm(0));
+        let ops = vec![
+            address,
+            op(2, Engine::Load, Opcode::Load, Some(s(2)), &[s(1)], &[1]),
+            op(3, Engine::Valu, Opcode::Vbroadcast, Some(v(3)), &[s(2)], &[2]),
+            op(4, Engine::Store, Opcode::Vstore, None, &[s(1), v(3)], &[1, 3]),
+            op(5, Engine::Load, Opcode::Vload, Some(v(5)), &[s(1)], &[1, 4]),
+            op(6, Engine::Store, Opcode::Vstore, None, &[s(1), v(5)], &[1, 5]),
+            op(7, Engine::Valu, Opcode::Add, Some(v(7)), &[v(3), v(3)], &[3, 6]),
+            op(8, Engine::Store, Opcode::Vstore, None, &[s(1), v(7)], &[1, 7]),
+        ];
+        let run = |budget| {
+            schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig {
+                    deterministic_time_limit: Some(1.0),
+                    scratch_budget: budget,
+                    verbose: false,
+                    force_zero_gap: true,
+                    tuning: CpsatTuning { workers: 1, ..Default::default() },
+                    ..Default::default()
+                },
+                SsaCpsatHints::default(),
+                None,
+            )
+            .expect("valid native input")
+        };
+        let shared = run(17).unwrap();
+        assert!(matches!(shared.status, CpsatStatus::Optimal));
+        assert_eq!(shared.makespan, 8);
+        // Independent of solver status and of any horizon: every adjacent
+        // operation has a strict precedence. Thus at the middle vector write
+        // all prefix definitions with a strict suffix reader are live.
+        assert!(ops.windows(2).all(|pair| pair[1].dep_ids.contains(&pair[0].id)));
+        let middle = ops.iter().position(|op| op.opcode == Opcode::Vload).unwrap();
+        let later_reads: BTreeSet<_> =
+            ops[middle + 1..].iter().flat_map(|op| op.srcs.iter().filter_map(Operand::as_vreg)).collect();
+        let overlapping: BTreeSet<_> =
+            ops[..=middle].iter().filter_map(|op| op.dest).filter(|value| later_reads.contains(value)).collect();
+        assert_eq!(overlapping, BTreeSet::from([s(1), v(3), v(5)]));
+        let necessary_words: usize = overlapping.iter().map(|value| value.size()).sum();
+        assert_eq!(necessary_words, 17);
+        // The public scheduler returns None for all unsuccessful statuses.
+        // The structural bound above proves infeasibility for this budget.
+        assert!(run(10).is_none(), "solver returned a schedule below the proved scratch floor");
+        // Exercise the ordinary whole-program pass; it must discover the
+        // alternative from the SSA and the measured greedy scratch pressure.
+        use crate::kernel_builder::pipeline::passes::{ComputeBoundsPass, CpSatSchedulePass, GreedySchedulePass};
+        use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
+        use crate::kernel_builder::SsaProgram;
+        let vreg_def = ops.iter().filter_map(|op| op.dest.map(|v| (v, op.id))).collect();
+        let mut ctx = PipelineContext::new(
+            SsaProgram {
+                ops,
+                vreg_def,
+                vreg_count: 9,
+                const_alternatives: Vec::new(),
+                zero_vreg: None,
+                vector_group_lanes: HashMap::new(),
+            },
+            PipelineConfig::default(),
+        );
+        ctx.config.compiler.enable_valu_shift = false;
+        ctx.config.compiler.scratch_size = 10;
+        ctx.config.compiler.cpsat_scratch_constraint = true;
+        ctx.config.cpsat = Some(CpSatPipelineConfig {
+            deterministic_time_limit: Some(1.0),
+            force_zero_gap: true,
+            verbose: false,
+            tuning: CpsatTuning { workers: 1, random_seed: Some(0), ..Default::default() },
+            ..Default::default()
+        });
+        ctx.run_pass(&ComputeBoundsPass).unwrap();
+        ctx.run_pass(&GreedySchedulePass).unwrap();
+        assert_eq!(ctx.greedy_metrics.peak_live, 17);
+        assert_eq!(ctx.cpsat_scratch_budget(), 10);
+        assert!(ctx.alt_groups.is_empty());
+        ctx.run_pass(&CpSatSchedulePass).unwrap();
+        assert!(ctx.alt_groups.is_empty(), "resolved offers contain retired operation IDs");
+        let extra = ctx.cpsat_extra.as_ref().unwrap();
+        let (stats, status) = extra.solve.as_ref().unwrap();
+        assert_eq!(*status, CpsatStatus::Optimal);
+        assert_eq!(ctx.final_metrics.cycles, 8);
+        eprintln!(
+            "automatic broadcast split: greedy peak {}, chosen makespan {}, deterministic time {}",
+            ctx.greedy_metrics.peak_live, ctx.final_metrics.cycles, stats.deterministic_time
+        );
+        let resolved = ctx.ops.clone();
+        let ids: Vec<_> = resolved.iter().map(|op| op.id).collect();
+        assert_eq!(ids, [1, 2, 3, 4, 5, 6, 9, 10, 8]);
+        assert!(resolved.iter().find(|o| o.id == 8).unwrap().dep_ids.contains(&10));
+        assert!(resolved.iter().find(|o| o.id == 4).unwrap().dep_ids.contains(&3));
+        // There is no reserved zero register in this fixture. Check actual
+        // physical placement after the conditional reader has been removed.
+        use crate::address_assign::{assign_addresses, verify_no_address_conflicts, AddressAssignConfig};
+        let addresses =
+            assign_addresses(&resolved, &AddressAssignConfig { start_addr: 0, budget: 10, ..Default::default() })
+                .expect("valid allocated schedule");
+        assert!(!addresses.budget_exceeded);
+        assert_eq!(addresses.peak_live, 10);
+        assert!(verify_no_address_conflicts(&addresses.live_intervals, &addresses.vreg_to_addr).is_empty());
+        let lowered = crate::address_assign::lower_ssa_ops(&resolved, &addresses.vreg_to_addr).unwrap();
+        for first in [0u32, 17, u32::MAX - 1] {
+            let mut memory: Vec<_> = (0..16).map(|i| first.wrapping_add(i)).collect();
+            let mut expected = memory.clone();
+            expected[..8].fill(first.wrapping_mul(2));
+            crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture(&lowered, &mut memory);
+            assert_eq!(memory, expected);
+        }
+        ctx.run_pass(&CpSatSchedulePass).expect("repeat the public pass on its resolved program");
+        assert!(ctx.alt_groups.is_empty());
+        assert_eq!(ctx.final_metrics.cycles, 8);
+        assert_eq!(ctx.ops.iter().map(|op| op.id).collect::<Vec<_>>(), ids);
+    }
+
+    #[test]
+    fn optional_groups_keep_their_optimum_under_supported_makespan_rows() {
+        use crate::cpsat_scheduler::{CpsatStatus, CpsatTuning, MakespanRows};
+
+        let (ops, groups) = selects(4);
+        for makespan_rows in [MakespanRows::None, MakespanRows::Floor, MakespanRows::EngineLoad] {
+            let solved = schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig {
+                    time_limit_secs: 60.0,
+                    deterministic_time_limit: Some(1.0),
+                    verbose: false,
+                    force_zero_gap: true,
+                    tuning: CpsatTuning { makespan_rows, workers: 1, ..Default::default() },
+                    ..Default::default()
+                },
+                SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() },
+                None,
+            )
+            .expect("valid model")
+            .expect("a solution");
+            assert!(matches!(solved.status, CpsatStatus::Optimal));
+            assert_eq!(solved.makespan, 5);
+            assert!(solved.alt_resolution.unwrap().chosen.iter().filter(|&&k| k == 1).count() >= 2);
+        }
+    }
+
+    #[test]
+    fn alternative_groups_require_constant_makespan_rows() {
+        use crate::cpsat_scheduler::{CpsatTuning, MakespanRows};
+
+        let (ops, groups) = selects(1);
+        for makespan_rows in [MakespanRows::Static, MakespanRows::FactoredStatic, MakespanRows::Bucketed] {
+            let result = schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig { tuning: CpsatTuning { makespan_rows, ..Default::default() }, ..Default::default() },
+                SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() },
+                None,
+            );
+            assert_eq!(result.unwrap_err(), "alternative groups: use --cpsat-makespan-rows floor or engine_load");
+        }
+    }
+
+    #[test]
+    fn projected_floor_charges_slots_common_to_all_forms() {
+        use crate::cpsat_scheduler::makespan_rows::{projected_bound, projected_paths, OpClasses, RowCaps, RowEngine};
+        use std::collections::HashSet;
+
+        let (ops, mut groups) = selects(4);
+        for group in &mut groups {
+            // Give the template the same FLOW work as the inline form so the window
+            // contains one required FLOW slot per group.
+            let implementation = &mut group.implementations[1];
+            let id = implementation.ops[0].id;
+            let dest = implementation.outputs[0];
+            implementation.ops = vec![op(
+                id,
+                Engine::Flow,
+                Opcode::Vselect,
+                Some(dest),
+                &[VReg::vector(1), VReg::vector(2), VReg::vector(3)],
+                &[1, 2, 3],
+            )];
+        }
+        let expansion = Expansion::build(&ops, &groups, &|o| o.engine == Engine::Store, None).unwrap();
+        let empty = HashSet::new();
+        let paths = projected_paths(&expansion.ops, Some(&expansion), &empty, &empty).unwrap();
+        let classes = OpClasses { shiftable: &empty, eliminable_vbs: &empty };
+        let caps = RowCaps { valu: 6, alu: 12, load: 2, store: 2, flow: 1 };
+        let row = projected_bound(&expansion.ops, &paths, &classes, &caps, Some(&expansion), &empty).unwrap();
+        assert_eq!((row.bound, row.engine, row.t, row.q), (6, RowEngine::Flow, 1, 1));
+    }
+
     /// The model with groups contains the model without them.
     #[test]
     fn groups_never_lengthen_the_schedule() {
@@ -1013,6 +1532,7 @@ mod cpsat_tests {
         let group = AltGroup {
             inline_ops: vec![1],
             outputs: vec![v(1)],
+            address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "inline".into(), ops: vec![], outputs: vec![v(1)] },
                 AltImpl { name: "template".into(), ops: vec![template], outputs: vec![v(101)] },
@@ -1051,6 +1571,7 @@ mod cpsat_tests {
             groups.push(AltGroup {
                 inline_ops,
                 outputs: vec![output_vreg],
+                address_bindings: Vec::new(),
                 implementations: vec![
                     AltImpl { name: "inline".into(), ops: vec![], outputs: vec![output_vreg] },
                     AltImpl {
@@ -1106,7 +1627,38 @@ mod cpsat_tests {
     }
 
     #[test]
-    fn whole_kernel_solve_refuses_nonempty_cse_with_alternatives() {
+    fn whole_kernel_solve_keeps_an_independent_shared_subtract_with_alternatives() {
+        use crate::cpsat_scheduler::SelectChoiceMode;
+
+        let (mut ops, groups) = selects(1);
+        let v = VReg::vector;
+        for id in [20, 21] {
+            let mut select =
+                op(id, Engine::Flow, Opcode::SelectChoice, Some(v(id as u32)), &[v(1), v(2), v(3)], &[1, 2, 3]);
+            select.sub_temp_vreg = Some(v(200 + id as u32));
+            ops.push(select);
+            ops.push(op(id + 10, Engine::Store, Opcode::Vstore, None, &[v(id as u32)], &[id]));
+        }
+        let cse = crate::cpsat_scheduler::build_cse_groups(&ops);
+        assert_eq!(cse.len(), 1);
+        let result = schedule_ssa_cpsat(
+            &ops,
+            SsaCpsatConfig {
+                select_choice_mode: SelectChoiceMode::ForceFma,
+                deterministic_time_limit: Some(1.0),
+                ..Default::default()
+            },
+            SsaCpsatHints { alt_groups: Some(&groups), cse_groups: Some(&cse), ..Default::default() },
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(result.alt_resolution.is_some());
+        assert!(result.cse_group_results[0].sub_active);
+    }
+
+    #[test]
+    fn whole_kernel_solve_refuses_shared_subtract_of_an_alternative_output() {
         let (mut ops, groups) = selects(1);
         let v = VReg::vector;
         for id in [20, 21] {

@@ -1,0 +1,79 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "native_variables": 71133,
+  "binary_linear_rows": 150522,
+  "undirected_edges": 150522,
+  "positive_credit_owner_ids": [
+    11995,
+    11996,
+    11997,
+    11998,
+    11999,
+    12000,
+    12001,
+    12002,
+    12003,
+    12004,
+    12005,
+    12006,
+    12007,
+    12008,
+    12009,
+    12010,
+    12011,
+    12012,
+    12013,
+    12014,
+    12015,
+    12016,
+    12017,
+    12018,
+    12019,
+    12020,
+    12021,
+    12022,
+    12023,
+    12024,
+    12025,
+    12026
+  ],
+  "rounds": [
+    {
+      "round": 0,
+      "color_classes": 1,
+      "globally_fixed_owners": 0,
+      "unseparated_owner_pairs": 496
+    },
+    {
+      "round": 1,
+      "color_classes": 58,
+      "globally_fixed_owners": 1,
+      "unseparated_owner_pairs": 465
+    },
+    {
+      "round": 2,
+      "color_classes": 433,
+      "globally_fixed_owners": 4,
+      "unseparated_owner_pairs": 103
+    },
+    {
+      "round": 3,
+      "color_classes": 900,
+      "globally_fixed_owners": 16,
+      "unseparated_owner_pairs": 17
+    },
+    {
+      "round": 4,
+      "color_classes": 1521,
+      "globally_fixed_owners": 30,
+      "unseparated_owner_pairs": 1
+    },
+    {
+      "round": 5,
+      "color_classes": 2232,
+      "globally_fixed_owners": 32,
+      "unseparated_owner_pairs": 0
+    }
+  ],
+  "relabel_check": "Reversed variable IDs, row order and affine term order; identical colors at every round."
+}

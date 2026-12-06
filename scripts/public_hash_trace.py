@@ -130,6 +130,10 @@ def trace(kernel, seed):
 
 def profile(path):
     kernel = json.loads(path.read_text())["instrs"]
+    return profile_instructions(kernel)
+
+
+def profile_instructions(kernel):
     cycles, first, placement, issued, overlaps = trace(kernel, 123)
     other_cycles, second, other_placement, other_issued, other_overlaps = trace(kernel, 9241)
     assert cycles == other_cycles

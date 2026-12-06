@@ -42,7 +42,7 @@ use crate::types::{
 };
 
 use super::super::ssa_lower::can_ssa_valu_shift_to_alu;
-use super::{interval_liveness_curve, scratch_pool_peaks, AsapAlapMaps};
+use super::{interval_liveness_curve, is_two_op_select, scratch_pool_peaks, AsapAlapMaps};
 
 /// Scalar ALU slots per cycle.
 const ALU_SLOTS: usize = 12;
@@ -160,12 +160,12 @@ impl JustifyOutcome {
 ///
 /// # Returns
 /// The engine.
-fn decided_engine(
+pub(in crate::kernel_builder) fn decided_engine(
     op: &SsaOp,
     const_choice: &HashMap<usize, ConstChoiceEncoding>,
     select_choice: &HashMap<usize, SelectChoiceEncoding>,
-) -> Result<Engine, String> {
-    Ok(match op.opcode {
+) -> Engine {
+    match op.opcode {
         Opcode::ConstChoice => match const_choice.get(&op.id) {
             Some(ConstChoiceEncoding::AddImm) => Engine::Flow,
             Some(ConstChoiceEncoding::Load) | None => Engine::Load,
@@ -176,7 +176,7 @@ fn decided_engine(
             Some(SelectChoiceEncoding::Vselect) | None => Engine::Flow,
         },
         _ => op.engine,
-    })
+    }
 }
 
 /// Op ids of the two producers an ALU-derived constant reads (none for any other op).
@@ -208,9 +208,7 @@ fn alu_derive_ops(const_choice: &HashMap<usize, ConstChoiceEncoding>) -> HashMap
 /// subtract runs at the op's cycle and the multiply_add one cycle later (one vector slot
 /// each), so the result is readable one cycle later than the op's precedence offset says.
 fn is_two_cycle_select(op: &SsaOp, select_choice: &HashMap<usize, SelectChoiceEncoding>) -> bool {
-    op.opcode == Opcode::SelectChoice
-        && op.sub_temp_vreg.is_some()
-        && matches!(select_choice.get(&op.id), Some(SelectChoiceEncoding::Fma))
+    is_two_op_select(op) && matches!(select_choice.get(&op.id), Some(SelectChoiceEncoding::Fma))
 }
 
 // ============================================================================
@@ -228,6 +226,7 @@ fn is_two_cycle_select(op: &SsaOp, select_choice: &HashMap<usize, SelectChoiceEn
 ///   two-cycle select), where a shifted op's cycle is its last lane's and its first cycle
 ///   its first lane's;
 /// * every memory edge with its own latency (`check_memory_edges`);
+/// * an op's own earliest issue cycle (`SsaOp::earliest_issue`, on a cut sub-program);
 /// * shape of the shift records (only shiftable vector ops, VLEN lanes, last lane = cycle).
 ///
 /// # Arguments
@@ -266,7 +265,7 @@ pub(crate) fn verify_schedule(
             continue;
         }
         scheduled_ids.insert(op.id);
-        let engine = decided_engine(op, const_choice, select_choice)?;
+        let engine = decided_engine(op, const_choice, select_choice);
         let two_cycle = is_two_cycle_select(op, select_choice);
         let shiftable = enable_valu_shift && can_ssa_valu_shift_to_alu(op);
         result_cycle[idx] = op.cycle + op.precedence_offset_for_asap(shiftable) + i32::from(two_cycle);
@@ -371,6 +370,12 @@ pub(crate) fn verify_schedule(
                 ));
             }
         }
+        if let Some(release) = op.earliest_issue.filter(|&release| first_cycle[idx] < release) {
+            return Err(format!(
+                "op {} starts at cycle {} but reads a live-in readable from cycle {}",
+                op.id, first_cycle[idx], release
+            ));
+        }
     }
     check_memory_edges(ops, |idx| ops[idx].cycle)?;
     Ok(makespan as usize)
@@ -462,7 +467,7 @@ impl Graph {
         for node in 0..n {
             let idx = graph.op_index[node];
             let op = &ops[idx];
-            let engine = decided_engine(op, const_choice, select_choice)?;
+            let engine = decided_engine(op, const_choice, select_choice);
             let slot = match engine {
                 Engine::Load => Slot::Load,
                 Engine::Store => Slot::Store,

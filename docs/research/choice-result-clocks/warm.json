@@ -1,0 +1,62 @@
+{
+  "initial_proved_bound_and_replayed_hint": [
+    123,
+    127
+  ],
+  "linearization_level": 2,
+  "ortools": "9.15.6755",
+  "results": [
+    {
+      "active_rows_saved": 0,
+      "arm": "open",
+      "bounds": [
+        123.0,
+        127.0
+      ],
+      "branches": 22269,
+      "budget": 12.0,
+      "conflicts": 1051,
+      "deterministic": 12.000259604543823,
+      "encoding": "source",
+      "groups": 0,
+      "status": "FEASIBLE",
+      "variables": 3552
+    },
+    {
+      "active_rows_saved": 14,
+      "arm": "open",
+      "bounds": [
+        123.0,
+        127.0
+      ],
+      "branches": 26612,
+      "budget": 12.0,
+      "conflicts": 1018,
+      "deterministic": 12.001672066978381,
+      "encoding": "equal",
+      "groups": 7,
+      "status": "FEASIBLE",
+      "variables": 3559
+    },
+    {
+      "active_rows_saved": 14,
+      "arm": "open",
+      "bounds": [
+        123.0,
+        127.0
+      ],
+      "branches": 28575,
+      "budget": 12.0,
+      "conflicts": 1032,
+      "deterministic": 12.000335756071554,
+      "encoding": "lower",
+      "groups": 7,
+      "status": "FEASIBLE",
+      "variables": 3559
+    }
+  ],
+  "seed": 0,
+  "source_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c",
+  "tested_source_sha256": "b4fb5cedac4715d7b1ae42bb4f5631478e3c4f3f628108d0ed3b3eff3a747adc",
+  "workers": 1
+}

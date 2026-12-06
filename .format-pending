@@ -53,7 +53,6 @@ scripts/research/d5_d9_slot_budget.py
 scripts/research/d7_pointer_d8_child_bank.py
 scripts/research/decode_public_dispatch.py
 scripts/research/deep_cone_ops.py
-scripts/research/deep_cone_rung.py
 scripts/research/deep_cut_frame.py
 scripts/research/deep_cut_restore.py
 scripts/research/deep_cut_retention.py
@@ -188,7 +187,6 @@ scheduler_rs/src/kernel_builder/packet_select.rs
 scheduler_rs/src/kernel_builder/packet_setup.rs
 scheduler_rs/src/kernel_builder/pipeline/mod.rs
 scheduler_rs/src/kernel_builder/pipeline/passes/compute_deps.rs
-scheduler_rs/src/kernel_builder/pipeline/passes/cpsat.rs
 scheduler_rs/src/kernel_builder/pipeline/passes/transform.rs
 scheduler_rs/src/kernel_builder/round_budget.rs
 scheduler_rs/src/kernel_builder/ssa_emit.rs

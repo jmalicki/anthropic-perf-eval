@@ -8,7 +8,8 @@
 //!   a: keep the emitted cover (baseline);
 //!   b: low=sel(b1,off1,off0); high=sel(b1,off3,off2); pre=sel(b0,high,low); addr=madd(b2,s,pre);
 //!   c: pre=sel(b0,off2,off0); t=madd(b1,2,b2); addr=madd(t,s,pre);
-//! with off_k = base + 2*k*s (an existing broadcast of base_scalar +/- c is reused, else created).
+//!   d: select from all eight offsets using b0 first, b1 second and b2 last.
+//! For b and c, off_k = base + 2*k*s (an existing broadcast of base_scalar +/- c is reused, else created).
 //! Identities mod 2^32 for symbolic base, stride and Boolean bits: verification/address_form_templates.py.
 //! The old cone dies (Surgery's DCE) unless something else reads it.
 //! Choices: `CompilerConfig::address_forms`, keyed by [`AddressFormKey`]: preferably the site's
@@ -294,8 +295,8 @@ pub(crate) fn apply_address_forms(
     layout: MemoryLayout,
     choices: &BTreeMap<AddressFormKey, char>,
 ) -> Result<(SsaProgram, String, usize), String> {
-    if let Some((k, c)) = choices.iter().find(|(_, c)| !"abc".contains(**c)) {
-        return Err(format!("address_forms: site {k}: unknown form {c:?} (expected a, b or c)"));
+    if let Some((k, c)) = choices.iter().find(|(_, c)| !"abcd".contains(**c)) {
+        return Err(format!("address_forms: site {k}: unknown form {c:?} (expected a, b, c or d)"));
     }
     let sites = discover(&program, &layout);
     let found: Vec<String> = sites
@@ -331,15 +332,19 @@ pub(crate) fn apply_address_forms(
     if choices.values().all(|&form| form == 'a') {
         return Ok((program, format!("address forms: {} sites, baseline forms retained", sites.len()), 0));
     }
-    let offsets_existing: Vec<[Option<VReg>; 4]> = {
+    let offsets_existing: Vec<[Option<VReg>; 8]> = {
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         let values = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
         sites
             .iter()
-            .map(|site| {
-                let mut offsets = [Some(site.base), None, None, None];
+            .enumerate()
+            .map(|(si, site)| {
+                let mut offsets = [Some(site.base), None, None, None, None, None, None, None];
                 for (index, offset) in offsets.iter_mut().enumerate().skip(1) {
-                    let word = site.stride_value.wrapping_mul(2 * index as u32);
+                    if index % 2 != 0 && by_site.get(&si) != Some(&'d') {
+                        continue;
+                    }
+                    let word = site.stride_value.wrapping_mul(index as u32);
                     *offset = existing_offset(&program, &graph, &values, site.base_scalar, word, site.address);
                 }
                 offsets
@@ -349,6 +354,9 @@ pub(crate) fn apply_address_forms(
     let mut surgery = Surgery::new(program)?;
     let mut counts: BTreeMap<char, usize> = BTreeMap::new();
     let mut created_offsets = 0usize;
+    // Discovery visits consumers in SSA order. A new bias is defined at the first
+    // consumer's base broadcast, so it dominates every subsequent use of the same sum.
+    let mut emitted_offsets = BTreeMap::new();
     for (si, (site, existing)) in sites.iter().zip(offsets_existing).enumerate() {
         let alt = *by_site.get(&si).unwrap_or(&'a');
         *counts.entry(alt).or_default() += 1;
@@ -359,15 +367,20 @@ pub(crate) fn apply_address_forms(
         let mut select_stamp = stamp.clone();
         select_stamp.symmetry_hint = None;
         let dest = surgery.ops()[site.address].dest.unwrap();
-        let mut off = [site.base; 4];
-        let needed: &[usize] = if alt == 'b' { &[1, 2, 3] } else { &[2] };
+        let mut off = [site.base; 8];
+        let needed: &[usize] = match alt {
+            'd' => &[1, 2, 3, 4, 5, 6, 7],
+            'b' => &[2, 4, 6],
+            _ => &[4],
+        };
         for &k in needed {
-            off[k] = match existing[k] {
+            let word = site.stride_value.wrapping_mul(k as u32);
+            let key = (site.base_scalar, word);
+            off[k] = match existing[k].or_else(|| emitted_offsets.get(&key).copied()) {
                 Some(v) => v,
                 None => {
-                    // base_scalar + 2ks (mod 2^32), placed right before the address op.
+                    // base_scalar + ks (mod 2^32), placed beside the base broadcast.
                     created_offsets += 1;
-                    let word = site.stride_value.wrapping_mul(2 * k as u32);
                     let distance = i64::from(word as i32);
                     let base_def = {
                         let graph = SsaGraph::new(surgery.ops(), surgery.lanes());
@@ -377,7 +390,9 @@ pub(crate) fn apply_address_forms(
                     let scalar = surgery.fresh(false);
                     let opcode = if distance < 0 { Opcode::Sub } else { Opcode::Add };
                     surgery.insert_after(base_def, mk(Engine::Alu, opcode, scalar, &[site.base_scalar, c]), &stamp);
-                    surgery.broadcast(scalar, base_def, &stamp)
+                    let vector = surgery.broadcast(scalar, base_def, &stamp);
+                    emitted_offsets.insert(key, vector);
+                    vector
                 }
             };
         }
@@ -387,10 +402,27 @@ pub(crate) fn apply_address_forms(
             let high = surgery.fresh(true);
             let pre = surgery.fresh(true);
             vec![
-                mk(Engine::Flow, Opcode::Vselect, low, &[b1, off[1], off[0]]),
-                mk(Engine::Flow, Opcode::Vselect, high, &[b1, off[3], off[2]]),
+                mk(Engine::Flow, Opcode::Vselect, low, &[b1, off[2], off[0]]),
+                mk(Engine::Flow, Opcode::Vselect, high, &[b1, off[6], off[4]]),
                 mk(Engine::Flow, Opcode::Vselect, pre, &[b0, high, low]),
                 mk(Engine::Valu, Opcode::MultiplyAdd, dest, &[b2, site.stride, pre]),
+            ]
+        } else if alt == 'd' {
+            // Four first-level choices can issue when the oldest bit is ready.
+            let a = surgery.fresh(true);
+            let b = surgery.fresh(true);
+            let c = surgery.fresh(true);
+            let d = surgery.fresh(true);
+            let lo = surgery.fresh(true);
+            let hi = surgery.fresh(true);
+            vec![
+                mk(Engine::Flow, Opcode::Vselect, a, &[b0, off[4], off[0]]),
+                mk(Engine::Flow, Opcode::Vselect, b, &[b0, off[5], off[1]]),
+                mk(Engine::Flow, Opcode::Vselect, c, &[b0, off[6], off[2]]),
+                mk(Engine::Flow, Opcode::Vselect, d, &[b0, off[7], off[3]]),
+                mk(Engine::Flow, Opcode::Vselect, lo, &[b1, c, a]),
+                mk(Engine::Flow, Opcode::Vselect, hi, &[b1, d, b]),
+                mk(Engine::Flow, Opcode::Vselect, dest, &[b2, hi, lo]),
             ]
         } else {
             let two_s = surgery.constant(2, site.address.saturating_sub(1), &stamp);
@@ -398,7 +430,7 @@ pub(crate) fn apply_address_forms(
             let pre = surgery.fresh(true);
             let t = surgery.fresh(true);
             vec![
-                mk(Engine::Flow, Opcode::Vselect, pre, &[b0, off[2], off[0]]),
+                mk(Engine::Flow, Opcode::Vselect, pre, &[b0, off[4], off[0]]),
                 mk(Engine::Valu, Opcode::MultiplyAdd, t, &[b1, two, b2]),
                 mk(Engine::Valu, Opcode::MultiplyAdd, dest, &[t, site.stride, pre]),
             ]

@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use crate::address_assign::{build_vreg_metadata, AddressAssignmentResult, VRegMeta};
 use crate::schedule_constraints::ScheduleConstraint;
-use crate::types::{Op, SsaOp, UsageAccounting, VReg};
+use crate::types::{MemLocation, Op, SsaOp, UsageAccounting, VReg};
 
 use super::emit_ssa::ConstAlternative;
 use super::ssa_program::SsaProgram;
@@ -88,8 +88,12 @@ pub struct CpSatExtra {
     pub ssa_ops_bulk_move: Vec<(usize, Vec<usize>)>,
     /// Proven lower bound on cycles.
     pub lb_cycles: Option<usize>,
+    /// Scope of the CP-SAT bound.
+    pub lb_scope: Option<&'static str>,
     /// Scratch budget the full-kernel CP-SAT model was given (0 = no scratch constraint).
     pub cpsat_scratch_budget: Option<usize>,
+    /// Status and timing of the schedule’s native CP-SAT solve, when there was one.
+    pub solve: Option<(crate::cpsat_scheduler::window::WindowSolveStats, crate::cpsat_scheduler::CpsatStatus)>,
 }
 
 // ============================================================================
@@ -133,6 +137,9 @@ pub struct PipelineContext {
         crate::kernel_builder::transform::TreeAccessInstantiation,
     )>,
 
+    /// Exact footprint of the restored D3 table, when emitted.
+    pub(crate) restored_affine_tree: Option<MemLocation>,
+
     // --- Scheduling state ---
     /// ASAP/ALAP bounds (populated by ComputeBoundsPass, consumed by greedy + CP-SAT).
     pub bounds: Option<SchedulingBounds>,
@@ -171,6 +178,11 @@ pub struct PipelineContext {
     /// `ComputeDependenciesPass` on the finished program: the contract and the problem's region
     /// map. Set by the kernel builder; None skips the check.
     pub memory_contract: Option<StoreContract>,
+    /// Set when `ops` is a cut of a program (`kernel_builder::subprogram`): its live-ins and
+    /// live-outs. The CP-SAT pass then solves in segment mode (the live-ins occupy scratch
+    /// until their last read, the live-outs to the end) and address assignment places them.
+    /// None for a whole kernel.
+    pub subprogram: Option<super::subprogram::SubprogramBoundary>,
 }
 
 /// What `ComputeDependenciesPass` checks stores against: a memory contract and the problem
@@ -214,6 +226,7 @@ impl PipelineContext {
             route_lane_report: Default::default(),
             pure_cse: None,
             tree_access: None,
+            restored_affine_tree: None,
             bounds: None,
             greedy_decisions: SchedulingDecisions::default(),
             final_decisions: SchedulingDecisions::default(),
@@ -228,6 +241,7 @@ impl PipelineContext {
             reports: Vec::new(),
             section_check_peak: None,
             memory_contract: None,
+            subprogram: None,
         }
     }
 
@@ -536,7 +550,9 @@ impl PipelineContext {
                 .into_iter()
                 .collect(),
             lb_cycles: self.cpsat_extra.as_ref().and_then(|e| e.lb_cycles),
+            lb_scope: self.cpsat_extra.as_ref().and_then(|e| e.lb_scope),
             cpsat_scratch_budget: self.cpsat_extra.as_ref().and_then(|e| e.cpsat_scratch_budget),
+            cpsat_solve: self.cpsat_extra.as_ref().and_then(|e| e.solve.clone()),
             scratch_relaxed: self.config.compiler.is_relaxed_scratch(),
             greedy_justify_summary: self
                 .reports
@@ -552,6 +568,7 @@ impl PipelineContext {
             shared_route_report: self.shared_route_report,
             route_lane_report: self.route_lane_report,
             pure_cse: self.pure_cse,
+            subprogram: self.subprogram,
         })
     }
 }

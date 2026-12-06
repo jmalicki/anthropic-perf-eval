@@ -86,6 +86,19 @@ impl MemoryLayout {
         }
     }
 
+    /// A signed offset from the indices origin, using the entry array layout.
+    pub(super) fn relative_to_indices(&self, address: Address) -> Option<i64> {
+        if address.word == self.indices_word {
+            Some(address.offset)
+        } else if address.word == self.values_word {
+            address.offset.checked_add(self.batch_size)
+        } else if address.word == self.tree_word {
+            address.offset.checked_sub(self.n_nodes?)
+        } else {
+            None
+        }
+    }
+
     /// Whether `width` words at `a` lie inside the array `a.word` points to.
     pub fn located(&self, a: Address, width: i64) -> bool {
         self.extent(a.word).map_or(false, |n| a.offset >= 0 && a.offset + width <= n)
@@ -236,7 +249,79 @@ fn fold(opcode: Opcode, a: i64, b: i64) -> Option<i64> {
     Some(r & MASK)
 }
 
+/// The native all-ones idiom compares the same scratch window at reserved word zero.
+/// Every lane compares equal regardless of the contents of its neighboring words.
+pub(super) fn reserved_zero_vector_equality(op: &SsaOp, zero: Option<VReg>) -> bool {
+    matches!((op.engine, op.opcode, op.dest, op.srcs.as_slice()),
+        (Engine::Valu, Opcode::Eq, Some(dest), [Operand::VReg(a), Operand::VReg(b)])
+            if dest.is_vector() && a.is_scalar() && a == b && Some(*a) == zero)
+}
+
 impl ValueFacts {
+    fn empty(n: usize, zero: Option<VReg>) -> Self {
+        Self {
+            known: vec![None; n],
+            assumed: vec![false; n],
+            addresses: vec![None; n],
+            header_vload: vec![false; n],
+            zero,
+        }
+    }
+
+    pub(super) fn reserved_zero(&self) -> Option<VReg> {
+        self.zero
+    }
+
+    /// Unconditional word values for a validated, straight-line builder program.
+    /// Vector arithmetic reads a full vector at each operand's address. A
+    /// scalar value alone says nothing about its seven neighboring words.
+    pub(super) fn uniform_words(graph: &SsaGraph, zero: Option<VReg>) -> Self {
+        let mut facts = Self::empty(graph.ops.len(), zero);
+        let layout = MemoryLayout::problem(0);
+        for (i, op) in graph.ops.iter().enumerate() {
+            let Some(dest) = op.dest else { continue };
+            // Require every input to be proven, even when an absorbing zero
+            // determines the result. Removing the dependency on an unknown
+            // producer could drop a fault or allow a consumer to issue before
+            // that producer while it remains live elsewhere.
+            let proven_operands = |vector| {
+                op.srcs.iter().all(|src| {
+                    src.as_vreg().is_some_and(|v| v.is_vector() == vector && facts.value(graph, v).is_some())
+                })
+            };
+            let value = match (op.engine, op.opcode, op.srcs.as_slice()) {
+                (Engine::Load, Opcode::Const | Opcode::ConstChoice, [Operand::Imm(_)]) if dest.is_scalar() => {
+                    graph.const_value(dest)
+                }
+                (Engine::Valu, Opcode::Vbroadcast, [Operand::VReg(src)]) if dest.is_vector() && src.is_scalar() => {
+                    facts.value(graph, *src)
+                }
+                (Engine::Flow, Opcode::AddImm, [Operand::VReg(src), Operand::Imm(imm)])
+                    if dest.is_scalar() && src.is_scalar() =>
+                {
+                    facts.value(graph, *src).map(|v| v.wrapping_add(*imm))
+                }
+                // The tuned builder forms all ones with a vector equality of
+                // the reserved zero address with itself. Both lane reads use
+                // the same address, regardless of the other words there.
+                _ if reserved_zero_vector_equality(op, zero) => Some(1),
+                (Engine::Valu, Opcode::MultiplyAdd, [_, _, _]) if dest.is_vector() && proven_operands(true) => {
+                    facts.evaluate(graph, op, &layout, false).0
+                }
+                (Engine::Alu | Engine::Valu, opcode, [_, _])
+                    if opcode.can_shift_to_alu()
+                        && dest.is_vector() == (op.engine == Engine::Valu)
+                        && proven_operands(dest.is_vector()) =>
+                {
+                    facts.evaluate(graph, op, &layout, false).0
+                }
+                _ => None,
+            };
+            facts.known[i] = value.map(|value| value & MASK);
+        }
+        facts
+    }
+
     /// Propagate constants through the program in order.
     ///
     /// # Arguments
@@ -249,13 +334,7 @@ impl ValueFacts {
     /// The facts.
     pub fn compute(graph: &SsaGraph, zero: Option<VReg>, layout: &MemoryLayout, assumptions: &[Assumption]) -> Self {
         let n = graph.ops.len();
-        let mut facts = ValueFacts {
-            known: vec![None; n],
-            assumed: vec![false; n],
-            addresses: vec![None; n],
-            header_vload: vec![false; n],
-            zero,
-        };
+        let mut facts = Self::empty(n, zero);
         let initial_zero = assumptions.contains(&Assumption::InitialIndicesZero);
         let mut stored = false;
         // Set once a store whose address is not located has run: it may have rewritten a
@@ -387,7 +466,12 @@ impl ValueFacts {
         // Lane k of a header vector read is the pointer in header word k.
         let (vector, lane) = graph.element_of(v)?;
         let i = graph.def_index(vector)?;
-        self.header_vload.get(i).copied().unwrap_or(false).then_some(Address { word: lane as i64, offset: 0 })
+        self.is_entry_header_vload(i).then_some(Address { word: lane as i64, offset: 0 })
+    }
+
+    /// Whether this vector load is of the entry header at absolute address zero.
+    pub(super) fn is_entry_header_vload(&self, index: usize) -> bool {
+        self.header_vload.get(index).copied().unwrap_or(false)
     }
 
     /// The address op `op`'s result holds, from the addresses and constants of the ops before

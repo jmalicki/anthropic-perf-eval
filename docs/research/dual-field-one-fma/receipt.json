@@ -1,0 +1,93 @@
+{
+  "cycles": 5328,
+  "before": "e6e3153cc510bcab74c1f1dea7dcc8fffb0b8b3396badfd751ffecba5a9b4859",
+  "after": "59944aeebf1304837365cda3436046ff89b333600fce573cf47c3e890c4a3c49",
+  "issues": {
+    "load": 1747,
+    "valu": 6144,
+    "flow": 901,
+    "alu": 3068,
+    "store": 1170
+  },
+  "arithmetic": 52220,
+  "scratch": 1358,
+  "peak": 1359,
+  "proof": {
+    "candidates": 632,
+    "retired": 128,
+    "original": "e6e3153cc510bcab74c1f1dea7dcc8fffb0b8b3396badfd751ffecba5a9b4859",
+    "result": "59944aeebf1304837365cda3436046ff89b333600fce573cf47c3e890c4a3c49",
+    "proof": [
+      {
+        "header_words": 7,
+        "memory_events": 2873,
+        "written": 728,
+        "changed": 64
+      },
+      {
+        "header_words": 8,
+        "memory_events": 2873,
+        "written": 728,
+        "changed": 64
+      }
+    ]
+  },
+  "frames": [
+    {
+      "header": 7,
+      "seed": 1,
+      "cycles": 5328,
+      "values_checked": 256,
+      "protected_words": 2054
+    },
+    {
+      "header": 8,
+      "seed": 1,
+      "cycles": 5328,
+      "values_checked": 256,
+      "protected_words": 4662
+    },
+    {
+      "header": 7,
+      "seed": 7,
+      "cycles": 5328,
+      "values_checked": 256,
+      "protected_words": 2054
+    },
+    {
+      "header": 8,
+      "seed": 7,
+      "cycles": 5328,
+      "values_checked": 256,
+      "protected_words": 4662
+    },
+    {
+      "header": 7,
+      "seed": 123,
+      "cycles": 5328,
+      "values_checked": 256,
+      "protected_words": 2054
+    },
+    {
+      "header": 8,
+      "seed": 123,
+      "cycles": 5328,
+      "values_checked": 256,
+      "protected_words": 4662
+    },
+    {
+      "header": 7,
+      "seed": 9241,
+      "cycles": 5328,
+      "values_checked": 256,
+      "protected_words": 2054
+    },
+    {
+      "header": 8,
+      "seed": 9241,
+      "cycles": 5328,
+      "values_checked": 256,
+      "protected_words": 4662
+    }
+  ]
+}

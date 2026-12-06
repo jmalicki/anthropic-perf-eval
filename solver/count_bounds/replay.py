@@ -78,7 +78,7 @@ def implements(scheduler, encoding, require_all=False, source=None) -> dict:
     address_sites = []
     if source is not None:  # H7: the SSA ids must denote the same program
         src = source if isinstance(source, dict) else json.loads(Path(source).read_text())
-        if any(form in ("a", "b", "c") for form in encoding.values()):
+        if any(form in ("a", "b", "c", "d") for form in encoding.values()):
             from scripts.address_forms_producer import match_sites
 
             address_sites = match_sites(src)
@@ -161,11 +161,16 @@ def simulate_samples(kernel, *, seeds=SEEDS, max_steps=1_000_000, index_store_wo
     """
     sys.path.insert(0, str(ROOT))
     import problem
+    from solver.memory_contract.benchmark import perfect_tree_shape, require_matching_shape
     from upstream.tests import frozen_problem
 
     if not seeds:
         raise ValueError("at least one seed is required")
     h, b, r = kernel["forest_height"], kernel["batch_size"], kernel["rounds"]
+    try:
+        require_matching_shape(perfect_tree_shape(h, b, r), kernel, "kernel")
+    except ValueError as exc:
+        raise ReplayFailure(str(exc)) from exc
     values_only = bool(kernel.get("values_only", False))
     if index_store_words is not None and (not values_only or not 0 <= index_store_words <= b):
         raise ValueError("a fixed index write prefix requires a values-only kernel and must fit its batch")
