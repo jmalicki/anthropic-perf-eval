@@ -104,17 +104,18 @@ def possibly_trapping_load(batch, memory, scratch):
     return False
 
 
-def state(ops, terms, header):
+def state(ops, terms, header, *, trap_checkpoints=None):
+    """Replay memory and the address trace, optionally recording the state at possible traps."""
     memory = _WrittenMemory(terms, header)
     scratch = [terms.const(0)] * SCRATCH_SIZE
-    events, checkpoints = [], {}
+    events = []
     for tick, group in groupby(ops, key=lambda op: op.cycle):
         batch = list(group)
         events.extend((tick, op.engine, op.slot[0], scratch[w]) for op in batch if (w := address_word(op)) is not None)
-        if possibly_trapping_load(batch, memory, scratch):
-            checkpoints[tick] = memory.words.copy()
+        if trap_checkpoints is not None and possibly_trapping_load(batch, memory, scratch):
+            trap_checkpoints[tick] = memory.words.copy()
         issue(terms, memory, scratch, batch)
-    return memory, events, checkpoints
+    return memory, events
 
 
 def symbolic_dead(tape, ops, candidates, layout):
@@ -157,8 +158,9 @@ def verify(tape, original, revised):
     for layout in layouts(tape, require_complete=True):
         terms = AliasTerms()
         header = layout.header()
-        before, events, checkpoints = state(original, terms, header)
-        after, alternate, revised_checkpoints = state(revised, terms, header)
+        checkpoints, revised_checkpoints = {}, {}
+        before, events = state(original, terms, header, trap_checkpoints=checkpoints)
+        after, alternate = state(revised, terms, header, trap_checkpoints=revised_checkpoints)
         if events != alternate or before.written != after.written:
             raise ValueError("symbolic memory addresses or write footprint changed")
         if checkpoints != revised_checkpoints:
