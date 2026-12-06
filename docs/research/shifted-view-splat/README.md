@@ -25,6 +25,8 @@ The archived packed 880 tape has 29 broadcasts and a latest replacement deadline
 
 The replayer is a post-placement research prototype with separately bound sites on each full tape. A native SSA alternative needs an allocator constraint for two overlapping operand views, the shared mask lifetime and initial-zero words, and an explicit charge for the FLOW slot. That representation would allow selection between the alternatives before assigning scratch and dates.
 
+The same construction also composes with staging-bank relocation on dual16, saving eight arithmetic lanes and two LOAD issues at 887 cycles. [Dual16 replay](dual16.md)
+
 ## Reproduce
 
 Run in the repository Python environment. The ordinary tape is archived. The current input is the full 883 gather candidate with digest recorded above. Use the [public cache procedure](../public-kernels/README.md) for the 865 input. `--out` optionally writes a patched tape per input into an existing output directory using fresh filenames.

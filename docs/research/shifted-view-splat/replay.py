@@ -233,9 +233,9 @@ def run_machine(layout, tape, initial, value=None):
     return machine
 
 
-def native_replay(original, candidate):
+def native_replay(original, candidate, *, cycles=883, seeds=SEEDS):
     for layout in (frozen_problem, problem):
-        for seed in SEEDS:
+        for seed in seeds:
             random.seed(seed)
             tree = layout.Tree.generate(10)
             inputs = layout.Input.generate(tree, 256, 16)
@@ -244,7 +244,7 @@ def native_replay(original, candidate):
             expected = list(layout.reference_kernel2(initial.copy(), {}))[-1]
             before = run_machine(layout, original, initial)
             after = run_machine(layout, candidate, initial)
-            if before.mem != after.mem or before.cycle != 883 or after.cycle != 883:
+            if before.mem != after.mem or before.cycle != cycles or after.cycle != cycles:
                 raise ValueError("native full replay differs")
             if after.mem[start : start + 256] != expected[start : start + 256]:
                 raise ValueError("reference Values differ")
