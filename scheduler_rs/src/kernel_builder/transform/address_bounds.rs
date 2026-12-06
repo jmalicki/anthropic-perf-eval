@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use super::graph::SsaGraph;
-use super::values::{Address, MemoryLayout, ValueFacts};
+use super::values::{reserved_zero_vector_equality, Address, MemoryLayout, ValueFacts};
 use crate::types::{Engine, MemEdgeKind, Opcode, Operand, SsaOp, VReg, VLEN};
 
 /// Check the operand roles before using arithmetic facts. Except in the ISA's
@@ -355,6 +355,9 @@ impl<'a> AddressBounds<'a> {
             if !store.writes_memory() || position == index {
                 continue;
             }
+            if !valid_operand_kinds(store) {
+                return None;
+            }
             let before = position < index;
             if use_dependencies && !before && ordered(store, before) {
                 continue;
@@ -377,6 +380,9 @@ impl<'a> AddressBounds<'a> {
                 continue;
             }
             let lanes = self.graph.group_lanes(*value);
+            if lanes.is_some_and(|lanes| lanes.len() != VLEN || !lanes.iter().all(VReg::is_scalar)) {
+                return None;
+            }
             for j in 0..width {
                 let touched = target.words(j, WORD_LIMIT)?;
                 let mut hits = touched.into_iter().filter(|w| wanted.contains(w)).peekable();
@@ -434,11 +440,14 @@ impl<'a> AddressBounds<'a> {
         // Explicit dependency IDs can supplement missing annotations in
         // scheduled SSA. Require a straight-line graph with unambiguous IDs.
         let mut ids = HashSet::new();
-        if self
-            .graph
-            .ops
-            .iter()
-            .any(|op| !ids.insert(op.id) || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt))
+        let zero = self.facts.reserved_zero();
+        if !self.graph.redefined().is_empty()
+            || zero.is_some_and(|reg| self.graph.def_index(reg).is_some() || self.graph.element_of(reg).is_some())
+            || self.graph.ops.iter().any(|op| {
+                !ids.insert(op.id)
+                    || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Pause)
+                    || !(valid_operand_kinds(op) || reserved_zero_vector_equality(op, zero))
+            })
         {
             return None;
         }
@@ -679,6 +688,19 @@ mod tests {
             serde_json::from_slice(&std::fs::read(std::env::var_os("NATIVE_VLOAD_FIELD_PAIR_SSA").unwrap()).unwrap())
                 .unwrap();
         let original = raw["ssa_ops"].as_array().unwrap();
+        let lowered_constants: HashMap<_, _> = raw["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|op| Some((op["from_const_choice"].as_u64()?, op)))
+            .collect();
+        assert_eq!(lowered_constants.len(), original.iter().filter(|op| op["opcode"] == "const_choice").count());
+        assert_eq!(raw["vreg_to_addr"]["VReg { id: 0, width: Scalar }"], 0);
+        assert!(raw["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|op| !op["writes"].as_array().is_some_and(|words| words.iter().any(|w| w == 0))));
         let mut ops = Vec::with_capacity(original.len());
         for row in original {
             let engine = Engine::from_str(row["engine"].as_str().unwrap()).unwrap();
@@ -699,9 +721,29 @@ mod tests {
                     }
                 })
                 .collect();
-            let mut op =
-                SsaOp::new(row["id"].as_u64().unwrap() as usize, engine, opcode, row["dest"].as_str().map(dest), srcs);
+            let id = row["id"].as_u64().unwrap();
+            let destination = row["dest"].as_str().map(dest);
+            let mut op = SsaOp::new(id as usize, engine, opcode, destination, srcs);
             if let (Opcode::Const | Opcode::ConstChoice, [Operand::Imm(n)]) = (opcode, op.srcs.as_slice()) {
+                if opcode == Opcode::ConstChoice {
+                    // Audit the encoding actually lowered in this archive. The analysis
+                    // does not infer a constant from an unchecked menu annotation.
+                    let lowering = lowered_constants[&id];
+                    let slot: Vec<_> =
+                        lowering["slot"].as_array().unwrap().iter().map(|item| item.as_str().unwrap()).collect();
+                    let destination = destination.unwrap();
+                    assert!(destination.is_scalar());
+                    let physical = raw["vreg_to_addr"][format!("VReg {{ id: {}, width: Scalar }}", destination.id)]
+                        .as_u64()
+                        .unwrap();
+                    let (target, literal) = match slot.as_slice() {
+                        ["const", target, literal] | ["add_imm", target, "0", literal] => (target, literal),
+                        _ => panic!("unexpected physical constant encoding: {slot:?}"),
+                    };
+                    assert_eq!(target.parse::<u64>().unwrap(), physical);
+                    assert_eq!(literal.parse::<i64>().unwrap() as u32, *n as u32);
+                    op.opcode = Opcode::Const;
+                }
                 op.produces_constant = Some(*n);
             }
             // The JSON omits locations, but the actual entry header read
@@ -825,6 +867,11 @@ mod tests {
             AddressBounds::compute(&graph, &facts, &layout).loaded_field_displacement(load, 0, 1)
         };
         assert_eq!(bound(&ops, load, payload), Some(6));
+        // A scalar register names only one word even when a physical VSTORE
+        // instruction would read a consecutive window starting there.
+        let mut untyped = ops.clone();
+        untyped[setup].srcs[1] = r(one);
+        assert_eq!(bound(&untyped, load, payload), None);
         // Left and right marginal hulls are still [10,22] and [16,28].
         assert_eq!(bound(&ops, load, [payload[0], payload[3], payload[2], payload[1]]), None);
 
