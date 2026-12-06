@@ -254,15 +254,31 @@ fn offer_inner(
                     .iter()
                     .map(|values| {
                         let v = values[lane];
-                        if graph.def_index(v).is_some() {
+                        let owners: Vec<_> = ctx
+                            .vector_group_lanes
+                            .iter()
+                            .filter(|(owner, _)| graph.def_index(**owner).is_some())
+                            .flat_map(|(owner, lanes)| {
+                                lanes
+                                    .iter()
+                                    .enumerate()
+                                    .filter(move |(_, lane)| **lane == v)
+                                    .map(move |(index, _)| (*owner, index))
+                            })
+                            .collect();
+                        if graph.def_index(v).is_some() || owners.len() != 1 {
                             None
                         } else {
-                            graph.element_of(v)
+                            Some(owners[0])
                         }
                     })
                     .collect::<Option<_>>()?;
                 let packet = sources[0].0;
                 if sources.iter().any(|(owner, _)| *owner != packet) {
+                    return None;
+                }
+                let lanes = graph.group_lanes(packet)?;
+                if lanes.len() != VLEN || lanes.iter().copied().collect::<HashSet<_>>().len() != VLEN {
                     return None;
                 }
                 let index = graph.def_index(packet)?;
@@ -464,6 +480,39 @@ mod tests {
             .unwrap();
         packet.mem_deps.clear();
         assert_eq!(offer_with_loaded(&mut without_full_order, 0, 2047, 256).unwrap(), 0);
+    }
+
+    #[test]
+    fn loaded_packet_requires_unambiguous_defined_lane_ownership() {
+        use crate::types::MemRegion;
+        let find = |ctx: &PipelineContext, region| {
+            ctx.ops
+                .iter()
+                .find(|op| op.opcode == Opcode::Vload && op.mem_loc.is_some_and(|m| m.region == region))
+                .unwrap()
+                .dest
+                .unwrap()
+        };
+        let mut duplicate = loaded_fixture(false);
+        let packet = find(&duplicate, MemRegion::Indices);
+        let lanes = duplicate.vector_group_lanes.get_mut(&packet).unwrap();
+        lanes[6] = lanes[1];
+        assert_eq!(offer_with_loaded(&mut duplicate, 0, 2047, 256).unwrap(), 0);
+
+        let mut multiple = loaded_fixture(false);
+        let packet = find(&multiple, MemRegion::Indices);
+        let other = find(&multiple, MemRegion::Values);
+        let lanes = multiple.vector_group_lanes[&packet].clone();
+        multiple.vector_group_lanes.insert(other, lanes);
+        assert_eq!(offer_with_loaded(&mut multiple, 0, 2047, 256).unwrap(), 0);
+
+        let mut readonly = loaded_fixture(false);
+        let packet = find(&readonly, MemRegion::Indices);
+        let lanes = readonly.vector_group_lanes[&packet].clone();
+        let assembled = VReg::vector(readonly.vreg_count);
+        readonly.vreg_count += 1;
+        readonly.vector_group_lanes.insert(assembled, lanes);
+        assert_eq!(offer_with_loaded(&mut readonly, 0, 2047, 256).unwrap(), 1);
     }
 
     #[test]
