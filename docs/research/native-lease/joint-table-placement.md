@@ -17,7 +17,7 @@ All solves used one worker, seed zero, and a 0.25 deterministic-unit budget. Eac
 | Cold with independent workload | 12 | 12 | 12 | 12, original |
 | Warm with reusable raw-load addresses | 11 | 11 | 10 | 10, relocated |
 
-The warm shifted placement issues 26 instructions, while the warm original issues 28. Its open solve consumes 0.006320 deterministic units, and its forced relocated solve consumes 0.000337. Cold open and forced relocated consume 0.002459 and 0.000557 deterministic units respectively and both issue 29 instructions. These are reduced native scheduling comparisons.
+The warm relocated placement issues 26 instructions, while the warm original issues 28. Its open solve consumes 0.006320 deterministic units, and its forced relocated solve consumes 0.000337. Cold open and forced relocated consume 0.002459 and 0.000557 deterministic units respectively and both issue 29 instructions. These are reduced native scheduling comparisons.
 
 ## Replay
 
