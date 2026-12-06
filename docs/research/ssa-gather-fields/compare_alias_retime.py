@@ -113,7 +113,13 @@ def replay(original, source, output):
 def main():
     archive, report_path, out = map(Path, sys.argv[1:4])
     selected = sys.argv[4] if len(sys.argv) > 4 else "all"
-    alias_mode = len(sys.argv) > 5 and sys.argv[5] == "alias"
+    memory_mode = sys.argv[5] if len(sys.argv) > 5 else "conservative"
+    check(
+        memory_mode in {"conservative", "alias", "alias-stable-stores", "alias-store-frontier"}, "invalid memory mode"
+    )
+    alias_mode = memory_mode != "conservative"
+    frontier = memory_mode == "alias-store-frontier"
+    stable_stores = frontier or memory_mode == "alias-stable-stores"
     budget = float(sys.argv[6]) if len(sys.argv) > 6 else 4.0
     check(selected in {"all", "original", "direct", "banked"}, "invalid arm")
     tape, ssa = read_source(archive)
@@ -137,9 +143,11 @@ def main():
                 flush=True,
             )
         if alias_mode:
-            from alias_retime import make_graph
+            from alias_retime import audit_graph, make_graph
 
-            graph, _traces = make_graph(source)
+            graph, traces = make_graph(source, stable_store_slots=stable_stores, frontier=frontier)
+            if stable_stores:
+                audit_graph(graph, traces, stable_store_slots=True, frontier=frontier)
             stores = len({op.cycle for op in graph.ops if op.engine == "store"})
         else:
             graph, stores = conservative_graph(source)
@@ -164,7 +172,7 @@ def main():
         row = {
             "arm": label,
             "budget": budget,
-            "memory_mode": "two-ABI-footprint" if alias_mode else "conservative",
+            "memory_mode": "two-ABI-footprint" if memory_mode == "alias" else memory_mode,
             "source_sha256": digest(source),
             "ticks_sha256": digest(ticks),
             "tape_sha256": digest(emitted),

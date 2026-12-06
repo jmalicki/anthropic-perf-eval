@@ -36,11 +36,14 @@ from .resource_lags import (
 )
 from .resource_prices import UnitWindowPrice, price_unit_window
 from .suites import Probe, SuiteResult, run_suite
+from .weighted_work import ActivationCharge, ActivationImplication, WeightedResourceWork, weighted_resource_work
 from .window_cover import WindowCover, add_unit_window_cover
 from .window_screen import OptionalWindowScreen, screen_optional_windows
 from .witness import probe_value
 
 __all__ = [
+    "ActivationCharge",
+    "ActivationImplication",
     "BooleanLp",
     "BooleanLpBoundProof",
     "BooleanSeparatorAudit",
@@ -61,6 +64,7 @@ __all__ = [
     "ResourceLagWitness",
     "SuiteResult",
     "UnitWindowPrice",
+    "WeightedResourceWork",
     "WindowCover",
     "add_linear_aggregation",
     "add_unit_window_cover",
@@ -87,4 +91,5 @@ __all__ = [
     "replay_resource_lags",
     "run_suite",
     "screen_optional_windows",
+    "weighted_resource_work",
 ]
