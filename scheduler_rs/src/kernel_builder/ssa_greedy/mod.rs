@@ -2084,7 +2084,7 @@ fn check_liveness_agreement(
 /// holds it back. The memory-edge counterpart of the `consumers` loops in
 /// `schedule_ssa_greedy_core`.
 fn release_memory_successors(
-    successors: &[(usize, i32)],
+    successors: &[(usize, crate::types::MemEdgeKind)],
     cycle: i32,
     ops: &[SsaOp],
     bounds_usage: &GreedyBoundsUsage,
@@ -2093,7 +2093,8 @@ fn release_memory_successors(
     ready_heap: &mut BinaryHeap<Reverse<(i32, usize)>>,
     mut try_coissue: impl FnMut(usize) -> bool,
 ) {
-    for &(target, latency) in successors {
+    for &(target, kind) in successors {
+        let latency = kind.latency();
         max_ready_cycle[target] = max_ready_cycle[target].max(cycle + latency);
         remaining_deps[target] -= 1;
         if remaining_deps[target] == 0 {
@@ -2102,10 +2103,11 @@ fn release_memory_successors(
                 .and_then(|(a, _)| a.get(&ops[target].id).copied())
                 .map(|lb| max_ready_cycle[target].max(lb))
                 .unwrap_or(max_ready_cycle[target]);
-            // A zero-lag edge into a VLOAD is the packet scratch WAR.
-            // Main-memory WAR targets a store and keeps the existing path.
-            if latency != 0 || priority > cycle || ops[target].opcode != Opcode::Vload
-                || !try_coissue(target)
+            // Packet scratch WAR can release a VLOAD immediately. Ordered STORE
+            // ties can do the same; ordinary main-memory WAR keeps the ready heap.
+            let coissue = ops[target].opcode == Opcode::Vload
+                || kind == crate::types::MemEdgeKind::OrderedWaw;
+            if latency != 0 || priority > cycle || !coissue || !try_coissue(target)
             {
                 ready_heap.push(Reverse((priority, target)));
             }
@@ -3083,8 +3085,8 @@ fn schedule_ssa_greedy_core(
             };
 
             let mut ordinary = ops_to_try.into_iter();
-            let mut coissue_loads = Vec::new();
-            while let Some(idx) = coissue_loads.pop().or_else(|| ordinary.next()) {
+            let mut coissue_memory = Vec::new();
+            while let Some(idx) = coissue_memory.pop().or_else(|| ordinary.next()) {
                 if scheduled.contains(&idx) {
                     continue;
                 }
@@ -3561,7 +3563,7 @@ fn schedule_ssa_greedy_core(
                         let eligible = bounds_usage.core_bounds().is_none()
                             && wavefront.as_ref().is_none_or(|w| w.in_window(target));
                         if eligible {
-                            coissue_loads.push(target);
+                            coissue_memory.push(target);
                         }
                         eligible
                     },

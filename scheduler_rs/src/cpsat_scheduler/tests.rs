@@ -8299,6 +8299,39 @@ mod memory_edge_tests {
     use crate::kernel_builder::memory_deps::{compute_memory_dependencies, test_programs::store_load_same_word};
 
     #[test]
+    fn ordered_store_slots_native_cp_keeps_intermediate_reads() {
+        use crate::kernel_builder::memory_deps::{order_tied_stores, test_programs::overlapping_stores};
+        for intermediate in [false, true] {
+            for ties in [false, true] {
+                let (mut ops, [first, second, read]) = overlapping_stores(intermediate);
+                compute_memory_dependencies(&mut ops).unwrap();
+                if ties {
+                    assert_eq!(order_tied_stores(&mut ops, Some((255, 16))), 1);
+                }
+                let result = schedule_ssa_cpsat(
+                    &ops,
+                    SsaCpsatConfig {
+                        deterministic_time_limit: Some(1.0),
+                        time_limit_secs: 60.0,
+                        verbose: false,
+                        enable_valu_shift: false,
+                        tuning: CpsatTuning { workers: 1, ..Default::default() },
+                        ..Default::default()
+                    },
+                    SsaCpsatHints::default(),
+                    None,
+                ).unwrap().expect("the overlapping-store program is feasible");
+                assert_eq!(result.status, CpsatStatus::Optimal);
+                let same_cycle = ties && !intermediate;
+                assert_eq!(result.cycle_assignments[first] == result.cycle_assignments[second], same_cycle);
+                assert_eq!(result.makespan, if same_cycle { 4 } else { 5 });
+                assert!(result.cycle_assignments[read] > result.cycle_assignments[second]);
+
+            }
+        }
+    }
+
+    #[test]
     fn real_cpsat_coissues_dead_sink_stores_but_keeps_the_restore_later() {
         use crate::kernel_builder::memory_deps::{compute_memory_dependencies_with_sinks, test_programs::sink_stores};
         for (relax, optimal) in [(false, 3), (true, 2)] {
