@@ -1339,10 +1339,10 @@ impl ProblemSpec {
         use crate::kernel_builder::memory_contract::benchmark::TREE;
         if record.tree_resident_restore {
             if !self.memory_contract.may_borrow(TREE) || table.stride() != 3
-                || table.offset != (1usize << record.depth) - 1 || record.anchor.is_some()
+                || record.anchor.is_some()
                 || record.bilinear.is_some() || record.terminal_two_hop
             {
-                return Err("restored tree packet needs the borrowable original three-word record band".into());
+                return Err("restored tree packet needs a borrowable three-word record band".into());
             }
         } else if !self.memory_contract.may_write(TREE) {
             return Err(format!(
@@ -1356,8 +1356,22 @@ impl ProblemSpec {
                 lookbehind or shared layout", record.depth));
         }
         let lo = table.offset;
-        if table.read_end() > self.n_nodes {
+        if lo >= self.n_nodes || table.read_end() > self.n_nodes {
             return Err(format!("tree-resident packet record at depth {} reads past the tree", record.depth));
+        }
+        if table.relocated_restore() {
+            let source = table.heap_source_offset();
+            let source_read_end = source + table.stored_words() + crate::types::VLEN - table.stride();
+            if lo < source_read_end && source < table.read_end() {
+                return Err("relocated restored packet overlaps the original packet window".into());
+            }
+            if record.lookup != RecordLookup::Mirrored {
+                return Err("relocated restored packet needs a mirrored lookup".into());
+            }
+            // The source setup loads retain their original heap addresses. Audit
+            // actual destination observers after emission, including vector tails
+            // and the full windows of other record tables.
+            return Ok(());
         }
         // Words past the table's own levels may only be padding, written back unchanged.
         let written = lo + table.stored_words();
