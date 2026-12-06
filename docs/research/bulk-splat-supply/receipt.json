@@ -1,0 +1,1758 @@
+{
+  "native": {
+    "source": "940c4e25bd1067d309db05dbae9609d7e787277df8cbec1542c85863c75fe3b6",
+    "candidate": "5e3dbb750c38b89d9b1bfba7a5585926f7abb70c3097a616b91e8cc3e1547d7b",
+    "cycles": 886,
+    "before": {
+      "alu": 10514,
+      "valu": 5241,
+      "load": 1684,
+      "store": 118,
+      "flow": 857
+    },
+    "after": {
+      "alu": 10514,
+      "valu": 5238,
+      "load": 1684,
+      "store": 118,
+      "flow": 857
+    },
+    "forwarding": {
+      "eligible": [
+        [
+          76,
+          "valu",
+          0
+        ]
+      ],
+      "relocated": [
+        [
+          7,
+          "valu",
+          2
+        ],
+        [
+          14,
+          "valu",
+          2
+        ]
+      ],
+      "patched_operands": 24,
+      "sites": 38
+    },
+    "proved_headers": [
+      7,
+      8
+    ]
+  },
+  "ordinary": {
+    "source": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+    "candidate": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+    "cycles": 883,
+    "before": {
+      "alu": 10471,
+      "valu": 5273,
+      "load": 1655,
+      "store": 95,
+      "flow": 861
+    },
+    "after": {
+      "alu": 10471,
+      "valu": 5273,
+      "load": 1655,
+      "store": 95,
+      "flow": 861
+    },
+    "forwarding": {
+      "eligible": [],
+      "relocated": [],
+      "patched_operands": 0,
+      "sites": 30
+    },
+    "proved_headers": [
+      7,
+      8
+    ]
+  },
+  "distinct_uniform_values": 38,
+  "required_words": 290,
+  "recognized_native_words": 45,
+  "scalar_upper": 59,
+  "holes": {
+    "flow": [
+      0,
+      1,
+      2,
+      3,
+      10,
+      11,
+      12
+    ],
+    "load": [
+      111
+    ]
+  },
+  "relaxed_upper": 123,
+  "native_rows": [
+    {
+      "issue": 4,
+      "first": 5,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [],
+      "src": [
+        [
+          "m",
+          7,
+          0
+        ],
+        [
+          "m",
+          8,
+          0
+        ]
+      ]
+    },
+    {
+      "issue": 5,
+      "first": 6,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          2127912214
+        ],
+        [
+          "k",
+          2127912214
+        ]
+      ]
+    },
+    {
+      "issue": 5,
+      "first": 6,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          4097
+        ],
+        [
+          "k",
+          4097
+        ]
+      ]
+    },
+    {
+      "issue": 6,
+      "first": 7,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          3345072700
+        ],
+        [
+          "k",
+          3345072700
+        ]
+      ]
+    },
+    {
+      "issue": 7,
+      "first": 8,
+      "live": [
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          4294967266
+        ],
+        [
+          "k",
+          4294967266
+        ]
+      ]
+    },
+    {
+      "issue": 8,
+      "first": 9,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          3925396509
+        ],
+        [
+          "k",
+          3925396509
+        ]
+      ]
+    },
+    {
+      "issue": 8,
+      "first": 9,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          2899272192
+        ],
+        [
+          "k",
+          2899272192
+        ]
+      ]
+    },
+    {
+      "issue": 8,
+      "first": 9,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          16896
+        ],
+        [
+          "k",
+          16896
+        ]
+      ]
+    },
+    {
+      "issue": 10,
+      "first": 11,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          4251993797
+        ],
+        [
+          "k",
+          4251993797
+        ]
+      ]
+    },
+    {
+      "issue": 12,
+      "first": 15,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          2054
+        ],
+        [
+          "k",
+          2054
+        ]
+      ]
+    },
+    {
+      "issue": 12,
+      "first": 15,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          2118
+        ],
+        [
+          "k",
+          2118
+        ]
+      ]
+    },
+    {
+      "issue": 12,
+      "first": 16,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [],
+      "src": [
+        [
+          "m",
+          9,
+          3042594569
+        ],
+        [
+          "m",
+          10,
+          3042594569
+        ]
+      ]
+    },
+    {
+      "issue": 13,
+      "first": 16,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [],
+      "src": [
+        [
+          "m",
+          8,
+          3042594569
+        ],
+        [
+          "m",
+          9,
+          3042594569
+        ]
+      ]
+    },
+    {
+      "issue": 13,
+      "first": 18,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [],
+      "src": [
+        [
+          "m",
+          10,
+          3042594569
+        ],
+        [
+          "m",
+          11,
+          3042594569
+        ]
+      ]
+    },
+    {
+      "issue": 14,
+      "first": 15,
+      "live": [
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          120
+        ],
+        [
+          "k",
+          120
+        ]
+      ]
+    },
+    {
+      "issue": 14,
+      "first": 17,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [],
+      "src": [
+        [
+          "m",
+          11,
+          3042594569
+        ],
+        [
+          "m",
+          12,
+          3042594569
+        ]
+      ]
+    },
+    {
+      "issue": 15,
+      "first": 17,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [],
+      "src": [
+        [
+          "m",
+          13,
+          3042594569
+        ],
+        [
+          "m",
+          14,
+          3042594569
+        ]
+      ]
+    },
+    {
+      "issue": 17,
+      "first": 18,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [],
+      "src": [
+        [
+          "m",
+          12,
+          3042594569
+        ],
+        [
+          "m",
+          13,
+          3042594569
+        ]
+      ]
+    },
+    {
+      "issue": 28,
+      "first": 30,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          4294967270
+        ],
+        [
+          "k",
+          4294967270
+        ]
+      ]
+    },
+    {
+      "issue": 28,
+      "first": 30,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          4294967291
+        ],
+        [
+          "k",
+          4294967291
+        ]
+      ]
+    },
+    {
+      "issue": 36,
+      "first": 37,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          4294967294
+        ],
+        [
+          "k",
+          4294967294
+        ]
+      ]
+    },
+    {
+      "issue": 52,
+      "first": 136,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [
+        111
+      ],
+      "src": [
+        [
+          "k",
+          517
+        ],
+        [
+          "k",
+          517
+        ]
+      ]
+    },
+    {
+      "issue": 54,
+      "first": 135,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [
+        111
+      ],
+      "src": [
+        [
+          "k",
+          516
+        ],
+        [
+          "k",
+          516
+        ]
+      ]
+    },
+    {
+      "issue": 56,
+      "first": 158,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [
+        111
+      ],
+      "src": [
+        [
+          "k",
+          4294967291
+        ],
+        [
+          "k",
+          4294967290
+        ]
+      ]
+    },
+    {
+      "issue": 64,
+      "first": 80,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          4294967288
+        ],
+        [
+          "k",
+          4294967288
+        ]
+      ]
+    },
+    {
+      "issue": 64,
+      "first": 135,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [
+        111
+      ],
+      "src": [
+        [
+          "k",
+          518
+        ],
+        [
+          "k",
+          518
+        ]
+      ]
+    },
+    {
+      "issue": 65,
+      "first": 98,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          4294958594
+        ],
+        [
+          "k",
+          4294958595
+        ]
+      ]
+    },
+    {
+      "issue": 65,
+      "first": 99,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          4294958590
+        ],
+        [
+          "k",
+          4294958591
+        ]
+      ]
+    },
+    {
+      "issue": 65,
+      "first": 136,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [
+        111
+      ],
+      "src": [
+        [
+          "k",
+          519
+        ],
+        [
+          "k",
+          519
+        ]
+      ]
+    },
+    {
+      "issue": 66,
+      "first": 98,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          4294958586
+        ],
+        [
+          "k",
+          4294958587
+        ]
+      ]
+    },
+    {
+      "issue": 66,
+      "first": 99,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          4294958582
+        ],
+        [
+          "k",
+          4294958583
+        ]
+      ]
+    },
+    {
+      "issue": 76,
+      "first": 77,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 8,
+      "anytime": 8,
+      "pre_issue": 8,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          1
+        ],
+        [
+          "k",
+          1
+        ]
+      ]
+    },
+    {
+      "issue": 77,
+      "first": 78,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          139
+        ],
+        [
+          "k",
+          139
+        ]
+      ]
+    },
+    {
+      "issue": 77,
+      "first": 78,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [],
+      "src": [
+        [
+          "k",
+          143
+        ],
+        [
+          "k",
+          143
+        ]
+      ]
+    },
+    {
+      "issue": 89,
+      "first": 173,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [
+        111
+      ],
+      "src": [
+        [
+          "k",
+          3042594569
+        ],
+        [
+          "k",
+          3042594569
+        ]
+      ]
+    },
+    {
+      "issue": 115,
+      "first": 116,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [
+        111
+      ],
+      "src": [
+        [
+          "k",
+          4
+        ],
+        [
+          "k",
+          4
+        ]
+      ]
+    },
+    {
+      "issue": 165,
+      "first": 184,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": false,
+      "feasible_slots": [
+        111
+      ],
+      "src": [
+        [
+          "m",
+          7,
+          3042594569
+        ],
+        [
+          "m",
+          8,
+          3042594569
+        ]
+      ]
+    },
+    {
+      "issue": 239,
+      "first": 240,
+      "live": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "simultaneous": 1,
+      "anytime": 1,
+      "pre_issue": 1,
+      "literal": true,
+      "feasible_slots": [
+        111
+      ],
+      "src": [
+        [
+          "k",
+          4294967292
+        ],
+        [
+          "k",
+          4294967292
+        ]
+      ]
+    }
+  ],
+  "pure_producers_retired_if_all_inputs_free": {
+    "load": 19,
+    "flow": 2,
+    "alu": 17
+  },
+  "staging": [
+    [
+      52,
+      [
+        [
+          "k",
+          517
+        ],
+        [
+          "k",
+          517
+        ]
+      ],
+      [
+        [
+          2,
+          2118,
+          0
+        ],
+        [
+          0,
+          2195,
+          0
+        ]
+      ]
+    ],
+    [
+      54,
+      [
+        [
+          "k",
+          516
+        ],
+        [
+          "k",
+          516
+        ]
+      ],
+      [
+        [
+          2,
+          2118,
+          0
+        ],
+        [
+          1,
+          2195,
+          0
+        ]
+      ]
+    ],
+    [
+      56,
+      [
+        [
+          "k",
+          4294967291
+        ],
+        [
+          "k",
+          4294967290
+        ]
+      ],
+      [
+        [
+          2,
+          2118,
+          0
+        ],
+        [
+          0,
+          2195,
+          0
+        ]
+      ]
+    ],
+    [
+      64,
+      [
+        [
+          "k",
+          518
+        ],
+        [
+          "k",
+          518
+        ]
+      ],
+      [
+        [
+          2,
+          2118,
+          0
+        ],
+        [
+          0,
+          2195,
+          0
+        ]
+      ]
+    ],
+    [
+      65,
+      [
+        [
+          "k",
+          519
+        ],
+        [
+          "k",
+          519
+        ]
+      ],
+      [
+        [
+          2,
+          2118,
+          0
+        ],
+        [
+          0,
+          2195,
+          0
+        ]
+      ]
+    ],
+    [
+      89,
+      [
+        [
+          "k",
+          3042594569
+        ],
+        [
+          "k",
+          3042594569
+        ]
+      ],
+      [
+        [
+          2,
+          2118,
+          0
+        ],
+        [
+          1,
+          2195,
+          0
+        ]
+      ]
+    ],
+    [
+      115,
+      [
+        [
+          "k",
+          4
+        ],
+        [
+          "k",
+          4
+        ]
+      ],
+      [
+        [
+          2,
+          2118,
+          0
+        ],
+        [
+          1,
+          2195,
+          0
+        ]
+      ]
+    ],
+    [
+      165,
+      [
+        [
+          "m",
+          7,
+          3042594569
+        ],
+        [
+          "m",
+          8,
+          3042594569
+        ]
+      ],
+      [
+        [
+          1,
+          2195,
+          0
+        ],
+        [
+          1,
+          2118,
+          0
+        ]
+      ]
+    ],
+    [
+      239,
+      [
+        [
+          "k",
+          4294967292
+        ],
+        [
+          "k",
+          4294967292
+        ]
+      ],
+      [
+        [
+          0,
+          2195,
+          0
+        ],
+        [
+          0,
+          2118,
+          0
+        ]
+      ]
+    ]
+  ],
+  "donor_splats": {
+    "digest": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
+    "sites": [
+      {
+        "t": 1,
+        "d": 1343,
+        "s": 873,
+        "want": [
+          [
+            "k",
+            16
+          ],
+          [
+            "k",
+            16
+          ]
+        ],
+        "at": 1,
+        "before": 1,
+        "prior_provider": null
+      },
+      {
+        "t": 1,
+        "d": 1119,
+        "s": 880,
+        "want": [
+          [
+            "m",
+            7,
+            0
+          ],
+          [
+            "k",
+            2567
+          ]
+        ],
+        "at": 1,
+        "before": 1,
+        "prior_provider": null
+      },
+      {
+        "t": 1,
+        "d": 1367,
+        "s": 987,
+        "want": [
+          [
+            "k",
+            2127912214
+          ],
+          [
+            "k",
+            2127912214
+          ]
+        ],
+        "at": 1,
+        "before": 1,
+        "prior_provider": null
+      },
+      {
+        "t": 1,
+        "d": 1391,
+        "s": 879,
+        "want": [
+          [
+            "k",
+            2310
+          ],
+          [
+            "k",
+            2311
+          ]
+        ],
+        "at": 1,
+        "before": 1,
+        "prior_provider": null
+      },
+      {
+        "t": 2,
+        "d": 1399,
+        "s": 921,
+        "want": [
+          [
+            "k",
+            4097
+          ],
+          [
+            "k",
+            4097
+          ]
+        ],
+        "at": 1,
+        "before": 1,
+        "prior_provider": null
+      },
+      {
+        "t": 2,
+        "d": 1416,
+        "s": 1340,
+        "want": [
+          [
+            "k",
+            9
+          ],
+          [
+            "k",
+            8
+          ]
+        ],
+        "at": 1,
+        "before": 1,
+        "prior_provider": null
+      }
+    ]
+  },
+  "executed_donor_fma_arms": {
+    "123": [
+      {
+        "factor": [
+          4097,
+          4097,
+          4097,
+          4097,
+          4097,
+          4097,
+          4097,
+          4097
+        ],
+        "bias": [
+          2127912214,
+          2127912214,
+          2127912214,
+          2127912214,
+          2127912214,
+          2127912214,
+          2127912214,
+          2127912214
+        ],
+        "issues": 512
+      },
+      {
+        "factor": [
+          16896,
+          33,
+          16896,
+          33,
+          16896,
+          33,
+          16896,
+          33
+        ],
+        "bias": [
+          2899272192,
+          3925396509,
+          2899272192,
+          3925396509,
+          2899272192,
+          3925396509,
+          2899272192,
+          3925396509
+        ],
+        "issues": 512
+      },
+      {
+        "factor": [
+          33,
+          16896,
+          33,
+          16896,
+          33,
+          16896,
+          33,
+          16896
+        ],
+        "bias": [
+          3925396509,
+          2899272192,
+          3925396509,
+          2899272192,
+          3925396509,
+          2899272192,
+          3925396509,
+          2899272192
+        ],
+        "issues": 512
+      },
+      {
+        "factor": [
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9
+        ],
+        "bias": [
+          4251993797,
+          4251993797,
+          4251993797,
+          4251993797,
+          4251993797,
+          4251993797,
+          4251993797,
+          4251993797
+        ],
+        "issues": 512
+      }
+    ],
+    "9241": [
+      {
+        "factor": [
+          4097,
+          4097,
+          4097,
+          4097,
+          4097,
+          4097,
+          4097,
+          4097
+        ],
+        "bias": [
+          2127912214,
+          2127912214,
+          2127912214,
+          2127912214,
+          2127912214,
+          2127912214,
+          2127912214,
+          2127912214
+        ],
+        "issues": 512
+      },
+      {
+        "factor": [
+          16896,
+          33,
+          16896,
+          33,
+          16896,
+          33,
+          16896,
+          33
+        ],
+        "bias": [
+          2899272192,
+          3925396509,
+          2899272192,
+          3925396509,
+          2899272192,
+          3925396509,
+          2899272192,
+          3925396509
+        ],
+        "issues": 512
+      },
+      {
+        "factor": [
+          33,
+          16896,
+          33,
+          16896,
+          33,
+          16896,
+          33,
+          16896
+        ],
+        "bias": [
+          3925396509,
+          2899272192,
+          3925396509,
+          2899272192,
+          3925396509,
+          2899272192,
+          3925396509,
+          2899272192
+        ],
+        "issues": 512
+      },
+      {
+        "factor": [
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9,
+          9
+        ],
+        "bias": [
+          4251993797,
+          4251993797,
+          4251993797,
+          4251993797,
+          4251993797,
+          4251993797,
+          4251993797,
+          4251993797
+        ],
+        "issues": 512
+      }
+    ]
+  }
+}
