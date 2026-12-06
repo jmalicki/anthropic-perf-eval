@@ -5,7 +5,11 @@ one R9 address addition. The addition supplies eight R9 VLOADs and
 one R10 FMA. Each R10 pointer supplies eight VLOADs with no further
 scratch arithmetic observer. All 512 R9/R10 VLOADs demand lane 7.
 Eight complete source replays check the R9 palette leaves and
-predicates, the R10 scale of two and its ABI-dependent bias.
+predicates, the R10 scale of two and its ABI-dependent bias. The checker takes actual R7 root and
+child words plus the source XOR operand, uses the lazy R7 hash with
+the masked child, and continues over raw R9 and R10 tree words.
+This independently reconstructs exact addresses at 2,048 native
+R9 reads and 2,048 native R10 reads.
 
 The [earlier sibling carrier](README.md) put the exact R7 pointer in
 a D7 payload word. The new arms keep the original D7 producer
@@ -43,24 +47,26 @@ at R10.
 The cut uses source-captured D5 records and D7 producer payloads from
 the same ABI and seed. Every arm issues the D5 loads, produces both
 child and root values, runs the R7, R8 and R9 hashes, and issues the
-R9 and R10 loads. Replay checks the internal R9 address or shifted
+R9 and R10 loads. The R7 hash leaves its C5 correction deferred for
+the masked R8 child. The hashes at the raw-node boundaries use the
+true value. Replay checks the internal R9 address or shifted
 window base, the exact R10 address, and complete expected memory.
 Hash inputs at entry are independent fixture values. There are eight
 complete physical replays for each arm.
 
 | Arm | Status | Cycles / bound | ALU | VALU | LOAD | STORE | FLOW | Pooled arithmetic |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Original address | OPTIMAL | 70 / 70 | 66 | 66 | 51 | 10 | 24 | 594 |
-| Late FMA | FEASIBLE | 75 / 71 | 90 | 66 | 51 | 10 | 32 | 618 |
-| Late palette | OPTIMAL | 76 / 76 | 90 | 66 | 50 | 10 | 30 | 618 |
-| Late window | FEASIBLE | 81 / 71 | 93 | 66 | 51 | 10 | 42 | 621 |
-| Open, late FMA | FEASIBLE | 79 / 13 | 90 | 66 | 51 | 10 | 32 | 618 |
-| Open with original hint | FEASIBLE | 70 / 13 | 66 | 66 | 51 | 10 | 24 | 594 |
+| Original address | OPTIMAL | 69 / 69 | 66 | 64 | 51 | 10 | 24 | 578 |
+| Late FMA | OPTIMAL | 74 / 74 | 90 | 64 | 51 | 10 | 32 | 602 |
+| Late palette | FEASIBLE | 75 / 70 | 90 | 64 | 50 | 10 | 30 | 602 |
+| Late window | OPTIMAL | 80 / 80 | 93 | 64 | 51 | 10 | 42 | 605 |
+| Open, late FMA | FEASIBLE | 75 / 13 | 90 | 64 | 51 | 10 | 32 | 602 |
+| Open with original hint | FEASIBLE | 69 / 13 | 66 | 64 | 51 | 10 | 24 | 578 |
 
 Each solve uses one worker, seed zero and 0.4 requested deterministic
 units. The hinted open solve uses the original arm's instruction
-dates, which cost 0.145623 deterministic units in the forced control.
-The minimum of the four forced bounds is 70. The original 70-cycle
+dates, which cost 0.114386 deterministic units in the forced control.
+The minimum of the four forced bounds is 69. The original 69-cycle
 witness proves the minimum over the four offered shapes. The unhinted open solve returns a late FMA calendar worse than the
 forced original witness. Both open solves retain their reported
 FEASIBLE status.

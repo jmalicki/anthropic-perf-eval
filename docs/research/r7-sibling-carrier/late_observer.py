@@ -15,6 +15,7 @@ from study import (
     D5_OFFSETS,
     DUAL16_SHA,
     MASK,
+    PACK_MASK,
     SEEDS,
     STAGED_PACKS,
     VLEN,
@@ -90,11 +91,12 @@ def palette_observers(tape, sites, cut_data):
 
     checks_at = defaultdict(list)
     terminal_at = defaultdict(list)
+    data_at = defaultdict(list)
     demand = load_demand(tape)
     pressure = Counter()
     r10_pressure = Counter()
     palette_sites = set()
-    for site, (slot, _, observer) in sites.items():
+    for site, (slot, taps, observer) in sites.items():
         _, dest, a, b = refs[observer]
         pointer = slot[1]
         require((a == pointer) != (b == pointer) and producer(observer, pointer) == site, "ambiguous P7 operand")
@@ -133,9 +135,27 @@ def palette_observers(tape, sites, cut_data):
         )
         require(all(demand[ref[0], refs[ref][1]] == 128 for ref in r9_loads | r10_loads), "unexpected node lane")
         r10_pressure.update(refs[ref][0] for ref in r10_loads)
+        for lane, ref7 in enumerate(taps):
+            index = site, lane
+            _, dst7, location7 = refs[ref7]
+            node7 = dst7 + 5
+            xor_users = [ref for ref in users[node7, ref7] if refs[ref][0] == "^"]
+            (xor7,) = xor_users
+            _, read7 = slot_effects(xor7[1], refs[xor7])
+            assert_shape = [base <= node7 < base + width for base, width in read7]
+            require(len(read7) == 2 and assert_shape.count(True) == 1, "wrong R7 root XOR data port")
+            root_port = assert_shape.index(True)
+            state7 = read7[1 - root_port][0] + node7 - read7[root_port][0]
+            data_at[ref7[0]].append(("row7", index, location7))
+            data_at[xor7[0]].append(("root7", index, state7))
+            (ref9,) = [ref for ref in r9_loads if refs[ref][2] == dest + lane]
+            (ref10,) = [ref for ref in r10_loads if refs[ref][2] == addr10 + lane]
+            data_at[ref9[0]].append(("node9", index, refs[ref9][2]))
+            data_at[ref10[0]].append(("node10", index, refs[ref10][2]))
     require(len(palette_sites) == len(sites), "missing distinct palette site")
 
     scans = 0
+    verified_windows = Counter()
     for abi in (problem, frozen_problem):
         for seed in SEEDS:
             require((abi.__name__, seed) in cut_data, "uncaptured payload input")
@@ -144,8 +164,40 @@ def palette_observers(tape, sites, cut_data):
             inp = abi.Input([0] * 256, [rng.randrange(1 << 30) for _ in range(256)], 16)
             image = abi.build_mem_image(tree, inp)
 
+            paths = {}
+
             class Trace(abi.Machine):
                 def step(self, bundle, core):
+                    for kind, key, word in data_at[self.cycle]:
+                        value = core.scratch[word]
+                        if kind == "row7":
+                            paths[key] = value, tuple(self.mem[value + 5 : value + 8])
+                        elif kind == "root7":
+                            p7, (root, left, right) = paths[key]
+                            true7 = abi.myhash(value ^ root)
+                            lazy7 = true7 ^ PACK_MASK
+                            high = lazy7 & 1
+                            true8 = abi.myhash(lazy7 ^ (left if high else right))
+                            low = (true8 & 1) ^ 1
+                            paths[key] = p7 - 1536 - 2 * high - low, true8
+                        elif kind == "node9":
+                            p9, true8 = paths[key]
+                            require(value == p9, "source-seeded R9 address differs from independently traced hashes")
+                            node = tree.values[value + 7 - image[4]]
+                            require(self.mem[value + 7] == node, "R9 load is not backed by the raw tree word")
+                            true9 = abi.myhash(true8 ^ node)
+                            paths[key] = 2 * p9 + 9 - image[4] - ((true9 & 1) ^ 1)
+                            verified_windows["R9"] += 1
+                        else:
+                            require(
+                                value == paths.pop(key),
+                                "source-seeded R10 address differs from independently traced hashes",
+                            )
+                            require(
+                                self.mem[value + 7] == tree.values[value + 7 - image[4]],
+                                "R10 load is not backed by the raw tree word",
+                            )
+                            verified_windows["R10"] += 1
                     for pred, arms in checks_at[self.cycle]:
                         require(all(bit in (0, 1) for bit in core.scratch[pred : pred + VLEN]), "non-Boolean palette")
                         for base, expected in arms:
@@ -168,12 +220,14 @@ def palette_observers(tape, sites, cut_data):
                     super().step(bundle, core)
 
             Trace(image, tape, abi.DebugInfo({})).run()
+            require(not paths, "native path did not reach every terminal observer")
             scans += 1
     return {
         "groups": len(palette_sites),
         "direct_r9_result_user_slots": dict(pressure),
         "direct_r10_result_user_slots": dict(r10_pressure),
         "native_palette_replays": scans,
+        "source_seeded_exact_read_addresses": dict(verified_windows),
         "r9_affine_assignments": prove_substitution(),
         "r10_affine_assignments": 32,
         "r10_unadjusted_sibling_address_span": 8,
@@ -229,9 +283,12 @@ def fixture():
     b.add("load", ("const", private_minus2, MASK - 1), mode="late-palette")
     neg2 = b.vec("vbroadcast", private_minus2, mode="late-palette")
 
-    def hash_vec(value, mode):
+    def hash_vec(value, mode, *, lazy=False):
         for a, k, op, d, shift in HASH_STAGES:
-            if a == op == "+" and d == "<<":
+            if lazy and (a, k, op, d, shift) == ("^", PACK_MASK, "^", ">>", 16):
+                shifted = b.vec(d, value, vectors[shift], mode=mode)
+                value = b.vec("^", value, shifted, mode=mode)
+            elif a == op == "+" and d == "<<":
                 value = b.vec("multiply_add", value, vectors[(1 << shift) + 1], vectors[k], mode=mode)
             else:
                 first = b.vec(a, value, vectors[k], mode=mode)
@@ -264,8 +321,8 @@ def fixture():
                 root, left, right = range(packet + 5, packet + 8)
             b.scalar("^", root, mix7 + lane, mode, dest=node7 + lane)
             children.append((left, right))
-        hash7 = hash_vec(node7, mode)
-        h7 = b.vec("^", b.vec("&", hash7, one_vec, mode=mode), one_vec, mode=mode)
+        hash7 = hash_vec(node7, mode, lazy=True)
+        h7 = b.vec("&", hash7, one_vec, mode=mode)
         for lane, (left, right) in enumerate(children):
             child = b.fresh()
             b.add("flow", ("select", child, h7 + lane, left, right), mode=mode)
@@ -351,8 +408,8 @@ def replay(builder, tape, cut_data, address_ports, mode):
                 p7 = anchor - 4 * b6
                 words = wanted[p7 + 5 : p7 + 8]
                 root, left, right = words
-                v7 = abi.myhash(scratch[64 + lane] ^ root)
-                h7 = (v7 & 1) ^ 1
+                v7 = abi.myhash(scratch[64 + lane] ^ root) ^ PACK_MASK
+                h7 = v7 & 1
                 v8 = abi.myhash(v7 ^ (left if h7 else right))
                 l8 = (v8 & 1) ^ 1
                 p9 = (p7 - 1536 - 2 * h7 - l8) & MASK
