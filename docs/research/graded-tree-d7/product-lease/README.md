@@ -51,10 +51,10 @@ On each ABI the vector and compacted vector tapes use nine distinct UNSAT querie
 Set `consumer` to the output directory of the [physical producer at d90ce84c](https://github.com/jmalicki/anthropic-perf-eval/blob/d90ce84c10218e5604b7f2d294b9c100407d5975/docs/research/graded-tree-d7/product-lease/consumer.md). Use the following checks on its packed tape and the original tagged source. Run the final CP-SAT command under the repository solver slot.
 
 ```sh
-PYTHONPATH=. python "$s/verify_tape.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$consumer/packed.json" "$consumer/packed-provenance.json"
-PYTHONPATH=. python "$s/reject_swapped_route.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$consumer/packed.json" "$consumer/packed-provenance.json"
+PYTHONPATH=. python "$s/verify_tape.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$consumer/vector-packed.json" "$consumer/vector-packed-provenance.json"
+PYTHONPATH=. python "$s/reject_swapped_route.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$consumer/vector-packed.json" "$consumer/vector-packed-provenance.json"
 study="$PWD/docs/research/graded-tree-d7"
-(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/first_use_retime.py" "$consumer/packed.json" "$out/998.json")
+(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/first_use_retime.py" "$consumer/vector-packed.json" "$out/998.json")
 PYTHONPATH=. python "$study/pure_replay.py" "$out/998.json"
 PYTHONPATH=. python "$study/pure_replay.py" "$out/998.json" --grader
 (cd "$retimer" && PYTHONPATH=. python docs/research/vectorize-scalar-users/full.py "$out/998.json" "$out/fixed-998" --arms original --budget 2)
@@ -70,12 +70,12 @@ Even if every group gets its own private bank and scratch reuse is free, the 887
 
 The port experiment materializes an immediate addition with a literal LOAD whenever the addition has the same proven constant result on both ABIs. It changes 12 FLOW issues into 12 LOAD issues and checks symbolic equality of all written memory before rescheduling. With the same first-use scheduler and scratch reallocator this program reaches **912 cycles**. It passes four seeds per ABI and all nine vendored tests. This experiment concerns the single-base program. The tagged 886 tape remains faster. [Two-slot proof and matched scheduling receipts](single-base.json)
 
-Set `bank` to the output directory of the [single-base producer at 5b54b394](https://github.com/jmalicki/anthropic-perf-eval/tree/5b54b39465270b1b0db545a2cec4d2e8d061f868/docs/research/graded-tree-d7/product-lease). For `verify_tape.py`, use the two-slot tape/provenance pair produced there; the same command accepts the retimed pair when supplied with the updated slot mapping. The bank binding diagnostic uses the schedule before retiming.
+Set `bank` to the output directory of the [single-base producer at 5b54b394](https://github.com/jmalicki/anthropic-perf-eval/blob/5b54b39465270b1b0db545a2cec4d2e8d061f868/docs/research/graded-tree-d7/product-lease/base-bank.md). For `verify_tape.py`, use the two-slot tape/provenance pair produced there; the same command accepts the retimed pair when supplied with the updated slot mapping. The bank binding diagnostic uses the schedule before retiming.
 
 ```sh
-PYTHONPATH=. python "$s/verify_tape.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$bank/bank-2.json" "$bank/bank-2-provenance.json"
-(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/product-lease/bank_binding.py" "$bank/bank-2.json" "$bank/bank-2-provenance.json")
-PYTHONPATH=. python "$s/literal_port.py" "$bank/bank-2.json" "$out/literal-bank.json"
+PYTHONPATH=. python "$s/verify_tape.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$bank/bank.json" "$bank/bank-provenance.json"
+(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/product-lease/bank_binding.py" "$bank/bank.json" "$bank/bank-provenance.json")
+PYTHONPATH=. python "$s/literal_port.py" "$bank/bank.json" "$out/literal-bank.json"
 (cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/first_use_retime.py" "$out/literal-bank.json" "$out/912.json")
 PYTHONPATH=. python "$study/pure_replay.py" "$out/912.json"
 PYTHONPATH=. python "$study/pure_replay.py" "$out/912.json" --grader
