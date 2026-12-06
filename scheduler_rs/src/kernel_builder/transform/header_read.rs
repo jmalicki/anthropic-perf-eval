@@ -301,9 +301,10 @@ fn entry_header_word(graph: &SsaGraph, operand: &Operand, zero: Option<VReg>) ->
     }
     let [Operand::Imm(word)] = producer.srcs.as_slice() else { return None };
     let literal = match (producer.engine, producer.opcode, &producer.const_alternatives) {
-        (Engine::Load, Opcode::Const, None) => true,
+        (Engine::Load, Opcode::Const, None) => producer.produces_constant.is_none_or(|value| value == *word),
         (Engine::Load, Opcode::ConstChoice, Some(encodings)) => {
-            !encodings.is_empty()
+            producer.produces_constant == Some(*word)
+                && !encodings.is_empty()
                 && encodings.iter().all(|encoding| match encoding {
                     ConstEncoding::Load => true,
                     ConstEncoding::AddImm { value } => zero.is_some() && value == word,
@@ -584,6 +585,12 @@ mod tests {
         let literal = alternative.ops.iter_mut().find(|op| op.opcode == Opcode::ConstChoice).unwrap();
         literal.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::AddImm { value: 6 }]);
         assert_eq!(forward(alternative).1, 0);
+
+        let (mut nominal, _, _) = forward_fixture(|_, _| {});
+        let literal = nominal.ops.iter_mut().find(|op| op.opcode == Opcode::ConstChoice).unwrap();
+        literal.produces_constant = Some(6);
+        literal.const_alternatives = Some(vec![ConstEncoding::Load]);
+        assert_eq!(forward(nominal).1, 0);
 
         let (mut live_out, _, _) = forward_fixture(|_, _| {});
         let reload = live_out.ops.iter_mut().find(|op| op.opcode == Opcode::Load).unwrap();
