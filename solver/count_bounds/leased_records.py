@@ -15,7 +15,7 @@ def _reg(src):
     return (value["id"], value["width"]) if value else None
 
 
-def inventory(graph, *, with_fields=False, ordinal_table=None):
+def inventory(graph, *, with_fields=False, ordinal_table=None, stored_child=False):
     """Recover actual setup/output store addresses and cursor uses from typed operands."""
     ops = graph["ssa_ops"]
     by_id = {o["id"]: o for o in ops}
@@ -45,7 +45,7 @@ def inventory(graph, *, with_fields=False, ordinal_table=None):
             reads[r["round"], r["depth"], r["group"]].append(op)
 
     def argument(src):
-        return address(_reg(src)) if "VReg" in src else (None, src["Imm"])
+        return address(_reg(src)) if "VReg" in src else (None, src["Imm"] % (1 << 32))
 
     @cache
     def address(reg):
@@ -69,16 +69,17 @@ def inventory(graph, *, with_fields=False, ordinal_table=None):
             return argument(xs[0])
         if op["opcode"] in ("==", "<<", "-"):
             x, y = (argument(v) for v in xs)
+            if op["opcode"] == "-" and x and y and y[0] is None:
+                difference = (x[1] - y[1]) % (1 << 32)
+                return (x[0], difference)
             if x and y and x[0] is None and y[0] is None:
                 if op["opcode"] == "==":
                     return (None, int(x[1] == y[1]))
-                if op["opcode"] == "-":
-                    return (None, (x[1] - y[1]) % (1 << 32))
                 return (None, (x[1] << y[1]) % (1 << 32)) if 0 <= y[1] < 32 else None
         if op["opcode"] in ("+", "add_imm"):
             x, y = (argument(v) for v in xs)
             if x and y and (x[0] is None or y[0] is None):
-                return (y[0] if x[0] is None else x[0], x[1] + y[1])
+                return (y[0] if x[0] is None else x[0], (x[1] + y[1]) % (1 << 32))
         return None
 
     @cache
@@ -89,6 +90,8 @@ def inventory(graph, *, with_fields=False, ordinal_table=None):
             return ("xor", *sorted(fields, key=repr))
         if op and op["opcode"] in ("const_choice", "const"):
             return ("constant", op["srcs"][0]["Imm"])
+        if stored_child and op and (pointer := address(reg)) and pointer[0] == 4:
+            return ("pointer", *pointer)
         parent, lane = owners.get(reg, (None, None))
         if not op and parent and parent["opcode"] == "vload":
             base = address(_reg(parent["srcs"][0]))
@@ -98,22 +101,40 @@ def inventory(graph, *, with_fields=False, ordinal_table=None):
 
     payload = {}
     stores = defaultdict(list)
+    writers, static_reads, other_reads = {}, {}, []
     for op in ops:
+        if stored_child and op["engine"] == "load":
+            opcode = op["opcode"]
+            if opcode in ("const", "const_choice"):
+                continue
+            if opcode not in ("load", "vload"):
+                raise ValueError(f"unclassified load-engine operation: {opcode}")
+            origin = argument(op["srcs"][0])
+            if origin is not None:
+                static_reads[op["id"]] = (*origin, 8 if opcode == "vload" else 1)
+            else:
+                other_reads.append(op)
         if op["engine"] != "store":
             continue
         phase = (op.get("source_info") or {}).get("phase")
         if op["opcode"] != "vstore" or phase not in ("load_data", "store_data"):
             raise ValueError("unclassified memory writer")
         target = address(_reg(op["srcs"][0]))
-        if not target or target[0] != {"load_data": 5, "store_data": 6}[phase] or target[1] % 8:
+        allowed = (4, 5) if stored_child and phase == "load_data" else ({"load_data": 5, "store_data": 6}[phase],)
+        if not target or target[0] not in allowed or target[1] < 0 or target[0] != 4 and target[1] % 8:
             raise ValueError("unproved packet writer base or alignment")
-        stores[phase].append(target[1])
+        store_key = (phase, target[0]) if stored_child else phase
+        stores[store_key].append(target[1])
+        writers[op["id"]] = target
         if with_fields and phase == "load_data":
             source = _reg(op["srcs"][1])
             if not source or source[1] != "vector" or len(lanes.get(source[0], ())) != 8:
                 raise ValueError("setup STORE has no complete payload")
             for lane, scalar in enumerate(lanes[source[0]]):
-                payload[target[1] + lane] = field((scalar, "scalar"))
+                key = (target[0], target[1] + lane) if stored_child else target[1] + lane
+                if key in payload:
+                    raise ValueError("more than one setup writer for a physical field")
+                payload[key] = field((scalar, "scalar"))
 
     cursors = {}
     for site, pack in reads.items():
@@ -172,6 +193,13 @@ def inventory(graph, *, with_fields=False, ordinal_table=None):
                 else:
                     observers.add(op_id)
         edges[site] = targets, observers
+    if stored_child:
+        return (
+            dict(stores),
+            edges,
+            payload,
+            (by_id, lanes, definitions, uses, reads, cursors, address, writers, static_reads, other_reads),
+        )
     return (dict(stores), edges, payload) if with_fields else (dict(stores), edges)
 
 
@@ -297,7 +325,13 @@ def propose_existing(graph, options):
     from kernel_build_args import build_kernel_with_args
     import json
 
-    replacement, overrides, edges = derive(graph, options)
+    from .stored_child_records import has_stored_child, prepare, verify
+
+    anchored = has_stored_child(options.get("packet_records") or [])
+    if anchored:
+        replacement, overrides, facts = prepare(graph, options)
+    else:
+        replacement, overrides, facts = derive(graph, options)
     original = options["packet_records"]
     with TemporaryDirectory(prefix="ape-leased-record-") as tmp:
         path = Path(tmp) / "candidate.json"
@@ -310,15 +344,24 @@ def propose_existing(graph, options):
         if stats.get("budget_exceeded"):
             raise ValueError("relative record candidate exceeds scratch")
         candidate = json.loads(path.read_bytes())
-    region = place_relative_records(1 << original[0]["depth"], 3, 3, graph["run_options"]["batch_size"])
-    verify_payload(graph, candidate, original, region)
-    writers = verify_replacement(candidate, replacement, edges)
-    old, _ = inventory(graph)
-    if {phase: sorted(v) for phase, v in writers.items()} != {phase: sorted(v) for phase, v in old.items()}:
-        raise ValueError("replacement changed the writer frame")
+    if anchored:
+        scope = verify(graph, candidate, original, replacement, facts)
+    else:
+        region = place_relative_records(1 << original[0]["depth"], 3, 3, graph["run_options"]["batch_size"])
+        verify_payload(graph, candidate, original, region)
+        writers = verify_replacement(candidate, replacement, facts)
+        old, _ = inventory(graph)
+        if {phase: sorted(v) for phase, v in writers.items()} != {phase: sorted(v) for phase, v in old.items()}:
+            raise ValueError("replacement changed the writer frame")
+        scope = {"owned_store_packs": original[2]["offset"] // 8, "gather_cursors": len(facts)}
     port = (Port("leased-record-readers", "native-u32-gathers"),)
     baseline = LayoutCandidate("existing", tuple(original), port, _work(graph["ssa_ops"]))
-    relative = LayoutCandidate("relative/reindexed", tuple(replacement), port, _work(candidate["ssa_ops"]))
+    relative = LayoutCandidate(
+        "relative/stored-child" if anchored else "relative/reindexed",
+        tuple(replacement),
+        port,
+        _work(candidate["ssa_ops"]),
+    )
     recipes = {
         baseline.name: {"packet_records": original},
         relative.name: {"packet_records": replacement, "overrides": overrides},
@@ -326,5 +369,5 @@ def propose_existing(graph, options):
     return (
         build_problem(baseline, [relative]),
         recipes,
-        {"owned_store_packs": original[2]["offset"] // 8, "gather_cursors": len(edges)},
+        scope,
     )
