@@ -1,12 +1,12 @@
 //! Conservative affine intervals for array addresses, including vector lane reads.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use super::graph::SsaGraph;
-use super::values::{Address, MemoryLayout, ValueFacts};
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
+use super::values::{reserved_zero_vector_equality, Address, MemoryLayout, ValueFacts};
+use crate::types::{Engine, MemEdgeKind, Opcode, Operand, SsaOp, VReg, VLEN};
 
 /// Check the operand roles before using arithmetic facts. Except in the ISA's
 /// literal fields, a concrete slot contains a scratch address, not a value.
@@ -199,6 +199,7 @@ pub(super) struct AddressBounds<'a> {
 
 /// Largest word set a strided access may name before the stored-pointer bound gives up.
 const WORD_LIMIT: usize = 4096;
+const PAIRED_ROW_LIMIT: usize = 256;
 
 /// Strides (record widths) for which the stored-pointer bound is Z3-checked
 /// (verification/rewrites.py `STORED_POINTER_STRIDES`, R37-lane-class); 0 is an exact address. A symbolic stride timed out in Z3, so the analysis asserts membership here.
@@ -306,6 +307,27 @@ impl<'a> AddressBounds<'a> {
     /// Bound the stored pointer when this load takes a specified address.
     /// The caller must prove that address (or an overapproximation of it).
     fn load_lane_at(&self, index: usize, lane: i64, address: Bound) -> Option<Bound> {
+        let wanted: BTreeSet<i64> = address.words(lane, WORD_LIMIT)?.into_iter().collect();
+        let mut hull = None;
+        self.visit_load_words(index, address, &wanted, false, |_, stored| {
+            hull = Some(match hull {
+                Some(previous) => Bound::union(previous, stored)?,
+                None => stored,
+            });
+            Some(())
+        })?;
+        hull
+    }
+
+    /// Resolve each candidate word independently, retaining its row identity.
+    fn visit_load_words(
+        &self,
+        index: usize,
+        address: Bound,
+        wanted: &BTreeSet<i64>,
+        use_dependencies: bool,
+        mut visit: impl FnMut(i64, Bound) -> Option<()>,
+    ) -> Option<()> {
         let load = &self.graph.ops[index];
         // The Z3 check assumes no wraparound: every word the load can read is in the image
         // on every admitted header layout.
@@ -314,20 +336,32 @@ impl<'a> AddressBounds<'a> {
         {
             return None;
         }
-        let wanted: BTreeSet<i64> = address.words(lane, WORD_LIMIT)?.into_iter().collect();
         let mut covered = BTreeSet::new();
-        let mut hull: Option<Bound> = None;
         // Every store of the program, before or after the load in program order. The bound is
         // a statement about program order (R37); a legal schedule keeps it only when each store
         // that can hit the loaded words is ordered against the load by a memory edge, i.e. its
         // annotation may alias the load's. A store whose words cannot be proven separate and
         // whose annotation does not alias refuses the bound.
-        let ordered = |store: &SsaOp| store.mem_loc.zip(load.mem_loc).is_some_and(|(s, l)| s.may_alias(&l));
+        let ordered = |store: &SsaOp, before: bool| {
+            store.mem_loc.zip(load.mem_loc).is_some_and(|(s, l)| s.may_alias(&l))
+                || use_dependencies
+                    && if before {
+                        load.mem_deps.contains(&(store.id, MemEdgeKind::Raw))
+                    } else {
+                        store.mem_deps.contains(&(load.id, MemEdgeKind::War))
+                    }
+        };
         for (position, store) in self.graph.ops.iter().enumerate() {
             if !store.writes_memory() || position == index {
                 continue;
             }
+            if !valid_operand_kinds(store) {
+                return None;
+            }
             let before = position < index;
+            if use_dependencies && !before && ordered(store, before) {
+                continue;
+            }
             let (Some(Operand::VReg(target)), Some(Operand::VReg(value))) = (store.srcs.first(), store.srcs.get(1))
             else {
                 return None;
@@ -346,12 +380,16 @@ impl<'a> AddressBounds<'a> {
                 continue;
             }
             let lanes = self.graph.group_lanes(*value);
+            if lanes.is_some_and(|lanes| lanes.len() != VLEN || !lanes.iter().all(VReg::is_scalar)) {
+                return None;
+            }
             for j in 0..width {
-                let words = target.words(j, WORD_LIMIT)?;
-                if !words.iter().any(|w| wanted.contains(w)) {
+                let touched = target.words(j, WORD_LIMIT)?;
+                let mut hits = touched.into_iter().filter(|w| wanted.contains(w)).peekable();
+                if hits.peek().is_none() {
                     continue;
                 }
-                if !ordered(store) {
+                if !ordered(store, before) {
                     return None;
                 }
                 if !before {
@@ -362,16 +400,77 @@ impl<'a> AddressBounds<'a> {
                     Some(lanes) => self.reg(*lanes.get(j as usize)?)?,
                     None => self.reg(*value)?,
                 };
-                hull = Some(match hull {
-                    None => stored,
-                    Some(h) => h.union(stored)?,
-                });
-                if target.stride() == 0 {
-                    covered.insert(target.lo + j);
+                for word in hits {
+                    if target.stride() == 0 {
+                        covered.insert(word);
+                    }
+                    visit(word, stored)?;
                 }
             }
         }
-        (covered.is_superset(&wanted)).then_some(hull?)
+        covered.is_superset(wanted).then_some(())
+    }
+
+    /// Prove `right - left` (wrapping machine arithmetic) for two fields of
+    /// the same VLOAD. Enumerate the finite row-base overapproximation, never
+    /// pair marginal hulls, and require exact values under the same alias and
+    /// layout assumptions for both fields of every row.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn loaded_field_displacement(&self, packet: usize, left: usize, right: usize) -> Option<i32> {
+        let op = self.graph.ops.get(packet)?;
+        if (op.engine, op.opcode) != (Engine::Load, Opcode::Vload)
+            || !valid_operand_kinds(op)
+            || left == right
+            || left >= VLEN
+            || right >= VLEN
+        {
+            return None;
+        }
+        let dest = op.dest?;
+        if self.graph.is_redefined(dest) {
+            return None;
+        }
+        let address = self.reg(op.srcs.first()?.as_vreg()?)?;
+        let rows = address.words(0, PAIRED_ROW_LIMIT)?;
+        let pairs = rows
+            .into_iter()
+            .map(|row| Some((row.checked_add(left as i64)?, row.checked_add(right as i64)?)))
+            .collect::<Option<Vec<_>>>()?;
+        let wanted = pairs.iter().flat_map(|&(a, b)| [a, b]).collect();
+        // Explicit dependency IDs can supplement missing annotations in
+        // scheduled SSA. Require a straight-line graph with unambiguous IDs.
+        let mut ids = HashSet::new();
+        let zero = self.facts.reserved_zero();
+        if !self.graph.redefined().is_empty()
+            || zero.is_some_and(|reg| self.graph.def_index(reg).is_some() || self.graph.element_of(reg).is_some())
+            || self.graph.ops.iter().any(|op| {
+                !ids.insert(op.id)
+                    || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Pause)
+                    || !(valid_operand_kinds(op) || reserved_zero_vector_equality(op, zero))
+            })
+        {
+            return None;
+        }
+        let mut words = HashMap::new();
+        self.visit_load_words(packet, address, &wanted, true, |word, stored| {
+            let cell = words.entry(word).or_insert(stored);
+            *cell = cell.union(stored)?;
+            Some(())
+        })?;
+        let mut result = None;
+        for (a, b) in pairs {
+            let a = words.get(&a)?;
+            let b = words.get(&b)?;
+            if a.lo != a.hi || b.lo != b.hi || a.base != b.base {
+                return None;
+            }
+            let delta = (b.lo as i32).wrapping_sub(a.lo as i32);
+            if result.is_some_and(|prior| prior != delta) {
+                return None;
+            }
+            result = Some(delta);
+        }
+        result
     }
 
     /// Exact values of a supplied vector, retaining lane identity for a
@@ -568,6 +667,245 @@ impl<'a> AddressBounds<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a scheduled SSA JSON export in NATIVE_VLOAD_FIELD_PAIR_SSA"]
+    fn native_export_uniform_field_scan() {
+        use serde_json::Value;
+        fn reg(id: u64, vector: bool) -> VReg {
+            let id = u32::try_from(id).unwrap();
+            if vector {
+                VReg::vector(id)
+            } else {
+                VReg::scalar(id)
+            }
+        }
+        fn dest(name: &str) -> VReg {
+            let (id, width) = name.strip_prefix('v').unwrap().split_once('_').unwrap();
+            reg(id.parse().unwrap(), width == "v")
+        }
+        let raw: Value =
+            serde_json::from_slice(&std::fs::read(std::env::var_os("NATIVE_VLOAD_FIELD_PAIR_SSA").unwrap()).unwrap())
+                .unwrap();
+        let original = raw["ssa_ops"].as_array().unwrap();
+        let lowered_constants: HashMap<_, _> = raw["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|op| Some((op["from_const_choice"].as_u64()?, op)))
+            .collect();
+        assert_eq!(lowered_constants.len(), original.iter().filter(|op| op["opcode"] == "const_choice").count());
+        assert_eq!(raw["vreg_to_addr"]["VReg { id: 0, width: Scalar }"], 0);
+        assert!(raw["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|op| !op["writes"].as_array().is_some_and(|words| words.iter().any(|w| w == 0))));
+        let mut ops = Vec::with_capacity(original.len());
+        for row in original {
+            let engine = Engine::from_str(row["engine"].as_str().unwrap()).unwrap();
+            let opcode = match row["opcode"].as_str().unwrap() {
+                "demanded_packet_select" => Opcode::DemandedPacketSelect,
+                name => Opcode::from_str(name).unwrap(),
+            };
+            let srcs = row["srcs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|src| {
+                    if let Some(literal) = src["Imm"].as_i64() {
+                        Operand::Imm(literal)
+                    } else {
+                        let raw = &src["VReg"];
+                        Operand::VReg(reg(raw["id"].as_u64().unwrap(), raw["width"] == "vector"))
+                    }
+                })
+                .collect();
+            let id = row["id"].as_u64().unwrap();
+            let destination = row["dest"].as_str().map(dest);
+            let mut op = SsaOp::new(id as usize, engine, opcode, destination, srcs);
+            if let (Opcode::Const | Opcode::ConstChoice, [Operand::Imm(n)]) = (opcode, op.srcs.as_slice()) {
+                if opcode == Opcode::ConstChoice {
+                    // Audit the encoding actually lowered in this archive. The analysis
+                    // does not infer a constant from an unchecked menu annotation.
+                    let lowering = lowered_constants[&id];
+                    let slot: Vec<_> =
+                        lowering["slot"].as_array().unwrap().iter().map(|item| item.as_str().unwrap()).collect();
+                    let destination = destination.unwrap();
+                    assert!(destination.is_scalar());
+                    let physical = raw["vreg_to_addr"][format!("VReg {{ id: {}, width: Scalar }}", destination.id)]
+                        .as_u64()
+                        .unwrap();
+                    let (target, literal) = match slot.as_slice() {
+                        ["const", target, literal] | ["add_imm", target, "0", literal] => (target, literal),
+                        _ => panic!("unexpected physical constant encoding: {slot:?}"),
+                    };
+                    assert_eq!(target.parse::<u64>().unwrap(), physical);
+                    assert_eq!(literal.parse::<i64>().unwrap() as u32, *n as u32);
+                    op.opcode = Opcode::Const;
+                }
+                op.produces_constant = Some(*n);
+            }
+            // The JSON omits locations, but the actual entry header read
+            // names the immutable zero address before any store.
+            if opcode == Opcode::Vload
+                && op.srcs.as_slice() == [Operand::VReg(VReg::scalar(0))]
+                && !ops.iter().any(SsaOp::writes_memory)
+            {
+                op.mem_loc = Some(crate::types::MemLocation::block(crate::types::MemRegion::Header, 0, VLEN as u32));
+            }
+            for edge in row["mem_deps"].as_array().into_iter().flatten() {
+                let kind = match edge["kind"].as_str().unwrap() {
+                    "raw" => MemEdgeKind::Raw,
+                    "war" => MemEdgeKind::War,
+                    "waw" => MemEdgeKind::Waw,
+                    _ => panic!("unsupported exported memory edge"),
+                };
+                assert_eq!(edge["latency"].as_u64().unwrap(), kind.latency() as u64);
+                op.mem_deps.push((edge["source"].as_u64().unwrap() as usize, kind));
+            }
+            ops.push(op);
+        }
+        let groups = raw["vector_group_lanes"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(id, lanes)| {
+                (
+                    reg(id.parse().unwrap(), true),
+                    lanes.as_array().unwrap().iter().map(|id| reg(id.as_u64().unwrap(), false)).collect(),
+                )
+            })
+            .collect();
+        let graph = SsaGraph::new(&ops, &groups);
+        let layout = MemoryLayout::problem_with_tree(2047, 256);
+        let facts = ValueFacts::compute(&graph, Some(VReg::scalar(0)), &layout, &[]);
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
+        let mut result = Vec::new();
+        let mut misses = Vec::new();
+        for (index, item) in original.iter().enumerate() {
+            if ops[index].opcode == Opcode::Vload
+                && item["source_info"]["round"] == 5
+                && item["source_info"]["phase"] == "tree_access"
+            {
+                match bounds.loaded_field_displacement(index, 3, 4) {
+                    Some(delta) => result.push((ops[index].id, delta)),
+                    None => misses.push((
+                        ops[index].id,
+                        bounds.reg(ops[index].srcs[0].as_vreg().unwrap()).map(|b| (b.base, b.lo, b.hi, b.step)),
+                    )),
+                }
+            }
+        }
+        eprintln!("matched {} field pairs: {:?}", result.len(), &result[..result.len().min(8)]);
+        eprintln!("refused {} field pairs: {:?}", misses.len(), &misses[..misses.len().min(8)]);
+        assert_eq!(result.len(), 256);
+        assert!(result.iter().all(|&(_, difference)| difference == 6));
+        assert!(misses.is_empty());
+    }
+
+    #[test]
+    fn loaded_field_displacement_preserves_row_identity_and_requires_safe_writes() {
+        use crate::types::{MemLocation, MemOffset, MemRegion};
+
+        let layout = MemoryLayout::problem_with_tree(2047, 256);
+        let mut ops = Vec::new();
+        let mut emit = |engine, opcode, dest, srcs| {
+            let index = ops.len();
+            ops.push(SsaOp::new(index, engine, opcode, dest, srcs));
+            index
+        };
+        let r = Operand::VReg;
+        let i = Operand::Imm;
+        let header_tree = VReg::scalar(1);
+        let header_indices = VReg::scalar(2);
+        let tree = VReg::scalar(3);
+        let indices = VReg::scalar(4);
+        let one = VReg::scalar(5);
+        let two = VReg::scalar(6);
+        let unknown = VReg::scalar(7);
+        let bit = VReg::scalar(8);
+        let step = VReg::scalar(9);
+        let address = VReg::scalar(10);
+        let overwrite = VReg::scalar(11);
+        let disjoint = VReg::scalar(12);
+        let payload = [13, 14, 15, 16].map(VReg::scalar);
+        let table = VReg::vector(17);
+        let packet = VReg::vector(18);
+        for (reg, value) in [(header_tree, 4), (header_indices, 5), (one, 1), (two, 2)] {
+            emit(Engine::Load, Opcode::Const, Some(reg), vec![i(value)]);
+        }
+        emit(Engine::Load, Opcode::Load, Some(tree), vec![r(header_tree)]);
+        emit(Engine::Load, Opcode::Load, Some(indices), vec![r(header_indices)]);
+        for (reg, offset) in payload.into_iter().zip([10, 16, 22, 28]) {
+            emit(Engine::Flow, Opcode::AddImm, Some(reg), vec![r(tree), i(offset)]);
+        }
+        emit(Engine::Load, Opcode::Load, Some(unknown), vec![r(tree)]);
+        emit(Engine::Alu, Opcode::And, Some(bit), vec![r(unknown), r(one)]);
+        emit(Engine::Alu, Opcode::Mul, Some(step), vec![r(bit), r(two)]);
+        emit(Engine::Alu, Opcode::Add, Some(address), vec![r(indices), r(step)]);
+        emit(Engine::Flow, Opcode::AddImm, Some(overwrite), vec![r(indices), i(3)]);
+        emit(Engine::Flow, Opcode::AddImm, Some(disjoint), vec![r(indices), i(64)]);
+        let setup = emit(Engine::Store, Opcode::Vstore, None, vec![r(indices), r(table)]);
+        let load = emit(Engine::Load, Opcode::Vload, Some(packet), vec![r(address)]);
+        for op in &mut ops {
+            if let (Opcode::Const, [Operand::Imm(value)]) = (op.opcode, op.srcs.as_slice()) {
+                op.produces_constant = Some(*value);
+            }
+        }
+        ops[setup].mem_loc = Some(MemLocation::block(MemRegion::Indices, 0, VLEN as u32));
+        ops[load].mem_loc = Some(MemLocation {
+            region: MemRegion::Indices,
+            offset: MemOffset::Range { lo: 0, hi: 3 },
+            width: VLEN as u32,
+        });
+        let bound = |ops: &[SsaOp], load, fields: [VReg; 4]| {
+            let group = fields.into_iter().chain([one; 4]).collect();
+            let groups = [(table, group)].into_iter().collect();
+            let graph = SsaGraph::new(ops, &groups);
+            let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+            AddressBounds::compute(&graph, &facts, &layout).loaded_field_displacement(load, 0, 1)
+        };
+        assert_eq!(bound(&ops, load, payload), Some(6));
+        // A scalar register names only one word even when a physical VSTORE
+        // instruction would read a consecutive window starting there.
+        let mut untyped = ops.clone();
+        untyped[setup].srcs[1] = r(one);
+        assert_eq!(bound(&untyped, load, payload), None);
+        // Left and right marginal hulls are still [10,22] and [16,28].
+        assert_eq!(bound(&ops, load, [payload[0], payload[3], payload[2], payload[1]]), None);
+
+        let mut clobber = SsaOp::new(ops.len(), Engine::Store, Opcode::Store, None, vec![r(overwrite), r(one)]);
+        clobber.mem_loc = Some(MemLocation::word(MemRegion::Indices, 3));
+        let mut overwritten = ops.clone();
+        overwritten.insert(load, clobber.clone());
+        assert_eq!(bound(&overwritten, load + 1, payload), None);
+        let mut late = ops.clone();
+        late.push(clobber.clone());
+        assert_eq!(bound(&late, load, payload), Some(6));
+        clobber.mem_loc = None;
+        let mut unordered = ops.clone();
+        unordered.push(clobber.clone());
+        assert_eq!(bound(&unordered, load, payload), None);
+        clobber.srcs[0] = r(disjoint);
+        let mut separate = ops.clone();
+        separate.push(clobber.clone());
+        assert_eq!(bound(&separate, load, payload), Some(6));
+
+        // A store through arbitrary input data could alias every row.
+        clobber.srcs[0] = r(unknown);
+        let mut unknown_earlier = ops.clone();
+        unknown_earlier.insert(load, clobber.clone());
+        assert_eq!(bound(&unknown_earlier, load + 1, payload), None);
+        clobber.mem_deps.push((ops[load].id, MemEdgeKind::War));
+        let mut explicitly_ordered = ops.clone();
+        explicitly_ordered.push(clobber);
+        assert_eq!(bound(&explicitly_ordered, load, payload), Some(6));
+
+        let mut unwritten = ops.clone();
+        unwritten.remove(setup);
+        assert_eq!(bound(&unwritten, load - 1, payload), None);
+    }
 
     #[test]
     fn modular_record_stride_preserves_the_finite_carried_address_range() {
