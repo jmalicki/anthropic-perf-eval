@@ -180,8 +180,7 @@ def test_refuses_a_misaligned_other_vector():
 
 
 def test_add_packing_complete_memory_and_dual_abi_lowering():
-    import problem
-    from upstream.tests import frozen_problem
+    from importlib import import_module
 
     ops, lanes = workload_add()
     packed_ops, packed_lanes = apply(ops, lanes, discover(ops, lanes))
@@ -198,7 +197,8 @@ def test_add_packing_complete_memory_and_dual_abi_lowering():
 
     mask = (1 << 32) - 1
     rounds, batch, height = SHAPE
-    for machine in (problem, frozen_problem):
+    for name in ("problem", "upstream.tests.frozen_problem"):
+        machine = import_module(name)
         for seed in (0, 3, 29):
             words = [(0xFE123456 * i + seed) & mask for i in range(2 ** (height + 1) - 1)]
             words[0] = mask
@@ -213,3 +213,18 @@ def test_add_packing_complete_memory_and_dual_abi_lowering():
                 runner = machine.Machine(image, tape, machine.DebugInfo({}))
                 runner.run()
                 assert runner.mem == expected
+
+
+def test_rejects_a_stale_pack_after_dependency_changes():
+    ops, lanes = workload_add()
+    original = discover(ops, lanes)
+    ops[-1]["fma_only_deps"] = [GATHER_IDS[0]]
+    with pytest.raises(ValueError, match="not available"):
+        apply(ops, lanes, original)
+
+
+def test_rejects_ambiguous_lane_ownership():
+    ops, lanes = workload_add()
+    lanes["300"] = list(OTHER_WORDS)
+    with pytest.raises(ValueError, match="overlapping vector aliases"):
+        discover(ops, lanes)

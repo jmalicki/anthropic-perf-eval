@@ -66,10 +66,11 @@ def discover(ops, lanes):
     for words, group in groups.items():
         if group in by_reg:
             continue
-        scalars = [by_reg.get(word) for word in words]
+        if any(word not in by_reg for word in words):
+            continue
+        scalars = [by_reg[word] for word in words]
         if not all(
-            op
-            and op["engine"] == "alu"
+            op["engine"] == "alu"
             and op["dest"].endswith("_s")
             and op["opcode"] in ("^", "+", "&", "|", "*")
             and len(op["srcs"]) == 2
@@ -155,6 +156,7 @@ def apply(ops, lanes, packs):
             op = {**op, "dep_ids": sorted({merged.get(d, d) for d in op["dep_ids"]})}
         result.append(op)
     return result, groups
+
 
 def main():
     """Emit the fully packed logical alternative for a closed unplaced program."""
