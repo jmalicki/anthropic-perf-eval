@@ -100,13 +100,13 @@ endpoints bracket the eligible bank. The middle representative reuses all
 three block-offset literals. This is a screening rule over the emitted
 source, and the experiment schedules each representative independently.
 
-| Stock native Greedy arm | Cycles |
-| --- | ---: |
-| D3 setup first, Tree+7 | 1,097 |
-| D3 setup last, Tree+7 | 1,099 |
-| D3 setup last, Tree+36 | 1,099 |
-| D3 setup last, Tree+264 | 1,099 |
-| D3 setup last, Tree+487 | 1,099 |
+| Native arm | Greedy cycles | CP-SAT incumbent / bound | Deterministic units consumed |
+| --- | ---: | ---: | ---: |
+| D3 setup first, Tree+7 | 1,097 | 1,099 / 1,020 | 1.056075 |
+| D3 setup last, Tree+7 | 1,099 | 1,102 / 1,020 | 1.047937 |
+| D3 setup last, Tree+36 | 1,099 | 1,102 / 1,020 | 1.048023 |
+| D3 setup last, Tree+264 | 1,099 | 1,102 / 1,020 | 1.047993 |
+| D3 setup last, Tree+487 | 1,099 | 1,102 / 1,020 | 1.048074 |
 
 Each arm above passed physical dataflow and both-layout replay. The
 temporal verifier proved equality of all 304 output and protected words
@@ -114,6 +114,11 @@ on each layout for all three relocated starts against the original arm.
 All six proofs completed by structural normalization before any SMT query.
 The compiler rejects Tree+35 because of overlap with the original window
 and Tree+488 because its last staged block touches the R9 raw gathers.
+
+All five CP-SAT models retained their native hints and stopped at the
+deterministic limit. The open caller ran the five independent models,
+consumed 5.248102 deterministic units, and selected the original setup
+order and destination. The 1,020 bounds apply to these configured models.
 
 Run
 `PYTHONPATH=. python docs/research/native-lease/compare_vector_tables.py <new-output-dir> --full`
