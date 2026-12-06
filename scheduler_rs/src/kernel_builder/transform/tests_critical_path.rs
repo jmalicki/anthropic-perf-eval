@@ -962,6 +962,134 @@ fn test_early_branch_bit_matches_the_hash_tail_without_tags() {
     assert!(EarlyBranchBitRule.match_site(&graph, &candidate).is_err());
 }
 
+fn uniform_tail_fixture(derived: bool, mixed_width_mask: bool) -> (SsaProgram, VReg) {
+    use crate::kernel_builder::config::HASH_STAGES;
+    use crate::kernel_builder::SsaEmitContext;
+    use crate::types::{MemLocation, MemRegion};
+
+    let mut emit = SsaEmitContext::new();
+    let zero = emit.reserve_zero_vreg();
+    let literal = |emit: &mut SsaEmitContext, value| {
+        let scalar = emit.emit_const_choice(value);
+        emit.emit_vbroadcast(scalar)
+    };
+    let (mask, multiplier, shift) = if derived {
+        let scalar = if mixed_width_mask { emit.emit_const_choice(1) } else { zero };
+        let vector = emit.emit_vbroadcast(scalar);
+        let one = emit.emit_valu(if mixed_width_mask { Opcode::And } else { Opcode::Eq }, vector, vector);
+        // Match the tuned setup, which emits this instruction directly instead
+        // of going through the width-checking arithmetic emitter.
+        emit.ops[emit.vreg_def[&one]].srcs = vec![Operand::VReg(scalar), Operand::VReg(scalar)];
+        let two = emit.emit_valu(Opcode::Add, one, one);
+        let three = emit.emit_valu(Opcode::Add, one, two);
+        let four = emit.emit_valu(Opcode::Add, two, two);
+        let nine = emit.emit_valu(Opcode::Mul, three, three);
+        let sixteen = emit.emit_valu(Opcode::Shl, one, four);
+        (one, nine, sixteen)
+    } else {
+        (literal(&mut emit, 1), literal(&mut emit, 9), literal(&mut emit, 16))
+    };
+    let offset = literal(&mut emit, HASH_STAGES[4].1);
+    emit.set_next_mem_loc(MemLocation::block(MemRegion::Header, 0, 8));
+    let input = emit.emit_vload(zero);
+    let stage = emit.emit_fma(input, multiplier, offset);
+    let high = emit.emit_valu(Opcode::Shr, stage, shift);
+    let hash = emit.emit_valu(Opcode::Xor, stage, high);
+    let bit = emit.emit_valu(Opcode::And, hash, mask);
+    let selected = emit.emit_vselect(bit, hash, input);
+    let lane = emit.decompose_vector(bit)[0];
+    emit.set_next_mem_loc(MemLocation::block(MemRegion::Header, 0, 2));
+    let looked_up = emit.emit_load(lane);
+    let addresses = [8, 16, 24].map(|addr| emit.emit_const_choice(addr));
+    for (offset, addr, value) in [(8, addresses[0], hash), (16, addresses[1], selected)] {
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Header, offset, 8));
+        emit.emit_vstore(addr, value);
+    }
+    emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 24));
+    emit.emit_store(addresses[2], looked_up);
+    (
+        SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: emit.zero_vreg,
+            vector_group_lanes: emit.vector_group_lanes,
+        },
+        mask,
+    )
+}
+
+#[test]
+fn test_early_branch_bit_lowers_derived_uniform_hash_tail() {
+    use super::critical_path::{apply_early_branch_bit, apply_early_select_bit};
+    use super::tests_lowered_fixture::replay_lowered_fixture;
+    use crate::kernel_builder::config::HASH_STAGES;
+    use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
+
+    let (original, _) = uniform_tail_fixture(false, false);
+    let (derived, _) = uniform_tail_fixture(true, false);
+    let (retained, report) = apply_early_branch_bit(clone_program(&derived), |_| false).unwrap();
+    assert!(report.refused.is_none() && report.n_sites() == 0);
+    assert_eq!(canonical_ops(&derived), canonical_ops(&retained));
+    let (forced_load, report) = apply_early_branch_bit(clone_program(&derived), |_| true).unwrap();
+    assert!(report.refused.is_none());
+    assert_eq!(report.n_sites(), 1);
+    let (forced_select, report) = apply_early_select_bit(derived, |_| true).unwrap();
+    assert!(report.refused.is_none());
+    assert_eq!(report.n_sites(), 1);
+
+    for (name, program) in
+        [("literal", original), ("retained", retained), ("load", forced_load), ("select", forced_select)]
+    {
+        let mut config = PipelineConfig::default();
+        config.compiler.enable_valu_shift = false;
+        let mut ctx = PipelineContext::new(program, config);
+        ctx.run_greedy_pipeline(true).unwrap();
+        let lowered = ctx.lowered_ops.as_ref().unwrap();
+        for first in [0, 1, u32::MAX, 1 << 31] {
+            let input = [first, 99, 2, 0xDEAD_BEEF, 4, 5, 6, 7];
+            let mut memory = vec![0; 25];
+            memory[..8].copy_from_slice(&input);
+            let mut expected = memory.clone();
+            for (i, x) in input.into_iter().enumerate() {
+                let stage = x.wrapping_mul(9).wrapping_add(HASH_STAGES[4].1 as u32);
+                let hash = stage ^ (stage >> 16);
+                expected[8 + i] = hash;
+                expected[16 + i] = if hash & 1 == 1 { hash } else { x };
+            }
+            expected[24] = input[(expected[8] & 1) as usize];
+            replay_lowered_fixture(lowered, &mut memory);
+            assert_eq!(memory, expected, "{name} {first}");
+        }
+        eprintln!("R19 {name}: {} cycles", ctx.final_metrics.cycles);
+    }
+}
+
+#[test]
+fn test_early_branch_bit_refuses_mixed_width_facts_and_malformed_ownership() {
+    use super::critical_path::apply_early_branch_bit;
+
+    let (mixed, _) = uniform_tail_fixture(true, true);
+    let (_, report) = apply_early_branch_bit(mixed, |_| true).unwrap();
+    assert_eq!(report.n_sites(), 0);
+    assert!(report.rejections.contains_key("not an AND of a unique value with a uniform 1"));
+
+    let (mut malformed, mask) = uniform_tail_fixture(true, false);
+    let scalar_writer = malformed.ops.iter().find_map(|op| op.dest.filter(|v| v.is_scalar())).unwrap();
+    malformed.vector_group_lanes.insert(mask, vec![scalar_writer]);
+    let (_, report) = apply_early_branch_bit(malformed, |_| true).unwrap();
+    assert_eq!(report.n_sites(), 0);
+    assert!(report.refused.unwrap().contains("lane written twice"));
+
+    let (mut out_of_order, mask) = uniform_tail_fixture(true, false);
+    let mask_index = out_of_order.vreg_def[&mask];
+    let definition = out_of_order.ops.remove(mask_index);
+    out_of_order.ops.push(definition);
+    let (_, report) = apply_early_branch_bit(out_of_order, |_| true).unwrap();
+    assert!(report.refused.unwrap().contains("before its definition"));
+}
+
 // ----------------------------------------------------------------------------
 // R28: hash-tail-fold
 // ----------------------------------------------------------------------------

@@ -55,13 +55,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VarType};
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VarType, VLEN};
 
 use super::super::{config::HASH_STAGES, SsaProgram};
 use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, sub, RuleReport};
 use super::rule::{AlternativeSpec, Fact, FactSource, Proposal, Rejection, Rule};
 use super::surgery::{Finished, Stamp, Surgery};
+use super::values::ValueFacts;
 
 /// Rule ids (the `--transform` spellings).
 pub const GATHER_XOR_RULE: &str = "reassociate-gather-xor";
@@ -196,10 +197,17 @@ fn proposals(graph: &SsaGraph, pred: impl Fn(&SsaOp) -> bool) -> Vec<Proposal> {
 }
 
 fn find<R: Rule>(rule: &R, graph: &SsaGraph) -> (Vec<R::Site>, BTreeMap<String, usize>) {
+    find_with(rule.propose(graph), |p| rule.match_site(graph, p))
+}
+
+fn find_with<T>(
+    proposals: Vec<Proposal>,
+    match_site: impl Fn(&Proposal) -> Result<T, Rejection>,
+) -> (Vec<T>, BTreeMap<String, usize>) {
     let mut sites = Vec::new();
     let mut rejected: BTreeMap<String, usize> = BTreeMap::new();
-    for p in rule.propose(graph) {
-        match rule.match_site(graph, &p) {
+    for p in proposals {
+        match match_site(&p) {
             Ok(site) => sites.push(site),
             Err(e) => *rejected.entry(e.0).or_default() += 1,
         }
@@ -977,36 +985,59 @@ impl Rule for EarlyBranchBitRule {
     }
 
     fn match_site(&self, graph: &SsaGraph, proposal: &Proposal) -> Result<EarlyBranchBitSite, Rejection> {
+        self.match_with(graph, proposal, |v| graph.broadcast_const(v))
+    }
+}
+
+impl EarlyBranchBitRule {
+    fn match_with(
+        &self,
+        graph: &SsaGraph,
+        proposal: &Proposal,
+        uniform: impl Fn(VReg) -> Option<i64>,
+    ) -> Result<EarlyBranchBitSite, Rejection> {
+        let is_constant = |v: VReg, k: i64| v.is_vector() && uniform(v).is_some_and(|value| value as u32 == k as u32);
         let Some(&bit) = proposal.ops.first() else { return reject("empty proposal") };
-        let Some((_, mut bit_args)) = binary(&graph.ops[bit], Opcode::And) else {
+        let Some((dest, mut bit_args)) = binary(&graph.ops[bit], Opcode::And) else {
             return reject("not a vector AND");
         };
-        if graph.broadcast_const(bit_args[0]) == Some(1) {
+        if !dest.is_vector() || !bit_args.iter().all(|v| v.is_vector()) {
+            return reject("mixed operand widths at vector AND");
+        }
+        if is_constant(bit_args[0], 1) {
             bit_args.swap(0, 1);
         }
         let [hash, mask] = bit_args;
-        if graph.broadcast_const(mask) != Some(1) || graph.is_redefined(hash) {
-            return reject("not an AND of a unique value with broadcast 1");
+        if !is_constant(mask, 1) || graph.is_redefined(hash) {
+            return reject("not an AND of a unique value with a uniform 1");
         }
         let Some((_, xor_args)) = graph.def_op(hash).and_then(|op| binary(op, Opcode::Xor)) else {
             return reject("branch source is not a vector XOR");
         };
         for [stage4, shifted] in [xor_args, [xor_args[1], xor_args[0]]] {
-            if graph.is_redefined(shifted) || graph.is_redefined(stage4) {
+            if !stage4.is_vector() || !shifted.is_vector() || graph.is_redefined(shifted) || graph.is_redefined(stage4)
+            {
                 continue;
             }
             let Some((_, [unshifted, shift])) = graph.def_op(shifted).and_then(|op| binary(op, Opcode::Shr)) else {
                 continue;
             };
-            if unshifted != stage4 || graph.broadcast_const(shift) != Some(HASH_TAIL_SHIFT) {
+            if unshifted != stage4 || !is_constant(shift, HASH_TAIL_SHIFT) {
                 continue;
             }
-            let Some((input, offset)) = fma_with_multiplier(graph, stage4, HASH_STAGE4_MULTIPLIER) else {
+            let Some(fma) = graph.def_op(stage4) else { continue };
+            let [Operand::VReg(a), Operand::VReg(b), Operand::VReg(offset)] = fma.srcs.as_slice() else { continue };
+            if fma.engine != Engine::Valu
+                || fma.opcode != Opcode::MultiplyAdd
+                || !is_constant(*offset, HASH_STAGE4_CONSTANT)
+            {
                 continue;
-            };
-            if graph.broadcast_const(offset) == Some(HASH_STAGE4_CONSTANT) {
-                let round_group = graph.ops[bit].region.and_then(|tag| tag.round.zip(tag.group));
-                return Ok(EarlyBranchBitSite { bit, round_group, input, mask, shift });
+            }
+            for (input, multiplier) in [(*a, *b), (*b, *a)] {
+                if input.is_vector() && is_constant(multiplier, HASH_STAGE4_MULTIPLIER) {
+                    let round_group = graph.ops[bit].region.and_then(|tag| tag.round.zip(tag.group));
+                    return Ok(EarlyBranchBitSite { bit, round_group, input, mask, shift });
+                }
             }
         }
         reject("no matching multiply_add and deferred-constant hash tail")
@@ -1078,9 +1109,39 @@ fn apply_early_bit(
     mut select: impl FnMut(&EarlyBranchBitSite) -> bool,
 ) -> Result<(SsaProgram, RuleReport), String> {
     let rule = EarlyBranchBitRule;
+    let (name, site_class) = match consumer {
+        EarlyBitConsumer::LoadAddress => (rule.id(), "load-address-bit"),
+        EarlyBitConsumer::SelectPredicate => ("early-select-bit", "cached-select-bit"),
+    };
     let (sites, rejections) = {
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-        let (sites, rejections) = find(&rule, &graph);
+        let validate_builder = || {
+            Surgery::check(&program)?;
+            if program.zero_vreg.is_some_and(|v| {
+                !v.is_scalar()
+                    || graph.def_index(v).is_some()
+                    || graph.group_lanes(v).is_some()
+                    || graph.element_of(v).is_some()
+            }) {
+                return Err("reserved zero must have no definition or vector ownership".into());
+            }
+            if program.vector_group_lanes.iter().any(|(&v, lanes)| {
+                graph.def_index(v).is_some()
+                    && (!v.is_vector() || lanes.len() != VLEN || lanes.iter().any(|lane| !lane.is_scalar()))
+            }) {
+                return Err("defined vector groups must own eight scalar lanes".into());
+            }
+            if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
+                return Err("uniform constants require a straight-line program".into());
+            }
+            Ok(())
+        };
+        if let Err(why) = validate_builder() {
+            return Ok((program, RuleReport { rule: name, refused: Some(why), ..Default::default() }));
+        }
+        let facts = ValueFacts::uniform_words(&graph, program.zero_vreg);
+        let (sites, rejections) =
+            find_with(rule.propose(&graph), |p| rule.match_with(&graph, p, |v| facts.value(&graph, v)));
         let sites = match consumer {
             EarlyBitConsumer::LoadAddress => {
                 let reaches_load = nearby_load_address(&graph);
@@ -1103,10 +1164,6 @@ fn apply_early_bit(
             }
         };
         (sites, rejections)
-    };
-    let (name, site_class) = match consumer {
-        EarlyBitConsumer::LoadAddress => (rule.id(), "load-address-bit"),
-        EarlyBitConsumer::SelectPredicate => ("early-select-bit", "cached-select-bit"),
     };
     run(program, name, rejections, sites.len(), |surgery, report| {
         for site in &sites {

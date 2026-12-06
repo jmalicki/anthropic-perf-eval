@@ -250,6 +250,59 @@ fn fold(opcode: Opcode, a: i64, b: i64) -> Option<i64> {
 }
 
 impl ValueFacts {
+    fn empty(n: usize, zero: Option<VReg>) -> Self {
+        Self {
+            known: vec![None; n],
+            assumed: vec![false; n],
+            addresses: vec![None; n],
+            header_vload: vec![false; n],
+            zero,
+        }
+    }
+
+    /// Unconditional word values for a validated, straight-line builder program.
+    /// Vector arithmetic reads a full vector at each operand's address. A
+    /// scalar value alone says nothing about its seven neighboring words.
+    pub(super) fn uniform_words(graph: &SsaGraph, zero: Option<VReg>) -> Self {
+        let mut facts = Self::empty(graph.ops.len(), zero);
+        let layout = MemoryLayout::problem(0);
+        for (i, op) in graph.ops.iter().enumerate() {
+            let Some(dest) = op.dest else { continue };
+            let operands_have_width =
+                |vector| op.srcs.iter().all(|src| src.as_vreg().is_some_and(|v| v.is_vector() == vector));
+            let value = match (op.engine, op.opcode, op.srcs.as_slice()) {
+                (Engine::Load, Opcode::Const | Opcode::ConstChoice, [Operand::Imm(_)]) if dest.is_scalar() => {
+                    graph.const_value(dest)
+                }
+                (Engine::Valu, Opcode::Vbroadcast, [Operand::VReg(src)]) if dest.is_vector() && src.is_scalar() => {
+                    facts.value(graph, *src)
+                }
+                (Engine::Flow, Opcode::AddImm, [Operand::VReg(src), Operand::Imm(imm)])
+                    if dest.is_scalar() && src.is_scalar() =>
+                {
+                    facts.value(graph, *src).map(|v| v.wrapping_add(*imm))
+                }
+                // The tuned builder forms all ones with a vector equality of
+                // the reserved zero address with itself. Both lane reads use
+                // the same address, regardless of the other words there.
+                (Engine::Valu, Opcode::Eq, [Operand::VReg(a), Operand::VReg(b)])
+                    if dest.is_vector() && a == b && Some(*a) == zero =>
+                {
+                    Some(1)
+                }
+                (Engine::Valu, _, [_, _] | [_, _, _]) if dest.is_vector() && operands_have_width(true) => {
+                    facts.evaluate(graph, op, &layout, false).0
+                }
+                (Engine::Alu, _, [_, _]) if dest.is_scalar() && operands_have_width(false) => {
+                    facts.evaluate(graph, op, &layout, false).0
+                }
+                _ => None,
+            };
+            facts.known[i] = value.map(|value| value & MASK);
+        }
+        facts
+    }
+
     /// Propagate constants through the program in order.
     ///
     /// # Arguments
@@ -262,13 +315,7 @@ impl ValueFacts {
     /// The facts.
     pub fn compute(graph: &SsaGraph, zero: Option<VReg>, layout: &MemoryLayout, assumptions: &[Assumption]) -> Self {
         let n = graph.ops.len();
-        let mut facts = ValueFacts {
-            known: vec![None; n],
-            assumed: vec![false; n],
-            addresses: vec![None; n],
-            header_vload: vec![false; n],
-            zero,
-        };
+        let mut facts = Self::empty(n, zero);
         let initial_zero = assumptions.contains(&Assumption::InitialIndicesZero);
         let mut stored = false;
         // Set once a store whose address is not located has run: it may have rewritten a

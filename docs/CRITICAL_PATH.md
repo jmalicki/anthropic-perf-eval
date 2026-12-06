@@ -289,6 +289,20 @@ and their broadcasts. The matcher requires a live load reachable through at
 most three intervening vector arithmetic ops. It uses neither memory-layout
 assumptions nor emitter tags to establish the identity.
 
+Both early-bit transforms accept constants derived in the setup, including the
+tuned builder's equality mask `1`, multiplier `3 * 3`, and shift `1 << 4`.
+The proof uses uniform word values in emission order and checks vector lane
+ownership. Arithmetic proofs use matching operand widths, with one exception
+for the tuned equality of two identical reads at the reserved zero address.
+
+On the full height-10, batch-256, 16-round native SSA export at `65d011daf608`
+(`84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b`),
+448 hash-tail ANDs have that shape. An audit of the exported def-use graph finds
+152 that reach the load-address gate and 264 that reach the select-predicate
+gate. The remaining 32 reach neither gate. These are consumer counts for that
+archived compiler graph. Each applied rewrite still incurs its added arithmetic
+and setup in a new schedule.
+
 Pass `--early-branch-bit-groups` with one integer per production round to choose
 the first N groups of that round. The option intersects that prefix with the
 structural matches. Omitting the prefix uses every eligible site. The same
