@@ -9,6 +9,7 @@ from pathlib import Path
 from generate_ssa_kernel import save_kernel_to_json
 from kernel_build_args import build_kernel_with_args
 from scripts.memory_contract_report import report
+from solver.memory_contract import MemoryContract
 from solver.emission_plan import expand_plan
 from verification.kernel_dataflow import check
 
@@ -39,12 +40,16 @@ def main():
             **options,
         )
         kernel = args.output / f"{label}.kernel.json"
-        save_kernel_to_json(tape, str(kernel), 10, 256, 16, 123)
+        contract = MemoryContract.parse(options["memory_contract"])
+        save_kernel_to_json(tape, str(kernel), 10, 256, 16, 123, memory_contract=contract)
+        record = json.loads(kernel.read_bytes())
+        if MemoryContract.from_record(record) != contract:
+            raise ValueError("saved kernel does not declare its build's memory contract")
         schedule_data = json.loads(schedule.read_bytes())
-        proven = check(json.loads(kernel.read_bytes()), schedule_data)
+        proven = check(record, schedule_data)
         if not proven.ok:
             raise ValueError(proven.findings[:5])
-        graded = report(kernel, spec="graded", layouts="all")
+        graded = report(kernel, layouts="all")
         if not graded["ok"]:
             raise ValueError(graded["violations"])
         results[label] = dict(
@@ -52,6 +57,7 @@ def main():
             tape_sha256=sha256(json.dumps(tape, separators=(",", ":"), sort_keys=True).encode()).hexdigest(),
             ports=Counter(engine for bundle in tape for engine, ops in bundle.items() for _ in ops),
             peak_scratch=stats["peak_live"],
+            declared_memory_contract=options["memory_contract"],
             address_replays=replay_carries(tape, schedule_data, tree=tree),
             graded=graded["summary"],
             frame_preserving=report(kernel, spec="frame-preserving", layouts="all")["ok"],

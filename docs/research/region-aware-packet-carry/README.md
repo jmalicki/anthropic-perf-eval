@@ -17,7 +17,7 @@ The complete graded height-10, batch-256, 16-round input keeps its ordinary R7 a
 | Indices+120 | 883 | 1,655 | 861 | 5,273 | 10,471 | 95 |
 | Tree+119 | 884 | 1,707 | 860 | 5,278 | 10,450 | 95 |
 
-The Tree placement preserves the header, changes 384 Tree and 120 Indices words, and produces all reference Values. The grader permits the Tree writes. The native dataflow verifier passes both compilations. For four seeds on both ABIs, every physical R5, R7 and R9 VLOAD address in each compilation matches the independent reference traversal and the corresponding storage geometry.
+The Tree placement preserves the header, changes 384 Tree and 120 Indices words, and produces all reference Values. Both saved kernels declare the graded memory contract, which permits those Tree writes. The native dataflow verifier passes both compilations. For four seeds on both ABIs, every physical R5, R7 and R9 VLOAD address in each compilation matches the independent reference traversal and the corresponding storage geometry.
 
 The guard-only control illustrates the bug. It keeps using the Index pointer for the new R7 target while the table writer uses the Tree pointer. Its first R7 gather is already 2,047 words too high on both ABIs. The subsequent carry assumes a Tree origin and therefore adds `2,863,311,532 × 2,047 mod 2³² = 2,863,314,260` to its pointer at the same suffix. Wrong R7 payloads can additionally change the suffix. The first R9 VLOADs fault on both ABIs. The production change updates the base as well as admitting linear resident tables.
 

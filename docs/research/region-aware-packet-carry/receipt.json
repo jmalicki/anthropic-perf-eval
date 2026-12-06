@@ -28,7 +28,8 @@
         "7": 256,
         "9": 256
       }
-    }
+    },
+    "declared_memory_contract": "graded"
   },
   "tree": {
     "cycles": 884,
@@ -59,7 +60,8 @@
         "7": 256,
         "9": 256
       }
-    }
+    },
+    "declared_memory_contract": "graded"
   },
   "wrong_base_first_r7": {
     "seed": 123,
