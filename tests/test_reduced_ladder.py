@@ -208,7 +208,24 @@ def test_unpinned_895_tape_is_refused(tmp_path, monkeypatch):
 def test_unproved_solve_gives_no_verdict():
     outcome = Outcome(native=_program(4, status="FEASIBLE"), reference=_program(5, status="OPTIMAL"))
     assert verdict(outcome, _rung()) == "NOT PROVED (native CP-SAT FEASIBLE)"
-    outcome = Outcome(native=_program(4, status="OPTIMAL"), reference=_program(5, status="OPTIMAL"))
+    native = Program.from_bundles([{}] * 4, FULL_CTX, "test", solver_status="OPTIMAL", lb_scope="emission")
+    outcome = Outcome(native=native, reference=_program(5, status="OPTIMAL"))
+    assert verdict(outcome, _rung()) == "BEAT by 1"
+
+
+def test_archived_compiler_optimum_requires_its_versioned_scope():
+    outcome = ladder.asdict(Outcome(native=_program(12, status="OPTIMAL"), reference=_program(13, status="OPTIMAL")))
+    native = outcome["native"]
+    del native["lb_scope_version"], native["lb_scope"]
+    assert verdict(outcome, _rung()).startswith("NOT PROVED")
+    assert verdict(outcome, _rung("research-synth")).startswith("RESEARCH-SYNTH BEAT")
+    native["lb_scope"] = "emission"
+    assert verdict(outcome, _rung()).startswith("NOT PROVED")
+    native["lb_scope_version"] = 1
+    assert verdict(outcome, _rung()) == "BEAT by 1"
+    native["lb_scope"] = "local_window"
+    assert verdict(outcome, _rung()).startswith("NOT PROVED")
+    native["solver_status"] = ""
     assert verdict(outcome, _rung()) == "BEAT by 1"
 
 

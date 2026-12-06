@@ -107,11 +107,26 @@ def extract_solver_stats(json_data: Optional[Dict]) -> Dict[str, Any]:
     return stats
 
 
+def _solver_status(result):
+    status = result.get("solver_status", "?")
+    if status != "OPTIMAL":
+        return status
+    record = result.get("json_data") or {}
+    if record.get("lb_scope_version") != 1 or not record.get("lb_scope"):
+        return "PROOF UNVERIFIED"
+    cycles = record.get("total_cycles", result.get("makespan"))
+    if cycles is None or record.get("lb_cycles") != cycles:
+        return "PROOF UNVERIFIED"
+    if record["lb_scope"] != "emission":
+        return f"OPTIMAL (scope {record['lb_scope']})"
+    return status
+
+
 def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     """Print detailed metrics for a single arm."""
     label = "BASELINE" if is_baseline else f"arm {idx}"
     name = result["arm_name"]
-    status = result.get("solver_status", "?")
+    status = _solver_status(result)
 
     print(f"\n{idx}. [{label}] {name}")
     if result.get("extra_args"):
@@ -143,8 +158,8 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     if result.get("solve_time_secs"):
         print(f"   Solve time: {result['solve_time_secs']:.2f}s")
     if result.get("solver_status"):
-        print(f"   Solver status: {result['solver_status']}")
-    if result.get("optimality_gap") is not None:
+        print(f"   Solver status: {status}")
+    if status != "PROOF UNVERIFIED" and result.get("optimality_gap") is not None:
         print(f"   Optimality gap: {result['optimality_gap']:.4f}")
     if result.get("solver_iterations"):
         print(f"   Branches: {result['solver_iterations']}")
@@ -156,7 +171,7 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
             f"   Time to feasibility: {result['time_to_feasibility']:.2f}s "
             f"({result['time_to_feasibility'] / rounds:.2f}s/round)"
         )
-    if result.get("time_to_optimum"):
+    if status == "OPTIMAL" and result.get("time_to_optimum"):
         rounds = result.get("rounds", 1)
         print(f"   Time to optimum: {result['time_to_optimum']:.2f}s ({result['time_to_optimum'] / rounds:.2f}s/round)")
 
@@ -276,7 +291,7 @@ def print_comparison(results: List[Dict[str, Any]]):
             indicator = "better" if better else ("worse" if diff > 0 else "same")
             print(f"  Makespan: {b_makespan} -> {r_makespan} ({diff:+d} cycles, {pct:+.1f}%, {indicator})")
         elif b_makespan is not None:
-            print(f"  Makespan: {b_makespan} -> -- ({r.get('solver_status', '?')})")
+            print(f"  Makespan: {b_makespan} -> -- ({_solver_status(r)})")
         elif r_makespan is not None:
             print(f"  Makespan: -- -> {r_makespan}")
 
@@ -359,7 +374,7 @@ def print_summary_table(results: List[Dict[str, Any]]):
     for i, r in enumerate(results):
         name = r["arm_name"]
         makespan = r.get("makespan")
-        status = r.get("solver_status", "?")
+        status = _solver_status(r)
         solve = r.get("solve_time_secs")
         json_data = r.get("json_data") or {}
         peak = json_data.get("peak_live_words", "")

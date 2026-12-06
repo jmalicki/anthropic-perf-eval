@@ -101,6 +101,10 @@ class Program:
     solver_status: str = ""
     caps: dict[str, int] | None = None  # issue widths every bundle was checked against
 
+    # Native schedule readers pass through lb_scope only from version-1 schedule JSON.
+    lb_scope: str | None = None
+    lb_scope_version: int | None = None
+
     @classmethod
     def from_bundles(
         cls,
@@ -110,6 +114,7 @@ class Program:
         *,
         cycles: int | None = None,
         solver_status: str = "",
+        lb_scope: str | None = None,
         note: str = "",
     ) -> "Program":
         """An executed program from its bundles, checked against the rung's machine.
@@ -124,7 +129,16 @@ class Program:
             cycles = len(bundles)
         elif cycles > len(bundles):
             raise ValueError(f"{cycles} executed cycles from {len(bundles)} bundles")
-        return cls(cycles, issue_counts(bundles), checked, note=note, solver_status=solver_status, caps=dict(ctx.caps))
+        return cls(
+            cycles,
+            issue_counts(bundles),
+            checked,
+            note=note,
+            solver_status=solver_status,
+            caps=dict(ctx.caps),
+            lb_scope=lb_scope,
+            lb_scope_version=1 if lb_scope is not None else None,
+        )
 
 
 class CapacityError(ValueError):
@@ -396,6 +410,11 @@ def verdict(outcome: Outcome | dict | None, rung: Rung) -> str:
     for side, program in (("native", native), ("reference", reference)):
         if "solver_status" not in program:
             unproved.append(f"{side} solver status not recorded")
+        elif side == "native" and rung.native_kind == "compiler" and program["solver_status"] == "OPTIMAL":
+            if program.get("lb_scope_version") != 1 or not program.get("lb_scope"):
+                unproved.append("native CP-SAT proof scope unverified")
+            elif program["lb_scope"] != "emission":
+                unproved.append(f"native CP-SAT optimum restricted to {program['lb_scope']}")
         elif program["solver_status"] not in ("", "OPTIMAL"):
             unproved.append(f"{side} CP-SAT {program['solver_status']}")
     if unproved:
@@ -1029,6 +1048,7 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
                 "PROVED (dataflow replay) + PASSED (values only); both layouts, seeds 123/9241, frame outside index",
                 cycles=row["cycles"],
                 solver_status=status,
+                lb_scope=row.get("lb_scope") if solver else None,
                 note=f"{solver.describe() if solver else 'greedy'}; allocated scratch {row['allocated_scratch_words']}"
                 + (f"; {cost}" if cost else ""),
             ),
@@ -1156,6 +1176,7 @@ def _public_bank(height: int, batch: int, banked: bool):
                 checked,
                 cycles=native_sim["cycles"],
                 solver_status=status,
+                lb_scope=native.get("lb_scope") if solver else None,
                 note=f"native {solver.describe() if solver else 'greedy'}, per-yield-wrapped contract"
                 + (f"; {cost}" if cost else ""),
             ),
@@ -1393,6 +1414,7 @@ def _batch_slice(public: int, batch: int, native_kind: str):
                 "PROVED + PASSED (values only), both layouts, seeds 123/9241",
                 cycles=row["cycles"],
                 solver_status=status,
+                lb_scope=row.get("lb_scope") if solver else None,
                 note="generic native flags (reduced_full_kernels packet mode), "
                 + (solver.describe() if solver else "greedy")
                 + (f"; {cost}" if cost else ""),
@@ -1781,6 +1803,7 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
             "PROVED + PASSED (values only), both layouts",
             cycles=native_row["cycles"],
             solver_status=status,
+            lb_scope=native_row.get("lb_scope") if solver else None,
             note=f"{how}, " + (solver.describe() if solver else "greedy") + (f"; {cost}" if cost else ""),
         )
         return Outcome(
