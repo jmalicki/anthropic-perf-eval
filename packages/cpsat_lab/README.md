@@ -41,6 +41,7 @@ Start with an implication you expect the model to discover. Establish that it ho
 
 | Question | Tool | What to inspect |
 | --- | --- | --- |
+| Do mutually exclusive producers repeat the same guarded edges to many readers? | [Shared result readiness](docs/choice-readiness.md) | Equivalent clock formulations and the active row saving for each complete choice. |
 | Does the same deduction appear on both sides of an encoding choice? | [Named probe suites](docs/suites.md) | Per-probe reports, including infeasible and unresolved arms. |
 | Did the compiler rename or reorder the decisions I care about? | [Semantic alignment](docs/alignment.md) | An explicit map per model and a digest of each original export. |
 | Which timing consequences are hidden inside linear constraints with extra variables? | [Clock lag projection](docs/clock-lags.md) | Original row, signed guards, clock pair and implied minimum delay. |
