@@ -28,7 +28,7 @@ for prior, now, kind in links:
     t2, eng2, j = now
     new = after[t2][eng2][j]
     assert eng == eng2 == "load"
-    mask = masks[t, old[1]] & {"d3": 7, "d5": 7, "d7": 224}.get(kind, 255)
+    mask = masks[t, old[1]] & {"d3": 7, "d14": 7, "d5": 7, "d7": 224}.get(kind, 255)
     if mask:
         lanes = tuple(i for i in range(8 if old[0] == "vload" else 1) if mask & (1 << i))
         row = (tuple(prior), kind, old, new, lanes)
@@ -55,6 +55,7 @@ for h in (7, 8):
             address = {
                 "d3": lambda a: slab + 13 + 32 * rank[a - h],
                 "d5": lambda a: slab + ptr5[a - h],
+                "d14": lambda a: slab + 5 + 8 * (12, 11, 14, 15, 4, 3, 6, 7)[rank[a - h]],
                 "d7": lambda a: a + p7_delta,
                 "raw": lambda a: a + (7 if narrow else 0),
             }[kind]

@@ -18,7 +18,10 @@ p.add_argument("--audit", type=Path)
 p.add_argument("--full-bias-groups", type=int, default=0)
 p.add_argument("--strip-unused", action="store_true")
 p.add_argument("--packed-stage", action="store_true")
+p.add_argument("--split-d14", action="store_true")
 args = p.parse_args()
+if args.split_d14 and not args.packed_stage:
+    p.error("--split-d14 requires --packed-stage")
 sys.path.insert(0, str(args.migrate_dir))
 import migrate
 
@@ -133,6 +136,13 @@ if args.full_bias_groups:
 roots3 = {G.source(G.slots[r][2], r[0]) for r in d3}
 roots5 = {G.source(G.slots[r][2], r[0]) for r in d5}
 assert len(roots3) == 64 and len(roots5) == 32
+# R3 and D14 groups can interleave. Match the R3 sites by their D5 users.
+early = {G.version(r, G.slots[r][4]) for r in roots5}
+assert len(early) == 32 and early <= roots3
+late = roots3 - early if args.split_d14 else set()
+late_bias_nodes = []
+if late:
+    old_stride_true = splat(C[8])
 op_changed = []
 for ptr in sorted(roots3):
     _, _, n2, old_stride, old_bias = G.slots[ptr]
@@ -141,6 +151,12 @@ for ptr in sorted(roots3):
     assert G.slots[branch1][0] == G.slots[branch0][0] == "vselect"
     assert G.uses[branch0] == {ptr} and G.uses[branch1] == {ptr}
     b0 = node(branch0)
+    if ptr in late:
+        late_bias_nodes.append(b0)
+        b1 = node(branch1)
+        set_word(b1, 3, old_stride_true)
+        set_word(b1, 4, minus8)
+        continue
     # D3 loads from Q3+5, Q3=I+8+32*(7−4b0−2b1−b2), n2=b2−2.
     set_word(b0, 3, q_true)
     set_word(b0, 4, q_false)
@@ -253,28 +269,60 @@ for target, old in sorted(role.items()):
     assert source is not None
     witness[target] = (writer.tick, source)
 packed = set()
+d14_blocks = (12, 11, 14, 15, 4, 3, 6, 7)
+combined = {block: r for r, block in enumerate(d14_blocks)} if late else {}
 for block in range(32) if args.packed_stage else ():
     start = block * 8
     if start + 5 in witness:
         continue
     rows = [witness[start + i] for i in range(3)]
     src = tuple(v for _, v in rows)
-    if len({vm.origins[v] - i for i, v in enumerate(src)}) != 1:
+    if block in combined:
+        r = combined[block]
+        rows.extend(witness[13 + 32 * r + i] for i in range(3))
+        src = tuple(v for _, v in rows)
+    elif len({vm.origins[v] - i for i, v in enumerate(src)}) != 1:
         continue
     tick = max(t for t, _ in rows)
     addr = indices if not block else alu("+", indices, block_offsets[block])
-    store = add("store", ["vstore", 0, 0], [], [(addr,), (*src, None, None, None, None, None)])
+    payload = (*src[:3], None, None, *src[3:]) if block in combined else (*src, None, None, None, None, None)
+    store = add("store", ["vstore", 0, 0], [], [(addr,), payload])
     new_stores[tick].append(store)
     packed.add(block)
 if args.packed_stage:
-    print("packed staging windows", sorted(packed), flush=True)
+    print("packed staging windows", sorted(packed), "D14 packs", sorted(packed & combined.keys()), flush=True)
+staged_addresses = {}
 for target, (tick, source) in sorted(witness.items()):
     block, lane = divmod(target, 8)
     if block in packed:
         continue
     addr = base_addresses[lane] if block == 0 else alu("+", base_addresses[lane], block_offsets[block])
+    staged_addresses[target] = addr
     store = add("store", ["store", 0, 0], [], [(addr,), (source,)])
     new_stores[tick].append(store)
+late_gathers = set()
+if late:
+    done = max(new_stores)
+    due = min(node(ref).tick for ref in d3 if G.source(G.slots[ref][2], ref[0]) in late)
+    assert done + 1 < due
+    d14_blocks = (12, 11, 14, 15, 4, 3, 6, 7)
+    old_true = splat(staged_addresses[109])
+    old_false = splat(staged_addresses[45])
+    for branch in late_bias_nodes:
+        set_word(branch, 3, old_true)
+        set_word(branch, 4, old_false)
+    assert set(d14_blocks) <= packed
+    late_gathers = {build.id_of(stock, dates, ref) for ref in d3 if G.source(G.slots[ref][2], ref[0]) in late}
+    assert len(late_gathers) == 256
+    print(
+        "late D14 stage in Indices padding",
+        len(late_gathers),
+        "first consumer",
+        due,
+        "after canonical table stores",
+        done,
+        flush=True,
+    )
 for ref in migrate.STORE:
     del vm.instructions[key(ref)]
 
@@ -379,7 +427,7 @@ if args.audit:
     for prior, old_dst in remap_from.items():
         ref = backref[old_dst]
         if ref in dests:
-            links.append([prior, dests[ref], roles.get(prior, "raw")])
+            links.append([prior, dests[ref], "d14" if prior in late_gathers else roles.get(prior, "raw")])
         else:
             assert roles[prior] == "bank"
     args.audit.write_text(json.dumps([stock, links], separators=(",", ":")))

@@ -10,6 +10,8 @@ The existing D5 Boolean high bit chooses `−50` when set and `+120` when clear 
 
 The scalar stage uses 120 paid scalar stores with addresses formed from the actual header base and shared block and lane offsets. The packed arm replaces the scalar triples in 21 D5-only windows with 21 VSTOREs using existing contiguous source versions. The other windows retain scalar writes. It saves 40 ALU and 42 STORE issues. The stage retires the 29 old packed table STOREs. A direct read at `Q3` into lanes 5–7 was blocked by the existing neighboring VLOAD padding and live child versions. Reading at `Q3+5` preserves the original low-lane scratch operands, and the signed D5 bias accounts for the displaced address. No backup or extra memory is added.
 
+The optional split D14 layout puts eight additional three-word records in lanes 5–7 of the D5-only windows at block numbers 3, 4, 6, 7, 11, 12, 14 and 15. The eight records share their D5 VSTOREs as six demanded fields, with no additional payload copies, loads or stores. D14 uses its earlier signed address shape with two VSELECTs and a single FMA. The first mux reuses the actual stage address versions `I+45` and `I+109`. The second unit selects stride `−8` or `+8`. This places the three original low-lane read fields directly and leaves the D3 rank carry unchanged. The builder distinguishes R3 from D14 by D5 ancestry because their groups overlap on the issued calendar.
+
 The graded D7 anchor is `P00=2P5+H+24−2(I+8)`. A shared pair of biases represents the `−8b5` correction and the original final FMA adds `−4b6`. The final address has the original physical meaning for the relocated D7 read and R9 observer. The optional four-bias arm folds both digits into the bias before the same scale-two FMA. Every selected group trades two FLOW issues for one VALU. All scalar and vector setup constants are charged.
 
 ## Verification and reproduce
@@ -25,8 +27,9 @@ The two headers each cover 393,316 possible raw address instances, 4,096 D3/D14,
 | Same cleaned four-bias operations, reallocated | 897 | 10,671 | 5,279 | 1,663 | 841 | 216 |
 | Four-bias arm with packed stage | 1,254 | 10,631 | 5,279 | 1,663 | 841 | 174 |
 | Same packed-stage operations, reallocated | 893 | 10,631 | 5,279 | 1,663 | 841 | 174 |
+| Packed stage with split D14 and 25 four-bias groups | 1,218 | 10,629 | 5,258 | 1,664 | 859 | 172 |
 
-The primary tape uses 53,273 arithmetic lanes, 1,673 above the 860-cycle pooled limit. With both variants stripped of unused setup, the four-bias arm saves 246 arithmetic lanes for 64 additional FLOW issues, including its two scalar adds and one vector broadcast. It still uses 52,903 arithmetic lanes. The serialized schedules include every paid setup and overflow issue. The reallocation keeps the memory and scratch version constraints and verifies 145,633 scratch reads. The primary and palette head bounds follow from 10,729 and 10,671 ALU instructions, respectively, each released at tick one or later with capacity 12 per tick. The packed stage has a free-scratch bound of 887 with the existing instruction encodings and a pooled arithmetic floor of 882. On its fixed physical binding, 10,517 ALU operations need ticks 2–877 under an 889-cycle hypothesis, which provides only 10,512 issue slots. The checked fixed-graph floor is therefore 890. [Retime receipt](canonical-retiming.json)
+The primary tape uses 53,273 arithmetic lanes, 1,673 above the 860-cycle pooled limit. With both variants stripped of unused setup, the four-bias arm saves 246 arithmetic lanes for 64 additional FLOW issues, including its two scalar adds and one vector broadcast. It still uses 52,903 arithmetic lanes. The serialized schedules include every paid setup and overflow issue. The reallocation keeps the memory and scratch version constraints and verifies 145,633 scratch reads. The primary and palette head bounds follow from 10,729 and 10,671 ALU instructions, respectively, each released at tick one or later with capacity 12 per tick. The split D14 arm saves another 170 arithmetic lanes from the packed stage and still uses 52,693 lanes. The packed stage has a free-scratch bound of 887 with the existing instruction encodings and a pooled arithmetic floor of 882. On its fixed physical binding, 10,517 ALU operations need ticks 2–877 under an 889-cycle hypothesis, which provides only 10,512 issue slots. The checked fixed-graph floor is therefore 890. [Retime receipt](canonical-retiming.json)
 
 Run from the repository root with the project Python and the [D3/D5 exchange checkout at `fa6424c3`](https://github.com/jmalicki/anthropic-perf-eval/commit/fa6424c3). Choose a fresh output directory.
 
@@ -43,9 +46,12 @@ PYTHONPATH=. python "$study/verify_canonical_layout.py" "$out/clean-addresses.js
 PYTHONPATH=. python "$study/verify_canonical_layout.py" "$out/palette-addresses.json" "$out/palette.json"
 PYTHONPATH=. python "$study/canonical_layout.py" "$migrate" --strip-unused --full-bias-groups 32 --packed-stage --audit "$out/packed-addresses.json" --out "$out/packed.json"
 PYTHONPATH=. python "$study/verify_canonical_layout.py" "$out/packed-addresses.json" "$out/packed.json"
+PYTHONPATH=. python "$study/canonical_layout.py" "$migrate" --strip-unused --full-bias-groups 25 --packed-stage --split-d14 --audit "$out/d14-addresses.json" --out "$out/d14.json"
+PYTHONPATH=. python "$study/verify_canonical_layout.py" "$out/d14-addresses.json" "$out/d14.json"
+PYTHONPATH=. python "$study/pure_replay.py" "$out/d14.json" --grader
 ```
 
-The primary compact tape SHA-256 is `f50f3873dadb5e59cb62dd78280eaf433baebc3314a1c67b8d713554b9262031`.
+The primary compact tape SHA-256 is `f50f3873dadb5e59cb62dd78280eaf433baebc3314a1c67b8d713554b9262031`. The split D14 tape SHA-256 is `f950c7fe57c51e1bc01c82b53f6ee79056f186efa74faa0e71ff5f1935d8f695`.
 
 Reallocate the primary tape from a checkout of [the #803 reproducer at `a57a8662`](https://github.com/jmalicki/anthropic-perf-eval/commit/a57a8662). It uses deterministic list scheduling with exact finite word overlap checks. There is no solver budget for this command. Run the replay commands back in the canonical study checkout.
 
