@@ -73,6 +73,37 @@ class CaseFloorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             case_issue_floor(proto, **args)
 
+    def test_implied_presence_and_transitive_completion(self):
+        def project(link, lag, endpoint_lag, guarded):
+            model = cp_model.CpModel()
+            a, b, helper, present = [model.new_bool_var(name) for name in ("a", "b", "helper", "present")]
+            route = model.add_exactly_one(~a, b)
+            model.add_implication(~a, helper)
+            if link:
+                model.add_bool_or([~helper, present]).only_enforce_if(b if guarded else ~a)
+            end = model.new_int_var(0, 8, "end")
+            observer = model.new_int_var(0, 7, "observer")
+            model.add(end >= observer + endpoint_lag)
+            intervals = []
+            for i in range(3):
+                tick = model.new_int_var(0, 7, f"job{i}")
+                intervals.append(model.new_optional_fixed_size_interval_var(tick, 1, present, ""))
+                model.add(observer >= tick + lag).only_enforce_if(~a)
+            resource = model.add_cumulative(intervals, [1, 1, 1], 1)
+            model.minimize(end)
+            args = dict(end=end.index, exactly_one=route.index, cumulatives=[resource.index])
+            original = case_issue_floor(model, **args)
+            self.assertEqual([len(arm["intervals"]) for arm in original["arms"]], [0, 0])
+            proof = case_issue_floor(model, **args, implied_clocks=True)
+            apply_case_issue_floor(model, proof)
+            return [arm["floor"] for arm in proof["arms"]]
+
+        self.assertEqual(project(True, 0, 1, False), [3, 0])
+        self.assertEqual(project(False, 0, 1, False), [0, 0])
+        self.assertEqual(project(True, -1, 1, False), [0, 0])
+        self.assertEqual(project(True, 0, 0, False), [0, 0])
+        self.assertEqual(project(True, 0, 1, True), [0, 0])
+
 
 if __name__ == "__main__":
     unittest.main()

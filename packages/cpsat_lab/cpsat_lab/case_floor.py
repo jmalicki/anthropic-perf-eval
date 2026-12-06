@@ -1,5 +1,6 @@
 """Prove one end-clock floor across programs selected by an exactly-one row."""
 
+from collections import defaultdict
 from graphlib import TopologicalSorter
 from hashlib import sha256
 
@@ -9,10 +10,40 @@ from .issue_bounds import issue_windows
 from .resource_lags import _resource
 
 
-def _arm(model, end, resources, arcs, literal, facts):
+def _presence_facts(clauses, choices):
+    facts = set(choices)
+    while True:
+        before = len(facts)
+        for guards, literals in clauses:
+            if guards <= facts:
+                unresolved = [lit for lit in literals if ~lit not in facts]
+                if len(unresolved) == 1:
+                    facts.add(unresolved[0])
+        if len(facts) == before:
+            return facts
+
+
+def _finish_clocks(arcs, end, transitive):
+    completed = {u for u, v, lag in arcs if v == end and lag >= 1 and u != end}
+    if transitive:
+        # A >= B and end >= A+1 imply end >= B+1. Keeping only
+        # nonnegative arcs preserves this implication over a whole path.
+        predecessors = defaultdict(set)
+        for u, v, lag in arcs:
+            if lag >= 0 and u != end:
+                predecessors[v].add(u)
+        pending = list(completed)
+        while pending:
+            previous = predecessors[pending.pop()] - completed
+            completed.update(previous)
+            pending.extend(previous)
+    return completed
+
+
+def _arm(model, end, resources, arcs, literal, facts, implied_clocks):
     fixed = {lit if lit >= 0 else ~lit: int(lit >= 0) for lit in facts}
     active = set().union(*(edges for guard, edges in arcs.items() if guard <= facts))
-    finishes = {u for u, v, lag in active if v == end and lag >= 1 and u != end}
+    finishes = _finish_clocks(active, end, implied_clocks)
     jobs = {}
     capacities = {}
     for resource in resources:
@@ -51,7 +82,7 @@ def _arm(model, end, resources, arcs, literal, facts):
     }
 
 
-def case_issue_floor(source, *, end, exactly_one, cumulatives):
+def case_issue_floor(source, *, end, exactly_one, cumulatives, implied_clocks=False):
     """Return a JSON-serializable certificate for a direct makespan minimization."""
     from ortools.sat import cp_model_pb2
 
@@ -75,12 +106,23 @@ def case_issue_floor(source, *, end, exactly_one, cumulatives):
     literals = list(row.exactly_one.literals)
     if len({lit if lit >= 0 else ~lit for lit in literals}) != len(literals):
         raise ValueError("choice arms must use distinct Boolean variables")
+    if type(implied_clocks) is not bool:
+        raise ValueError("implied_clocks must be a boolean")
+    clauses = []
+    if implied_clocks:
+        for row in model.constraints:
+            guards = frozenset(row.enforcement_literal)
+            if row.HasField("bool_or"):
+                clauses.append((guards, tuple(row.bool_or.literals)))
+            elif row.HasField("bool_and"):
+                clauses.extend((guards, (literal,)) for literal in row.bool_and.literals)
     arcs = _arcs(model)
     arms = []
     for selected in literals:
         facts = {lit if lit == selected else ~lit for lit in literals}
-        arms.append(_arm(model, end, resources, arcs, selected, facts))
+        arms.append(_arm(model, end, resources, arcs, selected, _presence_facts(clauses, facts), implied_clocks))
     return {
+        **({"implied_clocks": True} if implied_clocks else {}),
         "source_sha256": sha256(data).hexdigest(),
         "end": end,
         "exactly_one": exactly_one,
@@ -96,7 +138,8 @@ def apply_case_issue_floor(source, certificate):
 
     data = snapshot(source)
     verified = case_issue_floor(
-        data, end=certificate["end"], exactly_one=certificate["exactly_one"], cumulatives=certificate["cumulatives"]
+        data, end=certificate["end"], exactly_one=certificate["exactly_one"], cumulatives=certificate["cumulatives"],
+        implied_clocks=certificate.get("implied_clocks", False),
     )
     if verified != certificate:
         raise ValueError("case floor certificate does not reproduce on this source")
