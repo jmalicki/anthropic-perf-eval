@@ -5,10 +5,10 @@ from collections import defaultdict
 from .boundary import longest
 
 
-def calendars(arm, horizon):
-    """Initial absolute clock bounds for any completion at or before horizon."""
+def calendars(arm, horizon, model_horizon):
+    """Bound issue clocks by the model horizon and the conditional finish."""
     releases = [max(0, r) for r in arm.release]
-    latest = [min(horizon - 1, horizon - t) for t in arm.tail]
+    latest = [min(model_horizon - 1, horizon - t) for t in arm.tail]
     for i, upper in arm.graph.latest:
         latest[i] = min(latest[i], upper)
     return releases, latest
@@ -51,9 +51,9 @@ def mandatory_windows(resources, capacities, releases, latest):
     return sorted(hits, key=lambda row: row[:4])
 
 
-def check_probe(arm, horizon, capacities, resources, tag, at_most, passes):
+def check_probe(arm, capacities, resources, tag, at_most, passes, starts, stops):
     """Replay earliest/latest propagation and detect an impossible clock ceiling."""
-    releases, latest = calendars(arm, horizon)
+    releases, latest = starts, stops.copy()
     latest[tag] = min(latest[tag], at_most)
     steps = []
     for phase in range(passes + 1):
@@ -104,8 +104,11 @@ def check_probe(arm, horizon, capacities, resources, tag, at_most, passes):
     raise AssertionError("bounded propagation exceeded its pass limit")
 
 
-def clock_window_bound(arm, capacities, *, issue, horizon, checks=4, passes=3):
+def clock_window_bound(arm, capacities, *, issue, horizon, model_horizon=None, checks=4, passes=3):
     """Prove a clock lower bound conditional on this arm and finish <= horizon.
+
+    Issue clocks lie in [0, model_horizon - 1]. By default the model horizon
+    equals the finish cutoff.
 
     Each tested ceiling excludes every date at or below it if a signed lag,
     absolute release/deadline, or compulsory resource window contradicts it.
@@ -113,24 +116,29 @@ def clock_window_bound(arm, capacities, *, issue, horizon, checks=4, passes=3):
     sequence of independently replayable exclusions; lack of proof leaves
     the current clock bound unchanged.
     """
-    if any(type(n) is not int or n < minimum for n, minimum in ((horizon, 1), (checks, 0), (passes, 0))):
+    if model_horizon is None:
+        model_horizon = horizon
+    if any(
+        type(n) is not int or n < minimum
+        for n, minimum in ((horizon, 1), (model_horizon, 1), (checks, 0), (passes, 0))
+    ) or model_horizon < horizon:
         raise ValueError("invalid clock proof horizon or work limit")
     if issue not in arm.names:
         raise ValueError("tagged issue is absent")
     index = arm.names.index(issue)
-    starts, stops = calendars(arm, horizon)
+    starts, stops = calendars(arm, horizon, model_horizon)
     releases, _ = close_paths(arm, starts, stops)
     initial = releases[index]
     lower = initial
     exclusions = []
     resources = engine_issues(arm, capacities)
-    for test in range(initial, min(horizon, initial + checks)):
-        proof = check_probe(arm, horizon, capacities, resources, index, test, passes)
+    for test in range(initial, min(model_horizon, initial + checks)):
+        proof = check_probe(arm, capacities, resources, index, test, passes, starts, stops)
         if proof is None:
             break
         exclusions.append(proof)
         lower = test + 1
-    return {
+    result = {
         "arm": arm.name,
         "issue": issue,
         "horizon": horizon,
@@ -138,3 +146,6 @@ def clock_window_bound(arm, capacities, *, issue, horizon, checks=4, passes=3):
         "lower": lower,
         "exclusions": exclusions,
     }
+    if model_horizon != horizon:
+        result["model_horizon"] = model_horizon
+    return result

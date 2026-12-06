@@ -158,7 +158,7 @@ def solve_region(
         if clock_cutoff is not None:
             from .clock_windows import clock_window_bound
 
-            proof = clock_window_bound(arm, capacities, issue=tie_issue, horizon=clock_cutoff)
+            proof = clock_window_bound(arm, capacities, issue=tie_issue, horizon=clock_cutoff, model_horizon=horizon)
             derived[arm.name] = proof
             if proof["lower"] > proof["initial_lower"]:
                 guards = [guard] if cutoff_guard is None else [guard, cutoff_guard]

@@ -170,6 +170,39 @@ def test_clock_window_bound_counts_multi_unit_use_and_absolute_latest():
     assert clock_window_bound(arm, {"valu": 3}, issue="tag", horizon=2, checks=0)["lower"] == 0
 
 
+def test_clock_window_cutoff_uses_the_model_issue_domain():
+    code = r"""
+from solver.control_dispatch.boundary import BoundaryArm, solve_region
+from solver.control_dispatch.schedule import IssueGraph
+
+zero_tail = BoundaryArm(
+    "zero", ("tag", "mobile"), IssueGraph(((("alu", 1),), (("alu", 1),)), ()),
+    (0, 0), (0, 0), (0, 1),
+)
+negative_tail = BoundaryArm(
+    "negative", ("tag", "first", "second"),
+    IssueGraph(((("alu", 1),), (("alu", 1),), (("alu", 1),)), (), ((1, 0), (2, 1))),
+    (0, 0, 1), (-1, 1, 0), (2, 0, 1),
+)
+for arm, horizon, expected_dates, expected_lower in (
+    (zero_tail, 2, [0, 1], 0),
+    (negative_tail, 3, [2, 0, 1], 2),
+):
+    for cutoff in (None, 1, horizon):
+        result, dates = solve_region(
+            (arm,), {"alu": 1}, horizon=horizon, budget=0.1, tie_issue="tag", clock_cutoff=cutoff
+        )
+        assert dates == expected_dates
+        assert (result["status"], result["cycles"], result["tie_tick"]) == ("OPTIMAL", 1, dates[0])
+        assert result["weighted_objective"] == horizon + 1 + dates[0]
+        if cutoff is not None:
+            proof = result["clock_window_proofs"][arm.name]
+            assert proof["lower"] == expected_lower
+            assert proof.get("model_horizon", cutoff) == horizon
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
 def test_clock_window_cut_ablation_keeps_longer_horizon_witness():
     result = subprocess.run(
         [

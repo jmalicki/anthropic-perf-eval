@@ -144,7 +144,8 @@
         "horizon": 4,
         "initial_lower": 0,
         "issue": "tag",
-        "lower": 0
+        "lower": 0,
+        "model_horizon": 5
       },
       "original": {
         "arm": "original",
@@ -207,7 +208,8 @@
         "horizon": 4,
         "initial_lower": 0,
         "issue": "tag",
-        "lower": 1
+        "lower": 1,
+        "model_horizon": 5
       }
     },
     "conflicts": 0,

@@ -10,9 +10,11 @@ reassigning scratch. [Native placement and replay](pack-region.md)
 
 The opt-in diagnostic starts with each issue's absolute release,
 absolute deadline, and latest clock implied by the specified finish
-cutoff and relative tail. It then assumes the tagged issue occurs by
-a candidate date and propagates both sides of the clock domains through
-the original signed lag rows.
+cutoff and relative tail, capped by the last issue tick in the model
+horizon. A zero tail allows the issue on the finish cutoff itself
+when the model horizon extends beyond that tick. The diagnostic then
+assumes the tagged issue occurs by a candidate date and propagates both
+sides of the clock domains through the original signed lag rows.
 
 A window includes every mandatory job whose earliest and latest
 issues lie inside it. Its charge is the sum of those jobs' demands on
