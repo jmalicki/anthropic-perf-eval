@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 import gzip
 from hashlib import sha256
 import json
+from math import isfinite
 from pathlib import Path
 from runpy import run_path
 import sys
@@ -35,14 +36,17 @@ class ValuWindows:
         backward = self.close(self.zero + 1, self.reverse + [(self.zero, self.goal, -horizon)], self.zero)
         return {i: (early[i], -backward[i]) for i in self.jobs}
 
-    def violated(self, domains, order):
+    def dated_jobs(self, domains, order):
         eligible = []
         for i, (lo, hi) in domains.items():
             upper = min([hi] + [order[load] - lag for load, lag in self.by_job[i].items()])
             if upper < lo:
                 raise ValueError("candidate has inconsistent source time bounds")
             eligible.append((lo, upper, i))
-        conflict = _overload(eligible, self.capacity)
+        return eligible
+
+    def violated(self, domains, order):
+        conflict = _overload(self.dated_jobs(domains, order), self.capacity)
         if conflict is None:
             return None
         first, last, instances = conflict
@@ -117,9 +121,8 @@ class ValuWindows:
                     model.add_implication(antecedent, due)
                 model.add_bool_or(why).only_enforce_if(due)
                 charges.append(due)
-                if order is not None:
-                    forced += any(order[a] <= t for a, t in terms.items())
-        if order is not None and forced != conflict["count"]:
+                forced += any(order[a] <= t for a, t in terms.items())
+        if forced != conflict["count"]:
             raise ValueError("projected cut did not reproduce its witness")
         model.add(sum(charges) + constant <= conflict["slots"])
 
@@ -207,21 +210,48 @@ def verify(base, cover_module, data, donor, windows, study, report, archive):
             raise ValueError("unexpected separation arm")
         model, *_ = base["build"](data, donor, True)
         history = arm["history"]
+        if not history or (not iterative and len(history) != 1):
+            raise ValueError("unexpected solver history length")
+        if any(not isfinite(row["spent"]) or row["spent"] < 0 for row in history):
+            raise ValueError("invalid deterministic work")
         elapsed = sum(record["spent"] for record in history)
-        if abs(elapsed - arm["consumed"]) > 1e-9:
+        if not isfinite(arm["consumed"]) or abs(elapsed - arm["consumed"]) > 1e-9:
             raise ValueError("deterministic work accounting mismatch")
-        for row in history:
+        used = 0
+        learned = [(3, 43)]
+        last_calendar = None
+        for position, row in enumerate(history):
+            if used >= arm["limit"]:
+                raise ValueError("solver resumed after exhausting its budget")
+            used += row["spent"]
             if row["rows"] != len(model.proto.constraints):
                 raise ValueError("recorded row count differs from the rebuilt model")
-            if iterative and (failure := row.get("overload")):
-                windows.cut(model, window_bounds, domains, lags, failure, None)
-        calendar = {names[i]: t for i, t in arm["last_calendar"].items()}
-        base["check_assignment"](loads, domains, lags, calendar)
-        if windows.violated(window_bounds, calendar) != history[-1].get("overload"):
-            raise ValueError("last proposed order has a different VALU window")
-        for h, audit in arm["later_horizon_window_checks"].items():
-            if windows.violated(windows.bounds(int(h)), calendar) != audit:
-                raise ValueError("later-horizon VALU window did not reproduce")
+            if row["status"] not in ("OPTIMAL", "FEASIBLE"):
+                if row["status"] not in ("INFEASIBLE", "UNKNOWN") or position != len(history) - 1:
+                    raise ValueError("unexpected terminal solver status")
+                if "calendar" in row or "overload" in row:
+                    raise ValueError("terminal failure must not carry a projected calendar")
+                break
+            last_calendar = row["calendar"]
+            calendar = {names[i]: t for i, t in last_calendar.items()}
+            base["check_assignment"](loads, domains, lags, calendar)
+            dated = windows.dated_jobs(window_bounds, calendar)
+            for first, last in learned:
+                if sum(lo >= first and hi <= last for lo, hi, _ in dated) > windows.capacity * (last - first + 1):
+                    raise ValueError("candidate exceeds a previously imposed VALU capacity")
+            failure = windows.violated(window_bounds, calendar)
+            if failure != row.get("overload"):
+                raise ValueError("projected order has a different VALU window")
+            if position < len(history) - 1:
+                if not iterative or failure is None:
+                    raise ValueError("unexpected re-solve without a separated VALU conflict")
+                learned.append(tuple(failure["window"]))
+                windows.cut(model, window_bounds, domains, lags, failure, calendar)
+        if last_calendar != arm["last_calendar"]:
+            raise ValueError("last calendar does not match the history")
+        audits = {str(h): windows.violated(windows.bounds(h), calendar) for h in (124, 125)} if last_calendar else {}
+        if audits != arm["later_horizon_window_checks"]:
+            raise ValueError("later-horizon VALU checks did not reproduce")
     last = archive["arms"][-1]["last_calendar"]
     order = {names[i]: t for i, t in last.items()}
     flows = {str(h): windows.fixed_order_flow(h, order) for h in (123, 124, 125)}
@@ -254,8 +284,10 @@ def main():
     data, report = cover_module["compile_cover"](config.study, base["geometry"](config.study))
     windows = ValuWindows(config.study, data[0], data[2])
     if config.verify:
-        with gzip.open(config.output, "rt") as handle:
-            archive = json.load(handle)
+        raw_receipt = config.output.read_bytes()
+        if raw_receipt.startswith(b"\x1f\x8b"):
+            raw_receipt = gzip.decompress(raw_receipt)
+        archive = json.loads(raw_receipt)
         print(json.dumps(verify(base, cover_module, data, donor, windows, config.study, report, archive)))
         return
     measured = {"cover": report, "arms": []}
