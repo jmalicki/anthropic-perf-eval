@@ -37,7 +37,7 @@ def test_preserves_observable_index_output_and_address_reads():
 
 
 def test_rejects_wrong_shape():
-    with pytest.raises(ValueError, match="node count"):
+    with pytest.raises(ValueError, match="n_nodes=.*conflicts with benchmark header"):
         lower(fixture() | {"n_nodes": 999})
 
 
@@ -213,3 +213,41 @@ def test_vector_load_bound_includes_the_full_width():
         verify(tape, checked_ops(tape), checked_ops(broken))
     with pytest.raises(ValueError, match="sampled memory access out of bounds"):
         lower(tape, transitive=True)
+
+
+@pytest.mark.parametrize("field", ["live_ins", "live_outs"])
+def test_retirement_refuses_subprogram_scratch_boundaries(field):
+    tape = overwritten_lane() | {"subprogram": {field: {"v25_s": 25}}}
+    with pytest.raises(ValueError, match="subprogram scratch boundaries"):
+        lower(tape, transitive=True)
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"run_options": {"forest_height": 4}},
+        {"memory_contract": {"preconditions": {"header-matches-shape": {"n_nodes": 31}}}},
+        {"run_options": {"memory_contract": {"preconditions": {"header-matches-shape": {"n_nodes": 31}}}}},
+    ],
+)
+def test_retirement_checks_all_benchmark_shape_declarations(metadata):
+    with pytest.raises(ValueError, match="conflicts with benchmark header"):
+        lower(overwritten_lane() | metadata, transitive=True)
+
+
+def test_retirement_cli_preserves_unsupported_subprogram(tmp_path, capsys, monkeypatch):
+    import json
+    import sys
+
+    from scripts.research.dead_packet_store_lanes import main
+
+    tape = overwritten_lane() | {"subprogram": {"live_outs": {"v25_s": 25}}}
+    source = tmp_path / "input.json"
+    out = tmp_path / "output.json"
+    source.write_text(json.dumps(tape))
+    monkeypatch.setattr(
+        sys, "argv", ["dead_packet_store_lanes", str(source), str(out), "--transitive", "--allow-unsupported"]
+    )
+    main()
+    assert json.loads(out.read_text()) == tape
+    assert "subprogram scratch boundaries" in json.loads(capsys.readouterr().out)["skipped"]
