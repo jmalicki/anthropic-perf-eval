@@ -458,7 +458,12 @@ impl ValueFacts {
         // Lane k of a header vector read is the pointer in header word k.
         let (vector, lane) = graph.element_of(v)?;
         let i = graph.def_index(vector)?;
-        self.header_vload.get(i).copied().unwrap_or(false).then_some(Address { word: lane as i64, offset: 0 })
+        self.is_entry_header_vload(i).then_some(Address { word: lane as i64, offset: 0 })
+    }
+
+    /// Whether this vector load is of the entry header at absolute address zero.
+    pub(super) fn is_entry_header_vload(&self, index: usize) -> bool {
+        self.header_vload.get(index).copied().unwrap_or(false)
     }
 
     /// The address op `op`'s result holds, from the addresses and constants of the ops before

@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
+use crate::types::{Engine, Opcode, Operand, VReg};
 
 use super::graph::SsaGraph;
 use super::pure_cse::{protected_registers, supported};
@@ -27,17 +27,19 @@ fn canonical_address(layout: &MemoryLayout, address: Address) -> Option<(i64, u3
 pub(super) fn can_reuse_address(
     graph: &SsaGraph,
     facts: &ValueFacts,
+    layout: &MemoryLayout,
     removed: usize,
     retained: usize,
     zero: Option<VReg>,
 ) -> bool {
-    address_difference_is_total(graph, facts, removed, retained, zero)
-        && address_difference_is_total(graph, facts, retained, removed, zero)
+    address_difference_is_total(graph, facts, layout, removed, retained, zero)
+        && address_difference_is_total(graph, facts, layout, retained, removed, zero)
 }
 
 fn address_difference_is_total(
     graph: &SsaGraph,
     facts: &ValueFacts,
+    layout: &MemoryLayout,
     checked: usize,
     other: usize,
     zero: Option<VReg>,
@@ -62,7 +64,7 @@ fn address_difference_is_total(
             continue;
         }
         let op = &graph.ops[index];
-        if !address_ancestry_is_total(graph, facts, op, zero) {
+        if !address_ancestry_is_total(graph, facts, layout, index, zero) {
             return false;
         }
         for value in op.reads().chain(op.delta_vreg).chain(op.keep_live.iter().flatten().copied()) {
@@ -71,13 +73,25 @@ fn address_difference_is_total(
         // Constant ALU encodings reference numeric tags, not VRegs. CP-SAT
         // picks the first tagged op, while greedy can use another ready scalar
         // producer. DCE can also change which tag occurs first. Reject any
-        // ambiguous producer that is not a typed literal in its own right.
+        // ambiguous producer without a typed proof of the tagged word.
+        // CP-SAT may also name a uniform broadcast by its first lane.
         for dependency in op.const_alternatives.iter().flatten().flat_map(|encoding| encoding.dependencies()) {
             let mut found = false;
             for (i, candidate) in
                 graph.ops.iter().enumerate().filter(|(_, candidate)| candidate.produces_constant == Some(dependency))
             {
-                if !candidate.dest.is_some_and(|d| d.is_scalar() && graph.const_value(d) == Some(dependency)) {
+                let proven = match (candidate.engine, candidate.opcode, candidate.dest) {
+                    (Engine::Load, Opcode::Const | Opcode::ConstChoice, Some(dest)) => {
+                        dest.is_scalar() && graph.const_value(dest) == Some(dependency)
+                    }
+                    (Engine::Valu, Opcode::Vbroadcast, Some(dest)) => {
+                        supported(candidate, dest)
+                            && graph.broadcast_source(dest).and_then(|source| graph.const_value(source))
+                                == Some(dependency)
+                    }
+                    _ => false,
+                };
+                if !proven {
                     return false;
                 }
                 pending.push(i);
@@ -101,7 +115,14 @@ fn address_definers(graph: &SsaGraph, value: VReg, pending: &mut Vec<usize>) {
     }
 }
 
-fn address_ancestry_is_total(graph: &SsaGraph, facts: &ValueFacts, op: &SsaOp, zero: Option<VReg>) -> bool {
+fn address_ancestry_is_total(
+    graph: &SsaGraph,
+    facts: &ValueFacts,
+    layout: &MemoryLayout,
+    index: usize,
+    zero: Option<VReg>,
+) -> bool {
+    let op = &graph.ops[index];
     if op.trace_id.is_some() || op.keep_live.is_some() || op.live_out {
         return false;
     }
@@ -114,6 +135,13 @@ fn address_ancestry_is_total(graph: &SsaGraph, facts: &ValueFacts, op: &SsaOp, z
             dest.is_scalar() && facts.value(graph, *pointer).is_some_and(|word| (0..7).contains(&word))
         }
         (Engine::Load, Opcode::Load, [Operand::Imm(0)]) => dest.is_scalar() && zero.is_some(),
+        (Engine::Load, Opcode::Vload, _) => {
+            // The shorter ABI supplies seven header words. The extent must
+            // guarantee the eighth physical word before treating this read as total.
+            dest.is_vector()
+                && (layout.batch_size > 0 || layout.n_nodes.is_some_and(|n| n > 0))
+                && facts.is_entry_header_vload(index)
+        }
         _ => supported(op, dest),
     }
 }
@@ -201,7 +229,7 @@ pub(crate) fn apply_address_cse(program: SsaProgram, layout: MemoryLayout) -> Re
                 }
                 if !protected_dest {
                     let earlier_index = graph.def_index(earlier).expect("scalar leader has a direct definition");
-                    if !can_reuse_address(&graph, &facts, i, earlier_index, program.zero_vreg) {
+                    if !can_reuse_address(&graph, &facts, &layout, i, earlier_index, program.zero_vreg) {
                         continue;
                     }
                     replacements.push((i, dest, earlier));
@@ -217,7 +245,14 @@ pub(crate) fn apply_address_cse(program: SsaProgram, layout: MemoryLayout) -> Re
                         if stages_through_member
                             && !protected.contains(&earlier)
                             && (definition.engine, definition.opcode) == (Engine::Alu, Opcode::Add)
-                            && can_reuse_address(&graph, &facts, member_index, earlier_index, program.zero_vreg)
+                            && can_reuse_address(
+                                &graph,
+                                &facts,
+                                &layout,
+                                member_index,
+                                earlier_index,
+                                program.zero_vreg,
+                            )
                         {
                             promotions.entry(earlier_index).or_insert((earlier, member_index, member));
                         }
@@ -513,6 +548,28 @@ mod tests {
     }
 
     #[test]
+    fn entry_header_vector_has_a_total_read_when_layout_supplies_the_eighth_word() {
+        for batch in [0, BATCH] {
+            let mut e = SsaEmitContext::new();
+            let zero = e.reserve_zero_vreg();
+            e.set_next_mem_loc(MemLocation::block(MemRegion::Header, 0, 8));
+            let header = e.emit_vload(zero);
+            let in_vector = e.decompose_vector(header)[5];
+            let in_scalar = load_header_word(&mut e, 5);
+            let sixteen = e.emit_const_choice(16);
+            let early = e.emit_alu(Opcode::Add, in_vector, sixteen);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Indices, 16));
+            let value = e.emit_load(early);
+            let late = e.emit_alu(Opcode::Add, in_scalar, sixteen);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Indices, 16));
+            e.emit_store(late, value);
+            let (result, report) = apply_address_cse(finished(e), MemoryLayout::problem(batch)).unwrap();
+            assert_eq!(report.n_sites(), usize::from(batch != 0));
+            assert_eq!(result.vreg_def.contains_key(&late), batch == 0);
+        }
+    }
+
+    #[test]
     fn an_existing_address_cannot_add_a_potentially_failing_dependency() {
         for fault in [Opcode::Div, Opcode::Load, Opcode::Vload] {
             let mut e = SsaEmitContext::new();
@@ -621,7 +678,10 @@ mod tests {
                     e.emit_store(other_store, tag);
                 }
                 if nominal != 0 {
-                    e.emit_const_choice(nominal);
+                    let literal = e.emit_const_choice(nominal);
+                    let uniform = e.emit_vbroadcast(literal);
+                    e.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 0, 8));
+                    e.emit_vstore(indices, uniform);
                 }
                 let derived = e.emit_const_choice(nominal + 1);
                 if nominal == 0 {
