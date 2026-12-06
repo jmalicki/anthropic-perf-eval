@@ -195,6 +195,7 @@ class SsaValues:
     names: dict[int, str] = field(default_factory=dict)  # term id -> "v123[lane] (where)"
     stores: dict[int, tuple[int, str]] = field(default_factory=dict)  # addr term -> (value term, where)
     undefined_vregs: list[int] = field(default_factory=list)
+    padding_stores: dict[int, dict[int, int]] = field(default_factory=dict)
     demanded_selects: dict[int, tuple[int, list[int]]] = field(default_factory=dict)
     # Term of each value computed (vid -> lanes): a cut's live-ins are seeded from it.
     values: dict[int, list[int]] = field(default_factory=dict)
@@ -375,7 +376,20 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
             continue  # dead op, never emitted
         if op["opcode"] == "vstore":
             base = operand(op["srcs"][0])[0]
-            vals = operand(op["srcs"][1])
+            if padding := op.get("vstore_padding", 0):
+                vector = op["srcs"][1]["VReg"]["id"]
+                if not isinstance(padding, int) or not 0 < padding < 1 << VLEN or vector not in groups or vector in def_op:
+                    raise ValueError(f"invalid VSTORE padding declaration at op {op['id']}")
+                lanes = groups[vector]
+                if len(lanes) != VLEN:
+                    raise ValueError(f"invalid VSTORE source width at op {op['id']}")
+                arbitrary = {
+                    k: terms.live_in(-1 - op["id"], k) for k in range(VLEN) if padding & (1 << k)
+                }
+                out.padding_stores[op["id"]] = arbitrary
+                vals = [arbitrary[k] if k in arbitrary else value(lane)[0] for k, lane in enumerate(lanes)]
+            else:
+                vals = operand(op["srcs"][1])
             for k in range(VLEN):
                 target = terms.store_lane_address(base, k)
                 out.stores[target] = (vals[k], _where(op))
@@ -743,6 +757,17 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=No
         if len(demands) != len(ssa.demanded_selects):
             findings.append(Finding("missing-select", 0, "missing demanded packet select binding"))
 
+    padding = {}
+    if ssa.padding_stores:
+        for physical in sched.get("ops", ()):
+            arbitrary = ssa.padding_stores.get(physical["id"])
+            if arbitrary is not None and physical["opcode"] == "vstore":
+                opcode, *args = physical["slot"]
+                key = (physical["cycle"], (opcode, *map(int, args)))
+                padding[key] = arbitrary
+        if len(padding) != len(ssa.padding_stores):
+            findings.append(Finding("missing-store", 0, "missing padded VSTORE binding"))
+
     for cycle, bundle in enumerate(instrs):
         memory_writes = []
         written_in_bundle = set()
@@ -756,9 +781,13 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=No
                     _, addr, src = slot
                     base = state.read(addr)
                     slot_words = set()
+                    arbitrary = padding.pop((cycle, tuple(slot)), {}) if padding else {}
+                    scratch_size = (sched.get("run_options") or {}).get("scratch_size", 1536)
+                    if arbitrary and not 0 <= src <= scratch_size - VLEN:
+                        findings.append(Finding("scratch-bounds", cycle, "padded VSTORE source is outside scratch"))
                     for k in range(VLEN if slot[0] == "vstore" else 1):
                         target = terms.store_lane_address(base, k)
-                        val = state.read(src + k)
+                        val = arbitrary[k] if k in arbitrary else state.read(src + k)
                         kernel_stores[target] = (val, cycle, slot)
                         if kernel_memory is not None:
                             slot_words.update(kernel_memory.destinations(target))
@@ -795,6 +824,8 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=No
                 kernel_memory.store(target, val)
         findings += state.commit(cycle, writes)
 
+    for cycle, slot in padding:
+        findings.append(Finding("missing-store", cycle, f"padded VSTORE {slot} did not issue"))
     for cycle, slot in demands:
         findings.append(Finding("missing-select", cycle, f"demanded select {slot} did not issue"))
     for tid, (cycle, engine, slot, where, held) in foreign.items():
