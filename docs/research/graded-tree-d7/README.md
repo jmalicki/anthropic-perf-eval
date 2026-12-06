@@ -39,3 +39,20 @@ PYTHONPATH=. python "$study/build.py" "$migrate" --bank-alu --no-deferred-copies
 ```
 
 The last command exits with the scratch binding conflict described above. All other commands exit only after the full physical replay.
+
+## Consuming scattered record fields with scalar adds
+
+The staged program stores selected fields of eight unrelated D5 record loads and reloads them as a contiguous vector of later addresses. This experiment moves the common address field to the final addition. For each selected lane, the high address is either the common field or that field minus eight. The original vector operations compute the displacement relative to zero. Eight scalar adds consume the D5 fields in their existing scratch locations and write the original eight result versions. The builder checks the supplying store and record for each lane, checks the eight-word difference across every reachable row on both headers, and proves both arithmetic identities modulo 2³² using Z3.
+
+Across all 32 groups this retires 58 vector loads and 464 scalar stores. It introduces 256 scalar adds and one zero broadcast. Extending the loaded fields through those adds collides with other live lanes tied to the same scratch word. The implemented repair uses another 192 scalar copies. This establishes a feasible repair cost for this construction. A different assignment or record layout could use fewer.
+
+The resulting 11,018 scalar operations alone require 919 cycles at twelve per cycle for this fixed encoding. The initial executable used 1,114 cycles. A new scratch assignment and list schedule reached 923. Both calendars returned the expected 256 Values on four seeds per header, passed all nine vendored tests and overwrote 511 Tree words. The 923 calendar additionally passed the retimer's symbolic whole-memory comparison against its 1,114-cycle input. The 919 bound covers the scalar encoding in this experiment. The full Values comparison against the original staged producer here is by physical replay. [Counts and digests](scattered-add.json)
+
+Reproduce with the migration checkout from the preceding section and the retimer from PR #803 at `a57a8662`. Use a fresh output directory and the same project Python environment in both worktrees.
+
+```sh
+PYTHONPATH=. python docs/research/graded-tree-d7/scattered_add.py "$migrate" "$out/scatter.json"
+(cd "$retimer" && PYTHONPATH=. python docs/research/vectorize-scalar-users/reallocate.py "$out/scatter.json" "$out/retimed.json")
+PYTHONPATH=. python docs/research/graded-tree-d7/pure_replay.py "$out/retimed.json"
+PYTHONPATH=. python docs/research/graded-tree-d7/pure_replay.py "$out/retimed.json" --grader
+```
