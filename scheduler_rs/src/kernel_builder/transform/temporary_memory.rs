@@ -13,7 +13,7 @@ use super::super::SsaProgram;
 use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::graph::SsaGraph;
 use super::rule::Rejection;
-use super::values::{Address, MemoryLayout, ValueFacts};
+use super::values::{reserved_zero_vector_equality, Address, MemoryLayout, ValueFacts};
 use crate::types::{MemLocation, MemOffset, MemRegion, Opcode, VLEN};
 
 /// Physical backing and the original store which ends any observable difference in memory.
@@ -69,8 +69,14 @@ impl TemporaryMemory {
         if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
             return Err(Rejection("temporary memory requires straight-line SSA".into()));
         }
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         if infer_bounds {
-            if let Some(op) = program.ops.iter().find(|op| !valid_operand_kinds(op)) {
+            let zero = program
+                .zero_vreg
+                .filter(|&v| v.is_scalar() && graph.def_index(v).is_none() && graph.element_of(v).is_none());
+            if let Some(op) =
+                program.ops.iter().find(|op| !valid_operand_kinds(op) && !reserved_zero_vector_equality(op, zero))
+            {
                 return Err(Rejection(format!(
                     "op {} ({}) does not have supported scratch and literal operands",
                     op.id,
@@ -79,7 +85,6 @@ impl TemporaryMemory {
             }
         }
         let layout = MemoryLayout::problem_with_tree(n_nodes, batch_size);
-        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
         let bounds = infer_bounds.then(|| AddressBounds::compute(&graph, &facts, &layout));
         let mut accesses = Vec::new();

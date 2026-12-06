@@ -103,6 +103,7 @@ pub(super) fn checked_windows<'a>(
             graph.ops[..at]
                 .iter()
                 .filter_map(|op| op.dest)
+                .flat_map(|v| std::iter::once(v).chain(graph.group_lanes(v).into_iter().flatten().copied()))
                 .find(|&v| facts.address(graph, v) == Some(Address { word, offset: 0 }))
                 .map(|base| (region, word, base))
         })

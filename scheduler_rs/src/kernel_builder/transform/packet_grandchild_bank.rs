@@ -453,12 +453,16 @@ pub(crate) fn apply(
         .enumerate()
         .filter_map(|(at, live)| live.then(|| PacketChoice::find(&graph, &facts, at, zero)).flatten())
         .collect();
-    matched.extend(
-        program
-            .vector_group_lanes
-            .iter()
-            .filter_map(|(&dest, lanes)| PacketChoice::find_scalar(&graph, &program.vector_group_lanes, dest, lanes)),
-    );
+    // A fault or pause could expose the dirty bank before the covering restore.
+    // The address proof handles memory; the scalar route excludes arithmetic
+    // traps and run boundaries for the entire segment.
+    if !graph.ops.iter().any(|op| matches!(op.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv | Opcode::Pause)) {
+        matched.extend(
+            program.vector_group_lanes.iter().filter_map(|(&dest, lanes)| {
+                PacketChoice::find_scalar(&graph, &program.vector_group_lanes, dest, lanes)
+            }),
+        );
+    }
     matched.sort_by_key(|site| site.at);
     let matching = matched.len();
     let mut first_refusal = None;

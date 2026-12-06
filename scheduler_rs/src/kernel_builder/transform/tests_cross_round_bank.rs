@@ -3,7 +3,7 @@
 
 use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
 use crate::kernel_builder::{SsaEmitContext, SsaProgram};
-use crate::types::{Engine, MemLocation, MemRegion, Opcode, VReg, VLEN};
+use crate::types::{Engine, MemLocation, MemRegion, Opcode, Operand, VReg, VLEN};
 
 use super::tests_lowered_fixture::replay_lowered_fixture;
 
@@ -227,10 +227,11 @@ fn native_restored_scalar_bank_both_schedules_replay() {
     }
 }
 
+#[cfg(feature = "cpsat")]
 #[test]
 #[ignore = "matched deterministic scheduling experiment"]
 fn native_restored_scalar_bank_exact_portfolio() {
-    use crate::cpsat_scheduler::{CpsatObjective, CpsatStatus};
+    use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, CpsatStatus, MakespanRows};
     use crate::kernel_builder::config::TransformKind;
     use crate::kernel_builder::pipeline::CpSatPipelineConfig;
 
@@ -244,8 +245,10 @@ fn native_restored_scalar_bank_exact_portfolio() {
         }
         let mut config =
             CpSatPipelineConfig { deterministic_time_limit: Some(16.0), force_zero_gap: true, ..Default::default() };
+        config.const_choice_mode = ConstChoiceMode::ForceLoad;
         config.tuning.workers = 1;
-        config.tuning.interleave_search = false;
+        config.tuning.interleave_search = true;
+        config.tuning.makespan_rows = MakespanRows::Static;
         config.tuning.random_seed = Some(0);
         config.tuning.objective = CpsatObjective::Makespan;
         ctx.config.cpsat = Some(config);
@@ -288,5 +291,21 @@ fn native_scalar_bank_refuses_if_sink_is_not_restored() {
     ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
     ctx.run_greedy_pipeline(true).unwrap();
     assert_eq!(ctx.transform_sites.iter().find(|(name, _)| name == "packet-grandchild-bank").unwrap().1, 0);
+    replay(&ctx);
+}
+
+#[test]
+fn native_scalar_bank_accepts_resident_header_lanes_and_the_reserved_zero_comparison() {
+    use crate::kernel_builder::config::TransformKind;
+
+    let mut ctx = fixture();
+    let zero = Operand::VReg(ctx.zero_vreg.unwrap());
+    let one = ctx.ops.iter_mut().find(|op| op.opcode == Opcode::Vbroadcast).unwrap();
+    one.opcode = Opcode::Eq;
+    one.srcs = vec![zero.clone(), zero];
+    ctx.config.compiler.transforms = vec![TransformKind::HeaderRead, TransformKind::PacketGrandchildBank];
+    ctx.run_greedy_pipeline(true).unwrap();
+    assert_eq!(ctx.transform_sites.iter().find(|(name, _)| name == "packet-grandchild-bank").unwrap().1, 1);
+    verify_shared_reload(&ctx);
     replay(&ctx);
 }
