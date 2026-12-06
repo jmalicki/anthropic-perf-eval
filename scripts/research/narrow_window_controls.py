@@ -117,6 +117,11 @@ def main():
             try:
                 tape, cert = scratch_repack.repack(code, budget=budget)
             except ValueError as error:
+                if (
+                    str(error)
+                    != f"Greedy placement failed within the {budget}-word scratch budget"
+                ):
+                    raise
                 record.update(status="not_placed", reason=str(error))
             else:
                 replays = study.replay(base, tape)
