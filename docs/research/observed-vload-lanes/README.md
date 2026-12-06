@@ -4,7 +4,7 @@ The opt-in `--transform observed-vload-lanes` refines memory dependencies before
 scheduling. A physical VLOAD retains its complete memory footprint and its
 ordinary instruction. The dependency pass can omit a RAW or WAR edge if a
 separate proof shows that the store cannot affect any demanded load lane.
-STORE-to-STORE order and the latency of every retained edge are unchanged.
+STORE-to-STORE edges still follow the selected store ordering policy.
 
 The proof propagates demands backward through a unique producer-before-consumer
 SSA graph. Scalar aliases name individual packet words. Lane-wise operations
@@ -19,8 +19,10 @@ of its scalar scratch base.
 
 The pass also verifies the machine word produced by each scalar and vector
 constant recipe and every named supplier before using those values in
-address bounds. A counterfeit recipe or supplier keeps the original
-memory dependencies.
+address bounds. The first named scalar supplier and every later tag must
+agree with the source word. Vector menus with extra encodings retain
+conservative ordering. Programs with structural choices that can introduce
+new readers after the dependency pass also keep conservative ordering.
 
 The normal memory contract checks and complete declared footprints are kept.
 Independent address bounds must also establish each participating full

@@ -9,6 +9,7 @@ use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::memory_contract::check_store_legality;
 use crate::kernel_builder::memory_deps::{
     add_barrier_dependencies, compute_memory_dependencies_with_observed_loads, compute_memory_dependencies_with_sinks,
+    order_tied_stores,
 };
 use crate::kernel_builder::packet_select;
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
@@ -49,8 +50,24 @@ impl Pass for ComputeDependenciesPass {
         let shape =
             compiler.transform_n_nodes.zip(compiler.transform_batch_size).filter(|_| compiler.relax_dead_sink_waw);
         let refine = compiler.transforms.contains(&TransformKind::ObservedVloadLanes);
+        // Late structural choices can introduce readers after this demand analysis.
+        #[cfg(feature = "cpsat")]
+        let stable = ctx.config.cpsat.as_ref().is_none_or(|config| {
+            let tuning = &config.tuning;
+            !(tuning.affine_bit_join
+                || tuning.boolean_select_fma
+                || tuning.carrier_rebias
+                || tuning.loaded_address_field_choice
+                || tuning.resident_scalar_const
+                || tuning.supplied_affine_select
+                || tuning.unit_fma_choice)
+        });
+        #[cfg(not(feature = "cpsat"))]
+        let stable = true;
         let mem = if let Some(problem) = compiler.transform_n_nodes.zip(compiler.transform_batch_size).filter(|_| {
             refine
+                && stable
+                && ctx.alt_groups.is_empty()
                 && ctx.subprogram.is_none()
                 && ctx.memory_contract.as_ref().is_some_and(|contract| {
                     contract.contract.problem == crate::kernel_builder::memory_contract::benchmark::PROBLEM
@@ -71,6 +88,11 @@ impl Pass for ComputeDependenciesPass {
             ctx.transform_sites.retain(|(name, _)| name != rule);
             ctx.transform_sites.push((rule.into(), mem.undemanded_load_edges));
         }
+        let ordered_stores = if compiler.allow_ordered_store_ties && ctx.alt_groups.is_empty() {
+            order_tied_stores(&mut ctx.ops, compiler.transform_n_nodes.zip(compiler.transform_batch_size))
+        } else {
+            0
+        };
         // These edges order scratch versions of overlapping packet loads. They
         // have the same issue latencies as the main-memory ordering edges.
         for (source, target, kind) in packet_select::scratch_edges(&ctx.ops, &ctx.vector_group_lanes)? {
@@ -82,10 +104,15 @@ impl Pass for ComputeDependenciesPass {
         if ctx.config.compiler.greedy_barriers == GreedyBarrierMode::Round {
             add_barrier_dependencies(&mut ctx.ops);
         }
-        Ok(if removed > 0 {
-            format!("{} ops ({} round barriers dropped); {}", ctx.ops.len(), removed, mem.summary())
+        let summary = if ordered_stores > 0 {
+            format!("{}; {ordered_stores} WAW edges allow ordered STORE slots", mem.summary())
         } else {
-            format!("{} ops; {}", ctx.ops.len(), mem.summary())
+            mem.summary()
+        };
+        Ok(if removed > 0 {
+            format!("{} ops ({} round barriers dropped); {summary}", ctx.ops.len(), removed)
+        } else {
+            format!("{} ops; {summary}", ctx.ops.len())
         })
     }
 }

@@ -163,7 +163,7 @@ def first_fit(busy, requests, cut):
     return bases, free_words
 
 
-def plans(physical, candidate, failures):
+def plans(physical, candidate, failures, reserved=None):
     f = physical
     require(candidate["key_to_row"] == list(reversed(range(WIDTH))), "non-reverse row encoding")
     require(candidate["known_abi_calendar_checked"], "source calendar unverified")
@@ -222,17 +222,9 @@ def plans(physical, candidate, failures):
     earliest = max(table_ready, 1 + max(ref[0] for _, writers in versions for ref in writers))
     latest = min(ref[0] for ref in [*roots, select])
     busy = f.blocked(removed)
-    requests = [
-        ("table", 24, None),
-        ("root", WIDTH, max(ref[0] for ref in roots)),
-        ("left", WIDTH, max(ref[0] for ref in children)),
-        ("right", WIDTH, select[0]),
-        ("state", 20, None),
-        ("broadcast", WIDTH, None),
-        ("partial_key", WIDTH, None),
-        ("key", WIDTH, None),
-        ("scalars", 5, None),
-    ]
+    if reserved is not None:
+        busy = [a | b for a, b in zip(busy, reserved, strict=True)]
+    requests = scratch_requests(roots, children, select)
     if earliest > latest:
         failures["key release after output deadline"] += 1
         return
@@ -272,8 +264,21 @@ def plans(physical, candidate, failures):
         failures["first-fit dense scratch placement failed at all key-preserving cuts"] += 1
 
 
-def compile_offer(physical, placement):
-    p = placement
+def scratch_requests(roots, children, select):
+    return [
+        ("table", 24, None),
+        ("root", WIDTH, max(ref[0] for ref in roots)),
+        ("left", WIDTH, max(ref[0] for ref in children)),
+        ("right", WIDTH, select[0]),
+        ("state", 20, None),
+        ("broadcast", WIDTH, None),
+        ("partial_key", WIDTH, None),
+        ("key", WIDTH, None),
+        ("scalars", 5, None),
+    ]
+
+
+def lower_offer(physical, p, entry_pc, *, retained_words=None):
     # Pay for the ABI Indices pointer and the two additional pack addresses.
     # Scratch[0] is a valid existing address only in the original preamble:
     # the inserted fragment instead loads its own numerical zero.
@@ -290,6 +295,9 @@ def compile_offer(physical, placement):
     ]
     if indices_offset == 0:
         del setup[2]
+    if retained_words is not None:
+        require(len(retained_words) == 24, "expected three stored payload vectors")
+        setup = [{"load": [("const", zero, 0)]}]
     scratch = {0: zero, 9: mask, 10: two}
 
     def bind(logical, physical_base, width):
@@ -304,6 +312,8 @@ def compile_offer(physical, placement):
         (168, "partial_key", WIDTH),
     ):
         bind(logical, p.bases[name], width)
+    if retained_words is not None:
+        scratch.update({32 + i: word for i, word in enumerate(retained_words)})
     for lane, base in enumerate(p.keys):
         bind(128 + lane * WIDTH, base, WIDTH)
     for lane in range(WIDTH):
@@ -318,7 +328,7 @@ def compile_offer(physical, placement):
             values[0] = scratch[values[0]]
         return (op, *values)
 
-    fragment = materialize_from_bits(p.cut + len(setup), reverse_records=True)
+    fragment = materialize_from_bits(entry_pc + len(setup), reverse_records=True)
     fragment = [
         {engine: [rewrite_fragment(engine, slot) for slot in slots] for engine, slots in bundle.items()}
         for bundle in fragment
@@ -333,19 +343,42 @@ def compile_offer(physical, placement):
             require(op == "^" and (a == old) != (b == old), "original XOR operand binding mismatch")
             edits[ref] = (op, dest, new if a == old else a, new if b == old else b)
 
+    return setup + fragment, edits
+
+
+def install(physical, offers, *, producer_edits=None):
+    require(
+        all(slot[0] in ("select", "vselect", "add_imm") for bundle in physical.tape for slot in bundle.get("flow", ())),
+        "dispatch insertion requires a straight-line source",
+    )
+    edits = dict(producer_edits or {})
+    removed = set()
+    insertions = {}
+    shift = 0
+    for p, words in sorted(offers, key=lambda pair: pair[0].cut):
+        require(p.cut not in insertions, "multiple dispatch regions at one cut")
+        region, replacements = lower_offer(physical, p, p.cut + shift, retained_words=words)
+        require(not (p.removed | replacements.keys()) & (removed | edits.keys()), "overlapping edits")
+        removed.update(p.removed)
+        edits.update(replacements)
+        insertions[p.cut] = region
+        shift += len(region)
     remapped = []
     for cycle, bundle in enumerate(physical.tape):
-        if cycle == p.cut:
-            remapped.extend(setup + fragment)
+        remapped.extend(insertions.get(cycle, ()))
         mapped = {}
         for engine, slots in bundle.items():
             for index, slot in enumerate(slots):
                 ref = cycle, engine, index
-                if ref in edits or ref not in p.removed:
+                if ref in edits or ref not in removed:
                     mapped.setdefault(engine, []).append(edits.get(ref, slot))
         remapped.append(mapped)
     require(all(len(slots) <= SLOT_LIMITS[engine] for b in remapped for engine, slots in b.items()), "issue overflow")
     return remapped
+
+
+def compile_offer(physical, placement):
+    return install(physical, [(placement, None)])
 
 
 def replay(tape, changed, shape):

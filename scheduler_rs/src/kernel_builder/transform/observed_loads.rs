@@ -5,11 +5,11 @@ use std::ops::Range;
 
 use crate::kernel_builder::memory_deps::ObservedLoads;
 use crate::kernel_builder::packet_select::PacketSelect;
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{Opcode, SsaOp, VReg, VLEN};
 
 use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::graph::SsaGraph;
-use super::values::{MemoryLayout, ValueFacts};
+use super::values::{reserved_zero_vector_equality, MemoryLayout, ValueFacts};
 
 const FULL: u8 = u8::MAX;
 
@@ -137,17 +137,6 @@ fn demanded_lanes(ops: &[SsaOp], groups: &HashMap<VReg, Vec<VReg>>) -> Option<Ha
     Some(demand.masks)
 }
 
-fn modeled_operands(op: &SsaOp) -> bool {
-    // The canonical all-ones producer compares each physical lane with
-    // itself, even though the common source name is a scalar scratch base.
-    valid_operand_kinds(op)
-        || matches!(
-            (op.engine, op.opcode, op.srcs.as_slice()),
-            (Engine::Valu, Opcode::Eq, [Operand::VReg(a), Operand::VReg(b)])
-                if a == b && op.dest.is_some_and(|d| d.is_vector())
-        )
-}
-
 pub(crate) fn prove(
     ops: &[SsaOp],
     groups: &HashMap<VReg, Vec<VReg>>,
@@ -158,7 +147,7 @@ pub(crate) fn prove(
     if 8 + nodes as u128 + 2 * batch as u128 > 1u128 << 32
         || ops.iter().any(|op| {
             op.trace_id.is_some()
-                || !modeled_operands(op)
+                || (!valid_operand_kinds(op) && !reserved_zero_vector_equality(op, zero))
                 || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::DebugPrint)
         })
         || zero.is_some_and(|zero| {
@@ -174,7 +163,7 @@ pub(crate) fn prove(
     let Some(demand) = demanded_lanes(ops, groups) else { return proof };
     let layout = MemoryLayout::problem_with_tree(nodes, batch);
     let graph = SsaGraph::new(ops, groups);
-    if super::constant_proofs::known_words(&graph, zero).is_err() {
+    if !super::constant_proofs::authentic_constant_words(&graph, zero) {
         return proof;
     }
     let facts = ValueFacts::compute(&graph, zero, &layout, &[]);
@@ -220,13 +209,14 @@ mod tests {
         interp, tests::clone_program, tests_lowered_fixture::replay_lowered_fixture,
     };
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
-    use crate::types::{MemEdgeKind, MemLocation, MemRegion};
+    use crate::types::{MemEdgeKind, MemLocation, MemRegion, Operand};
 
     const REGIONS: BenchmarkRegions = BenchmarkRegions { n_nodes: 31, batch_size: 16 };
 
     fn program(lane: usize, store_first: bool, packet_offset: i64) -> (SsaProgram, usize, usize) {
         let mut emit = SsaEmitContext::new();
         emit.reserve_zero_vreg();
+        emit.emit_const_force(1);
         let [indices, values] = [5, 6].map(|offset| {
             let reg = emit.emit_const_choice(offset);
             emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, offset));
@@ -325,12 +315,63 @@ mod tests {
             .loads
             .is_empty());
 
-        let mut tampered = clone_program(&program);
-        let header = tampered.ops.iter_mut().find(|op| op.produces_constant == Some(6)).unwrap();
-        header.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::Add { a_value: 5, b_value: 1 }]);
-        let counterfeit_supplier = tampered.ops.iter_mut().find(|op| op.produces_constant == Some(0x5152)).unwrap();
-        counterfeit_supplier.produces_constant = Some(1);
-        assert!(prove(&tampered.ops, &tampered.vector_group_lanes, tampered.zero_vreg, (31, 16)).loads.is_empty());
+        let mut valid_recipe = clone_program(&program);
+        let header = valid_recipe.ops.iter_mut().find(|op| op.produces_constant == Some(6)).unwrap();
+        header.const_alternatives = Some(vec![
+            ConstEncoding::Load,
+            ConstEncoding::AddImm { value: 6 },
+            ConstEncoding::Add { a_value: 5, b_value: 1 },
+        ]);
+        let proves = |program: &SsaProgram| {
+            !prove(&program.ops, &program.vector_group_lanes, program.zero_vreg, (31, 16)).loads.is_empty()
+        };
+        assert!(proves(&valid_recipe));
+        let mut shuffled = clone_program(&valid_recipe);
+        let header = shuffled.ops.iter_mut().find(|op| op.produces_constant == Some(6)).unwrap();
+        header.const_alternatives.as_mut().unwrap().swap(1, 2);
+        assert!(!proves(&shuffled));
+
+        let mut tampered = clone_program(&valid_recipe);
+        let supplier = tampered.ops.iter().position(|op| op.produces_constant == Some(1)).unwrap();
+        let mut counterfeit_supplier = tampered.ops[supplier].clone();
+        counterfeit_supplier.id = tampered.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        counterfeit_supplier.dest = Some(VReg::scalar(tampered.vreg_count));
+        counterfeit_supplier.srcs = vec![Operand::Imm(0x5152)];
+        tampered.ops.insert(supplier, counterfeit_supplier);
+        assert!(!proves(&tampered));
+    }
+
+    #[test]
+    fn observed_loads_leave_both_store_order_policies_independent() {
+        let (mut program, load, store) = program(0, true, 0);
+        let position = program.ops.iter().position(|op| op.id == store).unwrap();
+        let mut duplicate = program.ops[position].clone();
+        duplicate.id = program.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let later = duplicate.id;
+        program.ops.insert(position + 1, duplicate);
+        for ties in [false, true] {
+            for refined in [false, true] {
+                let mut ctx = context(clone_program(&program), refined);
+                ctx.config.compiler.allow_ordered_store_ties = ties;
+                ctx.run_unplaced_pipeline(false).unwrap();
+                let edges = |id| &ctx.ops.iter().find(|op| op.id == id).unwrap().mem_deps;
+                let kind = if ties { MemEdgeKind::OrderedWaw } else { MemEdgeKind::Waw };
+                assert!(edges(later).contains(&(store, kind)));
+                assert_eq!(edges(load).contains(&(later, MemEdgeKind::Raw)), !refined);
+            }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn retains_raw_when_late_choices_can_change_lane_readers() {
+        let (program, load, store) = program(0, true, 0);
+        let mut ctx = context(program, true);
+        let mut cp = crate::kernel_builder::pipeline::CpSatPipelineConfig::default();
+        cp.tuning.loaded_address_field_choice = true;
+        ctx.config.cpsat = Some(cp);
+        ctx.run_unplaced_pipeline(false).unwrap();
+        assert!(ctx.ops.iter().find(|op| op.id == load).unwrap().mem_deps.contains(&(store, MemEdgeKind::Raw)));
     }
 
     #[test]
