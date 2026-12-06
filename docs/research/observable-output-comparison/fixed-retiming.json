@@ -1,0 +1,160 @@
+{
+  "source_commit": "5891ba60d775492d71484dadfef536fdd26448fd",
+  "ortools_version": "9.15.6755",
+  "settings": {
+    "workers": 1,
+    "deterministic_time": 2.0,
+    "seed": 0,
+    "header_words": [
+      7,
+      8
+    ],
+    "hint": "source issue cycle for each operation in its corresponding arm",
+    "solver_slot": "S",
+    "encoding": "fixed",
+    "memory_model": "audited union of conservative finite-address frontiers"
+  },
+  "arms": [
+    {
+      "arm": "original",
+      "source_ticks": 902,
+      "source_sha256": "8183554bb62f27513865c6294f1584c3e8f83b55f7d73afaaadd83f498f7c279",
+      "ops": 18898,
+      "precedences": 162724,
+      "memory_edges": 44966,
+      "issues": {
+        "load": 1720,
+        "valu": 5185,
+        "flow": 860,
+        "alu": 10512,
+        "store": 621
+      },
+      "alias_audit": [
+        {
+          "overlap_pairs": 63109,
+          "same_tick_pairs": 12
+        },
+        {
+          "overlap_pairs": 63171,
+          "same_tick_pairs": 14
+        }
+      ],
+      "status": "FEASIBLE",
+      "objective": 902.0,
+      "bound": 889.0,
+      "deterministic_time": 3.06243693767129,
+      "stop": "dtime",
+      "hit_wall_clock": false,
+      "capacity_floor": {
+        "bound": 889,
+        "side": "tail",
+        "threshold": 118,
+        "engine": "load",
+        "work": 1541,
+        "capacity": 2
+      },
+      "critical_path": 858,
+      "branches": 13086,
+      "model_variables": 18899,
+      "model_constraints": 181664,
+      "candidate_sha256": "3f471b2946840344ffb14a564e002e5fe6d0587e6a9af02c0bd56400e7c5ebe7",
+      "graph_checked": true,
+      "instruction_identity": true,
+      "returned_source_hint": true
+    },
+    {
+      "arm": "protected",
+      "source_ticks": 901,
+      "source_sha256": "43fbe7811726d7d0e45230923cabd8fb89d31f583a211f3b0a0974e977728258",
+      "ops": 18880,
+      "precedences": 162622,
+      "memory_edges": 44966,
+      "issues": {
+        "load": 1717,
+        "valu": 5185,
+        "flow": 854,
+        "alu": 10503,
+        "store": 621
+      },
+      "alias_audit": [
+        {
+          "overlap_pairs": 63109,
+          "same_tick_pairs": 12
+        },
+        {
+          "overlap_pairs": 63171,
+          "same_tick_pairs": 14
+        }
+      ],
+      "status": "FEASIBLE",
+      "objective": 901.0,
+      "bound": 888.0,
+      "deterministic_time": 3.056625987484349,
+      "stop": "dtime",
+      "hit_wall_clock": false,
+      "capacity_floor": {
+        "bound": 888,
+        "side": "tail",
+        "threshold": 113,
+        "engine": "load",
+        "work": 1549,
+        "capacity": 2
+      },
+      "critical_path": 858,
+      "branches": 13085,
+      "model_variables": 18881,
+      "model_constraints": 181544,
+      "candidate_sha256": "43fbe7811726d7d0e45230923cabd8fb89d31f583a211f3b0a0974e977728258",
+      "graph_checked": true,
+      "instruction_identity": true,
+      "returned_source_hint": true
+    },
+    {
+      "arm": "values",
+      "source_ticks": 901,
+      "source_sha256": "57ac1a70c3f2075caff01aff96860ce6dfc0dde9f379581bada021ed79821e08",
+      "ops": 18848,
+      "precedences": 153390,
+      "memory_edges": 35809,
+      "issues": {
+        "load": 1717,
+        "valu": 5185,
+        "flow": 854,
+        "alu": 10503,
+        "store": 589
+      },
+      "alias_audit": [
+        {
+          "overlap_pairs": 53053,
+          "same_tick_pairs": 12
+        },
+        {
+          "overlap_pairs": 53115,
+          "same_tick_pairs": 14
+        }
+      ],
+      "status": "FEASIBLE",
+      "objective": 901.0,
+      "bound": 888.0,
+      "deterministic_time": 3.0456277216601952,
+      "stop": "dtime",
+      "hit_wall_clock": false,
+      "capacity_floor": {
+        "bound": 888,
+        "side": "tail",
+        "threshold": 113,
+        "engine": "load",
+        "work": 1549,
+        "capacity": 2
+      },
+      "critical_path": 858,
+      "branches": 13085,
+      "model_variables": 18849,
+      "model_constraints": 172255,
+      "candidate_sha256": "57ac1a70c3f2075caff01aff96860ce6dfc0dde9f379581bada021ed79821e08",
+      "graph_checked": true,
+      "instruction_identity": true,
+      "returned_source_hint": true
+    }
+  ]
+}

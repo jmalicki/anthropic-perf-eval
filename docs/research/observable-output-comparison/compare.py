@@ -6,19 +6,22 @@ import json
 from pathlib import Path
 import random
 import sys
+from types import SimpleNamespace
 
 import problem
 from problem import SCRATCH_SIZE
 from upstream.tests import frozen_problem
 from scripts.inspect_schedule import slot_effects
+from scripts.kernel_lift import Graph, check_schedule, scratch_edges
 from scripts.research.affine_select_repack import issue, phased_slots
 from scripts.research.constant_issue_repair import checked_layouts, checked_ops, instruction_digest, read_json
-from scripts.research.core_guided_retiming import lift_tape
 from scripts.research.fixed_instruction_control import solve_fixed
 from verification.kernel_dataflow import _WrittenMemory
 from verification.memory_alias import AliasTerms
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scatter-alias-retiming"))
+RESEARCH = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(RESEARCH / "scatter-alias-retiming"), str(RESEARCH / "ssa-gather-fields")]
+from alias_retime import audit_graph, footprints, memory_edges  # noqa: E402
 from source_frame import prove  # noqa: E402
 
 
@@ -138,10 +141,26 @@ def replay(tape, preserve):
     return results
 
 
+def fixed_graph(tape):
+    ops = checked_ops(tape)
+    layouts = checked_layouts(tape)
+    traces = [footprints(tape["instrs"], SimpleNamespace(ops=ops), layout.forest_p) for layout in layouts]
+    memory = memory_edges(ops, traces, stable_store_slots=True, frontier=True)
+    edges, raw = scratch_edges(ops)
+    for edge, lag in memory.items():
+        edges[edge] = max(edges.get(edge, 0), lag)
+    graph = Graph(ops, edges, len(memory), raw, memory, layouts[0])
+    audit = audit_graph(graph, traces, stable_store_slots=True, frontier=True)
+    return graph, audit
+
+
 def retime(tape, budget, preserve):
-    graph = lift_tape(tape["instrs"], list(checked_layouts(tape)))
+    graph, audit = fixed_graph(tape)
     clocks = [op.cycle for op in graph.ops]
+    if errors := check_schedule(graph, clocks):
+        raise ValueError(f"source calendar violates its fixed-instruction graph: {errors[0]}")
     result = solve_fixed(graph, clocks, tape["instrs"], budget, workers=1, seed=0, time_limit=240)
+    result.update(operations=graph.n, precedences=len(graph.edges), memory_edges=graph.mem_edges, alias_audit=audit)
     bundles = result.pop("bundles", None)
     if bundles is not None:
         candidate = tape | dict(instrs=bundles)

@@ -12,6 +12,10 @@ On the ordinary 883 and packed 880 programs, removing the requirement to preserv
 
 The balanced program had 18 dead setup instructions before relaxing the output contract. Removing them empties one bundle. Both compacted arms preserve the ordering and physical scratch operands of the surviving instructions. Pooled arithmetic counts each scalar issue once and each eight-lane vector issue eight times.
 
+## Fixed-instruction retiming
+
+Each matched run returned its source issue dates. The original incumbent and lower bound were 902 and 889 cycles. The protected and Values-only slices both had a 901-cycle incumbent and an 888-cycle lower bound. The Values-only graph had 9,157 fewer memory precedence edges than the protected graph. These bounds apply to the fixed instruction encodings and scratch addresses under the audited finite-address constraints for both layouts. Each run used one worker and a configured limit of two deterministic units. OR-Tools reported 3.046 to 3.062 units at the deterministic stop. [Matched retiming receipt](fixed-retiming.json)
+
 ## Method
 
 The input is a checked straight-line program on the complete height-ten tree, with 256 inputs, 16 rounds and zero initial indices. The existing abstract interpreter bounds all source memory addresses separately for each supported header layout and verifies the original header and tree at exit. Starting from the required output words, a backwards pass follows live scratch lanes and possible memory reads. A store kills an earlier value only where every possible destination overwrites that word. Reads in a bundle see the state before that bundle's writes. The pass retains whole physical instructions. It also retains division, remainder and left shift with all their operand lanes.
@@ -20,7 +24,7 @@ A second symbolic execution checks equality of all requested final words between
 
 ## Reproduction
 
-Run from the repository root. The optional `--retime-dtime` argument runs the fixed-instruction control on all three arms using the source calendar for each hint, both layouts, one worker and seed zero. Run the solver command in a research slot. To regenerate the balanced tape, use the pinned producer from [PR #779, commit dd6f62eb](https://github.com/jmalicki/anthropic-perf-eval/blob/dd6f62ebfc3840a19f80dff55f735a57e36f0d28/docs/research/shared-d7-staging/sparse-splats.md).
+Run from the repository root. The optional `--retime-dtime` argument runs the fixed-instruction control on all three arms with one worker, seed zero, each arm's source calendar as its hint, and audited finite-address memory constraints for both layouts. Run the solver command in a research slot. To regenerate the balanced tape, use the pinned producer from [PR #779, commit dd6f62eb](https://github.com/jmalicki/anthropic-perf-eval/blob/dd6f62ebfc3840a19f80dff55f735a57e36f0d28/docs/research/shared-d7-staging/sparse-splats.md).
 
 ```sh
 export PYTHONPATH=.
