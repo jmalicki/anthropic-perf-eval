@@ -507,6 +507,41 @@ mod tests {
         assert_eq!(offer_cursor_masks(&mut ctx, &[], None).unwrap(), 0);
     }
 
+    #[test]
+    fn cursor_mask_rejects_derived_bias_when_a_foreign_declaration_shadows_its_scalar_source() {
+        use crate::types::ConstEncoding;
+        for (shadow, expected) in [(None, 1), (Some(Engine::Load), 0), (Some(Engine::Store), 0)] {
+            let mut ctx = cursor_fixture(2067, true);
+            // Keep both cursor rows unchanged. Give bias 139 a valid derive
+            // alternative referencing two earlier constants by value.
+            let next = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+            let value = VReg::scalar(ctx.vreg_count);
+            ctx.vreg_count += 1;
+            let mut lit = SsaOp::new(next, Engine::Load, Opcode::Const, Some(value), vec![Operand::Imm(1912)]);
+            lit.produces_constant = Some(1912);
+            ctx.ops.insert(0, lit);
+            if let Some(engine) = shadow {
+                let i = ctx.ops.iter().position(|op| op.opcode == Opcode::Vload).unwrap();
+                if engine == Engine::Load {
+                    ctx.ops[i].produces_constant = Some(2051);
+                } else {
+                    let zero = ctx.zero_vreg.unwrap();
+                    let mut extra =
+                        SsaOp::new(next + 1, Engine::Store, Opcode::Store, None, vec![Operand::VReg(zero); 2]);
+                    extra.produces_constant = Some(2051);
+                    ctx.ops.insert(i, extra);
+                }
+            }
+            let bias = ctx
+                .ops
+                .iter_mut()
+                .find(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(139))
+                .unwrap();
+            bias.const_alternatives.as_mut().unwrap().push(ConstEncoding::Sub { a_value: 2051, b_value: 1912 });
+            assert_eq!(offer_cursor_masks(&mut ctx, &[], None).unwrap(), expected);
+        }
+    }
+
     #[cfg(feature = "cpsat")]
     #[test]
     fn cursor_mask_grouped_predicate_keeps_all_eight_physical_raw_edges() {

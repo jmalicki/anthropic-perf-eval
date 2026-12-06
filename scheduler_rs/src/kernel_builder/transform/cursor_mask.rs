@@ -143,12 +143,13 @@ pub(super) fn append(
 ) {
     let mut sets = HashMap::new();
     let mut constants = HashMap::new();
+    // Match model.rs's first declared producer across every op, including
+    // vector producers and ops without a destination. The solver records this
+    // exact op ID in AluDeriveInfo for physical lowering.
     let mut declarations = HashMap::new();
     for op in graph.ops {
-        if op.dest.is_some_and(|v| v.is_scalar()) {
-            if let Some(n) = op.produces_constant {
-                *declarations.entry(n).or_insert(0usize) += 1;
-            }
+        if let Some(n) = op.produces_constant {
+            declarations.entry(n).or_insert(op.id);
         }
     }
     let mut named = HashSet::new();
@@ -176,7 +177,7 @@ pub(super) fn append(
         let known = |v| singleton(&sets, v);
         let value = known(dest);
         if let Some(n) = op.produces_constant {
-            if dest.is_scalar() && declarations.get(&n) == Some(&1) && value == Some(n as u32) {
+            if dest.is_scalar() && declarations.get(&n) == Some(&op.id) && value == Some(n as u32) {
                 named.insert(n);
             }
         }
