@@ -1,0 +1,3663 @@
+{
+  "budget": 2.0,
+  "ortools": "9.15.6755",
+  "physical_seeds": [
+    0,
+    67
+  ],
+  "runs": [
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 22.0,
+            "branches": 808,
+            "cycles": 22,
+            "deterministic": 0.00324489221000335,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 20
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 24,
+                "flow": 4,
+                "load": 20,
+                "store": 0,
+                "valu": 29
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                22
+              ],
+              "path_issues": [
+                [
+                  24,
+                  29,
+                  20,
+                  0,
+                  4
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 22,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 22,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 22,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 22,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "f6d2b8eea9f4aea7cd3d452073ab351b9f69bea1b4c0d435db5841b69c455aa9",
+            "static_bundles": 22
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 20.0,
+            "branches": 61,
+            "cycles": 20,
+            "deterministic": 0.000682986400000001,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 20
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 4,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 6,
+                "load": 15,
+                "store": 0,
+                "valu": 29
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                20
+              ],
+              "path_issues": [
+                [
+                  27,
+                  29,
+                  15,
+                  0,
+                  6
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 20,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 20,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 20,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 20,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "8139f392c823e0dae8318b4f9792229b815576afbb63325df065a5ffdc919ebd",
+            "static_bundles": 395
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 19.0,
+            "branches": 51,
+            "cycles": 19,
+            "deterministic": 0.0004896656000000001,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 19
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 4,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 19,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 19,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 19,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 19,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "b5069fcb46c0d89a4785de03c8dd77c16215d79175c10e7860499e07842d2437",
+            "static_bundles": 8331,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 19,
+              "issues": {
+                "alu": 27,
+                "flow": 4,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 19.0,
+            "branches": 170,
+            "cycles": 19,
+            "deterministic": 0.0006037900000000105,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 20,
+              "native-gather": 20,
+              "native-wide-promoted": 19
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 4,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 19,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 19,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 19,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 19,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "425fda5c4813354d91b307ee85188905eb6612bbdb5ac31a554e79460316f115",
+            "static_bundles": 8331,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 19,
+              "issues": {
+                "alu": 27,
+                "flow": 4,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "case": "g1-quiet",
+      "entry_conditions": "common-resident",
+      "groups": 1,
+      "layout": "frozen7",
+      "source_sha256": {
+        "native-chain-promoted": "df89885f143b8b30669c2db34ab3de614869b78cf8305528c7f430801f79bfe7",
+        "native-gather": "4eb41f7dc75f25a156857902358cc2c82ea93d37273f912ee8000d8e860f5214",
+        "native-wide-promoted": "9216b4627a38e488817f74d4174035c8b81f1aac2068cfd9f2a6088401778d97"
+      },
+      "union": {
+        "best_verified_cycles": 19,
+        "bound": 19.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 8192,
+        "families": 2,
+        "groups": 1,
+        "prefix_counterexample": "unsat"
+      }
+    },
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 23.0,
+            "branches": 548,
+            "cycles": 23,
+            "deterministic": 0.004223514491761086,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 21
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 24,
+                "flow": 4,
+                "load": 24,
+                "store": 0,
+                "valu": 33
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                23
+              ],
+              "path_issues": [
+                [
+                  24,
+                  33,
+                  24,
+                  0,
+                  4
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 23,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 23,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 23,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 23,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "d0836974ce647913eafb28a478a63e0d50cc3ac2647ffd456a8e8ac931915cbe",
+            "static_bundles": 23
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 22.0,
+            "branches": 61,
+            "cycles": 22,
+            "deterministic": 0.0010234628000000442,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 22
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 4,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 6,
+                "load": 24,
+                "store": 0,
+                "valu": 32
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                22
+              ],
+              "path_issues": [
+                [
+                  27,
+                  32,
+                  24,
+                  0,
+                  6
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 22,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 22,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 22,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 22,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "a256a2898aa1cfdf6f3e7035c611554ee53eacc910c27253411f9b4d920a0c8c",
+            "static_bundles": 395
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 21.0,
+            "branches": 62,
+            "cycles": 21,
+            "deterministic": 0.0004459875999999946,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 21
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 4,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 21,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 21,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 21,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 21,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "6ba0beb27973ed515e7a3d9677bbae6b3a2ab47fe301a0af6ba5b59d418615bd",
+            "static_bundles": 8331,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 21,
+              "issues": {
+                "alu": 27,
+                "flow": 4,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 21.0,
+            "branches": 200,
+            "cycles": 21,
+            "deterministic": 0.0006380050000000146,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 22,
+              "native-gather": 21,
+              "native-wide-promoted": 21
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 4,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 21,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 21,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 21,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 21,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "0a05c942db3373444c435ba5f26418d05a5c0c58c607c3e3d6ba785c054cca03",
+            "static_bundles": 8331,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 21,
+              "issues": {
+                "alu": 27,
+                "flow": 4,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "case": "g1-quiet",
+      "entry_conditions": "arm-setup-paid",
+      "groups": 1,
+      "layout": "frozen7",
+      "source_sha256": {
+        "native-chain-promoted": "558683a72c874ec7530f745cbde47ed42ef6be7f27220def5c0fad4bd1589f21",
+        "native-gather": "e42bccd6ad6f95e46cc2aae26b8b1ed10a3e21bfeb350c1bb600f850d89b64fc",
+        "native-wide-promoted": "6ae10708947ae8fea5c230b95ac4332d022f26e48416dbbf89ba9942823069ab"
+      },
+      "union": {
+        "best_verified_cycles": 21,
+        "bound": 21.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 8192,
+        "families": 2,
+        "groups": 1,
+        "prefix_counterexample": "unsat"
+      }
+    },
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 22.0,
+            "branches": 808,
+            "cycles": 22,
+            "deterministic": 0.00324489221000335,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 20
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 24,
+                "flow": 4,
+                "load": 20,
+                "store": 0,
+                "valu": 29
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                22
+              ],
+              "path_issues": [
+                [
+                  24,
+                  29,
+                  20,
+                  0,
+                  4
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 22,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 22,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 22,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 22,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "e9d8c1d225445220b8673c5e01baac5ad1ca4d1ffef2b6395bda2c8ba1f4e295",
+            "static_bundles": 22
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 20.0,
+            "branches": 61,
+            "cycles": 20,
+            "deterministic": 0.000682986400000001,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 20
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 4,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 6,
+                "load": 15,
+                "store": 0,
+                "valu": 29
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                20
+              ],
+              "path_issues": [
+                [
+                  27,
+                  29,
+                  15,
+                  0,
+                  6
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 20,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 20,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 20,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 20,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "e014aac851ef71babd2f70dfd203c1fb0a491a12358f5de65647cf9da1ec8c08",
+            "static_bundles": 395
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 19.0,
+            "branches": 51,
+            "cycles": 19,
+            "deterministic": 0.0004896656000000001,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 19
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 4,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 19,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 19,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 19,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 19,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "d9c437a8728048493f2daa23074c2aa2492759804978661ad66d111cc72c9acf",
+            "static_bundles": 8331,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 19,
+              "issues": {
+                "alu": 27,
+                "flow": 4,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 19.0,
+            "branches": 170,
+            "cycles": 19,
+            "deterministic": 0.0006037900000000105,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 20,
+              "native-gather": 20,
+              "native-wide-promoted": 19
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 4,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 19,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 19,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 19,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 19,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "bb98a6129cd8f5b2fb29a068265d3e73c4671f5f739f1923f02e9a35258cae35",
+            "static_bundles": 8331,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 19,
+              "issues": {
+                "alu": 27,
+                "flow": 4,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "case": "g1-quiet",
+      "entry_conditions": "common-resident",
+      "groups": 1,
+      "layout": "local8",
+      "source_sha256": {
+        "native-chain-promoted": "89a32f902a90413ee5a3669b4b3cbc12d33984da949fcb125766e72ce782e441",
+        "native-gather": "a2f4bbb8848f2f8b05240e541524c57b9bdd7da97b69b1ca4b55335694d39fe7",
+        "native-wide-promoted": "cf76a978b908593afc3617e5b7a022feb6512a1f229f4ec17fce1a9496ca2eb0"
+      },
+      "union": {
+        "best_verified_cycles": 19,
+        "bound": 19.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 8192,
+        "families": 2,
+        "groups": 1,
+        "prefix_counterexample": "unsat"
+      }
+    },
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 23.0,
+            "branches": 548,
+            "cycles": 23,
+            "deterministic": 0.004223514491761086,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 21
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 24,
+                "flow": 4,
+                "load": 24,
+                "store": 0,
+                "valu": 33
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                23
+              ],
+              "path_issues": [
+                [
+                  24,
+                  33,
+                  24,
+                  0,
+                  4
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 23,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 23,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 23,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 23,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "5bde3226862573af5ca48c153981079a671330c7454c2489e1fb87ce6a354f94",
+            "static_bundles": 23
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 22.0,
+            "branches": 61,
+            "cycles": 22,
+            "deterministic": 0.0010234628000000442,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 22
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 4,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 6,
+                "load": 24,
+                "store": 0,
+                "valu": 32
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                22
+              ],
+              "path_issues": [
+                [
+                  27,
+                  32,
+                  24,
+                  0,
+                  6
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 22,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 22,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 22,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 22,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "0abc185a9c09380981215fb102f15baf2cfab7af24c1cea02ef76718481fe855",
+            "static_bundles": 395
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 21.0,
+            "branches": 62,
+            "cycles": 21,
+            "deterministic": 0.0004459875999999946,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 21
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 4,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 21,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 21,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 21,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 21,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "33214882aaec6144f9b7304f1224f5e3d29c04f8f72fb3686996aaee9ec614a1",
+            "static_bundles": 8331,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 21,
+              "issues": {
+                "alu": 27,
+                "flow": 4,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 21.0,
+            "branches": 200,
+            "cycles": 21,
+            "deterministic": 0.0006380050000000146,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 22,
+              "native-gather": 21,
+              "native-wide-promoted": 21
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 4,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 21,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 21,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 21,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 21,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "e97e5c780ea01e557dae760dc363407a977932eccfbc21426264e88af9bfc724",
+            "static_bundles": 8331,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 21,
+              "issues": {
+                "alu": 27,
+                "flow": 4,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "case": "g1-quiet",
+      "entry_conditions": "arm-setup-paid",
+      "groups": 1,
+      "layout": "local8",
+      "source_sha256": {
+        "native-chain-promoted": "10b0190b742c1f4c028105e6232541b36e3c7c787427806016b601fc144bde6a",
+        "native-gather": "3029dd0fd22f9d6afaf258673c24484122a23500e6404617e0b2c2ff7d9ce9de",
+        "native-wide-promoted": "88a1e9fc021383829cc30553b9cacd700cb2568f9806e7102d845bef1f1966c8"
+      },
+      "union": {
+        "best_verified_cycles": 21,
+        "bound": 21.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 8192,
+        "families": 2,
+        "groups": 1,
+        "prefix_counterexample": "unsat"
+      }
+    },
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 24.0,
+            "branches": 7016,
+            "cycles": 24,
+            "deterministic": 0.6177671121601338,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 24,
+                "flow": 24,
+                "load": 20,
+                "store": 0,
+                "valu": 29
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                24
+              ],
+              "path_issues": [
+                [
+                  24,
+                  29,
+                  20,
+                  0,
+                  24
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "dd792e6b4bec573262ed1b2fc936df044d7b06f9472195703619fd6beead1b19",
+            "static_bundles": 24
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 26.0,
+            "branches": 2015,
+            "cycles": 26,
+            "deterministic": 0.5002121087998608,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 26
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 4,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 26,
+                "load": 15,
+                "store": 0,
+                "valu": 29
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                26
+              ],
+              "path_issues": [
+                [
+                  27,
+                  29,
+                  15,
+                  0,
+                  26
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 26,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 26,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 26,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 26,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "eaefdc61e23d0135fd627463b9ae24eace45680c7517085ad8984ebf4da5daea",
+            "static_bundles": 421
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 24.0,
+            "branches": 1935,
+            "cycles": 24,
+            "deterministic": 0.43119803179990124,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 24,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "65d8f6a24b56c8d74fdd0481542115d4720140efdf2fb040b00234ba07118550",
+            "static_bundles": 8356,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 24,
+              "issues": {
+                "alu": 27,
+                "flow": 24,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 24.0,
+            "branches": 194,
+            "cycles": 24,
+            "deterministic": 0.00045333340000001227,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 26,
+              "native-gather": 24,
+              "native-wide-promoted": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 24,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "c427b1590a95731f8573a34aad45b4d23f75c69c7168c4911e7c0c8ad645f243",
+            "static_bundles": 8354,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 24,
+              "issues": {
+                "alu": 27,
+                "flow": 24,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        20
+      ],
+      "case": "g1-flow20",
+      "entry_conditions": "common-resident",
+      "groups": 1,
+      "layout": "frozen7",
+      "source_sha256": {
+        "native-chain-promoted": "d2ed62ce6991bacddb6ee9caaf24a7dbd8e9dbaae38cb7f53d75311907ed35f0",
+        "native-gather": "4eb41f7dc75f25a156857902358cc2c82ea93d37273f912ee8000d8e860f5214",
+        "native-wide-promoted": "8ed4e027f83edd25c54a3a2caa54d1b87d07b950d871cf8f23a48d9dd1760c35"
+      },
+      "union": {
+        "best_verified_cycles": 24,
+        "bound": 24.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-gather",
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 8192,
+        "families": 2,
+        "groups": 1,
+        "prefix_counterexample": "unsat"
+      }
+    },
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 24.0,
+            "branches": 7819,
+            "cycles": 24,
+            "deterministic": 0.8010239149280092,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 24,
+                "flow": 24,
+                "load": 24,
+                "store": 0,
+                "valu": 33
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                24
+              ],
+              "path_issues": [
+                [
+                  24,
+                  33,
+                  24,
+                  0,
+                  24
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "df8ea446cee22e0307809d2288ae6d86c01e7a0abba9fef08b27469abf0e0153",
+            "static_bundles": 24
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 26.0,
+            "branches": 2446,
+            "cycles": 26,
+            "deterministic": 0.7688943375998202,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 26
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 4,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 26,
+                "load": 24,
+                "store": 0,
+                "valu": 32
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                26
+              ],
+              "path_issues": [
+                [
+                  27,
+                  32,
+                  24,
+                  0,
+                  26
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 26,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 26,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 26,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 26,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "bbcb0144b80b7160a6297427d49328bf4d130d76a3f28127402009ccfe4e04ef",
+            "static_bundles": 419
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 24.0,
+            "branches": 2281,
+            "cycles": 24,
+            "deterministic": 0.6265592745998649,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 24,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "c757ac0b075ee56541ef46e31af241bb81aa087bb7cde8aa71f6615992e4454a",
+            "static_bundles": 8354,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 24,
+              "issues": {
+                "alu": 27,
+                "flow": 24,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 24.0,
+            "branches": 223,
+            "cycles": 24,
+            "deterministic": 0.0005177968000000144,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 26,
+              "native-gather": 24,
+              "native-wide-promoted": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 24,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "a86e5c02f804faffe4b8ab3c6ea7d22db0a50ab3a10189705d6bb215d0cf6479",
+            "static_bundles": 8354,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 24,
+              "issues": {
+                "alu": 27,
+                "flow": 24,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        20
+      ],
+      "case": "g1-flow20",
+      "entry_conditions": "arm-setup-paid",
+      "groups": 1,
+      "layout": "frozen7",
+      "source_sha256": {
+        "native-chain-promoted": "7c856b808a2597e05d82d350bcfd9206359710a07800f3ba857863c465332552",
+        "native-gather": "e42bccd6ad6f95e46cc2aae26b8b1ed10a3e21bfeb350c1bb600f850d89b64fc",
+        "native-wide-promoted": "5570b27ff35698f0f9758856e236f678c178a62b0648c4e4d296b7395a4681ac"
+      },
+      "union": {
+        "best_verified_cycles": 24,
+        "bound": 24.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-gather",
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 8192,
+        "families": 2,
+        "groups": 1,
+        "prefix_counterexample": "unsat"
+      }
+    },
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 24.0,
+            "branches": 7016,
+            "cycles": 24,
+            "deterministic": 0.6177671121601338,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 24,
+                "flow": 24,
+                "load": 20,
+                "store": 0,
+                "valu": 29
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                24
+              ],
+              "path_issues": [
+                [
+                  24,
+                  29,
+                  20,
+                  0,
+                  24
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "da960b0f3449f2affcbf347ece52ae964e70ea4874ef6844ef313b09620c4e48",
+            "static_bundles": 24
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 26.0,
+            "branches": 2015,
+            "cycles": 26,
+            "deterministic": 0.5002121087998608,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 26
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 4,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 26,
+                "load": 15,
+                "store": 0,
+                "valu": 29
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                26
+              ],
+              "path_issues": [
+                [
+                  27,
+                  29,
+                  15,
+                  0,
+                  26
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 26,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 26,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 26,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 26,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "2de9f2bf402dcedc15f20a3b543b9107479ea1811a04068e9afc1f5649d82fd3",
+            "static_bundles": 421
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 24.0,
+            "branches": 1935,
+            "cycles": 24,
+            "deterministic": 0.43119803179990124,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 24,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "0a1eb330a326b93688ca757c2e16cc3ad59f206517156cf19151404555e0f10c",
+            "static_bundles": 8356,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 24,
+              "issues": {
+                "alu": 27,
+                "flow": 24,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 24.0,
+            "branches": 194,
+            "cycles": 24,
+            "deterministic": 0.00045333340000001227,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 26,
+              "native-gather": 24,
+              "native-wide-promoted": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 24,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "f9d51817040e20468508faff4c755955f9d0b502bdb7ab64186e662ceb3a19f3",
+            "static_bundles": 8354,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 24,
+              "issues": {
+                "alu": 27,
+                "flow": 24,
+                "load": 15,
+                "store": 0,
+                "valu": 30
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        20
+      ],
+      "case": "g1-flow20",
+      "entry_conditions": "common-resident",
+      "groups": 1,
+      "layout": "local8",
+      "source_sha256": {
+        "native-chain-promoted": "de0a75c7b22e209e43914d9b8d453d721d3efb16c4e3016a1f4fb26460a0b611",
+        "native-gather": "a2f4bbb8848f2f8b05240e541524c57b9bdd7da97b69b1ca4b55335694d39fe7",
+        "native-wide-promoted": "92565b117d4d9781d08f99166ddf7c5dbb9881bd0d339a22fdd2899f7000d9ad"
+      },
+      "union": {
+        "best_verified_cycles": 24,
+        "bound": 24.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-gather",
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 8192,
+        "families": 2,
+        "groups": 1,
+        "prefix_counterexample": "unsat"
+      }
+    },
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 24.0,
+            "branches": 7819,
+            "cycles": 24,
+            "deterministic": 0.8010239149280092,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 24,
+                "flow": 24,
+                "load": 24,
+                "store": 0,
+                "valu": 33
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                24
+              ],
+              "path_issues": [
+                [
+                  24,
+                  33,
+                  24,
+                  0,
+                  24
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "fb35fe39602bc7e176f042e9e3bb92a8124cb332325f6e254c1ca907cadafbe8",
+            "static_bundles": 24
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 26.0,
+            "branches": 2446,
+            "cycles": 26,
+            "deterministic": 0.7688943375998202,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 26
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 4,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 26,
+                "load": 24,
+                "store": 0,
+                "valu": 32
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                26
+              ],
+              "path_issues": [
+                [
+                  27,
+                  32,
+                  24,
+                  0,
+                  26
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 26,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 26,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 26,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 26,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "864a135cce2a4503ac8efe907790638281a55e95babaef7016b4d0217bbfbb1c",
+            "static_bundles": 419
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 24.0,
+            "branches": 2281,
+            "cycles": 24,
+            "deterministic": 0.6265592745998649,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 24,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "3a76ef7ae09b2974054d800d584ff65f8f241fb030935f5993e2ca2395809e37",
+            "static_bundles": 8354,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 24,
+              "issues": {
+                "alu": 27,
+                "flow": 24,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 24.0,
+            "branches": 223,
+            "cycles": 24,
+            "deterministic": 0.0005177968000000144,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 26,
+              "native-gather": 24,
+              "native-wide-promoted": 24
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 2,
+              "issue_counts": {
+                "alu": 27,
+                "flow": 24,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 24,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 24,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "a84e996e42e99f9af9276a1967cd554f003fa0870dc5dccb284f6f38c7dfa507",
+            "static_bundles": 8354,
+            "symbolic": {
+              "case_families": 2,
+              "cycles": 24,
+              "issues": {
+                "alu": 27,
+                "flow": 24,
+                "load": 23,
+                "store": 0,
+                "valu": 34
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 126,
+              "solver_queries": 1,
+              "static_cases": 8192,
+              "status": "PROVED",
+              "symbolic_equalities": 2
+            }
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        20
+      ],
+      "case": "g1-flow20",
+      "entry_conditions": "arm-setup-paid",
+      "groups": 1,
+      "layout": "local8",
+      "source_sha256": {
+        "native-chain-promoted": "bfe9101b078c10625c491893377a31c3451d5902f63f89a0fba520d92c55b935",
+        "native-gather": "3029dd0fd22f9d6afaf258673c24484122a23500e6404617e0b2c2ff7d9ce9de",
+        "native-wide-promoted": "b59a5520c3478c7ba203a40347af2a887abf9f6cdd3df531641d7ba351fc37b2"
+      },
+      "union": {
+        "best_verified_cycles": 24,
+        "bound": 24.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-gather",
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 8192,
+        "families": 2,
+        "groups": 1,
+        "prefix_counterexample": "unsat"
+      }
+    },
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 62.0,
+            "branches": 138299,
+            "cycles": 62,
+            "deterministic": 1.4233375018697514,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 62
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 96,
+                "flow": 16,
+                "load": 124,
+                "store": 0,
+                "valu": 68
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                62
+              ],
+              "path_issues": [
+                [
+                  96,
+                  68,
+                  124,
+                  0,
+                  16
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 62,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 62,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 62,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 62,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "4ec695058ced5e89983b5f42c73e8b9c1cf8d01a57ee0dd2e4bb136550d8a93f",
+            "static_bundles": 62
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 48.0,
+            "branches": 2267,
+            "cycles": 48,
+            "deterministic": 0.014146808049474891,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 48
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 16,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 21,
+                "load": 95,
+                "store": 0,
+                "valu": 80
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                48
+              ],
+              "path_issues": [
+                [
+                  99,
+                  80,
+                  95,
+                  0,
+                  21
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "4032a462350f099280c1068315b13f2d5514f99249da2cd1de1fb994b3f27e25",
+            "static_bundles": 1259
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 48.0,
+            "branches": 1274,
+            "cycles": 48,
+            "deterministic": 0.004853348173393055,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 48
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 8,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 13,
+                "load": 95,
+                "store": 0,
+                "valu": 84
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "e9108dffdb47430bf3b8242f3d95dfd065a16a39d42d9dc67edcce070c5dd682",
+            "static_bundles": 33010,
+            "symbolic": {
+              "case_families": 8,
+              "cycles": 48,
+              "issues": {
+                "alu": 99,
+                "flow": 13,
+                "load": 95,
+                "store": 0,
+                "valu": 84
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 320,
+              "solver_queries": 1,
+              "static_cases": 32768,
+              "status": "PROVED",
+              "symbolic_equalities": 8
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 48.0,
+            "branches": 807,
+            "cycles": 48,
+            "deterministic": 0.0024595858000000196,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 48,
+              "native-gather": 62,
+              "native-wide-promoted": 48
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 16,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 21,
+                "load": 95,
+                "store": 0,
+                "valu": 80
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                48
+              ],
+              "path_issues": [
+                [
+                  99,
+                  80,
+                  95,
+                  0,
+                  21
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "23f8137adc53ba15f70dc17fd5b6702c5e2531ce3391724f19e9cb613f7e63ac",
+            "static_bundles": 1243
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        80,
+        0
+      ],
+      "case": "g4-load",
+      "entry_conditions": "common-resident",
+      "groups": 4,
+      "layout": "frozen7",
+      "source_sha256": {
+        "native-chain-promoted": "4b5600d7290ea9b3b083e950bf12108716b853324a34b75da7d25b0ed18d25c6",
+        "native-gather": "11851dd8fde905cfac8a125e7ef1643a2d954c5c3e01802b6914ed54be05fa2b",
+        "native-wide-promoted": "8c86aff862b2af3fbdcfaa7838a272290cea14873e4a89276448d799802ac034"
+      },
+      "union": {
+        "best_verified_cycles": 48,
+        "bound": 48.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-chain-promoted",
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 32768,
+        "families": 8,
+        "groups": 4,
+        "prefix_counterexample": "unsat"
+      }
+    },
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 64.0,
+            "branches": 95563,
+            "cycles": 64,
+            "deterministic": 0.5277008239435327,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 64
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 96,
+                "flow": 16,
+                "load": 128,
+                "store": 0,
+                "valu": 72
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                64
+              ],
+              "path_issues": [
+                [
+                  96,
+                  72,
+                  128,
+                  0,
+                  16
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 64,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 64,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 64,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 64,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "aa9a1cd43acff0df4b34f5398ebea8638fbada4d8d73489181c9a6009146fdab",
+            "static_bundles": 64
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 58.0,
+            "branches": 75033,
+            "cycles": 58,
+            "deterministic": 1.248692123977799,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 58
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 16,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 21,
+                "load": 116,
+                "store": 0,
+                "valu": 86
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                58
+              ],
+              "path_issues": [
+                [
+                  99,
+                  86,
+                  116,
+                  0,
+                  21
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 58,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 58,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 58,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 58,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "bf4608b7ccf5c2a1daffb9cee97fbfca5118734d85e30743d2b6369aa210ab4d",
+            "static_bundles": 1251
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 55.0,
+            "branches": 62158,
+            "cycles": 55,
+            "deterministic": 0.5078424943041513,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 55
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 8,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 13,
+                "load": 109,
+                "store": 0,
+                "valu": 91
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 55,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 55,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 55,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 55,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "ca461affb684b9d8b37d978b02e8b36d948c01da2ea059562eb4637ea44bf6e8",
+            "static_bundles": 33015,
+            "symbolic": {
+              "case_families": 8,
+              "cycles": 55,
+              "issues": {
+                "alu": 99,
+                "flow": 13,
+                "load": 109,
+                "store": 0,
+                "valu": 91
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 320,
+              "solver_queries": 1,
+              "static_cases": 32768,
+              "status": "PROVED",
+              "symbolic_equalities": 8
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 55.0,
+            "branches": 109049,
+            "cycles": 55,
+            "deterministic": 1.6408598088757045,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 58,
+              "native-gather": 64,
+              "native-wide-promoted": 55
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 8,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 13,
+                "load": 109,
+                "store": 0,
+                "valu": 91
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 55,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 55,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 55,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 55,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "47d841e9c96b1be7b8dd319c285ced1c0ffda863960681dab6a664f830eeaae0",
+            "static_bundles": 33000,
+            "symbolic": {
+              "case_families": 8,
+              "cycles": 55,
+              "issues": {
+                "alu": 99,
+                "flow": 13,
+                "load": 109,
+                "store": 0,
+                "valu": 91
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 320,
+              "solver_queries": 1,
+              "static_cases": 32768,
+              "status": "PROVED",
+              "symbolic_equalities": 8
+            }
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        80,
+        0
+      ],
+      "case": "g4-load",
+      "entry_conditions": "arm-setup-paid",
+      "groups": 4,
+      "layout": "frozen7",
+      "source_sha256": {
+        "native-chain-promoted": "c31105782e8b8b34a8e16788d9d317996e485695b7dfdb2eabfc952b1cfe9457",
+        "native-gather": "f7d1d0e00645729c510c4d627250949d11f4e5a7f128a3b0ca6f1700772a3e37",
+        "native-wide-promoted": "c916445d4890d16650bea708d5acf606dbbc96a6fc4874706939afe1a126833e"
+      },
+      "union": {
+        "best_verified_cycles": 55,
+        "bound": 55.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 32768,
+        "families": 8,
+        "groups": 4,
+        "prefix_counterexample": "unsat"
+      }
+    },
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 62.0,
+            "branches": 138299,
+            "cycles": 62,
+            "deterministic": 1.4233375018697514,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 62
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 96,
+                "flow": 16,
+                "load": 124,
+                "store": 0,
+                "valu": 68
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                62
+              ],
+              "path_issues": [
+                [
+                  96,
+                  68,
+                  124,
+                  0,
+                  16
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 62,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 62,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 62,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 62,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "bc8eb34d0b42c9f9e8d1a70b27d5ec51b0a5e7b6d49dd46014a4c2c326284844",
+            "static_bundles": 62
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 48.0,
+            "branches": 2267,
+            "cycles": 48,
+            "deterministic": 0.014146808049474891,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 48
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 16,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 21,
+                "load": 95,
+                "store": 0,
+                "valu": 80
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                48
+              ],
+              "path_issues": [
+                [
+                  99,
+                  80,
+                  95,
+                  0,
+                  21
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "85d1b28ca3fb08d06e6f0d33c208b473a4c204d2bfcc25bde93c4832139a031c",
+            "static_bundles": 1259
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 48.0,
+            "branches": 1274,
+            "cycles": 48,
+            "deterministic": 0.004853348173393055,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 48
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 8,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 13,
+                "load": 95,
+                "store": 0,
+                "valu": 84
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "eb166cbefc70eeb9a6e8e3e5ffc6eb6cd8c409e886dccbb1facd88bc44affdb4",
+            "static_bundles": 33010,
+            "symbolic": {
+              "case_families": 8,
+              "cycles": 48,
+              "issues": {
+                "alu": 99,
+                "flow": 13,
+                "load": 95,
+                "store": 0,
+                "valu": 84
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 320,
+              "solver_queries": 1,
+              "static_cases": 32768,
+              "status": "PROVED",
+              "symbolic_equalities": 8
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 48.0,
+            "branches": 807,
+            "cycles": 48,
+            "deterministic": 0.0024595858000000196,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 48,
+              "native-gather": 62,
+              "native-wide-promoted": 48
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 16,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 21,
+                "load": 95,
+                "store": 0,
+                "valu": 80
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                48
+              ],
+              "path_issues": [
+                [
+                  99,
+                  80,
+                  95,
+                  0,
+                  21
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 48,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 48,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "35988c1716de922be4767272a0cd6a5d6f94068dcc6b9d8c2971e03452ab252f",
+            "static_bundles": 1243
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        80,
+        0
+      ],
+      "case": "g4-load",
+      "entry_conditions": "common-resident",
+      "groups": 4,
+      "layout": "local8",
+      "source_sha256": {
+        "native-chain-promoted": "5bf561add7f79a3c96cf07dc4aafcae3da06885a190bcf55294d231a3852c51a",
+        "native-gather": "bc0a5a169a009e5cc7d804b29585dd3480e3036e09d9a1ea8f3b4c027259a225",
+        "native-wide-promoted": "bd7c181187adacf1ce174bcac9390be1a05e91442cb57938b0efd24095c27061"
+      },
+      "union": {
+        "best_verified_cycles": 48,
+        "bound": 48.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-chain-promoted",
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 32768,
+        "families": 8,
+        "groups": 4,
+        "prefix_counterexample": "unsat"
+      }
+    },
+    {
+      "arms": [
+        {
+          "arm": "native-gather",
+          "solver": {
+            "bound": 64.0,
+            "branches": 95563,
+            "cycles": 64,
+            "deterministic": 0.5277008239435327,
+            "implementation": "native-gather",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-gather": 64
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 0,
+              "issue_counts": {
+                "alu": 96,
+                "flow": 16,
+                "load": 128,
+                "store": 0,
+                "valu": 72
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                64
+              ],
+              "path_issues": [
+                [
+                  96,
+                  72,
+                  128,
+                  0,
+                  16
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 64,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 64,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 64,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 64,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "52f44077daf3a8b4b375e5281bbb5b38905bd9f7bce92fa7bab02d9b7fd0c5b6",
+            "static_bundles": 64
+          }
+        },
+        {
+          "arm": "native-chain-promoted",
+          "solver": {
+            "bound": 58.0,
+            "branches": 75033,
+            "cycles": 58,
+            "deterministic": 1.248692123977799,
+            "implementation": "native-chain-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 58
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 16,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 21,
+                "load": 116,
+                "store": 0,
+                "valu": 86
+              },
+              "status": "checked"
+            },
+            "cfg": {
+              "cycles": [
+                58
+              ],
+              "path_issues": [
+                [
+                  99,
+                  86,
+                  116,
+                  0,
+                  21
+                ]
+              ],
+              "status": "PROVED"
+            },
+            "physical_replays": [
+              {
+                "cycles": 58,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 58,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 58,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 58,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "28f852f95568e64ba2ec31f0928278f3f9e997bbe01d4070c2d0c04bf9097159",
+            "static_bundles": 1251
+          }
+        },
+        {
+          "arm": "native-wide-promoted",
+          "solver": {
+            "bound": 55.0,
+            "branches": 62158,
+            "cycles": 55,
+            "deterministic": 0.5078424943041513,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-wide-promoted": 55
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 8,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 13,
+                "load": 109,
+                "store": 0,
+                "valu": 91
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 55,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 55,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 55,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 55,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "8042811853b5ef37243602e504082c01ffff912d3fc0883778e1456074ce95e4",
+            "static_bundles": 33015,
+            "symbolic": {
+              "case_families": 8,
+              "cycles": 55,
+              "issues": {
+                "alu": 99,
+                "flow": 13,
+                "load": 109,
+                "store": 0,
+                "valu": 91
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 320,
+              "solver_queries": 1,
+              "static_cases": 32768,
+              "status": "PROVED",
+              "symbolic_equalities": 8
+            }
+          }
+        },
+        {
+          "arm": "open",
+          "solver": {
+            "bound": 55.0,
+            "branches": 109049,
+            "cycles": 55,
+            "deterministic": 1.6408598088757045,
+            "implementation": "native-wide-promoted",
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain-promoted": 58,
+              "native-gather": 64,
+              "native-wide-promoted": 55
+            }
+          },
+          "witness": {
+            "calendar": {
+              "indirect_families": 8,
+              "issue_counts": {
+                "alu": 99,
+                "flow": 13,
+                "load": 109,
+                "store": 0,
+                "valu": 91
+              },
+              "status": "checked"
+            },
+            "physical_replays": [
+              {
+                "cycles": 55,
+                "machine": "local",
+                "seed": 0
+              },
+              {
+                "cycles": 55,
+                "machine": "frozen",
+                "seed": 0
+              },
+              {
+                "cycles": 55,
+                "machine": "local",
+                "seed": 67
+              },
+              {
+                "cycles": 55,
+                "machine": "frozen",
+                "seed": 67
+              }
+            ],
+            "sha256": "dec76b1a672e024c3bea48f5dd4765fb8127a657c54cd1669009dd9a14922b58",
+            "static_bundles": 33000,
+            "symbolic": {
+              "case_families": 8,
+              "cycles": 55,
+              "issues": {
+                "alu": 99,
+                "flow": 13,
+                "load": 109,
+                "store": 0,
+                "valu": 91
+              },
+              "memory_writes": 0,
+              "scratch_live_outs": 320,
+              "solver_queries": 1,
+              "static_cases": 32768,
+              "status": "PROVED",
+              "symbolic_equalities": 8
+            }
+          }
+        }
+      ],
+      "background": [
+        0,
+        0,
+        80,
+        0
+      ],
+      "case": "g4-load",
+      "entry_conditions": "arm-setup-paid",
+      "groups": 4,
+      "layout": "local8",
+      "source_sha256": {
+        "native-chain-promoted": "8c4f60a5ae68290d65ff1c4eb5404cab9d7aa72fefe9aaa9ded6e0681496359b",
+        "native-gather": "5e4d19fa125cdf8cf8769933c7353c2c877b6858f257a9c39cae4dc9ac1d50e3",
+        "native-wide-promoted": "956ec0c31adbcfaf2106be6fe208c984cbc4073f030bd095ba86370e421e66cf"
+      },
+      "union": {
+        "best_verified_cycles": 55,
+        "bound": 55.0,
+        "optimal": true,
+        "witness_arms": [
+          "native-wide-promoted",
+          "open"
+        ]
+      },
+      "wide_source_proof": {
+        "cases": 32768,
+        "families": 8,
+        "groups": 4,
+        "prefix_counterexample": "unsat"
+      }
+    }
+  ],
+  "seed": 0,
+  "window_prices": true,
+  "workers": 1
+}
