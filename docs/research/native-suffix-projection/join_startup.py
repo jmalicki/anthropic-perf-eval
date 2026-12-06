@@ -29,8 +29,8 @@ def load_startup():
     return symbols, values, resources, loads, source[-1]
 
 
-def setup():
-    head_symbols, head_values, head_use, head_work, tasks = load_startup()
+def setup(startup=None):
+    head_symbols, head_values, head_use, head_work, tasks = load_startup() if startup is None else startup
     raw = tail.read_model(SOURCE)
     model, _, *data = tail.build(raw, 10, (HERE / "k5-reverse-zero-seed.json").read_bytes())
     prior = json.loads(gzip.decompress((HERE / "k5-reverse-w10-zero-witness.json.gz").read_bytes()))
