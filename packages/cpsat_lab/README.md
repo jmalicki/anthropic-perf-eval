@@ -51,6 +51,7 @@ Start with an implication you expect the model to discover. Establish that it ho
 | Can two optional groups fit between movable issue dates? | [Optional resource windows](docs/optional-windows.md) | Source resource members and guarded precedence paths proving an extra issue tick. |
 | Can all implementations imply a common resource bottleneck through different precedence paths? | [Choice-conditioned timing windows](docs/choice-windows.md) | A source-bound lower bound on the end clock, with the qualifying resource members and choice rows. |
 | Can a window overload be exposed as one capacity row? | [Unit-window cover](docs/window-cover.md) | The selected cumulative members, their presence and window indicators, and the implied capacity row. |
+| Which unit-job assignments can reach maximum service under port capacities? | [Capacity matching](docs/capacity-matching.md) | A Hall-deficient job cohort and the choices supported at maximum cardinality. |
 | Does exposing the deduction help CP-SAT close the gap? | [Paired proof effort](docs/proof.md) | Equal-budget solves with the original objectives, incumbents, bounds and deterministic effort. |
 
 For the service example, try the following after exporting the models.
