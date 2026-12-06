@@ -170,7 +170,10 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                     # false arm being zero. An opaque encoding can also have
                     # implicit operands that the exported source list omits.
                     shape = (op.get("select_fma_vector_ops"), op.get("select_fma_slot_offset"))
-                    if shape not in ((2, 1), (1, 0)):
+                    # A cached delta may alias an explicit arm. The export
+                    # lists only encoding-exclusive dependencies, so it cannot
+                    # prove the identity of a shared delta in the (1, 0) form.
+                    if shape != (2, 1):
                         require_shift_zero(b)
                 if a != b:
                     model.add(offsets[a] == offsets[b])
