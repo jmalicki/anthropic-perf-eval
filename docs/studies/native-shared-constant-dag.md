@@ -35,10 +35,13 @@ The full graded plan with the default shifts and no separate Boolean FMA offers 
 
 A separate forced check fixes the 16,896 derivation, the other group to its original arm, the original binary encoding decisions and body clocks at or after tick 24. With the horizon fixed to 883, CP-SAT finds a feasible assignment at 0.0121642 deterministic units. Native replay checks all 71,181 coordinates against the exact open model, SHA-256 `b9d2468095b39b7cbc5a2c3633b88a0b44627476955c3f27705f2e02a896de89`, then lowers the shift at tick 5. The result issues 1,654 LOADs. ALU, VALU, FLOW and STORE totals match the original. The complete symbolic memory check and eight full reference and frame replays pass. The forced tape's ordered instruction SHA-256 is `af83fcad8a18164812ee408ab629b8e57eab21fd1b3be6fb7acd67333437915b`.
 
-After reconciliation with the materialization parent, the native backend
-exported the same full open model byte-for-byte. It checked the archived
-forced assignment again and emitted the same 883-cycle tape. Symbolic
-lowering and all eight reference and frame replays passed on the new build.
+On merged main at `32c03f3c`, the native backend exported the same full
+open model byte-for-byte. It checked all 71,181 coordinates of the archived
+forced assignment and emitted the same 883-cycle tape. The new build also
+reproduced all six reduced solver rows and both 53-cycle calibration results.
+Symbolic lowering and eight reference and frame replays of each compiled tape
+passed on the two ABI layouts. The transitive-order test from the parent now
+also exercises the shared-DAG offer path.
 
 ## Reproduce
 
