@@ -18,6 +18,7 @@
         "store": 103
       },
       "dataflow": true,
+      "declared_memory_contract": "graded",
       "physical": true,
       "physical_summary": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 184 changed/184 written; values 256 changed/256 written; extra_room 0 changed/0 written",
       "peak": 1362,
@@ -49,7 +50,8 @@
         "lb_cycles": null,
         "lb_scope": null
       },
-      "physical_sha256": "5e9908efd1715b0e6dcba385ab734cb22fcc539ddc9d7c40f62fd27c0e578d5a"
+      "kernel_sha256": "f6019d41886669309961756b1ade74607fb90f2d260ed06057c186674e70e2c1",
+      "tape_sha256": "216c671c14491d3ef6b2da5fec8949e40453f799de43a1878a4584b17d7d81b1"
     },
     {
       "arm": "forced",
@@ -63,6 +65,7 @@
         "store": 103
       },
       "dataflow": true,
+      "declared_memory_contract": "graded",
       "physical": true,
       "physical_summary": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 184 changed/184 written; values 256 changed/256 written; extra_room 0 changed/0 written",
       "peak": 1209,
@@ -89,7 +92,8 @@
         "lb_cycles": null,
         "lb_scope": null
       },
-      "physical_sha256": "bfe381e0bbcf537ec506bc75c1a049bc3c09b796e3dc777af1d67e0518f13b50"
+      "kernel_sha256": "87c962cadf88bf10f6ad63fafc5d3e31728780f174369a735660bd4cf18beb74",
+      "tape_sha256": "e67e86cbb0e6e2ab2037f8ec99e2e036e1dec1954e0bf8206749dc3c3ece5dfc"
     },
     {
       "arm": "open",
@@ -103,6 +107,7 @@
         "store": 103
       },
       "dataflow": true,
+      "declared_memory_contract": "graded",
       "physical": true,
       "physical_summary": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 184 changed/184 written; values 256 changed/256 written; extra_room 0 changed/0 written",
       "peak": 1366,
@@ -134,7 +139,8 @@
         "lb_cycles": null,
         "lb_scope": null
       },
-      "physical_sha256": "2d89c376804c9e0694326dc114d969864144355fe9d73b7c28a6c35a9edbdd59"
+      "kernel_sha256": "155674a7eb27e10db1ea6a85842ad59eb3e62f678b16abfce0ca1c2cf0a4d992",
+      "tape_sha256": "d4774b13a850f7c0d32f887035feb5225736ecbca1a733d8d1199ad573e0567a"
     }
   ],
   "reduced_native_cpsat": [
@@ -173,6 +179,29 @@
       "alu_issues": 24,
       "deterministic_budget": 1,
       "deterministic_time": 0.005037533
+    }
+  ],
+  "full_native_cpsat": [
+    {
+      "arm": "original",
+      "deterministic_budget": 1.0,
+      "status": "Unknown",
+      "deterministic_time": 1.0006612012111697,
+      "incumbent": null
+    },
+    {
+      "arm": "forced",
+      "deterministic_budget": 1.0,
+      "status": "Unknown",
+      "deterministic_time": 1.0115466012059988,
+      "incumbent": null
+    },
+    {
+      "arm": "open",
+      "deterministic_budget": 1.0,
+      "status": "Unknown",
+      "deterministic_time": 1.0018194771987041,
+      "incumbent": null
     }
   ]
 }

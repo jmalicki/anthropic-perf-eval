@@ -71,3 +71,10 @@ its unused vector broadcast. The forced tape's net physical ALU count drops
 from 10,867 to 10,835 because the greedy scheduler also changes VALU shifts.
 The subtraction avoided by the direct FMA is a possible encoding cost.
 The measured original tape selects VSELECT at every rewritten site.
+
+The whole-kernel CP-SAT probes used one worker, seed 0 and a cap of one
+deterministic unit per arm. All returned `Unknown` without an incumbent.
+Consumed deterministic time was 1.000661 original, 1.011547 forced and
+1.001819 open. The [receipt](receipt.json) records the actual deterministic
+times, the declared graded contract and separate digests for each kernel
+file and instruction tape.
