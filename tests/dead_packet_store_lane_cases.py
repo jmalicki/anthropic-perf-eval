@@ -37,7 +37,7 @@ def test_preserves_observable_index_output_and_address_reads():
 
 
 def test_rejects_wrong_shape():
-    with pytest.raises(ValueError, match="node count"):
+    with pytest.raises(ValueError, match="n_nodes=.*conflicts with benchmark header"):
         lower(fixture() | {"n_nodes": 999})
 
 
@@ -215,6 +215,44 @@ def test_vector_load_bound_includes_the_full_width():
         lower(tape, transitive=True)
 
 
+@pytest.mark.parametrize("field", ["live_ins", "live_outs"])
+def test_retirement_refuses_subprogram_scratch_boundaries(field):
+    tape = overwritten_lane() | {"subprogram": {field: {"v25_s": 25}}}
+    with pytest.raises(ValueError, match="subprogram scratch boundaries"):
+        lower(tape, transitive=True)
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"run_options": {"forest_height": 4}},
+        {"memory_contract": {"preconditions": {"header-matches-shape": {"n_nodes": 31}}}},
+        {"run_options": {"memory_contract": {"preconditions": {"header-matches-shape": {"n_nodes": 31}}}}},
+    ],
+)
+def test_retirement_checks_all_benchmark_shape_declarations(metadata):
+    with pytest.raises(ValueError, match="conflicts with benchmark header"):
+        lower(overwritten_lane() | metadata, transitive=True)
+
+
+def test_retirement_cli_preserves_unsupported_subprogram(tmp_path, capsys, monkeypatch):
+    import json
+    import sys
+
+    from scripts.research.dead_packet_store_lanes import main
+
+    tape = overwritten_lane() | {"subprogram": {"live_outs": {"v25_s": 25}}}
+    source = tmp_path / "input.json"
+    out = tmp_path / "output.json"
+    source.write_text(json.dumps(tape))
+    monkeypatch.setattr(
+        sys, "argv", ["dead_packet_store_lanes", str(source), str(out), "--transitive", "--allow-unsupported"]
+    )
+    main()
+    assert json.loads(out.read_text()) == tape
+    assert "subprogram scratch boundaries" in json.loads(capsys.readouterr().out)["skipped"]
+
+
 def sparse_splat(*, full_alu=False):
     from problem import SLOT_LIMITS
 
@@ -289,3 +327,51 @@ def test_generator_records_partial_splat_proof():
     assert receipt["copied"] == 1
     assert receipt["parent_instruction_sha256"] == physical_instruction_sha256(tape["instrs"])
     assert receipt["result_instruction_sha256"] == physical_instruction_sha256(result)
+
+
+def test_partial_splat_does_not_assume_scratch_live_out_is_dead(tmp_path, capsys, monkeypatch):
+    import json
+    import sys
+
+    from scripts.research.partial_splat import lower as lower_splats, main
+
+    tape = sparse_splat() | {"subprogram": {"live_outs": {"v17_s": 17}}}
+    with pytest.raises(ValueError, match="subprogram scratch boundaries"):
+        lower_splats(tape)
+    source = tmp_path / "input.json"
+    out = tmp_path / "output.json"
+    source.write_text(json.dumps(tape))
+    monkeypatch.setattr(sys, "argv", ["partial_splat", str(source), str(out), "--allow-unsupported"])
+    main()
+    assert json.loads(out.read_text()) == tape
+    assert "subprogram scratch boundaries" in json.loads(capsys.readouterr().out)["skipped"]
+
+
+def test_partial_splat_checks_declared_header_before_proving_lane_demand():
+    from scripts.research.partial_splat import lower as lower_splats
+    from solver.memory_contract.benchmark import perfect_tree_shape
+    from upstream.tests import frozen_problem
+
+    tape = sparse_splat()
+    tape["instrs"] = [
+        {"load": [["const", 1, 14], ["const", 2, 15]]},
+        {"load": [["const", 7, 19], ["const", 9, 1]]},
+        {"valu": [["vbroadcast", 16, 7]], "load": [["load", 3, 9]]},
+        {"store": [["store", 1, 16], ["store", 2, 17]]},
+        {"store": [["store", 3, 24]]},
+    ]
+    expected = perfect_tree_shape(3, 8, 1)
+    compatible = {"preconditions": {"header-matches-shape": expected}}
+    assumed, _ = lower_splats(tape | {"run_options": expected | {"memory_contract": compatible}})
+    assert assumed["instrs"][2]["alu"] == [["|", 16, 7, 7]]
+    actual_shape = perfect_tree_shape(4, 8, 1)
+    tree = frozen_problem.Tree(4, [0] * 31)
+    inp = frozen_problem.Input([0] * 8, [0] * 8, 1)
+    memory = frozen_problem.build_mem_image(tree, inp)
+    for code, expected in [(tape["instrs"], 19), (assumed["instrs"], 0)]:
+        machine = frozen_problem.Machine(memory.copy(), code, frozen_problem.DebugInfo({}))
+        machine.run()
+        assert machine.mem[15] == expected
+    contract = {"preconditions": {"header-matches-shape": actual_shape}}
+    with pytest.raises(ValueError, match="conflicts with benchmark header"):
+        lower_splats(tape | {"run_options": {"memory_contract": contract}})

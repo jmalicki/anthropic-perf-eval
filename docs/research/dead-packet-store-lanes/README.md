@@ -6,7 +6,7 @@
 
 On the 889-cycle [pooled tape](https://github.com/jmalicki/anthropic-perf-eval/pull/767), the direct VSTORE screen below retired zero issues from 656 candidates. The compiler stage retired one scalar ALU, two VALU, nine FLOW and one immediate LOAD, saving all 17 arithmetic lanes identified in the [store-retirement study](https://github.com/jmalicki/anthropic-perf-eval/pull/771). It kept 2,315 memory events and 768 written words on both layouts. All load accesses were proved in bounds. The resulting instruction SHA-256 is `ec93390cc2695563436845c8fdda772740becb1a08f6f8ddae08be31782cc13a`. All eight whole-memory replays at seeds 1, 67, 123 and 9241 on the two ABIs stayed at 889 cycles.
 
-To apply the same proof to a saved straight-line kernel JSON, invoke `python -m scripts.research.dead_packet_store_lanes INPUT OUTPUT --transitive`. Set `values_only` to `false` in the input to use the compiler stage's full-memory observation.
+To apply the same proof to a saved straight-line kernel JSON, invoke `python -m scripts.research.dead_packet_store_lanes INPUT OUTPUT --transitive`. Set `values_only` to `false` in the input to use the compiler stage's full-memory observation. The standalone proof requires matching benchmark shape declarations and a whole-kernel tape without a scratch live-in or live-out contract.
 
 ### Partial broadcasts
 

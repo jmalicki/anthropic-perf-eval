@@ -13,6 +13,7 @@ from scripts.research.affine_select_repack import issue, layouts, read_json
 from scripts.research.constant_issue_repair import checked_ops
 from scripts.research.prefix_slice import _image
 from scripts.research.public_batch_slice import word_effects
+from solver.memory_contract.benchmark import perfect_tree_shape, require_matching_shape
 from upstream.tests import frozen_problem as frozen
 from verification.kernel_dataflow import _WrittenMemory
 from verification.memory_alias import AliasTerms
@@ -190,11 +191,25 @@ def dead_output_labels(tape, ops, labels):
     return dead
 
 
-def checked_tape(tape):
-    validate_straight_line_tape(tape["instrs"])
+def check_tape_metadata(tape):
+    options = tape.get("run_options")
+    if options is not None and not isinstance(options, dict):
+        raise ValueError("physical tape run_options must be an object")
+    for metadata in (tape, options or {}):
+        if metadata.get("subprogram") is not None or any(
+            metadata.get(key)
+            for key in ("subprogram_json", "subprogram_live_ins", "subprogram_live_outs", "live_ins", "live_outs")
+        ):
+            raise ValueError("subprogram scratch boundaries are outside the whole-kernel proof")
     frozen_layout, _ = layouts(tape, require_complete=True)
-    if "n_nodes" in tape and (type(tape["n_nodes"]) is not int or tape["n_nodes"] != frozen_layout.n_nodes):
-        raise ValueError("node count disagrees with forest height")
+    expected = perfect_tree_shape(frozen_layout.forest_height, frozen_layout.batch_size, frozen_layout.rounds)
+    require_matching_shape(expected, tape, "physical tape")
+    require_matching_shape(expected, options or {}, "physical tape run_options")
+
+
+def checked_tape(tape):
+    check_tape_metadata(tape)
+    validate_straight_line_tape(tape["instrs"])
     return checked_ops(tape)
 
 
