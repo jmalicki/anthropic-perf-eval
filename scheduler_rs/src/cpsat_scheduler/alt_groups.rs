@@ -575,13 +575,14 @@ impl Expansion {
         })
     }
 
-    /// Shared SUB timing and scratch model reads fixed SSA definitions. Those
-    /// definitions must remain present under every group choice.
-    #[cfg(feature = "cpsat")]
+    /// Canonical scratch owner of a selected scalar output lane.
     pub(crate) fn output_owner(&self, value: VReg) -> VReg {
         self.lane_owners.get(&value).copied().unwrap_or(value)
     }
 
+    /// Shared SUB timing and scratch model reads fixed SSA definitions. Those
+    /// definitions must remain present under every group choice.
+    #[cfg(feature = "cpsat")]
     pub(crate) fn check_shared_subtractions(
         &self,
         groups: &[super::cse_groups::CseGroup],

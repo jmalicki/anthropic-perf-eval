@@ -425,29 +425,16 @@ impl PipelineContext {
         self.run_cpsat_after_unplaced()
     }
 
-    /// Enable joint scalar/packed gather choices for an ordinary whole-program solve.
+    /// Attach gather alternatives after ordinary hint preparation and barrier elision.
     #[cfg(feature = "cpsat")]
-    pub fn run_cpsat_with_gather_packing(&mut self, enable_dce: bool) -> Result<(), String> {
-        self.run_unplaced_pipeline(enable_dce)?;
-        self.offer_gather_pack_choices()?;
-        self.run_cpsat_after_unplaced()
-    }
-
-    /// Attach gather alternatives to an already prepared canonical unplaced program.
-    /// This also supports composition with another checked unplaced rewrite.
-    #[cfg(feature = "cpsat")]
-    pub fn offer_gather_pack_choices(&mut self) -> Result<usize, String> {
-        if self.subprogram.is_some()
-            || self.bounds.is_some()
-            || self.ops.iter().any(|op| op.cycle >= 0)
-            || !self.alt_groups.is_empty()
-        {
-            return Err("gather packing requires an unplaced whole program without other groups".into());
+    pub(crate) fn offer_gather_pack_choices(&mut self, first_free_vreg: u32) -> Result<usize, String> {
+        if self.subprogram.is_some() || self.ops.iter().any(|op| op.cycle >= 0) || !self.alt_groups.is_empty() {
+            return Err("gather packing requires unplaced whole-program operations without earlier groups".into());
         }
         let source = SsaProgram {
             ops: self.ops.clone(),
             vreg_def: self.vreg_def.clone(),
-            vreg_count: self.vreg_count,
+            vreg_count: self.vreg_count.max(first_free_vreg),
             const_alternatives: self.const_alternatives.clone(),
             zero_vreg: self.zero_vreg,
             vector_group_lanes: self.vector_group_lanes.clone(),

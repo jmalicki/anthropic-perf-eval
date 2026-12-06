@@ -1910,6 +1910,17 @@ impl SsaTickTockKernelBuilder {
                 return Err(error);
             }
         };
+        if cpsat_config.tuning.gather_pack_choice {
+            if window_probe_spec.is_some() {
+                return Err(KernelBuilderError::Other("gather packing requires a whole-kernel solve".into()));
+            }
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = ctx.offer_gather_pack_choices(first_vreg).map_err(KernelBuilderError::Other)?;
+            if verbose {
+                eprintln!("  Gather packing: {count} alternative sites");
+            }
+            ctx.transform_sites.push(("gather-pack-choice".into(), count));
+        }
         if cpsat_config.tuning.boolean_select_fma {
             if window_probe_spec.is_some() {
                 return Err(KernelBuilderError::Other(
@@ -2068,6 +2079,7 @@ impl SsaTickTockKernelBuilder {
         }
 
         if cpsat_result.alt_resolution.is_some() {
+            ctx.discard_unused_gather_pack_inputs();
             ctx.alt_groups.clear();
         }
 

@@ -79,7 +79,10 @@ pub(crate) fn discover(program: &SsaProgram) -> Result<Vec<GatherPack>, String> 
     let mut next_reg = program.vreg_count;
     let mut offers = Vec::new();
     for (&owner, words) in groups {
-        if defs.contains(&owner) || words.iter().any(|word| membership.get(word) != Some(&true)) {
+        if defs.contains(&owner)
+            || graph.is_kept_live(owner)
+            || words.iter().any(|word| membership.get(word) != Some(&true))
+        {
             continue;
         }
         let Some(positions) = words.iter().map(|&word| graph.def_index(word)).collect::<Option<Vec<_>>>() else {
@@ -116,6 +119,7 @@ pub(crate) fn discover(program: &SsaProgram) -> Result<Vec<GatherPack>, String> 
                 || !a.is_scalar()
                 || !b.is_scalar()
                 || op.live_out
+                || op.earliest_issue.is_some()
                 || op.trace_id.is_some()
                 || op.keep_live.is_some()
                 || op.delta_vreg.is_some()
@@ -313,6 +317,25 @@ mod tests {
         assert!(kept.iter().zip(&program.ops).all(|(a, b)| a.id == b.id && a.dest == b.dest && a.srcs == b.srcs));
         replay(&kept, &program.vreg_def, &keep_groups, false);
 
+        let forced = schedule_ssa_cpsat(
+            &program.ops,
+            base_config.clone(),
+            SsaCpsatHints {
+                alt_groups: Some(&groups),
+                vector_group_lanes: Some(&aliases),
+                fixed_alt_choices: Some(&[1]),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(forced.lb_cycles, Some(forced.makespan));
+        let forced_ops =
+            resolve(&expansion, &forced.cycle_assignments, forced.alt_resolution.as_ref().unwrap()).unwrap();
+        let forced_defs = forced_ops.iter().filter_map(|op| op.dest.map(|v| (v, op.id))).collect();
+        replay(&forced_ops, &forced_defs, &aliases, false);
+
         let mut open = schedule_ssa_cpsat(
             &program.ops,
             base_config,
@@ -323,6 +346,7 @@ mod tests {
         .unwrap();
         assert_eq!(open.lb_cycles, Some(open.makespan));
         assert_eq!(open.alt_resolution.as_ref().unwrap().chosen, vec![1]);
+        assert_eq!(open.makespan, forced.makespan);
         assert!(open.makespan < original.makespan);
         apply_resolution(
             &mut program.ops,
