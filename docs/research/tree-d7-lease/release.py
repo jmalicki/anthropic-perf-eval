@@ -94,7 +94,7 @@ def price(audit_dir, modes):
             }
             assert len(physical_retired) == len(retired)
             released = {word for word, readers in future.items() if readers <= physical_retired}
-            for offset in (3, 11):
+            for offset in (-5, 3, 11):
                 for header, alive in at_peak.items():
                     stages = json.loads((audit_dir / f"{name}-{header}+{offset}.json").read_text())
                     needed = {

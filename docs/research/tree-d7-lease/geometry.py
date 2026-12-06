@@ -94,8 +94,10 @@ def audit(code, dates, header, start, name, output=None):
                         continue
                     for j in range(n):
                         q = [memory[a + j] for a in v]
-                        if len(set(q)) == 1 and q[0].origin in band:
-                            word = q[0].origin
+                        header_word = next(iter(v)) + j if len(v) == 1 and next(iter(v)) + j < header else None
+                        exact = header_word if header_word is not None else q[0].origin
+                        if len(set(q)) == 1 and exact in band:
+                            word = exact
                             row = (t, i, j, len(v), dest + j, demand[t, dest] >> j & 1)
                             (masked if q[0].mask else reads)[word].append(row)
                             if len(v) == 1 and n == 8 and q[0].mask == 0:
@@ -274,12 +276,13 @@ def audit(code, dates, header, start, name, output=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", type=Path)
+    parser.add_argument("--offset", action="append", type=int, help="tree-relative start (repeatable)")
     args = parser.parse_args()
     if args.out_dir:
         args.out_dir.mkdir()
     sparse, dates = z.compose(s.executable, 3, 57)
     original = base.tape
-    for offset in (3, 11):
+    for offset in args.offset or (-5, 3, 11):
         for name, code, mapping in (("767", original, dict(enumerate(range(len(original))))), ("779", sparse, dates)):
             for header in (7, 8):
                 record = args.out_dir / f"{name}-{header}+{offset}.json" if args.out_dir else None

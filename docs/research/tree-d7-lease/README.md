@@ -37,6 +37,20 @@ A complete executable tape stages one duplicate D7 packet temporarily at Tree+[8
 
 The serialized witness takes 907 cycles with 10,520 ALU, 5,185 VALU, 1,720 LOAD, 861 FLOW and 623 STORE issues. Physical scratch replay checks 145,242 reaching operand words. Exact symbolic execution agrees on every potentially written final word, including the temporary packet's newly written footprint. Static protected-frame and eight reference replays pass on both headers.
 
+## Shift by one more packet
+
+With the demanded D7 words in lanes 1–3, staging from Tree−5 keeps every VLOAD in bounds. D5 anchors are `Tree−1+8k`, and 63 of them match the existing raw cursor class. The last staged word is Tree+506, below the R9 tail. On the original native address representation, the new D7 pointer is the old pointer minus 2,048 on both ABIs. The late R9 bias can absorb that single layout-wide correction.
+
+The original tape supplies all 512 exact words at some point, including the five leased header words in the initial VLOAD at absolute zero. Of those, 460 are available by the current stage writes. The 52 remaining captures cover Tree+203 through Tree+254. The fixed-date STORE matching places at most 57 packets before the first D7 gather. It reaches the same 57 even when a stage can advance to its original payload-ready tick and all original STORE holes and unlimited scratch lifetimes are granted. The missing seven need a changed capture or staging calendar rather than an additional source of raw tree data. The scratch-only optimistic requirement after D3/D5 release is 1,556 words at the original #779 peak, before holding additional unmodified header words for a full-width restore.
+
+The first packet has a separate full physical lease control. It writes the header and first raw tree words after setup. The one subsequent scalar LOAD of header field 4 becomes a read of the original cached header word. Two final VSTOREs restore the full header and early tree packs from the existing raw loads. Reallocating the two original VLOAD results avoids new scalar copies. The full symbolic check covers two existing VSTORE operands that retain their original scratch coordinates where they mix the old header result with other values. This control leaves the actual D7 gathers in the original slab. It runs in 906 serialized cycles with 1,719 LOADs, one fewer than the source, one additional FLOW, three additional STOREs and 145,234 checked scratch reads. Both ABIs pass exact symbolic final-memory, static frame and full reference replays.
+
+## Three-pack spill invoice
+
+For the Tree+3 analysis, the raw packets beginning at Tree+79, +87 and +95 can use Indices+80, +88 and +96, respectively. These raw values are all absent from still-live native scratch at the projected peak. The three physical eight-word spills give an optimistic scratch count of 1,535 at that peak after D3/D5 relocation. The early bank addresses can be formed with ordinary ALU XORs from already resident operands at ticks 35, 36 and 39. Three earlier STORE holes and late LOAD/STORE holes exist. The late bank addresses and tree restore addresses can use six FLOW immediates, with no address held across the peak. The projected resource invoice includes these six address operations, three spill STOREs, three reload LOADs, the separate new narrow-tail capture for Tree+3, and the actual tree restore stores. This is a local port-and-occupancy check; it leaves the full layout's raw conflicts and allocator resolution open.
+
+The Tree−5 layout presents an issue-budget route for those same six late FLOWs. Its R9 bias leaves are 509–512 on both ABIs. Four ALUs can generate them in the four original #779 rebase bundles using proven resident values 256, 1 and 2. Together with re-encoding the three existing stage-address FLOW operations as scalar ALU issues, that can fund the six spill and restore immediates. Replacing the three stage-address LOAD literals and the single header LOAD while adding three spill reloads gives a projected 1,719 LOADs. This arithmetic is conditional on the complete staging, address and scratch changes being scheduled together.
+
 ## Reproduce
 
 Run from the root of this checkout. Give the audit a new output directory.
@@ -48,4 +62,8 @@ PYTHONPATH=. python "$study/geometry.py" --out-dir "$audit"
 PYTHONPATH=. python "$study/exchange.py"
 PYTHONPATH=. python "$study/release.py" "$audit"
 PYTHONPATH=. python "$study/lease.py" "$audit"
+PYTHONPATH=. python "$study/header_lease.py"
+PYTHONPATH=. python "$study/stage_order.py" "$audit"
+PYTHONPATH=. python "$study/spill.py" "$audit"
+PYTHONPATH=. python "$study/bias.py"
 ```
