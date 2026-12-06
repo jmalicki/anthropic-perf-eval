@@ -9,8 +9,8 @@ from tempfile import TemporaryDirectory
 
 
 def exercise():
-    from scripts.narrow_gather_origins import certify, unplaced
-    from solver.gather_origins import narrow_ssa
+    from solver.gather_origins import narrow_ssa  # ortools: child process launched by test_narrow_ssa
+    from scripts.narrow_gather_origins import certify, unplaced, write_outputs  # ortools: child process launched by test_narrow_ssa
 
     # A shorter tree makes a formerly in-bounds eight-word read fault.
     opts = {"rounds": 1, "batch_size": 8, "forest_height": 2}
@@ -171,8 +171,6 @@ def exercise():
     ]
     (_, _), audit = narrow_ssa(cached, lanes, {3})
     assert audit["selected"] == []
-    from scripts.narrow_gather_origins import write_outputs
-
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         output, proof = root / "new.json", root / "proof.json"
