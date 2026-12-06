@@ -50,6 +50,29 @@ recover at least 134 further arithmetic lanes or change their binding,
 and deliver the operands before the consumers that need them. Global LOAD
 headroom alone cannot establish the last condition.
 
+## Which work remains after the old bank retires?
+
+The [whole-memory retirement study](https://github.com/jmalicki/anthropic-perf-eval/pull/771)
+finds 25 more arithmetic lanes in obsolete bank helpers and 17 in independent
+cleanup. Retaining both predicates and granting the finished pointer now leaves
+51,692 lanes, **92 above 860**. All 63 scalar additions that define the old
+anchor fields still supply addresses to D7 staging stores.
+
+On both sampled inputs, those 51,692 lanes include 33 physical broadcasts.
+The 861 executes six. Of the 33 surviving native broadcasts, 17 have an
+identical constant operand under both ABIs, eight have a different known
+constant under each ABI, and eight have an operand the symbolic evaluation
+does not reduce to a constant. The existing trace labels assign 231 native
+lanes and 48 public lanes primarily to broadcasting. Those labels describe
+the original computations filtered to surviving issues. The opcode counts
+include lanes also serving an anchor or dead on a sampled path.
+
+The core hash, hash correction and node mixing still match exactly.
+Changing how the compiler supplies a vector of equal values is consequently
+a second candidate alongside selecting the R7 pointer. A replacement needs
+to pay for its data, setup, engine capacity and delivery date.
+[Matched role counts](retained-roles.json)
+
 ## Dependence windows after arithmetic normalization
 
 The existing [expression checker](README.md) additionally grants free
@@ -76,4 +99,7 @@ git show 8eddc231:docs/research/dual16-anchor-supply/pooled-889.json.gz > /tmp/f
 python "$d/field_choice.py" /tmp/field-choice-889.json.gz | diff "$d/fields-889.json" -
 python "$d/field_choice.py" docs/research/interleaved-pooled-retiming/dual16-887.json.gz | diff "$d/fields-887.json" -
 python "$d/reference_routing_bits.py" artifacts/public-kernels/861.kernel.json | diff "$d/reference-routing.json" -
+# RETIREMENT is a worktree at 8e6798139921b4ade5e6875ebabf03b4c4e0b74f
+PYTHONPATH=".:$RETIREMENT" python "$d/retained_roles.py" \
+  "$RETIREMENT/docs/research/dual16-anchor-retirement" artifacts/public-kernels/861.kernel.json | diff "$d/retained-roles.json" -
 ```
