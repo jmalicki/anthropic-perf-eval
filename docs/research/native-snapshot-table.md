@@ -30,6 +30,9 @@ The reserve-plan SSA has 334 `vselect`, 256 `select_choice`, and 256
 the 12,027-op original and the 11,997-op `address-cse` variant. The
 unchanged upstream plan is `docs/studies/stage1-graded-883-plan.json`.
 This matcher therefore has zero sites on either reserve-plan graph.
+A rebuilt extension reproduces the existing 883-cycle plan. Its D7 record
+leases input Values, so the existing compiler validation refuses this
+memory-changing transform on that plan before it reaches the matcher.
 The archive-specific seven-field recipe supplies its own seven-field row
 producers and staged scatter readers. Porting those producers and readers
 would give native SSA a typed deadline for the original Tree capture.
@@ -37,6 +40,10 @@ The snapshot pass exercises the same save/write/read/restore order on
 packed rows that the native IR already exposes.
 
 ## Reproduction
+
+The rebuilt Python entry point also ran a two-round h3/b16 kernel with and
+without `snapshot-table`. Both versions returned the same 44 bundles
+and the same reported 42 cycles. The explicit opt-in reported zero sites.
 
 Run the opt-in route and its original through greedy placement, the scratch
 allocator, and lowered bundle replay. The reduced fixtures run both ABI
@@ -51,6 +58,18 @@ windows after the select row.
 ```
 
 The solver control uses a single worker, seed zero, and a separate
-0.25 deterministic-unit budget for each arm. It chooses the shorter
+2.0 deterministic-unit budget for each arm. It chooses the shorter
 replayed program from the original and forced arms. Each arm uses an
 ordinary concrete SSA effect graph throughout scheduling.
+
+| Fixture | Greedy cycles original / snapshot | CP-SAT original cycles / bound | CP-SAT snapshot cycles / bound | Selected replay |
+|---|---:|---:|---:|---|
+| Packed selects | 25 / 18 | 25 / 25 | 18 / 18 | Snapshot |
+| Store pressure | 50 / 43 | 35 / 33 | 36 / 35 | Original |
+
+Both packed-select schedules are optimal. The STORE-pressure schedules
+are feasible at the matched limit. The original reaches the snapshot
+lower bound, so the snapshot cannot improve on its makespan in this
+fixture. A tie at 35 cycles remains possible. The greedy allocator
+reports peak live scratch of 28 and 31 words for the packed-select
+original and snapshot, and 30 and 47 words for the STORE-pressure arms.
