@@ -219,7 +219,16 @@ fn offer_mode(
     let first_free_cse_reg = cse_groups.iter().map(|group| group.sub_temp_vreg.id + 1).max().unwrap_or(0);
     let mut next_reg = first_free_cse_reg.max(ctx.vreg_count);
     if cursor_masks {
-        super::cursor_mask::append(&graph, &known, &eligible, &supplied, &mut groups, &mut next_op, &mut next_reg);
+        super::cursor_mask::append(
+            &graph,
+            ctx.zero_vreg,
+            &producers,
+            &eligible,
+            &supplied,
+            &mut groups,
+            &mut next_op,
+            &mut next_reg,
+        );
     }
     for site in sites {
         let Some(supplier) = site.supplier else { continue };
@@ -417,10 +426,10 @@ mod tests {
     }
 
     fn cursor_fixture(second: i64, hot: bool) -> PipelineContext {
-        cursor_observers_fixture(second, hot, false)
+        cursor_observers_fixture(second, hot, false, false)
     }
 
-    fn cursor_observers_fixture(second: i64, hot: bool, observe_operands: bool) -> PipelineContext {
+    fn cursor_observers_fixture(second: i64, hot: bool, observe_operands: bool, grouped: bool) -> PipelineContext {
         let mut e = SsaEmitContext::new();
         e.reserve_zero_vreg();
         let tree = header(&mut e, 4);
@@ -441,7 +450,20 @@ mod tests {
         let parent = e.emit_vselect(input, first, second);
         store_vector(&mut e, values, MemRegion::Values, 24, parent);
         let aligned = e.emit_valu(Opcode::And, parent, page);
-        let bias = e.emit_vselect(bit, yes, no);
+        let predicate = if grouped {
+            let (group, lanes) = e.fresh_vector_group();
+            for (i, lane) in lanes.into_iter().enumerate() {
+                let offset = VLEN as i64 + i as i64;
+                let where_ = address(&mut e, tree, offset);
+                e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, offset));
+                e.emit_load_into(where_, lane);
+            }
+            store_vector(&mut e, values, MemRegion::Values, 48, group);
+            group
+        } else {
+            bit
+        };
+        let bias = e.emit_vselect(predicate, yes, no);
         let out = e.emit_valu(Opcode::Add, aligned, bias);
         store_vector(&mut e, values, MemRegion::Values, 0, out);
         // Independent users keep both original arithmetic operands alive. Each
@@ -469,6 +491,39 @@ mod tests {
                 assert_eq!(ops.last().unwrap().opcode, Opcode::Or);
             }
         }
+    }
+
+    #[test]
+    fn cursor_mask_rejects_a_nominal_constant_with_a_conflicting_physical_encoding() {
+        use crate::types::ConstEncoding;
+        let mut ctx = cursor_fixture(2067, true);
+        let bias = ctx
+            .ops
+            .iter_mut()
+            .find(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(139))
+            .unwrap();
+        // Both operand constants have valid suppliers in this fixture.
+        bias.const_alternatives.as_mut().unwrap().push(ConstEncoding::Sub { a_value: 2067, b_value: 2051 });
+        assert_eq!(offer_cursor_masks(&mut ctx, &[], None).unwrap(), 0);
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn cursor_mask_grouped_predicate_keeps_all_eight_physical_raw_edges() {
+        let mut ctx = cursor_observers_fixture(2067, true, false, true);
+        ctx.run_unplaced_pipeline(true).unwrap();
+        assert_eq!(offer_cursor_masks(&mut ctx, &[], None).unwrap(), 1);
+        let select = ctx.alt_groups[0].implementations[1].ops.iter().find(|op| op.opcode == Opcode::Vselect).unwrap();
+        let group = select.srcs[0].as_vreg().unwrap();
+        let lanes = &ctx.vector_group_lanes[&group];
+        assert_eq!(lanes.len(), VLEN);
+        for lane in lanes {
+            let producer = ctx.ops.iter().find(|op| op.dest == Some(*lane)).unwrap();
+            assert_eq!(producer.opcode, Opcode::Load);
+            assert!(select.dep_ids.contains(&producer.id));
+        }
+        let measurement = measure_choice(cursor_observers_fixture(2067, true, false, true), 1, Some(1), 1.0, true);
+        assert_eq!(measurement.selected, 1);
     }
 
     fn signed_cursor_fixture() -> PipelineContext {
@@ -919,7 +974,7 @@ mod tests {
             let mut scores = Vec::new();
             for fixed in [Some(0), Some(1), None] {
                 let ctx = if kind == "observed" {
-                    cursor_observers_fixture(2067, false, true)
+                    cursor_observers_fixture(2067, false, true, false)
                 } else if kind == "multiply" {
                     signed_cursor_tail(true)
                 } else if kind == "signed" {

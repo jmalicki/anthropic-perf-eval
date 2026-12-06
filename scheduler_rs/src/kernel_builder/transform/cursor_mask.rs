@@ -1,10 +1,10 @@
 //! Factor a paged cursor plus a selected bias into a selected mask applied directly
 //! to its original cursor. All facts are universal over lanes and both select arms.
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::graph::SsaGraph;
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
+use crate::types::{ConstEncoding, Engine, Opcode, Operand, SsaOp, VReg};
 
 const MAX_ROWS: usize = 64;
 type Domain = BTreeSet<u32>;
@@ -99,9 +99,42 @@ fn fit(rows: &Domain, page: u32, biases: [u32; 2]) -> Option<(Opcode, [u32; 2])>
     None
 }
 
+/// ConstChoice dependencies name scalar producers by value, so only accept an
+/// earlier, unambiguous, already-proved supplier for every derived operand.
+fn literal(op: &SsaOp, zero: Option<VReg>, named: &HashSet<i64>) -> Option<u32> {
+    let [Operand::Imm(n)] = op.srcs.as_slice() else { return None };
+    let value = *n as u32;
+    if op.engine != Engine::Load || !op.dest?.is_scalar() || op.produces_constant != Some(*n) {
+        return None;
+    }
+    match (op.opcode, &op.const_alternatives) {
+        (Opcode::Const, None) => Some(value),
+        (Opcode::ConstChoice, Some(menu)) if !menu.is_empty() => menu
+            .iter()
+            .all(|enc| {
+                if !enc.dependencies().iter().all(|v| named.contains(v)) {
+                    return false;
+                }
+                match *enc {
+                    ConstEncoding::Load => true,
+                    ConstEncoding::AddImm { value: k } => zero.is_some() && k as u32 == value,
+                    ConstEncoding::Add { a_value: a, b_value: b } => (a as u32).wrapping_add(b as u32) == value,
+                    ConstEncoding::Sub { a_value: a, b_value: b } => (a as u32).wrapping_sub(b as u32) == value,
+                    ConstEncoding::Mul { a_value: a, b_value: b } => (a as u32).wrapping_mul(b as u32) == value,
+                    ConstEncoding::Shift { base_value: b, shift_amount: s } => {
+                        (b as u32).checked_shl(s.into()).unwrap_or(0) == value
+                    }
+                }
+            })
+            .then_some(value),
+        _ => None,
+    }
+}
+
 pub(super) fn append(
     graph: &SsaGraph,
-    known: &impl Fn(VReg) -> Option<u32>,
+    zero: Option<VReg>,
+    producers: &impl Fn(&[Operand]) -> HashSet<usize>,
     eligible: &impl Fn(usize, &SsaOp, VReg) -> bool,
     supplied: &impl Fn(usize) -> bool,
     groups: &mut Vec<AltGroup>,
@@ -110,11 +143,42 @@ pub(super) fn append(
 ) {
     let mut sets = HashMap::new();
     let mut constants = HashMap::new();
+    let mut declarations = HashMap::new();
+    for op in graph.ops {
+        if op.dest.is_some_and(|v| v.is_scalar()) {
+            if let Some(n) = op.produces_constant {
+                *declarations.entry(n).or_insert(0usize) += 1;
+            }
+        }
+    }
+    let mut named = HashSet::new();
+    if let Some(z) = zero {
+        sets.insert(z, Domain::from([0]));
+        if !declarations.contains_key(&0) {
+            named.insert(0);
+        }
+    }
+
     for (i, op) in graph.ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
-        let value = known(dest);
-        if let Some(rows) = value.map(|v| Domain::from([v])).or_else(|| domain(op, &sets, known)) {
+        // A vector encoding menu changes the actual producer; unsupported menus
+        // provide no domain. Never recover a value from nominal metadata alone.
+        if op.vector_const_alternatives.is_some() {
+            continue;
+        }
+        let singleton = |sets: &HashMap<VReg, Domain>, v: VReg| {
+            sets.get(&v).and_then(|rows| (rows.len() == 1).then(|| *rows.first().unwrap()))
+        };
+        let direct = literal(op, zero, &named);
+        if let Some(rows) = direct.map(|v| Domain::from([v])).or_else(|| domain(op, &sets, &|v| singleton(&sets, v))) {
             sets.insert(dest, rows);
+        }
+        let known = |v| singleton(&sets, v);
+        let value = known(dest);
+        if let Some(n) = op.produces_constant {
+            if dest.is_scalar() && declarations.get(&n) == Some(&1) && value == Some(n as u32) {
+                named.insert(n);
+            }
         }
         if let Some(v) = value.filter(|_| dest.is_vector() && supplied(i)) {
             constants.insert(v, dest);
@@ -129,6 +193,9 @@ pub(super) fn append(
         }
         for (page, bias) in [(a, b), (b, a)] {
             let (Some(p), Some(s)) = (graph.def_op(*page), graph.def_op(*bias)) else { continue };
+            if p.vector_const_alternatives.is_some() || s.vector_const_alternatives.is_some() {
+                continue;
+            }
             let (Opcode::And, [Operand::VReg(l), Operand::VReg(r)]) = (p.opcode, p.srcs.as_slice()) else { continue };
             let (Opcode::Vselect, [Operand::VReg(predicate), Operand::VReg(t), Operand::VReg(f)]) =
                 (s.opcode, s.srcs.as_slice())
@@ -144,11 +211,9 @@ pub(super) fn append(
                 let out = if vector { VReg::vector(*next_reg) } else { VReg::scalar(*next_reg) };
                 *next_reg += 1;
                 let mut ins = SsaOp::new(*next_op, engine, code, Some(out), srcs);
-                ins.dep_ids = ins
-                    .srcs
-                    .iter()
-                    .filter_map(Operand::as_vreg)
-                    .filter_map(|v| defs.get(&v).copied().or_else(|| graph.def_op(v).map(|op| op.id)))
+                ins.dep_ids = producers(&ins.srcs)
+                    .into_iter()
+                    .chain(ins.srcs.iter().filter_map(Operand::as_vreg).filter_map(|v| defs.get(&v).copied()))
                     .collect();
                 if let [Operand::Imm(k)] = ins.srcs.as_slice() {
                     ins.produces_constant = Some(*k);
