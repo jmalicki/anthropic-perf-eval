@@ -2267,7 +2267,12 @@ pub enum TransformKind {
     TreeAccess,
     /// Forward a preceding store of the same value width to an in-bounds load.
     MemoryForward,
+    /// Recover exclusive address packs from live packet fields.
     LoadedAddressField,
+    /// Offer a Boolean select's existing direct FMA arm when both columns have a constant displacement.
+    CollectedFieldSelectDelta,
+    /// Force the proved direct FMA and remove dead column assembly producers.
+    CollectedFieldSelectFma,
     /// Share one in-bounds vector read among adjacent scalar loads.
     CoalesceLoads,
     /// Read the header pointers with one vector load from the zero word, and drop `p + 0`
@@ -2319,7 +2324,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 36] = [
+    pub const ALL: [TransformKind; 38] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2335,6 +2340,8 @@ impl TransformKind {
         TransformKind::TreeAccess,
         TransformKind::MemoryForward,
         TransformKind::LoadedAddressField,
+        TransformKind::CollectedFieldSelectDelta,
+        TransformKind::CollectedFieldSelectFma,
         TransformKind::CoalesceLoads,
         TransformKind::MemoryBankSelect,
         TransformKind::MemoryBankSelectForceOne,
@@ -2391,6 +2398,8 @@ impl TransformKind {
             TransformKind::TreeAccess => "tree-access",
             TransformKind::MemoryForward => "memory-forward",
             TransformKind::LoadedAddressField => "loaded-address-field",
+            TransformKind::CollectedFieldSelectDelta => "collected-field-select-delta",
+            TransformKind::CollectedFieldSelectFma => "collected-field-select-fma",
             TransformKind::CoalesceLoads => "coalesce-loads",
             TransformKind::MemoryBankSelect => "memory-bank-select",
             TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",

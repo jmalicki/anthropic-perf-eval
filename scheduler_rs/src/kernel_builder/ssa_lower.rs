@@ -72,8 +72,10 @@ pub struct LoweringContext<'a> {
 /// Verifies that every VReg that lowering will look up in `vreg_to_addr` is present.
 /// Returns `Err(msg)` on first missing VReg so the pipeline can report a clear error.
 pub fn verify_vreg_mapping_complete(ctx: &LoweringContext<'_>) -> Result<(), String> {
-    use crate::types::{Operand, Opcode};
+    use crate::types::Opcode;
     for (idx, op) in ctx.ssa_ops.iter().enumerate() {
+        let select_fma = op.opcode == Opcode::SelectChoice
+            && matches!(ctx.select_choice_encoding.get(&op.id), Some(SelectChoiceEncoding::Fma));
         if let Some(dest) = op.dest {
             if !ctx.vreg_to_addr.contains_key(&dest) {
                 return Err(format!(
@@ -82,7 +84,10 @@ pub fn verify_vreg_mapping_complete(ctx: &LoweringContext<'_>) -> Result<(), Str
                 ));
             }
         }
-        for src in &op.srcs {
+        for (source, src) in op.srcs.iter().enumerate() {
+            if select_fma && op.delta_vreg.is_some() && source == 1 {
+                continue;
+            }
             if let Some(vreg) = src.as_vreg() {
                 if !ctx.vreg_to_addr.contains_key(&vreg) {
                     return Err(format!(
@@ -120,7 +125,7 @@ pub fn verify_vreg_mapping_complete(ctx: &LoweringContext<'_>) -> Result<(), Str
                 }
             }
         }
-        if op.opcode == Opcode::SelectChoice {
+        if select_fma {
             if let Some(delta_vreg) = op.delta_vreg {
                 if !ctx.vreg_to_addr.contains_key(&delta_vreg) {
                     return Err(format!(
@@ -129,9 +134,7 @@ pub fn verify_vreg_mapping_complete(ctx: &LoweringContext<'_>) -> Result<(), Str
                     ));
                 }
             }
-            if matches!(ctx.select_choice_encoding.get(&op.id), Some(SelectChoiceEncoding::Fma))
-                && op.delta_vreg.is_none()
-            {
+            if op.delta_vreg.is_none() {
                 let uses_shared_sub = match (ctx.cse_groups, ctx.cse_group_results) {
                     (Some(groups), Some(results)) if groups.len() == results.len() => groups
                         .iter()
@@ -446,9 +449,9 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
             let cond_addr = *ctx.vreg_to_addr
                 .get(&cond_vreg)
                 .expect("cond VReg not in mapping");
-            let true_val_addr = *ctx.vreg_to_addr
-                .get(&true_val_vreg)
-                .expect("true_val VReg not in mapping");
+            let true_val_address = || {
+                *ctx.vreg_to_addr.get(&true_val_vreg).expect("true_val VReg not in mapping")
+            };
             let false_val_addr = *ctx.vreg_to_addr
                 .get(&false_val_vreg)
                 .expect("false_val VReg not in mapping");
@@ -513,6 +516,7 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
                         from_select_choice: Some(ssa_op.id),
                     });
                 } else {
+                    let true_val_addr = true_val_address();
                     // No precomputed delta: emit sub + fma ops (both VALU, sequential)
                     // sub = true_val - false_val
                     // fma = cond * sub + false_val
@@ -627,6 +631,7 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
                     result.push(fma_op);
                 }
             } else {
+                let true_val_addr = true_val_address();
                 // vselect path: emit vselect op (Flow)
                 // If delta_vreg is set, true_val was already computed during emission
                 // (via emit_select_choice_with_delta), so we can use it directly
