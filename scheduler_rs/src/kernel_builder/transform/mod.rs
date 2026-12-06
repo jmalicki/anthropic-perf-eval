@@ -52,6 +52,7 @@ pub mod fused_load_window;
 pub mod hash_merge;
 pub mod interp;
 pub mod memory_bank_select;
+pub(crate) mod snapshot_table;
 pub(crate) mod loaded_address_field;
 pub mod memory_forward;
 pub mod mirror_index;
