@@ -8,7 +8,20 @@ Let there be N parent rows. A row in any band has stride equal to the larger pay
 
 Both producer and consumer use Rust's existing bilinear packet descriptor. Native validation checks the parent table's location, its stride, user coverage, record-word collisions, full read extents and cross-table STORE blocks. During final admission the exported SSA must show that each eight-lane child address uses the address of its own earlier eight parent reads as its actual FMA addend. The existing dataflow verifier and physical memory replay then run. The reduced benchmark compares all memory outside its disposable index array on both supported headers.
 
-This is the linear-parent subset of the product grammar. Rust's existing bilinear descriptor requires its source table to have a linear stride. Substituting an arbitrary nonlinear first-level map would require extending both producer placement and parent-cursor emission. An immutable ROM in the independent example carries the chosen layout as part of its input. Native setup and initialization are included in the reduced benchmark.
+## Nonlinear signed-product parents
+
+The same provider stage also offers a signed-product parent for a recognized pair of complete visits. Let p be an increasing parent ordinal and b and b′ its complemented lower path bits. The provider groups four parent rows into each prefix tile. Each parent begins at the tile base plus `parent_step[b] × (b′ − 2)`. The child applies its own selected signed step to the next two path bits, using the actual loaded parent's address as its FMA addend. The resulting parent positions vary nonlinearly with p. The mirrored upper prefix selects the tile, so this formula applies to deeper eligible record pairs as well.
+
+Placement enumerates a bounded family of signed steps and block alignments. It checks all payload words, reserves disjoint parent and child STORE packs, and includes every lane of the full vector reads in the index lease. The Rust setup and consumer use the same declared geometry. Validation checks that the child's source geometry exactly matches the parent, rejects intersecting STORE packs, and admits the matched pair in standalone index storage. The materialized SSA also checks the eight lane-address edges of the parent and child read sites against their actual FMA operands.
+
+Both examples select origin 38, tile pitch 80, parent steps −3 and 3, and child steps −16 and 16. The two tiles need 164 words including the final full-width read. The signed-product option stays available alongside the source program, dense and anchored records, and the linear-parent relative layout.
+
+| Complete compiler input | Original | Packed mirrored | Linear relative | Signed-product relative | Static open selection |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Height 6, batch 168, seven rounds | 620 | 512 | 506 | 507 | Linear relative |
+| Height 10, batch 256, 16 rounds | 1479 | 1210 | 1228 | 1233 | Packed mirrored and anchored mirrored |
+
+The table reports physical greedy cycles. The full comparison uses the same wavefront settings for every arm, with eight groups in flight and round barriers disabled. The full signed-product arm under the default round barriers reaches 1,765 scratch words during allocation, above the 1,536-word limit. All reported physical arms pass native dataflow checks and preserve the observed memory frame on both simulators at seeds 123 and 9241. [Signed-product provider measurements](native-signed-product.json)
 
 ## Complete compiler input
 
@@ -41,6 +54,9 @@ Run from the repository root with the project Python environment and its native 
 ```sh
 PYTHONPATH=. python docs/research/product-record-placement/native_stage.py
 PYTHONPATH=. python docs/research/product-record-placement/native_stage.py --cpsat 4
+PYTHONPATH=. python docs/research/product-record-placement/native_stage.py --shape 6 168 7
+PYTHONPATH=. python docs/research/product-record-placement/native_stage.py --shape 10 256 16
+PYTHONPATH=. python docs/research/product-record-placement/native_stage.py --shape 10 256 16 --groups-in-flight 8 --greedy-barriers none
 for mode in flags packed cursor warm
 do
     PYTHONPATH=. python docs/research/product-record-placement/compare.py --linear-parent --input "$mode" --budget 4
