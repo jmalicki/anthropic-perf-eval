@@ -2,11 +2,39 @@
 
 ## Compiler stage
 
-`python generate_ssa_kernel.py --physical-dead-store-producers ...` runs the proof after physical scratch allocation and before saving or validating the kernel. SSA dead-code elimination keeps all eight producers feeding a vector store because the store's assembly is one use. The physical pass follows each lane through scratch and memory last writers, so it can remove a pure producer even when other lanes from the same store remain live. Every memory address, write destination and final word must agree on both layouts. The pass preserves the original bundle calendar and records its result and native parent digests in `physical_postpass`.
+`python generate_ssa_kernel.py --physical-dead-store-producers ...` runs the proof after physical scratch allocation and before saving or validating the kernel. SSA dead-code elimination keeps all eight producers feeding a vector store because the store's assembly is one use. The physical pass follows each lane through scratch and memory last writers, so it can remove a pure producer even when other lanes from the same store remain live. Every memory address, write destination and final word must agree on both layouts. The proof checks the full width of each load against the guaranteed memory range. A load whose range cannot be proved observes all previously committed memory, which must also agree before that bundle. The pass preserves the original bundle calendar and records its result and native parent digests in `physical_postpass`.
 
-On the 889-cycle [pooled tape](https://github.com/jmalicki/anthropic-perf-eval/pull/767), the direct VSTORE screen below retired zero issues from 656 candidates. The compiler stage retired one scalar ALU, two VALU, nine FLOW and one immediate LOAD, saving all 17 arithmetic lanes identified in the [store-retirement study](https://github.com/jmalicki/anthropic-perf-eval/pull/771). It kept 2,315 memory events and 768 written words on both layouts. The resulting instruction SHA-256 is `ec93390cc2695563436845c8fdda772740becb1a08f6f8ddae08be31782cc13a`. All eight whole-memory replays at seeds 1, 67, 123 and 9241 on the two ABIs stayed at 889 cycles.
+On the 889-cycle [pooled tape](https://github.com/jmalicki/anthropic-perf-eval/pull/767), the direct VSTORE screen below retired zero issues from 656 candidates. The compiler stage retired one scalar ALU, two VALU, nine FLOW and one immediate LOAD, saving all 17 arithmetic lanes identified in the [store-retirement study](https://github.com/jmalicki/anthropic-perf-eval/pull/771). It kept 2,315 memory events and 768 written words on both layouts. All load accesses were proved in bounds. The resulting instruction SHA-256 is `ec93390cc2695563436845c8fdda772740becb1a08f6f8ddae08be31782cc13a`. All eight whole-memory replays at seeds 1, 67, 123 and 9241 on the two ABIs stayed at 889 cycles.
 
 To apply the same proof to a saved straight-line kernel JSON, invoke `python -m scripts.research.dead_packet_store_lanes INPUT OUTPUT --transitive`. Set `values_only` to `false` in the input to use the compiler stage's full-memory observation.
+
+### Fixed-address retiming control
+
+With the audited memory order, fixed scratch addresses and synchronous VALU shifting, both the original and the retired tape are infeasible at horizon 888. Both proofs finished before branching and consumed zero deterministic time. The LOAD floor on the original is `118 + ceil(1541 / 2) = 889`. On the retired tape it is `113 + ceil(1551 / 2) = 889`. The available issue slots can be explored by a subsequent scheduler with more freedom.
+
+The two input paths below accept plain or gzipped tapes, either as a list of bundles or a kernel JSON. The second input is the result of the transitive pass above.
+
+```sh
+export PYTHONPATH=.:docs/research/interleaved-pooled-retiming:docs/research/scatter-alias-retiming:docs/research/ssa-gather-fields
+python - ORIGINAL RETIRED <<'PYTHON'
+import sys
+from pathlib import Path
+from compare import lift
+from scripts.research.affine_select_repack import read_json
+from scripts.reschedule_kernel import cpsat
+
+for path in map(Path, sys.argv[1:]):
+    raw = read_json(path)
+    tape = dict(forest_height=10, batch_size=256, rounds=16,
+                instrs=raw if isinstance(raw, list) else raw["instrs"])
+    graph, _, _ = lift(tape)
+    clocks = [op.cycle for op in graph.ops]
+    _, _, stats = cpsat(graph, clocks, 4, float("inf"), workers=1,
+                        seed=0, valu_shift=True, project_valu_shift=True,
+                        log=False, target_horizon=888)
+    print({key: stats[key] for key in ("status", "deterministic_time", "branches", "capacity_floor")})
+PYTHON
+```
 
 ## Direct store-operand screen
 

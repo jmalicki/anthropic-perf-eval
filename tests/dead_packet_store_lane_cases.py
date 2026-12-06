@@ -143,3 +143,73 @@ def test_generator_postpass_retires_verified_producers():
     assert report["result_instruction_sha256"] == physical_instruction_sha256(retired)
     assert retired[0] == retired[-1] == pause
     assert len(retired) == len(instrs)
+
+
+def transient_value_then_load():
+    from scripts.research.prefix_slice import _image
+
+    tape = {"forest_height": 3, "batch_size": 8, "rounds": 1, "values_only": False}
+    sampled_images = [_image(tape, seed)[0] for seed in (123, 9241)]
+    threshold = max(mem[mem[4]] for mem in sampled_images)
+    tape["instrs"] = [
+        {"load": [["const", 1, 4], ["const", 2, 6]]},
+        {"load": [["load", 3, 1], ["load", 4, 2]]},
+        {"load": [["load", 5, 3], ["const", 20, 19]]},
+        {"load": [["const", 6, threshold]], "store": [["store", 4, 20]]},
+        {"load": [["const", 8, 1000]], "alu": [["<", 7, 6, 5]]},
+        {"alu": [["*", 10, 7, 8]]},
+        {"load": [["load", 11, 10]]},
+        {"store": [["store", 4, 12]]},
+    ]
+    return tape, sampled_images[0], threshold
+
+
+def test_potential_load_fault_observes_committed_transient_value():
+    from copy import deepcopy
+
+    from scripts.research.constant_issue_repair import checked_ops
+    from scripts.research.dead_packet_store_lanes import verify
+    from upstream.tests import frozen_problem
+
+    tape, image, threshold = transient_value_then_load()
+    broken = deepcopy(tape)
+    broken["instrs"][2]["load"].pop()
+    image[image[4]] = threshold + 1
+    for program, expected in [(tape, 19), (broken, 0)]:
+        machine = frozen_problem.Machine(image.copy(), program["instrs"], frozen_problem.DebugInfo({}))
+        with pytest.raises(IndexError):
+            machine.run()
+        assert machine.mem[image[6]] == expected
+
+    with pytest.raises(ValueError, match="committed memory before a potentially trapping load"):
+        verify(tape, checked_ops(tape), checked_ops(broken))
+    result, report = lower(tape, transitive=True)
+    assert result == tape
+    assert [layout["possible_trap_bundles"] for layout in report["proof"]] == [1, 1]
+
+
+def test_proven_bounded_load_allows_retirement_of_the_transient_value():
+    tape, _, _ = transient_value_then_load()
+    tape["instrs"][4]["load"][0][-1] = 1
+    result, report = lower(tape, transitive=True)
+    assert result["instrs"][2]["load"] == [["load", 5, 3]]
+    assert [layout["possible_trap_bundles"] for layout in report["proof"]] == [0, 0]
+
+
+def test_vector_load_bound_includes_the_full_width():
+    from copy import deepcopy
+
+    from scripts.research.constant_issue_repair import checked_ops
+    from scripts.research.dead_packet_store_lanes import verify
+
+    tape, _, _ = transient_value_then_load()
+    tape["instrs"][5] = {"flow": [["add_imm", 10, 4, 7]]}
+    broken = deepcopy(tape)
+    broken["instrs"][2]["load"].pop()
+    verify(tape, checked_ops(tape), checked_ops(broken))
+    for program in (tape, broken):
+        program["instrs"][6]["load"][0][0] = "vload"
+    with pytest.raises(ValueError, match="committed memory before a potentially trapping load"):
+        verify(tape, checked_ops(tape), checked_ops(broken))
+    with pytest.raises(ValueError, match="sampled memory access out of bounds"):
+        lower(tape, transitive=True)

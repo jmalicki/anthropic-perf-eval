@@ -7,7 +7,7 @@ from itertools import groupby
 import json
 from pathlib import Path
 
-from problem import SCRATCH_SIZE
+from problem import SCRATCH_SIZE, VLEN
 from scripts.reduced_ladder import tape_sha
 from scripts.research.affine_select_repack import issue, layouts, read_json
 from scripts.research.constant_issue_repair import checked_ops
@@ -79,7 +79,10 @@ def sampled_dead(tape, ops, candidates, seed):
                 for source in dependencies:
                     bits |= taints.get(source, 0)
                 updates[target] = bits
-        machine.step(tape["instrs"][tick], core)
+        try:
+            machine.step(tape["instrs"][tick], core)
+        except IndexError as exc:
+            raise ValueError(f"sampled memory access out of bounds at bundle {tick}") from exc
         taints.update(updates)
     for (kind, word), bits in taints.items():
         if kind == "memory" and observable(word, memory, tape.get("values_only") is True):
@@ -87,15 +90,30 @@ def sampled_dead(tape, ops, candidates, seed):
     return {i for i, mask in ids.items() if not required & mask}
 
 
+def possibly_trapping_load(batch, memory, scratch):
+    for op in batch:
+        if op.engine != "load" or (pointer := address_word(op)) is None:
+            continue
+        # Memory is guaranteed up to the end of the values array on both ABIs.
+        # A vector access uses the unwrapped base + lane as a list index.
+        addresses = memory.possible.get(scratch[pointer])
+        width = VLEN if op.slot[0] == "vload" else 1
+        if not addresses or any(not 0 <= address <= memory.end - width for address in addresses):
+            return True
+    return False
+
+
 def state(ops, terms, header):
     memory = _WrittenMemory(terms, header)
     scratch = [terms.const(0)] * SCRATCH_SIZE
-    events = []
+    events, checkpoints = [], {}
     for tick, group in groupby(ops, key=lambda op: op.cycle):
         batch = list(group)
         events.extend((tick, op.engine, op.slot[0], scratch[w]) for op in batch if (w := address_word(op)) is not None)
+        if possibly_trapping_load(batch, memory, scratch):
+            checkpoints[tick] = memory.words.copy()
         issue(terms, memory, scratch, batch)
-    return memory, events
+    return memory, events, checkpoints
 
 
 def symbolic_dead(tape, ops, candidates, layout):
@@ -108,6 +126,10 @@ def symbolic_dead(tape, ops, candidates, layout):
     for _, group in groupby(ops, key=lambda op: op.cycle):
         batch = list(group)
         roots.update(scratch[w] for op in batch if (w := address_word(op)) is not None)
+        if possibly_trapping_load(batch, memory, scratch):
+            # Faulting loads prevent the entire bundle from committing. Every
+            # previously committed word is observable, even a disposable index.
+            roots.update(memory.words.values())
         issue(terms, memory, scratch, batch)
         for op in batch:
             if op.index in candidates:
@@ -129,15 +151,17 @@ def symbolic_dead(tape, ops, candidates, layout):
 
 
 def verify(tape, original, revised):
-    """Check symbolic address traces, write footprints and every protected final word."""
+    """Check addresses, committed memory at possible traps and protected final words."""
     answers = []
     for layout in layouts(tape, require_complete=True):
         terms = AliasTerms()
         header = layout.header()
-        before, events = state(original, terms, header)
-        after, alternate = state(revised, terms, header)
+        before, events, checkpoints = state(original, terms, header)
+        after, alternate, revised_checkpoints = state(revised, terms, header)
         if events != alternate or before.written != after.written:
             raise ValueError("symbolic memory addresses or write footprint changed")
+        if checkpoints != revised_checkpoints:
+            raise ValueError("committed memory before a potentially trapping load changed")
         changed = [w for w in before.written if before.words[w] != after.words[w]]
         if any(observable(w, header, tape.get("values_only") is True) for w in changed):
             raise ValueError("symbolic protected output changed")
@@ -145,6 +169,7 @@ def verify(tape, original, revised):
             dict(
                 header_words=layout.forest_p,
                 memory_events=len(events),
+                possible_trap_bundles=len(checkpoints),
                 written=len(before.written),
                 changed=len(changed),
             )
@@ -163,7 +188,8 @@ def lower(tape, *, transitive=False):
     # producers that first feed a vector selection or an unobserved reload.
     candidates = (
         {op.index for op in original if op.slot[0] in TOTAL_PRODUCERS.get(op.engine, ())}
-        if transitive else payload_producers(original)
+        if transitive
+        else payload_producers(original)
     )
     dead = set(candidates)
     for seed in (123, 9241):
@@ -202,7 +228,9 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--transitive", action="store_true", help="Consider all pure scratch producers")
-    parser.add_argument("--allow-unsupported", action="store_true", help="Report an unsupported proof shape and keep the input")
+    parser.add_argument(
+        "--allow-unsupported", action="store_true", help="Report an unsupported proof shape and keep the input"
+    )
     args = parser.parse_args()
     tape = read_json(args.source)
     try:
