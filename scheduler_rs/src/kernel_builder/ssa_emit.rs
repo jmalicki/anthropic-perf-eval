@@ -1920,6 +1920,21 @@ impl SsaTickTockKernelBuilder {
         self.ctx.packet_mixed[group] = true;
     }
 
+    /// Select the continuation directly in each loaded record. The final scalar
+    /// destinations form the usual pointer vector, without transposing its arms.
+    fn emit_scalar_descendant_address(&mut self, first: VReg, second: VReg, fields: &[VReg]) -> VReg {
+        assert_eq!(fields.len(), 4 * VLEN);
+        let first = self.emit.decompose_vector(first);
+        let second = self.emit.decompose_vector(second);
+        let (pointer, words) = self.emit.fresh_vector_group();
+        for (((first, second), dest), row) in first.into_iter().zip(second).zip(words).zip(fields.chunks_exact(4)) {
+            let left = self.emit.emit_select(first, row[0], row[2]);
+            let right = self.emit.emit_select(first, row[1], row[3]);
+            self.emit.emit_select_into(second, left, right, dest);
+        }
+        pointer
+    }
+
     /// If the matching source record was visited, take its physical heap anchor.
     /// All pointers are input-header relative, including on the extended ABI.
     fn raw_tree_anchor(&mut self, depth: usize, group: usize, lane: usize) -> Option<VReg> {
@@ -1935,9 +1950,11 @@ impl SsaTickTockKernelBuilder {
         let (first, second) = (*bits.get(depth - 2)?, *bits.get(depth - 1)?);
         let anchors = &self.ctx.packet_anchors[group];
         let direct = anchor.direct_words && anchors.len() == VLEN;
-        if !direct && anchors.len() != anchor.width() { return None; }
+        let scalar_descendants = anchor.scalar_descendant_select && anchors.len() == 4 * VLEN;
+        if !direct && !scalar_descendants && anchors.len() != anchor.width() { return None; }
         let anchors = std::mem::take(&mut self.ctx.packet_anchors[group]);
         let address = match anchors.as_slice() {
+            fields if scalar_descendants => self.emit_scalar_descendant_address(first, second, fields),
             sources if direct => {
                 let high = self.select_constants(second, 3, 2);
                 let digit = self.select_2way(first, high, second);
@@ -2013,8 +2030,12 @@ impl SsaTickTockKernelBuilder {
         // before the grandchild hash. Save that word immediately there.
         let direct_field = table.anchor.filter(|a| a.direct_words && !strided)
             .map(|a| table.read_prefix() + a.field);
+        let scalar_descendants = table.anchor.filter(|a| a.scalar_descendant_select)
+            .map(|a| table.read_prefix() + a.field);
         let mut direct_words = [self.zero_vreg.unwrap(); VLEN];
-        let pointers: Vec<_> = table.anchor.filter(|_| direct_field.is_none() && !bank_anchors && single_bank.is_none())
+        let mut descendant_words = Vec::new();
+        let pointers: Vec<_> = table.anchor.filter(|_| direct_field.is_none() && scalar_descendants.is_none()
+            && !bank_anchors && single_bank.is_none())
             .into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
@@ -2032,6 +2053,9 @@ impl SsaTickTockKernelBuilder {
             }
             if let Some(field) = direct_field {
                 direct_words[lane] = words[field];
+            }
+            if let Some(field) = scalar_descendants {
+                descendant_words.extend_from_slice(&words[field..field + 4]);
             }
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
@@ -2057,7 +2081,9 @@ impl SsaTickTockKernelBuilder {
             }
             self.ctx.packet_select_inputs[g] = packets;
         }
-        self.ctx.packet_anchors[g] = if direct_field.is_some() {
+        self.ctx.packet_anchors[g] = if scalar_descendants.is_some() {
+            descendant_words
+        } else if direct_field.is_some() {
             direct_words.to_vec()
         } else {
             pointers.into_iter().map(|(_, (vector, _))| vector).collect()
@@ -2594,6 +2620,7 @@ impl SsaTickTockKernelBuilder {
                             let path = &self.ctx.path_bits[g];
                             let (left, right) = (path[tree_depth - 2], path[tree_depth - 1]);
                             match anchors.as_slice() {
+                                fields if fields.len() == 4 * VLEN => self.emit_scalar_descendant_address(left, right, fields),
                                 [] => {
                                     let offset = self.config.spec.packet_anchor_bank(tree_depth - 2, g).unwrap();
                                     let rows = std::mem::take(&mut self.ctx.packet_anchor_rows[g]);
