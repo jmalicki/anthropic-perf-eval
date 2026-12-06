@@ -1,6 +1,7 @@
 # Shared polynomial readout of terminal packet records
 
 The shallow packet producer already creates the 24 adjusted words of the eight three-field records. The terminal readout can express each field as a multilinear polynomial in the three Boolean path bits. Setup takes finite differences of the existing scalar words and broadcasts the coefficients once for all selected groups. The changes apply only to the terminal revisit. The first packet visit still issues all 256 VLOADs and supplies its original address carries.
+The scratch readout uses dense physical row order, including reversed rows. Scattered signed-product and bilinear records keep their memory lookup.
 
 For a coefficient indexed by a subset of path bits, subtracting the coefficient without one of its bits computes the finite difference along that dimension. After taking one difference pass per polynomial bit, the coefficients are the inclusion–exclusion sums of the original field values. On Boolean inputs, summing coefficients whose index is contained in the input reconstructs the original word. All operations are modulo 2³², including each emitted FMA. The two-bit readout evaluates two independent halves and selects between them. The three-bit readout evaluates one polynomial. Both work for arbitrary u32 field values and use the same 24 scalar broadcasts before scheduling.
 
