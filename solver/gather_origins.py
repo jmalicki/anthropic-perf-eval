@@ -35,7 +35,7 @@ def instruction_words(op, lanes):
     return dst, src
 
 
-def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budget=2):
+def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budget=2, *, certificate=False):
     """Rewrite a closed, well-formed SSA program. safe_windows certifies the entire original read.
 
     The interface takes logical operations and vector lanes only. Every explicit
@@ -245,4 +245,9 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                 updated.update(const_encodings=encodings, const_alu_derivable=any(e["enc"] == "alu" for e in encodings))
         rewritten.append(updated)
     receipt.update(selected=selected, literals=replacements, objective=solver.objective_value)
+    if certificate:
+        receipt["displacements"] = [
+            [op["id"], [solver.value(offsets[get(word).shift]) for word in dst]]
+            for op, dst, _ in statements if dst
+        ]
     return (rewritten, retained_groups), receipt

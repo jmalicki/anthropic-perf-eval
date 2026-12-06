@@ -28,9 +28,11 @@ def exercise():
         op(6, "store", "store", None, reg(91), reg(5)),
     ]
     lanes = {"10": list(range(11, 19))}
-    (out, groups), result = narrow_ssa(ops, lanes, {2})
+    (out, groups), result = narrow_ssa(ops, lanes, {2}, certificate=True)
     assert result["status"] == "OPTIMAL" and result["selected"] == [[2, 7]]
     assert out[2]["dest"] == "v18_s" and groups == {}
+    shifts = dict(result["displacements"])
+    assert shifts[0] == [7] and shifts[2] == [0] * 8 and shifts[4] == [0]
     assert (out[0]["srcs"][0]["Imm"] * coeff + out[4]["srcs"][1]["Imm"]) % 2**32 == 11
     assert ops[0]["srcs"][0]["Imm"] == 0 and ops[2]["opcode"] == "vload"
 
