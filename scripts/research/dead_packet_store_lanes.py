@@ -1,4 +1,4 @@
-"""Remove scalar producers feeding only unobservable vector-store lanes on a fixed physical tape."""
+"""Remove pure producers whose physical results cannot reach an observed word."""
 
 import argparse
 from collections import defaultdict
@@ -19,6 +19,12 @@ from verification.memory_alias import AliasTerms
 from verification.packet_layout_frame import validate_straight_line_tape
 
 TOTAL_ALU = {"+", "-", "*", "^", "|", "&", "<", "=="}
+TOTAL_PRODUCERS = {
+    "alu": TOTAL_ALU,
+    "valu": TOTAL_ALU | {"vbroadcast", "multiply_add"},
+    "flow": {"add_imm", "select", "vselect"},
+    "load": {"const"},
+}
 
 
 def payload_producers(ops):
@@ -105,9 +111,10 @@ def symbolic_dead(tape, ops, candidates, layout):
         issue(terms, memory, scratch, batch)
         for op in batch:
             if op.index in candidates:
-                label = terms.live_in(op.index, 0)
-                scratch[op.slot[1]] = label
-                tags[label] = op.index
+                for lane, word in enumerate(op.writes):
+                    label = terms.live_in(op.index, lane)
+                    scratch[word] = label
+                    tags[label] = op.index
     roots.update(memory.words[w] for w in memory.written if observable(w, header, tape.get("values_only") is True))
     seen, pending = set(), list(roots)
     while pending:
@@ -145,13 +152,19 @@ def verify(tape, original, revised):
     return answers
 
 
-def lower(tape):
+def lower(tape, *, transitive=False):
     validate_straight_line_tape(tape["instrs"])
     frozen_layout, _ = layouts(tape, require_complete=True)
     if "n_nodes" in tape and (type(tape["n_nodes"]) is not int or tape["n_nodes"] != frozen_layout.n_nodes):
         raise ValueError("node count disagrees with forest height")
     original = checked_ops(tape)
-    candidates = payload_producers(original)
+    # The original study seeded this from scalar scratch writes read directly
+    # by a VSTORE. Whole-tape liveness can also retire their ancestors, including
+    # producers that first feed a vector selection or an unobserved reload.
+    candidates = (
+        {op.index for op in original if op.slot[0] in TOTAL_PRODUCERS.get(op.engine, ())}
+        if transitive else payload_producers(original)
+    )
     dead = set(candidates)
     for seed in (123, 9241):
         dead &= sampled_dead(tape, original, dead, seed)
@@ -188,8 +201,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--transitive", action="store_true", help="Consider all pure scratch producers")
+    parser.add_argument("--allow-unsupported", action="store_true", help="Report an unsupported proof shape and keep the input")
     args = parser.parse_args()
-    result, report = lower(read_json(args.source))
+    tape = read_json(args.source)
+    try:
+        result, report = lower(tape, transitive=args.transitive)
+    except ValueError as exc:
+        if not args.allow_unsupported:
+            raise
+        result, report = tape, {"retired": 0, "skipped": str(exc)}
     with args.output.open("x") as stream:
         json.dump(result, stream, separators=(",", ":"))
     print(json.dumps(report))

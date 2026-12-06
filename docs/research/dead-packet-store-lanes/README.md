@@ -1,5 +1,15 @@
 # Fixed physical store-lane elimination
 
+## Compiler stage
+
+`python generate_ssa_kernel.py --physical-dead-store-producers ...` runs the proof after physical scratch allocation and before saving or validating the kernel. SSA dead-code elimination keeps all eight producers feeding a vector store because the store's assembly is one use. The physical pass follows each lane through scratch and memory last writers, so it can remove a pure producer even when other lanes from the same store remain live. Every memory address, write destination and final word must agree on both layouts. The pass preserves the original bundle calendar and records its result and native parent digests in `physical_postpass`.
+
+On the 889-cycle [pooled tape](https://github.com/jmalicki/anthropic-perf-eval/pull/767), the direct VSTORE screen below retired zero issues from 656 candidates. The compiler stage retired one scalar ALU, two VALU, nine FLOW and one immediate LOAD, saving all 17 arithmetic lanes identified in the [store-retirement study](https://github.com/jmalicki/anthropic-perf-eval/pull/771). It kept 2,315 memory events and 768 written words on both layouts. The resulting instruction SHA-256 is `ec93390cc2695563436845c8fdda772740becb1a08f6f8ddae08be31782cc13a`. All eight whole-memory replays at seeds 1, 67, 123 and 9241 on the two ABIs stayed at 889 cycles.
+
+To apply the same proof to a saved straight-line kernel JSON, invoke `python -m scripts.research.dead_packet_store_lanes INPUT OUTPUT --transitive`. Set `values_only` to `false` in the input to use the compiler stage's full-memory observation.
+
+## Direct store-operand screen
+
 A packed record can contain a physical word that every later vector load reads and no result uses. The postpass finds scalar ALU definitions whose only readers are VSTORE payload lanes. It follows the reaching scratch versions through complete bundles, excluding every use as an address. Concrete word provenance proposes a set of deletions on two frozen inputs. A second screen replaces every proposed scalar with a distinct arbitrary symbolic word and computes which tags can reach a memory address or protected output. Before emitting any result, both the seven- and eight-word layouts independently replay the original and candidate symbolically. They must agree on the address of every memory instruction, every write destination and every protected final memory word. The `values_only` contract permits residual data in the index array. Other contracts preserve that array too.
 
 The full height-10, 256-item, 16-round input has ordinary three-word D5 records at input offset 408, and four-word D7 records. The first 32 D7 rows borrow the final 128 tree words and restore them before the D10 leaf read. The rest occupy input offsets 0 through 383. D3 is at offset 384. The D7 packet address derives from the preceding D5 record pointer using modular multiplication by the inverse of its three-word stride. At D9, converting the D7 physical pointer to the raw tree coordinate has multiplier one. The four-word D7 layout holds three independently consumed payloads and a padding word.

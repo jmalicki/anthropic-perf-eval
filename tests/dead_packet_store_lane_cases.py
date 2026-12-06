@@ -75,3 +75,71 @@ def test_disposable_store_can_feed_trapping_arithmetic(opcode):
     )
     with pytest.raises(ValueError, match="potentially trapping"):
         lower(tape)
+
+
+def overwritten_lane(with_observer=False):
+    # Scratch 21 reaches the sixth value only through the first VSTORE.
+    # A scalar store restores that word, while scratch 17 remains observable.
+    instrs = [
+        {"load": [["const", 1, 6], ["const", 7, 19]]},
+        {"load": [["load", 2, 1]], "alu": [["+", 25, 7, 7], ["+", 17, 7, 7]]},
+        {"flow": [["add_imm", 21, 25, 1]], "load": [["const", 48, 3]]},
+        {"flow": [["add_imm", 3, 2, 5]], "store": [["vstore", 2, 16]]},
+        {"store": [["store", 3, 48]]},
+    ]
+    if with_observer:
+        # A load in the restoring bundle observes the old vector-store word.
+        instrs[-1]["load"] = [["load", 8, 3]]
+        instrs.append({"store": [["store", 2, 8]]})
+    return {"forest_height": 3, "batch_size": 8, "rounds": 1, "values_only": False, "instrs": instrs}
+
+
+def test_transitive_retirement_preserves_live_sibling():
+    tape = overwritten_lane()
+    assert lower(tape)[0] == tape
+    result, report = lower(tape, transitive=True)
+    assert report["retired"] == 2
+    assert result["instrs"][1]["alu"] == [["+", 17, 7, 7]]
+    assert "flow" not in result["instrs"][2]
+    assert result["instrs"][3]["store"] == tape["instrs"][3]["store"]
+    assert [proof["changed"] for proof in report["proof"]] == [0, 0]
+
+
+def test_same_bundle_load_observes_payload_before_restore():
+    tape = overwritten_lane(with_observer=True)
+    result, report = lower(tape, transitive=True)
+    assert report["retired"] == 0
+    assert result == tape
+
+
+@pytest.mark.parametrize("overwrite_all", [False, True])
+def test_an_observed_lane_keeps_the_whole_vector(overwrite_all):
+    tape = overwritten_lane()
+    tape["instrs"][1].pop("alu")
+    tape["instrs"][2] = {
+        "valu": [["vbroadcast", 16, 7]],
+        "flow": [["add_imm", 3, 2, 5]],
+        "load": [["const", 48, 3]],
+    }
+    tape["instrs"][3].pop("flow")
+    if overwrite_all:
+        tape["instrs"][-1] = {"store": [["vstore", 2, 48]]}
+    result, _ = lower(tape, transitive=True)
+    assert ("valu" not in result["instrs"][2]) == overwrite_all
+
+
+def test_generator_postpass_retires_verified_producers():
+    from types import SimpleNamespace
+
+    from generate_ssa_kernel import physical_instruction_sha256, retire_dead_store_producers
+
+    body = overwritten_lane()["instrs"]
+    pause = {"flow": [["pause"]]}
+    instrs = [pause, *body, pause]
+    args = SimpleNamespace(forest_height=3, batch_size=8, rounds=1)
+    retired, report = retire_dead_store_producers(instrs, args)
+    assert report["retired"] == 2
+    assert report["parent_instruction_sha256"] == physical_instruction_sha256(instrs)
+    assert report["result_instruction_sha256"] == physical_instruction_sha256(retired)
+    assert retired[0] == retired[-1] == pause
+    assert len(retired) == len(instrs)
