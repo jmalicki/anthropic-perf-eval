@@ -1,6 +1,6 @@
 //! Preserve a full-width store while dropping independent producers of unobservable words.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::kernel_builder::memory_contract::{benchmark, FinalRule, MemoryContract};
@@ -12,7 +12,7 @@ use super::address_bounds::{valid_operand_kinds, AddressBounds, Bound};
 use super::graph::{op_reads, SsaGraph};
 use super::report::{counts_of, dce_counts, RuleReport};
 use super::surgery::{Finished, Surgery};
-use super::values::{reserved_zero_vector_equality, MemoryLayout, ValueFacts};
+use super::values::{reserved_zero_vector_equality, safe_literals, MemoryLayout, ValueFacts};
 
 const ALL_LANES: u8 = u8::MAX;
 
@@ -332,6 +332,15 @@ pub(crate) fn apply_dead_vstore_padding(
     }
 
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let (literals, _) = safe_literals(&graph, program.zero_vreg.is_some(), &HashSet::new());
+    if program.ops.iter().any(|op| {
+        op.vector_const_alternatives.is_some()
+            || (matches!(op.opcode, Opcode::Const | Opcode::ConstChoice)
+                && op.dest.is_none_or(|dest| !literals.contains_key(&dest)))
+    }) {
+        report.refused = Some("cannot prove that all literal encodings produce the declared values".into());
+        return Ok((program, report));
+    }
     let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
     let bounds = AddressBounds::compute(&graph, &facts, &layout);
     let demand = load_demand(&graph);
@@ -496,28 +505,31 @@ mod tests {
 
     #[test]
     fn dead_vstore_padding_removes_a_word_read_only_by_dead_vload_lanes() {
-        let program = fixture(7);
-        let origin = program.ops.iter().find(|op| op.opcode == Opcode::Vstore).unwrap().mem_loc;
-        let (after, report) =
-            apply_dead_vstore_padding(program, MemoryLayout::problem_with_tree(NODES, BATCH), &benchmark::graded())
-                .unwrap();
-        assert_eq!(report.n_sites(), 1, "{}", report.summary());
-        assert_eq!(after.ops.iter().filter(|op| op.opcode == Opcode::Xor).count(), 7);
-        let store = after.ops.iter().find(|op| op.opcode == Opcode::Vstore).unwrap();
-        assert_eq!(store.vstore_padding, 128);
-        assert_eq!(store.mem_loc, origin);
-        for use_cpsat in [false, cfg!(feature = "cpsat")] {
-            let mut ctx = PipelineContext::new(after.clone(), PipelineConfig::default());
+        for &use_cpsat in if cfg!(feature = "cpsat") { &[false, true][..] } else { &[false][..] } {
+            let program = fixture(7);
+            let origin = program.ops.iter().find(|op| op.opcode == Opcode::Vstore).unwrap().mem_loc;
+            let (after, report) =
+                apply_dead_vstore_padding(program, MemoryLayout::problem_with_tree(NODES, BATCH), &benchmark::graded())
+                    .unwrap();
+            assert_eq!(report.n_sites(), 1, "{}", report.summary());
+            assert_eq!(after.ops.iter().filter(|op| op.opcode == Opcode::Xor).count(), 7);
+            let store = after.ops.iter().find(|op| op.opcode == Opcode::Vstore).unwrap();
+            assert_eq!(store.vstore_padding, 128);
+            assert_eq!(store.mem_loc, origin);
+            let mut ctx = PipelineContext::new(after, PipelineConfig::default());
             if use_cpsat {
-                let mut config = crate::kernel_builder::pipeline::CpSatPipelineConfig {
-                    deterministic_time_limit: Some(1.0),
-                    force_zero_gap: true,
-                    ..Default::default()
-                };
-                config.tuning.workers = 1;
-                config.tuning.random_seed = Some(0);
-                ctx.config.cpsat = Some(config);
-                ctx.run_cpsat_pipeline(false).unwrap();
+                #[cfg(feature = "cpsat")]
+                {
+                    let mut config = crate::kernel_builder::pipeline::CpSatPipelineConfig {
+                        deterministic_time_limit: Some(1.0),
+                        force_zero_gap: true,
+                        ..Default::default()
+                    };
+                    config.tuning.workers = 1;
+                    config.tuning.random_seed = Some(0);
+                    ctx.config.cpsat = Some(config);
+                    ctx.run_cpsat_pipeline(false).unwrap();
+                }
             } else {
                 ctx.run_greedy_pipeline(false).unwrap();
             }

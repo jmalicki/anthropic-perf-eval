@@ -6,11 +6,12 @@ use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
 use crate::cpsat_scheduler::{CseGroup, ValuShiftMode};
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::kernel_builder::round_budget::ScratchAliases;
-use crate::types::{ConstEncoding, Engine, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::address_bounds::valid_operand_kinds;
 use super::graph::SsaGraph;
 use super::pure_cse::supported;
+use super::values::safe_literals;
 
 struct Correction {
     fma: usize,
@@ -34,84 +35,6 @@ impl Site {
             .chain(self.chain.iter().copied())
             .chain(self.corrections.iter().flat_map(|correction| [correction.fma, correction.select]))
     }
-}
-
-/// Match the model's first tagged producer, then prove every physical way of
-/// producing each literal. A tag on arbitrary arithmetic or a load cannot
-/// establish a literal or hide an effect path behind a named ALU operand.
-fn safe_literals(
-    graph: &SsaGraph<'_>,
-    zero_reserved: bool,
-    independently_ordered: &HashSet<usize>,
-) -> (HashMap<VReg, u32>, HashSet<usize>) {
-    let mut first_by_tag = HashMap::new();
-    for (index, op) in graph.ops.iter().enumerate() {
-        if let Some(value) = op.produces_constant {
-            first_by_tag.entry(value).or_insert(index);
-        }
-    }
-    let named = graph
-        .ops
-        .iter()
-        .flat_map(|op| op.const_alternatives.iter().flatten())
-        .flat_map(ConstEncoding::dependencies)
-        .filter_map(|value| first_by_tag.get(&value).map(|&index| graph.ops[index].id))
-        .collect();
-    let mut known = HashMap::new();
-    for op in graph.ops {
-        let Some(dest) = op.dest.filter(|dest| dest.is_scalar()) else { continue };
-        let Some(value) = graph.const_value(dest) else { continue };
-        if op.engine != Engine::Load
-            || op.mem_loc.is_some()
-            || op.trace_id.is_some()
-            || op.keep_live.is_some()
-            || op.delta_vreg.is_some()
-            || op.sub_temp_vreg.is_some()
-            || op.select_choice_parent.is_some()
-            || op.live_out
-            || op.earliest_issue.is_some()
-            || !op.mem_deps.is_empty()
-            || independently_ordered.contains(&op.id)
-        {
-            continue;
-        }
-        let value = value as u32;
-        let supplier = |tag| {
-            if let Some(&index) = first_by_tag.get(&tag) {
-                graph.ops[index].dest.and_then(|reg| known.get(&reg).copied())
-            } else {
-                (tag == 0 && zero_reserved).then_some(0)
-            }
-        };
-        let valid = match (op.opcode, op.const_alternatives.as_deref()) {
-            (Opcode::Const, None) => true,
-            (
-                Opcode::ConstChoice,
-                Some([ConstEncoding::Load, ConstEncoding::AddImm { value: immediate }, alu @ ..]),
-            ) => {
-                zero_reserved
-                    && *immediate as u32 == value
-                    && alu.iter().all(|encoding| {
-                        let operands = encoding.dependencies();
-                        let [a, b] = operands.as_slice() else { return false };
-                        let (Some(a), Some(b)) = (supplier(*a), supplier(*b)) else { return false };
-                        let actual = match encoding {
-                            ConstEncoding::Add { .. } => Some(u32::wrapping_add(a, b)),
-                            ConstEncoding::Sub { .. } => Some(u32::wrapping_sub(a, b)),
-                            ConstEncoding::Mul { .. } => Some(u32::wrapping_mul(a, b)),
-                            ConstEncoding::Shift { .. } => u32::checked_shl(a, b),
-                            _ => None,
-                        };
-                        actual == Some(value)
-                    })
-            }
-            _ => false,
-        };
-        if valid {
-            known.insert(dest, value);
-        }
-    }
-    (known, named)
 }
 
 struct MatchGraph<'a> {
@@ -508,6 +431,7 @@ mod tests {
     use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig};
     use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
+    use crate::types::ConstEncoding;
     use crate::types::{MemLocation, MemRegion, VLEN};
 
     fn header(emit: &mut SsaEmitContext, offset: i64) -> VReg {
