@@ -51,21 +51,23 @@ impl DiscoveredPlacement {
 fn scalar_span(ops: &[SsaOp], start: usize, n: usize) -> Option<Vec<i64>> {
     let span = ops.get(start..start.checked_add(n.checked_mul(4)?)?)?;
     let mut seen = BTreeSet::new();
-    (0..n).map(|i| {
-        let [snapshot, stage, read, restore] = std::array::from_fn(|k| &span[k * n + i]);
-        let Some(MemLocation { region: MemRegion::Tree, width: 1, offset: MemOffset::Const(offset) }) =
-            snapshot.mem_loc
-        else {
-            return None;
-        };
-        (seen.insert(offset)
-            && [snapshot.opcode, stage.opcode, read.opcode, restore.opcode]
-                == [Opcode::Load, Opcode::Store, Opcode::Load, Opcode::Store]
-            && [stage, read, restore].iter().all(|op| op.mem_loc == snapshot.mem_loc)
-            && snapshot.dest.is_some()
-            && restore.srcs.get(1).and_then(|o| o.as_vreg()) == snapshot.dest)
-            .then_some(offset)
-    }).collect()
+    (0..n)
+        .map(|i| {
+            let [snapshot, stage, read, restore] = std::array::from_fn(|k| &span[k * n + i]);
+            let Some(MemLocation { region: MemRegion::Tree, width: 1, offset: MemOffset::Const(offset) }) =
+                snapshot.mem_loc
+            else {
+                return None;
+            };
+            (seen.insert(offset)
+                && [snapshot.opcode, stage.opcode, read.opcode, restore.opcode]
+                    == [Opcode::Load, Opcode::Store, Opcode::Load, Opcode::Store]
+                && [stage, read, restore].iter().all(|op| op.mem_loc == snapshot.mem_loc)
+                && snapshot.dest.is_some()
+                && restore.srcs.get(1).and_then(|o| o.as_vreg()) == snapshot.dest)
+                .then_some(offset)
+        })
+        .collect()
 }
 
 /// Discover possible joint placements without changing the program. Footprint
@@ -76,9 +78,8 @@ pub fn discover(program: &SsaProgram, regions: &BenchmarkRegions) -> Discovery {
     let ops = &program.ops;
     let mut report = Discovery::default();
     let mut scalar_spans = Vec::new();
-    let is_scalar_tree_load = |op: &SsaOp| {
-        op.opcode == Opcode::Load && op.mem_loc.is_some_and(|m| m.region == MemRegion::Tree)
-    };
+    let is_scalar_tree_load =
+        |op: &SsaOp| op.opcode == Opcode::Load && op.mem_loc.is_some_and(|m| m.region == MemRegion::Tree);
     let mut n = 0;
     for (start, op) in ops.iter().enumerate().rev() {
         if op.writes_memory() && op.mem_loc.is_some_and(|m| m.region == MemRegion::Tree) {
@@ -120,18 +121,18 @@ pub fn discover(program: &SsaProgram, regions: &BenchmarkRegions) -> Discovery {
     for (index, op) in ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::Load) {
         let Some(address) = op.srcs.first().and_then(|o| o.as_vreg()) else { continue };
         let Some((actual, 1)) = bounds.reg(address).and_then(|b| b.array_access(&layout, 1)) else { continue };
-        if actual.word == layout.tree_word && op.mem_loc == layout.fixed_location(actual, 1)
+        if actual.word == layout.tree_word
+            && op.mem_loc == layout.fixed_location(actual, 1)
             && graph.def_index(address).is_some_and(|definition| definition < index)
         {
             earliest_read.entry(actual.offset).or_insert(index);
         }
     }
     for (span, old) in scalar_spans {
-        let read: BTreeSet<_> = earliest_read.iter()
-            .filter(|&(_, &index)| index < span.start)
-            .map(|(&offset, _)| offset).collect();
-        let deltas: BTreeSet<_> = read.iter().flat_map(|&new|
-            old.iter().filter_map(move |&word| new.checked_sub(word))).collect();
+        let read: BTreeSet<_> =
+            earliest_read.iter().filter(|&(_, &index)| index < span.start).map(|(&offset, _)| offset).collect();
+        let deltas: BTreeSet<_> =
+            read.iter().flat_map(|&new| old.iter().filter_map(move |&word| new.checked_sub(word))).collect();
         let mut found = false;
         for delta in deltas {
             let Some(alternate) = old.iter().map(|&word| word.checked_add(delta)).collect::<Option<Vec<_>>>() else {
@@ -146,9 +147,12 @@ pub fn discover(program: &SsaProgram, regions: &BenchmarkRegions) -> Discovery {
         }
         report.no_reused_load_address += usize::from(!found);
     }
-    report.candidates.sort_by(|a, b| b.reused_load_addresses.cmp(&a.reused_load_addresses)
-        .then_with(|| a.span.start.cmp(&b.span.start))
-        .then_with(|| a.alternate.cmp(&b.alternate)));
+    report.candidates.sort_by(|a, b| {
+        b.reused_load_addresses
+            .cmp(&a.reused_load_addresses)
+            .then_with(|| a.span.start.cmp(&b.span.start))
+            .then_with(|| a.alternate.cmp(&b.alternate))
+    });
     report
 }
 
@@ -233,14 +237,14 @@ pub fn offer(
         }
     }
     let checked = &program.ops[span.clone()];
-    let original = scalar_span(&program.ops, span.start, n).ok_or("not a closed snapshot/stage/read/restore sequence")?;
+    let original =
+        scalar_span(&program.ops, span.start, n).ok_or("not a closed snapshot/stage/read/restore sequence")?;
     let mut table = Vec::with_capacity(n);
     for i in 0..n {
         let [_, stage, read, _] = std::array::from_fn(|k| &checked[k * n + i]);
         let payload = stage.srcs.get(1).and_then(|o| o.as_vreg()).ok_or("missing staged payload")?;
         let output = read.dest.ok_or("missing staged result")?;
-        if !(Some(payload) == program.zero_vreg || graph.def_index(payload).is_some_and(|j| j < span.start))
-        {
+        if !(Some(payload) == program.zero_vreg || graph.def_index(payload).is_some_and(|j| j < span.start)) {
             return Err("not a closed snapshot/stage/read/restore sequence".into());
         }
         table.push((payload, output));
@@ -415,11 +419,11 @@ mod tests {
                     "anchor":{"field":1,"target_depth":7}},
                 {"depth":7,"offset":0,"fields":[2,0,1],"lease_values":true}
             ]"#,
-        ).unwrap();
+        )
+        .unwrap();
         config.spec.packet_address_reuse_prefix = Some(vec![0, 0, 0, 0, 0, 32, 0, 32, 0]);
-        config.spec.packet_strided_selects = [4, 6, 8].into_iter()
-            .flat_map(|r| (0..32).map(move |g| [r, g, 2]))
-            .collect();
+        config.spec.packet_strided_selects =
+            [4, 6, 8].into_iter().flat_map(|r| (0..32).map(move |g| [r, g, 2])).collect();
         config.spec.check_access_plan().unwrap();
         let packet_regions = BenchmarkRegions { n_nodes: config.spec.n_nodes, batch_size: config.spec.batch_size };
         let restored = SsaTickTockKernelBuilder::new(config).build_checked().unwrap();
@@ -438,12 +442,7 @@ mod tests {
         assert_eq!(target.span, span);
         assert_eq!(target.alternate, SOURCE_NEW);
         assert_eq!(target.reused_load_addresses, 2);
-        offer(
-            &mut cut,
-            target.placement(),
-            &benchmark::frame_preserving(),
-            &regions,
-        ).unwrap();
+        offer(&mut cut, target.placement(), &benchmark::frame_preserving(), &regions).unwrap();
         eprintln!("source producer cut {reduced:?}");
     }
 
@@ -454,9 +453,11 @@ mod tests {
         let prefix = &source.ops[..last];
         let mut needed = BTreeSet::new();
         let mut root = |region, offset| {
-            let (index, op) = prefix.iter().enumerate().find(|(_, op)| {
-                op.opcode == Opcode::Load && op.mem_loc == Some(MemLocation::word(region, offset))
-            }).unwrap();
+            let (index, op) = prefix
+                .iter()
+                .enumerate()
+                .find(|(_, op)| op.opcode == Opcode::Load && op.mem_loc == Some(MemLocation::word(region, offset)))
+                .unwrap();
             needed.insert(index);
             op.dest.unwrap()
         };
