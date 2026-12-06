@@ -54,7 +54,17 @@ everywhere. Open leaves all three forms available.
 
 The original and open arms emit identical physical tapes. Both pass
 native dataflow, four reference replays and protected frame checks on
-both ABIs. The forced full arm has no incumbent at this budget.
+both ABIs. The forced full arm has no incumbent at this budget. Its reported bound
+applies to the forced choice model of this source. These runs use the
+native parent `136f2c41`.
+
+A separate control forces only the constant 3 to use the ALU while keeping
+the original native operation issue clocks fixed. It proves 883 cycles
+for that constrained calendar at 0.320659 deterministic units and
+physically replays on both ABIs. One LOAD becomes one ALU; the other
+engine totals and the peak scratch of 1,224 words agree with the original
+at 883. The fixed calendar narrows the scope of this proof and does not
+change the all-sums forced result.
 
 ## Reproduction
 
@@ -72,4 +82,11 @@ python "$study/native.py" export "$out"
 python "$study/compare.py" "$out" --budget 2
 python "$study/native.py" replay "$out/original"
 python "$study/native.py" replay "$out/open"
+```
+
+After replaying the original arm, the fixed-calendar control is:
+
+```sh
+python "$study/fixed_calendar.py" "$out" 3
+python "$study/native.py" replay "$out/one-site"
 ```

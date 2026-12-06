@@ -67,7 +67,8 @@
       },
       "proved": true,
       "protected_frame": true
-    }
+    },
+    "parent_revision": "136f2c41aff1b1e22a6f64f15fa6962211256c04"
   },
   "forced": {
     "arm": "forced",
@@ -80,7 +81,8 @@
     "relative_gap": null,
     "branches": 8196,
     "deterministic_time": 2.114469814529596,
-    "selected": null
+    "selected": null,
+    "parent_revision": "136f2c41aff1b1e22a6f64f15fa6962211256c04"
   },
   "open": {
     "arm": "open",
@@ -146,6 +148,56 @@
         "flow": 861,
         "valu": 5273,
         "alu": 10471,
+        "store": 95
+      },
+      "proved": true,
+      "protected_frame": true
+    },
+    "parent_revision": "136f2c41aff1b1e22a6f64f15fa6962211256c04"
+  },
+  "fixed_calendar": {
+    "parent_revision": "136f2c41aff1b1e22a6f64f15fa6962211256c04",
+    "word": 3,
+    "status": "OPTIMAL",
+    "cycles": 883,
+    "bound": 883,
+    "budget": 2.0,
+    "deterministic_time": 0.320659,
+    "scope": "All original native operation issue clocks fixed; one new ALU template selected.",
+    "physical_replay": {
+      "tape_sha256": "007331b2a3c9982270727c5705bb572a4a5b50bc84a373bfce073b3b36341ac6",
+      "replay": {
+        "cycles": 883,
+        "samples": [
+          {
+            "layout": "problem",
+            "seed": 123,
+            "cycles": 883
+          },
+          {
+            "layout": "problem",
+            "seed": 9241,
+            "cycles": 883
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 883
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 883
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "admitted": 17,
+      "counts": {
+        "load": 1654,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10472,
         "store": 95
       },
       "proved": true,
