@@ -22,9 +22,13 @@ def choose(builder, kwargs, certificate):
     output paths are refused so two builds cannot overwrite each other's files.
     A refused candidate returns the original and records the exception.
     """
-    if kwargs.get("output_json") is not None or "origin_certificate_json" in kwargs:
+    if (
+        kwargs.get("output_json") is not None
+        or "origin_certificate_json" in kwargs
+        or "origin_speculative" in kwargs
+    ):
         raise ValueError(
-            "choice comparison requires no output path or existing origin certificate"
+            "choice comparison requires no output path or origin build flags"
         )
     if not isinstance(certificate, str) or not certificate:
         raise ValueError("expected a nonempty certificate")
@@ -32,7 +36,7 @@ def choose(builder, kwargs, certificate):
     original_score = _score(original_stats)
     try:
         candidate, candidate_stats = builder(
-            **{**kwargs, "origin_certificate_json": certificate}
+            **{**kwargs, "origin_certificate_json": certificate, "origin_speculative": True}
         )
         candidate_score = _score(candidate_stats)
     except (ValueError, RuntimeError) as error:

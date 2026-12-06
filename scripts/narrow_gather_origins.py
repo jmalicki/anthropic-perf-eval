@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import os
+from contextlib import ExitStack
 from pathlib import Path
 
 import numpy as np
@@ -83,6 +85,33 @@ def certify(source):
     ]
 
 
+def write_outputs(output, certificate, program, receipt):
+    """Reserve both new files before writing; undo only our own files on error."""
+    reservations = []
+    try:
+        with ExitStack() as stack:
+            out = stack.enter_context(output.open("x"))
+            stat = os.fstat(out.fileno())
+            reservations.append((output, stat.st_dev, stat.st_ino))
+            proof = None
+            if certificate is not None:
+                proof = stack.enter_context(certificate.open("x"))
+                stat = os.fstat(proof.fileno())
+                reservations.append((certificate, stat.st_dev, stat.st_ino))
+            json.dump(program, out, separators=(",", ":"))
+            if proof is not None:
+                json.dump(receipt, proof, separators=(",", ":"))
+    except BaseException:
+        for path, dev, ino in reservations:
+            try:
+                stat = path.lstat()
+                if (stat.st_dev, stat.st_ino) == (dev, ino):
+                    path.unlink()
+            except FileNotFoundError:
+                pass
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
@@ -116,15 +145,12 @@ def main():
     if result is None:
         raise SystemExit(receipt["status"])
     ops, lanes = result
-    with args.output.open("x") as out:
-        json.dump(
-            {**source, "ssa_ops": ops, "vector_group_lanes": lanes},
-            out,
-            separators=(",", ":"),
-        )
-    if args.certificate is not None:
-        with args.certificate.open("x") as out:
-            json.dump(receipt, out, separators=(",", ":"))
+    write_outputs(
+        args.output,
+        args.certificate,
+        {**source, "ssa_ops": ops, "vector_group_lanes": lanes},
+        receipt,
+    )
     print(json.dumps({k: v for k, v in receipt.items() if k != "displacements"}))
 
 

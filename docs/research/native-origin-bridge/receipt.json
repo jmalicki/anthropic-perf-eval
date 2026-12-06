@@ -74,7 +74,8 @@
   "input_sha256": {
     "certificate": "7b88140cdbeb0d1ae487be195ca322e3c5efbb3d44b144be759b47e14f721293",
     "options": "b62efc58accaae3aa93f2f6a8a934ff0f4e21b6dda777162e68a533170bb9005",
-    "plan": "30914845e152f874f55d454bf974112f1e80560e8cc150da380a12fd24a03bca"
+    "plan": "30914845e152f874f55d454bf974112f1e80560e8cc150da380a12fd24a03bca",
+    "source": "6a9b15e4f16693fee6fcb0c9f35679acc89c110d84833e130659d253446ac542"
   },
   "selection": {
     "candidate": [

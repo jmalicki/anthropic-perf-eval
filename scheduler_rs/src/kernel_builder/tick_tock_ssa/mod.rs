@@ -167,6 +167,8 @@ pub struct SsaTickTockKernelBuilder {
     pub cpsat_deterministic_time: Option<f64>,
     /// Optional verified whole-program origin rewrite after the unplaced pipeline.
     pub origin_certificate: Option<crate::kernel_builder::transform::origin_delta::Certificate>,
+    /// Suppress error-file writes only for this speculative candidate build.
+    pub origin_speculative: bool,
     /// Switchable CP-SAT configuration for the full-kernel solve (workers, search mode, ...).
     /// The default leaves the model and the solver parameters as they were. Set after `new()`.
     pub cpsat_tuning: crate::cpsat_scheduler::CpsatTuning,
@@ -754,9 +756,11 @@ fn export_partial_result_on_error_safe(
     ctx: &super::pipeline::PipelineContext,
     error: &KernelBuilderError,
 ) {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        export_partial_result_on_error(ctx, error);
-    }));
+    if !ctx.suppress_error_export {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            export_partial_result_on_error(ctx, error);
+        }));
+    }
 }
 
 impl SsaTickTockKernelBuilder {
@@ -819,6 +823,7 @@ impl SsaTickTockKernelBuilder {
             zero_vreg: None,
             cpsat_deterministic_time: None,
             origin_certificate: None,
+            origin_speculative: false,
             cpsat_tuning: crate::cpsat_scheduler::CpsatTuning::default(),
             cpsat_scratch_time: crate::cpsat_scheduler::ScratchTime::default(),
             greedy_forced_shifts: None,
@@ -980,6 +985,7 @@ impl SsaTickTockKernelBuilder {
         config.bounds.greedy_use_full_bounds = self.config.compiler.greedy_use_full_bounds;
 
         let mut ctx = PipelineContext::new(program, config);
+        ctx.suppress_error_export = self.origin_speculative && self.origin_certificate.is_some();
         ctx.tree_access = self.take_tree_access_transform_input();
         ctx.restored_affine_tree = self.restored_affine_tree();
         ctx.memory_contract = Some(self.store_contract());
@@ -1152,6 +1158,7 @@ impl SsaTickTockKernelBuilder {
             ..Default::default()
         };
         let mut ctx = PipelineContext::new(program, config);
+        ctx.suppress_error_export = self.origin_speculative && self.origin_certificate.is_some();
         ctx.tree_access = self.take_tree_access_transform_input();
         ctx.restored_affine_tree = self.restored_affine_tree();
         ctx.memory_contract = Some(self.store_contract());

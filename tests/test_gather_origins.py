@@ -171,6 +171,29 @@ def exercise():
     ]
     (_, _), audit = narrow_ssa(cached, lanes, {3})
     assert audit["selected"] == []
+    from scripts.narrow_gather_origins import write_outputs
+
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        output, proof = root / "new.json", root / "proof.json"
+        proof.write_text("sentinel")
+        try:
+            write_outputs(output, proof, {}, {})
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError("accepted existing certificate")
+        assert proof.read_text() == "sentinel" and not output.exists()
+        alias = root / "alias"
+        alias.symlink_to(root, target_is_directory=True)
+        try:
+            write_outputs(output, alias / "new.json", {}, {})
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError("accepted aliased outputs")
+        assert not output.exists()
+
     traced = [{**o, "trace_id": 0} if o["id"] == 2 else o for o in ops]
     try:
         narrow_ssa(traced, lanes, {2})

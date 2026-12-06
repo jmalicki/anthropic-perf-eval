@@ -181,6 +181,8 @@ pub struct PipelineContext {
     /// until their last read, the live-outs to the end) and address assignment places them.
     /// None for a whole kernel.
     pub subprogram: Option<super::subprogram::SubprogramBoundary>,
+    /// Suppress partial-error file writes for an explicitly speculative build.
+    pub(crate) suppress_error_export: bool,
 }
 
 /// What `ComputeDependenciesPass` checks stores against: a memory contract and the problem
@@ -240,6 +242,7 @@ impl PipelineContext {
             section_check_peak: None,
             memory_contract: None,
             subprogram: None,
+            suppress_error_export: false,
         }
     }
 

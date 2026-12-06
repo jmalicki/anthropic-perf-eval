@@ -14,7 +14,11 @@ def test_independent_compilations_and_tie_fallback():
     assert tape == ["candidate"] and receipt["selected"] == "narrowed"
     assert calls == [
         {"use_cpsat": False},
-        {"use_cpsat": False, "origin_certificate_json": "proof"},
+        {
+            "use_cpsat": False,
+            "origin_certificate_json": "proof",
+            "origin_speculative": True,
+        },
     ]
 
     def tied(**kwargs):
@@ -41,6 +45,7 @@ def test_candidate_refusal_keeps_original_and_reports_reason():
     for kwargs in (
         {"output_json": "result.json"},
         {"origin_certificate_json": "prior"},
+        {"origin_speculative": True},
     ):
         try:
             choose(builder, kwargs, "proof")

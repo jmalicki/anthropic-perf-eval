@@ -10,7 +10,7 @@ modular displacement equations. Unsupported effects or affected vector-constant
 alternatives fail closed. It retains the original VLOAD memory annotation as a
 conservative footprint, reconstructs and compares source dependencies, applies
 the candidate transactionally, then rebuilds memory and SSA dependencies.
-The original program remains available without the certificate. Externally
+Each SelectChoice encoding is preserved against its own original encoding; equivalence among alternative encodings remains the existing compiler-valid SSA contract. The original program remains available without the certificate. Externally
 certified makespan floors cannot be reused on the changed model.
 
 The native argument `origin_certificate_json` and CLI option
@@ -36,15 +36,15 @@ the protected frame was unchanged on both ABIs and seeds 123 and 9241.
 The [receipt](receipt.json) records exact input and tape hashes. This is a
 matched greedy result, not a CP-SAT optimum or a global performance claim.
 
-To reproduce, first build the native extension with this branch. `SSA` is a
-matching ordinary compiler SSA export, `OPTIONS` the source build's result
+To reproduce, first build the native extension with this branch. `SSA` is the
+matching native unplaced export, including its complete auxiliary-use inventory, `OPTIONS` the source build's result
 JSON, and `PLAN` its emission plan. The first command uses CP-SAT; acquire S
 for it and supply the deterministic budget. Both outputs must be new paths.
 
 ```sh
 python scripts/narrow_gather_origins.py "$SSA" NEW_UNPLACED.json \
   --certificate NEW_CERTIFICATE.json --budget 2
-PYTHONPATH=. python scripts/research/origin_native_compare.py --options "$OPTIONS" \
+PYTHONPATH=. python scripts/research/origin_native_compare.py --source "$SSA" --options "$OPTIONS" \
   --plan "$PLAN" --certificate NEW_CERTIFICATE.json --out NEW_RECEIPT.json
 ```
 

@@ -16,6 +16,7 @@ from solver.emission_plan import expand_plan
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--options", type=Path, required=True)
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--certificate", type=Path, required=True)
@@ -120,6 +121,7 @@ def main():
                 raise ValueError("whole memory differs between native schedules")
     report = {
         "input_sha256": {
+            "source": sha256(args.source.read_bytes()).hexdigest(),
             "options": sha256(options_raw).hexdigest(),
             "plan": sha256(plan_raw).hexdigest(),
             "certificate": sha256(cert_raw).hexdigest(),
