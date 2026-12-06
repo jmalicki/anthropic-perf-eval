@@ -321,10 +321,12 @@ def _cycle_slack(model):
 
 
 @pytest.mark.deep
-def test_default_alap_cap_is_greedy_plus_15(tmp_path):
-    _, model_path, _, _ = _run(tmp_path, "base", [])
+def test_default_alap_is_not_hint_restricted(tmp_path):
+    _, model_path, sched, _ = _run(tmp_path, "base", [])
     slack = _cycle_slack(diff_cpsat_models.load(str(model_path)))
-    assert slack and max(slack) == 15
+    assert slack and max(slack) > 15
+    with open(sched) as f:
+        assert json.load(f)["lb_scope"] == "emission"
 
 
 @pytest.mark.deep
@@ -333,7 +335,9 @@ def test_alap_slack_reaches_the_model(tmp_path):
     slack = _cycle_slack(diff_cpsat_models.load(str(model_path)))
     assert slack and max(slack) == 5
     with open(sched) as f:
-        assert json.load(f)["run_options"]["cpsat_tuning"]["greedy_alap_slack"] == 5
+        recorded = json.load(f)
+    assert recorded["run_options"]["cpsat_tuning"]["greedy_alap_slack"] == 5
+    assert recorded["lb_scope"] == "greedy_alap_restricted"
 
 
 @pytest.mark.deep
@@ -377,7 +381,7 @@ def test_explicit_default_slack_and_horizon_are_the_default_model(tmp_path):
     _, same, _, _ = _run(
         tmp_path,
         "explicit",
-        ["--cpsat-greedy-alap-slack", "15", "--cpsat-horizon-num-ops", "--cpsat-horizon-max-latency"],
+        ["--cpsat-greedy-alap-slack", "none", "--cpsat-horizon-num-ops", "--cpsat-horizon-max-latency"],
     )
     assert not _model_diff(base, same)
 

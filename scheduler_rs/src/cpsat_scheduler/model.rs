@@ -682,6 +682,7 @@ pub fn schedule_ssa_cpsat(
             empty_cycle_count: 0,
             makespan_driven_by_capacity: false,
             lb_cycles: Some(0),
+            lb_scope: "emission",
             eliminated_vbroadcast_ops: HashSet::new(),
             eliminated_vb_to_scalar_producer: HashMap::new(),
             cse_group_results: vec![],
@@ -824,7 +825,8 @@ pub fn schedule_ssa_cpsat(
     // This tightens domains before energetic reasoning for compounding benefit. It is a search
     // restriction rather than a valid bound: only the greedy makespan bounds the optimum, not
     // each op's greedy cycle, so schedules that move an op more than `slack` cycles later are
-    // cut off. tuning.greedy_alap_slack sets the slack (default 15); None leaves ALAP alone.
+    // cut off. tuning.greedy_alap_slack opts into the restriction.
+    let mut greedy_alap_restricted = false;
     let alap = if let (Some(hints), Some(slack)) = (bound_hints, tuning.greedy_alap_slack) {
         let mut tighter_alap = alap;
         let mut tightened_count = 0usize;
@@ -844,7 +846,8 @@ pub fn schedule_ssa_cpsat(
                 }
             }
         }
-        if verbose && tightened_count > 0 {
+        greedy_alap_restricted = tightened_count > 0;
+        if verbose && greedy_alap_restricted {
             eprintln!(
                 "  Greedy-based ALAP tightening: {} ops tightened (slack={})",
                 tightened_count, slack
@@ -5899,6 +5902,13 @@ pub fn schedule_ssa_cpsat(
                 }
             }
 
+            let lb_scope = if window.is_some() || issue_calendar.is_some() {
+                "local_window"
+            } else if greedy_alap_restricted {
+                "greedy_alap_restricted"
+            } else {
+                "emission"
+            };
             let (best_bound, gap) = if status == CpsatStatus::Optimal {
                 (actual_makespan as f64, 0.0)
             } else {
@@ -6050,8 +6060,8 @@ pub fn schedule_ssa_cpsat(
                     &select_choice_encoding,
                 );
                 eprintln!(
-                    "SSA CP-SAT result: {} cycles (best_bound: {:.1}), status {:?}, gap {:.2}%, time {:.2}s",
-                    actual_makespan, best_bound, status, gap * 100.0, solve_time
+                    "SSA CP-SAT result: {} cycles (best_bound: {:.1}), status {:?}, gap {:.2}%, time {:.2}s, bound scope {}",
+                    actual_makespan, best_bound, status, gap * 100.0, solve_time, lb_scope
                 );
                 // One-line active set summary for debugging (full "[Makespan active set]" is printed earlier).
                 {
@@ -6166,6 +6176,7 @@ pub fn schedule_ssa_cpsat(
                 empty_cycle_count: out_empty_count,
                 makespan_driven_by_capacity: (out_makespan as i64) == capacity_lower_bound,
                 lb_cycles,
+                lb_scope,
                 eliminated_vbroadcast_ops,
                 eliminated_vb_to_scalar_producer,
                 cse_group_results,

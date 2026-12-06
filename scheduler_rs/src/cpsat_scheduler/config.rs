@@ -357,7 +357,7 @@ pub struct CpsatTuning {
     pub ignore_subsolvers: Vec<String>,
     /// Objective: makespan with the sum-of-cycles tie-breaker (default) or makespan alone.
     pub objective: CpsatObjective,
-    /// Cap every op's ALAP at `greedy cycle + slack` (default `Some(15)`). The cap is a search
+    /// Cap every op's ALAP at `greedy cycle + slack` (default off). The cap is a search
     /// restriction, not a valid bound: a schedule that runs some op more than `slack` cycles
     /// later than the greedy did is outside the model. `None` (JSON `null`) removes the cap;
     /// ALAP then comes from the horizon alone.
@@ -553,7 +553,7 @@ impl Default for CpsatTuning {
             extra_subsolvers: Vec::new(),
             ignore_subsolvers: Vec::new(),
             objective: CpsatObjective::default(),
-            greedy_alap_slack: Some(15),
+            greedy_alap_slack: None,
             horizon_at_least_max_latency_path: true,
             horizon_at_least_num_ops: true,
             makespan_interval: false,

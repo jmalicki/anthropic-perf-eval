@@ -333,7 +333,7 @@ def main():
     if args.count_bounds and (restricted.get("fix_not") or restricted.get("count_rows")):
         with open(output_json_path) as f:
             sched = json.load(f)
-        if sched.get("lb_cycles") != sched.get("total_cycles"):
+        if sched.get("lb_scope") != "emission" or sched.get("lb_cycles") != sched.get("total_cycles"):
             # fail open: a restricted solve that is not proved optimal gives the default kernel
             print("count bounds: the restricted CP-SAT solve is not proved optimal; rebuilding without "
                   "restrictions (default kernel)")

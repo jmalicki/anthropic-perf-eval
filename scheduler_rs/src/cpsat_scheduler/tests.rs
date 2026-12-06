@@ -7727,7 +7727,7 @@ mod tuning_alap_tests {
     #[test]
     fn test_greedy_alap_slack_json() {
         let default = CpsatTuning::default();
-        assert_eq!(default.greedy_alap_slack, Some(15));
+        assert_eq!(default.greedy_alap_slack, None);
         assert!(default.horizon_at_least_num_ops);
         assert!(default.horizon_at_least_max_latency_path);
         // null switches the cap off; a missing key keeps the default.
@@ -7779,6 +7779,56 @@ mod tuning_alap_tests {
                     assert!(cycle <= greedy[idx], "op {} at {} is after its greedy cycle {}", idx, cycle, greedy[idx]);
                 }
             }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_hint_alap_optimum_is_not_an_emission_optimum() {
+        use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
+        use crate::types::Opcode;
+
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        for word in 1..=32 {
+            emit.emit_add_imm(zero, word);
+        }
+        let chain = emit.ops.len();
+        let mut value = zero;
+        for _ in 0..16 {
+            value = emit.emit_alu(Opcode::Add, zero, value);
+        }
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+        emit.ops[chain].dep_ids.extend(16..32);
+        // The hint issues independent FLOWs first. Without clipping, the
+        // solver can issue the other 16 first and overlap the chain with these.
+        let hint: Vec<i32> = (0..48).collect();
+        for (slack, optimum, scope) in [(None, 32, "emission"), (Some(15), 48, "greedy_alap_restricted")] {
+            let result = schedule_ssa_cpsat(
+                &emit.ops,
+                SsaCpsatConfig {
+                    asap_alap_tightening: AsapAlapTightening::None,
+                    time_limit_secs: 20.0,
+                    deterministic_time_limit: Some(2.0),
+                    verbose: false,
+                    tuning: CpsatTuning {
+                        workers: 1,
+                        objective: CpsatObjective::Makespan,
+                        greedy_alap_slack: slack,
+                        symmetry_rows: SymmetryRows::None,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                SsaCpsatHints { greedy_hints: Some(&hint), zero_reserved: true, ..Default::default() },
+                Some(true),
+            )
+            .unwrap()
+            .expect("a schedule");
+            assert_eq!(result.lb_scope, scope);
+            assert_eq!(result.makespan, optimum);
+            assert_eq!(result.lb_cycles, Some(optimum));
+            assert_eq!(result.status, CpsatStatus::Optimal);
         }
     }
 }

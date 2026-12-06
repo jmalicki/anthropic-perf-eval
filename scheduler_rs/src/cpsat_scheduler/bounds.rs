@@ -622,6 +622,8 @@ pub struct SsaCpsatResult {
     pub makespan_driven_by_capacity: bool,
     /// Proven lower bound on makespan (cycles). When status is Optimal, equals makespan; when Feasible, solver's best_bound in cycles.
     pub lb_cycles: Option<usize>,
+    /// Scope of the bound, including any search restrictions on issue dates.
+    pub(crate) lb_scope: &'static str,
     /// Op IDs of vbroadcasts that were eliminated (not emitted; consumers use scalar producer).
     pub eliminated_vbroadcast_ops: HashSet<usize>,
     /// For each eliminated vb op ID, the op ID of its scalar producer (for lowering).

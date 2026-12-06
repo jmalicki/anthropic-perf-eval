@@ -6,7 +6,7 @@ Record git SHA, exact command, cycles, peak liveness, solver status, and validat
 
 Data sources: scheduler output JSON files (`scheduler_output*.json`) and manual runs.
 
-**Solver status:** OPTIMAL (optimal for the ops that run emitted, `lb_cycles == total_cycles`), FEASIBLE (CP-SAT solution found, not shown optimal for that emission: `lb_cycles < total_cycles`, or `lb_cycles` absent with `run_options.use_cpsat` true), or GREEDY (greedy scheduler, no optimality proof). `lb_cycles` and OPTIMAL are statements about one emission and its encoding choices (`lb_scope: "emission"` in the JSON). They are not bounds on the problem: an emission with fewer ops can be faster.
+**Solver status.** OPTIMAL means the solver proved the optimum of the model it ran. FEASIBLE means the solver found a schedule with optimality still open. GREEDY records a schedule without a solver proof. Use `lb_scope` to interpret `lb_cycles`. `emission` covers the emitted operations and their modeled encoding choices. `greedy_alap_restricted` covers only schedules that respect the opt-in hint-relative deadlines. `local_window` covers the local window model. Other emissions can be faster. Older releases could report `emission` even with active greedy-relative deadlines.
 
 ---
 

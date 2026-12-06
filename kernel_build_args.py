@@ -997,8 +997,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "completion cycles). 'makespan' drops the tie-breaker: the solve stops once the "
                             "makespan is proved, and the schedule returned is not left-packed.")
     group.add_argument("--cpsat-greedy-alap-slack", type=_slack_or_none, default=None, metavar="K|none",
-                       help="Cap each op's latest cycle at its greedy cycle + K (default: 15). The cap confines "
-                            "the search to a neighbourhood of the greedy schedule; 'none' removes it.")
+                       help="Opt into a local CP-SAT search. Cap each op's latest cycle at its greedy cycle + K. "
+                            "The resulting bounds apply to that restricted search. Default: none.")
     group.add_argument("--cpsat-horizon-max-latency", action=argparse.BooleanOptionalAction, default=None,
                        help="Raise the horizon (greedy makespan + 20) to the max-latency critical path, i.e. "
                             "every shiftable op at its worst-case latency (default: on). "

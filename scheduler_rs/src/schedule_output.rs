@@ -71,14 +71,10 @@ struct SsaScheduleOutput {
     git_sha: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     comment: Option<String>,
-    /// Solver lower bound on cycles for THIS emission (CP-SAT only): the fewest cycles in which
-    /// the ops this build emitted, under the encoding choices the model offers, can be scheduled.
-    /// When optimal, equals total_cycles; when feasible, solver best_bound in cycles. It is not a
-    /// bound on the problem: an emission with fewer ops has a lower bound (see `lb_scope`).
+    /// Solver lower bound on cycles for the model used by this build (see `lb_scope`).
     #[serde(skip_serializing_if = "Option::is_none")]
     lb_cycles: Option<usize>,
-    /// What `lb_cycles` is a bound on. Always "emission" (written whenever `lb_cycles` is):
-    /// the emitted op set and its encoding choices, not the kernel problem itself.
+    /// What `lb_cycles` is a bound on: the emission or a restricted search inside it.
     #[serde(skip_serializing_if = "Option::is_none")]
     lb_scope: Option<&'static str>,
     /// Scratch words the allocator was allowed (1,536 on the machine). Larger only for the
@@ -685,7 +681,7 @@ pub fn write_ssa_schedule_json(
         git_sha,
         comment,
         lb_cycles: result.lb_cycles,
-        lb_scope: result.lb_cycles.map(|_| "emission"),
+        lb_scope: result.lb_scope,
         scratch_size: result.address_result.budget,
         scratch_relaxed: result.scratch_relaxed,
         pure_cse: result.pure_cse.clone(),

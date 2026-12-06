@@ -261,6 +261,7 @@ impl Pass for CpSatSchedulePass {
             ssa_cycle_assignments,
             ssa_ops_bulk_move,
             lb_cycles: cpsat_result.lb_cycles,
+            lb_scope: cpsat_result.lb_cycles.map(|_| cpsat_result.lb_scope),
             cpsat_scratch_budget: Some(scratch_budget),
             solve: cpsat_result.solve_stats.clone().map(|stats| (stats, cpsat_result.status)),
         });

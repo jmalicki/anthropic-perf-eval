@@ -173,6 +173,7 @@ def analyze(d, buckets=10):
             "git_sha": d.get("git_sha"),
             "total_ops": len(ops),
             "solver_bound_for_emission": d.get("lb_cycles"),
+            "solver_bound_scope": d.get("lb_scope"),
             "peak_live_words": d.get("peak_live_words"),
         },
         "engines": engines,
@@ -439,11 +440,16 @@ def format_report(rep, verbose_rounds=True, scheduled=True):
         )
     if run["solver_bound_for_emission"] is not None:
         lb = run["solver_bound_for_emission"]
-        status = "optimal for this emission" if lb == run["cycles"] else "not proven optimal for this emission"
+        scope = {
+            "emission": "this emission",
+            "greedy_alap_restricted": "the greedy-ALAP-restricted search",
+            "local_window": "the local scheduling window",
+        }.get(run.get("solver_bound_scope"), "the recorded model with unspecified scope")
+        status = "optimal within that scope" if lb == run["cycles"] else "optimality unproven"
         out.append(
-            f"CP-SAT bound for this emission (lb_cycles): {lb} ({status}; not a bound on the problem)"
+            f"CP-SAT bound for {scope} (lb_cycles): {lb} ({status}; not a bound on the problem)"
             if scheduled
-            else f"CP-SAT bound for this emission (lb_cycles): {lb} (not a bound on the problem)"
+            else f"CP-SAT bound for {scope} (lb_cycles): {lb} (not a bound on the problem)"
         )
     sc = rep.get("scratch")
     if sc is not None:
