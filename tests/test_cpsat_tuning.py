@@ -321,10 +321,12 @@ def _cycle_slack(model):
 
 
 @pytest.mark.deep
-def test_default_alap_cap_is_greedy_plus_15(tmp_path):
-    _, model_path, _, _ = _run(tmp_path, "base", [])
+def test_default_alap_is_not_hint_restricted(tmp_path):
+    _, model_path, sched, _ = _run(tmp_path, "base", [])
     slack = _cycle_slack(diff_cpsat_models.load(str(model_path)))
-    assert slack and max(slack) == 15
+    assert slack and max(slack) > 15
+    with open(sched) as f:
+        assert json.load(f)["lb_scope"] == "emission"
 
 
 @pytest.mark.deep
@@ -333,7 +335,9 @@ def test_alap_slack_reaches_the_model(tmp_path):
     slack = _cycle_slack(diff_cpsat_models.load(str(model_path)))
     assert slack and max(slack) == 5
     with open(sched) as f:
-        assert json.load(f)["run_options"]["cpsat_tuning"]["greedy_alap_slack"] == 5
+        recorded = json.load(f)
+    assert recorded["run_options"]["cpsat_tuning"]["greedy_alap_slack"] == 5
+    assert recorded["lb_scope"] == "greedy_alap_restricted"
 
 
 @pytest.mark.deep
@@ -377,7 +381,7 @@ def test_explicit_default_slack_and_horizon_are_the_default_model(tmp_path):
     _, same, _, _ = _run(
         tmp_path,
         "explicit",
-        ["--cpsat-greedy-alap-slack", "15", "--cpsat-horizon-num-ops", "--cpsat-horizon-max-latency"],
+        ["--cpsat-greedy-alap-slack", "none", "--cpsat-horizon-num-ops", "--cpsat-horizon-max-latency"],
     )
     assert not _model_diff(base, same)
 
@@ -706,20 +710,26 @@ SYMMETRY = ["--rounds", "4", "--batch-size", "64"]
 
 
 @pytest.mark.deep
-def test_symmetry_rows_declared_is_the_default_model(tmp_path):
+def test_declared_symmetry_rows_are_an_explicit_restriction(tmp_path):
     _, base, _, _ = _run(tmp_path, "base", SYMMETRY)
     _, explicit, sched, _ = _run(tmp_path, "declared", SYMMETRY + ["--cpsat-symmetry-rows", "declared"])
-    assert not _model_diff(base, explicit)
-    assert any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(base)))), (
+    assert not any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(base))))
+    assert any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(explicit)))), (
         "the instance has declared rows"
     )
     with open(sched) as f:
-        assert json.load(f)["run_options"]["cpsat_tuning"]["symmetry_rows"] == "declared"
+        declared = json.load(f)
+    assert declared["run_options"]["cpsat_tuning"]["symmetry_rows"] == "declared"
+    assert declared["lb_scope"] == "declared_symmetry_restricted"
 
 
 @pytest.mark.deep
 def test_symmetry_rows_none_and_checked(tmp_path):
-    _, none_path, _, _ = _run(tmp_path, "none", SYMMETRY + ["--cpsat-symmetry-rows", "none"])
+    _, none_path, sched, _ = _run(tmp_path, "none", SYMMETRY)
+    with open(sched) as f:
+        default = json.load(f)
+    assert default["lb_scope"] == "emission"
+    assert default["run_options"]["cpsat_tuning"]["symmetry_rows"] == "none"
     names = _constraint_names(diff_cpsat_models.load(str(none_path)))
     assert not any(n.startswith(("sym_ord_", "sym_lex_", "group_sym_")) for n in names)
     _, checked_path, _, _ = _run(tmp_path, "checked", SYMMETRY + ["--cpsat-symmetry-rows", "checked"])
@@ -960,3 +970,62 @@ def test_flow_pair_bound_export(tmp_path, shape):
     else:
         assert proof is None
     assert candidate == baseline
+
+
+@pytest.mark.parametrize("rounds,batch,floor", [(5, 32, 79), (1, 16, 17)])
+def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
+    """The existing static floor adds one implied row to the ordinary solver model."""
+    from ortools.sat import cp_model_pb2
+
+    flags = [
+        "--forest-height",
+        "4",
+        "--n-nodes",
+        "31",
+        "--rounds",
+        str(rounds),
+        "--batch-size",
+        str(batch),
+        "--execution-contract",
+        "graded",
+        "--values-only",
+        "--merge-hash-stages",
+        "--index-form",
+        "mirrored",
+        "--cached-select",
+        "bits-flow",
+        "--select-bit-source",
+        "path",
+        "--cpsat-workers",
+        "1",
+        "--cpsat-objective",
+        "makespan",
+        "--cpsat-greedy-alap-slack",
+        "none",
+        "--cpsat-symmetry-rows",
+        "none",
+        "--no-validate",
+    ]
+    models = []
+    for mode in ("none", "floor"):
+        path = tmp_path / f"{mode}.pb"
+        env = dict(os.environ, CPSAT_EXPORT_ONLY="1", CPSAT_EXPORT_MODEL=str(path))
+        result = subprocess.run(
+            [sys.executable, os.path.join(ROOT, "generate_ssa_kernel.py"), *flags, "--cpsat-makespan-rows", mode],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=110,
+        )
+        assert "CP-SAT export-only" in result.stderr, result.stdout + result.stderr
+        models.append(cp_model_pb2.CpModelProto.FromString(path.read_bytes()))
+
+    original, candidate = models
+    (row_index,) = [idx for idx, row in enumerate(candidate.constraints) if row.name == "makespan_ge_static_headtail"]
+    row = candidate.constraints.pop(row_index)
+    assert list(row.linear.domain) == [floor, (1 << 63) - 1]
+    assert not row.enforcement_literal
+    assert list(row.linear.vars) == list(original.objective.vars)
+    assert list(row.linear.coeffs) == [1]
+    assert candidate == original

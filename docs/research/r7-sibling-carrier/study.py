@@ -357,7 +357,9 @@ def fixture():
     return b
 
 
-def solve(builder, forced, modes=MODES, *, hint=None, capture_hint=False):
+def solve(
+    builder, forced, modes=MODES, *, hint=None, capture_hint=False, budget=DTIME, improve_on=None, strengthen=None
+):
     from ortools.sat.python import cp_model
 
     ops = builder.ops
@@ -369,6 +371,8 @@ def solve(builder, forced, modes=MODES, *, hint=None, capture_hint=False):
         model.add(choice[forced] == 1)
     dates = [model.new_int_var(0, horizon - 1, f"t{ref}") for ref in range(horizon)]
     makespan = model.new_int_var(1, horizon, "makespan")
+    if improve_on is not None:
+        model.add(makespan < improve_on)
     by_engine = defaultdict(list)
 
     def choices_for(op):
@@ -393,9 +397,13 @@ def solve(builder, forced, modes=MODES, *, hint=None, capture_hint=False):
             require(choices_for(op) <= choices_for(ops[pred]), "unguarded cross-arm dependency")
             model.add(tick >= dates[pred] + 1).only_enforce_if(live)
         model.add(tick < makespan).only_enforce_if(live)
-    for engine, intervals in by_engine.items():
-        model.add_cumulative(intervals, [1] * len(intervals), SLOT_LIMITS[engine])
+    resources = {
+        engine: model.add_cumulative(intervals, [1] * len(intervals), SLOT_LIMITS[engine])
+        for engine, intervals in by_engine.items()
+    }
     model.minimize(makespan)
+    if strengthen is not None:
+        strengthen(model, choice, dates, resources, makespan)
     if hint is not None:
         hinted_mode, ticks, finish = hint
         require(hinted_mode in modes and len(ticks) == len(dates), "invalid feasible incumbent")
@@ -408,10 +416,10 @@ def solve(builder, forced, modes=MODES, *, hint=None, capture_hint=False):
     solver = cp_model.CpSolver()
     solver.parameters.num_search_workers = 1
     solver.parameters.random_seed = 0
-    solver.parameters.max_deterministic_time = DTIME
+    solver.parameters.max_deterministic_time = budget
     status = solver.solve(model)
     result = {
-        "requested_dtime": DTIME,
+        "requested_dtime": budget,
         "consumed_dtime": solver.response_proto.deterministic_time,
         "status": solver.status_name(status),
         "bound": solver.best_objective_bound,
