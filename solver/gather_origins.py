@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from math import isfinite
+import re
 from typing import Any
 from ortools.sat.python import cp_model
 
@@ -35,12 +36,12 @@ def instruction_words(op, lanes):
     return dst, src
 
 
-def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budget=2):
+def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budget=2, *, auxiliary_uses=()):
     """Rewrite a closed, well-formed SSA program. safe_windows certifies the entire original read.
 
-    The interface takes logical operations and vector lanes only. Every explicit
-    reader counts, even when its result later dies. Traces and keep-live metadata
-    are outside this closed, memory-observed interface.
+    Supply the complete auxiliary-use inventory (empty for constructed programs
+    without hidden reads). Keep-live and cached-delta operands retain their
+    values. Trace observations require a separate intermediate-state contract.
     """
     if not isfinite(budget) or budget <= 0:
         raise ValueError("expected a positive deterministic budget")
@@ -75,6 +76,35 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
         if any(definitions.get(word, -1) >= position for operand in inputs for word in operand):
             raise ValueError("SSA operand is used before definition")
     readers = {w for _, _, src in statements for arg in src for w in arg}
+    positions = {op["id"]: i for i, op in enumerate(ops)}
+    auxiliary_words = set()
+    seen = set()
+    for use in auxiliary_uses:
+        if (
+            not isinstance(use, dict)
+            or set(use) != {"op", "reads", "observed"}
+            or type(use["op"]) is not int
+            or use["op"] not in positions
+            or use["op"] in seen
+            or not isinstance(use["reads"], list)
+            or type(use["observed"]) is not bool
+        ):
+            raise ValueError("malformed auxiliary SSA use")
+        if use["observed"]:
+            raise ValueError("intermediate trace observations require a separate contract")
+        seen.add(use["op"])
+        for name in use["reads"]:
+            match = re.fullmatch(r"v(0|[1-9][0-9]*)_([sv])", name) if isinstance(name, str) else None
+            if match is None:
+                raise ValueError("malformed auxiliary SSA register")
+            words = typed_words(int(match[1]), match[2] == "v", lanes)
+            if any(
+                (word not in definitions and word != 0) or definitions.get(word, -1) >= positions[use["op"]]
+                for word in words
+            ):
+                raise ValueError("auxiliary SSA operand has no preceding definition")
+            auxiliary_words.update(words)
+    readers.update(auxiliary_words)
     fma_inputs = {ref for op in ops for ref in op.get("fma_only_deps", ())}
     readers.update(word for op, dst, _ in statements if op["id"] in fma_inputs for word in dst)
     protected = set()
@@ -210,6 +240,8 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
         if op["id"] in fma_inputs:
             for word in dst:
                 require_shift_zero(get(word).shift)
+    for word in sorted(auxiliary_words, key=str):
+        require_shift_zero(get(word).shift)
     edits = {}
     for ref, (a, b) in literals.items():
         edit = model.new_bool_var("literal_edit")

@@ -7,7 +7,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from scripts.narrow_gather_origins import certify, unplaced
+from scripts.narrow_gather_origins import certify, memory_projection
 
 from packed_placement import KERNEL_SHA, SSA_SHA, Physical, recorded_shape, replay, require
 from solver.gather_origins import narrow_ssa
@@ -38,7 +38,10 @@ def study(source, tape, budget, export):
     # Strip placement and source labels before solving; use them only to bind
     # the independently lowered product and describe where proposals occurred.
     program = [{k: v for k, v in op.items() if k not in ("cycle", "source_info", "region")} for op in source["ssa_ops"]]
-    logical = unplaced(source)
+    # This historical pair is byte-pinned by main. Its contract is the final
+    # physical memory image, checked on the bound tape below. The scheduled
+    # export predates the auxiliary observation inventory for generic SSA.
+    logical = memory_projection(source)
     abstracts = certify(logical)
     safe = abstracts[0].keys() & abstracts[1].keys()
     f = Physical(source, tape)
@@ -58,6 +61,9 @@ def study(source, tape, budget, export):
                 "ssa_ops": [{**metadata[op["id"]], **op} for op in ops],
                 "vector_group_lanes": lanes,
             }
+            if export is not None and mode == "all":
+                with (export / "all.ssa.json").open("x") as file:
+                    json.dump(rewritten, file, separators=(",", ":"))
             if plan["selected"]:
                 proofs = check_temporal_equivalence(logical, rewritten, samples=2)
                 verdicts = [p.verdict for p in proofs]
