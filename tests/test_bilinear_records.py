@@ -164,7 +164,10 @@ def test_terminal_scratch_rejects_scattered_signed_product_rows():
     )
     _, recipes = propose(options, depth_filter=3)[3]
     records = recipes["signed-product/parent-cursor"]["packet_records"]
-    kwargs = args_to_build_kwargs(**(options | {"packet_records": records}))
-    build_tick_tock_kernel_ssa(**kwargs, emit_only=True)
+    trial = options | {"packet_records": records}
+    kwargs = args_to_build_kwargs(**trial) | {"verbose": False}
+    instructions, stats = build_tick_tock_kernel_ssa(**kwargs)
+    assert not stats["budget_exceeded"]
+    _replay_values(instructions, trial)
     with pytest.raises(ValueError, match="shallow scratch selection needs a terminal packed"):
         build_tick_tock_kernel_ssa(**kwargs, emit_only=True, _shallow_scratch_groups=[0])
