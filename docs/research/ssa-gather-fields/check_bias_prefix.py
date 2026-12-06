@@ -69,6 +69,8 @@ def summaries(bundles, terms):
 
 
 def prove(source, selected, stop):
+    if not 0 < stop <= len(source):
+        raise ValueError("prefix extent outside source tape")
     end = len(selected) - (len(source) - stop)
     if end < 0 or source[stop:] != selected[end:]:
         raise ValueError("unequal suffix")
