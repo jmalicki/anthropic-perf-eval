@@ -1,28 +1,58 @@
 {
-  "source_sha256": "f50f3873dadb5e59cb62dd78280eaf433baebc3314a1c67b8d713554b9262031",
-  "digest": "82de04ddecbcd6055f11dbe9b2e3cf2e71c9241859092335a2eb00ab78405527",
-  "cycles": 900,
-  "source_cycles": 1304,
-  "audits": [
-    {
-      "overlap_pairs": 71780,
-      "same_tick_pairs": 0
+  "explicit_stage": {
+    "source_sha256": "f50f3873dadb5e59cb62dd78280eaf433baebc3314a1c67b8d713554b9262031",
+    "digest": "82de04ddecbcd6055f11dbe9b2e3cf2e71c9241859092335a2eb00ab78405527",
+    "cycles": 900,
+    "source_cycles": 1304,
+    "audits": [
+      {
+        "overlap_pairs": 71780,
+        "same_tick_pairs": 0
+      },
+      {
+        "overlap_pairs": 71779,
+        "same_tick_pairs": 0
+      }
+    ],
+    "unallocated_floor": {
+      "bound": 896,
+      "side": "head",
+      "threshold": 1,
+      "engine": "alu",
+      "work": 10729,
+      "capacity": 12
     },
-    {
-      "overlap_pairs": 71779,
-      "same_tick_pairs": 0
-    }
-  ],
-  "unallocated_floor": {
-    "bound": 896,
-    "side": "head",
-    "threshold": 1,
-    "engine": "alu",
-    "work": 10729,
-    "capacity": 12
+    "arm": "forward-1",
+    "peak": 1105,
+    "components": 10128,
+    "checked_word_reads": 145633
   },
-  "arm": "forward-1",
-  "peak": 1105,
-  "components": 10128,
-  "checked_word_reads": 145633
+  "cleaned_four_bias": {
+    "source_sha256": "06386ea753230322112f88d6424857aeb1342fa674bc036ad4f2a5f39374a76e",
+    "digest": "49763449b6e1cf998d60324786efd8cffb4a7846770d7a74bb87719b9537692f",
+    "cycles": 897,
+    "source_cycles": 1341,
+    "audits": [
+      {
+        "overlap_pairs": 71780,
+        "same_tick_pairs": 0
+      },
+      {
+        "overlap_pairs": 71779,
+        "same_tick_pairs": 0
+      }
+    ],
+    "unallocated_floor": {
+      "bound": 891,
+      "side": "head",
+      "threshold": 1,
+      "engine": "alu",
+      "work": 10671,
+      "capacity": 12
+    },
+    "arm": "backward-3",
+    "peak": 1106,
+    "components": 10065,
+    "checked_word_reads": 146167
+  }
 }

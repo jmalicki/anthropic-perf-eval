@@ -1,6 +1,6 @@
 # A canonical carry without the R7 bank
 
-The complete height-10, batch-256, 16-round tape holds D3, D14 and D5 in Indices. It keeps the graded D7 staging in Tree and removes all 58 R7 bank VLOADs and 464 associated scalar STOREs. The paid tape runs in **1,300 serialized cycles** on either normal input image. Its independently reallocated version runs in **900 cycles**, with the same issue counts and a binding-free lower bound of 896 for that implementation. It checks final Values, leaves the header and Tree suffix unchanged, and overwrites 511 Tree words. This is an executable Values-only research option. [Source layout and contract](README.md)
+The complete height-10, batch-256, 16-round tape holds D3, D14 and D5 in Indices. It keeps the graded D7 staging in Tree and removes all 58 R7 bank VLOADs and 464 associated scalar STOREs. The paid tape runs in **1,300 serialized cycles** on either normal input image. Its independently reallocated version runs in **900 cycles**, with the same issue counts and a binding-free lower bound of 896. Reallocating the cleaned four-bias arm reaches **897 cycles**, with a corresponding lower bound of 891. It checks final Values, leaves the header and Tree suffix unchanged, and overwrites 511 Tree words. This is an executable Values-only research option. [Source layout and contract](README.md)
 
 ## Addresses and staging
 
@@ -22,8 +22,9 @@ The two headers each cover 393,316 possible raw address instances, 4,096 D3/D14,
 | Same physical operations, reallocated | 900 | 10,729 | 5,318 | 1,672 | 798 | 216 |
 | Remove unused setup | 1,278 | 10,669 | 5,310 | 1,663 | 777 | 216 |
 | Remove unused setup and use all 32 four-bias R7 choices | 1,315 | 10,671 | 5,279 | 1,663 | 841 | 216 |
+| Same cleaned four-bias operations, reallocated | 897 | 10,671 | 5,279 | 1,663 | 841 | 216 |
 
-The primary tape uses 53,273 arithmetic lanes, 1,673 above the 860-cycle pooled limit. With both variants stripped of unused setup, the four-bias arm saves 246 arithmetic lanes for 64 additional FLOW issues, including its two scalar adds and one vector broadcast. It still uses 52,903 arithmetic lanes. The serialized schedules include every paid setup and overflow issue. The reallocation keeps the memory and scratch version constraints and verifies 145,633 scratch reads. Its head bound follows from 10,729 ALU instructions, each released at tick one or later with capacity 12 per tick. [Retime receipt](canonical-retiming.json)
+The primary tape uses 53,273 arithmetic lanes, 1,673 above the 860-cycle pooled limit. With both variants stripped of unused setup, the four-bias arm saves 246 arithmetic lanes for 64 additional FLOW issues, including its two scalar adds and one vector broadcast. It still uses 52,903 arithmetic lanes. The serialized schedules include every paid setup and overflow issue. The reallocation keeps the memory and scratch version constraints and verifies 145,633 scratch reads. The primary and palette head bounds follow from 10,729 and 10,671 ALU instructions, respectively, each released at tick one or later with capacity 12 per tick. The palette also has a pooled arithmetic floor of 882. [Retime receipt](canonical-retiming.json)
 
 Run from the repository root with the project Python and the [D3/D5 exchange checkout at `fa6424c3`](https://github.com/jmalicki/anthropic-perf-eval/commit/fa6424c3). Choose a fresh output directory.
 
@@ -47,7 +48,10 @@ Reallocate the primary tape from a checkout of [the #803 reproducer at `a57a8662
 ```sh
 # From the #803 checkout, using the absolute $out path from above.
 PYTHONPATH=. python docs/research/vectorize-scalar-users/reallocate.py "$out/canonical.json" "$out/retimed.json"
+PYTHONPATH=. python docs/research/vectorize-scalar-users/reallocate.py "$out/palette.json" "$out/palette-retimed.json"
 # Back in the canonical study checkout.
 PYTHONPATH=. python "$study/pure_replay.py" "$out/retimed.json"
 PYTHONPATH=. python "$study/pure_replay.py" "$out/retimed.json" --grader
+PYTHONPATH=. python "$study/pure_replay.py" "$out/palette-retimed.json"
+PYTHONPATH=. python "$study/pure_replay.py" "$out/palette-retimed.json" --grader
 ```
