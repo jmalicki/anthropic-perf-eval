@@ -78,7 +78,7 @@ def prove(path, name, *, cap=CAP):
     return result
 
 
-def source_floor(raw, name, horizon_cap, launch_width=WIDTH):
+def source_floor(raw, name, horizon_cap, launch_width=WIDTH, *, allow_unowned=False):
     """Certify the native arithmetic core after accounting for startup and final stores."""
     if not __debug__:
         raise RuntimeError("source certificate requires its verification assertions")
@@ -109,7 +109,14 @@ def source_floor(raw, name, horizon_cap, launch_width=WIDTH):
     tails, groups = implied_tails(source, bounds, upper, {x.start for x in late})
     remaining = [x for x in late if tails[x.start] < THRESHOLD]
     owners = store_paths(remaining, stores, ordinary, guarded, upper)
-    assert all(owners[x.interval] for x in remaining)
+    unowned = [x for x in remaining if not owners[x.interval]]
+    if unowned and not allow_unowned:
+        raise ValueError("late core arithmetic lacks a proved path to a mandatory store")
+    remaining = [x for x in remaining if owners[x.interval]]
+    unowned_cost = Counter()
+    for x in unowned:
+        unowned_cost[x.guard] += WEIGHT[x.resource]
+    unowned_credit = max_credit(unowned_cost, switches)
     credits = []
     for tick in (upper - 2, upper - 1):
         costs = defaultdict(Counter)
@@ -118,7 +125,7 @@ def source_floor(raw, name, horizon_cap, launch_width=WIDTH):
             if max(x.release, upper - WIDTH) <= tick - lag:
                 costs[owner][x.guard] += WEIGHT[x.resource]
         credits.append(sum(sorted((max_credit(c, switches) for c in costs.values()), reverse=True)[:2]))
-    rhs = mass + 60 * (WIDTH + launch_width) - start[-1]["upper"] - sum(credits)
+    rhs = mass + 60 * (WIDTH + launch_width) - start[-1]["upper"] - min(60 * WIDTH, sum(credits) + unowned_credit)
     return {
         "source": name,
         "sha256": digest,
@@ -130,7 +137,8 @@ def source_floor(raw, name, horizon_cap, launch_width=WIDTH):
         "lag_rows": lags,
         "launch": start,
         "late_intervals": len(late),
-        "excluded_by_choice": len(late) - len(remaining),
+        "excluded_by_choice": len(late) - len(remaining) - len(unowned),
+        **({"unowned_intervals": len(unowned), "unowned_credit": unowned_credit} if allow_unowned else {}),
         "per_choice_improved_clocks": groups,
         "owned_intervals": len(remaining),
         "drain_upper_by_store_tick": credits,

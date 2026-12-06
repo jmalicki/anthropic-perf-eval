@@ -15,7 +15,7 @@ def _reg(src):
     return (value["id"], value["width"]) if value else None
 
 
-def inventory(graph, *, with_fields=False, ordinal_table=None, stored_child=False):
+def inventory(graph, *, with_fields=False, ordinal_table=None, stored_child=False, aligned_setup=True):
     """Recover actual setup/output store addresses and cursor uses from typed operands."""
     ops = graph["ssa_ops"]
     by_id = {o["id"]: o for o in ops}
@@ -121,7 +121,13 @@ def inventory(graph, *, with_fields=False, ordinal_table=None, stored_child=Fals
             raise ValueError("unclassified memory writer")
         target = address(_reg(op["srcs"][0]))
         allowed = (4, 5) if stored_child and phase == "load_data" else ({"load_data": 5, "store_data": 6}[phase],)
-        if not target or target[0] not in allowed or target[1] < 0 or target[0] != 4 and target[1] % 8:
+        require_aligned = phase != "load_data" or aligned_setup
+        if (
+            not target
+            or target[0] not in allowed
+            or target[1] < 0
+            or (require_aligned and target[0] != 4 and target[1] % 8)
+        ):
             raise ValueError("unproved packet writer base or alignment")
         store_key = (phase, target[0]) if stored_child else phase
         stores[store_key].append(target[1])

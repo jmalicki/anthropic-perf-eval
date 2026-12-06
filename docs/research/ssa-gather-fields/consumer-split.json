@@ -1,0 +1,373 @@
+{
+  "source_sha256": "2f3b05c8fd6f185166ad382b25abae5cbfe8bdac3bb9e7ee9b4e1981e2450f48",
+  "decision": "select_choice_4022",
+  "screen": {
+    "candidate_guards": 32,
+    "minimum_shared_uses": 32,
+    "producers": [
+      "c4020",
+      "completion_c4021"
+    ]
+  },
+  "base": {
+    "source": "relative stored pointer",
+    "sha256": "2f3b05c8fd6f185166ad382b25abae5cbfe8bdac3bb9e7ee9b4e1981e2450f48",
+    "source_domain_floor": 880,
+    "horizon_cap": 12441,
+    "switches": 3816,
+    "balanced_intervals": 40342,
+    "core_mass": 52773,
+    "lag_rows": {
+      "guarded": 128,
+      "unconditional": 1280
+    },
+    "launch": [
+      {
+        "source_sha256": "2f3b05c8fd6f185166ad382b25abae5cbfe8bdac3bb9e7ee9b4e1981e2450f48",
+        "horizon": 12441,
+        "width": 1,
+        "constraint_counts": {
+          "linear": 395,
+          "bool_or": 256
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 8,
+        "minimum_idle": 52,
+        "feasible": 8,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.000257954,
+        "branches": 0,
+        "conflicts": 0
+      },
+      {
+        "source_sha256": "2f3b05c8fd6f185166ad382b25abae5cbfe8bdac3bb9e7ee9b4e1981e2450f48",
+        "horizon": 12441,
+        "width": 2,
+        "constraint_counts": {
+          "linear": 395,
+          "bool_or": 256
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 40,
+        "minimum_idle": 80,
+        "feasible": 40,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.0028939477993737725,
+        "branches": 587,
+        "conflicts": 2
+      },
+      {
+        "source_sha256": "2f3b05c8fd6f185166ad382b25abae5cbfe8bdac3bb9e7ee9b4e1981e2450f48",
+        "horizon": 12441,
+        "width": 3,
+        "constraint_counts": {
+          "linear": 395,
+          "bool_or": 256
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 81,
+        "minimum_idle": 99,
+        "feasible": 81,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.09873857751807358,
+        "branches": 12769,
+        "conflicts": 68
+      }
+    ],
+    "late_intervals": 874,
+    "excluded_by_choice": 0,
+    "unowned_intervals": 10,
+    "unowned_credit": 16,
+    "per_choice_improved_clocks": {},
+    "owned_intervals": 864,
+    "drain_upper_by_store_tick": [
+      16,
+      48
+    ],
+    "capacity_rhs": 52972,
+    "unconditional_floor": 883
+  },
+  "cases": [
+    {
+      "value": 1,
+      "activated_linear_rows": [
+        18571,
+        236572,
+        279927,
+        279996
+      ],
+      "endpoint": {
+        "source": "shared consumer",
+        "sha256": "7b866489f32663b6f9ac4707a957f1d4c058edb29bce8e2c7a379e2332372156",
+        "source_domain_floor": 880,
+        "horizon_cap": 12441,
+        "switches": 3816,
+        "balanced_intervals": 40342,
+        "core_mass": 52773,
+        "lag_rows": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "launch": [
+          {
+            "source_sha256": "7b866489f32663b6f9ac4707a957f1d4c058edb29bce8e2c7a379e2332372156",
+            "horizon": 12441,
+            "width": 1,
+            "constraint_counts": {
+              "linear": 395,
+              "bool_or": 256
+            },
+            "lag_counts": {
+              "guarded": 128,
+              "unconditional": 1280
+            },
+            "upper": 8,
+            "minimum_idle": 52,
+            "feasible": 8,
+            "status": "OPTIMAL",
+            "deterministic_budget": 0.2,
+            "deterministic_time": 0.000257954,
+            "branches": 0,
+            "conflicts": 0
+          },
+          {
+            "source_sha256": "7b866489f32663b6f9ac4707a957f1d4c058edb29bce8e2c7a379e2332372156",
+            "horizon": 12441,
+            "width": 2,
+            "constraint_counts": {
+              "linear": 395,
+              "bool_or": 256
+            },
+            "lag_counts": {
+              "guarded": 128,
+              "unconditional": 1280
+            },
+            "upper": 40,
+            "minimum_idle": 80,
+            "feasible": 40,
+            "status": "OPTIMAL",
+            "deterministic_budget": 0.2,
+            "deterministic_time": 0.0028939477993737725,
+            "branches": 587,
+            "conflicts": 2
+          },
+          {
+            "source_sha256": "7b866489f32663b6f9ac4707a957f1d4c058edb29bce8e2c7a379e2332372156",
+            "horizon": 12441,
+            "width": 3,
+            "constraint_counts": {
+              "linear": 395,
+              "bool_or": 256
+            },
+            "lag_counts": {
+              "guarded": 128,
+              "unconditional": 1280
+            },
+            "upper": 81,
+            "minimum_idle": 99,
+            "feasible": 81,
+            "status": "OPTIMAL",
+            "deterministic_budget": 0.2,
+            "deterministic_time": 0.09873857751807358,
+            "branches": 12769,
+            "conflicts": 68
+          }
+        ],
+        "late_intervals": 873,
+        "excluded_by_choice": 0,
+        "unowned_intervals": 9,
+        "unowned_credit": 8,
+        "per_choice_improved_clocks": {},
+        "owned_intervals": 864,
+        "drain_upper_by_store_tick": [
+          16,
+          48
+        ],
+        "capacity_rhs": 52980,
+        "unconditional_floor": 883
+      },
+      "interior_lanes": 8,
+      "required_lane_slots": 52988,
+      "cycle_floor": 884
+    },
+    {
+      "value": 0,
+      "activated_linear_rows": [
+        228756,
+        236570,
+        279928,
+        279995
+      ],
+      "endpoint": {
+        "source": "shared consumer",
+        "sha256": "8c22549068335b7d09fcfb4856448e656fe1e4429808a82eab963ac864da473b",
+        "source_domain_floor": 880,
+        "horizon_cap": 12441,
+        "switches": 3816,
+        "balanced_intervals": 40342,
+        "core_mass": 52773,
+        "lag_rows": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "launch": [
+          {
+            "source_sha256": "8c22549068335b7d09fcfb4856448e656fe1e4429808a82eab963ac864da473b",
+            "horizon": 12441,
+            "width": 1,
+            "constraint_counts": {
+              "linear": 395,
+              "bool_or": 256
+            },
+            "lag_counts": {
+              "guarded": 128,
+              "unconditional": 1280
+            },
+            "upper": 8,
+            "minimum_idle": 52,
+            "feasible": 8,
+            "status": "OPTIMAL",
+            "deterministic_budget": 0.2,
+            "deterministic_time": 0.000257954,
+            "branches": 0,
+            "conflicts": 0
+          },
+          {
+            "source_sha256": "8c22549068335b7d09fcfb4856448e656fe1e4429808a82eab963ac864da473b",
+            "horizon": 12441,
+            "width": 2,
+            "constraint_counts": {
+              "linear": 395,
+              "bool_or": 256
+            },
+            "lag_counts": {
+              "guarded": 128,
+              "unconditional": 1280
+            },
+            "upper": 40,
+            "minimum_idle": 80,
+            "feasible": 40,
+            "status": "OPTIMAL",
+            "deterministic_budget": 0.2,
+            "deterministic_time": 0.0028939477993737725,
+            "branches": 587,
+            "conflicts": 2
+          },
+          {
+            "source_sha256": "8c22549068335b7d09fcfb4856448e656fe1e4429808a82eab963ac864da473b",
+            "horizon": 12441,
+            "width": 3,
+            "constraint_counts": {
+              "linear": 395,
+              "bool_or": 256
+            },
+            "lag_counts": {
+              "guarded": 128,
+              "unconditional": 1280
+            },
+            "upper": 81,
+            "minimum_idle": 99,
+            "feasible": 81,
+            "status": "OPTIMAL",
+            "deterministic_budget": 0.2,
+            "deterministic_time": 0.09873857751807358,
+            "branches": 12769,
+            "conflicts": 68
+          }
+        ],
+        "late_intervals": 864,
+        "excluded_by_choice": 0,
+        "unowned_intervals": 0,
+        "unowned_credit": 0,
+        "per_choice_improved_clocks": {},
+        "owned_intervals": 864,
+        "drain_upper_by_store_tick": [
+          16,
+          48
+        ],
+        "capacity_rhs": 52988,
+        "unconditional_floor": 884
+      },
+      "interior_lanes": 0,
+      "required_lane_slots": 52988,
+      "cycle_floor": 884
+    }
+  ],
+  "makespan_floor": 884,
+  "witness_sha256": "2c7375c3d89164082309a75585abaebc19828ee8eacff0bde7d84f156e7bfea6",
+  "witness_cycles": 885,
+  "probes": [
+    {
+      "added_floor": null,
+      "objective_cap": null,
+      "status": "FEASIBLE",
+      "deterministic_budget": 2,
+      "deterministic_time": 2.1051156295303515,
+      "branches": 8446,
+      "bound": 880.0,
+      "cycles": 885,
+      "same_as_physical_witness": true
+    },
+    {
+      "added_floor": 883,
+      "objective_cap": null,
+      "status": "FEASIBLE",
+      "deterministic_budget": 2,
+      "deterministic_time": 2.1051144875303516,
+      "branches": 8446,
+      "bound": 883.0,
+      "cycles": 885,
+      "same_as_physical_witness": true
+    },
+    {
+      "added_floor": 884,
+      "objective_cap": null,
+      "status": "FEASIBLE",
+      "deterministic_budget": 2,
+      "deterministic_time": 2.105114109530352,
+      "branches": 8446,
+      "bound": 884.0,
+      "cycles": 885,
+      "same_as_physical_witness": true
+    },
+    {
+      "added_floor": null,
+      "objective_cap": 883,
+      "status": "UNKNOWN",
+      "deterministic_budget": 2,
+      "deterministic_time": 2.0858800615462814,
+      "branches": 8446,
+      "bound": 880.0
+    },
+    {
+      "added_floor": 883,
+      "objective_cap": 883,
+      "status": "UNKNOWN",
+      "deterministic_budget": 2,
+      "deterministic_time": 2.094641480577614,
+      "branches": 8448,
+      "bound": 883.0
+    },
+    {
+      "added_floor": 884,
+      "objective_cap": 883,
+      "status": "INFEASIBLE",
+      "deterministic_budget": 2,
+      "deterministic_time": 0.0,
+      "branches": 0,
+      "bound": null
+    }
+  ]
+}

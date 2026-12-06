@@ -823,6 +823,14 @@ def test_select_precedence_pairs_zero_selects(tmp_path):
     assert baseline == enabled
 
 
+def test_terminal_store_bound_opt_in():
+    defaults = json.loads(scheduler_rs.resolve_cpsat_tuning())
+    assert defaults["terminal_store_bound"] is False
+    for flag, enabled in (("--cpsat-terminal-store-bound", True), ("--no-cpsat-terminal-store-bound", False)):
+        kwargs = kernel_build_args.args_to_build_kwargs(_parse([flag]), use_git_sha=False)
+        assert json.loads(kwargs["cpsat_tuning_json"])["terminal_store_bound"] is enabled
+
+
 def test_flow_pair_bound_opt_in():
     defaults = json.loads(scheduler_rs.resolve_cpsat_tuning())
     assert defaults["flow_pair_bound"] is False

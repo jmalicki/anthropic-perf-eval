@@ -1,0 +1,1510 @@
+{
+  "discovery": {
+    "coverage": {
+      "3": 512,
+      "5": 256,
+      "7": 256
+    },
+    "fixed_neighbor": [
+      0
+    ],
+    "legal": 20,
+    "links": {
+      "(3, 5, 4, -3)": 32,
+      "(5, 7, 4, -3)": 32
+    },
+    "moving": [
+      3,
+      5
+    ],
+    "original_leases": 10,
+    "shared": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "placements": [
+    {
+      "address_sites": 32,
+      "arithmetic": 52655,
+      "cycles": 883,
+      "delta": 0,
+      "issues": {
+        "alu": 10471,
+        "flow": 861,
+        "load": 1655,
+        "store": 95,
+        "valu": 5273
+      },
+      "neighbor": 0,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 0
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 24
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 120
+        }
+      ],
+      "samples": {
+        "cycles": 883,
+        "samples": [
+          {
+            "cycles": 883,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 883,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 883,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 883,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 32,
+      "arithmetic": 52656,
+      "cycles": 887,
+      "delta": 1,
+      "issues": {
+        "alu": 10368,
+        "flow": 860,
+        "load": 1718,
+        "store": 95,
+        "valu": 5286
+      },
+      "neighbor": 1,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 1
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 25
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 121
+        }
+      ],
+      "samples": {
+        "cycles": 887,
+        "samples": [
+          {
+            "cycles": 887,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 887,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 887,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 887,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "92bbbd2166d336adef51b5b5829a0bd615bd2b550980bca7ce049d1f0a22e344",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 0,
+      "arithmetic": 53186,
+      "cycles": 895,
+      "delta": 387,
+      "issues": {
+        "alu": 10482,
+        "flow": 765,
+        "load": 1719,
+        "store": 95,
+        "valu": 5338
+      },
+      "neighbor": -117,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 387
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 411
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 3
+        }
+      ],
+      "samples": {
+        "cycles": 895,
+        "samples": [
+          {
+            "cycles": 895,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 895,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 895,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 895,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "7f6c1d3629f12c5565d58bee1e967b8e20046b7c7adfc0bf2c0272ba86c40b5d",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 32,
+      "arithmetic": 52673,
+      "cycles": 886,
+      "delta": 0,
+      "issues": {
+        "alu": 10361,
+        "flow": 860,
+        "load": 1706,
+        "store": 95,
+        "valu": 5289
+      },
+      "neighbor": 1,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 0
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 24
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 121
+        }
+      ],
+      "samples": {
+        "cycles": 886,
+        "samples": [
+          {
+            "cycles": 886,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 886,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 886,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 886,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "58b8506b62280131697fa1c19ed74084976ece62680d67c22c860de9aa795eb7",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 32,
+      "arithmetic": 52673,
+      "cycles": 886,
+      "delta": 0,
+      "issues": {
+        "alu": 10361,
+        "flow": 860,
+        "load": 1706,
+        "store": 95,
+        "valu": 5289
+      },
+      "neighbor": 2,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 0
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 24
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 122
+        }
+      ],
+      "samples": {
+        "cycles": 886,
+        "samples": [
+          {
+            "cycles": 886,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 886,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 886,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 886,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "d4766b3361240f2b2d4bd78e7a69aac9e63ed063e86dce69e8b920df8fee631e",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 32,
+      "arithmetic": 52664,
+      "cycles": 885,
+      "delta": 0,
+      "issues": {
+        "alu": 10408,
+        "flow": 860,
+        "load": 1705,
+        "store": 95,
+        "valu": 5282
+      },
+      "neighbor": 3,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 0
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 24
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 123
+        }
+      ],
+      "samples": {
+        "cycles": 885,
+        "samples": [
+          {
+            "cycles": 885,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 885,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 885,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 885,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "3d5519c7e78d4cdcf1345deb5da0e79863f8338a372487e1d5f928bf26578f63",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 32,
+      "arithmetic": 52674,
+      "cycles": 888,
+      "delta": 1,
+      "issues": {
+        "alu": 10338,
+        "flow": 860,
+        "load": 1719,
+        "store": 95,
+        "valu": 5292
+      },
+      "neighbor": 2,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 1
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 25
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 122
+        }
+      ],
+      "samples": {
+        "cycles": 888,
+        "samples": [
+          {
+            "cycles": 888,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 888,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 888,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 888,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "22a759d0255853f2c6b2c939eb5a71284988ffc512f1842cdda62eacff52bc0e",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 32,
+      "arithmetic": 52674,
+      "cycles": 888,
+      "delta": 1,
+      "issues": {
+        "alu": 10314,
+        "flow": 861,
+        "load": 1718,
+        "store": 95,
+        "valu": 5295
+      },
+      "neighbor": 3,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 1
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 25
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 123
+        }
+      ],
+      "samples": {
+        "cycles": 888,
+        "samples": [
+          {
+            "cycles": 888,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 888,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 888,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 888,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "3e6580797bc6452af5596c88c21dd202df72cf9e8a551f54115ba307ea9fe7c8",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 32,
+      "arithmetic": 52656,
+      "cycles": 887,
+      "delta": 2,
+      "issues": {
+        "alu": 10320,
+        "flow": 861,
+        "load": 1716,
+        "store": 95,
+        "valu": 5292
+      },
+      "neighbor": 2,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 2
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 26
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 122
+        }
+      ],
+      "samples": {
+        "cycles": 887,
+        "samples": [
+          {
+            "cycles": 887,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 887,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 887,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 887,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "6fce250e5ad8509bfdef88bc5516b829410d615eade0c668e927cd522177dd51",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 32,
+      "arithmetic": 52674,
+      "cycles": 887,
+      "delta": 2,
+      "issues": {
+        "alu": 10346,
+        "flow": 861,
+        "load": 1718,
+        "store": 95,
+        "valu": 5291
+      },
+      "neighbor": 3,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 2
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 26
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 123
+        }
+      ],
+      "samples": {
+        "cycles": 887,
+        "samples": [
+          {
+            "cycles": 887,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 887,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 887,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 887,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "736cc7038e44d5771e0fc7e9b0847f59a53d877b7d8a926d5e13e9b2ff0c83c0",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 32,
+      "arithmetic": 52656,
+      "cycles": 887,
+      "delta": 3,
+      "issues": {
+        "alu": 10352,
+        "flow": 860,
+        "load": 1717,
+        "store": 95,
+        "valu": 5288
+      },
+      "neighbor": 3,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 3
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": false,
+          "offset": 27
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 123
+        }
+      ],
+      "samples": {
+        "cycles": 887,
+        "samples": [
+          {
+            "cycles": 887,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 887,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 887,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 887,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "36544d6d87f6e5af20bc6e67e5ac33e3e451d3e6255ef14a9b12c7f26b5cf57d",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 0,
+      "arithmetic": 53185,
+      "cycles": 892,
+      "delta": 384,
+      "issues": {
+        "alu": 10569,
+        "flow": 764,
+        "load": 1673,
+        "store": 95,
+        "valu": 5327
+      },
+      "neighbor": -120,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 384
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 408
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 0
+        }
+      ],
+      "samples": {
+        "cycles": 892,
+        "samples": [
+          {
+            "cycles": 892,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 892,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 892,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 892,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "2bafd21ced4b76b06168706517edba58e79450e8e233fc2920051ca72e49828d",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 0,
+      "arithmetic": 53185,
+      "cycles": 893,
+      "delta": 385,
+      "issues": {
+        "alu": 10553,
+        "flow": 764,
+        "load": 1673,
+        "store": 95,
+        "valu": 5329
+      },
+      "neighbor": -120,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 385
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 409
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 0
+        }
+      ],
+      "samples": {
+        "cycles": 893,
+        "samples": [
+          {
+            "cycles": 893,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 893,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 893,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 893,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "72e7b00630d56f8fc404c00f85eaeed44c1988b39da1f29997d888e1c93ed1e1",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 0,
+      "arithmetic": 53186,
+      "cycles": 894,
+      "delta": 385,
+      "issues": {
+        "alu": 10538,
+        "flow": 766,
+        "load": 1718,
+        "store": 95,
+        "valu": 5331
+      },
+      "neighbor": -119,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 385
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 409
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 1
+        }
+      ],
+      "samples": {
+        "cycles": 894,
+        "samples": [
+          {
+            "cycles": 894,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 894,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 894,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 894,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "bda9240bee4a70b58a37032715b6c553e25a5bddd27d3b33dfcad47dfd99394e",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 0,
+      "arithmetic": 53185,
+      "cycles": 893,
+      "delta": 386,
+      "issues": {
+        "alu": 10553,
+        "flow": 764,
+        "load": 1673,
+        "store": 95,
+        "valu": 5329
+      },
+      "neighbor": -120,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 386
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 410
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 0
+        }
+      ],
+      "samples": {
+        "cycles": 893,
+        "samples": [
+          {
+            "cycles": 893,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 893,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 893,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 893,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "c52735b7e421613fcd6b2d82246558b9f0539f3432d4b10d39ec4301f020e652",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 0,
+      "arithmetic": 53186,
+      "cycles": 894,
+      "delta": 386,
+      "issues": {
+        "alu": 10538,
+        "flow": 766,
+        "load": 1718,
+        "store": 95,
+        "valu": 5331
+      },
+      "neighbor": -119,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 386
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 410
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 1
+        }
+      ],
+      "samples": {
+        "cycles": 894,
+        "samples": [
+          {
+            "cycles": 894,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 894,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 894,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 894,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "17585c9e27ed9f2541e371e9573e415aaf0438f4ccdc465c9532f9771dc581fc",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 0,
+      "arithmetic": 53186,
+      "cycles": 894,
+      "delta": 386,
+      "issues": {
+        "alu": 10522,
+        "flow": 765,
+        "load": 1719,
+        "store": 95,
+        "valu": 5333
+      },
+      "neighbor": -118,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 386
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 410
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 2
+        }
+      ],
+      "samples": {
+        "cycles": 894,
+        "samples": [
+          {
+            "cycles": 894,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 894,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 894,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 894,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "17c820dae0573de5f722679a3d5d43d7b6b5c23af2f95a3c67b6773d2d47320e",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 0,
+      "arithmetic": 53185,
+      "cycles": 893,
+      "delta": 387,
+      "issues": {
+        "alu": 10553,
+        "flow": 764,
+        "load": 1673,
+        "store": 95,
+        "valu": 5329
+      },
+      "neighbor": -120,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 387
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 411
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 0
+        }
+      ],
+      "samples": {
+        "cycles": 893,
+        "samples": [
+          {
+            "cycles": 893,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 893,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 893,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 893,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "02bb2f012b065d1550ff6be82f59dfd7b9e8555e965efa30cd1617c0e881b640",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 0,
+      "arithmetic": 53186,
+      "cycles": 894,
+      "delta": 387,
+      "issues": {
+        "alu": 10538,
+        "flow": 766,
+        "load": 1718,
+        "store": 95,
+        "valu": 5331
+      },
+      "neighbor": -119,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 387
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 411
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 1
+        }
+      ],
+      "samples": {
+        "cycles": 894,
+        "samples": [
+          {
+            "cycles": 894,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 894,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 894,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 894,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "eac89c75e30288c87aa0df37fec11e7629d3aa9cbb7e44a2d4c6c7c96f17903e",
+      "verified_stage_words": 504
+    },
+    {
+      "address_sites": 0,
+      "arithmetic": 53186,
+      "cycles": 894,
+      "delta": 387,
+      "issues": {
+        "alu": 10522,
+        "flow": 765,
+        "load": 1719,
+        "store": 95,
+        "valu": 5333
+      },
+      "neighbor": -118,
+      "records": [
+        {
+          "depth": 3,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 387
+        },
+        {
+          "depth": 5,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 411
+        },
+        {
+          "depth": 7,
+          "fields": [
+            2,
+            0,
+            1
+          ],
+          "lease_values": true,
+          "offset": 2
+        }
+      ],
+      "samples": {
+        "cycles": 894,
+        "samples": [
+          {
+            "cycles": 894,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 894,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 894,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 894,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      },
+      "sha256": "f8618c478a3329dc6b5f09e6de34f0852d10ae5dc6d9a5817fb8593a08b7fab5",
+      "verified_stage_words": 504
+    }
+  ]
+}
