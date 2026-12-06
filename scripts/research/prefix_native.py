@@ -167,6 +167,7 @@ def build(groups: int, rounds: int, variant: str, out: Path, solver: NativeCpsat
         "cycles": measured["cycles"],
         "schedule_cycles": schedule.get("total_cycles"),
         "lb_cycles": schedule.get("lb_cycles"),
+        "lb_scope": schedule.get("lb_scope"),
         "proved": "PROVED" in proof.stdout,
         "passed": True,
         "slots": slots,

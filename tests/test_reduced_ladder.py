@@ -492,3 +492,5 @@ def test_native_cpsat_status_needs_the_bound_to_meet_the_makespan():
     assert ladder.native_cpsat_result(ctx, 40, 40)[0] == "OPTIMAL"
     assert ladder.native_cpsat_result(ctx, 41, 38)[0].startswith("FEASIBLE")
     assert ladder.native_cpsat_result(Context(out=ROOT), 41, 38) == ("", [], "")
+    _, bounds, _ = ladder.native_cpsat_result(ctx, 48, 48, lb_scope="greedy_alap_restricted")
+    assert bounds[0].applies_to == "native op graph with hint-relative deadlines"

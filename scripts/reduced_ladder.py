@@ -277,7 +277,7 @@ def cpsat_log_summary(text: str) -> dict:
 
 
 def native_cpsat_result(
-    ctx: "Context", schedule_cycles, lb_cycles, log: Path | None = None
+    ctx: "Context", schedule_cycles, lb_cycles, log: Path | None = None, *, lb_scope: str | None = None
 ) -> tuple[str, list["Bound"], str]:
     """(solver_status, bounds, cost note) of a native side: "" and nothing for the greedy; for
     CP-SAT, OPTIMAL only when the proved lower bound equals the schedule's makespan, and the model
@@ -296,7 +296,12 @@ def native_cpsat_result(
                 f"{c['intervals']} intervals; {c['dtime']} dtime total, {c['wall']}s wall, best incumbent at "
                 f"{c['wall_to_best']}s wall; {ctx.native_cpsat.workers} workers"
             )
-    return status, [Bound(lb_cycles, "native op graph (this emission; CP-SAT model)", f"CP-SAT {status}")], cost
+    applies_to = {
+        "emission": "native op graph (this emission; CP-SAT model)",
+        "greedy_alap_restricted": "native op graph with hint-relative deadlines",
+        "local_window": "native local scheduling window",
+    }.get(lb_scope, "recorded native CP-SAT model (unspecified scope)")
+    return status, [Bound(lb_cycles, applies_to, f"CP-SAT {status}")], cost
 
 
 @dataclass
@@ -1007,6 +1012,7 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
             row.get("schedule_cycles"),
             row.get("lb_cycles"),
             out / Path(row["kernel"]).name.replace(".kernel.json", ".log"),
+            lb_scope=row.get("lb_scope"),
         )
         return Outcome(
             native=Program.from_bundles(
@@ -1127,7 +1133,11 @@ def _public_bank(height: int, batch: int, banked: bool):
         )
         native_sim = simulate_samples(native, seeds=seeds)
         status, bounds, cost = native_cpsat_result(
-            ctx, native.get("schedule_cycles"), native.get("lb_cycles"), Path(schedule_json).with_suffix(".log")
+            ctx,
+            native.get("schedule_cycles"),
+            native.get("lb_cycles"),
+            Path(schedule_json).with_suffix(".log"),
+            lb_scope=native.get("lb_scope"),
         )
         matched, _, _ = build(height, batch, banked=banked)
         matched_sim = simulate_samples(matched, seeds=seeds)
@@ -1363,7 +1373,11 @@ def _batch_slice(public: int, batch: int, native_kind: str):
                 solver.generator_flags() if solver else None,
             )
             status, solved, cost = native_cpsat_result(
-                ctx, row.get("schedule_cycles"), row.get("lb_cycles"), Path(row["log"]) if row.get("log") else None
+                ctx,
+                row.get("schedule_cycles"),
+                row.get("lb_cycles"),
+                Path(row["log"]) if row.get("log") else None,
+                lb_scope=row.get("lb_scope"),
             )
             native = Program.from_bundles(
                 row["instrs"],
@@ -1401,6 +1415,7 @@ def native_cold_row(
         "kernel": str(kernel),
         "schedule_cycles": row.get("schedule_cycles"),
         "lb_cycles": row.get("lb_cycles"),
+        "lb_scope": row.get("lb_scope"),
         "log": str(Path(out) / row["kernel"].replace(".kernel.json", ".log")),
     }
 
@@ -1746,7 +1761,11 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
                 raise RuntimeError("native kernel not PROVED by the dataflow replay")
             how = f"scripts/research/prefix_native.py {variant}"
         status, solved, cost = native_cpsat_result(
-            ctx, native_row.get("schedule_cycles"), native_row.get("lb_cycles"), log
+            ctx,
+            native_row.get("schedule_cycles"),
+            native_row.get("lb_cycles"),
+            log,
+            lb_scope=native_row.get("lb_scope"),
         )
         native = Program.from_bundles(
             native_row["instrs"],

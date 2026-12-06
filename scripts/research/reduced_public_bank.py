@@ -194,7 +194,8 @@ def native_control(height, batch, overrides=None, output_json=None):
     kernel = dict(forest_height=height, batch_size=batch, rounds=height + 1, values_only=False, instrs=instrs)
     if output_json:
         schedule = json.loads(Path(output_json).read_text())
-        kernel.update(schedule_cycles=schedule.get("total_cycles"), lb_cycles=schedule.get("lb_cycles"))
+        kernel.update(schedule_cycles=schedule.get("total_cycles"), lb_cycles=schedule.get("lb_cycles"),
+                      lb_scope=schedule.get("lb_scope"))
     return kernel
 
 

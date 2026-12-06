@@ -439,6 +439,7 @@ def _make_result(
         "log_file": log_file,
         "json_data": json_data,
         "lb_cycles": lb_cycles,
+        "lb_scope": (json_data or {}).get("lb_scope"),
         "optimization_milestones": optimization_milestones or [],
         "validation_passed": validation_passed,
         "failure_reason": failure_reason,
@@ -482,6 +483,7 @@ def _do_reanalyze(path: str) -> int:
                 with open(output_json, "r") as f:
                     sched = json.load(f)
                 r["lb_cycles"] = _parse_lower_bound(sched)
+                r["lb_scope"] = sched.get("lb_scope")
                 # Fill json_data if missing (e.g. from a run that exited with 1 before we stored it)
                 if r.get("json_data") is None:
                     r["json_data"] = sched
@@ -526,7 +528,8 @@ def print_summary(results):
         if r.get("optimality_gap") is not None:
             print(f"    Gap: {r['optimality_gap']:.4f}")
         if r.get("lb_cycles") is not None:
-            print(f"    Lower bound for this emission: {r['lb_cycles']} cycles")
+            scope = r.get("lb_scope") or (r.get("json_data") or {}).get("lb_scope") or "unspecified"
+            print(f"    Lower bound: {r['lb_cycles']} cycles (scope {scope})")
         if r.get("solver_iterations"):
             print(f"    Branches: {r['solver_iterations']}")
         if r.get("solution_count"):
