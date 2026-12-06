@@ -65,7 +65,7 @@ pub(crate) mod pure_cse;
 pub(crate) mod rematerialize;
 #[cfg(all(test,feature="cpsat"))]
 mod tests_stock_rematerialization;
-#[cfg(all(test, feature = "cpsat"))]
+#[cfg(test)]
 pub(crate) mod tests_lowered_fixture;
 #[cfg(all(test, feature = "cpsat"))]
 mod tests_packet_field_lease;
