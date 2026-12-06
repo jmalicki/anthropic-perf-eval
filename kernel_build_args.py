@@ -9,12 +9,14 @@ Rust rejects unknown kwargs via PyO3. Both generate_ssa_kernel.py and bisection 
 
 import argparse
 import dataclasses
+import hashlib
 import json
 import math
 import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any, Optional
 
 # Pause observability a kernel must provide (--execution-contract). The binding also accepts
@@ -961,6 +963,9 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--rounds", type=int, default=16,
                        help="Hash rounds per traversal (default: 16)")
 
+    group.add_argument("--origin-certificate", type=Path, default=None,
+                       help="Apply a checked unplaced origin certificate before scheduling")
+
     # Scheduler options
     group.add_argument("--cpsat-time-limit", type=float, default=3600.0,
                        help="CP-SAT time limit in seconds (default: 3600)")
@@ -1523,6 +1528,10 @@ def args_to_build_kwargs(
                      else (2 if get("execution_contract") in (None, "per-yield-wrapped") else 1),
         "pause_bundles": 2 if get("execution_contract") in (None, "per-yield-wrapped") and get("emit_pauses", True) is not False else 0,
     }
+    origin_path = get("origin_certificate")
+    origin_bytes = Path(origin_path).read_bytes() if origin_path is not None else None
+    if origin_bytes is not None:
+        run_options["origin_certificate_sha256"] = hashlib.sha256(origin_bytes).hexdigest()
     git_sha = _get_git_sha() if use_git_sha else None
     enable_cse = False if get("no_cse_groups", False) else None
     if cert_model_options:
@@ -1532,6 +1541,7 @@ def args_to_build_kwargs(
 
     return {
         **emission,
+        **({"origin_certificate_json": origin_bytes.decode("utf-8")} if origin_bytes is not None else {}),
         "packet_records": json.dumps(emission["packet_records"]) if emission["packet_records"] else None,
         "forest_height": forest_height,
         "n_nodes": n_nodes,
