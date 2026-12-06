@@ -1321,8 +1321,8 @@ pub fn schedule_ssa_cpsat(
 
     // 5-mem. Memory edges (`mem_deps`, sorted per op): the target's memory access is at least
     // the edge latency after the source's. WAR has latency 0 (same cycle allowed: within a
-    // cycle the simulator reads memory before it writes); RAW and WAW have 1. Empty for every
-    // kernel emitted today, so this adds no constraint to their models.
+    // cycle the simulator reads memory before it writes); RAW and WAW have 1. An edge
+    // involving an alternative is enforced when both endpoints are present.
     for (idx, op) in ops.iter().enumerate() {
         for &(src_id, kind) in &op.mem_deps {
             if let Some(&src_idx) = op_id_to_idx.get(&src_id) {

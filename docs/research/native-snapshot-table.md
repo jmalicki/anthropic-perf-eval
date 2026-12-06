@@ -65,11 +65,47 @@ ordinary concrete SSA effect graph throughout scheduling.
 | Fixture | Greedy cycles original / snapshot | CP-SAT original cycles / bound | CP-SAT snapshot cycles / bound | Selected replay |
 |---|---:|---:|---:|---|
 | Packed selects | 25 / 18 | 25 / 25 | 18 / 18 | Snapshot |
-| Store pressure | 50 / 43 | 35 / 33 | 36 / 35 | Original |
+| 24 disjoint stores per stream | 32 / 34 | 32 / 32 | 34 / 34 | Original |
+| 40 disjoint stores per stream | 48 / 50 | 48 / 48 | 50 / 50 | Original |
 
-Both packed-select schedules are optimal. The STORE-pressure schedules
-are feasible at the matched limit. The original reaches the snapshot
-lower bound, so the snapshot cannot improve on its makespan in this
-fixture. A tie at 35 cycles remains possible. The greedy allocator
-reports peak live scratch of 28 and 31 words for the packed-select
-original and snapshot, and 30 and 47 words for the STORE-pressure arms.
+Both STORE-pressure controls write one contiguous range of Indices and one
+contiguous range of Values beyond the ordinary outputs. Every original STORE
+has a distinct footprint, and both streams generate the addresses with
+ordinary scalar SSA induction. All six schedules are optimal at the recorded
+deterministic budgets. Independently, the forced source retains 62 and 94
+STOREs. The first possible STORE is at cycle 2, so two STORE ports give
+lower bounds of 33 and 49 cycles. The replayed originals finish below those
+bounds. Taking the maximum over the individual SSA release times tightens
+the STORE floors to 34 and 50. The test computes these floors from the
+forced graph and checks the exact lowered STORE counts.
+
+## A joint CP-SAT choice
+
+The existing alternative-group formulation can gate typed memory edges.
+It already uses each endpoint’s presence literal for RAW, WAR, and WAW
+constraints. The packet-field lease test validates each projected source order
+and supplies its edges to the solver. The scheduler now drops optional memory
+edges from unconditional bounds and discards edges to absent nodes after it
+resolves a choice. A standalone test exercises both resolutions with an
+unchanged mandatory memory edge and a guarded staging edge.
+
+The normal alternative-group interface still requires each output VReg to
+be the explicit destination of one alternative op. In the snapshot arm each
+of the eight externally visible scalar outputs is an implicit lane of the
+same vector load. The native open route needs an output binding that names
+the defining vector and lane for each scalar result. Build expansion against
+externally visible scalar outputs, attach each reader to the owning VLOAD
+for issue precedence, and count overlapping lane readers against the same
+vector live range. After resolving the arm, install the selected lane names
+and owner together in `vector_group_lanes` and rebuild the reaching
+definitions before allocation.
+
+The group also needs a source-order memory projection for each arm.
+Validate the projected borrow and its restore against the active frame,
+derive edges to common observers in their actual positions, and keep each
+edge conditional on the relevant effects. Remove unavailable edges before
+reusing the original bound graph. Independently selectable groups that
+touch the same storage need a projection for the overlapping lifetimes or
+an explicit exclusivity relation. With that interface the open experiment
+can offer the same two typed graphs as the fixed-arm controls without
+charging scalar copies to materialize the selected lanes.
