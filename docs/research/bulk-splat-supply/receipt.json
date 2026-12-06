@@ -43,6 +43,36 @@
     "proved_headers": [
       7,
       8
+    ],
+    "simulator_replays": [
+      {
+        "header": 7,
+        "seed": 123,
+        "cycles": 886,
+        "changed_header_tree_words": 511,
+        "memory_sha256": "a2124f2687b30c16acd275b669a39ffdf7bf9e8c02165b31c0767951f0bc6511"
+      },
+      {
+        "header": 7,
+        "seed": 9241,
+        "cycles": 886,
+        "changed_header_tree_words": 511,
+        "memory_sha256": "873c2648a14f80cadfc5a16eb8a7ea20acb133e9607d623b2a7b90accdee9432"
+      },
+      {
+        "header": 8,
+        "seed": 123,
+        "cycles": 886,
+        "changed_header_tree_words": 511,
+        "memory_sha256": "632d11762d5d04b93d5f2de57a62c71747cb7b58132ada74797cbb8aa9971233"
+      },
+      {
+        "header": 8,
+        "seed": 9241,
+        "cycles": 886,
+        "changed_header_tree_words": 511,
+        "memory_sha256": "affef14500f1bde2c247905e62ea7e4342503824d7642b92db0eff11b1b10ef2"
+      }
     ]
   },
   "ordinary": {
@@ -72,6 +102,36 @@
     "proved_headers": [
       7,
       8
+    ],
+    "simulator_replays": [
+      {
+        "header": 7,
+        "seed": 123,
+        "cycles": 883,
+        "changed_header_tree_words": 0,
+        "memory_sha256": "c2988e838b9b7afcffeeb1185639b3894360d89851f8a9070802a0d80431ca6f"
+      },
+      {
+        "header": 7,
+        "seed": 9241,
+        "cycles": 883,
+        "changed_header_tree_words": 0,
+        "memory_sha256": "c68be39731fa595422e5a7fd85acb7f59da02de23eafa707632f9c965e4f9b69"
+      },
+      {
+        "header": 8,
+        "seed": 123,
+        "cycles": 883,
+        "changed_header_tree_words": 0,
+        "memory_sha256": "891c97ea0a95f56e946223ca5713ee90bc1a0da19e23359033f39d4e6f16e4d4"
+      },
+      {
+        "header": 8,
+        "seed": 9241,
+        "cycles": 883,
+        "changed_header_tree_words": 0,
+        "memory_sha256": "1552eefff34b86466171bd32f9efee6c9c48aecb8661c8aeb59e90e66155e01c"
+      }
     ]
   },
   "distinct_uniform_values": 38,

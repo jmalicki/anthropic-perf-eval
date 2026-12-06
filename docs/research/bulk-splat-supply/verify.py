@@ -4,6 +4,9 @@ import argparse
 from collections import Counter
 from hashlib import sha256
 import json
+import random
+import problem
+from upstream.tests import frozen_problem
 from pathlib import Path
 import donor
 import forward
@@ -26,6 +29,37 @@ def load(path, expected):
     return t
 
 
+def replays(source, candidate):
+    outcomes = []
+    for impl in (frozen_problem, problem):
+        for seed in (123, 9241):
+            random.seed(seed)
+            tree = impl.Tree.generate(10)
+            inp = impl.Input.generate(tree, 256, 16)
+            image = impl.build_mem_image(tree, inp)
+            header, indices, values = image[4:7]
+            impl.reference_kernel(tree, inp)
+            images = []
+            for code in (source, candidate):
+                machine = impl.Machine(image.copy(), code, impl.DebugInfo(scratch_map={}), n_cores=1)
+                machine.enable_pause = machine.enable_debug = False
+                machine.run()
+                assert machine.cycle == len(code)
+                assert machine.mem[values : values + 256] == inp.values
+                images.append(machine.mem)
+            assert images[0] == images[1]
+            outcomes.append(
+                dict(
+                    header=header,
+                    seed=seed,
+                    cycles=len(candidate),
+                    changed_header_tree_words=sum(a != b for a, b in zip(image[:indices], images[1][:indices])),
+                    memory_sha256=digest(images[1]),
+                )
+            )
+    return outcomes
+
+
 def check(t):
     new, sites = forward.plans(t)
     checked = []
@@ -44,6 +78,7 @@ def check(t):
         after=engines(new),
         forwarding=sites,
         proved_headers=checked,
+        simulator_replays=replays(t, new),
     )
 
 
