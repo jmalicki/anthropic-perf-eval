@@ -102,3 +102,5 @@ PYTHONPATH=. python -O docs/research/reference-stage-gap/compare.py \
 [Recorded result](receipt.json)
 
 The [instruction-family traces](instruction-families.md) follow the reaching operands of the R5, R7 and R9 address operations in the 861, 864, 865 and 880 programs and the current native 883 tape.
+
+The [vector select operand trace](select-suppliers.md) shows how often each of the four public programs and the native 889 implementation obtains an eight-lane arm from a broadcast, a reload, or a scratch window combining a reload with its scalar producer.
