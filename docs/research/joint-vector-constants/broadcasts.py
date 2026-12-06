@@ -10,7 +10,11 @@ from problem import SCRATCH_SIZE, VLEN
 from scripts.output_paths import require_distinct_outputs
 from scripts.research.affine_select_repack import issue, read_json
 from scripts.research.constant_issue_repair import (
-    checked_layouts, checked_ops, common_literal, instruction_digest, verify_reference,
+    checked_layouts,
+    checked_ops,
+    common_literal,
+    instruction_digest,
+    verify_reference,
 )
 from verification.kernel_dataflow import _WrittenMemory
 from verification.memory_alias import AliasTerms
@@ -95,8 +99,16 @@ def transform(tape):
             continue
         removed.add(source)
         replacements[site] = [opcode, ops[site].slot[1], *homes]
-        rows.append(dict(value=value, input_values=args, op=opcode, scalar_tick=ops[source].cycle,
-                         retired=ops[source].engine, broadcast_tick=ops[site].cycle))
+        rows.append(
+            dict(
+                value=value,
+                input_values=args,
+                op=opcode,
+                scalar_tick=ops[source].cycle,
+                retired=ops[source].engine,
+                broadcast_tick=ops[site].cycle,
+            )
+        )
     bundles = [{} for _ in tape["instrs"]]
     for op in ops:
         if op.index not in removed:
@@ -113,8 +125,16 @@ def main():
     args = parser.parse_args()
     tape = read_json(args.input)
     candidate, rows = transform(tape)
-    print(json.dumps(dict(source=instruction_digest(tape["instrs"]), result=instruction_digest(candidate["instrs"]),
-                          replacements=rows), indent=2))
+    print(
+        json.dumps(
+            dict(
+                source=instruction_digest(tape["instrs"]),
+                result=instruction_digest(candidate["instrs"]),
+                replacements=rows,
+            ),
+            indent=2,
+        )
+    )
     if args.write:
         require_distinct_outputs([args.write], inputs=[args.input])
         args.write.write_text(json.dumps(candidate, separators=(",", ":")) + "\n")
