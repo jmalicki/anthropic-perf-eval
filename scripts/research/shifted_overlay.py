@@ -1,0 +1,147 @@
+"""Two-owner shifted-store proof and resource floor, not a compiler pass.
+
+The symbolic cells are independent words; every candidate is checked for all
+16 pairs of two-bit predicates and arbitrary original protected contents.
+"""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+from math import isfinite
+
+CAPACITY = {"alu": 12, "valu": 6, "load": 2, "flow": 1, "store": 2}
+# Two original scalar selects (3 FLOW each), or two shifted vector addresses
+# (4 ALU each) and one scalar overlay select (3 FLOW). Both retain two saved
+# vector loads, one result VLOAD, and two vector restorations.
+COSTS = {
+    "original": {"alu": 0, "valu": 0, "load": 3, "flow": 6, "store": 4},
+    "packed": {"alu": 8, "valu": 0, "load": 3, "flow": 3, "store": 5},
+}
+SCENARIOS = {"flow_pressure": {"flow": 8}, "alu_pressure": {"alu": 120}}
+
+
+def check_versions(*, overlay=True, restore=True):
+    """Exhaustively verify last-writer and restore identities in the fixture."""
+    cells = tuple(f"initial_{i}" for i in range(16))
+    records = {name: tuple(f"{name}_{i}" for i in range(8)) for name in ("p", "q")}
+    positions = {"p": 8, "q": 9}
+    cases = 0
+    for p_choice, q_choice, order in itertools.product(
+        range(4), range(4), (("p", "q"), ("q", "p"))
+    ):
+        choices = {"p": p_choice + 3, "q": q_choice + 3}
+        desired = {name: records[name][choices[name]] for name in records}
+        baseline = list(cells)
+        for name in records:
+            baseline[positions[name]] = desired[name]
+        expected = baseline[8:10]
+        baseline[0:8], baseline[8:16] = cells[0:8], cells[8:16]
+        if tuple(baseline) != cells:
+            raise ValueError("baseline failed to restore")
+        memory = list(cells)
+        last = {}
+        for name in order:
+            start = positions[name] - choices[name]
+            if not 0 <= start <= 8:
+                raise ValueError("vector write exceeds saved protected extent")
+            for lane, word in enumerate(records[name]):
+                memory[start + lane] = word
+                last[start + lane] = name
+        # A full record writes the other owner's slot. Since words are distinct,
+        # the first owner's result is always overwritten by the second.
+        first, second = order
+        if (
+            memory[positions[first]] == desired[first]
+            or memory[positions[second]] != desired[second]
+        ):
+            raise ValueError("unproved cross-owner overwrite")
+        if overlay:
+            memory[positions[first]] = desired[first]
+            last[positions[first]] = f"overlay_{first}"
+        loaded = memory[8:16]
+        if loaded[0:2] != expected:
+            raise ValueError("bad result last writer")
+        if (
+            last[positions[first]] != f"overlay_{first}"
+            or last[positions[second]] != second
+        ):
+            raise ValueError("bad reaching writer")
+        # Two snapshot vectors preserve all protected words and restore them
+        # only after the result vector has been loaded.
+        if restore:
+            memory[0:8], memory[8:16] = cells[0:8], cells[8:16]
+        if tuple(memory) != cells:
+            raise ValueError("protected memory was not restored")
+        cases += 1
+    return {
+        "predicate_pairs": 16,
+        "write_orders": 2,
+        "checked_cases": cases,
+        "overlay_lower_bound": 1,
+    }
+
+
+def solve(budget):
+    from ortools.sat.python import cp_model
+
+    result = []
+    for label, background in SCENARIOS.items():
+        for fixed in ("original", "packed", "open"):
+            model = cp_model.CpModel()
+            choice = model.new_bool_var("packed")
+            horizon = model.new_int_var(0, 1000, "resource_floor")
+            if fixed != "open":
+                model.add(choice == (fixed == "packed"))
+            for engine, capacity in CAPACITY.items():
+                first = COSTS["original"][engine]
+                second = COSTS["packed"][engine]
+                model.add(
+                    background.get(engine, 0) + first + (second - first) * choice
+                    <= capacity * horizon
+                )
+            model.minimize(horizon)
+            solver = cp_model.CpSolver()
+            solver.parameters.num_workers = 1
+            solver.parameters.random_seed = 0
+            solver.parameters.max_deterministic_time = budget
+            status = solver.solve(model)
+            row = {
+                "scenario": label,
+                "fixed": fixed,
+                "status": solver.status_name(status),
+                "budget": budget,
+                "deterministic_time": solver.response_proto.deterministic_time,
+                "branches": solver.num_branches,
+                "conflicts": solver.num_conflicts,
+            }
+            if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                row.update(
+                    floor=solver.value(horizon),
+                    selected="packed" if solver.value(choice) else "original",
+                )
+            result.append(row)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--budget", type=float, default=1.0)
+    args = parser.parse_args()
+    if not isfinite(args.budget) or args.budget <= 0:
+        parser.error("positive finite deterministic budget required")
+    report = {
+        "version_proof": check_versions(),
+        "capacities": CAPACITY,
+        "candidate_costs": COSTS,
+        "backgrounds": SCENARIOS,
+    }
+    if not args.verify_only:
+        report["results"] = solve(args.budget)
+    print(json.dumps(report, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
