@@ -17,6 +17,7 @@ from .boolean_separator import (
     audit_boolean_separator,
     project_boolean_separator,
 )
+from .choice_readiness import ReadinessGroup, factor_choice_readiness
 from .choice_windows import choice_window_bound
 from .clock_lags import ClockLag, project_bounded_lags
 from .domains import compare_domains
@@ -46,6 +47,7 @@ __all__ = [
     "OptionalWindowScreen",
     "PriorityHint",
     "Probe",
+    "ReadinessGroup",
     "SuiteResult",
     "WindowCover",
     "add_linear_aggregation",
@@ -61,6 +63,7 @@ __all__ = [
     "compare_proof_effort",
     "diagnose_boolean_lp",
     "explain_boolean_lp_bound",
+    "factor_choice_readiness",
     "find_optional_windows",
     "prepare_issue_hint",
     "prepare_priority_hint",
