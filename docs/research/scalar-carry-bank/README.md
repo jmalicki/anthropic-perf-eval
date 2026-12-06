@@ -35,3 +35,5 @@ uv run python docs/research/scalar-carry-bank/full.py "$STUDY_DIR/base-enabled" 
 uv run python docs/research/scalar-carry-bank/full.py "$STUDY_DIR/four" --four
 uv run python docs/research/scalar-carry-bank/full.py "$STUDY_DIR/four-enabled" --four --force
 ```
+
+The follow-up proves these address ranges from the actual SSA, preserves scratch fields across overlapping packet loads, and measures the full 910/911 comparison. [Full physical bank and lower bounds](full-footprints.md)
