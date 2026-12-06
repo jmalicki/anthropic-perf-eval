@@ -4914,7 +4914,7 @@ pub fn schedule_ssa_cpsat(
             let row = model.add_ge(makespan, sb.bound);
             model.set_constraint_name(row, "makespan_ge_projected_headtail");
             eprintln!(
-                "  Projected head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {}; window work {}, capacity per cycle {})",
+                "  Projected head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {}), window work {}, capacity per cycle {}",
                 sb.bound, sb.engine.name(), sb.t, sb.q, capacity_lower_bound, sb.work, sb.capacity
             );
         }
@@ -4951,7 +4951,7 @@ pub fn schedule_ssa_cpsat(
         }
         if let Some(sb) = added.static_bound {
             eprintln!(
-                "  Static head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {}; window work {}, capacity per cycle {})",
+                "  Static head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {}), window work {}, capacity per cycle {}",
                 sb.bound,
                 sb.engine.name(),
                 sb.t,
