@@ -1,0 +1,90 @@
+"""Place setup operations by first use, then reschedule and assign scratch."""
+
+import argparse
+from collections import defaultdict
+from dataclasses import replace
+from itertools import groupby
+import json
+from pathlib import Path
+
+from problem import SCRATCH_SIZE
+from scripts.kernel_lift import value_dependency_graph
+from scripts.research.constant_issue_repair import instruction_digest, verify_reference
+from scripts.research.scratch_version_layout import ScratchLayout
+from scripts.research.scratch_window_release import required_edges
+from scripts.research.stored_d9_reallocate import materialize, propose, scratch_peak
+from scripts.reschedule_kernel import greedy
+
+
+def first_use_priorities(graph):
+    defined = {}
+    setup = set()
+    times = [op.cycle for op in graph.ops]
+    for _, group in groupby(graph.ops, key=lambda op: op.cycle):
+        writes = {}
+        for op in group:
+            if op.slot[0] == "const" or (
+                op.slot[0] in ("vbroadcast", "+", "-", "*", "add_imm", "^", "&", "|")
+                and all(defined.get(word) in setup for word in op.reads)
+            ):
+                setup.add(op.index)
+            writes.update((word, op.index) for word in op.writes)
+        defined.update(writes)
+    uses = defaultdict(list)
+    for (src, dst), lag in graph.edges.items():
+        uses[src].append((dst, lag))
+    for src in sorted(setup, key=lambda i: (times[i], i), reverse=True):
+        if uses[src]:
+            times[src] = max(times[src], min(times[dst] - lag for dst, lag in uses[src]))
+    return times
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("source", type=Path)
+    p.add_argument("out", type=Path)
+    args = p.parse_args()
+    from full import physical
+
+    raw = json.loads(args.source.read_text())
+    code = [b for b in raw if b]
+    tape = dict(instrs=code, forest_height=10, batch_size=256, rounds=16, values_only=True, seed=123)
+    graph, audit = physical(tape)
+    layout = ScratchLayout(code, SCRATCH_SIZE)
+    values = value_dependency_graph(graph)
+    timed = replace(values, edges=required_edges(values, layout))
+    priorities = first_use_priorities(timed)
+    order = replace(timed, ops=[replace(op, cycle=priorities[op.index]) for op in timed.ops])
+    seed = greedy(order, "original")
+    best = code
+    stats = {}
+    for label, clocks in propose(timed, seed):
+        if max(clocks) + 1 >= len(best):
+            continue
+        peak = scratch_peak(layout, timed.ops, clocks)
+        if peak > SCRATCH_SIZE:
+            continue
+        try:
+            candidate, packing = materialize(timed, layout, clocks)
+        except ValueError:
+            continue
+        verify_reference(tape | dict(instrs=candidate), tape)
+        best = candidate
+        stats = dict(arm=label, peak=peak, **packing)
+    with args.out.open("x") as f:
+        json.dump(best, f, separators=(",", ":"))
+    print(
+        json.dumps(
+            dict(
+                source_sha256=instruction_digest(raw),
+                digest=instruction_digest(best),
+                cycles=len(best),
+                audits=audit,
+                **stats,
+            )
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()

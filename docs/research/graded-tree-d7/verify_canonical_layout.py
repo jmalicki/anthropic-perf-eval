@@ -14,11 +14,12 @@ from verification.scratch_lane_demand import load_demand
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("audit", type=Path)
 p.add_argument("tape", type=Path)
-p.add_argument("--signed-parent",action="store_true")
-p.add_argument("--tagged-parent",action="store_true")
+p.add_argument("--signed-parent", action="store_true")
+p.add_argument("--tagged-parent", action="store_true")
 args = p.parse_args()
-from signed_parent import selected,tagged_layouts,tagged_child
-parent_rows = [selected().row(r) for r in range(8)] if args.signed_parent else [13+32*r for r in range(8)]
+from signed_parent import selected, tagged_layouts, tagged_child
+
+parent_rows = [selected().row(r) for r in range(8)] if args.signed_parent else [13 + 32 * r for r in range(8)]
 if args.tagged_parent:
     parent_rows = [next(tagged_layouts()).row(r) for r in range(8)]
 before, links = json.loads(args.audit.read_text())
@@ -29,7 +30,9 @@ ptr5 = {}
 for old, r in rank.items():
     for b3, b4 in product((0, 1), repeat=2):
         n4 = b4 - 2
-        ptr5[old + (120, -50)[b3] * n4] = tagged_child(r,b3,b4) if args.tagged_parent else 8 + 32 * r - 8 * n4 - 16 * b3
+        ptr5[old + (120, -50)[b3] * n4] = (
+            tagged_child(r, b3, b4) if args.tagged_parent else 8 + 32 * r - 8 * n4 - 16 * b3
+        )
 assert len(ptr5) == 32
 before_at = defaultdict(list)
 after_at = defaultdict(list)
