@@ -19,7 +19,7 @@ tape is a physical result from a task-generated producer and ordinary
 scratch-aware rescheduling. The address audit finds 32 native R7
 FMAs with exact reaching uses: eight vector loads with only lanes
 5–7 demanded, and a whole-vector addition that carries the exact
-pointer into R9. The six source runs verified all 256 R7 addresses
+pointer into R9. The eight source runs verified all 256 R7 addresses
 each. They reached 63 or 64 distinct aligned D7 packs, with each live
 pack still reaching from one original setup VSTORE under both ABIs.
 [Five-field producer](https://github.com/jmalicki/anthropic-perf-eval/pull/695) ·
@@ -52,10 +52,17 @@ independent arbitrary words.
 ## Matched lowerings
 
 The fixture uses one vector containing all eight combinations of two
-D5 rows and two branch bits. The two five-field rows are the actual
-producer offsets Tree+320 and Tree+370. The cut supplies these
-already-staged records, the prepared D7 producer payloads, hash states,
-predicates and later palette inputs. Every arm issues the D5 gathers,
+D5 rows and two branch bits. For each ABI and seed, replay captures all
+eight words of each source D5 record at Tree+320 and Tree+370 from an
+actual VLOAD of the committed packet. It also captures all eight words
+of each of the first four D7 producer VSTORE payloads and checks their
+versions at the paired reads. The two D5 roots are heap words 31 and
+32; the eight D7 roots are 127 through 134, with the original masked
+contents and field order checked before binding the cut. Those words
+use mask `0xb55a4f09`. The receipt pins each per-input payload digest.
+The cut supplies the captured records and producer vectors. Hash
+states, predicates and the later palette inputs are independent
+fixture values. Every arm issues the D5 gathers,
 anchor assembly, root/child mixing through R8, D7 pack stores, and
 R9/R10 coordinate outputs. The frame starts at that cut. Both arms
 leave the supplied protected records intact, and only the paired arms

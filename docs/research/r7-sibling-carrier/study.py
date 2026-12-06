@@ -20,7 +20,8 @@ DTIME = 0.4
 STAGED_PACKS = 4
 D5_OFFSETS = (320, 370)
 MODES = ("address", "pair-vector", "pair-scalar")
-HASH_MASK = 0xB559D609
+PACK_MASK = 0xB55A4F09
+SEEDS = (1, 67, 123, 9241)
 
 
 def require(condition, message):
@@ -81,8 +82,9 @@ def source_check(tape, sites):
     from upstream.tests import frozen_problem
 
     report = []
+    cut_data = {}
     for machine in (problem, frozen_problem):
-        for seed in (1, 67, 123):
+        for seed in SEEDS:
             rng = random.Random(seed)
             tree = machine.Tree(10, [rng.randrange(1 << 30) for _ in range(2047)])
             inputs = machine.Input([0] * 256, [rng.randrange(1 << 30) for _ in range(256)], 16)
@@ -98,9 +100,31 @@ def source_check(tape, sites):
                 issued[ref[0]].append((ref, slot))
             snapshots = {}
             writers = {}
+            d5 = {}
+            d7 = {}
+            d5_bases = {image[4] + offset: row for row, offset in enumerate(D5_OFFSETS)}
+            pack_bases = {image[5] + 8 * row: row for row in range(STAGED_PACKS)}
+            native_pack_writers = {}
 
             class Trace(machine.Machine):
                 def step(self, instr, core):
+                    for slot in instr.get("load", ()):
+                        if slot[0] != "vload":
+                            continue
+                        base = core.scratch[slot[2]]
+                        if base not in d5_bases:
+                            continue
+                        row = d5_bases[base]
+                        record = self.mem[base : base + VLEN]
+                        slab = image[5]
+                        if record[3:5] != [slab + 16 * row + 8, slab + 16 * row]:
+                            continue
+                        root = 31 + row
+                        tree_words = (2 * root + 1, 2 * root + 2, root)
+                        require(record[:3] == [tree.values[w] ^ PACK_MASK for w in tree_words], "wrong D5 source words")
+                        require(all(w in writers for w in range(base, base + 5)), "D5 payload lacks committed producer")
+                        require(row not in d5 or d5[row] == record, "different source D5 packet versions")
+                        d5[row] = record
                     for ref, slot in issued[self.cycle]:
                         _, _, branch, stride, anchor = slot
                         snapshots[ref] = tuple(
@@ -122,6 +146,12 @@ def source_check(tape, sites):
                         pair_writer = {writers.get(word) for word in range(anchor, anchor + VLEN)}
                         require(len(pair_writer) == 1 and None not in pair_writer, "pair not an intact stored payload")
                         pack_writers.update(pair_writer)
+                        if anchor in pack_bases:
+                            row = pack_bases[anchor]
+                            require(
+                                pair_writer == {native_pack_writers.get(row)}, "D7 pair read misses recorded producer"
+                            )
+                            require(d7[row] == self.mem[anchor : anchor + VLEN], "D7 pair payload changed")
                         base = 0 if bit else 4
                         require(
                             self.mem[anchor + base + 1 : anchor + base + 4] == self.mem[old + 5 : old + 8],
@@ -129,7 +159,20 @@ def source_check(tape, sites):
                         )
                         sibling_ranges.add(anchor - image[5])
                     for index, slot in enumerate(instr.get("store", ())):
-                        opcode, addr, _ = slot
+                        opcode, addr, value = slot
+                        base = core.scratch[addr]
+                        if opcode == "vstore" and base in pack_bases:
+                            row = pack_bases[base]
+                            record = core.scratch[value : value + VLEN]
+                            roots = (127 + 2 * row, 128 + 2 * row)
+                            data = [
+                                [tree.values[w] ^ PACK_MASK for w in (root, 2 * root + 1, 2 * root + 2)]
+                                for root in roots
+                            ]
+                            if record[1:4] == data[0] and record[5:8] == data[1]:
+                                require(row not in d7, "duplicate D7 source producer")
+                                d7[row] = record
+                                native_pack_writers[row] = self.cycle, opcode, index
                         for word in range(core.scratch[addr], core.scratch[addr] + (8 if opcode == "vstore" else 1)):
                             writers[word] = (self.cycle, opcode, index)
                     super().step(instr, core)
@@ -143,6 +186,13 @@ def source_check(tape, sites):
             require(control.mem[values : values + 256] == spec[values : values + 256], "reference mismatch")
             require(control.mem[: image[5]] == image[: image[5]], "protected frame mismatch")
             require(control.mem[values + 256 :] == image[values + 256 :], "trailing frame mismatch")
+            require(
+                set(d5) == set(range(len(D5_OFFSETS))) and set(d7) == set(range(STAGED_PACKS)),
+                "source replay did not obtain every exact fixture payload",
+            )
+            ordered_d5 = [d5[row] for row in range(len(D5_OFFSETS))]
+            ordered_d7 = [d7[row] for row in range(STAGED_PACKS)]
+            cut_data[machine.__name__, seed] = ordered_d5, ordered_d7
             report.append(
                 {
                     "abi": machine.__name__,
@@ -150,9 +200,11 @@ def source_check(tape, sites):
                     "observed_loads": sum(map(len, armed.values())),
                     "distinct_pair_ranges": len(sibling_ranges),
                     "distinct_last_writers": len(pack_writers),
+                    "fixture_payload_sha256": sha256(wire((ordered_d5, ordered_d7))).hexdigest(),
+                    "d7_fixture_writer_cycles": [native_pack_writers[row][0] for row in range(STAGED_PACKS)],
                 }
             )
-    return report
+    return report, cut_data
 
 
 @dataclass(frozen=True)
@@ -361,26 +413,22 @@ def solve(builder, forced):
     return result, timeline
 
 
-def replay(builder, tape, mode):
+def replay(builder, tape, mode, cut_data):
     import problem
     from upstream.tests import frozen_problem
 
     sample_count = 0
     for abi in (problem, frozen_problem):
-        for seed in (1, 67, 123, 9241):
+        for seed in SEEDS:
             rng = random.Random(seed)
             tree = abi.Tree(10, [rng.randrange(1 << 30) for _ in range(2047)])
             test = abi.Input([0] * 256, [rng.randrange(1 << 30) for _ in range(256)], 16)
             image = abi.build_mem_image(tree, test)
             slab, values = image[5:7]
-            d5 = []
-            for parent, offset in enumerate(D5_OFFSETS):
-                root = 62 - parent
-                packet = [tree.values[word] ^ HASH_MASK for word in (2 * root + 1, 2 * root + 2, root)]
-                packet.extend((slab + 16 * parent + 8, slab + 16 * parent))
+            d5, d7 = cut_data[abi.__name__, seed]
+            for offset, packet in zip(D5_OFFSETS, d5, strict=True):
                 address = image[4] + offset
-                image[address : address + len(packet)] = packet
-                d5.append((address, packet))
+                image[address : address + VLEN] = packet
             machine = abi.Machine(image, tape, abi.DebugInfo({}))
             scratch = machine.cores[0].scratch
             scratch[: builder.live_ins] = [rng.randrange(1 << 32) for _ in range(builder.live_ins)]
@@ -388,30 +436,19 @@ def replay(builder, tape, mode):
                 scratch[word] = rng.randrange(1 << 32)
             scratch[104:109] = [0, 1, MASK - 3, 2, 5]
             scratch[112:118] = [values + 8 * field for field in range(6)]
-            # Four authentic stride-four relative D7 packs. Fields are
-            # the selected depth-seven node and its two depth-eight children.
-            # The first eight row ordinals run in reverse heap order as in
-            # the staged source. The address identity is independent of row data.
-            fields = {}
-            for row in range(2 * STAGED_PACKS):
-                node = 254 - row
-                at = row * 4
-                data = [
-                    rng.randrange(1 << 32),
-                    *(tree.values[i] ^ HASH_MASK for i in (node, 2 * node + 1, 2 * node + 2)),
-                ]
-                scratch[at : at + 4] = data
-                fields[row] = tuple(data[1:])
+            for pack, payload in enumerate(d7):
+                scratch[pack * VLEN : (pack + 1) * VLEN] = payload
+            fields = [tuple(payload[lane + 1 : lane + 4]) for payload in d7 for lane in (0, 4)]
 
             wanted = list(image)
             wanted[slab : slab + 8 * STAGED_PACKS] = scratch[: 8 * STAGED_PACKS]
             if mode != "address":
-                for row in fields:
+                for row in range(len(fields)):
                     wanted[slab + row * 4] = slab + 4 * row - 4
             for lane in range(VLEN):
                 parent, high, low = (lane >> 2) & 1, (lane >> 1) & 1, lane & 1
                 anchor = slab + 16 * parent + 8 - 8 * high
-                scratch[32 + lane] = d5[parent][0]
+                scratch[32 + lane] = image[4] + D5_OFFSETS[parent]
                 scratch[40 + lane] = rng.randrange(1 << 32)
                 scratch[120 + lane] = rng.randrange(1 << 32)
                 scratch[48 + lane] = high
@@ -431,7 +468,7 @@ def replay(builder, tape, mode):
                 wanted[values + 8 + lane] = (left if child_bit else right) ^ scratch[96 + lane]
                 wanted[values + 16 + lane] = p9
                 wanted[values + 24 + lane] = p10
-                d5_left, d5_right, d5_root = d5[parent][1][:3]
+                d5_left, d5_right, d5_root = d5[parent][:3]
                 wanted[values + 32 + lane] = d5_root ^ scratch[40 + lane]
                 wanted[values + 40 + lane] = (d5_left if high else d5_right) ^ scratch[120 + lane]
             machine.run()
@@ -452,7 +489,7 @@ def main():
     require(sha256(wire(tape)).hexdigest() == DUAL16_SHA, "unexpected ordered dual16 source")
     sites = source_sites(tape)
     require(len(sites) == 32, "changed source cohort")
-    observed = source_check(tape, sites)
+    observed, cut_data = source_check(tape, sites)
     source_issues = Counter()
     for bundle in tape:
         source_issues.update({engine: len(group) for engine, group in bundle.items()})
@@ -461,7 +498,7 @@ def main():
     for mode in (*MODES, None):
         row, lowered = solve(builder, mode)
         if lowered:
-            row["replays"] = replay(builder, lowered, row["selected"])
+            row["replays"] = replay(builder, lowered, row["selected"], cut_data)
         results[mode or "open"] = row
     print(
         json.dumps(
