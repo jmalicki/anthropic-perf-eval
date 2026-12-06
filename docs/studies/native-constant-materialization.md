@@ -4,7 +4,7 @@ The fixed-calendar D7 study moved existing scalar address definitions and two se
 
 For an ordinary derived scalar whose exact word is proved, the model retains its original expression and offers either LOAD `const` or FLOW `add_imm` reading the hardware-initialized, allocator-reserved zero. When an adjacent broadcast consumes that scalar and the matching scalar is already available in a live header VLOAD lane, a single group can preserve the scalar and vector as separate outputs. The alternative vector broadcast consumes the header word while the scalar takes its chosen port. A vector expression known to compute the same uniform value can also get its own header-broadcast group.
 
-The entry header facts come from the native builder's problem shape. The first four header words are shared by both supported input layouts. The matcher checks that the header load is live, its base is zero, its lane has a unique definition, and no existing store can touch the complete eight-word read. The native LOAD remains charged. CP-SAT sees each materialization as a physical issue and models its output scratch lifetime. The pass refuses cuts and overlapping existing alternative groups. It checks the actual shared-subtraction definitions and whole-kernel shift hints. It also rejects replacements that make an effect, independent ordering edge, or conditional selection dependency optional.
+The entry header facts come from the native builder's problem shape. The first four header words are shared by both supported input layouts. The matcher validates machine operand roles before computing memory facts. It checks that the header load is live, its base is zero, its lane has a unique definition, and no existing store can touch the complete eight-word read. The native LOAD remains charged. CP-SAT sees each materialization as a physical issue and models its output scratch lifetime. The pass refuses cuts and overlapping existing alternative groups. It checks the actual shared-subtraction definitions and whole-kernel shift hints. It also rejects replacements that make an effect, independent ordering edge, or conditional selection dependency optional.
 
 ## Reduced controls
 
@@ -29,9 +29,9 @@ The full graded 883 emission plan, with its original VALU shifts enabled and sep
 The whole-kernel flag is `--cpsat-constant-materialization`. It defaults off. The reduced controls are Rust tests that enter the standard native dependency computation, scheduler, address allocator and lowering passes. Run them under the project solver slot with the local native OR-Tools prefix configured.
 
 ```sh
-uv run --locked python -m scripts.build_slot run --slot S --who native-constant-materialization \\
-  --purpose 'Check native constant materialization' --minutes 5 -- \\
-  cargo test --manifest-path scheduler_rs/Cargo.toml --locked --features cpsat \\
+uv run --locked python -m scripts.build_slot run --slot S --who native-constant-materialization \
+  --purpose 'Check native constant materialization' --minutes 5 -- \
+  cargo test --manifest-path scheduler_rs/Cargo.toml --locked --features cpsat \
   constant_materialization -- --include-ignored --nocapture --test-threads=1
 ```
 

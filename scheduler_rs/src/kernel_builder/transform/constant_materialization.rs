@@ -9,7 +9,7 @@ use crate::kernel_builder::pipeline::PipelineContext;
 use crate::kernel_builder::round_budget::ScratchAliases;
 use crate::types::{Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
-use super::address_bounds::AddressBounds;
+use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::graph::SsaGraph;
 use super::pure_cse::supported;
 use super::values::{MemoryLayout, ValueFacts};
@@ -33,6 +33,18 @@ pub(crate) fn offer(
         return Ok(0);
     }
     let Some(zero) = ctx.zero_vreg.filter(|v| v.is_scalar()) else { return Ok(0) };
+    // Memory bounds must only see real operand roles. The emitter's
+    // self-comparison is a legal vector read from the same scratch span twice,
+    // so that exact exceptional shape still returns one in every lane.
+    let zero_self_comparison = |op: &SsaOp| {
+        op.engine == Engine::Valu
+            && op.opcode == Opcode::Eq
+            && op.dest.is_some_and(|dest| dest.is_vector())
+            && op.srcs == [Operand::VReg(zero), Operand::VReg(zero)]
+    };
+    if ctx.ops.iter().any(|op| !valid_operand_kinds(op) && !zero_self_comparison(op)) {
+        return Ok(0);
+    }
     let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
     if !graph.redefined().is_empty() || graph.def_index(zero).is_some() {
         return Ok(0);
@@ -322,6 +334,30 @@ mod tests {
         compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
         assert_eq!(offer(&mut ctx, &promise(), MemoryLayout::problem(0), &[], None).unwrap(), 1);
         assert_eq!(ctx.alt_groups[0].outputs.len(), 1);
+    }
+
+    #[test]
+    fn rejects_header_store_addresses_with_immediates_in_scratch_positions() {
+        let mut ctx = fixture(false, false);
+        let addr = VReg::scalar(ctx.vreg_count);
+        ctx.vreg_count += 1;
+        let id = ctx.ops.last().unwrap().id + 1;
+        ctx.vreg_def.insert(addr, id);
+        // Treating these immediate encodings as values would prove the STORE
+        // targets word 16. Lowered ALU operands instead read scratch word 8.
+        ctx.ops.push(SsaOp::new(id, Engine::Alu, Opcode::Add, Some(addr), vec![Operand::Imm(8); 2]));
+        let mut store = SsaOp::new(
+            id + 1,
+            Engine::Store,
+            Opcode::Store,
+            None,
+            vec![Operand::VReg(addr), Operand::VReg(ctx.zero_vreg.unwrap())],
+        );
+        store.mem_loc = Some(MemLocation::block(MemRegion::Tree, 8, 1));
+        ctx.ops.push(store);
+        compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
+        assert_eq!(offer(&mut ctx, &promise(), MemoryLayout::problem_with_tree(31, 16), &[], None).unwrap(), 0);
+        assert!(ctx.alt_groups.is_empty());
     }
 
     #[test]
