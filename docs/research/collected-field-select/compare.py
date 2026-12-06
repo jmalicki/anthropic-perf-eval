@@ -12,6 +12,7 @@ from generate_ssa_kernel import save_kernel_to_json
 from kernel_build_args import build_kernel_with_args
 from scripts.memory_contract_report import report
 from solver.emission_plan import expand_plan
+from solver.memory_contract import MemoryContract
 from verification.kernel_dataflow import check, format_report
 
 ARMS = {
@@ -75,12 +76,18 @@ def run(arm, deterministic_time, directory):
         print(json.dumps(result), flush=True)
         return
     kernel = directory / "kernel.json"
-    save_kernel_to_json(tape, str(kernel), 10, 256, 16, 123)
+    contract = MemoryContract.parse(options["memory_contract"])
+    save_kernel_to_json(tape, str(kernel), 10, 256, 16, 123, memory_contract=contract)
+    record = json.loads(kernel.read_bytes())
+    if MemoryContract.from_record(record) != contract:
+        raise ValueError("saved kernel does not declare its build's memory contract")
     ssa = json.loads(export_path.read_bytes())
-    typed = check(dict(instrs=tape, forest_height=10, batch_size=256, rounds=16, values_only=True), ssa)
-    assert typed.ok, format_report(typed)
-    effects = report(kernel, spec="graded", layouts="all")
-    assert effects["ok"], effects["summary"]
+    typed = check(record, ssa)
+    if not typed.ok:
+        raise ValueError(format_report(typed))
+    effects = report(kernel, layouts="all")
+    if not effects["ok"]:
+        raise ValueError(effects["violations"])
 
     def phase_ops(round_number):
         return [
@@ -100,6 +107,7 @@ def run(arm, deterministic_time, directory):
         cycles=len(tape),
         issue_counts=engines,
         dataflow=typed.ok,
+        declared_memory_contract=options["memory_contract"],
         physical=effects["ok"],
         physical_summary=effects["summary"],
         peak=stats["peak_live"],
@@ -115,7 +123,8 @@ def run(arm, deterministic_time, directory):
             for key, value in stats.items()
             if key in ("lb_cycles", "lb_scope", "cpsat_status", "cpsat_stop", "cpsat_deterministic_time")
         },
-        physical_sha256=hashlib.sha256(kernel.read_bytes()).hexdigest(),
+        kernel_sha256=hashlib.sha256(kernel.read_bytes()).hexdigest(),
+        tape_sha256=hashlib.sha256(json.dumps(tape, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
     )
     (directory / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result), flush=True)

@@ -47,8 +47,8 @@ definitions. This is a distinct configured kernel. Typed dataflow and both
 ABI replays use the generated tapes. The graded contract observes final
 Values and permits overwrite of the staged Tree and Indices words.
 
-From the repository root, using a CP-SAT-enabled scheduler extension built
-from this checkout:
+Run from the repository root with a CP-SAT-enabled scheduler extension
+built from this checkout.
 
 ```sh
 for arm in original forced open; do
