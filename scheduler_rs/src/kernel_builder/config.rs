@@ -2388,6 +2388,8 @@ pub enum TransformKind {
     MemoryBankSelect,
     /// Materialize one legal vector select regardless of cost, for experiments.
     MemoryBankSelectForceOne,
+    /// Stage a packed scalar select row in two restored Tree packets.
+    SnapshotTable,
     /// Route one eligible select's producer lanes into a scratch vector group.
     RouteLanesScratchOne,
     /// Route one eligible select's producer lanes through a restored output slice.
@@ -2426,7 +2428,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 39] = [
+    pub const ALL: [TransformKind; 40] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2447,6 +2449,7 @@ impl TransformKind {
         TransformKind::CoalesceLoads,
         TransformKind::MemoryBankSelect,
         TransformKind::MemoryBankSelectForceOne,
+        TransformKind::SnapshotTable,
         TransformKind::RouteLanesScratchOne,
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
@@ -2506,6 +2509,7 @@ impl TransformKind {
             TransformKind::CoalesceLoads => "coalesce-loads",
             TransformKind::MemoryBankSelect => "memory-bank-select",
             TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",
+            TransformKind::SnapshotTable => "snapshot-table",
             TransformKind::RouteLanesScratchOne => "route-lanes-scratch-one",
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",
