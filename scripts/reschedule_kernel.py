@@ -332,6 +332,7 @@ def cpsat(
     project_valu_shift: bool = False,
     revectorize_alu: bool = False,
     source_octets: tuple[tuple[int, ...], ...] | None = None,
+    optional_octets: tuple[tuple[int, ...], ...] | None = None,
     target_horizon: int | None = None,
     price_certificates=(),
     price_cutoff_budget: int = 0,
@@ -354,7 +355,15 @@ def cpsat(
     }
     if source_octets is not None and revectorize_alu:
         raise ValueError("source octets and discovered ALU octets are alternative modes")
-    octets = alu_octets(g.ops) if revectorize_alu else (source_octets or ())
+    if optional_octets is not None:
+        if revectorize_alu or source_octets is not None:
+            raise ValueError("specify only one source of fusion choices")
+        allowed = set(alu_octets(g.ops))
+        if len(set(optional_octets)) != len(optional_octets) or any(group not in allowed for group in optional_octets):
+            raise ValueError("invalid optional fusion choices")
+        octets = optional_octets
+    else:
+        octets = alu_octets(g.ops) if revectorize_alu else (source_octets or ())
     warm_fusions = set(source_octets or ())
     if warm_fusions:
         verified_octets(g.ops, hint, octets)
@@ -570,13 +579,13 @@ def cpsat(
         info["first_incumbent"] = first_incumbent or None
     if source_octets is not None:
         info["encoding"] = "independent"
-    if revectorize_alu or source_octets is not None:
+    if revectorize_alu or source_octets is not None or optional_octets is not None:
         info["octet_candidates"] = len(octets)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None, set(), info
     sched = [solver.Value(v) for v in start]
     fused = tuple(lanes for lanes, literal in fusions.items() if solver.value(literal))
-    if revectorize_alu or source_octets is not None:
+    if revectorize_alu or source_octets is not None or optional_octets is not None:
         info["revectorized"] = fused
     shifted = (
         _recover_shifted(g, sched, shiftable, fused)
