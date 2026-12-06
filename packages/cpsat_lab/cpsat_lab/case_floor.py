@@ -138,7 +138,10 @@ def apply_case_issue_floor(source, certificate):
 
     data = snapshot(source)
     verified = case_issue_floor(
-        data, end=certificate["end"], exactly_one=certificate["exactly_one"], cumulatives=certificate["cumulatives"],
+        data,
+        end=certificate["end"],
+        exactly_one=certificate["exactly_one"],
+        cumulatives=certificate["cumulatives"],
         implied_clocks=certificate.get("implied_clocks", False),
     )
     if verified != certificate:

@@ -20,7 +20,7 @@ def _release_bounds(nodes, engines, capacities):
             if engines[j] in capacities:
                 jobs[engines[j]].append((release[j] if j < i else bound, offset))
         for e, tasks in jobs.items():
-            for b in set(offset for _, offset in tasks):
+            for b in {offset for _, offset in tasks}:
                 starts = sorted((r for r, lag in tasks if lag >= b), reverse=True)
                 for n, start in enumerate(starts, 1):
                     # n jobs must issue in inclusive [start, date(i)-b].
