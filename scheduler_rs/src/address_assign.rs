@@ -1004,7 +1004,9 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
                 hi = hi.max(end);
             }
             windows.push(((lo, hi), select.width()));
-            window_members.push(select.packets.into_iter().enumerate().map(|(i, value)| (value, select.packet_offset(i))).collect());
+            window_members.push(
+                select.packets.into_iter().enumerate().map(|(i, value)| (value, select.packet_offset(i))).collect(),
+            );
         }
     }
     let splat_windows = alternating_splat::windows(ops)?;
@@ -1056,12 +1058,19 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
         None
     } else {
         match assign_scratch_windows(&sorted, &window_members, &windows, &mut vreg_to_addr, config) {
-            Ok(top) if !has_splat_windows || vreg_to_addr.iter().all(|(v, &base)| base + v.size() as i64 <= config.budget as i64) => top,
+            Ok(top)
+                if !has_splat_windows
+                    || vreg_to_addr.iter().all(|(v, &base)| base + v.size() as i64 <= config.budget as i64) =>
+            {
+                top
+            }
             result if has_splat_windows => {
                 // Two-pass placement can strand holes between existing vectors.
                 // Retry in temporal order with wider windows first at each write.
                 let (replacement, top) = allocate_mixed_windows(&sorted, &window_members, &windows, config)
-                    .ok_or_else(|| result.err().unwrap_or_else(|| "no scratch placement for alternating splats".into()))?;
+                    .ok_or_else(|| {
+                        result.err().unwrap_or_else(|| "no scratch placement for alternating splats".into())
+                    })?;
                 vreg_to_addr = replacement;
                 Some(top)
             }
@@ -1096,8 +1105,12 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
     }
 
     // Calculate statistics
-    let max_addr = vreg_to_addr.iter().map(|(vreg, &addr)| addr + vreg.size() as i64 - 1)
-        .chain(window_top.map(|end| end - 1)).max().unwrap_or(0);
+    let max_addr = vreg_to_addr
+        .iter()
+        .map(|(vreg, &addr)| addr + vreg.size() as i64 - 1)
+        .chain(window_top.map(|end| end - 1))
+        .max()
+        .unwrap_or(0);
 
     // Mark budget exceeded if we use any address at or above `budget`, the size of the scratch
     // memory (caller may still use result). Liveness alone cannot catch this: the peak can be
@@ -1178,9 +1191,12 @@ fn allocate_mixed_windows(
     config: &AddressAssignConfig,
 ) -> Option<(HashMap<VReg, i64>, i64)> {
     let mut allocations: Vec<_> = windows.iter().copied().zip(members.iter().cloned()).collect();
-    allocations.extend(outside.iter()
-        .filter(|(value, _)| !config.fixed_vregs.contains_key(value))
-        .map(|&(value, span)| ((span, value.size()), vec![(value, 0)])));
+    allocations.extend(
+        outside
+            .iter()
+            .filter(|(value, _)| !config.fixed_vregs.contains_key(value))
+            .map(|&(value, span)| ((span, value.size()), vec![(value, 0)])),
+    );
     allocations.sort_by_key(|&(((start, end), width), ref members)| (start, Reverse(width), end, members[0].0));
 
     let mut addresses = config.fixed_vregs.clone();
@@ -1195,7 +1211,9 @@ fn allocate_mixed_windows(
         let base = end_at.get(start_addr..)?.iter().position(|&busy_end| {
             free = if busy_end < start { free + 1 } else { 0 };
             free == width
-        })? + start_addr + 1 - width;
+        })? + start_addr
+            + 1
+            - width;
         end_at[base..base + width].fill(end);
         for (value, offset) in members {
             addresses.insert(value, (base + offset) as i64);
@@ -1381,7 +1399,11 @@ fn movable_words_used(vreg_to_addr: &HashMap<VReg, i64>, config: &AddressAssignC
     movable_words_used_through(vreg_to_addr, config, None)
 }
 
-fn movable_words_used_through(vreg_to_addr: &HashMap<VReg, i64>, config: &AddressAssignConfig, reserved_top: Option<i64>) -> usize {
+fn movable_words_used_through(
+    vreg_to_addr: &HashMap<VReg, i64>,
+    config: &AddressAssignConfig,
+    reserved_top: Option<i64>,
+) -> usize {
     let top = vreg_to_addr
         .iter()
         .filter(|(v, _)| !config.fixed_vregs.contains_key(v))
