@@ -21,3 +21,34 @@ python "$study/k5_reverse.py" docs/research/native-proof-strength/native-control
 ```
 
 A second ten-tick assignment fills all 420 middle slots and all 64 drain lanes, with the same terminal owners, zero terminal shifts and five optional choices. It delays six scalar predecessors alongside STORE c12013 and six more scalar lanes from tick 877 to 878. Ticks 872 through 878 then each contain 12 ALU and six VALU issues. This removes the three vacancies in the first witness, allowing all three global slack lanes to occur outside the retained window. The full projection was replayed and required no solver search. Use k5-reverse-w10-zero-witness.json.gz with --replay or k5-reverse-zero-seed.json with --seed-values and --direct-seed to reproduce it.
+
+## Common startup and drain modes
+
+The archived [seven-tick startup](../native-k5-startup/prefix-core.md) and
+ten-tick zero-loss drain can keep their issue calendars with one value for
+each of the **588 shared source guard bits**. The two separately archived
+complete projected assignments initially disagreed on 17 shared bits.
+Directly replacing those mode bits while holding the archived auxiliary
+values fixed has no solution. Source guard 50740 alone has opposite
+requirements in the two frozen assignments.
+
+The recovery probe keeps all 144 positive tail issue events and fixes the
+shared modes to the checked startup values. It leaves the other tail
+thresholds and Boolean flags free. With a two-unit limit, CP-SAT found a
+solution after **0.006108434 deterministic units**. The independently
+replayed [joint endpoint witness](joined-w7-w10.json.gz) keeps all 420
+counted lanes in the last seven middle ticks and all 64 counted drain
+lanes. It has zero drain shifts and selects the same five source options
+as the startup. Both endpoint vector counts and six counted
+vector slots per intervening tick require **910 total shifts** in a
+full extension. The source intermediate calendars and scratch occupancy
+still have to be scheduled jointly.
+
+From the repository root, run the checker without new solver work.
+
+```sh
+PYTHONPATH=packages/cpsat_lab:. python docs/research/native-suffix-projection/join_startup.py
+```
+
+To repeat the two-unit recovery solve, use slot S and pass
+`--solve-output` with a new path to that script.

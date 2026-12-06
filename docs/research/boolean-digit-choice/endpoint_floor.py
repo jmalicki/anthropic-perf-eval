@@ -68,12 +68,12 @@ def implied_tails(model, bounds, upper, clocks):
     return result, groups
 
 
-def prove(path, name):
+def prove(path, name, *, cap=CAP):
     raw = path.read_bytes()
     digest = sha256(raw).hexdigest()
     if digest != SOURCES[name]:
         raise ValueError(f"unexpected {name} model digest: {digest}")
-    result = source_floor(raw, name, CAP)
+    result = source_floor(raw, name, cap)
     assert result["launch"][-1]["status"] == "OPTIMAL"
     return result
 
