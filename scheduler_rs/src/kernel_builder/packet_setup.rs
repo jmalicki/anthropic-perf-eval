@@ -731,6 +731,7 @@ pub(crate) struct RestoredPlacementWindows {
     source: usize,
     staged_words: usize,
     read_words: usize,
+    first_stage_id: usize,
     /// Half-open intervals of possible Tree-relative starting addresses.
     starts: Vec<[usize; 2]>,
 }
@@ -811,7 +812,8 @@ impl SsaTickTockKernelBuilder {
             let read_words = table.read_end() - table.offset;
             let starts = available_starts(spec.n_nodes, table.stored_words(), read_words, table.offset, observers.into_iter());
             windows.push(RestoredPlacementWindows {
-                depth: table.depth, source: table.offset, staged_words: table.stored_words(), read_words, starts,
+                depth: table.depth, source: table.offset, staged_words: table.stored_words(), read_words,
+                first_stage_id: program.ops[first].id, starts,
             });
         }
         windows

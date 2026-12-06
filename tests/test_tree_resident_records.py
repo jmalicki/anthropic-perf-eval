@@ -217,6 +217,34 @@ def restored_record_options(anchored, tree_offset):
     }
 
 
+def full_restored_record_options(tree_offset, *, late_stage):
+    options = restored_record_options(False, tree_offset)
+    records = options["packet_records"]
+    return options | {
+        "forest_height": 10,
+        "rounds": 16,
+        "packet_records": records[1:] + records[:1] if late_stage else records,
+        "packet_address_reuse_prefix": [32 if r in (5, 7) else 0 for r in range(16)],
+        "packet_strided_selects": [[r, g, 2] for r in (4, 6, 8, 15) for g in range(32)],
+    }
+
+
+@pytest.mark.parametrize(("late_stage", "starts"), [(False, []), (True, [[36, 488]])])
+def test_native_restored_packet_windows_follow_setup_and_raw_readers(late_stage, starts, tmp_path):
+    import json
+
+    output = tmp_path / "ssa.json"
+    options = full_restored_record_options(7, late_stage=late_stage)
+    kwargs = args_to_build_kwargs(**options, output_json=str(output))
+    build_tick_tock_kernel_ssa(**(kwargs | {"emit_only": True, "verbose": False}))
+    [placement] = json.loads(output.read_bytes())["restored_packet_placement_windows"]
+    assert placement["depth"] == 3
+    assert placement["source"] == 7
+    assert placement["staged_words"] == 24
+    assert placement["read_words"] == 29
+    assert placement["starts"] == starts
+
+
 @pytest.mark.parametrize("anchored", [False, True])
 @pytest.mark.parametrize("tree_offset", [7, 600])
 def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tree_offset, tmp_path):
