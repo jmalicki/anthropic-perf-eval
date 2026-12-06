@@ -45,7 +45,7 @@ def inspect(tape):
     assert used == rows and len(cut) == 64
     return cut
 
-def minimum():
+def minimum(late_fields=(5,6)):
     best = 8
     # First arm base is zero. All starts with a free child word must be
     # at one of its two arm lane positions (less the field offset).
@@ -59,11 +59,11 @@ def minimum():
         for starts in itertools.product(*options):
             moves = 0
             for i,s in enumerate(starts):
-                killed = {j for j in (0,1,5,6)
+                killed = {j for j in (0,1,*late_fields)
                           if any(t <= s+j < t+8 for t in starts[i+1:])}
                 moves += sum(j in killed or s+j != 2*i+off
                              for j,off in ((0,0),(1,delta)))
-                moves += sum(j in killed or s+j in live for j in (5,6))
+                moves += sum(j in killed or s+j in live for j in late_fields)
             best = min(best,moves)
     return best
 
@@ -74,6 +74,7 @@ if __name__ == "__main__":
     assert digest == "6965cfe6ea0cfa51921e208c26c8bbc0a79957e97ca70ebc02e03a00f7db9cdd"
     cuts = inspect(tape)
     per = minimum()
+    assert minimum(()) == 0  # Original child-only D6 admits the unmodified packing.
     assert per == 6
     print(json.dumps(dict(digest=digest, min_words_per_quartet=per,
                           total_required_words=per*len(cuts), groups=cuts)))
