@@ -10,11 +10,11 @@ use cp_sat::proto::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-fn constant(expr: Option<&LinearExpressionProto>, value: i64) -> bool {
+pub(super) fn constant(expr: Option<&LinearExpressionProto>, value: i64) -> bool {
     expr.is_some_and(|e| e.vars.is_empty() && e.coeffs.is_empty() && e.offset == value)
 }
 
-fn clock(expr: Option<&LinearExpressionProto>, offset: i64, n: usize) -> Option<usize> {
+pub(super) fn clock(expr: Option<&LinearExpressionProto>, offset: i64, n: usize) -> Option<usize> {
     let e = expr?;
     if e.coeffs != [1] || e.offset != offset || e.vars.len() != 1 {
         return None;

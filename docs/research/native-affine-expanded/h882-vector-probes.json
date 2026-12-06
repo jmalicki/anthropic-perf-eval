@@ -1,0 +1,81 @@
+{
+  "source_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+  "ortools": "9.15.6755",
+  "num_workers": 1,
+  "random_seed": 0,
+  "target": 882,
+  "joint_probe": [
+    {
+      "query_sha256": "06a6c927a862832abe7ca1d66aec1264ba0d3020bfe8ce2c2ad8cfb1eab5ac87",
+      "deterministic_budget": 2,
+      "status": "UNKNOWN",
+      "consumed": 2.0667168314820823,
+      "branches": 9988,
+      "conflicts": 4,
+      "lp_iterations": 0,
+      "form": "source"
+    },
+    {
+      "query_sha256": "f3581eae531a2b74631feb11e931b4cd395fe91a0d4e1d2178c0d7fbe4bd62b3",
+      "deterministic_budget": 2,
+      "status": "INFEASIBLE",
+      "consumed": 1.130155798238155,
+      "branches": 0,
+      "conflicts": 0,
+      "lp_iterations": 0,
+      "form": "vector"
+    },
+    {
+      "form": "substituted",
+      "query_sha256": "18fe61281b0c244fe987e1c97a0670a12165457e6633fc979c84d35f03bbce11",
+      "deterministic_budget": 2,
+      "status": "INFEASIBLE",
+      "consumed": 0.9063820962400315,
+      "branches": 0,
+      "conflicts": 0,
+      "lp_iterations": 0
+    },
+    {
+      "form": "named_count",
+      "query_sha256": "3414b36743044c1d767ac7fb66685fc8c9cfeffb1f6525810292bd174aa32ae0",
+      "deterministic_budget": 2,
+      "status": "INFEASIBLE",
+      "consumed": 0.06923770799995471,
+      "branches": 0,
+      "conflicts": 0,
+      "lp_iterations": 0
+    }
+  ],
+  "distance_search": [
+    {
+      "query_sha256": "123b734288dd0ac9d1b099c4cf60a0e0e32439b9222066b096fd23eeffe5c9da",
+      "status": "UNKNOWN",
+      "consumed": 8.001544523383487,
+      "branches": 10654,
+      "conflicts": 6,
+      "form": "source",
+      "deterministic_budget": 8,
+      "lp_iterations": 21516
+    },
+    {
+      "query_sha256": "b002ca0a24489d65abca85e30c68b19672f4b84e1cfe877ef1e04b52890300d7",
+      "status": "UNKNOWN",
+      "consumed": 8.0017583031114,
+      "branches": 10704,
+      "conflicts": 6,
+      "form": "vector",
+      "deterministic_budget": 8,
+      "lp_iterations": 22305
+    },
+    {
+      "form": "named_count",
+      "query_sha256": "41d4750f3a11ecc6292043cee18f194c331d1104699683c70e5fef1e9bb781a9",
+      "deterministic_budget": 8,
+      "status": "UNKNOWN",
+      "consumed": 8.00194860871436,
+      "branches": 10704,
+      "conflicts": 6,
+      "lp_iterations": 22309
+    }
+  ]
+}

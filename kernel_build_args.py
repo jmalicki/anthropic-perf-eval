@@ -87,6 +87,15 @@ def _early_stagger(text):
     return (k, c)
 
 
+def _issue_hint_target(text: str):
+    if text.lower() == "auto":
+        return "auto"
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("expected auto or a nonnegative makespan")
+    return value
+
+
 def _positive_int(text: str) -> int:
     """argparse type: an integer greater than zero."""
     try:
@@ -148,10 +157,13 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
+    ("cpsat_affine_bit_join", "affine_bit_join"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
+    ("cpsat_unit_fma_choice", "unit_fma_choice"),
     ("cpsat_select_precedence_pairs", "select_precedence_pairs"),
     ("cpsat_flow_pair_bound", "flow_pair_bound"),
     ("cpsat_fork_join_lags", "fork_join_lags"),
+    ("cpsat_issue_hint_target", "issue_hint_target"),
     ("cpsat_symmetry_rows", "symmetry_rows"),
     ("cpsat_random_seed", "random_seed"),
     ("choice_restrictions", "choice_restrictions"),
@@ -1021,6 +1033,9 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="CP-SAT cp_model_probing_level (default: 2)")
     group.add_argument("--cpsat-select-precedence-pairs", action=argparse.BooleanOptionalAction, default=None,
                        help="Add implied guarded pairwise precedence rows for select latency (default: off).")
+    group.add_argument("--cpsat-issue-hint-target", type=_issue_hint_target, default=None,
+                       help="Try an exact-completion issue hint at this makespan or auto to minimize the projected makespan "
+                            "(requires the makespan objective and deterministic time limit).")
     group.add_argument("--cpsat-fork-join-lags", action=argparse.BooleanOptionalAction, default=None,
                        help="Add implied mandatory unit-job fork/join capacity lags (default: off).")
     group.add_argument("--cpsat-flow-pair-bound", action=argparse.BooleanOptionalAction, default=None,
@@ -1028,8 +1043,12 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer exact affine FMA alternatives for Boolean selects of scalar broadcasts "
                             "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
+    group.add_argument("--cpsat-affine-bit-join", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer Boolean affine address joins as whole-kernel CP-SAT alternatives.")
     group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
+    group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed", "engine_load"], default=None,
                        help="Extra makespan lower-bound rows (default: none). floor: one proved constant head/tail bound. "
                             "static: the floor plus per-engine head/tail "

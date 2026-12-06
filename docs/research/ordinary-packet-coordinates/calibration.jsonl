@@ -1,0 +1,4 @@
+{"layout": "problem", "seed": 123, "cycles": 883, "adapted_pointer_vectors": 32}
+{"layout": "problem", "seed": 9241, "cycles": 883, "adapted_pointer_vectors": 32}
+{"layout": "upstream.tests.frozen_problem", "seed": 123, "cycles": 883, "adapted_pointer_vectors": 32}
+{"layout": "upstream.tests.frozen_problem", "seed": 9241, "cycles": 883, "adapted_pointer_vectors": 32}

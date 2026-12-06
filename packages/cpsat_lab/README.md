@@ -49,7 +49,9 @@ Start with an implication you expect the model to discover. Establish that it ho
 | Can a fractional point explain a gap in a Boolean projection? | [Explicit Boolean LP](docs/boolean-lp.md) | A static set of LP rows, an exactly checked rational point, and an exact directional bound. |
 | Can a hidden group of Booleans be expressed through a small boundary? | [Boolean separator projection](docs/boolean-separator.md) | Touching constraints, outside references, exact boundary masks, and checked hidden extensions. |
 | Can two optional groups fit between movable issue dates? | [Optional resource windows](docs/optional-windows.md) | Source resource members and guarded precedence paths proving an extra issue tick. |
+| Can all implementations imply a common resource bottleneck through different precedence paths? | [Choice-conditioned timing windows](docs/choice-windows.md) | A source-bound lower bound on the end clock, with the qualifying resource members and choice rows. |
 | Can a window overload be exposed as one capacity row? | [Unit-window cover](docs/window-cover.md) | The selected cumulative members, their presence and window indicators, and the implied capacity row. |
+| Which unit-job assignments can reach maximum service under port capacities? | [Capacity matching](docs/capacity-matching.md) | A Hall-deficient job cohort and the choices supported at maximum cardinality. |
 | Does exposing the deduction help CP-SAT close the gap? | [Paired proof effort](docs/proof.md) | Equal-budget solves with the original objectives, incumbents, bounds and deterministic effort. |
 
 For the service example, try the following after exporting the models.
@@ -73,3 +75,5 @@ This directory contains the package, build configuration, example, documentation
 ## Prepare a complete scheduling hint
 
 For a single makespan minimization, `prepare_issue_hint(source, objective_limit=target, projection_budget=p, completion_budget=c)` schedules compulsory unit issues first and checks the proposed dates on a private copy of the full model. Optimize the returned `model` with the remaining deterministic budget after subtracting `deterministic_time`. The preparation statuses describe its private models. [Experiment and failure controls](../../docs/research/issue-hint-preparation/README.md)
+
+`prepare_priority_hint(source, cumulatives=resource_row_indices, assume=signed_literals, completion_budget=c)` uses the source hint for relative priority and projects precedence paths through timing variables that consume no selected resource. The selected cumulatives must have constant positive capacities and unit-duration issues on unshifted clocks. Supply any unresolved issue-presence literals through `assume`. The routine completes one proposed calendar against the original constraints. The returned optimizer preserves the input model and only replaces its hint if a complete assignment was found. Charge `report["completion_deterministic_time"]` to the caller's optimizer budget. [Native priority-hint study](../../docs/research/native-calendar-hints/README.md)

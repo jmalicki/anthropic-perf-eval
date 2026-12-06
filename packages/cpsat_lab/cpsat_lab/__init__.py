@@ -17,11 +17,13 @@ from .boolean_separator import (
     audit_boolean_separator,
     project_boolean_separator,
 )
+from .choice_windows import choice_window_bound
 from .clock_lags import ClockLag, project_bounded_lags
 from .domains import compare_domains
 from .issue_hint import HintPreparation, prepare_issue_hint
 from .linear_aggregation import LinearAggregation, LinearRowSide, add_linear_aggregation
 from .optional_lags import OptionalWindow, find_optional_windows
+from .priority_hint import PriorityHint, prepare_priority_hint
 from .profile import Comparison, compare_models
 from .proof import compare_proof_effort
 from .suites import Probe, SuiteResult, run_suite
@@ -42,6 +44,7 @@ __all__ = [
     "LinearRowSide",
     "OptionalWindow",
     "OptionalWindowScreen",
+    "PriorityHint",
     "Probe",
     "SuiteResult",
     "WindowCover",
@@ -51,6 +54,7 @@ __all__ = [
     "build_boolean_lp",
     "check_boolean_lp_bound",
     "check_boolean_lp_point",
+    "choice_window_bound",
     "compare_aligned_models",
     "compare_domains",
     "compare_models",
@@ -59,6 +63,7 @@ __all__ = [
     "explain_boolean_lp_bound",
     "find_optional_windows",
     "prepare_issue_hint",
+    "prepare_priority_hint",
     "probe_value",
     "project_boolean_separator",
     "project_bounded_lags",
