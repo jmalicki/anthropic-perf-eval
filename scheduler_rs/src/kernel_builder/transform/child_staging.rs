@@ -689,6 +689,43 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn native_guarded_flow_windows_close_both_layout_choices() {
+        use crate::cpsat_scheduler::CpsatStatus;
+        use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+        for (retained, expected, loads) in [(false, 36, 2), (true, 45, 3)] {
+            let mut ctx = context(false, retained);
+            ctx.config.verbose = true;
+            let mut config = CpSatPipelineConfig {
+                deterministic_time_limit: Some(1.0),
+                enable_cse_groups: false,
+                ..Default::default()
+            };
+            config.tuning.workers = 1;
+            config.tuning.compact_child_staging = true;
+            config.tuning.guarded_flow_service = true;
+            ctx.config.cpsat = Some(config);
+            ctx.run_cpsat_pipeline(true).unwrap();
+            let extra = ctx.cpsat_extra.as_ref().unwrap();
+            eprintln!(
+                "guarded child-staging retained={retained}: {} cycles, bound {:?}, solve {:?}",
+                ctx.final_metrics.cycles, extra.lb_cycles, extra.solve
+            );
+            assert_eq!(extra.solve.as_ref().unwrap().1, CpsatStatus::Optimal);
+            assert_eq!(ctx.final_metrics.cycles, expected);
+            assert_eq!(extra.lb_cycles, Some(expected));
+            assert_eq!(
+                ctx.ops
+                    .iter()
+                    .filter(|op| op.reads_memory() && op.mem_loc.is_some_and(|loc| loc.region == MemRegion::Indices))
+                    .count(),
+                loads
+            );
+            check(&ctx, retained);
+        }
+    }
+
     #[test]
     fn rejects_an_external_alias_even_when_the_annotation_is_disjoint() {
         let program = fixture(true, false, false);
