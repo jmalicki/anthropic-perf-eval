@@ -1455,6 +1455,10 @@ pub struct SsaOp {
     /// edges are exact, never conservative. See [`MemLocation`].
     pub mem_loc: Option<MemLocation>,
 
+    /// VSTORE-only read-lane mask whose values were proved unobservable. The full physical
+    /// store and contiguous eight-word scratch source remain required.
+    pub(crate) vstore_padding: u8,
+
     /// Main-memory and bound scratch ordering edges into this op, sorted by (source id, kind).
     ///
     /// Separate from `dep_ids`, which carry SSA values and extend live intervals. Ordering
@@ -1815,6 +1819,7 @@ impl SsaOp {
             trace_id: None,
             keep_live: None,
             packet_address_alternative: false,
+            vstore_padding: 0,
             mem_loc: None,
             mem_deps: Vec::new(),
             region: None,
