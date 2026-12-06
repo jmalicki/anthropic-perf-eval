@@ -90,21 +90,32 @@ def verify(raw, certificate):
     return augmented, price_bounds(bounds), Counter(bounds)
 
 
-def search(raw, suffix, prices, mode, budget, root):
+def verified_hint(raw):
+    directory = HERE.parent / "native-load-order-repair"
+    assignment = json.loads(gzip.decompress((directory / "assignments.json.gz").read_bytes()))["positive_work"]
+    receipt = (directory / "physical.json").read_bytes()
+    if sha256(receipt).hexdigest() != "4e9ea54ad044239bd8af6214fa38eba32ac1842d4b4a5f1c4d46a060b5c3e45e":
+        raise ValueError("unexpected physical replay receipt")
+    physical = json.loads(receipt)
+    digest = sha256(json.dumps(assignment, separators=(",", ":")).encode()).hexdigest()
+    m = pb.CpModelProto.FromString(raw)
+    (end,) = m.objective.vars
+    if (
+        physical["model_sha256"] != sha256(raw).hexdigest()
+        or digest != physical["assignment_sha256"]
+        or len(assignment) != len(m.variables)
+        or assignment[end] != physical["replay"]["cycles"]
+    ):
+        raise ValueError("unexpected native donor")
+    return tuple(assignment)
+
+
+def search(raw, suffix, prices, mode, budget, root, assignment):
     m = pb.CpModelProto.FromString(suffix if "lags" in mode else raw)
     (end,) = m.objective.vars
     if "price" in mode:
         for a, b in prices:
             add_side(m, [(end, 1)] + [(p[1], -b) for p in choices(m) if b], a)
-    directory = HERE.parent / "native-load-order-repair"
-    assignment = json.loads(gzip.decompress((directory / "assignments.json.gz").read_bytes()))["positive_work"]
-    physical = json.loads((directory / "physical.json").read_bytes())
-    if (
-        physical["model_sha256"] != sha256(raw).hexdigest()
-        or len(assignment) != len(m.variables)
-        or assignment[end] != physical["replay"]["cycles"]
-    ):
-        raise ValueError("unexpected native donor")
     m.ClearField("solution_hint")
     m.solution_hint.vars.extend(range(len(assignment)))
     m.solution_hint.values.extend(assignment)
@@ -156,13 +167,14 @@ def main():
             "ortools": ortools.__version__,
         }
         if args.solve:
+            assignment = verified_hint(raw)
             result.update(
                 workers=1,
                 seed=0,
                 linearization_level=2,
                 deterministic_budget=args.budget,
                 results=[
-                    search(raw, augmented, prices, m, args.budget, root)
+                    search(raw, augmented, prices, m, args.budget, root, assignment)
                     for root in (True, False)
                     for m in ("source", "lags", "price", "lags+price")
                 ],
