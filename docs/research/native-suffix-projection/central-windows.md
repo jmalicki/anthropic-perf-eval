@@ -5,7 +5,9 @@ fit their local projections and all 588 shared source guards. They cannot
 extend to 882 cycles in the [original source model](../native-proof-strength/native-control.pb.gz).
 The obstruction already appears at **tick 7**, immediately after the
 observed seven-tick startup. This certifies an exclusion for those observed
-startup events. The native optimum still lies in **[882, 883]**.
+startup events. The native optimum still lies in **[882, 883]**. The
+[owner-free count follow-up](startup-count-windows.md) tests broader
+startup circumstances on the same original solver export.
 
 ## The startup events alone suffice
 
