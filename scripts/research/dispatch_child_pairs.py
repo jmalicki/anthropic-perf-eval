@@ -11,7 +11,6 @@ from scripts.research import dispatch_replay as replay
 from scripts.research import dispatch_rungs as rung
 from scripts.research import dispatch_schedule as schedule
 from scripts.research import dispatch_setup as setup
-from scripts.research.dispatch_choice_study import fingerprint
 from scripts.research.dispatch_promotion import access
 
 
@@ -151,6 +150,8 @@ def lookup_fields(evidence, lookup_round):
 
 
 def measure(groups, background, budget, proof):
+    from scripts.research.dispatch_choice_study import fingerprint
+
     fields = (0, 1, 2) if proof is None else proof["record_fields"]
     for layout in rung.LAYOUT_HEADERS:
         baseline = replay.fixture("native-gather", groups, layout=layout, record_fields=fields)
