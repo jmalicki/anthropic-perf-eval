@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from math import isfinite
 from typing import Any
+
 from ortools.sat.python import cp_model
 
 from problem import VLEN
@@ -28,14 +29,28 @@ def typed_words(reg, vector, lanes):
 
 def instruction_words(op, lanes):
     src = [
-        typed_words(arg["VReg"]["id"], arg["VReg"]["width"] == "vector", lanes) for arg in op["srcs"] if "VReg" in arg
+        typed_words(arg["VReg"]["id"], arg["VReg"]["width"] == "vector", lanes)
+        for arg in op["srcs"]
+        if "VReg" in arg
     ]
     name = op.get("dest")
-    dst = typed_words(int(name[1:].split("_")[0]), name.endswith("_v"), lanes) if name else ()
+    dst = (
+        typed_words(int(name[1:].split("_")[0]), name.endswith("_v"), lanes)
+        if name
+        else ()
+    )
     return dst, src
 
 
-def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budget=2, *, certificate=False):
+def narrow_ssa(
+    ops: list[dict[str, Any]],
+    lanes,
+    safe_windows,
+    mode="open",
+    budget=2,
+    *,
+    certificate=False,
+):
     """Rewrite a closed, well-formed SSA program. safe_windows certifies the entire original read.
 
     The interface takes logical operations and vector lanes only. Every explicit
@@ -49,13 +64,21 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
     if mode not in ("original", "all", "open"):
         raise ValueError("unknown narrowing mode")
     if any(op.get("trace_id") is not None or op.get("keep_live") for op in ops):
-        raise ValueError("explicit intermediate observations require a separate contract")
+        raise ValueError(
+            "explicit intermediate observations require a separate contract"
+        )
     # Only the structured, straight-line load/store IR is supported. Additional
     # effects (control transfers, offset loads, external calls) need their own rules.
     valid = {
         "load": ("const", "const_choice", "vload", "load"),
         "store": ("store", "vstore"),
-        "flow": ("select", "select_choice", "demanded_packet_select", "vselect", "add_imm"),
+        "flow": (
+            "select",
+            "select_choice",
+            "demanded_packet_select",
+            "vselect",
+            "add_imm",
+        ),
     }
     for op in ops:
         if op["engine"] not in ("alu", "valu", *valid) or (
@@ -72,11 +95,17 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                 raise ValueError("overlapping SSA definitions")
             definitions[word] = position
     for position, (_, _, inputs) in enumerate(statements):
-        if any(definitions.get(word, -1) >= position for operand in inputs for word in operand):
+        if any(
+            definitions.get(word, -1) >= position
+            for operand in inputs
+            for word in operand
+        ):
             raise ValueError("SSA operand is used before definition")
     readers = {w for _, _, src in statements for arg in src for w in arg}
     fma_inputs = {ref for op in ops for ref in op.get("fma_only_deps", ())}
-    readers.update(word for op, dst, _ in statements if op["id"] in fma_inputs for word in dst)
+    readers.update(
+        word for op, dst, _ in statements if op["id"] in fma_inputs for word in dst
+    )
     protected = set()
     # Keep vectors with no existing scalar definition for the surviving lane.
     for op in ops:
@@ -118,7 +147,10 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                 dest = variable()
                 radius = (abs(coefficient) + 1) // 2 + 1
                 carry = model.new_int_var(-radius, radius, "word_wrap")
-                model.add(offsets[dest] + 2**32 * carry == coefficient * offsets[a] + offsets[b])
+                model.add(
+                    offsets[dest] + 2**32 * carry
+                    == coefficient * offsets[a] + offsets[b]
+                )
             expressions[formula] = dest
         return expressions[formula]
 
@@ -137,14 +169,23 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
             prior = get(src[0][0]) if code == "add_imm" else Word(0, 0)
             delta = variable()
             literals[ref] = delta, prior.shift
-            value = None if prior.constant is None else signed(prior.constant + op["srcs"][-1]["Imm"])
+            value = (
+                None
+                if prior.constant is None
+                else signed(prior.constant + op["srcs"][-1]["Imm"])
+            )
             state[dst[0]] = Word(value, delta)
             continue
         if engine == "load":
             [(word,)] = src
             shift = get(word).shift
             mask = sum(1 << i for i, word in enumerate(dst) if word in readers)
-            if code == "vload" and mask.bit_count() == 1 and ref in safe_windows and ref not in protected:
+            if (
+                code == "vload"
+                and mask.bit_count() == 1
+                and ref in safe_windows
+                and ref not in protected
+            ):
                 lane = mask.bit_length() - 1
                 selected = model.new_bool_var("narrow")
                 model.add(offsets[shift] == lane * selected)
@@ -169,7 +210,10 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                     # A one-operation FMA with no cached delta relies on the
                     # false arm being zero. An opaque encoding can also have
                     # implicit operands that the exported source list omits.
-                    shape = (op.get("select_fma_vector_ops"), op.get("select_fma_slot_offset"))
+                    shape = (
+                        op.get("select_fma_vector_ops"),
+                        op.get("select_fma_slot_offset"),
+                    )
                     if shape not in ((2, 1), (1, 0)):
                         require_shift_zero(b)
                 if a != b:
@@ -182,13 +226,19 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                 shift = combine(shifts[1], shifts[0], coefficient)
                 if None not in values:
                     val = signed(values[0] + coefficient * values[1])
-            elif code in ("multiply_add", "*") and any(x is not None for x in values[:2]):
+            elif code in ("multiply_add", "*") and any(
+                x is not None for x in values[:2]
+            ):
                 fixed = 1 if values[1] is not None else 0
                 coeff = values[fixed]
                 require_shift_zero(shifts[fixed])
-                shift = combine(shifts[1 - fixed], shifts[2] if len(shifts) == 3 else 0, coeff)
+                shift = combine(
+                    shifts[1 - fixed], shifts[2] if len(shifts) == 3 else 0, coeff
+                )
                 if None not in values:
-                    val = signed(values[0] * values[1] + (values[2] if len(values) == 3 else 0))
+                    val = signed(
+                        values[0] * values[1] + (values[2] if len(values) == 3 else 0)
+                    )
             else:
                 # A scalar unknown operation can read a complete vector. Keep
                 # every operand unchanged for all opaque instructions.
@@ -213,7 +263,9 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
         model.add(offsets[a] == offsets[b]).only_enforce_if(edit.negated())
         model.add(offsets[a] != offsets[b]).only_enforce_if(edit)
         edits[ref] = edit
-    model.maximize((len(edits) + 1) * sum(v for v, _ in choices.values()) - sum(edits.values()))
+    model.maximize(
+        (len(edits) + 1) * sum(v for v, _ in choices.values()) - sum(edits.values())
+    )
     solver = cp_model.CpSolver()
     solver.parameters.num_search_workers = 1
     solver.parameters.random_seed = 0
@@ -227,12 +279,18 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
     }
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None, receipt
-    shifted = {op["id"] for op, dst, _ in statements if any(solver.value(offsets[get(w).shift]) for w in dst)}
+    shifted = {
+        op["id"]
+        for op, dst, _ in statements
+        if any(solver.value(offsets[get(w).shift]) for w in dst)
+    }
     # Derived vector recipes name their operands by original constant value.
     # A displacement can invalidate both an edited broadcast's own recipe
     # and recipes of other vectors that relied on the old provider.
     changed_constants = {
-        get(dst[0]).constant for op, dst, _ in statements if op["opcode"] == "vbroadcast" and op["id"] in shifted
+        get(dst[0]).constant
+        for op, dst, _ in statements
+        if op["opcode"] == "vbroadcast" and op["id"] in shifted
     }
     rewritten = []
     retained_groups = dict(lanes)
@@ -250,7 +308,9 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                 selected.append([ref, lane])
         if ref in literals:
             dest_shift, source_shift = literals[ref]
-            change = solver.value(offsets[dest_shift]) - solver.value(offsets[source_shift])
+            change = solver.value(offsets[dest_shift]) - solver.value(
+                offsets[source_shift]
+            )
             if change:
                 old = op["srcs"][-1]["Imm"]
                 new = signed(old + change)
@@ -261,10 +321,16 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                 e
                 for e in op["const_encodings"]
                 if e["enc"] in ("load", "add_imm")
-                or (ref not in shifted and not shifted.intersection(e.get("producers", ())))
+                or (
+                    ref not in shifted
+                    and not shifted.intersection(e.get("producers", ()))
+                )
             ]
             if encodings != op["const_encodings"]:
-                updated.update(const_encodings=encodings, const_alu_derivable=any(e["enc"] == "alu" for e in encodings))
+                updated.update(
+                    const_encodings=encodings,
+                    const_alu_derivable=any(e["enc"] == "alu" for e in encodings),
+                )
         elif shifted and op.get("const_alu_derivable"):
             # Legacy exports record no operands for this low-cost encoding.
             # We cannot establish that its value and providers still match.
@@ -272,14 +338,19 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
         if changed_constants and op.get("vector_const_alternatives"):
             encodings = []
             for e in op["vector_const_alternatives"]:
-                if e["enc"] == "broadcast":
-                    encodings.append(e)
-                elif ref not in shifted and (
-                    e["enc"] == "ones"
-                    or (
-                        e["enc"] == "derive"
-                        and None not in changed_constants
-                        and all(signed(v) not in changed_constants for v in e["operands"])
+                if (
+                    e["enc"] == "broadcast"
+                    or ref not in shifted
+                    and (
+                        e["enc"] == "ones"
+                        or (
+                            e["enc"] == "derive"
+                            and None not in changed_constants
+                            and all(
+                                signed(v) not in changed_constants
+                                for v in e["operands"]
+                            )
+                        )
                     )
                 ):
                     encodings.append(e)
@@ -287,10 +358,16 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                 raise ValueError("no valid broadcast encoding after translation")
             updated["vector_const_alternatives"] = encodings
         rewritten.append(updated)
-    receipt.update(selected=selected, literals=replacements, objective=solver.objective_value)
+    receipt.update(
+        selected=selected, literals=replacements, objective=solver.objective_value
+    )
     if certificate:
         receipt["displacements"] = [
-            [op["id"], [solver.value(offsets[get(word).shift]) for word in dst]]
-            for op, dst, _ in statements if dst
+            [
+                op["id"],
+                [solver.value(offsets[get(word).shift]) & 0xFFFFFFFF for word in dst],
+            ]
+            for op, dst, _ in statements
+            if dst
         ]
     return (rewritten, retained_groups), receipt

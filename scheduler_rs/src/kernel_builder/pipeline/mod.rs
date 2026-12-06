@@ -345,6 +345,84 @@ impl PipelineContext {
         Ok(())
     }
 
+    /// Apply a whole-program origin witness after `run_unplaced_pipeline`.
+    /// The original context is unchanged on refusal. Dependencies are checked
+    /// against a fresh reconstruction and rebuilt for the selected candidate.
+    pub fn apply_origin_certificate(
+        &mut self,
+        certificate: &crate::kernel_builder::transform::origin_delta::Certificate,
+    ) -> Result<(), String> {
+        if !self.alt_groups.is_empty()
+            || self.subprogram.is_some()
+            || self.bounds.is_some()
+            || self.address_result.is_some()
+            || self.lowered_ops.is_some()
+            || self.ops.iter().any(|op| op.cycle >= 0)
+        {
+            return Err("origin certificate requires an unplaced whole program without alternative groups".into());
+        }
+        #[cfg(feature = "cpsat")]
+        if self.config.cpsat.as_ref().is_some_and(|config| config.tuning.makespan_lower_bound.is_some()) {
+            return Err("origin rewrite cannot use a lower bound certified for a different model".into());
+        }
+        let shape = self
+            .config
+            .compiler
+            .transform_n_nodes
+            .zip(self.config.compiler.transform_batch_size)
+            .ok_or_else(|| "origin certificate requires the compiler's concrete program shape".to_string())?;
+        let mut ops = self.ops.clone();
+        for op in &mut ops {
+            op.dep_ids.clear();
+            op.mem_deps.clear();
+            op.vselect_only_deps.clear();
+            op.fma_only_deps.clear();
+        }
+        let source = SsaProgram {
+            ops,
+            vreg_def: self.vreg_def.clone(),
+            vreg_count: self.vreg_count,
+            const_alternatives: self.const_alternatives.clone(),
+            zero_vreg: self.zero_vreg,
+            vector_group_lanes: self.vector_group_lanes.clone(),
+        };
+        // A caller may supply explicit edges not derivable from IR metadata.
+        // Refuse rather than silently lose any such ordering constraint.
+        let baseline = SsaProgram {
+            ops: source.ops.clone(),
+            vreg_def: source.vreg_def.clone(),
+            vreg_count: source.vreg_count,
+            const_alternatives: source.const_alternatives.clone(),
+            zero_vreg: source.zero_vreg,
+            vector_group_lanes: source.vector_group_lanes.clone(),
+        };
+        let mut rebuilt = PipelineContext::new(baseline, self.config.clone());
+        rebuilt.memory_contract = self.memory_contract.clone();
+        rebuilt.run_pass(&ComputeDependenciesPass)?;
+        if self.ops.len() != rebuilt.ops.len()
+            || self.ops.iter().zip(&rebuilt.ops).any(|(a, b)| {
+                a.id != b.id
+                    || a.dep_ids != b.dep_ids
+                    || a.mem_deps != b.mem_deps
+                    || a.vselect_only_deps != b.vselect_only_deps
+                    || a.fma_only_deps != b.fma_only_deps
+            })
+        {
+            return Err("source dependencies do not match a fresh reconstruction".into());
+        }
+        let candidate = crate::kernel_builder::transform::origin_apply::propose(&source, shape, certificate)?;
+        let mut rebuilt = PipelineContext::new(candidate, self.config.clone());
+        rebuilt.memory_contract = self.memory_contract.clone();
+        rebuilt.run_pass(&ComputeDependenciesPass)?;
+        self.ops = rebuilt.ops;
+        self.vreg_def = rebuilt.vreg_def;
+        self.vreg_count = rebuilt.vreg_count;
+        self.const_alternatives = rebuilt.const_alternatives;
+        self.zero_vreg = rebuilt.zero_vreg;
+        self.vector_group_lanes = rebuilt.vector_group_lanes;
+        Ok(())
+    }
+
     /// Run the greedy-only scheduling pipeline.
     ///
     /// Pipeline: [Transforms] → Dependencies → [DCE → Dependencies] → Bounds → Greedy(PolicyOnly) → Barriers → Filter → Addresses → Lower
@@ -355,6 +433,11 @@ impl PipelineContext {
     /// clamping (core loop mechanics).
     pub fn run_greedy_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
         self.run_unplaced_pipeline(enable_dce)?;
+        self.run_greedy_after_unplaced()
+    }
+
+    /// Continue ordinary greedy scheduling after a validated unplaced rewrite.
+    pub fn run_greedy_after_unplaced(&mut self) -> Result<(), String> {
         self.run_pass(&ComputeBoundsPass)?;
         self.run_pass(&GreedySchedulePass)?;
 
@@ -416,14 +499,13 @@ impl PipelineContext {
     ///   → [Per-section feasibility] → Barriers → CP-SAT → Filter → Addresses → Lower
     #[cfg(feature = "cpsat")]
     pub fn run_cpsat_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
-        if self.config.compiler.has_transforms() {
-            self.run_pass(&TransformPass)?;
-        }
-        self.run_pass(&ComputeDependenciesPass)?;
-        if enable_dce {
-            self.run_pass(&DcePass)?;
-            self.run_pass(&ComputeDependenciesPass)?;
-        }
+        self.run_unplaced_pipeline(enable_dce)?;
+        self.run_cpsat_after_unplaced()
+    }
+
+    /// Continue ordinary CP-SAT scheduling after a validated unplaced rewrite.
+    #[cfg(feature = "cpsat")]
+    pub fn run_cpsat_after_unplaced(&mut self) -> Result<(), String> {
         self.run_pass(&ComputeBoundsPass)?;
         self.run_pass(&GreedySchedulePass)?;
 

@@ -1,14 +1,14 @@
 """Regression controls for translating a load while preserving its other address users."""
 
-from pathlib import Path
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 
 def exercise():
-    from solver.gather_origins import narrow_ssa
     from scripts.narrow_gather_origins import certify, unplaced
+    from solver.gather_origins import narrow_ssa
 
     # A shorter tree makes a formerly in-bounds eight-word read fault.
     opts = {"rounds": 1, "batch_size": 8, "forest_height": 2}
@@ -30,7 +30,13 @@ def exercise():
         return {"VReg": {"id": i, "width": width}}
 
     def op(i, code, engine, dest, *args):
-        return {"id": i, "opcode": code, "engine": engine, "dest": dest, "srcs": list(args)}
+        return {
+            "id": i,
+            "opcode": code,
+            "engine": engine,
+            "dest": dest,
+            "srcs": list(args),
+        }
 
     # P feeds a scalar-load candidate and a large modular multiplication.
     # C can absorb the changed product; the second store must keep its old value.
@@ -68,17 +74,30 @@ def exercise():
     vec_lanes = {**lanes, "40": list(range(41, 49))}
     broadcast_ops = [
         op(0, "const", "load", "v1_s", {"Imm": 1}),
-        {**op(1, "vbroadcast", "valu", "v40_v", reg(1)), "vector_const_alternatives": options},
+        {
+            **op(1, "vbroadcast", "valu", "v40_v", reg(1)),
+            "vector_const_alternatives": options,
+        },
         op(2, "vload", "load", "v10_v", reg(41)),
         op(3, "store", "store", None, reg(99), reg(18)),
         op(4, "const", "load", "v2_s", {"Imm": 2}),
-        {**op(5, "vbroadcast", "valu", "v50_v", reg(2)), "vector_const_alternatives": derived},
+        {
+            **op(5, "vbroadcast", "valu", "v50_v", reg(2)),
+            "vector_const_alternatives": derived,
+        },
     ]
     (out, _), audit = narrow_ssa(broadcast_ops, vec_lanes, {2})
     assert audit["selected"] == [[2, 7]]
     assert out[0]["srcs"] == [{"Imm": 8}]
-    assert out[1]["vector_const_alternatives"] == out[5]["vector_const_alternatives"] == [{"enc": "broadcast"}]
-    legacy = [{**o, "const_alu_derivable": True} if o["id"] in (0, 4) else o for o in broadcast_ops]
+    assert (
+        out[1]["vector_const_alternatives"]
+        == out[5]["vector_const_alternatives"]
+        == [{"enc": "broadcast"}]
+    )
+    legacy = [
+        {**o, "const_alu_derivable": True} if o["id"] in (0, 4) else o
+        for o in broadcast_ops
+    ]
     (out, _), _ = narrow_ssa(legacy, vec_lanes, {2})
     assert not out[0]["const_alu_derivable"] and not out[4]["const_alu_derivable"]
     # A native select lowered as predicate*yes+no assumes no == 0.
@@ -107,7 +126,9 @@ def exercise():
 
 def test_narrow_ssa():
     root = str(Path(__file__).resolve().parents[1])
-    subprocess.run([sys.executable, __file__], check=True, env={**os.environ, "PYTHONPATH": root})
+    subprocess.run(
+        [sys.executable, __file__], check=True, env={**os.environ, "PYTHONPATH": root}
+    )
 
 
 if __name__ == "__main__":

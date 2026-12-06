@@ -5,11 +5,17 @@ import json
 from pathlib import Path
 
 import numpy as np
-
-from solver.gather_origins import narrow_ssa
 from solver.memory_contract.benchmark import perfect_tree_shape, require_matching_shape
 from verification.kernel_dataflow import ssa_values, subprogram_boundary
-from verification.ssa_equivalence import Layout, NormTerms, _TemporalMemory, recorded_shape, well_formed
+from verification.ssa_equivalence import (
+    Layout,
+    NormTerms,
+    _TemporalMemory,
+    recorded_shape,
+    well_formed,
+)
+
+from solver.gather_origins import narrow_ssa
 
 
 def checked_shape(source):
@@ -24,7 +30,9 @@ def checked_shape(source):
 
 
 def safe_origins(source, layout):
-    terms = NormTerms(layout, np.empty((0, layout.mem_size), dtype=np.uint64), temporal_memory=True)
+    terms = NormTerms(
+        layout, np.empty((0, layout.mem_size), dtype=np.uint64), temporal_memory=True
+    )
     memory = _TemporalMemory(terms)
     values = ssa_values(source, terms, memory)
     if terms.traps or set(values.undefined_vregs) - {0}:
@@ -62,27 +70,54 @@ def unplaced(source):
 
 def certify(source):
     shape = checked_shape(source)
-    return [safe_origins(source, Layout.from_params(*shape, upstream=u)) for u in (True, False)]
+    return [
+        safe_origins(source, Layout.from_params(*shape, upstream=u))
+        for u in (True, False)
+    ]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("output", type=Path, help="new path for unplaced, rewritten SSA")
+    parser.add_argument(
+        "output", type=Path, help="new path for unplaced, rewritten SSA"
+    )
+    parser.add_argument(
+        "--certificate",
+        type=Path,
+        help="new path for a native displacement certificate",
+    )
     parser.add_argument("--budget", type=float, default=2)
     parser.add_argument("--mode", choices=("original", "all", "open"), default="open")
     args = parser.parse_args()
+    if (
+        args.certificate is not None
+        and args.certificate.absolute() == args.output.absolute()
+    ):
+        raise ValueError("output and certificate must have different paths")
     source = unplaced(json.loads(args.source.read_bytes()))
     frozen, local = certify(source)
     result, receipt = narrow_ssa(
-        source["ssa_ops"], source["vector_group_lanes"], frozen.keys() & local.keys(), args.mode, args.budget
+        source["ssa_ops"],
+        source["vector_group_lanes"],
+        frozen.keys() & local.keys(),
+        args.mode,
+        args.budget,
+        certificate=args.certificate is not None,
     )
     if result is None:
         raise SystemExit(receipt["status"])
     ops, lanes = result
     with args.output.open("x") as out:
-        json.dump({**source, "ssa_ops": ops, "vector_group_lanes": lanes}, out, separators=(",", ":"))
-    print(json.dumps(receipt))
+        json.dump(
+            {**source, "ssa_ops": ops, "vector_group_lanes": lanes},
+            out,
+            separators=(",", ":"),
+        )
+    if args.certificate is not None:
+        with args.certificate.open("x") as out:
+            json.dump(receipt, out, separators=(",", ":"))
+    print(json.dumps({k: v for k, v in receipt.items() if k != "displacements"}))
 
 
 if __name__ == "__main__":
