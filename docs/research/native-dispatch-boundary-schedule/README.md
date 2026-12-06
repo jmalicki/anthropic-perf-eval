@@ -120,13 +120,18 @@ to ordinary code at the same fixed cut.
 
 With `SSA` and `KERNEL` from the same ordinary compiler archive, use the
 retained-table exporter to generate the matched tapes in a fresh directory
-`MATCHED`. The measurements consume the same `PLACEMENT` receipt.
+`MATCHED`. Run the exporter from its pinned checkout `FORWARDING_TREE`.
+The regional measurements consume the same `PLACEMENT` receipt and run
+from the regional study checkout. [Pinned retained-table exporter](https://github.com/jmalicki/anthropic-perf-eval/blob/1a91d6d1d2af0d66b483460d53a0a4f8b12f8e28/docs/research/ssa-gather-fields/packed_forwarding.py)
 
 ```sh
-PYTHONPATH=. python -m scripts.build_slot run --slot S \
-  --who native-table-export --minutes 6 --purpose 'Generate matched retained inputs' -- \
-  python docs/research/ssa-gather-fields/packed_forwarding.py \
-  "$SSA" "$KERNEL" --export-matched "$MATCHED"
+(
+  cd "$FORWARDING_TREE"
+  PYTHONPATH=. python -m scripts.build_slot run --slot S \
+    --who native-table-export --minutes 6 --purpose 'Generate matched retained inputs' -- \
+    python -O docs/research/ssa-gather-fields/packed_forwarding.py \
+    "$SSA" "$KERNEL" --export-matched "$MATCHED"
+)
 PYTHONPATH=. python -m scripts.build_slot run --slot S \
   --who native-table-cut --minutes 6 --purpose 'Matched retained-table scheduling' -- \
   python "$study" "$MATCHED/renamed-original.json" "$MATCHED/retained-trial.json" "$PLACEMENT" \
