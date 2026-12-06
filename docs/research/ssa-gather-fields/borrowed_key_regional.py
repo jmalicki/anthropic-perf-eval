@@ -4,10 +4,10 @@ import argparse
 from collections import Counter, defaultdict
 from dataclasses import replace
 from hashlib import sha256
-from importlib import import_module
 import json
 from pathlib import Path
 import sys
+from types import ModuleType
 
 STUDY_SHA = "1e20d8fdda38de9d0f89fe77655362552e96a0032f42cea4b45546841eaaa383"
 RECEIPT_SHA = "694d54e916cd4830986fd9bb102c320420c5b2e4f57784138c51c12d0deae7a2"
@@ -128,7 +128,6 @@ def emit(tape, trial, region, dates, begin, end, exit_pc, finish, alternate):
             for e, slots in calendar[tick].items():
                 copied.setdefault(e, []).extend(slots)
             cases.append(copied)
-    linear = calendar[: entry + 1] + calendar[entry + 5 :]
     # Materialize each otherwise-empty executed tick as a value-preserving issue.
     calendar = [
         bundle if bundle or tick in family_ticks else {"flow": [("add_imm", 0, 0, 0)]}
@@ -149,11 +148,15 @@ def main():
     args = parser.parse_args()
     root = args.study_root.resolve()
     path = root / "docs/research/native-dispatch-boundary-schedule/study.py"
-    if sha256(path.read_bytes()).hexdigest() != STUDY_SHA:
+    source_bytes = path.read_bytes()
+    if sha256(source_bytes).hexdigest() != STUDY_SHA:
         raise ValueError("unexpected regional study source")
     sys.path.insert(0, str(root))
     sys.path.insert(0, str(path.parent))
-    study = import_module("study")
+    study = ModuleType("borrowed_key_authenticated_study")
+    study.__file__ = str(path)
+    sys.modules[study.__name__] = study
+    exec(compile(source_bytes, str(path), "exec"), study.__dict__)
 
     # Local adapters are exact source copies with explicit borrowed-key changes.
     baseline_raw, trial_raw = args.kernel.read_bytes(), args.trial.read_bytes()
