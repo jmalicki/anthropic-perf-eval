@@ -40,3 +40,38 @@ Five reduced native packet fixtures each export the original representation forc
 | Multiply | 7 | 11 | 11 | 12 / 11 | 12 / 11 |
 
 Both inputs to each comparison append one replayed floor row to the same native source. The paired solves use one worker, seed zero, zero gap limits and OR-Tools 9.15.6755. At one deterministic unit all 15 native controls reach the same respective proven optimum in both encodings. The signed open case improves the short-budget bound by one. The other four short-budget comparisons tie, and search effort can increase on individual controls.
+
+### Reproduce the native comparisons
+
+The native fixtures come from the cursor-mask compiler at commit `ff32ccc6`. In a checkout of that commit with the repository's native test build configured, export all 15 models into a fresh directory. Use the same directory for the Python comparison below.
+
+```sh
+export CPSAT_EXPORT_MODEL_DIR="$(mktemp -d)"
+cargo test --manifest-path scheduler_rs/Cargo.toml --features cpsat --lib matched_cursor_mask_decisions_allocate_and_replay -- --nocapture
+```
+
+From the companion checkout, run the following with the project Python. The indices listed below select the five open models in native fixture order. To check all fixed and open models, iterate over `range(15)` and use one deterministic unit.
+
+```sh
+PYTHONPATH=packages/cpsat_lab python - <<'PY'
+import os
+from pathlib import Path
+from ortools.sat import cp_model_pb2
+from cpsat_lab import apply_case_issue_floor, case_issue_floor, compare_proof_effort
+
+for index in (2, 5, 8, 11, 14):
+    source = (Path(os.environ["CPSAT_EXPORT_MODEL_DIR"]) / f"model_{index:03d}.pb").read_bytes()
+    model = cp_model_pb2.CpModelProto.FromString(source)
+    choice, = [i for i, row in enumerate(model.constraints) if row.HasField("exactly_one")]
+    ports = [i for i, row in enumerate(model.constraints)
+             if row.HasField("cumulative") and row.name != "cumul_scratch"]
+    projected = []
+    for implied in (False, True):
+        proof = case_issue_floor(source, end=model.objective.vars[0], exactly_one=choice,
+                                 cumulatives=ports, implied_clocks=implied)
+        projected.append(apply_case_issue_floor(source, proof))
+    report = compare_proof_effort(*projected, deterministic_budget=0.002, random_seed=0)
+    print(index, *(tuple(report[arm][k] for k in ("incumbent", "best_objective_bound", "deterministic_time"))
+                   for arm in ("baseline", "candidate")))
+PY
+```
