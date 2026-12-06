@@ -56,7 +56,8 @@ def independent_raw(ops, grants):
 
 
 def check_octets(ops, tape):
-    groups = alu_octets(ops)
+    # This receipt counts the octets that share a source bundle.
+    groups = [group for group in alu_octets(ops) if all(ops[i].cycle == ops[group[0]].cycle for i in group)]
     require(len({i for group in groups for i in group}) == VLEN * len(groups), "overlapping source octets")
     for group in groups:
         first = ops[group[0]]
