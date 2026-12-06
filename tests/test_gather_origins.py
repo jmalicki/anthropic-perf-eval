@@ -9,8 +9,8 @@ import sys
 
 
 def exercise():
-    from solver.gather_origins import narrow_ssa
-    from scripts.narrow_gather_origins import certify, unplaced
+    from solver.gather_origins import narrow_ssa  # ortools: child process launched by test_narrow_ssa
+    from scripts.narrow_gather_origins import certify, unplaced  # ortools: child process launched by test_narrow_ssa
 
     # A shorter tree makes a formerly in-bounds eight-word read fault.
     opts = {"rounds": 1, "batch_size": 8, "forest_height": 2}
