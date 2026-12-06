@@ -416,6 +416,8 @@ pub struct CpsatTuning {
     pub boolean_select_fma: bool,
     /// Offer a FLOW select when both Boolean FMA arms are already supplied.
     pub supplied_affine_select: bool,
+    /// Offer per-lane proven conditional masks for paged cursor arithmetic.
+    pub cursor_mask_choice: bool,
     /// Offer an affine carrier with its gather displacement folded into shared select palettes.
     pub carrier_rebias: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
@@ -579,6 +581,7 @@ impl Default for CpsatTuning {
             issue_hint_target: None,
             boolean_select_fma: false,
             supplied_affine_select: false,
+            cursor_mask_choice: false,
             carrier_rebias: false,
             affine_bit_join: false,
             loaded_address_field_choice: false,

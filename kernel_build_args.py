@@ -157,6 +157,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
+    ("cpsat_cursor_mask_choice", "cursor_mask_choice"),
     ("cpsat_supplied_affine_select", "supplied_affine_select"),
     ("cpsat_carrier_rebias", "carrier_rebias"),
     ("cpsat_affine_bit_join", "affine_bit_join"),
@@ -1055,6 +1056,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer exact affine FMA alternatives for Boolean selects of scalar broadcasts "
                             "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
+    group.add_argument("--cpsat-cursor-mask-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer proven conditional cursor masks in whole-kernel CP-SAT")
     group.add_argument("--cpsat-supplied-affine-select", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer equivalent FMA and FLOW implementations for Boolean affine expressions with supplied operands.")
     group.add_argument("--cpsat-carrier-rebias", action=argparse.BooleanOptionalAction, default=None,
