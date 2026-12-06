@@ -20,12 +20,13 @@ With chronological left-is-one bits, the D3 coordinate relative to Tree is −13
 
 The logical version lifetimes peak at 1,574 simultaneously live words at their original dates. Retaining the whole set would exceed the 1,536-word machine limit. For each raw VSTORE restoration the checker follows original word identity and XOR masking through the current memory state. It finds 36 raw packs with all eight words available elsewhere on both ABIs. It chooses 22 by the number of required source VLOADs and then Tree offset. Each selected pack uses eight scalar XORs to reconstruct the original lane values. Unmasked lanes use a zero-initialized scratch operand. The checker derives the same mapping independently for both ABIs.
 
-The replay starts from the digest-pinned full logical program. It rebuilds those 22 restorations, checks every scratch reader against the archived physical allocation and compacts the resulting physical tape under both layouts' memory dependencies. It verifies the final digest, protected memory and sampled outputs. The checked logical program serves as the input fixture for this replay. The separate exchange experiment starts from the pinned original native kernel. The archive does not require a solver, compiled extension or an installed copy of either original kernel export for the end-to-end replay.
+The replay starts from the digest-pinned full logical program. It rebuilds those 22 restorations, checks every scratch reader against the archived physical allocation and compacts the resulting physical tape under both layouts' memory dependencies. It verifies the final digest, protected memory and sampled outputs. The checked logical program serves as the input fixture for this replay. The generator reconstructs the full logical program byte for byte from the pinned original native kernel and SSA exports. The exchange control independently checks both possible raw-load swaps. The archive does not require a solver, compiled extension or an installed copy of either original kernel export for the end-to-end replay.
 
-From the repository root run the following commands. Only the exchange check needs the original kernel archive.
+From the repository root run the following commands. The source checks use the original kernel archive.
 
 ```sh
 export PYTHONPATH=.:docs/research/scatter-packet-consumers:docs/research/native-lease:docs/research/ssa-gather-fields:docs/research/d7-edge-readout:scripts/research
 python docs/research/temporal-seven-field/replay_temporal.py
+python docs/research/temporal-seven-field/generate.py "$ARCHIVE"
 python docs/research/temporal-seven-field/exchange.py "$ARCHIVE/native.kernel.json"
 ```

@@ -75,6 +75,7 @@ def build(
     interleaved=False,
     two_anchor_groups=(),
     dual_reload=False,
+    logical_only=False,
 ):
     if two_anchor_groups and (
         not interleaved
@@ -96,7 +97,7 @@ def build(
         redirected = [new[0], *(v - 1400 + 1900 if 1400 <= v < 1484 else v for v in new[1:])]
         slots = staged[t][e]
         slots[slots.index(old)] = redirected
-    if d9_groups and (slim is None or not aligned or not stream_anchor or extend):
+    if d9_groups and (slim is None or not aligned or (not stream_anchor and not logical_only) or extend):
         raise ValueError("joint D9 requires the aligned slim streamed source")
     if r5_groups:
         if slim is None or not aligned or not stream_anchor or extend:
@@ -143,11 +144,13 @@ def build(
         if d9_groups:
             from joint_d9 import rewrite
 
-            code = rewrite(code, extra, d9_selected)
+            code = rewrite(code, extra, d9_selected, logical_source=logical_only)
         if two_anchor_groups:
             from stream import forward_captures
 
             code, survivors = forward_captures(code, extra)
+        if logical_only:
+            return extra.next, code
         layout = ScratchLayout(code, extra.next)
         physical = layout.lower(allocate(layout, 1536, repack_one=True))
         verify_versions(code, physical, extra.next, 1536)
@@ -182,7 +185,7 @@ def build(
         staged,
         tape,
         ssa,
-        159,
+        min(report.get("bank_pointers", {159: None})),
         extra,
         [],
         before,
