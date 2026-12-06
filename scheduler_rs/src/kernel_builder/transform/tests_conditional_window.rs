@@ -73,6 +73,7 @@ fn fixed_native_instructions_are_rescheduled() {
     };
     use std::io::Write;
     for depth in [0, 12] {
+        let mut objectives = Vec::new();
         for early in [false, true] {
             let p = program(early, depth);
             let result = schedule_ssa_cpsat(
@@ -100,6 +101,7 @@ fn fixed_native_instructions_are_rescheduled() {
             .unwrap();
             assert_eq!(result.status, CpsatStatus::Optimal);
             assert_eq!(result.lb_cycles, Some(result.makespan));
+            objectives.push(result.makespan);
             writeln!(
                 std::io::stderr().lock(),
                 "conditional-window depth={depth} early={early} objective={} bound={:?} stats={:?}",
@@ -109,5 +111,6 @@ fn fixed_native_instructions_are_rescheduled() {
             )
             .unwrap();
         }
+        assert_eq!(objectives, if depth == 0 { [6, 7] } else { [29, 28] });
     }
 }

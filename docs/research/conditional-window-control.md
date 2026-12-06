@@ -17,6 +17,16 @@ and requires optimality. A separate interpreter test compares the complete
 memory image for both predicate values, additional non-Boolean inputs masked
 to a bit, and three wrapping data patterns.
 
+The hosted native Rust test at source `437d3b65` proved these optima:
+
+| Predicate and consumer | Original | Early load |
+| --- | ---: | ---: |
+| Immediate predicate | 6 cycles, 0.000117958d | 7 cycles, 0.002131304d |
+| Delayed predicate and recurrence | 29 cycles, 0.000468889d | 28 cycles, 0.001037678d |
+
+Each bound equals its objective. [Hosted job log](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47593737175/job/145905893890).
+The same run passed the full-memory interpreter checks.
+
 This is a controlled typed-SSA fixture, not the full D7 source or a physical
 kernel benchmark. It has no later consumer of the old address. Consequently it
 does not price retaining that address for the full R9 continuation. It does
