@@ -206,6 +206,7 @@ impl Pass for CpSatSchedulePass {
         // The offers describe pre-resolution operation IDs. A later pass
         // must discover its alternatives against the resolved SSA.
         if cpsat_result.alt_resolution.is_some() {
+            ctx.discard_unused_gather_pack_inputs();
             ctx.alt_groups.clear();
         }
 

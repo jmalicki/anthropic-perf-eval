@@ -119,6 +119,9 @@ pub struct PipelineContext {
     /// Alternative groups offered to the whole-kernel CP-SAT solve (cpsat_scheduler/alt_groups.rs);
     /// empty unless a pass adds them. Resolved right after the solve.
     pub alt_groups: Vec<crate::cpsat_scheduler::alt_groups::AltGroup>,
+    /// Synthetic assembled inputs of gather alternatives, removed when not selected.
+    #[cfg(feature = "cpsat")]
+    gather_pack_inputs: Vec<VReg>,
     /// Per transform applied by `TransformPass`, in order: its name and the sites it rewrote
     /// (0 when it matched nothing or refused the program).
     pub transform_sites: Vec<(String, usize)>,
@@ -217,6 +220,8 @@ impl PipelineContext {
             zero_vreg,
             vector_group_lanes,
             alt_groups: Vec::new(),
+            #[cfg(feature = "cpsat")]
+            gather_pack_inputs: Vec::new(),
             transform_sites: Vec::new(),
             two_bit_path_candidates: Vec::new(),
             early_branch_bit_sites: Vec::new(),
@@ -416,14 +421,60 @@ impl PipelineContext {
     ///   → [Per-section feasibility] → Barriers → CP-SAT → Filter → Addresses → Lower
     #[cfg(feature = "cpsat")]
     pub fn run_cpsat_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
-        if self.config.compiler.has_transforms() {
-            self.run_pass(&TransformPass)?;
+        self.run_unplaced_pipeline(enable_dce)?;
+        self.run_cpsat_after_unplaced()
+    }
+
+    /// Enable joint scalar/packed gather choices for an ordinary whole-program solve.
+    #[cfg(feature = "cpsat")]
+    pub fn run_cpsat_with_gather_packing(&mut self, enable_dce: bool) -> Result<(), String> {
+        self.run_unplaced_pipeline(enable_dce)?;
+        self.offer_gather_pack_choices()?;
+        self.run_cpsat_after_unplaced()
+    }
+
+    /// Attach gather alternatives to an already prepared canonical unplaced program.
+    /// This also supports composition with another checked unplaced rewrite.
+    #[cfg(feature = "cpsat")]
+    pub fn offer_gather_pack_choices(&mut self) -> Result<usize, String> {
+        if self.subprogram.is_some()
+            || self.bounds.is_some()
+            || self.ops.iter().any(|op| op.cycle >= 0)
+            || !self.alt_groups.is_empty()
+        {
+            return Err("gather packing requires an unplaced whole program without other groups".into());
         }
-        self.run_pass(&ComputeDependenciesPass)?;
-        if enable_dce {
-            self.run_pass(&DcePass)?;
-            self.run_pass(&ComputeDependenciesPass)?;
+        let source = SsaProgram {
+            ops: self.ops.clone(),
+            vreg_def: self.vreg_def.clone(),
+            vreg_count: self.vreg_count,
+            const_alternatives: self.const_alternatives.clone(),
+            zero_vreg: self.zero_vreg,
+            vector_group_lanes: self.vector_group_lanes.clone(),
+        };
+        let offers = crate::kernel_builder::transform::gather_pack::discover(&source)?;
+        for offer in offers {
+            self.vreg_count = offer.next_vreg_id;
+            self.gather_pack_inputs.push(offer.input_assembly);
+            self.vector_group_lanes.extend(offer.aliases);
+            self.alt_groups.push(offer.group);
         }
+        Ok(self.alt_groups.len())
+    }
+
+    #[cfg(feature = "cpsat")]
+    pub(crate) fn discard_unused_gather_pack_inputs(&mut self) {
+        if !self.gather_pack_inputs.is_empty() {
+            crate::kernel_builder::transform::gather_pack::prune_unused_inputs(
+                &self.ops, &self.gather_pack_inputs, &mut self.vector_group_lanes,
+            );
+            self.gather_pack_inputs.clear();
+        }
+    }
+
+    /// Continue ordinary CP-SAT scheduling after a checked unplaced rewrite.
+    #[cfg(feature = "cpsat")]
+    pub fn run_cpsat_after_unplaced(&mut self) -> Result<(), String> {
         self.run_pass(&ComputeBoundsPass)?;
         self.run_pass(&GreedySchedulePass)?;
 

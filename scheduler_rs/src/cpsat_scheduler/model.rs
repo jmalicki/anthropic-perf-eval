@@ -2693,7 +2693,7 @@ pub fn schedule_ssa_cpsat(
             scratch_readers_by_vreg(ops, &vreg_def_op, hints.vector_group_lanes);
         if let Some(e) = &alt_exp {
             for &(tv, r) in &e.output_reads {
-                let list = scratch_readers.entry(tv).or_default();
+                let list = scratch_readers.entry(e.output_owner(tv)).or_default();
                 if !list.contains(&r) {
                     list.push(r);
                     list.sort_unstable();
@@ -2720,8 +2720,12 @@ pub fn schedule_ssa_cpsat(
                 })
             }).collect();
             for &(template, reader) in &e.output_reads {
-                if let Some(&form) = one_form.get(&(inline_of[&template], reader)) {
-                    one_form.insert((template, reader), form);
+                // A packed owner remains live for all possible uses of its
+                // lanes in the selected arm.
+                if e.output_owner(template) == template {
+                    if let Some(&form) = one_form.get(&(inline_of[&template], reader)) {
+                        one_form.insert((template, reader), form);
+                    }
                 }
             }
         }
@@ -2826,7 +2830,7 @@ pub fn schedule_ssa_cpsat(
         // readers (their srcs name the inline VReg).
         if let Some(e) = &alt_exp {
             for &(tv, r) in &e.output_reads {
-                vreg_last_use.entry(tv).or_insert(r);
+                vreg_last_use.entry(e.output_owner(tv)).or_insert(r);
             }
         }
         // Collect VRegs that have both definition and use (all defined VRegs when DCE ran)
@@ -2894,6 +2898,22 @@ pub fn schedule_ssa_cpsat(
             // The value of each size_vars entry (not every live VReg gets one: the window
             // probe leaves some out).
             let mut size_var_vregs: Vec<VReg> = Vec::new();
+            let mut assembly_starts = HashMap::new();
+            if let (Some(expansion), Some(vars)) = (&alt_exp, &alt_vars) {
+                if scratch_pools && !expansion.conditional_assemblies.is_empty() {
+                    return Err("conditional gather assemblies require the word scratch model".into());
+                }
+                for (index, assembly) in expansion.conditional_assemblies.iter().enumerate() {
+                    let earliest = model.new_int_var_with_name([(0, horizon)], format!("gather_assembly_start_{index}"));
+                    model.add_min_eq(earliest, assembly.lanes.iter().map(|&(_, def)| LinearExpr::from(times[def].issue())));
+                    let present = vars.u[assembly.group][assembly.implementation];
+                    for &(lane, _) in &assembly.lanes {
+                        if assembly_starts.insert(lane, (earliest, present)).is_some() {
+                            return Err("one vector lane has multiple conditional assemblies".into());
+                        }
+                    }
+                }
+            }
 
             // Scratch model `pools`: a write group (alias with no definer, lanes written one by
             // one) is one 8-word value for address assignment, so it is one vector here, live
@@ -3147,6 +3167,16 @@ pub fn schedule_ssa_cpsat(
                 if let Some(start_var) = start_aux {
                     scratch_shifted_start_vars.push((start_var, def_idx));
                 }
+                let start = if let Some(&(earliest, present)) = assembly_starts.get(vreg) {
+                    let conditional = model.new_int_var_with_name([(0, horizon)], format!("gather_word_start_{}", vreg.id));
+                    let packed = model.add_eq(conditional, earliest);
+                    model.only_enforce_if(packed, [present]);
+                    let scalar = model.add_eq(conditional, start);
+                    model.only_enforce_if(scalar, [!present]);
+                    conditional
+                } else {
+                    start
+                };
 
                 // Create a size variable: size = end - start
                 // Size must be >= 1 (def and last_use could be same cycle)
