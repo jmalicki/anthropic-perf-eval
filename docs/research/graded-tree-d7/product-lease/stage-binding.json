@@ -242,5 +242,79 @@
         "checked_word_reads": 144412
       }
     }
+  },
+  "literal_port_compositions": {
+    "coalesce": {
+      "translation": {
+        "replaced": 12,
+        "source": "bc18baa8b5839a2b4e1b196fe0ac688af9a6cf4a95b66b42c435fed51aa35c57",
+        "result": "f70639f341bb4b7bc5a7324d46e18f1d9b8ea4e51d5f011d00ae4911461f56ea",
+        "issues": {
+          "load": 1697,
+          "valu": 5212,
+          "alu": 10515,
+          "flow": 875,
+          "store": 372
+        }
+      },
+      "retimed": {
+        "priority": "first-use",
+        "source_sha256": "f70639f341bb4b7bc5a7324d46e18f1d9b8ea4e51d5f011d00ae4911461f56ea",
+        "digest": "6965cfe6ea0cfa51921e208c26c8bbc0a79957e97ca70ebc02e03a00f7db9cdd",
+        "cycles": 912,
+        "audits": [
+          {
+            "overlap_pairs": 29412,
+            "same_tick_pairs": 0
+          },
+          {
+            "overlap_pairs": 29411,
+            "same_tick_pairs": 0
+          }
+        ],
+        "arm": "backward-2",
+        "peak": 1285,
+        "components": 9772,
+        "checked_word_reads": 144354
+      },
+      "abi_seed_replays": 8,
+      "vendored_tests": 9
+    },
+    "split": {
+      "translation": {
+        "replaced": 11,
+        "source": "f2ba9d6a17edcb7a3e91958cad0b32fb7631bd492eb9be4c4cf2d7a7d039590d",
+        "result": "8bfd61c136762652c97fc3ca900d23281c0def7165cce8b793d3877ab7f5c293",
+        "issues": {
+          "load": 1696,
+          "valu": 5212,
+          "alu": 10514,
+          "flow": 876,
+          "store": 373
+        }
+      },
+      "retimed": {
+        "priority": "first-use",
+        "source_sha256": "8bfd61c136762652c97fc3ca900d23281c0def7165cce8b793d3877ab7f5c293",
+        "digest": "46edb8809d883cbee59bda735653030bd623f3a2dfa63d5f8186d44e426fadb9",
+        "cycles": 913,
+        "audits": [
+          {
+            "overlap_pairs": 29670,
+            "same_tick_pairs": 0
+          },
+          {
+            "overlap_pairs": 29669,
+            "same_tick_pairs": 0
+          }
+        ],
+        "arm": "backward-2",
+        "peak": 1286,
+        "components": 9766,
+        "checked_word_reads": 144362
+      },
+      "abi_seed_replays": 8,
+      "vendored_tests": 9
+    }
   }
 }

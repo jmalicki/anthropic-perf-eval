@@ -17,6 +17,10 @@ All four source allocations peak at 1,035 live scratch words. Retiming uses the 
 
 The checker validates all 152 supplied data and pointer words and 45,056 possible demanded field reads on each ABI. It tracks the reaching STORE and lane for each addressed word and traces demand backwards through RAM and scratch. This includes physical overreads that a later VSTORE forwards into unused D7 padding. The check guards all memory addresses and writes to the header or the Values region under the graded contract. The three coalesced tapes pass both ABI replays for four seeds each before and after retiming. Their retimed tapes pass all nine vendored tests. [Issue and proof receipts](stage-binding.json)
 
+## Compose with literal port selection
+
+A separate pass can emit a LOAD for an immediate addition whose result is the same constant on both ABIs. Applied before the same first-use retimer, it moves 12 FLOW issues to LOAD in the 20-store arm and 11 in the split arm. The 20-store arm finishes at 912 cycles with 1,285 peak scratch words. The split finishes at 913 with 1,286. Both tapes pass the eight ABI and seed replays and the nine vendored tests. The split remains the cheaper ALU encoding, and the two alternatives place different loads on the other engines. [Literal port producer](https://github.com/jmalicki/anthropic-perf-eval/pull/812)
+
 ## Reproduce
 
 Use the unstripped tagged source and its audit and the retimer checkout specified in the [two-bank study](base-bank.md). Start at the repository root with the project Python. Use separate filenames for each arm and a fresh output directory.
@@ -32,5 +36,18 @@ for arm in copy coalesce split zero; do
     "$out/$arm-retimed.json" --provenance "$out/$arm-proof.json" --check-slot-map "$out/$arm-map.json" \
     --retimed-provenance "$out/$arm-retimed-proof.json"
   PYTHONPATH=. python "$study/pure_replay.py" "$out/$arm-retimed.json" --grader
+done
+```
+
+For the composed comparison, set `literal_checkout` to a checkout at `299f2cd1`. Run the literal pass before retiming each source.
+
+```sh
+for arm in coalesce split; do
+  (cd "$literal_checkout" && PYTHONPATH=. python \
+    docs/research/graded-tree-d7/product-lease/literal_port.py "$out/$arm.json" "$out/$arm-literal.json")
+  (cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python \
+    "$study/first_use_retime.py" "$out/$arm-literal.json" "$out/$arm-literal-retimed.json")
+  PYTHONPATH=. python "$study/pure_replay.py" "$out/$arm-literal-retimed.json"
+  PYTHONPATH=. python "$study/pure_replay.py" "$out/$arm-literal-retimed.json" --grader
 done
 ```
