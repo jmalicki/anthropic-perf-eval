@@ -345,3 +345,30 @@ fn scalar_bank_requires_authentic_vector_constant_forms() {
     assert_eq!(ctx.transform_sites.iter().find(|(name, _)| name == "packet-grandchild-bank").unwrap().1, 0);
     replay(&ctx);
 }
+
+#[test]
+fn scalar_bank_rejects_a_counterfeit_tag_named_only_by_the_rewrite() {
+    use crate::kernel_builder::config::TransformKind;
+    use crate::types::SsaOp;
+
+    let mut ctx = fixture();
+    assert!(ctx.ops.iter().all(|op| op.produces_constant != Some(2)));
+    let dest = VReg::scalar(ctx.vreg_count);
+    ctx.vreg_count += 1;
+    let mut op = SsaOp::new(ctx.ops.len(), Engine::Load, Opcode::Const, Some(dest), vec![Operand::Imm(7)]);
+    op.produces_constant = Some(2);
+    ctx.vreg_def.insert(dest, op.id);
+    ctx.ops.insert(0, op);
+    // A real earlier store keeps the producer present. The fixture's
+    // original R6 store still supplies the same data for the first read.
+    let location = MemLocation::block(MemRegion::Indices, 0, VLEN as u32);
+    let overwrite = ctx.ops.iter().position(|op| op.opcode == Opcode::Vstore && op.mem_loc == Some(location)).unwrap();
+    let address = ctx.ops[overwrite].srcs[0].clone();
+    let mut use_tag = SsaOp::new(ctx.ops.len(), Engine::Store, Opcode::Store, None, vec![address, Operand::VReg(dest)]);
+    use_tag.mem_loc = Some(MemLocation::word(MemRegion::Indices, 0));
+    ctx.ops.insert(overwrite, use_tag);
+    ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+    ctx.run_greedy_pipeline(true).unwrap();
+    assert_eq!(ctx.transform_sites.iter().find(|(name, _)| name == "packet-grandchild-bank").unwrap().1, 0);
+    replay(&ctx);
+}

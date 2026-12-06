@@ -7,7 +7,6 @@
 //! every temporary word they read. Recompute the analysis after edits.
 //! As with other transforms, the supplied problem shape must describe the executing image.
 
-use std::collections::HashSet;
 use std::ops::Range;
 
 use super::super::SsaProgram;
@@ -107,24 +106,12 @@ impl TemporaryMemory {
         let layout = MemoryLayout::problem_with_tree(n_nodes, batch_size);
         let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
         let bounds = if infer_bounds {
-            // Surgery may regenerate options from the surviving ConstChoice
-            // tags. Authenticate every possible supplier of those names,
-            // including duplicates which may become the first definition.
-            let named: HashSet<_> = std::iter::once(0)
-                .chain(
-                    graph
-                        .ops
-                        .iter()
-                        .filter(|op| op.opcode == Opcode::ConstChoice)
-                        .filter_map(|op| op.produces_constant),
-                )
-                .collect();
+            // Surgery can add constants and regenerate options from
+            // surviving tags. Even a name unused by the original menus
+            // might become a supplier, so authenticate every tagged word.
             let invalid_tag = graph.ops.iter().any(|op| {
                 op.produces_constant.is_some_and(|tag| {
-                    named.contains(&tag)
-                        && !op
-                            .dest
-                            .is_some_and(|reg| facts.value(&graph, reg).is_some_and(|word| word as u32 == tag as u32))
+                    !op.dest.is_some_and(|reg| facts.value(&graph, reg).is_some_and(|word| word as u32 == tag as u32))
                 })
             });
             let no_load_encoding = graph.ops.iter().any(|op| {
