@@ -79,7 +79,11 @@ def main():
             memory, _ = make_image(case, 123, header)
             assert case.discover(dict(enumerate(memory)), (header, len(memory)))
         for paid in (False, True):
-            available = list(dict.fromkeys((original, "scalar-select", "bank", "wide-bank", "paired-bank")))
+            available = list(
+                dict.fromkeys(
+                    (original, "registers", "hybrid", "scalar-select", "bank-first", "bank", "wide-bank", "paired-bank")
+                )
+            )
             entries = {name: compile_arm(case, name, paid=paid) for name in available}
             route = {name: name for name in entries}
             if args.all_placements:
@@ -91,9 +95,10 @@ def main():
                     route[name] = "paired-bank"
             for program, _, _ in entries.values():
                 allow_ordered_stores(program)
-            controls = [(name, [name]) for name in available if name not in (original, "paired-bank")]
+            originals = [n for n in available if n in ("arithmetic", "scalar-select", "registers", "hybrid")]
+            controls = [(name, [name]) for name in available if name != "paired-bank"]
             for arm, names in [
-                ("original", [original]),
+                ("original", originals),
                 ("forced", ["paired-bank"]),
                 *controls,
                 ("open", list(entries)),

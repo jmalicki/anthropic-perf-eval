@@ -137,7 +137,7 @@ class Continuation:
         """Check all reachable branches and the whole load window before opening the arm."""
         if self.source_pitch < 7 or self.count <= 0:
             return False
-        row_footprints, live_fields = set(), set()
+        row_footprints, live_fields, target_reads = set(), set(), set()
         for ordinal in range(self.count):
             row = self.source + ordinal * self.source_pitch
             touched = set(range(row, row + V))
@@ -151,7 +151,7 @@ class Continuation:
                 key = row + self.field(high, low)
                 if recorded.get(key) != target or not bounds[0] <= target <= bounds[1] - V:
                     return False
-        target_reads = set(range(self.output, self.pointer(self.count - 1, 1, 1) + V))
+                target_reads.update(range(target, target + V))
         return not row_footprints & target_reads
 
 
@@ -228,7 +228,7 @@ def compile_arm(case, mode, *, paid, wide_lanes=(0, 2, 4, 6)):
     wide = mode == "wide-bank"
     if wide:
         home = 5 * V + 3
-    if paid and mode in ("bank", "wide-bank"):
+    if paid and mode in ("bank", "wide-bank", "bank-first"):
         reach = 3 if wide else 0
         origins = p.reserve(V + reach)
         home, sink = origins + reach, p.reserve(V)
@@ -260,12 +260,49 @@ def compile_arm(case, mode, *, paid, wide_lanes=(0, 2, 4, 6)):
         selected = v("vselect", high, c(bias + 2 * case.target_pitch), c(bias))
         high_cursor = v("multiply_add", source, c(scale), selected)
         address = v("multiply_add", low, c(case.target_pitch), high_cursor)
-    elif mode == "scalar-select":
-        address = p.reserve(V)
-        for lane, row in enumerate(records):
-            first = p.scalar("flow", "select", low + lane, row + 4, row + 3)
-            second = p.scalar("flow", "select", low + lane, row + 6, row + 5)
-            p.emit("flow", ("select", address + lane, high + lane, second, first))
+    elif mode in ("scalar-select", "hybrid", "registers", "bank-first"):
+        # A scalar read may choose any field at compile time. Either predicate
+        # may select the first pair regardless of the physical record layout.
+        if case.transposed_fields:
+            high, low = low, high
+        early, late = (low, high) if mode == "scalar-select" else (high, low)
+        offsets = [
+            case.field(*((second, first) if mode == "scalar-select" else (first, second)))
+            for second, first in product(range(2), repeat=2)
+        ]
+        if mode == "bank-first":
+            on_first = v("vselect", early, home, sink)
+            on_late = v("vselect", late, home, sink)
+            on_both = v("vselect", late, on_first, sink)
+            final = []
+            for lane, row in enumerate(records):
+                prior = set()
+                for off, dst in zip(offsets, (home, on_first, on_late, on_both), strict=True):
+                    prior = {p.store(dst + lane, row + off, prior)}
+                final.extend(prior)
+            address = p.reserve(V)
+            p.emit("load", ("vload", address, home))
+            p.ops[-1].parents.update(final)
+        elif mode == "registers":
+            cols = [p.reserve(V) for _ in offsets]
+            for off, col in zip(offsets, cols, strict=True):
+                for lane, row in enumerate(records):
+                    p.emit("alu", ("|", col + lane, row + off, row + off))
+            no = v("vselect", early, cols[1], cols[0])
+            yes = v("vselect", early, cols[3], cols[2])
+            address = v("vselect", late, yes, no)
+        else:
+            no, yes, address = (p.reserve(V) for _ in range(3))
+            for lane, row in enumerate(records):
+                for ix, out in enumerate((no, yes)):
+                    p.emit(
+                        "flow", ("select", out + lane, early + lane, row + offsets[2 * ix + 1], row + offsets[2 * ix])
+                    )
+            if mode == "hybrid":
+                p.emit("flow", ("vselect", address, late, yes, no))
+            else:
+                for lane in range(V):
+                    p.emit("flow", ("select", address + lane, late + lane, yes + lane, no + lane))
     elif mode in ("bank", "wide-bank"):
         wide_prior = set()
         if wide:
@@ -369,7 +406,7 @@ def replay(case, tape, entry, mode, seed):
                 assert scratch[address + lane] == pointer
                 dest = p.outputs[-1][0][lane]
                 assert scratch[dest : dest + V] == memory[pointer : pointer + V]
-                if mode == "bank" or (mode == "wide-bank" and lane not in WIDE_LANES):
+                if mode in ("bank", "bank-first") or (mode == "wide-bank" and lane not in WIDE_LANES):
                     # The sink sees the last of the inactive overwrites.
                     expected_memory[HOME + lane] = pointer
                     if not (h[lane] and l[lane]):
