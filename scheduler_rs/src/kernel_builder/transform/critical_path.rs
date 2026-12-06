@@ -1165,7 +1165,7 @@ fn apply_early_bit(
         };
         (sites, rejections)
     };
-    run(program, name, rejections, sites.len(), |surgery, report| {
+    run_with_finish(program, name, rejections, sites.len(), Surgery::finish_preserving_faults, |surgery, report| {
         for site in &sites {
             let old = surgery.ops()[site.bit].clone();
             let stamp = Stamp::of(&old);
@@ -1286,6 +1286,17 @@ fn run(
     n_sites: usize,
     edit: impl FnOnce(&mut Surgery, &mut RuleReport),
 ) -> Result<(SsaProgram, RuleReport), String> {
+    run_with_finish(program, rule, rejections, n_sites, Surgery::finish_or_refuse, edit)
+}
+
+fn run_with_finish(
+    program: SsaProgram,
+    rule: &'static str,
+    rejections: BTreeMap<String, usize>,
+    n_sites: usize,
+    finish: impl FnOnce(Surgery) -> Result<Finished, String>,
+    edit: impl FnOnce(&mut Surgery, &mut RuleReport),
+) -> Result<(SsaProgram, RuleReport), String> {
     let mut report = RuleReport { rule, rejections, ..Default::default() };
     if n_sites == 0 {
         return Ok((program, report));
@@ -1297,7 +1308,7 @@ fn run(
     let before = dce_counts(&program).map_err(|e| report.cost_error = Some(e)).ok();
     let mut surgery = Surgery::new(program)?;
     edit(&mut surgery, &mut report);
-    let (program, surgery_report) = match surgery.finish_or_refuse()? {
+    let (program, surgery_report) = match finish(surgery)? {
         Finished::Done(program, report) => (program, report),
         Finished::Refused(program, why) => {
             report.refused = Some(why);

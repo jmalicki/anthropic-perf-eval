@@ -1089,6 +1089,114 @@ fn test_early_branch_bit_refuses_mixed_width_facts_and_malformed_ownership() {
     assert!(report.refused.unwrap().contains("before its definition"));
 }
 
+fn faulting_tail_fixture(absorbed: bool, shared: bool) -> SsaProgram {
+    use crate::kernel_builder::config::HASH_STAGES;
+    use crate::kernel_builder::SsaEmitContext;
+    use crate::types::{MemLocation, MemRegion};
+
+    let mut emit = SsaEmitContext::new();
+    let zero = emit.reserve_zero_vreg();
+    let bad_addr = emit.emit_const_choice(40);
+    emit.set_next_mem_loc(MemLocation::block(MemRegion::Header, 40, 8));
+    let fault = emit.emit_vload(bad_addr);
+    let all_zero = emit.emit_vbroadcast(zero);
+    let nine_scalar = emit.emit_const_choice(9);
+    let nine = emit.emit_vbroadcast(nine_scalar);
+    let (input, multiplier) = if absorbed {
+        let absorbed = emit.emit_valu(Opcode::And, fault, all_zero);
+        let multiplier = emit.emit_valu(Opcode::Add, nine, absorbed);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Header, 0, 8));
+        (emit.emit_vload(zero), multiplier)
+    } else {
+        // A separate control keeps the fault as a genuine input of both the
+        // original hash and the replacement, which can safely be selected.
+        (fault, nine)
+    };
+    let bias_scalar = emit.emit_const_choice(HASH_STAGES[4].1);
+    let bias = emit.emit_vbroadcast(bias_scalar);
+    let shift_scalar = emit.emit_const_choice(16);
+    let shift = emit.emit_vbroadcast(shift_scalar);
+    let one = emit.emit_const_choice(1);
+    let mask = emit.emit_vbroadcast(one);
+    let stage = emit.emit_fma(input, multiplier, bias);
+    let high = emit.emit_valu(Opcode::Shr, stage, shift);
+    let hash = emit.emit_valu(Opcode::Xor, stage, high);
+    let bit = emit.emit_valu(Opcode::And, hash, mask);
+    let selected = emit.emit_vselect(bit, input, all_zero);
+    let first_lane = emit.decompose_vector(bit)[0];
+    emit.set_next_mem_loc(MemLocation::word_in(MemRegion::Header, 0, 2));
+    let looked_up = emit.emit_load(first_lane);
+    let select_out = emit.emit_const_choice(8);
+    emit.set_next_mem_loc(MemLocation::block(MemRegion::Header, 8, 8));
+    emit.emit_vstore(select_out, selected);
+    let load_out = emit.emit_const_choice(24);
+    emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 24));
+    emit.emit_store(load_out, looked_up);
+    if shared {
+        let shared_out = emit.emit_const_choice(16);
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Header, 16, 8));
+        emit.emit_vstore(shared_out, fault);
+    }
+    SsaProgram {
+        ops: emit.ops,
+        vreg_def: emit.vreg_def,
+        vreg_count: emit.next_vreg_id,
+        const_alternatives: emit.const_alternatives,
+        zero_vreg: emit.zero_vreg,
+        vector_group_lanes: emit.vector_group_lanes,
+    }
+}
+
+#[test]
+fn test_early_bit_preserves_faults_and_their_live_dependencies() {
+    use super::interp;
+    use super::tests_lowered_fixture::replay_lowered_fixture;
+    use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
+
+    for transform in [TransformKind::EarlyBranchBit, TransformKind::EarlySelectBit] {
+        for (absorbed, shared) in [(true, false), (true, true), (false, true)] {
+            let original = faulting_tail_fixture(absorbed, shared);
+            let expected_sites = usize::from(!absorbed);
+            let (rewritten, outcome) = apply_transform_with(clone_program(&original), transform, None, None).unwrap();
+            assert_eq!(outcome.sites, expected_sites);
+            assert!(outcome.refused.is_none());
+            if absorbed {
+                assert_eq!(canonical_ops(&original), canonical_ops(&rewritten));
+            }
+
+            let mut rejected_input = vec![0; 32];
+            let original_fault = interp::run(&original, &mut rejected_input).unwrap_err();
+            assert!(original_fault.contains("addresses 40..48"));
+            let mut rejected_input = vec![0; 32];
+            assert!(interp::run(&rewritten, &mut rejected_input).unwrap_err().contains("addresses 40..48"));
+
+            let mut config = PipelineConfig::default();
+            config.compiler.enable_valu_shift = false;
+            config.compiler.transforms = vec![transform];
+            let mut ctx = PipelineContext::new(clone_program(&original), config);
+            ctx.run_greedy_pipeline(true).unwrap();
+            assert_eq!(
+                ctx.transform_sites.iter().find(|(name, _)| name == transform.as_str()).map(|(_, sites)| *sites),
+                Some(expected_sites)
+            );
+            let lowered = ctx.lowered_ops.as_ref().unwrap();
+            let fault = std::panic::catch_unwind(|| replay_lowered_fixture(lowered, &mut [0; 32])).unwrap_err();
+            let fault = fault
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| fault.downcast_ref::<&str>().copied())
+                .unwrap();
+            assert!(fault.contains("index out of bounds") && fault.contains("40"), "{fault}");
+
+            let mut expected: Vec<u32> = (0..48).collect();
+            let mut actual = expected.clone();
+            interp::run(&original, &mut expected).unwrap();
+            replay_lowered_fixture(lowered, &mut actual);
+            assert_eq!(actual, expected);
+        }
+    }
+}
+
 // ----------------------------------------------------------------------------
 // R28: hash-tail-fold
 // ----------------------------------------------------------------------------

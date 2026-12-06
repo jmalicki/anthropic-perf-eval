@@ -295,6 +295,10 @@ The proof uses uniform word values in emission order and checks vector lane
 ownership. Arithmetic proofs use matching operand widths, with one exception
 for the tuned equality of two identical reads at the reserved zero address.
 Run `vector-constants` first when using both transforms in an emission plan.
+Each arithmetic input needs its own constant proof. For example, `0 & word`
+cannot supply a setup constant when `word` is a memory read. Keeping that
+dependency preserves faults even when the read has another consumer. The
+rewrite also refuses edits that would remove a potentially faulting instruction.
 
 On the full height-10, batch-256, 16-round native SSA export at `65d011daf608`
 (`84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b`),

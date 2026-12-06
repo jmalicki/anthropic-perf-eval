@@ -268,8 +268,15 @@ impl ValueFacts {
         let layout = MemoryLayout::problem(0);
         for (i, op) in graph.ops.iter().enumerate() {
             let Some(dest) = op.dest else { continue };
-            let operands_have_width =
-                |vector| op.srcs.iter().all(|src| src.as_vreg().is_some_and(|v| v.is_vector() == vector));
+            // Require every input to be proven, even when an absorbing zero
+            // determines the result. Removing the dependency on an unknown
+            // producer could drop a fault or allow a consumer to issue before
+            // that producer while it remains live elsewhere.
+            let proven_operands = |vector| {
+                op.srcs.iter().all(|src| {
+                    src.as_vreg().is_some_and(|v| v.is_vector() == vector && facts.value(graph, v).is_some())
+                })
+            };
             let value = match (op.engine, op.opcode, op.srcs.as_slice()) {
                 (Engine::Load, Opcode::Const | Opcode::ConstChoice, [Operand::Imm(_)]) if dest.is_scalar() => {
                     graph.const_value(dest)
@@ -290,13 +297,13 @@ impl ValueFacts {
                 {
                     Some(1)
                 }
-                (Engine::Valu, Opcode::MultiplyAdd, [_, _, _]) if dest.is_vector() && operands_have_width(true) => {
+                (Engine::Valu, Opcode::MultiplyAdd, [_, _, _]) if dest.is_vector() && proven_operands(true) => {
                     facts.evaluate(graph, op, &layout, false).0
                 }
                 (Engine::Alu | Engine::Valu, opcode, [_, _])
                     if opcode.can_shift_to_alu()
                         && dest.is_vector() == (op.engine == Engine::Valu)
-                        && operands_have_width(dest.is_vector()) =>
+                        && proven_operands(dest.is_vector()) =>
                 {
                     facts.evaluate(graph, op, &layout, false).0
                 }
