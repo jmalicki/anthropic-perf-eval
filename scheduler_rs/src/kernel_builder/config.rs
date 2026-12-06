@@ -761,13 +761,14 @@ impl ProblemSpec {
         if prefix == 0 {
             return None;
         }
-        // The rebase formula (`packet_address_reuse_terms`) assumes a linear record layout
-        // addressed from the index pointer. A bilinear table or a tree-resident table does
-        // not satisfy that assumption.
+        // The affine carry needs a linear row stride in each storage region. Ordinary
+        // tree-resident rows use the runtime tree pointer as their origin; the record
+        // lifetime, overlap, and Tree write permission are validated separately.
         let next = self.carry_visit(round);
         if next
             .is_some_and(|(table, count, _)| table.depth != depth || prefix > count
-                || table.tree_lease.is_some_and(|lease| !lease.tree_first) || table.is_tree_resident()
+                || table.tree_lease.is_some_and(|lease| !lease.tree_first)
+                || (table.is_tree_resident() && !table.is_linear_tree_carry())
                 || table.bilinear.is_some())
         {
             return None;
@@ -795,7 +796,7 @@ impl ProblemSpec {
                 && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.stride() as u32), levels).is_some()
                 && prefix <= eligible && read_old && joint_digit_available
                 && old.tree_lease.is_none_or(|lease| lease.tree_first)
-                && (!old.is_tree_resident() || old.tree_resident_restore)
+                && (!old.is_tree_resident() || old.tree_resident_restore || old.is_linear_tree_carry())
                 && old.bilinear.is_none())
                 .then_some((prior, old))
         })

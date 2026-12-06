@@ -1,0 +1,86 @@
+{
+  "ordinary": {
+    "cycles": 883,
+    "ports": {
+      "load": 1655,
+      "flow": 861,
+      "valu": 5273,
+      "alu": 10471,
+      "store": 95
+    },
+    "peak_scratch": 1224,
+    "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 0 changed/0 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+    "frame_preserving": true,
+    "tape_sha256": "cfb6c2e08b918c64122935d0be3497cf0120ec9c7c4595d99d5c83ffa3a8dac5",
+    "address_replays": {
+      "layouts": [
+        "problem",
+        "upstream.tests.frozen_problem"
+      ],
+      "seeds": [
+        1,
+        67,
+        123,
+        9241
+      ],
+      "addresses_per_layout_seed": {
+        "5": 256,
+        "7": 256,
+        "9": 256
+      }
+    }
+  },
+  "tree": {
+    "cycles": 884,
+    "ports": {
+      "load": 1707,
+      "flow": 860,
+      "valu": 5278,
+      "alu": 10450,
+      "store": 95
+    },
+    "peak_scratch": 1335,
+    "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 120 changed/120 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+    "frame_preserving": false,
+    "tape_sha256": "394de20095a798fece913c466cf2c3ff946ddb6ee8ab3f7a1dd1cc8846ac69ca",
+    "address_replays": {
+      "layouts": [
+        "problem",
+        "upstream.tests.frozen_problem"
+      ],
+      "seeds": [
+        1,
+        67,
+        123,
+        9241
+      ],
+      "addresses_per_layout_seed": {
+        "5": 256,
+        "7": 256,
+        "9": 256
+      }
+    }
+  },
+  "wrong_base_first_r7": {
+    "seed": 123,
+    "tick": 155,
+    "group": 0,
+    "lane": 0,
+    "reference_node": 230,
+    "frozen7": {
+      "actual": 2482,
+      "expected": 435
+    },
+    "local8": {
+      "actual": 2483,
+      "expected": 436
+    }
+  },
+  "proof": {
+    "word_bits": 32,
+    "geometries": 124,
+    "r7_error": 2047,
+    "r9_multiplier": 2863311532,
+    "r9_error_at_equal_suffix": 2863314260
+  }
+}
