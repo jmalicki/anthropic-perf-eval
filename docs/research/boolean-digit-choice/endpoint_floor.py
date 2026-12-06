@@ -68,7 +68,7 @@ def implied_tails(model, bounds, upper, clocks):
     return result, groups
 
 
-def prove(path, name):
+def prove(path, name, *, cap=CAP):
     raw = path.read_bytes()
     digest = sha256(raw).hexdigest()
     if digest != SOURCES[name]:
@@ -77,7 +77,7 @@ def prove(path, name):
     (end,) = source.objective.vars
     assert list(source.objective.coeffs) == [1] and source.objective.scaling_factor == 1
     assert source.objective.offset == 0 and source.variables[end].domain[0] >= 2 * WIDTH
-    start = list(launch_bounds(raw, CAP, WIDTH, 0.2))
+    start = list(launch_bounds(raw, cap, WIDTH, 0.2))
     assert start[-1]["status"] == "OPTIMAL" and start[-1]["width"] == WIDTH
     booleans = {i for i, v in enumerate(source.variables) if list(v.domain) == [0, 1]}
     lags = add_choice_lags(source, booleans)
@@ -112,7 +112,7 @@ def prove(path, name):
         "source": name,
         "sha256": digest,
         "source_domain_floor": source.variables[end].domain[0],
-        "horizon_cap": CAP,
+        "horizon_cap": cap,
         "switches": len(switches),
         "balanced_intervals": len(core),
         "core_mass": mass,
@@ -124,7 +124,7 @@ def prove(path, name):
         "owned_intervals": len(remaining),
         "drain_upper_by_store_tick": credits,
         "capacity_rhs": rhs,
-        "unconditional_floor": min(CAP + 1, (rhs + 59) // 60),
+        "unconditional_floor": min(cap + 1, (rhs + 59) // 60),
     }
 
 
