@@ -97,4 +97,4 @@ PYTHONPATH=packages/cpsat_lab:. python "$study/transport_search.py" \
   --count 26 31 --cap 903 --budget 0.25 --without-presolve
 ```
 
-[Endpoint proof and reproduction](endpoint-floor.md) · [Full and reduced measurements](receipt.json) · [Earlier single-select matcher](../../studies/supplied-affine-select.md)
+[Bounds by number of retained R7 multiply-adds](choice-service.md) · [Endpoint proof and reproduction](endpoint-floor.md) · [Full and reduced measurements](receipt.json) · [Earlier single-select matcher](../../studies/supplied-affine-select.md)

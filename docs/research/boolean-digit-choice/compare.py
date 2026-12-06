@@ -14,7 +14,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path)
     parser.add_argument("--budget", type=float, default=4.0)
-    parser.add_argument(
+    proof = parser.add_mutually_exclusive_group()
+    proof.add_argument(
+        "--with-envelope", choices=("full", "protected"), help="also propagate the certified count bounds"
+    )
+    proof.add_argument(
+        "--with-prices", choices=("full", "protected"), help="add certified choice-dependent resource constraints"
+    )
+    proof.add_argument(
         "--with-floor", choices=("full", "protected"), help="reprove the endpoint bound and add it to open search"
     )
     args = parser.parse_args()
@@ -27,8 +34,23 @@ def main():
 
         floor = prove(source, args.with_floor)["unconditional_floor"]
         arms = (("open-floor", None),)
+    priced = None
+    counts = None
+    if kind := (args.with_prices or args.with_envelope):
+        from choice_service import add_count_bounds, count_profile, derive, strengthen
+
+        _, end, certificate, extra, rows = derive(source, kind, 883)
+        priced = (end, certificate["capacity_rhs"], extra, rows)
+        if args.with_envelope:
+            counts = count_profile(data, *priced)
+        suffix = "-envelope" if counts else "-priced"
+        arms = tuple((arm + suffix, choice) for arm, choice in arms)
     for arm, chosen in arms:
         proto = cp_model_pb2.CpModelProto.FromString(data)
+        if priced is not None:
+            strengthen(proto, *priced)
+            if counts is not None:
+                add_count_bounds(proto, end, *counts)
         pairs = []
         for row in proto.constraints:
             if row.name.startswith("alt_one_"):
