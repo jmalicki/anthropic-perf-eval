@@ -15,6 +15,11 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Any, Optional
 
+if __package__:
+    from .ablation_proof import verified_bound
+else:  # Standalone script invocation.
+    from ablation_proof import verified_bound
+
 
 def load_results(json_path: str) -> Dict[str, Any]:
     """Load ablation results from JSON file."""
@@ -234,10 +239,10 @@ def print_summary(data: Dict[str, Any]):
             print(f"   Peak liveness: {json_data.get('peak_live_words', 'N/A')} words")
             print(f"   VALU shifted: {json_data.get('valu_shifted', 0)} ops")
             print(f"   Budget exceeded: {json_data.get('budget_exceeded', False)}")
-            if (lb_cycles := json_data.get("lb_cycles")) is not None:
-                scope = json_data.get("lb_scope") if json_data.get("lb_scope_version") == 1 else None
-                if scope:
-                    print(f"   Lower bound cycles (scope {scope}): {lb_cycles}")
+            if json_data.get("lb_cycles") is not None:
+                bound = verified_bound(json_data, json_data.get("total_cycles"))
+                if bound:
+                    print(f"   Lower bound cycles (scope {bound[1]}): {bound[0]}")
                 else:
                     print("   Solver bound unverified (missing scope provenance)")
 

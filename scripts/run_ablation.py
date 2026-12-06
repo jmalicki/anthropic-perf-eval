@@ -36,6 +36,11 @@ import sys
 import time
 from pathlib import Path
 
+if __package__:
+    from .ablation_proof import arm_proof
+else:  # Standalone script invocation.
+    from ablation_proof import arm_proof
+
 
 def parse_arm(arm_str):
     """Parse an arm specification 'name:options'.
@@ -489,9 +494,8 @@ def _do_reanalyze(path: str) -> int:
                 r["lb_cycles"] = _parse_lower_bound(sched)
                 r["lb_scope"] = sched.get("lb_scope")
                 r["lb_scope_version"] = sched.get("lb_scope_version")
-                # Fill json_data if missing (e.g. from a run that exited with 1 before we stored it)
-                if r.get("json_data") is None:
-                    r["json_data"] = sched
+                # Keep nested and flattened proof fields tied to the same schedule on reanalysis.
+                r["json_data"] = sched
             except Exception as e:
                 print(f"Warning: Could not parse {output_json}: {e}")
                 r["lb_cycles"] = r.get("lb_cycles")
@@ -513,7 +517,7 @@ def print_summary(results):
 
     for i, r in enumerate(results):
         label = "BASELINE" if i == 0 else f"arm {i}"
-        status = r.get("solver_status", "?")
+        status, bound, gap = arm_proof(r)
         makespan = r.get("makespan")
 
         print(f"\n  [{label}] {r['arm_name']}")
@@ -529,15 +533,11 @@ def print_summary(results):
         if r.get("solve_time_secs"):
             print(f"    Solve time: {r['solve_time_secs']:.2f}s")
         if r.get("solver_status"):
-            status = r["solver_status"]
-            if status == "OPTIMAL" and r.get("lb_scope_version") != 1:
-                status = "PROOF UNVERIFIED"
             print(f"    Status: {status}")
-        if r.get("optimality_gap") is not None:
-            print(f"    Gap: {r['optimality_gap']:.4f}")
-        if r.get("lb_cycles") is not None:
-            scope = r.get("lb_scope") if r.get("lb_scope_version") == 1 else None
-            print(f"    Lower bound: {r['lb_cycles']} cycles (scope {scope or 'unspecified'})")
+        if gap is not None:
+            print(f"    Gap: {gap:.4f}")
+        if bound:
+            print(f"    Lower bound: {bound[0]} cycles (scope {bound[1]})")
         if r.get("solver_iterations"):
             print(f"    Branches: {r['solver_iterations']}")
         if r.get("solution_count"):
