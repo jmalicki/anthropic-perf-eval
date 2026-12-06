@@ -420,6 +420,9 @@ def _make_result(
     failure_reason=None,
 ):
     """Build a result dict for one arm."""
+    if solver_status == "OPTIMAL" and (json_data or {}).get("lb_scope_version") != 1:
+        solver_status = "PROOF UNVERIFIED"
+        time_to_optimum = None
     return {
         "arm_name": arm_name,
         "extra_args": extra_args,
@@ -439,6 +442,8 @@ def _make_result(
         "log_file": log_file,
         "json_data": json_data,
         "lb_cycles": lb_cycles,
+        "lb_scope": (json_data or {}).get("lb_scope"),
+        "lb_scope_version": (json_data or {}).get("lb_scope_version"),
         "optimization_milestones": optimization_milestones or [],
         "validation_passed": validation_passed,
         "failure_reason": failure_reason,
@@ -482,6 +487,8 @@ def _do_reanalyze(path: str) -> int:
                 with open(output_json, "r") as f:
                     sched = json.load(f)
                 r["lb_cycles"] = _parse_lower_bound(sched)
+                r["lb_scope"] = sched.get("lb_scope")
+                r["lb_scope_version"] = sched.get("lb_scope_version")
                 # Fill json_data if missing (e.g. from a run that exited with 1 before we stored it)
                 if r.get("json_data") is None:
                     r["json_data"] = sched
@@ -522,11 +529,15 @@ def print_summary(results):
         if r.get("solve_time_secs"):
             print(f"    Solve time: {r['solve_time_secs']:.2f}s")
         if r.get("solver_status"):
-            print(f"    Status: {r['solver_status']}")
+            status = r["solver_status"]
+            if status == "OPTIMAL" and r.get("lb_scope_version") != 1:
+                status = "PROOF UNVERIFIED"
+            print(f"    Status: {status}")
         if r.get("optimality_gap") is not None:
             print(f"    Gap: {r['optimality_gap']:.4f}")
         if r.get("lb_cycles") is not None:
-            print(f"    Lower bound for this emission: {r['lb_cycles']} cycles")
+            scope = r.get("lb_scope") if r.get("lb_scope_version") == 1 else None
+            print(f"    Lower bound: {r['lb_cycles']} cycles (scope {scope or 'unspecified'})")
         if r.get("solver_iterations"):
             print(f"    Branches: {r['solver_iterations']}")
         if r.get("solution_count"):

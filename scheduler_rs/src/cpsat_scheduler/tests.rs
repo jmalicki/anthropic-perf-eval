@@ -7555,7 +7555,9 @@ mod tuning_tests {
     fn test_choice_restrictions_parse_validate_and_admit() {
         assert!(CpsatTuning::default().choice_restrictions.is_empty());
         // declared ordering rows plus a per-site restriction are refused
-        let err = CpsatTuning::from_json(Some(r#"{"choice_restrictions": {"fix_not": {"7": ["fma"]}}}"#)).unwrap_err();
+        let err = CpsatTuning::from_json(Some(
+            r#"{"symmetry_rows": "declared", "choice_restrictions": {"fix_not": {"7": ["fma"]}}}"#,
+        )).unwrap_err();
         assert!(err.contains("symmetry_rows"), "{}", err);
         let t = CpsatTuning::from_json(Some(
             r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"7": ["fma"]},
@@ -7727,7 +7729,7 @@ mod tuning_alap_tests {
     #[test]
     fn test_greedy_alap_slack_json() {
         let default = CpsatTuning::default();
-        assert_eq!(default.greedy_alap_slack, Some(15));
+        assert_eq!(default.greedy_alap_slack, None);
         assert!(default.horizon_at_least_num_ops);
         assert!(default.horizon_at_least_max_latency_path);
         // null switches the cap off; a missing key keeps the default.
@@ -7779,6 +7781,68 @@ mod tuning_alap_tests {
                     assert!(cycle <= greedy[idx], "op {} at {} is after its greedy cycle {}", idx, cycle, greedy[idx]);
                 }
             }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_local_search_can_exclude_the_emission_optimum() {
+        use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
+        use crate::types::{Opcode, SymmetryHint};
+
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        for word in 1..=32 {
+            emit.emit_add_imm(zero, word);
+        }
+        let chain = emit.ops.len();
+        let mut value = zero;
+        for _ in 0..16 {
+            value = emit.emit_alu(Opcode::Add, zero, value);
+        }
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+        emit.ops[chain].dep_ids.extend(16..32);
+        // The hint issues independent FLOWs first. Without clipping, the
+        // solver can issue the other 16 first and overlap the chain with these.
+        let hint: Vec<i32> = (0..48).collect();
+        for (idx, op) in emit.ops[..32].iter_mut().enumerate() {
+            op.symmetry_hint = Some(SymmetryHint {
+                ordering_group: vec![],
+                lexicographic_stream: Some((vec![91], idx as i64)),
+            });
+        }
+        for (slack, symmetry_rows, optimum, scope) in [
+            (None, SymmetryRows::default(), 32, "emission"),
+            (None, SymmetryRows::Checked, 32, "emission"),
+            (Some(15), SymmetryRows::None, 48, "greedy_alap_restricted"),
+            (None, SymmetryRows::Declared, 48, "declared_symmetry_restricted"),
+            (Some(15), SymmetryRows::Declared, 48, "greedy_alap_and_declared_symmetry_restricted"),
+        ] {
+            let result = schedule_ssa_cpsat(
+                &emit.ops,
+                SsaCpsatConfig {
+                    asap_alap_tightening: AsapAlapTightening::None,
+                    time_limit_secs: 20.0,
+                    deterministic_time_limit: Some(2.0),
+                    verbose: false,
+                    tuning: CpsatTuning {
+                        workers: 1,
+                        objective: CpsatObjective::Makespan,
+                        greedy_alap_slack: slack,
+                        symmetry_rows,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                SsaCpsatHints { greedy_hints: Some(&hint), zero_reserved: true, ..Default::default() },
+                Some(true),
+            )
+            .unwrap()
+            .expect("a schedule");
+            assert_eq!(result.lb_scope, scope);
+            assert_eq!(result.makespan, optimum);
+            assert_eq!(result.lb_cycles, Some(optimum));
+            assert_eq!(result.status, CpsatStatus::Optimal);
         }
     }
 }
@@ -8027,6 +8091,40 @@ mod makespan_lower_bound_tests {
         assert_eq!(makespan_lower_bound(f64::NEG_INFINITY, Some(SCALE)), 0);
         assert_eq!(makespan_lower_bound(f64::NAN, None), 0);
         assert_eq!(makespan_lower_bound(7.0, Some(0)), 7, "a zero scale is read as 1");
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_solver_gap_optimal_can_leave_integer_makespan_unproved() {
+        use super::super::model::makespan_status;
+        use super::super::CpsatStatus;
+        use cp_sat::builder::{CpModelBuilder, IntVar, LinearExpr};
+        use cp_sat::proto::SatParameters;
+
+        let mut model = CpModelBuilder::default();
+        let clock = model.new_int_var([(11, 12)]);
+        let tie = model.new_int_var([(0, 0), (99, 99)]);
+        let score = model.new_int_var([(1199, 1200)]);
+        model.add_eq(LinearExpr::from(clock) * 99 + tie, 1188);
+        model.add_eq(score, LinearExpr::from(clock) * 100 + tie);
+        model.minimize(score);
+        model.add_hint(clock, 12);
+        model.add_hint(tie, 0);
+        model.add_hint(score, 1200);
+        let params = SatParameters {
+            num_workers: Some(1),
+            cp_model_presolve: Some(false),
+            absolute_gap_limit: Some(33.0),
+            max_deterministic_time: Some(0.2),
+            max_time_in_seconds: Some(20.0),
+            ..Default::default()
+        };
+        let response = model.solve_with_parameters(&params);
+        let status: CpsatStatus = response.status().into();
+        let bound = makespan_lower_bound(response.best_objective_bound, Some(100));
+        let incumbent = clock.solution_value(&response) as usize;
+        assert_eq!((status, incumbent, bound), (CpsatStatus::Optimal, 12, 11));
+        assert_eq!(makespan_status(status, bound, incumbent), CpsatStatus::Feasible);
     }
 }
 

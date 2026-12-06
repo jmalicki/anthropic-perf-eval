@@ -101,6 +101,30 @@ def test_log_analysis_uses_the_last_solve(tmp_path):
     assert "cycles" not in result, "no schedule JSON: no cycle count is invented from the log"
 
 
+def test_gap_status_and_bound_scope_use_schedule_result(tmp_path):
+    path = tmp_path / "schedule.json"
+    path.write_text(
+        json.dumps(
+            {
+                "total_cycles": 12,
+                "ops": [],
+                "lb_cycles": 11,
+                "lb_scope": "declared_symmetry_restricted",
+                "lb_scope_version": 1,
+            }
+        )
+    )
+    log = SOLVE_LOG.replace("status: FEASIBLE", "status: OPTIMAL")
+    result = ablation.analyse_run(log, path, 0, 81.0)
+    assert result["status"] == "FEASIBLE"
+    assert result["lb_scope"] == "declared_symmetry_restricted"
+
+
+def test_archived_optimal_status_does_not_establish_a_proof():
+    result = _cell("archive", 12, status="OPTIMAL", lb_cycles=12, lb_scope="emission")
+    assert ablation.summarise([result])["status"] == ["PROOF UNVERIFIED"]
+
+
 def test_makespan_only_log_has_scale_one():
     log = (
         SOLVE_LOG.split("\n\n")[1]
