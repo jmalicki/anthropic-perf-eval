@@ -179,6 +179,7 @@ def measure(plan, layout, output):
     from scripts.research.greedy_neighbourhood import build_one
 
     output.mkdir()
+    failed = []
     for arm in ("pinned", "linear", "linear-without-r7-carry", "signed", "signed-select"):
         options = build_options(plan, arm, layout)
         result = build_one(plan | options | {"build_options": options}, options, 16, output, arm, None)
@@ -186,9 +187,15 @@ def measure(plan, layout, output):
             result["ports"] = dict(Counter(engine for bundle in tape for engine in bundle for _ in bundle[engine]))
         if schedule := result.get("scheduler_json"):
             result["census"] = census(json.loads(Path(schedule).read_bytes()))
+        if "address_forms" in options:
+            result.setdefault("options", {})["address_forms"] = options["address_forms"]
+        if result.get("error") or not result.get("passed") or not result.get("proved"):
+            failed.append(arm)
         result.pop("build_s", None)
         (output / f"{arm}.receipt.json").write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps({k: v for k, v in result.items() if k not in ("census", "options")}), flush=True)
+    if failed:
+        raise SystemExit(f"Native controls failed: {', '.join(failed)}")
 
 
 def trace_public(directory):
