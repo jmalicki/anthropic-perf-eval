@@ -1,0 +1,105 @@
+[
+  {
+    "status": "FEASIBLE",
+    "objective": 885.0,
+    "bound": 884.0,
+    "stop": "dtime",
+    "deterministic_time": 2.7804818814743073,
+    "branches": 13374,
+    "first_incumbent": {
+      "objective": 885,
+      "deterministic_time": 0.031781567999965184
+    },
+    "critical_path": 854,
+    "mode": "original",
+    "source_sha256": "68d18d09e39934df0f4e17fd07e24041b734c681cfd4694fd441f1b5095f6b49",
+    "hint_cycles": 885,
+    "budget": 2,
+    "optional_candidates": 0,
+    "forced_groups": null,
+    "overlap_audits": [
+      {
+        "overlap_pairs": 47954,
+        "same_tick_pairs": 7
+      },
+      {
+        "overlap_pairs": 47953,
+        "same_tick_pairs": 7
+      }
+    ],
+    "fused": 0,
+    "cycles": 885,
+    "symbolic": true,
+    "candidate_sha256": "68d18d09e39934df0f4e17fd07e24041b734c681cfd4694fd441f1b5095f6b49"
+  },
+  {
+    "status": "FEASIBLE",
+    "objective": 885.0,
+    "bound": 884.0,
+    "stop": "dtime",
+    "deterministic_time": 3.0470168592968534,
+    "branches": 14347,
+    "first_incumbent": {
+      "objective": 885,
+      "deterministic_time": 0.03152278599996572
+    },
+    "critical_path": 854,
+    "mode": "forced",
+    "source_sha256": "974240eace487730660d76beb9138d9b0341d28a5564a505e847055a3f0c0e36",
+    "hint_cycles": 885,
+    "budget": 2,
+    "optional_candidates": 0,
+    "forced_groups": {
+      "candidates": 554,
+      "selected": 20,
+      "cross_tick": 18
+    },
+    "overlap_audits": [
+      {
+        "overlap_pairs": 47954,
+        "same_tick_pairs": 7
+      },
+      {
+        "overlap_pairs": 47953,
+        "same_tick_pairs": 7
+      }
+    ],
+    "fused": 0,
+    "cycles": 885,
+    "symbolic": true,
+    "candidate_sha256": "974240eace487730660d76beb9138d9b0341d28a5564a505e847055a3f0c0e36"
+  },
+  {
+    "status": "FEASIBLE",
+    "objective": 885.0,
+    "bound": 884.0,
+    "stop": "dtime",
+    "deterministic_time": 3.856343165585103,
+    "branches": 14745,
+    "first_incumbent": {
+      "objective": 885,
+      "deterministic_time": 0.05808207499990976
+    },
+    "critical_path": 854,
+    "mode": "open",
+    "source_sha256": "68d18d09e39934df0f4e17fd07e24041b734c681cfd4694fd441f1b5095f6b49",
+    "hint_cycles": 885,
+    "budget": 2,
+    "optional_candidates": 554,
+    "forced_groups": null,
+    "overlap_audits": [
+      {
+        "overlap_pairs": 47954,
+        "same_tick_pairs": 7
+      },
+      {
+        "overlap_pairs": 47953,
+        "same_tick_pairs": 7
+      }
+    ],
+    "fused": 0,
+    "cycles": 885,
+    "symbolic": true,
+    "candidate_sha256": "68d18d09e39934df0f4e17fd07e24041b734c681cfd4694fd441f1b5095f6b49"
+  }
+]

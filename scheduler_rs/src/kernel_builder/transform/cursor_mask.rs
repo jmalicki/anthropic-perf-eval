@@ -137,6 +137,7 @@ pub(super) fn append(
     producers: &impl Fn(&[Operand]) -> HashSet<usize>,
     eligible: &impl Fn(usize, &SsaOp, VReg) -> bool,
     supplied: &impl Fn(usize) -> bool,
+    pure: &impl Fn(VReg, [VReg; 3]) -> bool,
     groups: &mut Vec<AltGroup>,
     next_op: &mut usize,
     next_reg: &mut u32,
@@ -206,6 +207,12 @@ pub(super) fn append(
             let Some((x, k)) = known(*r).map(|k| (*l, k)).or_else(|| known(*l).map(|k| (*r, k))) else { continue };
             let (Some(t), Some(f), Some(rows)) = (known(*t), known(*f), sets.get(&x)) else { continue };
             let Some((code, masks)) = fit(rows, k, [t, f]) else { continue };
+            // The original page is removed. Distinct masks can also retire
+            // the bias inputs, including its predicate when the masks agree.
+            let kept = if masks[0] == masks[1] { x } else { *predicate };
+            if !pure(*page, [x; 3]) || (masks != [t, f] && !pure(*bias, [kept; 3])) {
+                continue;
+            }
             let mut ops = Vec::new();
             let mut defs = HashMap::new();
             let mut emit = |engine, code, vector, srcs: Vec<Operand>| {
@@ -231,7 +238,7 @@ pub(super) fn append(
             } else {
                 let [m1, m0] = masks.map(|mask| {
                     *local.entry(mask).or_insert_with(|| {
-                        constants.get(&mask).copied().filter(|v| *v != dest).unwrap_or_else(|| {
+                        constants.get(&mask).copied().filter(|v| *v != dest && pure(*v, [x; 3])).unwrap_or_else(|| {
                             let lit = emit(Engine::Load, Opcode::Const, false, vec![Operand::Imm(mask.into())]);
                             emit(Engine::Valu, Opcode::Vbroadcast, true, vec![Operand::VReg(lit)])
                         })

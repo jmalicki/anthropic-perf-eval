@@ -1,4 +1,4 @@
-//! Offer an exact FLOW select when both arms of a Boolean FMA are already supplied.
+//! Offer equivalent multiply-add and FLOW implementations using already supplied operands.
 
 use std::collections::{HashMap, HashSet};
 
@@ -6,13 +6,13 @@ use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
 use crate::cpsat_scheduler::CseGroup;
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::kernel_builder::round_budget::ScratchAliases;
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{ConstEncoding, Engine, Opcode, Operand, SsaOp, VReg, VecConstEncoding, VLEN};
 
 use super::address_bounds::{valid_operand_kinds, AddressBounds, ExactWord};
 use super::boolean_select_fma::boolean_definition;
 use super::graph::SsaGraph;
 use super::pure_cse::supported;
-use super::values::{MemoryLayout, ValueFacts};
+use super::values::{reserved_zero_vector_equality, MemoryLayout, ValueFacts};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct AffineWord {
@@ -29,9 +29,124 @@ impl AffineWord {
 struct Site {
     index: usize,
     bit: VReg,
+    delta: VReg,
     base: VReg,
     offset: Option<u32>,
     supplier: Option<VReg>,
+    // For a Boolean base, base + delta selects between delta and its successor.
+    consecutive: Option<(VReg, VReg)>,
+}
+
+pub(super) fn constant_producers<'a>(graph: &SsaGraph<'a>) -> HashMap<i64, &'a SsaOp> {
+    let mut first = HashMap::new();
+    for op in graph.ops {
+        if let Some(value) = op.produces_constant {
+            first.entry(value).or_insert(op);
+        }
+    }
+    first
+}
+
+/// In a straight-line program with only total instructions and in-bounds
+/// accesses, making one already-mandatory load a prerequisite cannot change
+/// which stores have run when execution faults. Prove the addresses from
+/// operands on both admitted ABIs, independently of region annotations.
+fn total_program(graph: &SsaGraph, facts: &ValueFacts, layout: &MemoryLayout) -> bool {
+    let bounds = AddressBounds::compute(graph, facts, layout);
+    graph.ops.iter().all(|op| {
+        if op.trace_id.is_some() || op.packet_address_alternative {
+            return false;
+        }
+        match (op.engine, op.opcode, op.srcs.len()) {
+            (Engine::Load, Opcode::Load | Opcode::Vload, 1) | (Engine::Store, Opcode::Store | Opcode::Vstore, 2) => {
+                let width = if matches!(op.opcode, Opcode::Vload | Opcode::Vstore) { VLEN as i64 } else { 1 };
+                op.srcs
+                    .first()
+                    .and_then(Operand::as_vreg)
+                    .and_then(|reg| bounds.reg(reg))
+                    .and_then(|addr| addr.physical_access(layout, width, &[7, 8]))
+                    .is_some()
+            }
+            (Engine::Load, Opcode::Const | Opcode::ConstChoice, 1)
+            | (Engine::Valu, Opcode::Vbroadcast, 1)
+            | (Engine::Flow, Opcode::AddImm, 2)
+            | (Engine::Valu, Opcode::MultiplyAdd, 3)
+            | (Engine::Flow, Opcode::Vselect | Opcode::Select, 3)
+            | (
+                Engine::Valu | Engine::Alu,
+                Opcode::Add
+                | Opcode::Sub
+                | Opcode::Mul
+                | Opcode::And
+                | Opcode::Or
+                | Opcode::Xor
+                | Opcode::Shl
+                | Opcode::Shr
+                | Opcode::Eq
+                | Opcode::Lt,
+                2,
+            ) => true,
+            _ => false,
+        }
+    })
+}
+
+/// The CP-SAT constant lowerer looks up the first producer tagged with a
+/// numeric value. Prove each selectable scalar encoding in that name space
+/// before using the nominal constants for predicates, addresses or offsets.
+pub(super) fn valid_constant_menus(
+    graph: &SsaGraph,
+    zero: Option<VReg>,
+    facts: &ValueFacts,
+    first: &HashMap<i64, &SsaOp>,
+    allow_uniform_vector_sources: bool,
+) -> bool {
+    let mut proved = HashSet::new();
+    if zero.is_some() && !first.contains_key(&0) {
+        proved.insert(0);
+    }
+    for op in graph.ops {
+        if op.vector_const_alternatives.as_ref().is_some_and(|m| m.iter().any(|e| *e != VecConstEncoding::Broadcast)) {
+            return false;
+        }
+        if op.opcode == Opcode::ConstChoice {
+            let [Operand::Imm(n)] = op.srcs.as_slice() else { return false };
+            let Some(menu) = &op.const_alternatives else { return false };
+            if menu.is_empty()
+                || op.produces_constant != Some(*n)
+                || !menu.iter().all(|encoding| {
+                    if !encoding.dependencies().iter().all(|operand| proved.contains(operand)) {
+                        return false;
+                    }
+                    let word = match *encoding {
+                        ConstEncoding::Load => *n as u32,
+                        ConstEncoding::AddImm { value } if zero.is_some() => value as u32,
+                        ConstEncoding::AddImm { .. } => return false,
+                        ConstEncoding::Add { a_value, b_value } => (a_value as u32).wrapping_add(b_value as u32),
+                        ConstEncoding::Sub { a_value, b_value } => (a_value as u32).wrapping_sub(b_value as u32),
+                        ConstEncoding::Mul { a_value, b_value } => (a_value as u32).wrapping_mul(b_value as u32),
+                        ConstEncoding::Shift { base_value, shift_amount } => {
+                            (base_value as u32).checked_shl(shift_amount.into()).unwrap_or(0)
+                        }
+                    };
+                    word == *n as u32
+                })
+            {
+                return false;
+            }
+        }
+        if let (Some(n), Some(dest)) = (op.produces_constant, op.dest) {
+            // An ALU derive reads the supplier's base scratch word. A
+            // uniform vector supplies the same word when the caller permits it.
+            if (dest.is_scalar() || allow_uniform_vector_sources)
+                && first.get(&n).is_some_and(|&first| std::ptr::eq(first, op))
+                && facts.value(graph, dest).is_some_and(|value| value as u32 == n as u32)
+            {
+                proved.insert(n);
+            }
+        }
+    }
+    true
 }
 
 pub(crate) fn offer(
@@ -59,13 +174,15 @@ fn offer_mode(
     if ctx.ops.iter().any(|op| {
         op.live_out
             || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Barrier)
-            || !valid_operand_kinds(op)
+            || (!valid_operand_kinds(op) && !reserved_zero_vector_equality(op, ctx.zero_vreg))
     }) {
         return Ok(0);
     }
     let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
     if !graph.redefined().is_empty()
-        || ctx.zero_vreg.is_some_and(|z| graph.def_index(z).is_some() || graph.element_of(z).is_some())
+        || ctx
+            .zero_vreg
+            .is_some_and(|z| !z.is_scalar() || graph.def_index(z).is_some() || graph.element_of(z).is_some())
     {
         return Ok(0);
     }
@@ -77,6 +194,10 @@ fn offer_mode(
         .map(|(nodes, batch)| MemoryLayout::problem_with_tree(nodes, batch));
     let constants_layout = MemoryLayout::problem(0);
     let facts = ValueFacts::compute(&graph, ctx.zero_vreg, layout.as_ref().unwrap_or(&constants_layout), &[]);
+    let first = constant_producers(&graph);
+    if !valid_constant_menus(&graph, ctx.zero_vreg, &facts, &first, false) {
+        return Ok(0);
+    }
     let known = |v| facts.value(&graph, v).map(|value| value as u32);
 
     let templates = || ctx.alt_groups.iter().flat_map(|g| g.implementations.iter().flat_map(|imp| &imp.ops));
@@ -125,12 +246,54 @@ fn offer_mode(
             && op.fma_only_deps.is_empty()
             && op.vselect_only_deps.is_empty()
     };
+    // Both encodings read high, low and delta. The consecutive true arm is
+    // the only added/removed input. Its extra ancestry must be pure even if
+    // another store keeps a faulting ancestor mandatory elsewhere.
+    let pure_successor = |upper: VReg, shared: [VReg; 3]| {
+        let mut pending = vec![upper];
+        let mut seen = HashSet::new();
+        while let Some(reg) = pending.pop() {
+            if shared.contains(&reg) || Some(reg) == ctx.zero_vreg || !seen.insert(reg) {
+                continue;
+            }
+            let Some(op) = graph.def_op(reg) else { return false };
+            let literal = graph.const_value(reg).is_some();
+            if !(literal || supported(op, reg) || reserved_zero_vector_equality(op, ctx.zero_vreg))
+                || op.earliest_issue.is_some()
+                || op.trace_id.is_some()
+                || op.keep_live.is_some()
+                || op.packet_address_alternative
+                || op.vector_const_alternatives.is_some()
+                || !op.mem_deps.is_empty()
+                || !op.vselect_only_deps.is_empty()
+                || !op.fma_only_deps.is_empty()
+                || reserved.contains(&op.id)
+                || order_readers.contains(&op.id)
+            {
+                return false;
+            }
+            // ALU encodings of named constants read the first tagged producers
+            // even though their registers are absent from the SSA operand list.
+            for encoding in op.const_alternatives.iter().flatten() {
+                for value in encoding.dependencies() {
+                    if let Some(input) = first.get(&value).and_then(|producer| producer.dest) {
+                        pending.push(input);
+                    } else if value != 0 || ctx.zero_vreg.is_none() || first.contains_key(&0) {
+                        return false;
+                    }
+                }
+            }
+            pending.extend(op.srcs.iter().filter_map(Operand::as_vreg));
+        }
+        true
+    };
     let mut bits = HashSet::new();
     let mut forms = HashMap::<VReg, AffineWord>::new();
     let mut vectors = HashMap::new();
     let mut sums = HashMap::new();
     let sum_key = |a: VReg, b: VReg| (a.min(b), a.max(b));
     let mut sites = Vec::new();
+    let mut select_pairs = Vec::new();
     let affine_ops = if cursor_masks { &[][..] } else { ctx.ops.as_slice() };
     for (index, op) in affine_ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
@@ -151,12 +314,46 @@ fn offer_mode(
                         .get(&sum_key(*base, delta))
                         .copied()
                         .or_else(|| offset.and_then(|d| vectors.get(&form(*base).plus(d)).copied()));
-                    if supplier.is_some() || offset.is_some() {
-                        sites.push(Site { index, bit, base: *base, offset, supplier });
+                    let consecutive = if bits.contains(base) {
+                        vectors
+                            .get(&form(delta).plus(1))
+                            .copied()
+                            .filter(|upper| pure_successor(*upper, [bit, delta, *base]))
+                            .map(|successor| (delta, successor))
+                    } else {
+                        None
+                    };
+                    if supplier.is_some() || offset.is_some() || consecutive.is_some() {
+                        sites.push(Site { index, bit, delta, base: *base, offset, supplier, consecutive });
                         break;
                     }
                 }
             }
+        }
+        let paired_select = || {
+            let (Engine::Flow, Opcode::Vselect, [Operand::VReg(high), Operand::VReg(inner), Operand::VReg(low)]) =
+                (op.engine, op.opcode, op.srcs.as_slice())
+            else {
+                return None;
+            };
+            if !eligible(index, op, dest) || !bits.contains(high) || !bits.contains(low) {
+                return None;
+            }
+            let i = graph.def_index(*inner)?;
+            let source = &ctx.ops[i];
+            let (Engine::Flow, Opcode::Vselect, [Operand::VReg(test), Operand::VReg(yes), Operand::VReg(no)]) =
+                (source.engine, source.opcode, source.srcs.as_slice())
+            else {
+                return None;
+            };
+            (test == low
+                && form(*yes) == form(*no).plus(1)
+                && eligible(i, source, *inner)
+                && pure_successor(*yes, [*high, *no, *low]))
+            .then_some([*high, *no, *low])
+        };
+        if let Some(inputs) = paired_select() {
+            select_pairs.push((index, inputs));
         }
         let value = known(dest).map(|offset| AffineWord { base: None, offset }).or_else(|| {
             match (op.opcode, op.srcs.as_slice()) {
@@ -225,39 +422,74 @@ fn offer_mode(
             &producers,
             &eligible,
             &supplied,
+            &pure_successor,
             &mut groups,
             &mut next_op,
             &mut next_reg,
         );
     }
-    for site in sites {
-        let Some(supplier) = site.supplier else { continue };
-        let op = &ctx.ops[site.index];
-        let dest = op.dest.expect("FMA defines a vector");
+    let mut operation = |op: &SsaOp, engine, opcode, inputs: [VReg; 3]| {
         let output = VReg::vector(next_reg);
-        let mut select = SsaOp::new(
-            next_op,
-            Engine::Flow,
-            Opcode::Vselect,
-            Some(output),
-            [site.bit, supplier, site.base].into_iter().map(Operand::VReg).collect(),
-        );
-        select.source = op.source;
-        select.source_info = op.source_info.clone();
-        select.region = op.region;
-        select.var_type = op.var_type;
-        select.dep_ids = producers(&select.srcs).into_iter().collect();
+        let mut new =
+            SsaOp::new(next_op, engine, opcode, Some(output), inputs.into_iter().map(Operand::VReg).collect());
+        next_op += 1;
+        next_reg += 1;
+        new.source = op.source;
+        new.source_info = op.source_info.clone();
+        new.region = op.region;
+        new.var_type = op.var_type;
+        new.dep_ids = producers(&new.srcs).into_iter().collect();
+        (output, new)
+    };
+    let mut append = |op: &SsaOp, inline: &str, alternate| {
+        let dest = op.dest.expect("a matched calculation defines a vector");
         groups.push(AltGroup {
             inline_ops: vec![op.id],
             outputs: vec![dest],
             address_bindings: Vec::new(),
-            implementations: vec![
-                AltImpl { name: "multiply-add".into(), ops: Vec::new(), outputs: vec![dest] },
-                AltImpl { name: "supplied-vselect".into(), ops: vec![select], outputs: vec![output] },
-            ],
+            implementations: vec![AltImpl { name: inline.into(), ops: Vec::new(), outputs: vec![dest] }, alternate],
         });
-        next_op += 1;
-        next_reg += 1;
+    };
+    let mut total = None;
+    for site in sites {
+        let op = &ctx.ops[site.index];
+        let mut select = |inputs| operation(op, Engine::Flow, Opcode::Vselect, inputs);
+        let alternate = if let Some(supplier) = site.supplier {
+            // A direct supplier can detach a still-live, possibly trapping weight.
+            // Require a real data path or prove the discarded ancestry harmless.
+            let reads_delta = graph.def_op(supplier).is_some_and(|src| {
+                !reserved.contains(&src.id)
+                    && src.opcode == Opcode::Add
+                    && src.srcs.contains(&Operand::VReg(site.delta))
+            });
+            if !pure_successor(supplier, [site.bit, site.delta, site.base])
+                && !*total.get_or_insert_with(|| {
+                    ctx.alt_groups.is_empty() && layout.as_ref().is_some_and(|l| total_program(&graph, &facts, l))
+                })
+            {
+                continue;
+            }
+            if !reads_delta && !pure_successor(site.delta, [site.bit, site.base, supplier]) {
+                continue;
+            }
+            let (out, choose) = select([site.bit, supplier, site.base]);
+            AltImpl { name: "supplied-vselect".into(), ops: vec![choose], outputs: vec![out] }
+        } else if let Some((delta, successor)) = site.consecutive {
+            let (high, inner) = select([site.base, successor, delta]);
+            let (out, mut outer) = select([site.bit, high, site.base]);
+            outer.dep_ids.insert(inner.id);
+            AltImpl { name: "two-vselect".into(), ops: vec![inner, outer], outputs: vec![out] }
+        } else {
+            continue;
+        };
+        append(op, "multiply-add", alternate);
+    }
+    for (index, inputs) in select_pairs {
+        // Only the outer select is substituted. Expansion keeps a shared inner select
+        // live, and can drop one whose last reader switches to the FMA.
+        let op = &ctx.ops[index];
+        let (out, fma) = operation(op, Engine::Valu, Opcode::MultiplyAdd, inputs);
+        append(op, "two-vselect", AltImpl { name: "multiply-add".into(), ops: vec![fma], outputs: vec![out] });
     }
     let count = groups.len() - original_groups;
     if count == 0 {
@@ -491,6 +723,40 @@ mod tests {
                 assert_eq!(ops.last().unwrap().opcode, Opcode::Or);
             }
         }
+    }
+
+    #[test]
+    fn cursor_mask_cannot_retire_a_trapping_bias_ancestor() {
+        let mut ctx = cursor_fixture(2067, true);
+        let index = ctx.ops.iter().rposition(|op| op.opcode == Opcode::Vselect).unwrap();
+        let yes = ctx.ops[index].srcs[1].as_vreg().unwrap();
+        let zero = VReg::vector(ctx.vreg_count);
+        let fault = VReg::vector(ctx.vreg_count + 1);
+        let absorbed = VReg::vector(ctx.vreg_count + 2);
+        let equivalent = VReg::vector(ctx.vreg_count + 3);
+        ctx.vreg_count += 4;
+        let first = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let vector = |id, opcode, dest, inputs: &[VReg]| {
+            SsaOp::new(id, Engine::Valu, opcode, Some(dest), inputs.iter().copied().map(Operand::VReg).collect())
+        };
+        ctx.ops[index].srcs[1] = Operand::VReg(equivalent);
+        ctx.ops.splice(
+            index..index,
+            [
+                vector(first, Opcode::Vbroadcast, zero, &[ctx.zero_vreg.unwrap()]),
+                vector(first + 1, Opcode::Div, fault, &[yes, zero]),
+                vector(first + 2, Opcode::And, absorbed, &[fault, zero]),
+                vector(first + 3, Opcode::Add, equivalent, &[yes, absorbed]),
+            ],
+        );
+        ctx.vreg_def = ctx.ops.iter().filter_map(|op| op.dest.map(|v| (v, op.id))).collect();
+        for op in &mut ctx.ops {
+            op.dep_ids.clear();
+        }
+        compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
+        assert_eq!(offer_cursor_masks(&mut ctx, &[], None).unwrap(), 0);
+        ctx.ops[index + 1].opcode = Opcode::Mul;
+        assert_eq!(offer_cursor_masks(&mut ctx, &[], None).unwrap(), 1);
     }
 
     #[test]
@@ -957,6 +1223,8 @@ mod tests {
             let values = indices + BATCH;
             let mut memory: Vec<u32> = (0..values + BATCH).map(|i| (i as u32).wrapping_mul(37)).collect();
             memory[4..=6].copy_from_slice(&[header as u32, indices as u32, values as u32]);
+            // Exercise a dynamic vector weight whose successor wraps in one lane.
+            memory[header + 8] = u32::MAX;
             let mut expected = memory.clone();
             interp::run(&original, &mut expected).unwrap();
             replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut memory);
@@ -1032,6 +1300,202 @@ mod tests {
                 assert!(scores[0].0 < scores[1].0);
                 assert_eq!(scores[2], scores[0]);
             }
+        }
+    }
+
+    fn digit_fixture(busy: bool, mask: i64, increment: i64, pair: bool) -> PipelineContext {
+        let mut emit = SsaEmitContext::new();
+        emit.reserve_zero_vreg();
+        let tree = header(&mut emit, 4);
+        let values = header(&mut emit, 6);
+        let input = load_vector(&mut emit, tree, MemRegion::Tree, 0);
+        let delta = load_vector(&mut emit, tree, MemRegion::Tree, 8);
+        let one = emit.emit_const_choice(mask);
+        let one = emit.emit_vbroadcast(one);
+        let stride = emit.emit_const_choice(increment);
+        let stride = emit.emit_vbroadcast(stride);
+        let successor = emit.emit_valu(Opcode::Add, delta, stride);
+        let mut mixed = input;
+        for _ in 0..6 {
+            mixed = emit.emit_fma(mixed, delta, input);
+        }
+        let high = emit.emit_valu(Opcode::Lt, mixed, delta);
+        let low = emit.emit_valu(Opcode::And, if busy { input } else { mixed }, one);
+        let result = if pair {
+            let inner = emit.emit_vselect(low, successor, delta);
+            emit.emit_vselect(high, inner, low)
+        } else {
+            emit.emit_fma(high, delta, low)
+        };
+        let mut leaves = vec![result, successor];
+        if busy {
+            for j in 0..6 {
+                let literal = emit.emit_const_choice(13 + j);
+                let salt = emit.emit_vbroadcast(literal);
+                let first = emit.emit_fma(salt, input, high);
+                leaves.push(emit.emit_fma(first, delta, salt));
+            }
+        }
+        while leaves.len() > 1 {
+            leaves = leaves.chunks_exact(2).map(|pair| emit.emit_valu(Opcode::Xor, pair[0], pair[1])).collect();
+        }
+        store_vector(&mut emit, values, MemRegion::Values, 0, leaves[0]);
+        context(emit)
+    }
+
+    #[test]
+    fn consecutive_digits_preserve_order_relative_to_a_shared_fault() {
+        for pair in [false, true] {
+            let mut emit = SsaEmitContext::new();
+            let zero = emit.reserve_zero_vreg();
+            let tree = header(&mut emit, 4);
+            let values = header(&mut emit, 6);
+            let input = load_vector(&mut emit, tree, MemRegion::Tree, 0);
+            let zeros = emit.emit_vbroadcast(zero);
+            let ones = emit.emit_valu(Opcode::Eq, zeros, zeros);
+            let two = emit.emit_valu(Opcode::Add, ones, ones);
+            let three = emit.emit_valu(Opcode::Add, two, ones);
+            let low = emit.emit_valu(Opcode::And, input, ones);
+            let high = emit.emit_valu(Opcode::Lt, two, input);
+            let quotient = emit.emit_valu(Opcode::Div, ones, input);
+            let masked = emit.emit_valu(Opcode::And, quotient, zeros);
+            let upper = emit.emit_valu(Opcode::Add, masked, three);
+            store_vector(&mut emit, values, MemRegion::Values, 0, quotient);
+            store_vector(&mut emit, values, MemRegion::Values, 8, upper);
+            let result = if pair {
+                let inner = emit.emit_vselect(low, upper, two);
+                emit.emit_vselect(high, inner, low)
+            } else {
+                emit.emit_fma(high, two, low)
+            };
+            store_vector(&mut emit, values, MemRegion::Values, 16, result);
+            let mut ctx = context(emit);
+            assert_eq!(offer(&mut ctx, &[], None).unwrap(), 0);
+        }
+    }
+
+    #[test]
+    fn direct_select_cannot_drop_a_faulting_weight() {
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let tree = header(&mut emit, 4);
+        let values = header(&mut emit, 6);
+        let input = load_vector(&mut emit, tree, MemRegion::Tree, 0);
+        let zeros = emit.emit_vbroadcast(zero);
+        let one = emit.emit_valu(Opcode::Eq, zeros, zeros);
+        let two = emit.emit_valu(Opcode::Add, one, one);
+        let three = emit.emit_valu(Opcode::Add, two, one);
+        let fault = emit.emit_valu(Opcode::Div, one, input);
+        let absorbed = emit.emit_valu(Opcode::And, fault, zeros);
+        let delta = emit.emit_valu(Opcode::Add, absorbed, two);
+        let result = emit.emit_fma(one, delta, one);
+        for (i, word) in [three, fault, result].into_iter().enumerate() {
+            store_vector(&mut emit, values, MemRegion::Values, i as i64 * VLEN as i64, word);
+        }
+        let mut ctx = context(emit);
+        assert_eq!(offer(&mut ctx, &[], None).unwrap(), 0);
+    }
+
+    #[test]
+    fn direct_select_cannot_add_a_faulting_supplier() {
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let tree = header(&mut emit, 4);
+        let values = header(&mut emit, 6);
+        let input = load_vector(&mut emit, tree, MemRegion::Tree, 0);
+        let zeros = emit.emit_vbroadcast(zero);
+        let one = emit.emit_valu(Opcode::Eq, zeros, zeros);
+        let two = emit.emit_valu(Opcode::Add, one, one);
+        let three = emit.emit_const_choice(3);
+        let three = emit.emit_vbroadcast(three);
+        let fault = emit.emit_valu(Opcode::Div, one, input);
+        let absorbed = emit.emit_valu(Opcode::And, fault, zeros);
+        let supplier = emit.emit_valu(Opcode::Add, absorbed, three);
+        let result = emit.emit_fma(one, two, one);
+        for (i, word) in [supplier, fault, result].into_iter().enumerate() {
+            store_vector(&mut emit, values, MemRegion::Values, i as i64 * VLEN as i64, word);
+        }
+        let mut ctx = context(emit);
+        assert_eq!(offer(&mut ctx, &[], None).unwrap(), 0);
+    }
+
+    #[test]
+    fn named_constant_operand_preserves_its_fault_dependency() {
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let tree = header(&mut emit, 4);
+        let values = header(&mut emit, 6);
+        let one = emit.emit_const_choice(1);
+        let two = emit.emit_const_choice(2);
+        let divisor = emit.emit_load(tree);
+        let fault = emit.emit_alu(Opcode::Div, one, divisor);
+        let masked = emit.emit_alu(Opcode::And, fault, zero);
+        let named_two = emit.emit_alu(Opcode::Add, masked, two);
+        let named_three = emit.emit_alu(Opcode::Add, named_two, one);
+        let three = emit.emit_const_choice(3);
+        let bit = emit.emit_vbroadcast(one);
+        let upper = emit.emit_vbroadcast(three);
+        let lower = emit.emit_vbroadcast(two);
+        let inner = emit.emit_vselect(bit, upper, lower);
+        let result = emit.emit_vselect(bit, inner, bit);
+        let other = emit.emit_vbroadcast(fault);
+        store_vector(&mut emit, values, MemRegion::Values, 0, other);
+        store_vector(&mut emit, values, MemRegion::Values, 8, result);
+        let mut ctx = context(emit);
+        // ALU encoding for the literal reads the first producer tagged three:
+        // its numeric value is certain, but reaching it requires the division.
+        ctx.ops.iter_mut().find(|op| op.dest == Some(named_three)).unwrap().produces_constant = Some(3);
+        let literal = ctx.ops.iter_mut().find(|op| op.dest == Some(three)).unwrap();
+        literal.const_alternatives.as_mut().unwrap().push(ConstEncoding::Sub { a_value: 3, b_value: 0 });
+        let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
+        let facts = ValueFacts::compute(&graph, ctx.zero_vreg, &MemoryLayout::problem(BATCH), &[]);
+        assert!(valid_constant_menus(&graph, ctx.zero_vreg, &facts, &constant_producers(&graph), false));
+        assert_eq!(offer(&mut ctx, &[], None).unwrap(), 0);
+        ctx.ops.iter_mut().find(|op| op.dest == Some(three)).unwrap().const_alternatives =
+            Some(vec![ConstEncoding::Load]);
+        assert_eq!(offer(&mut ctx, &[], None).unwrap(), 1);
+    }
+
+    #[test]
+    fn conflicting_literal_encodings_cannot_certify_a_predicate() {
+        let mut ctx = digit_fixture(false, 1, 1, true);
+        let one =
+            ctx.ops.iter_mut().find(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(1)).unwrap();
+        one.const_alternatives.as_mut().unwrap().push(ConstEncoding::Sub { a_value: 6, b_value: 4 });
+        assert_eq!(offer(&mut ctx, &[], None).unwrap(), 0);
+    }
+
+    #[test]
+    fn boolean_addend_needs_the_exact_successor() {
+        for (mask, stride, expected) in [(1, 1, 1), (3, 1, 0), (1, 2, 0)] {
+            let mut reverse = digit_fixture(false, mask, stride, true);
+            assert_eq!(offer(&mut reverse, &[], None).unwrap(), expected);
+            let mut ctx = digit_fixture(false, mask, stride, false);
+            assert_eq!(offer(&mut ctx, &[], None).unwrap(), expected);
+            if expected == 1 {
+                let imp = &ctx.alt_groups[0].implementations[1];
+                assert_eq!(imp.name, "two-vselect");
+                assert_eq!(imp.ops.len(), 2);
+                assert!(imp.ops[1].dep_ids.contains(&imp.ops[0].id));
+            }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    #[cfg_attr(not(feature = "deep-tests"), ignore = "matched deterministic schedule experiment")]
+    fn digit_implementations_close_both_resource_controls() {
+        use crate::cpsat_scheduler::CpsatStatus;
+        for (busy, pair) in [(false, false), (true, false), (false, true), (true, true)] {
+            let measures = [Some(0), Some(1), None].map(|fixed| {
+                let ctx = digit_fixture(busy, 1, 1, pair);
+                let ChoiceMeasurement { cycles, selected, status, .. } = measure_choice(ctx, 1, fixed, 3.0, false);
+                assert_eq!(status, CpsatStatus::Optimal);
+                (cycles, selected)
+            });
+            let preferred = usize::from(busy != pair);
+            assert!(measures[preferred].0 < measures[1 - preferred].0, "{measures:?}");
+            assert_eq!(measures[2], measures[preferred]);
         }
     }
 

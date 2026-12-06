@@ -40,6 +40,12 @@ SCOPE_NOTE = "Fewer emitted ops lower it; it is not a bound on the problem."
 PAUSE_BUNDLES = 2
 
 
+def recorded_bound_scope(record):
+    """Older writers unconditionally labeled solver bounds as emission-wide."""
+    scope = record.get("lb_scope")
+    return None if scope == "emission" and record.get("lb_scope_version") != 1 else scope
+
+
 # ----------------------------------------------------------------------------
 # Floor arithmetic (pure functions; unit-tested on hand-made inputs)
 # ----------------------------------------------------------------------------
@@ -173,6 +179,8 @@ def analyze(d, buckets=10):
             "git_sha": d.get("git_sha"),
             "total_ops": len(ops),
             "solver_bound_for_emission": d.get("lb_cycles"),
+            "solver_bound_scope": recorded_bound_scope(d),
+            "solver_bound_scope_version": d.get("lb_scope_version"),
             "peak_live_words": d.get("peak_live_words"),
         },
         "engines": engines,
@@ -439,11 +447,24 @@ def format_report(rep, verbose_rounds=True, scheduled=True):
         )
     if run["solver_bound_for_emission"] is not None:
         lb = run["solver_bound_for_emission"]
-        status = "optimal for this emission" if lb == run["cycles"] else "not proven optimal for this emission"
+        scope = {
+            "emission": "this emission",
+            "greedy_alap_restricted": "the greedy-ALAP-restricted search",
+            "declared_symmetry_restricted": "the declared-symmetry-restricted search",
+            "greedy_alap_and_declared_symmetry_restricted": "the search restricted by both greedy ALAP and declared symmetry",
+            "local_window": "the local scheduling window",
+            "local_window_greedy_alap_restricted": "the local window with greedy ALAP deadlines",
+            "local_window_declared_symmetry_restricted": "the local window with declared symmetry",
+            "local_window_greedy_alap_and_declared_symmetry_restricted": "the local window with greedy ALAP deadlines and declared symmetry",
+        }.get(run.get("solver_bound_scope"), "the recorded model with unspecified scope")
+        verified_scope = run.get("solver_bound_scope_version") == 1 and run.get("solver_bound_scope") is not None
+        status = "proof unverified"
+        if verified_scope:
+            status = "optimal within that scope" if lb == run["cycles"] else "optimality unproven"
         out.append(
-            f"CP-SAT bound for this emission (lb_cycles): {lb} ({status}; not a bound on the problem)"
+            f"CP-SAT bound for {scope} (lb_cycles): {lb} ({status}; not a bound on the problem)"
             if scheduled
-            else f"CP-SAT bound for this emission (lb_cycles): {lb} (not a bound on the problem)"
+            else f"CP-SAT bound for {scope} (lb_cycles): {lb} (not a bound on the problem)"
         )
     sc = rep.get("scratch")
     if sc is not None:
