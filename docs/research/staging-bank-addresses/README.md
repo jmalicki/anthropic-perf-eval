@@ -15,7 +15,7 @@ immediates still needed and replays each candidate. It compares memory
 addresses at every non-relocated access, checks simultaneous stores, and
 requires equal final memory terms and written-address sets under both headers.
 The proof uses the standard initial memory layout, including zeroed indices.
-The output keeps the source calendar.
+Surviving instructions keep their original bundle positions. A position left empty costs zero executed cycles on the frozen machine.
 
 On the archived 887-cycle tape, moving words 54–61 to 72–79 on the seven-word
 ABI retires two of eight FLOW add-immediates. The extended ABI moves both banks

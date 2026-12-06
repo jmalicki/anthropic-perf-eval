@@ -8,10 +8,11 @@ import argparse
 from collections import defaultdict
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from problem import SCRATCH_SIZE, VLEN
-from scripts.output_paths import require_distinct_outputs
 from scripts.research.affine_select_repack import issue, layouts, read_json
 from scripts.research.constant_splat_calendar import digest, operations, source_slots
 from scripts.research.pinned_native_hash_rebinding import Versions
@@ -216,14 +217,25 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    require_distinct_outputs([args.output], inputs=[args.source])
+    if os.path.lexists(args.output):
+        raise FileExistsError(f"output already exists: {args.output}")
     raw = read_json(args.source)
     tape = {"instrs": raw} if isinstance(raw, list) else raw
     changed, receipt = optimize(tape)
-    args.output.write_text(json.dumps(changed["instrs"] if isinstance(raw, list) else changed))
-    print(
-        json.dumps(dict(receipt, cycles=len(changed["instrs"]), input=digest(tape), output=digest(changed)), indent=2)
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent) as tmp:
+        json.dump(changed["instrs"] if isinstance(raw, list) else changed, tmp)
+        tmp.flush()
+        os.link(tmp.name, args.output)
+    # Straight-line validation excludes debug. The frozen machine charges one
+    # cycle for any bundle with an engine key, even if its slot list is empty.
+    receipt.update(
+        input_cycles=sum(map(bool, tape["instrs"])),
+        cycles=sum(map(bool, changed["instrs"])),
+        calendar_positions=len(changed["instrs"]),
+        input=digest(tape),
+        output=digest(changed),
     )
+    print(json.dumps(receipt, indent=2))
 
 
 if __name__ == "__main__":

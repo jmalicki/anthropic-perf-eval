@@ -1,3 +1,10 @@
+import json
+import os
+import sys
+
+import pytest
+
+from scripts.research import rename_staging_bank
 from scripts.research.rename_staging_bank import optimize
 
 
@@ -32,3 +39,31 @@ def test_preserve_an_observed_bank():
     final, receipt = optimize(source)
     assert receipt["candidates_checked"] > 0
     assert final == source
+
+
+def test_cli_counts_executed_cycles(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "source.json"
+    output = tmp_path / "result.json"
+    source.write_text(json.dumps(staging_program(False)))
+    monkeypatch.setattr(sys, "argv", ["rename_staging_bank", str(source), "--output", str(output)])
+    rename_staging_bank.main()
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["calendar_positions"] == receipt["input_cycles"] == 30
+    assert receipt["cycles"] == 22
+
+
+def test_refuse_output_link_created_during_search(tmp_path, monkeypatch):
+    source = tmp_path / "source.json"
+    output = tmp_path / "result.json"
+    data = json.dumps(staging_program(False))
+    source.write_text(data)
+
+    def link_during_search(tape):
+        os.link(source, output)
+        return optimize(tape)
+
+    monkeypatch.setattr(rename_staging_bank, "optimize", link_during_search)
+    monkeypatch.setattr(sys, "argv", ["rename_staging_bank", str(source), "--output", str(output)])
+    with pytest.raises(FileExistsError):
+        rename_staging_bank.main()
+    assert source.read_text() == data
