@@ -1,0 +1,239 @@
+{
+  "active_clocks": 18376,
+  "changed_dates": 4227,
+  "compressed_edges": 98188,
+  "dates_sha256": "10e77f109deae3aa167d7e8feb637c826fb205d8b6df2413c3fc5075dfb150c8",
+  "fixed_endpoint_clocks": 253,
+  "guides": {
+    "initial": {
+      "capacity": {
+        "cumul_alu": {
+          "capacity": 12,
+          "excess_slots": 0,
+          "max_excess": 0,
+          "overloaded_ticks": 0,
+          "peak": 12
+        },
+        "cumul_flow": {
+          "capacity": 1,
+          "excess_slots": 0,
+          "max_excess": 0,
+          "overloaded_ticks": 0,
+          "peak": 1
+        },
+        "cumul_load": {
+          "capacity": 2,
+          "excess_slots": 0,
+          "max_excess": 0,
+          "overloaded_ticks": 0,
+          "peak": 2
+        },
+        "cumul_store": {
+          "capacity": 2,
+          "excess_slots": 0,
+          "max_excess": 0,
+          "overloaded_ticks": 0,
+          "peak": 2
+        },
+        "cumul_valu": {
+          "capacity": 6,
+          "excess_slots": 0,
+          "max_excess": 0,
+          "overloaded_ticks": 0,
+          "peak": 6
+        }
+      },
+      "compressed_spans": {
+        "lag_shortfall": 6287,
+        "maximum_lag_shortfall": 5,
+        "squared_lag_shortfall": 15413,
+        "violations": 3419,
+        "violations_by_engine_pair": {
+          "cumul_alu_to_cumul_alu": 19,
+          "cumul_alu_to_cumul_store": 20,
+          "cumul_alu_to_cumul_valu": 620,
+          "cumul_flow_to_cumul_alu": 1016,
+          "cumul_flow_to_cumul_valu": 352,
+          "cumul_load_to_cumul_alu": 1008,
+          "cumul_load_to_cumul_store": 7,
+          "cumul_valu_to_cumul_alu": 266,
+          "cumul_valu_to_cumul_valu": 111
+        }
+      },
+      "direct_source_rows": {
+        "lag_shortfall": 5052,
+        "maximum_lag_shortfall": 5,
+        "squared_lag_shortfall": 13246,
+        "violations": 2508,
+        "violations_by_engine_pair": {
+          "cumul_alu_to_cumul_alu": 11,
+          "cumul_alu_to_cumul_valu": 40,
+          "cumul_flow_to_cumul_alu": 1016,
+          "cumul_flow_to_cumul_valu": 131,
+          "cumul_load_to_cumul_alu": 1008,
+          "cumul_load_to_cumul_store": 7,
+          "cumul_valu_to_cumul_alu": 266,
+          "cumul_valu_to_cumul_valu": 29
+        }
+      },
+      "earliest_signed_comparator": {
+        "capacity": {
+          "cumul_alu": {
+            "capacity": 12,
+            "excess_slots": 1387,
+            "max_excess": 26,
+            "overloaded_ticks": 299,
+            "peak": 38
+          },
+          "cumul_flow": {
+            "capacity": 1,
+            "excess_slots": 7,
+            "max_excess": 3,
+            "overloaded_ticks": 4,
+            "peak": 4
+          },
+          "cumul_load": {
+            "capacity": 2,
+            "excess_slots": 135,
+            "max_excess": 6,
+            "overloaded_ticks": 52,
+            "peak": 8
+          },
+          "cumul_store": {
+            "capacity": 2,
+            "excess_slots": 0,
+            "max_excess": 0,
+            "overloaded_ticks": 0,
+            "peak": 2
+          },
+          "cumul_valu": {
+            "capacity": 6,
+            "excess_slots": 463,
+            "max_excess": 5,
+            "overloaded_ticks": 293,
+            "peak": 11
+          }
+        },
+        "minimum_radius": 3
+      }
+    },
+    "repaired": {
+      "capacity": {
+        "cumul_alu": {
+          "capacity": 12,
+          "excess_slots": 0,
+          "max_excess": 0,
+          "overloaded_ticks": 0,
+          "peak": 12
+        },
+        "cumul_flow": {
+          "capacity": 1,
+          "excess_slots": 0,
+          "max_excess": 0,
+          "overloaded_ticks": 0,
+          "peak": 1
+        },
+        "cumul_load": {
+          "capacity": 2,
+          "excess_slots": 0,
+          "max_excess": 0,
+          "overloaded_ticks": 0,
+          "peak": 2
+        },
+        "cumul_store": {
+          "capacity": 2,
+          "excess_slots": 0,
+          "max_excess": 0,
+          "overloaded_ticks": 0,
+          "peak": 2
+        },
+        "cumul_valu": {
+          "capacity": 6,
+          "excess_slots": 0,
+          "max_excess": 0,
+          "overloaded_ticks": 0,
+          "peak": 6
+        }
+      },
+      "compressed_spans": {
+        "lag_shortfall": 316,
+        "maximum_lag_shortfall": 3,
+        "squared_lag_shortfall": 342,
+        "violations": 304,
+        "violations_by_engine_pair": {
+          "cumul_alu_to_cumul_valu": 24,
+          "cumul_flow_to_cumul_alu": 20,
+          "cumul_flow_to_cumul_flow": 3,
+          "cumul_flow_to_cumul_valu": 59,
+          "cumul_load_to_cumul_alu": 94,
+          "cumul_valu_to_cumul_alu": 4,
+          "cumul_valu_to_cumul_flow": 8,
+          "cumul_valu_to_cumul_load": 29,
+          "cumul_valu_to_cumul_valu": 63
+        }
+      },
+      "direct_source_rows": {
+        "lag_shortfall": 231,
+        "maximum_lag_shortfall": 3,
+        "squared_lag_shortfall": 253,
+        "violations": 221,
+        "violations_by_engine_pair": {
+          "cumul_alu_to_cumul_valu": 22,
+          "cumul_flow_to_cumul_alu": 20,
+          "cumul_flow_to_cumul_flow": 1,
+          "cumul_flow_to_cumul_valu": 27,
+          "cumul_load_to_cumul_alu": 94,
+          "cumul_valu_to_cumul_alu": 4,
+          "cumul_valu_to_cumul_load": 29,
+          "cumul_valu_to_cumul_valu": 24
+        }
+      },
+      "earliest_signed_comparator": {
+        "capacity": {
+          "cumul_alu": {
+            "capacity": 12,
+            "excess_slots": 341,
+            "max_excess": 21,
+            "overloaded_ticks": 98,
+            "peak": 33
+          },
+          "cumul_flow": {
+            "capacity": 1,
+            "excess_slots": 18,
+            "max_excess": 2,
+            "overloaded_ticks": 14,
+            "peak": 3
+          },
+          "cumul_load": {
+            "capacity": 2,
+            "excess_slots": 70,
+            "max_excess": 6,
+            "overloaded_ticks": 37,
+            "peak": 8
+          },
+          "cumul_store": {
+            "capacity": 2,
+            "excess_slots": 0,
+            "max_excess": 0,
+            "overloaded_ticks": 0,
+            "peak": 2
+          },
+          "cumul_valu": {
+            "capacity": 6,
+            "excess_slots": 183,
+            "max_excess": 5,
+            "overloaded_ticks": 156,
+            "peak": 11
+          }
+        },
+        "minimum_radius": 3
+      }
+    }
+  },
+  "horizon": 882,
+  "point_sha256": "b73372b7aa82a7a878039fc6a61f0ec3f4d2adc55dd74c49f48a0ba492b1228e",
+  "raw_difference_rows": 63810,
+  "shifts": 907,
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "startup_core_lanes": 701
+}

@@ -1,0 +1,3 @@
+{"placement": "fixed", "groups": 32, "banks": 0, "bad": {"fixed valu": 6, "fixed alu": 24, "fixed store": 5}, "responsible": {"31": 11, "30": 12, "29": 12}, "examples": {"fixed valu": [778, [778, "valu", 2], 923, [[748, "valu", 2], 2], [[763, "load", 0], 99]], "fixed alu": [828, [828, "alu", 4], 827, [[609, "valu", 5], 2], [[758, "load", 0], 99]], "fixed store": [880, [880, "store", 1], 1019, [[21, "alu", 3], 0], [[763, "load", 1], 99]]}}
+{"placement": "all_private", "groups": 32, "banks": 6, "bad": {}, "responsible": {}, "examples": {}}
+{"placement": "late_private", "groups": 32, "banks": 6, "bad": {}, "responsible": {}, "examples": {}}

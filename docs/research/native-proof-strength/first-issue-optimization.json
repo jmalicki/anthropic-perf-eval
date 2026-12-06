@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "ortools_version": "9.15.6755",
+  "objective_sense": "minimize",
+  "deterministic_budget_per_arm": 16.0,
+  "parameters": {
+    "num_workers": 1,
+    "random_seed": 0,
+    "max_deterministic_time": 16.0,
+    "absolute_gap_limit": 0,
+    "relative_gap_limit": 0,
+    "mip_compute_true_objective_bound": true
+  },
+  "baseline": {
+    "sha256": "886a923c663f621e15bddde5f5a611783a866fdcd89715df917796b194e5dec7",
+    "status": "FEASIBLE",
+    "objective_kind": "integer",
+    "objective_scaling_exact": null,
+    "incumbent": 883.0,
+    "best_objective_bound": 882.0,
+    "deterministic_time": 16.00114517050489,
+    "branches": 19097,
+    "conflicts": 0
+  },
+  "candidate": {
+    "sha256": "ffaf132f48d30fcbdb3fa6b5ef2458514ae6c204ffb1a0770dbf3c308b19fd9a",
+    "status": "FEASIBLE",
+    "objective_kind": "integer",
+    "objective_scaling_exact": null,
+    "incumbent": 883.0,
+    "best_objective_bound": 882.0,
+    "deterministic_time": 16.00026584032835,
+    "branches": 20050,
+    "conflicts": 0
+  }
+}

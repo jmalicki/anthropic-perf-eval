@@ -28,7 +28,7 @@ struct Expression {
 
 /// Validate the instruction shape independently of the expression key. Loads,
 /// stores, scheduler choices and potentially trapping division are excluded.
-pub(super) fn supported(op: &SsaOp, dest: VReg) -> bool {
+pub(crate) fn supported(op: &SsaOp, dest: VReg) -> bool {
     if op.mem_loc.is_some()
         || op.trace_id.is_some()
         || op.keep_live.is_some()

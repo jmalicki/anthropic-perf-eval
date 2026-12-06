@@ -90,6 +90,9 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             // Not a flag: the plan is the caller's (`tests_tree_access.rs`).
             TransformKind::TreeAccess => {}
             TransformKind::MemoryForward
+            | TransformKind::LoadedAddressField
+            | TransformKind::CollectedFieldSelectDelta
+            | TransformKind::CollectedFieldSelectFma
             | TransformKind::CoalesceLoads
             | TransformKind::MemoryBankSelect
             | TransformKind::MemoryBankSelectForceOne
@@ -98,6 +101,7 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             | TransformKind::RouteLanesBankSites
             | TransformKind::SharedRoute
             | TransformKind::HeaderRead
+            | TransformKind::HeaderLoadForward
             | TransformKind::PointerIncrements => panic!("memory rewrite has no equivalent emission flag"),
             TransformKind::TwoBitPath | TransformKind::AffinePacketAddress | TransformKind::FusedLoadWindow | TransformKind::EarlyBranchBit | TransformKind::EarlySelectBit => {}
             TransformKind::HashTailFold => {}

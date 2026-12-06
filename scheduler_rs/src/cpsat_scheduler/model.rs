@@ -144,6 +144,15 @@ pub(crate) fn makespan_lower_bound(best_objective_bound: f64, objective_scale: O
 }
 
 #[cfg(feature = "cpsat")]
+pub(super) fn makespan_status(solver_status: CpsatStatus, lower: usize, incumbent: usize) -> CpsatStatus {
+    if solver_status == CpsatStatus::Optimal && lower < incumbent {
+        CpsatStatus::Feasible
+    } else {
+        solver_status
+    }
+}
+
+#[cfg(feature = "cpsat")]
 const WALL_BACKSTOP: &str = "wall-clock backstop";
 #[cfg(feature = "cpsat")]
 const EARLY_STOP: &str = "early stop";
@@ -583,6 +592,10 @@ pub fn schedule_ssa_cpsat(
         hint_select_choice_vselect_by_default,
         ref tuning,
     } = config;
+    if tuning.issue_hint_target.is_some() {
+        // Public Rust callers can construct the tuning without the JSON binding's validation.
+        tuning.validate()?;
+    }
 
     let valu_cap: i64 = machine.valu_slots as i64;
     let alu_cap: i64 = machine.alu_slots as i64;
@@ -627,6 +640,15 @@ pub fn schedule_ssa_cpsat(
         }
         _ => None,
     };
+    if let Some(fixed) = hints.fixed_alt_choices {
+        let groups = &alt_exp.as_ref().ok_or("fixed alternative choices require a whole-kernel group solve")?.groups;
+        if fixed.len() != groups.len() || fixed.iter().zip(groups).any(|(&k, group)| k >= group.implementations.len()) {
+            return Err("fixed alternative choices must name one implementation per group".into());
+        }
+        if greedy_hints.is_some() && fixed.iter().any(|&k| k != 0) {
+            return Err("cannot use inline greedy schedules when fixing another implementation".into());
+        }
+    }
     let alt_hints_ext: Option<Vec<i32>> = alt_exp.as_ref().and_then(|e| {
         greedy_hints.map(|h| {
             let mut v = h.to_vec();
@@ -669,6 +691,7 @@ pub fn schedule_ssa_cpsat(
             empty_cycle_count: 0,
             makespan_driven_by_capacity: false,
             lb_cycles: Some(0),
+            lb_scope: "emission",
             eliminated_vbroadcast_ops: HashSet::new(),
             eliminated_vb_to_scalar_producer: HashMap::new(),
             cse_group_results: vec![],
@@ -811,7 +834,8 @@ pub fn schedule_ssa_cpsat(
     // This tightens domains before energetic reasoning for compounding benefit. It is a search
     // restriction rather than a valid bound: only the greedy makespan bounds the optimum, not
     // each op's greedy cycle, so schedules that move an op more than `slack` cycles later are
-    // cut off. tuning.greedy_alap_slack sets the slack (default 15); None leaves ALAP alone.
+    // cut off. tuning.greedy_alap_slack opts into the restriction.
+    let mut greedy_alap_restricted = false;
     let alap = if let (Some(hints), Some(slack)) = (bound_hints, tuning.greedy_alap_slack) {
         let mut tighter_alap = alap;
         let mut tightened_count = 0usize;
@@ -831,7 +855,8 @@ pub fn schedule_ssa_cpsat(
                 }
             }
         }
-        if verbose && tightened_count > 0 {
+        greedy_alap_restricted = tightened_count > 0;
+        if verbose && greedy_alap_restricted {
             eprintln!(
                 "  Greedy-based ALAP tightening: {} ops tightened (slack={})",
                 tightened_count, slack
@@ -1201,7 +1226,13 @@ pub fn schedule_ssa_cpsat(
     let cse_subs = &op_vars.cse_subs;
     // Alternative-group literals and presence (created after every other per-op variable)
     let alt_vars: Option<super::alt_groups::AltVars> =
-        alt_exp.as_ref().map(|e| super::alt_groups::AltVars::create(&mut model, e));
+        alt_exp.as_ref().map(|e| super::alt_groups::AltVars::create(&mut model, e, hints.fixed_alt_choices));
+    if let (Some(vars), Some(fixed)) = (&alt_vars, hints.fixed_alt_choices) {
+        for (g, &k) in fixed.iter().enumerate() {
+            let row = model.add_eq(vars.u[g][k], 1);
+            model.set_constraint_name(row, &format!("fix_alt_{g}_{k}"));
+        }
+    }
     let present_in_hint = |idx: usize| alt_vars.as_ref().is_none_or(|v| v.hinted[idx]);
     let alt_enforce = |model: &mut CpModelBuilder, c: cp_sat::builder::Constraint, idxs: &[usize]| {
         if let Some(v) = &alt_vars {
@@ -1273,6 +1304,14 @@ pub fn schedule_ssa_cpsat(
         }
     }
 
+    if let (Some(expansion), Some(vars)) = (&alt_exp, &alt_vars) {
+        for binding in expansion.address_bindings.values() {
+            let c = model.add_ge(times[binding.reader].issue(), times[binding.producer].visible());
+            model.only_enforce_if(c, [vars.u[binding.group][1]]);
+            model.set_constraint_name(c, &format!("prec_bound_address_{}", binding.reader));
+        }
+    }
+
     // 5-delta. The multiply-add form of a delta SelectChoice reads its delta: it follows the
     // delta's producers (`SsaOp::fma_only_deps`), which the vselect form does not read.
     for (idx, op) in ops.iter().enumerate() {
@@ -1312,6 +1351,7 @@ pub fn schedule_ssa_cpsat(
     // 5b. Symmetry breaking (ordering groups): normally use the canonical order built earlier.
     // When forced modes rule out the greedy schedule, use the final domains to choose an order.
     let rejected_ordering_hint = greedy_hints.is_some() && bound_hints.is_none();
+    let mut declared_symmetry_rows = 0;
     if tuning.symmetry_rows == SymmetryRows::Declared {
         let ordering_pairs = match &symmetry_ordering {
             Some(ord) if !rejected_ordering_hint => {
@@ -1321,6 +1361,7 @@ pub fn schedule_ssa_cpsat(
             _ => super::bounds::build_ordering_pairs_from_bounds(ops, &final_asap, &final_alap, bound_hints),
         };
         let n_ordering = ordering_pairs.len();
+        declared_symmetry_rows += n_ordering;
         let order_source = if bound_hints.is_some() { "greedy" } else { "ALAP" };
         for (i, j) in &ordering_pairs {
             let c = model.add_le(times[*i].issue(), times[*j].issue());
@@ -1410,6 +1451,7 @@ pub fn schedule_ssa_cpsat(
                 n_streams, lex_constraints, lex_source
             );
         }
+        declared_symmetry_rows += lex_constraints;
     }
 
     // 5e. Checked symmetry rows: in each orbit of identical groups, the anchor ops' issue
@@ -2673,6 +2715,16 @@ pub fn schedule_ssa_cpsat(
                 }
             }
         }
+        let address_read_choices: HashMap<(VReg, usize), usize> = alt_exp.as_ref().into_iter()
+            .flat_map(|e| e.address_bindings.values())
+            .map(|b| ((b.owner, b.reader), b.group))
+            .collect();
+        for &(owner, reader) in address_read_choices.keys() {
+            let readers = scratch_readers.entry(owner).or_default();
+            readers.push(reader);
+            readers.sort_unstable();
+            readers.dedup();
+        }
         // Selects that read a value on one form only (the delta on the multiply-add form, the
         // true arm on the vselect form) keep it live only when that form is taken.
         let mut one_form = one_form_readers(ops, &vreg_def_op, hints.vector_group_lanes);
@@ -2689,7 +2741,8 @@ pub fn schedule_ssa_cpsat(
             }
         }
         let always_reads = |vreg, reader: usize| {
-            alt_vars.as_ref().is_none_or(|v| v.presence[reader].is_none())
+            !address_read_choices.contains_key(&(vreg, reader))
+                && alt_vars.as_ref().is_none_or(|v| v.presence[reader].is_none())
                 && match one_form.get(&(vreg, reader)) {
                     None => true,
                     Some(&on_fma) => match times[reader].fma_path() {
@@ -2747,6 +2800,7 @@ pub fn schedule_ssa_cpsat(
                 };
                 readers
                     .iter()
+                    .filter(|&&r| !address_read_choices.contains_key(&(vreg, r)))
                     .filter(|&&r| one_form.get(&(vreg, r)).map_or(true, |&on_fma| hinted_fma(r) == on_fma))
                     .filter_map(|&r| hinted_read_end(r))
                     .chain(dead_end)
@@ -2928,7 +2982,14 @@ pub fn schedule_ssa_cpsat(
                 let alt_def_presence = alt_vars.as_ref().and_then(|v| v.presence[def_idx]);
                 let alt_cond_readers: Vec<(usize, BoolVar)> = readers
                     .iter()
-                    .filter_map(|&r| Some((r, alt_vars.as_ref()?.presence[r]?)))
+                    .filter_map(|&r| {
+                        let vars = alt_vars.as_ref()?;
+                        let guard = address_read_choices
+                            .get(&(*vreg, r))
+                            .map(|&g| vars.u[g][1])
+                            .or(vars.presence[r])?;
+                        Some((r, guard))
+                    })
                     .collect();
                 // Readers that read this value on one form only, with that form (true = FMA).
                 let one_form_here: Vec<(usize, bool)> =
@@ -2968,7 +3029,8 @@ pub fn schedule_ssa_cpsat(
                             let c_off = model.add_eq(LinearExpr::from(t), LinearExpr::default());
                             model.only_enforce_if(c_off, [!p]);
                             model.set_constraint_name(c_off, &format!("scratch_alt_no_read_{}_{}", vreg.id, r));
-                            if let Some(end) = if present_in_hint(r) { hinted_read_end(r) } else { greedy_hints.map(|_| 0) } {
+                            let read_in_hint = present_in_hint(r) && !address_read_choices.contains_key(&(*vreg, r));
+                            if let Some(end) = if read_in_hint { hinted_read_end(r) } else { greedy_hints.map(|_| 0) } {
                                 model.add_hint(t, i64::from(end));
                             }
                             read_ends.push(LinearExpr::from(t));
@@ -4867,8 +4929,8 @@ pub fn schedule_ssa_cpsat(
             let row = model.add_ge(makespan, sb.bound);
             model.set_constraint_name(row, "makespan_ge_projected_headtail");
             eprintln!(
-                "  Projected head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {})",
-                sb.bound, sb.engine.name(), sb.t, sb.q, capacity_lower_bound
+                "  Projected head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {}), window work {}, capacity per cycle {}",
+                sb.bound, sb.engine.name(), sb.t, sb.q, capacity_lower_bound, sb.work, sb.capacity
             );
         }
     } else if !exact_engine_load && tuning.makespan_rows != MakespanRows::None {
@@ -4904,12 +4966,14 @@ pub fn schedule_ssa_cpsat(
         }
         if let Some(sb) = added.static_bound {
             eprintln!(
-                "  Static head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {})",
+                "  Static head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {}), window work {}, capacity per cycle {}",
                 sb.bound,
                 sb.engine.name(),
                 sb.t,
                 sb.q,
-                capacity_lower_bound
+                capacity_lower_bound,
+                sb.work,
+                sb.capacity
             );
         }
         if verbose {
@@ -5034,8 +5098,7 @@ pub fn schedule_ssa_cpsat(
         }
     }
     // Gap limit: default uses scale/3 for faster convergence, but can force 0 for debugging.
-    // Stop when gap <= scale/3: remaining improvement is only in the tie-breaker (sum of completion_cycle).
-    // One extra cycle costs scale in the objective, so scale/3 guarantees we're within ~1 cycle worst case.
+    // The tolerance mostly saves tie-break work, but it can straddle two integer makespans.
     let absolute_gap_limit = if force_zero_gap {
         // Force 0 integral gap for proven optimality (debugging only).
         // This ensures CP-SAT explores all possibilities, including tie-breaker optimizations
@@ -5127,6 +5190,12 @@ pub fn schedule_ssa_cpsat(
     }
 
     // Window probes inspect the original rows. All builder constraint handles have been used.
+    // Discover against the complete original graph before precedence compaction.
+    let fork_join_rows = if tuning.fork_join_lags && window.is_none() && initial_live.is_none() {
+        super::fork_join::discover(model.proto())
+    } else {
+        Vec::new()
+    };
     if tuning.compact_precedence && window.is_none() {
         let started = std::time::Instant::now();
         let removed = super::precedence_compaction::compact_precedence(model.proto_mut());
@@ -5144,6 +5213,33 @@ pub fn schedule_ssa_cpsat(
         model.only_enforce_if(c, guards);
         alt_enforce(&mut model, c, &alt_indices);
         model.set_constraint_name(c, &name);
+    }
+
+    if tuning.flow_pair_bound && window.is_none() {
+        if let Some(bound) = super::flow_pair_bound::discover(model.proto(), makespan.index()) {
+            let row = model.add_ge(makespan, bound.lower);
+            model.set_constraint_name(row, "flow_pair_makespan_lower_bound");
+            if verbose {
+                eprintln!(
+                    "  FLOW pair bound: makespan >= {} ({} pairs, difference-path floor {})",
+                    bound.lower, bound.pairs, bound.path_floor
+                );
+            }
+        }
+    }
+
+    if verbose && !fork_join_rows.is_empty() {
+        eprintln!("  Mandatory fork/join lags: {} rows", fork_join_rows.len());
+    }
+    model.proto_mut().constraints.extend(fork_join_rows);
+
+    // Export-only is an explicit diagnostic path: build the normal model but do not start a solve.
+    if std::env::var_os("CPSAT_EXPORT_ONLY").is_some() {
+        let path = std::env::var("CPSAT_EXPORT_MODEL")
+            .map_err(|_| "CPSAT_EXPORT_ONLY requires CPSAT_EXPORT_MODEL".to_string())?;
+        std::fs::write(&path, prost::Message::encode_to_vec(model.proto()))
+            .map_err(|e| format!("CP-SAT export-only write failed: {e}"))?;
+        return Err("CP-SAT export-only: model written without solving".to_string());
     }
 
     // Optional export of the exact model handed to the solver (CPSAT_EXPORT_MODEL=path), e.g.
@@ -5180,6 +5276,8 @@ pub fn schedule_ssa_cpsat(
     }
     let (num_variables, num_constraints) = (model.proto().variables.len(), model.proto().constraints.len());
     let replay_dir = std::env::var_os("CPSAT_REPLAY_DIR");
+    let whole_program_search = initial_live.is_none() && window.is_none() && !stop_after_first_solution;
+    let mut issue_hint = None;
     let response = if let Some(path) = replay_dir.as_ref() {
         let path = std::path::Path::new(&path);
         let exported = std::fs::read(path.join("model.pb")).map_err(|e| format!("CP-SAT replay model: {e}"))?;
@@ -5216,10 +5314,24 @@ pub fn schedule_ssa_cpsat(
         response.best_objective_bound = 0.0;
         eprintln!("  CP-SAT replay validated {num_variables} fixed values");
         response
+    } else if let Some(target) = tuning.issue_hint_target.filter(|_| whole_program_search) {
+        let target = match target {
+            super::config::IssueHintTarget::Auto => None,
+            super::config::IssueHintTarget::Explicit(n) => Some(i64::from(n)),
+        };
+        let (response, phases) = super::issue_hint::solve(&mut model, makespan.index(), target, &params, verbose)?;
+        issue_hint = Some(phases);
+        response
     } else {
         model.solve_with_parameters(&params)
     };
-    let status: CpsatStatus = response.status().into();
+    let solver_status: CpsatStatus = response.status().into();
+    let lb_cycles = makespan_lower_bound(response.best_objective_bound, objective_scale);
+    let status = if solver_status == CpsatStatus::Optimal {
+        makespan_status(solver_status, lb_cycles, makespan.solution_value(&response) as usize)
+    } else {
+        solver_status
+    };
     let reported_stop = solve_stop(
         status,
         response.deterministic_time,
@@ -5229,6 +5341,8 @@ pub fn schedule_ssa_cpsat(
     );
     let stop = if replay_dir.is_some() {
         "fixed replay"
+    } else if status != solver_status {
+        "objective gap limit"
     } else if reported_stop == EARLY_STOP && stop_after_first_solution && status == CpsatStatus::Feasible {
         "first solution"
     } else {
@@ -5240,6 +5354,7 @@ pub fn schedule_ssa_cpsat(
         wall_secs: response.wall_time,
         deterministic_time: response.deterministic_time,
         stop: stop.to_string(),
+        issue_hint,
     };
     super::window::LAST_SOLVE.set(Some((solve_stats.clone(), status)));
     if window.is_some() {
@@ -5475,7 +5590,7 @@ pub fn schedule_ssa_cpsat(
 
             // Build schedule constraints once (same as CP-SAT; used for active-set binding list and bulk-move).
             // Use final_asap/final_alap so exported Domain bounds match the cycle var domains the solver used.
-            let schedule_constraints = crate::schedule_constraints::build_ssa_schedule_constraints(
+            let mut schedule_constraints = crate::schedule_constraints::build_ssa_schedule_constraints(
                 ops,
                 &op_id_to_idx,
                 &final_asap,
@@ -5486,6 +5601,21 @@ pub fn schedule_ssa_cpsat(
                 &select_fma_op_ids,
                 horizon as i32,
             );
+
+            if let (Some(expansion), Some(vars)) = (&alt_exp, &alt_vars) {
+                for binding in expansion.address_bindings.values() {
+                    if vars.u[binding.group][1].solution_value(&response)
+                        && !ops[binding.reader].dep_ids.contains(&ops[binding.producer].id)
+                    {
+                        schedule_constraints.push(crate::schedule_constraints::ScheduleConstraint::Precedence {
+                            consumer_idx: binding.reader,
+                            dep_idx: binding.producer,
+                            result_offset: 1,
+                            dep_is_shifted: false,
+                        });
+                    }
+                }
+            }
 
             // Makespan active set: which constraints are binding at the solution (hold with equality).
             if verbose {
@@ -5791,18 +5921,21 @@ pub fn schedule_ssa_cpsat(
                 }
             }
 
-            let (best_bound, gap) = if status == CpsatStatus::Optimal {
-                (actual_makespan as f64, 0.0)
-            } else {
-                let best = response.objective_value;
-                let bound = response.best_objective_bound;
-                let gap_val = if best > 0.0 {
-                    (best - bound).abs() / best
-                } else {
-                    0.0
-                };
-                (bound, gap_val)
+            let lb_scope = match (
+                window.is_some() || issue_calendar.is_some(),
+                greedy_alap_restricted,
+                declared_symmetry_rows > 0,
+            ) {
+                (true, true, true) => "local_window_greedy_alap_and_declared_symmetry_restricted",
+                (true, true, false) => "local_window_greedy_alap_restricted",
+                (true, false, true) => "local_window_declared_symmetry_restricted",
+                (true, false, false) => "local_window",
+                (false, true, true) => "greedy_alap_and_declared_symmetry_restricted",
+                (false, true, false) => "greedy_alap_restricted",
+                (false, false, true) => "declared_symmetry_restricted",
+                (false, false, false) => "emission",
             };
+            let gap = (actual_makespan as usize).saturating_sub(lb_cycles) as f64 / f64::from(actual_makespan.max(1));
 
             // Alternative groups: the choice, and the post-solve checks on the program it resolves
             // to (absent ops without a cycle, edges and reads of absent ops dropped).
@@ -5820,7 +5953,8 @@ pub fn schedule_ssa_cpsat(
                     ops.iter().zip(&alt_present).filter(|(_, p)| !**p).map(|(o, _)| o.id).collect();
                 alt_view_ops = ops
                     .iter()
-                    .map(|o| {
+                    .enumerate()
+                    .map(|(index, o)| {
                         let mut o = o.clone();
                         if absent_ids.contains(&o.id) {
                             o.dep_ids.clear();
@@ -5832,6 +5966,12 @@ pub fn schedule_ssa_cpsat(
                             o.vselect_only_deps.retain(|d| !absent_ids.contains(d));
                             o.fma_only_deps.retain(|d| !absent_ids.contains(d));
                             o.mem_deps.retain(|(d, _)| !absent_ids.contains(d));
+                            if let Some(binding) = alt_exp.as_ref().and_then(|exp| exp.address_bindings.get(&index)) {
+                                if alt_resolution.as_ref().is_some_and(|res| res.chosen[binding.group] == 1) {
+                                    o.srcs[0] = Operand::VReg(binding.field);
+                                    o.dep_ids.insert(ops[binding.producer].id);
+                                }
+                            }
                         }
                         o
                     })
@@ -5847,7 +5987,13 @@ pub fn schedule_ssa_cpsat(
                     .iter()
                     .filter(|(_, d, _, _)| alt_present[*d])
                     .map(|(v, d, r, dl)| {
-                        (*v, *d, r.iter().copied().filter(|&x| alt_present[x]).collect(), dl.clone())
+                        let readers = r.iter().copied().filter(|&x| {
+                            alt_present[x] && alt_exp.as_ref()
+                                .and_then(|exp| exp.address_bindings.get(&x))
+                                .filter(|binding| binding.owner == *v)
+                                .is_none_or(|binding| alt_resolution.as_ref().is_some_and(|res| res.chosen[binding.group] == 1))
+                        }).collect();
+                        (*v, *d, readers, dl.clone())
                     })
                     .collect()
             };
@@ -5929,8 +6075,8 @@ pub fn schedule_ssa_cpsat(
                     &select_choice_encoding,
                 );
                 eprintln!(
-                    "SSA CP-SAT result: {} cycles (best_bound: {:.1}), status {:?}, gap {:.2}%, time {:.2}s",
-                    actual_makespan, best_bound, status, gap * 100.0, solve_time
+                    "SSA CP-SAT result: {} cycles (best_bound: {:.1}), status {:?}, gap {:.2}%, time {:.2}s, bound scope {}",
+                    actual_makespan, lb_cycles as f64, status, gap * 100.0, solve_time, lb_scope
                 );
                 // One-line active set summary for debugging (full "[Makespan active set]" is printed earlier).
                 {
@@ -6025,12 +6171,6 @@ pub fn schedule_ssa_cpsat(
             let out_makespan = actual_makespan as usize;
             let out_empty_count = empty_count;
 
-            let lb_cycles = if status == CpsatStatus::Optimal {
-                Some(out_makespan)
-            } else {
-                Some(makespan_lower_bound(response.best_objective_bound, objective_scale))
-            };
-
             Ok(Some(SsaCpsatResult {
                 cycle_assignments: out_cycle_assignments,
                 makespan: out_makespan,
@@ -6044,7 +6184,8 @@ pub fn schedule_ssa_cpsat(
                 select_choice_encoding,
                 empty_cycle_count: out_empty_count,
                 makespan_driven_by_capacity: (out_makespan as i64) == capacity_lower_bound,
-                lb_cycles,
+                lb_cycles: Some(lb_cycles),
+                lb_scope,
                 eliminated_vbroadcast_ops,
                 eliminated_vb_to_scalar_producer,
                 cse_group_results,

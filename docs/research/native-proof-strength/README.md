@@ -1,8 +1,28 @@
 # Native 883 fixed-model proof strength
 
+The [reduced compiler choice-clock calibration](../reduced-choice-clock/README.md) measures the same source-implied clock projection family on a separately proved small prefix model; it found no proof-effort benefit there.
+
 **The optimum of this exported native model is either 882 or 883 cycles.** Its source run scheduled 883 with a lower bound of 880. The source model keeps its existing instruction choices, scratch cumulative, precedences and engine capacities. The checks here prove that makespans of 880 and 881 cannot fit its arithmetic work. The 882 cutoff remains open.
 
 The archived model came from the control arm of the factored shallow-address study using the reserve 883 recipe. It has 71,133 variables, 345,127 constraints and an uncompressed SHA-256 of `2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7`. The separate 880-cycle physical compiler tape uses a different graph and remains a valid full-size incumbent. [Native control](https://github.com/jmalicki/anthropic-perf-eval/pull/512) · [Physical 880](https://github.com/jmalicki/anthropic-perf-eval/pull/506)
+
+A pair of unconditional resource constraints now exposes the 882 lower bound directly on the original optimization variables. At the same 16-deterministic-unit budget, the source returned 883 with a lower bound of 880, and the two-row model returned 883 with a lower bound of 882. At 882 the incumbent must change its instruction mix, because every 882-cycle solution requires at least 905 vector-to-scalar shifts and the incumbent uses 904. [Derivation and matched full-model measurements](global-service.md)
+
+The same conservation argument raises the reported bound from 878 to 882 on a separately emitted 16-round reserve variant. The three-round control already has a stronger lower bound than these short windows can certify. [Transfer checker and matched measurements](transfer-service.md)
+
+The total shift count also connects decisions at opposite ends of this schedule. In an 882-cycle root probe with the same four terminal stores as the reference, missing one vector opportunity at startup can spend the last available slot. Accounting for that vacancy fixes eight named terminal instruction modes before branching. Separate queries leave every store date and mode free to test whether the stronger deductions help decide the zero-slack case. [Native choices, proof and paired probes](saturated-drain.md)
+
+The drain capacity also admits a bound before any store owner is selected. Five linear constraints count the terminal instructions that remain in vector mode. With 905 shifts and zero optional vectors at 882 cycles, four distinct owners need their short-path vector and at least two need all three vectors. [Free-owner projection and matched native probes](terminal-owner-prices.md)
+
+A third original-variable constraint couples scalar and vector service across the entire schedule. It proves that at 882 cycles the shift count plus optional vector choices is at most 919. The derivation uses positive precedence paths inside each possible final store and a four-tick startup bound. A separate scalar-only row caps the shift count at 915 regardless of optional vector choices. [All-horizon inequality and full-model decision](priced-service.md)
+
+At 882 cycles, the first mandatory LOAD must issue by tick 2. Selecting at least four optional vectors forces it to tick 0. Two source-derived constraints expose this connection to CP-SAT on the original clock and mode variables. [Weighted downstream work and five-tick startup proof](load-startup.md)
+
+Binding the original vector service floor forces the first mandatory LOAD to tick zero across the original makespan domain. [Conditional launch service and matched roots](conditional-launch.md)
+
+A model-wide [optional ALU window census and objective comparison](optional-windows.md) checks which hidden timing implications survive unconditional source paths and whether exposing them helps close the last cycle.
+
+On the five-round batch-32 export, 32 mandatory LOAD issues share an interior window. A single source-derived capacity row exposes the known 79-cycle lower bound to the unrestricted optimizer. [LOAD window certificate and matched objective comparison](mandatory-issue-window.md)
 
 ## What the model already implies
 
@@ -179,6 +199,8 @@ python "$study/startup_signatures.py" "$study/native-control.pb.gz" --horizon 88
 python "$study/startup_clipped.py" "$study/native-control.pb.gz" --horizon 882 --width 3 --target 75 --without-choices --budget 3
 ```
 
+The [middle vacancy and terminal-store study](middle-vacancies.md) combines the startup and drain proofs to derive a rounded store-count inequality and whole-middle ALU and VALU occupancy requirements.
+
 ## Which full native calendars coexist at 882
 
 Two complete variable assignments at 882 satisfy every original row except the full ALU and VALU cumulatives. They satisfy the original FLOW calendar, FLOW no-overlap, STORE, LOAD and scratch cumulatives, all precedence and encoding constraints, and both endpoint arithmetic capacities. The projected model also retains the certified startup, drain and optional-mode inequalities. Scratch peaks at 1,469 of 1,535 in both assignments. Each assignment fails the original ALU and VALU capacities in the middle, so feasibility of the full native model remains open. [Archived assignments](joint-flow-witness.json.gz) · [Completion and row-replay receipts](joint-flow-receipt.json)
@@ -234,3 +256,8 @@ export PYTHONPATH=packages/cpsat_lab:.
 python -m scripts.build_slot run --slot S --who prefix-service-long --purpose 'full native objective' \
   --minutes 25 -- python "$study/prefix_service_long.py" "$study/native-control.pb.gz" "$scratch/proof64" --budget 64
 ```
+
+The [expanded affine-select export](../native-affine-expanded/README.md) has a
+separately source-bound 882 floor and mode-aware accounting. Its changed graph
+and endpoint ownership mean the earlier restricted 882 floor cannot simply be
+transferred to it.

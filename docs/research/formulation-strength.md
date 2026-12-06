@@ -4,6 +4,12 @@ For a change to the scheduling model, pick a decision the incumbent leaves open,
 
 The profiler lives in [CP-SAT Lab](../../packages/cpsat_lab/README.md), an independently installable Python package. The commands below use the repository entry point. The package also accepts live models and includes a service-allocation example with a known missing deduction.
 
+## Compare the compiler stages on the same program
+
+For a program rewrite, start with canonical SSA and record the structural match, its legality conditions, and the observable behavior it preserves. Reschedule the original graph with its instruction choices fixed. Then reschedule the transformed graph under the same target, scratch limits and objective. A third arm that offers the original and transformed implementations to the scheduler measures the benefit of instruction selection. This distinguishes the value of rewriting the program from the value of scheduling an unchanged program better. Record graph size and live ranges alongside the schedules, since removing arithmetic can extend a shared value's lifetime. [Program transformation pipeline](../TRANSFORM_PIPELINE_DESIGN.md) · [Reduced comparison ladder](reduced-ladder.md)
+
+For a scheduling formulation, keep the program and available implementations identical. Record the schedule the optimizer found from the ordinary hint, the lower bound it proved, and the total deterministic effort through every solve in the pipeline. State the graph and free choices covered by each bound. A replayed incumbent can pass between stages when it satisfies the receiving model. A bound can pass when its proof covers every choice in that model. A second program shape tests whether a deduction transfers; a different workload tests whether the compiler mechanism generalizes beyond this benchmark. [Staged optimization experiment](native-proof-strength/staged-compiler-proof.md)
+
 ## Measure deductions before search
 
 Export both models as binary `CpModelProto` files. Use common names for variables with the same meaning in both exports. An operation index has this property only if it denotes the same operation in both graphs. Run the steps below with the repository Python and solver slot S. The first invocation measures presolve. The second also loads the model and requests root propagation with one encoding decision fixed. Variable 884 is an example from the native 883 control.

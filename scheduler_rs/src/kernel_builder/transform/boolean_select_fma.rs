@@ -33,7 +33,7 @@ fn scalar_affine(op: &SsaOp, dest: VReg, form: impl Fn(VReg) -> Affine) -> Affin
     }
 }
 
-fn boolean_definition(op: &SsaOp, is_bit: impl Fn(VReg) -> bool) -> bool {
+pub(super) fn boolean_definition(op: &SsaOp, is_bit: impl Fn(VReg) -> bool) -> bool {
     match (op.engine, op.opcode, op.srcs.as_slice()) {
         (
             Engine::Alu | Engine::Valu,
@@ -157,6 +157,7 @@ pub(crate) fn offer_boolean_select_fma(ctx: &mut PipelineContext, first_vreg: u3
         groups.push(AltGroup {
             inline_ops: vec![op.id],
             outputs: vec![dest],
+            address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "vselect".into(), ops: Vec::new(), outputs: vec![dest] },
                 AltImpl { name: "affine-fma".into(), ops: vec![fma], outputs: vec![out] },
@@ -209,6 +210,8 @@ mod tests {
     use super::*;
     use crate::cpsat_scheduler::alt_groups::{Expansion, Optional};
     use crate::kernel_builder::pipeline::PipelineConfig;
+    #[cfg(feature = "cpsat")]
+    use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
 
     fn fixture(mask: u32, selects: i64, shared_selects: i64) -> PipelineContext {
@@ -373,55 +376,91 @@ mod tests {
     }
 
     #[cfg(feature = "cpsat")]
-    fn replay_lowered_fixture(ops: &[crate::types::Op], memory: &mut [u32]) {
-        use crate::types::{SlotVal, VLEN};
-        use std::collections::BTreeMap;
+    #[test]
+    fn affine_ssa_fixed_instructions_and_open_offers_are_rescheduled_exactly() {
+        use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SymmetryRows};
+        use crate::kernel_builder::pipeline::passes::{
+            AssignAddressesPass, ComputeBoundsPass, CpSatSchedulePass, FilterDeadStoresPass, GreedySchedulePass,
+            LowerToOpsPass,
+        };
+        use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+        use crate::types::VLEN;
 
-        let mut bundles = BTreeMap::<_, Vec<_>>::new();
-        for op in ops {
-            bundles.entry(op.cycle).or_default().push(op);
-        }
-        let mut scratch = vec![0u32; crate::kernel_builder::config::SCRATCH_SIZE];
-        for bundle in bundles.values() {
-            let input = scratch.clone();
-            for op in bundle {
-                let SlotVal::Str(name) = &op.slot[0] else { panic!("missing opcode") };
-                let arg = |i| match op.slot[i] {
-                    SlotVal::Int(x) => x as usize,
-                    _ => panic!("expected operand"),
-                };
-                let d = arg(1);
-                let lanes = if matches!(op.engine, Engine::Valu | Engine::Store)
-                    || matches!(name.as_str(), "vload" | "vselect")
-                {
-                    VLEN
-                } else {
-                    1
-                };
-                for lane in 0..lanes {
-                    let value = match name.as_str() {
-                        "const" => arg(2) as u32,
-                        "load" | "vload" => memory[input[arg(2)] as usize + lane],
-                        "vbroadcast" => input[arg(2)],
-                        "-" => input[arg(2) + lane].wrapping_sub(input[arg(3) + lane]),
-                        "&" => input[arg(2) + lane] & input[arg(3) + lane],
-                        "multiply_add" => {
-                            input[arg(2) + lane].wrapping_mul(input[arg(3) + lane]).wrapping_add(input[arg(4) + lane])
-                        }
-                        "vselect" => {
-                            let src = if input[arg(2) + lane] != 0 { arg(3) } else { arg(4) };
-                            input[src + lane]
-                        }
-                        "vstore" => {
-                            memory[input[d] as usize + lane] = input[arg(2) + lane];
-                            continue;
-                        }
-                        _ => panic!("unexpected lowered fixture instruction {name}"),
-                    };
-                    scratch[d + lane] = value;
-                }
+        const OUTPUTS: usize = 10;
+        let solve = |open: bool| {
+            let mut ctx = fixture(1, OUTPUTS as i64, 0);
+            ctx.config.compiler.enable_valu_shift = false;
+            ctx.config.cpsat = Some(CpSatPipelineConfig {
+                const_choice_mode: ConstChoiceMode::ForceLoad,
+                force_zero_gap: true,
+                deterministic_time_limit: Some(1.0),
+                verbose: false,
+                tuning: CpsatTuning {
+                    workers: 1,
+                    random_seed: Some(0),
+                    objective: CpsatObjective::Makespan,
+                    greedy_alap_slack: None,
+                    symmetry_rows: SymmetryRows::None,
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+            ctx.run_pass(&ComputeBoundsPass).unwrap();
+            ctx.run_pass(&GreedySchedulePass).unwrap();
+            let hint: Vec<_> = ctx.ops.iter().map(|op| op.cycle).collect();
+            assert!(hint.iter().all(|&cycle| cycle >= 0));
+            if open {
+                assert_eq!(offer_boolean_select_fma(&mut ctx, 0).unwrap(), OUTPUTS);
             }
-        }
+            ctx.run_pass(&CpSatSchedulePass).unwrap();
+            let makespan = ctx.final_metrics.cycles;
+            let diagnostics = ctx.cpsat_extra.as_ref().unwrap();
+            let (stats, status) = diagnostics.solve.as_ref().unwrap();
+            assert_eq!(*status, CpsatStatus::Optimal);
+            assert_eq!(diagnostics.lb_cycles, Some(makespan));
+            let scratch = diagnostics.cpsat_scratch_budget.unwrap();
+            assert!(scratch > 0);
+            let deterministic_time = stats.deterministic_time;
+            let alternatives = ctx.ops.iter().filter(|op| op.opcode == Opcode::MultiplyAdd).count();
+            ctx.run_pass(&FilterDeadStoresPass).unwrap();
+            ctx.compute_accounting();
+            ctx.run_pass(&AssignAddressesPass).unwrap();
+            ctx.run_pass(&LowerToOpsPass).unwrap();
+            let lowered = ctx.lowered_ops.as_ref().unwrap();
+            assert_eq!(lowered.iter().map(|op| op.cycle).max().unwrap() as usize + 1, makespan);
+            let mut slots = HashMap::new();
+            for op in lowered {
+                let count = slots.entry((op.cycle, op.engine)).or_insert(0);
+                *count += 1;
+                assert!(*count <= op.engine.slot_limit());
+            }
+
+            for seed in [0u32, 17, 5, u32::MAX - 2] {
+                let mut actual: Vec<u32> =
+                    (0..(OUTPUTS + 2) * VLEN).map(|i| seed.wrapping_add((i as u32).wrapping_mul(0x9e3779b9))).collect();
+                let mut expected = actual.clone();
+                let base = actual[0];
+                let expected_lanes: Vec<_> = actual[..VLEN]
+                    .iter()
+                    .map(|&word| if word & 1 == 1 { base.wrapping_sub(6) } else { base })
+                    .collect();
+                for record in expected[VLEN..(OUTPUTS + 1) * VLEN].chunks_exact_mut(VLEN) {
+                    record.copy_from_slice(&expected_lanes);
+                }
+                replay_lowered_fixture(lowered, &mut actual);
+                assert_eq!(actual, expected, "full-memory semantics at seed {seed}, offers={open}");
+            }
+            eprintln!(
+                "affine SSA offers={open} chosen={alternatives} makespan={makespan} scratch={scratch} det_time={deterministic_time:.9}"
+            );
+            (makespan, hint, scratch)
+        };
+
+        let (fixed, fixed_hint, fixed_scratch) = solve(false);
+        let (open, open_hint, open_scratch) = solve(true);
+        assert_eq!(fixed_hint, open_hint);
+        assert_eq!(fixed_scratch, open_scratch);
+        assert_eq!((fixed, open), (15, 9));
     }
 
     #[test]

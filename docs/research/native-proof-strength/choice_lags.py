@@ -110,16 +110,20 @@ def add_optional_budget(model, optional, budget, guard):
     return unit, upper
 
 
-def certify_middle(raw, horizon):
-    proof = certify_cut(raw, horizon)
+def strengthened_middle_issues(raw, horizon):
+    """Bound native active issue clocks using disjunctive consumer deadlines."""
     capped = cp_model_pb2.CpModelProto.FromString(raw)
     objective_cap(capped, horizon)
     booleans = {i for i, var in enumerate(capped.variables) if list(var.domain) == [0, 1]}
     lag_counts = add_choice_lags(capped, booleans)
-    alternatives = consumer_disjunctions(capped, booleans)
     _, _, bounds, _, _, conditional = tighten(capped)
-    issues = resource_issues(capped, bounds, conditional)
-    n = len(capped.variables)
+    return capped, issues_with_consumer_deadlines(capped, booleans, bounds, conditional), lag_counts
+
+
+def issues_with_consumer_deadlines(model, booleans, bounds, conditional):
+    alternatives = consumer_disjunctions(model, booleans)
+    issues = resource_issues(model, bounds, conditional)
+    n = len(model.variables)
     strengthened = []
     for issue in issues:
         end = n + issue.start
@@ -129,6 +133,12 @@ def certify_middle(raw, horizon):
             deadline = min(deadline, latest)
         strengthened.append(replace(issue, deadline=deadline))
 
+    return strengthened
+
+
+def certify_middle(raw, horizon):
+    proof = certify_cut(raw, horizon)
+    capped, strengthened, lag_counts = strengthened_middle_issues(raw, horizon)
     optional = interior_optional_work(strengthened, 3, horizon - 3)
     old = proof["optional"]
     require(all(optional[lit] >= value for lit, value in old.items()), "lost a previous middle charge")

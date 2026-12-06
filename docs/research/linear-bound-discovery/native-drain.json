@@ -1,0 +1,32 @@
+{
+  "source_sha256": "488a6deea03122f894009edb05274efece3964fca92d53f173602712b739c5ef",
+  "row_pattern": "verified_startup_core_upper|credit_covers_interior_shortfall",
+  "target": 71356,
+  "name": "arithmetic_drain_credit_882",
+  "source_lower": 0,
+  "bound": 21,
+  "input_sides": 3,
+  "max_pairs": 10000,
+  "pairs_tried": 2,
+  "pair_budget_reached": false,
+  "guards": [
+    71323
+  ],
+  "rhs": 21,
+  "target_coefficient": 1,
+  "residual_variables": 323,
+  "sides": [
+    {
+      "row": 345607,
+      "name": "credit_covers_interior_shortfall",
+      "side": "lower",
+      "weight": 1
+    },
+    {
+      "row": 349577,
+      "name": "verified_startup_core_upper",
+      "side": "upper",
+      "weight": 1
+    }
+  ]
+}

@@ -13,7 +13,7 @@ from endpoint import WEIGHT, objective_cap, read_model, require, tighten
 from prefix import CAPACITY, task_list
 
 
-def clipped_projection(source, width, target, use_choices):
+def clipped_projection(source, width, target, use_choices, vector_only=False, *, artifacts=None):
     require(width > 1, "clipping must preserve Boolean clock values")
     _, _, bounds, ordinary, guarded, _ = tighten(source)
     n = len(source.variables)
@@ -102,7 +102,10 @@ def clipped_projection(source, width, target, use_choices):
             bins[engine, tick].append(at)
         model.add(sum(positions) == present)
         if engine in WEIGHT and (guard is None or charges[guard] == charges[~guard]):
-            workload.extend(WEIGHT[engine] * at for at in positions)
+            if not vector_only:
+                workload.extend(WEIGHT[engine] * at for at in positions)
+            elif engine == "cumul_valu":
+                workload.extend(positions)
     for resource, entries in intervals.items():
         model.add_cumulative(entries, [1] * len(entries), CAPACITY[resource])
 
@@ -154,13 +157,15 @@ def clipped_projection(source, width, target, use_choices):
                 model.add(sum(bit(j) for j in row.linear.vars) == 1)
                 exact.append(i)
     model.add(sum(workload) >= target)
+    if artifacts is not None:
+        artifacts.update(bins=bins, workload=workload, choices=choices)
     return model, exact
 
 
-def check(raw, horizon, width, target, use_choices, budget):
+def check(raw, horizon, width, target, use_choices, budget, vector_only=False):
     source = cp_model_pb2.CpModelProto.FromString(raw)
     objective_cap(source, horizon)
-    model, rows = clipped_projection(source, width, target, use_choices)
+    model, rows = clipped_projection(source, width, target, use_choices, vector_only)
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 0
@@ -172,7 +177,7 @@ def check(raw, horizon, width, target, use_choices, budget):
         source_sha256=hashlib.sha256(raw).hexdigest(),
         horizon=horizon,
         width=width,
-        minimum_core_work=target,
+        **({"minimum_core_vectors": target} if vector_only else {"minimum_core_work": target}),
         exact_one_source_rows=rows,
         variables=len(model.proto.variables),
         constraints=len(model.proto.constraints),
@@ -191,11 +196,20 @@ def main():
     p.add_argument("--width", type=int, required=True)
     p.add_argument("--target", type=int, required=True)
     p.add_argument("--budget", type=float, default=3)
+    p.add_argument("--vector-only", action="store_true", help="count compulsory VALU issues")
     p.add_argument("--without-choices", action="store_true")
     args = p.parse_args()
     print(
         json.dumps(
-            check(read_model(args.source), args.horizon, args.width, args.target, not args.without_choices, args.budget)
+            check(
+                read_model(args.source),
+                args.horizon,
+                args.width,
+                args.target,
+                not args.without_choices,
+                args.budget,
+                args.vector_only,
+            )
         )
     )
 

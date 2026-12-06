@@ -166,6 +166,12 @@ pub mod bounds;
 pub mod model;
 pub(crate) mod op_times;
 #[cfg(feature = "cpsat")]
+mod flow_pair_bound;
+#[cfg(feature = "cpsat")]
+mod fork_join;
+#[cfg(feature = "cpsat")]
+mod issue_hint;
+#[cfg(feature = "cpsat")]
 mod precedence_compaction;
 pub(crate) mod makespan_rows;
 pub(crate) mod resource_bounds;
@@ -180,7 +186,7 @@ mod tests;
 pub use config::{
     ConstChoiceMode, CpsatLaneModel, CpsatObjective, CpsatStatus, CpsatTuning,
     ChoiceCountRow, ChoiceRestrictions, CumulativePropagator, MakespanRows, SymmetryRows,
-    OptionalConstraintGroup,
+    IssueHintTarget, OptionalConstraintGroup,
     ScratchTime, SelectChoiceMode, ValuShiftMode,
 };
 pub use legacy::{compute_asap, compute_alap};

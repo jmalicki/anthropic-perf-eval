@@ -22,9 +22,17 @@ print(json.dumps(result, indent=2))
 
 Both service capacity models attain and prove the same maximum of two jobs. The candidate adds an implied upper bound. On this small instance both solves can finish during presolve. [Service capacity example](../examples/service_capacity.py)
 
+## Diagnose a persistent optimality gap
+
+Treat failure to close a reproducible optimization gap as a formulation bug to investigate. For minimization, record the best feasible objective and the strongest justified lower bound on the same set of choices. A weak lower bound can leave inferior implementations in search. A strong lower bound can also coexist with difficulty finding a schedule that attains it. Measure both outcomes at matched deterministic budgets.
+
+Reduce the instance until the gap reproduces. Compare a cold open solve with the individually forced implementations. Charge any solve used to supply a hint when comparing combined strategies. Identify a resource or dependency fact that the open formulation misses, derive it from the original constraints, and measure the effect of exposing it. Keep the choices open for that comparison. Record static proof work separately from solver deterministic time and replay a new contender on the physical machine where one exists.
+
+In the [staged compiler case](../../../docs/research/r7-sibling-carrier/proof-gap.md), an unconditional bound closed most of the reported gap while leaving the incumbent unchanged. Expressing the bound for each implementation also improved the incumbent and proved optimality.
+
 ## Reading the report
 
-The report includes the OR-Tools version, explicit solver parameters, objective sense, and requested budget. Each arm identifies its input bytes by SHA-256 and reports the solver status, deterministic time consumed, branches, conflicts, and `objective_kind` (`integer`, `floating_point`, or `none`). Deterministic time includes presolve. CP-SAT checks its limit at intervals, so reported consumption can slightly exceed the requested budget. Compare results using the same solver version, parameters, and execution environment. [CP-SAT parameters](https://github.com/google/or-tools/blob/v9.15/ortools/sat/sat_parameters.proto)
+The report includes the OR-Tools version, explicit solver parameters, objective sense, and requested budget. Each arm identifies its input bytes by SHA-256 and reports the solver status, deterministic time consumed, branches, conflicts, binary and integer propagations, LP iterations, restarts, and `objective_kind` (`integer`, `floating_point`, or `none`). The counters are the values in CP-SAT's public response, not a trace of search decisions. Equal branch counts do not establish that the solver made the same decisions, and counter differences alone do not establish a speedup. Presolve can finish a model before search, leaving search counters at zero. Deterministic time includes presolve. CP-SAT checks its limit at intervals, so reported consumption can slightly exceed the requested budget. Compare results using the same solver version, parameters, and execution environment. [CP-SAT parameters](https://github.com/google/or-tools/blob/v9.15/ortools/sat/sat_parameters.proto)
 
 | Arm status | Incumbent | Best objective bound |
 | --- | --- | --- |

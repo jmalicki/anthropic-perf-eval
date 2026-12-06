@@ -1,0 +1,182 @@
+{
+  "native_extension_sha256": "4be2617503456b3c7946fbb82ccc18ae5e74fd1c965e271bba47967229804a2a",
+  "requested_deterministic_budget_per_arm": 4,
+  "same_initial_model": true,
+  "arms": {
+    "direct": {
+      "target": null,
+      "source_sha256": "ef502c987c432457e1b2f676d18f2b86905951070e0beb2ecee50f79cc794835",
+      "source_bytes": 22765585,
+      "archive_model_match": false,
+      "optimizer": {
+        "cpsat_status": "Feasible",
+        "lb_cycles": 880,
+        "cpsat_deterministic_time": 4.001473820005879,
+        "cpsat_stop": "deterministic budget",
+        "cpsat_variables": 72397,
+        "cpsat_constraints": 348334,
+        "cpsat_scratch_budget": 1535,
+        "cycles": 883,
+        "peak_live": 1224,
+        "empty_cycle_count": 0,
+        "pause_cycles": []
+      },
+      "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+      "native_archive_tape_match": true,
+      "tape_bundles": 883,
+      "physical_issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "source_dataflow_match": true,
+      "machine": {
+        "cycles": 883,
+        "samples": [
+          {
+            "layout": "problem",
+            "seed": 123,
+            "cycles": 883
+          },
+          {
+            "layout": "problem",
+            "seed": 9241,
+            "cycles": 883
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 883
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 883
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      }
+    },
+    "auto": {
+      "target": "auto",
+      "source_sha256": "ef502c987c432457e1b2f676d18f2b86905951070e0beb2ecee50f79cc794835",
+      "source_bytes": 22765585,
+      "archive_model_match": false,
+      "optimizer": {
+        "cpsat_status": "Feasible",
+        "lb_cycles": 880,
+        "cpsat_deterministic_time": 4.0022298055457375,
+        "cpsat_stop": "deterministic budget",
+        "cpsat_variables": 72397,
+        "cpsat_constraints": 348334,
+        "cpsat_scratch_budget": 1535,
+        "cpsat_issue_hint": {
+          "target": null,
+          "projection": "Unknown",
+          "completion": null,
+          "projection_dtime": 1.5009546933488818,
+          "completion_dtime": 0.0,
+          "final_dtime": 2.501275112196856,
+          "final_started": true
+        },
+        "cycles": 883,
+        "peak_live": 1224,
+        "empty_cycle_count": 0,
+        "pause_cycles": []
+      },
+      "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+      "native_archive_tape_match": true,
+      "tape_bundles": 883,
+      "physical_issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "source_dataflow_match": true,
+      "machine": {
+        "cycles": 883,
+        "samples": [
+          {
+            "layout": "problem",
+            "seed": 123,
+            "cycles": 883
+          },
+          {
+            "layout": "problem",
+            "seed": 9241,
+            "cycles": 883
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 883
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 883
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst"
+      }
+    }
+  },
+  "native_compiler_commit": "260313257607ad2455c148b0e9127a6de0f766a1",
+  "native_ortools_version": "9.15.9999",
+  "archived_source_equivalence": {
+    "archive_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+    "current_sha256": "ef502c987c432457e1b2f676d18f2b86905951070e0beb2ecee50f79cc794835",
+    "same_projected_feasible_set": true,
+    "archive_objective_unchanged": true,
+    "initial_hint_on_all_original_variables_equal": true,
+    "ordinary_hint_makespan": 883,
+    "independent_source_floor": 882,
+    "alternative_groups": 124,
+    "extra_variable": {
+      "index": 72392,
+      "name": "total_shifted_ops",
+      "hint_value": 904
+    },
+    "substituted_shift_guards": 3816,
+    "definition_row_index": 340821,
+    "interval_row_indices_preserved": true,
+    "capacity_rows": {
+      "capacity_valu": 1,
+      "capacity_alu": 1,
+      "capacity_flow": 1,
+      "capacity_load": 1
+    },
+    "archive_size": [
+      72396,
+      348333
+    ],
+    "current_size": [
+      72397,
+      348334
+    ]
+  },
+  "archive_result_sha256": "b62efc58accaae3aa93f2f6a8a934ff0f4e21b6dda777162e68a533170bb9005",
+  "ordinary_input_options_sha256": "8df76f091820e7ae0e9df13daa2b493f1276137c2a336c638915f9102a9e226d",
+  "matched_parameters": {
+    "cpsat_workers": 1,
+    "cpsat_random_seed": 0,
+    "cpsat_interleave": true,
+    "cpsat_objective": "makespan",
+    "cpsat_makespan_rows": "floor",
+    "cpsat_boolean_select_fma": true,
+    "cpsat_deterministic_time": 4,
+    "cpsat_time_limit": 480
+  },
+  "final_solver_parameters_common": {
+    "num_workers": 1,
+    "random_seed": 0,
+    "linearization_level": 2,
+    "cp_model_probing_level": 2,
+    "randomize_search": true,
+    "interleave_search": true
+  }
+}
