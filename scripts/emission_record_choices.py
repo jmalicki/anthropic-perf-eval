@@ -11,11 +11,19 @@ from solver.emission_plan import round_depth
 from verification.kernel_dataflow import check
 
 
-def control(options):
+def without_records(options):
     return without_graph_choices(options) | {"packet_records": None}
 
 
+def control(options):
+    return dict(options) if options.get("packet_records") else without_records(options)
+
+
 def discover(schedule, *, rows, options):
+    if options.get("packet_records"):
+        from solver.count_bounds.leased_records import propose_existing
+
+        return propose_existing(schedule, options | {"emission_plan": rows})
     proposals = propose(options | {"emission_plan": rows})
     if not proposals:
         return None, {}, {}
@@ -27,7 +35,10 @@ def discover(schedule, *, rows, options):
 
 
 def candidate(cover, recipes, source, options):
-    records = recipe_for(cover, recipes)["packet_records"]
+    recipe = recipe_for(cover, recipes)
+    records = recipe["packet_records"]
+    if "overrides" in recipe:
+        return options | recipe["overrides"] | {"packet_records": records}, records
     if records == (options.get("packet_records") or []):
         return options, records
     return control(options) | {"packet_records": records or None}, records
@@ -139,6 +150,23 @@ def verify(schedule, source, choices, instrs, ctx, options):
         raise ReplayFailure("materialized record plan differs from the typed provider cover")
     verify_shape(materialized, choices)
     verify_lookup_edges(materialized, choices)
+    if len(choices) >= 3 and choices[1].get("bilinear") and source is None:
+        raise ReplayFailure("reindexed successor verification requires the source graph")
+    if (
+        source is not None
+        and (old := source["run_options"].get("packet_records"))
+        and old != choices
+        and any(r.get("bilinear") for r in choices)
+    ):
+        from solver.count_bounds.leased_records import derive, verify_payload, verify_replacement
+        from solver.count_bounds.record_region import place_relative_records
+
+        expected, _, edges = derive(source, source["run_options"])
+        if expected != choices:
+            raise ReplayFailure("rebuilt lease differs from the verified relocation")
+        region = place_relative_records(1 << old[0]["depth"], 3, 3, source["run_options"]["batch_size"])
+        verify_payload(source, materialized, old, region)
+        verify_replacement(materialized, choices, edges)
     report = check(instrs, materialized)
     if not report.ok:
         raise ReplayFailure(report.findings[0].message)
