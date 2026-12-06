@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
-use crate::cpsat_scheduler::{ConstChoiceMode, CseGroup};
+use crate::cpsat_scheduler::{ConstChoiceMode, CseGroup, ValuShiftMode};
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::kernel_builder::round_budget::ScratchAliases;
@@ -78,6 +78,12 @@ fn offer_impl(
         return Ok(0);
     }
     let facts = ValueFacts::uniform_words(&graph, Some(zero));
+    if shared && !constant_dag::valid_literal_menus(&graph, &facts) {
+        if trace {
+            eprintln!("constant DAG: an input const choice does not prove all of its encodings");
+        }
+        return Ok(0);
+    }
     let memory_facts = ValueFacts::compute(&graph, Some(zero), &layout, &[]);
     let addresses = AddressBounds::compute(&graph, &memory_facts, &layout);
     let has_header_alias = ctx.ops.iter().filter(|op| op.writes_memory()).any(|op| {
@@ -142,11 +148,33 @@ fn offer_impl(
             ordered.extend([*from, op.id]);
         }
         implicit.extend([op.delta_vreg, op.sub_temp_vreg].into_iter().flatten());
+        if shared && op.opcode == Opcode::Shl {
+            let safe_shift = op
+                .srcs
+                .get(1)
+                .and_then(Operand::as_vreg)
+                .and_then(|v| facts.value(&graph, v))
+                .is_some_and(|word| (0..32).contains(&word));
+            if !safe_shift {
+                ordered.insert(op.id);
+            }
+        }
     }
     let hinted_shift =
         |id| ctx.greedy_decisions.shifted_ops.contains(&id) || shift_hints.is_some_and(|ids| ids.contains(&id));
     let protect_elision = ctx.config.compiler.enable_valu_shift
         && ctx.config.cpsat.as_ref().is_some_and(|config| config.enable_vbroadcast_elimination);
+    let force_vector_to_alu = ctx.config.compiler.enable_valu_shift
+        && ctx.config.cpsat.as_ref().is_some_and(|config| config.valu_shift_mode == ValuShiftMode::ForceAlu);
+    let maybe_elided = |i: usize, op: &SsaOp| {
+        shared
+            && protect_elision
+            && op.opcode == Opcode::Vbroadcast
+            && graph.readers(i).iter().all(|&reader| {
+                let op = &ctx.ops[reader];
+                op.engine == Engine::Valu && op.opcode.can_shift_to_alu()
+            })
+    };
     let mut providers = BTreeMap::new();
     let ordinary = |op: &SsaOp, dest: VReg| {
         supported(op, dest)
@@ -219,14 +247,7 @@ fn offer_impl(
             }
         }
         let Some(word) = facts.value(&graph, dest) else { continue };
-        let maybe_elided = shared
-            && protect_elision
-            && op.opcode == Opcode::Vbroadcast
-            && graph.readers(i).iter().all(|&reader| {
-                let op = &ctx.ops[reader];
-                op.engine == Engine::Valu && op.opcode.can_shift_to_alu()
-            });
-        if !ordinary(op, dest) || (shared && (!observed(i) || maybe_elided)) {
+        if !ordinary(op, dest) || (shared && (!observed(i) || maybe_elided(i, op))) {
             continue;
         }
         let mut inline = vec![op.id];
@@ -277,6 +298,7 @@ fn offer_impl(
         let synthesize = outputs.len() == 1
             && matches!(op.engine, Engine::Alu | Engine::Valu | Engine::Flow)
             && op.source_info.as_ref().is_none_or(|src| src.phase == EmissionPhase::Init)
+            && !(dest.is_vector() && force_vector_to_alu)
             && !(op.engine == Engine::Valu && ctx.config.compiler.enable_valu_shift && op.opcode.can_shift_to_alu())
             && observed(i);
         if synthesize {
@@ -303,7 +325,7 @@ fn offer_impl(
         }
         for (i, op) in ctx.ops[..first_index].iter().enumerate() {
             let Some(dest) = op.dest.filter(|v| v.is_vector() == vector && !reserved.contains(v)) else { continue };
-            if graph.is_live(i) {
+            if graph.is_live(i) && !maybe_elided(i, op) {
                 if let Some(word) = facts.value(&graph, dest) {
                     anchors.entry(word as u32).or_insert(dest);
                 }
@@ -359,7 +381,7 @@ fn offer_impl(
         for &(group, index, word, _) in selected {
             for (before, op) in ctx.ops.iter().enumerate().take(index).skip(inspected) {
                 let Some(dest) = op.dest.filter(|v| v.is_vector() == vector && !reserved.contains(v)) else { continue };
-                if graph.is_live(before) {
+                if graph.is_live(before) && !maybe_elided(before, op) {
                     if let Some(value) = facts.value(&graph, dest).map(|v| v as u32) {
                         if let std::collections::btree_map::Entry::Vacant(entry) = anchors.entry(value) {
                             entry.insert(dest);
@@ -402,7 +424,16 @@ fn offer_impl(
         return Ok(0);
     }
     let mut staged = ctx.ops.clone();
-    if shared {
+    if shared && ctx.config.cpsat.as_ref().is_some_and(|cfg| cfg.const_choice_mode == ConstChoiceMode::Optimize) {
+        let restrictions = &ctx.config.cpsat.as_ref().unwrap().tuning.choice_restrictions;
+        let restricted: HashSet<usize> = restrictions
+            .fix_not
+            .iter()
+            .filter(|(_, encodings)| !encodings.is_empty())
+            .map(|(site, _)| site)
+            .chain(restrictions.count_rows.iter().flat_map(|row| &row.sites))
+            .filter_map(|site| site.parse().ok())
+            .collect();
         let new_reads: HashSet<_> = groups
             .iter()
             .flat_map(|g| &g.implementations)
@@ -410,7 +441,6 @@ fn offer_impl(
             .chain(&setup)
             .flat_map(SsaOp::reads)
             .collect();
-        let mode = ctx.config.cpsat.as_ref().map_or(ConstChoiceMode::Optimize, |cfg| cfg.const_choice_mode);
         for group in &mut groups {
             let [output] = group.outputs.as_slice() else { continue };
             let Some(index) = graph.def_index(*output) else { continue };
@@ -429,6 +459,7 @@ fn offer_impl(
             if literal.opcode != Opcode::ConstChoice
                 || graph.readers(owner) != [index]
                 || ordered.contains(&literal.id)
+                || restricted.contains(&literal.id)
                 || literal.symmetry_hint.is_some()
                 || literal.earliest_issue.is_some()
                 || literal.trace_id.is_some()
@@ -448,14 +479,10 @@ fn offer_impl(
             }
             let load = encodings.iter().any(|e| matches!(e, ConstEncoding::Load));
             let flow = encodings.iter().any(|e| matches!(e, ConstEncoding::AddImm { .. }));
-            let (load, flow) = match mode {
-                ConstChoiceMode::ForceLoad => (true, false),
-                ConstChoiceMode::ForceAddImm => (false, true),
-                ConstChoiceMode::Optimize if load && flow => (true, true),
-                ConstChoiceMode::Optimize => continue,
-            };
-            let use_flow =
-                if load && flow { const_add_imm_hints.is_some_and(|ids| ids.contains(&literal.id)) } else { flow };
+            if !(load && flow) {
+                continue;
+            }
+            let use_flow = const_add_imm_hints.is_some_and(|ids| ids.contains(&literal.id));
             let materialize = |as_flow| {
                 if as_flow {
                     (Engine::Flow, Opcode::AddImm, vec![Operand::VReg(zero), Operand::Imm(value)])

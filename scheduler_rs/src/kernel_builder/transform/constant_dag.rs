@@ -2,7 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::types::Opcode;
+use super::{graph::SsaGraph, values::ValueFacts};
+use crate::types::{ConstEncoding, Opcode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Recipe {
@@ -44,11 +45,52 @@ impl Recipe {
 
 fn recipes(a: u32, b: u32) -> impl Iterator<Item = (usize, Recipe)> {
     OPS.into_iter().enumerate().filter_map(move |(kind, opcode)| {
-        if a > b && matches!(opcode, Opcode::Add | Opcode::Mul | Opcode::Xor | Opcode::And | Opcode::Or) {
+        if (a > b && matches!(opcode, Opcode::Add | Opcode::Mul | Opcode::Xor | Opcode::And | Opcode::Or))
+            || (b >= 32 && matches!(opcode, Opcode::Shl | Opcode::Shr))
+        {
             return None;
         }
         Some((kind, Recipe { opcode, operands: [a, b] }))
     })
+}
+
+/// Check the scalar pseudo-constant contract before deriving values from a
+/// nominal tag. ALU dependencies use the scheduler's first tagged producer;
+/// that producer must already have a proved scalar word of the same value.
+pub(super) fn valid_literal_menus(graph: &SsaGraph, facts: &ValueFacts) -> bool {
+    let mut named = BTreeMap::new();
+    for op in graph.ops {
+        if op.opcode == Opcode::ConstChoice {
+            let Some(value) = op.dest.and_then(|dest| facts.value(graph, dest)).map(|v| v as u32) else {
+                return false;
+            };
+            if !op.const_alternatives.iter().flatten().all(|encoding| match encoding {
+                ConstEncoding::Load => true,
+                ConstEncoding::AddImm { value: addend } => *addend as u32 == value,
+                other => {
+                    let proof = other.dependencies();
+                    let [a, b] = proof.as_slice() else { return false };
+                    let Some(opcode) = other.alu_opcode() else { return false };
+                    let [a, b] = [*a, *b];
+                    if opcode == Opcode::Shl && !(0..32).contains(&b) {
+                        return false;
+                    }
+                    let supported = [a, b].into_iter().all(|word| {
+                        named.get(&word).is_some_and(|reg: &crate::types::VReg| {
+                            reg.is_scalar() && facts.value(graph, *reg).is_some_and(|v| v as u32 == word as u32)
+                        })
+                    });
+                    supported && (Recipe { opcode, operands: [a as u32, b as u32] }).result() == value
+                }
+            }) {
+                return false;
+            }
+        }
+        if let (Some(value), Some(dest)) = (op.produces_constant, op.dest) {
+            named.entry(value).or_insert(dest);
+        }
+    }
+    true
 }
 
 /// A later target may name an earlier target's unchanged logical value.
@@ -133,6 +175,9 @@ mod tests {
         }
         for offer in offers {
             assert_eq!(offer.recipe.result(), offer.output);
+            if matches!(offer.recipe.opcode, Opcode::Shl | Opcode::Shr) {
+                assert!(offer.recipe.operands[1] < 32);
+            }
             if let Some((word, recipe)) = offer.helper {
                 assert_eq!(recipe.result(), word);
             }
@@ -143,14 +188,18 @@ mod tests {
 #[cfg(all(test, feature = "cpsat"))]
 mod native {
     use crate::cpsat_scheduler::alt_groups::{apply_resolution, Expansion, Optional};
-    use crate::cpsat_scheduler::{schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, SsaCpsatHints, SymmetryRows};
+    use crate::cpsat_scheduler::{
+        schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, SsaCpsatHints, SymmetryRows, ValuShiftMode,
+    };
     use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
     use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
     use crate::kernel_builder::transform::constant_materialization::offer_shared;
     use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
     use crate::kernel_builder::transform::values::MemoryLayout;
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
-    use crate::types::{EmissionPhase, Engine, MemLocation, MemRegion, Opcode, Operand, VarSource, VLEN};
+    use crate::types::{
+        ConstEncoding, EmissionPhase, Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VarSource, VLEN,
+    };
 
     fn fixture(cold: bool) -> PipelineContext {
         let mut e = SsaEmitContext::new();
@@ -233,8 +282,7 @@ mod native {
         assert!(!shared.is_empty());
     }
 
-    #[test]
-    fn exclusive_literal_preserves_both_ports_and_offers_exact_vector_shift() {
+    fn literal_fixture() -> (PipelineContext, usize, usize, [VReg; 2]) {
         let mut e = SsaEmitContext::new();
         e.reserve_zero_vreg();
         let literal = e.emit_const_choice(16_896);
@@ -273,6 +321,12 @@ mod native {
         config.cpsat = Some(CpSatPipelineConfig::default());
         let mut ctx = PipelineContext::new(program, config);
         ctx.run_unplaced_pipeline(false).unwrap();
+        (ctx, literal_id, target_id, [left, right])
+    }
+
+    #[test]
+    fn exclusive_literal_preserves_both_ports_and_offers_exact_vector_shift() {
+        let (mut ctx, literal_id, target_id, [left, right]) = literal_fixture();
         assert_eq!(offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None, None).unwrap(), 1);
         let group = &ctx.alt_groups[0];
         assert_eq!(group.inline_ops, vec![literal_id, target_id]);
@@ -280,6 +334,67 @@ mod native {
         let shift = group.implementations.iter().find(|arm| arm.name == "direct-<<").unwrap();
         assert_eq!(shift.ops[0].srcs, [Operand::VReg(left), Operand::VReg(right)]);
         assert!(group.implementations.iter().any(|arm| arm.name == "original-literal-flow"));
+    }
+
+    #[test]
+    fn preserves_restricted_and_forced_literal_forms() {
+        for restricted in [false, true] {
+            let (mut ctx, literal_id, target_id, _) = literal_fixture();
+            let config = ctx.config.cpsat.as_mut().unwrap();
+            if restricted {
+                config.tuning.choice_restrictions.fix_not.insert(literal_id.to_string(), vec!["load".into()]);
+            } else {
+                config.const_choice_mode = ConstChoiceMode::ForceAddImm;
+            }
+            assert_eq!(offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None, None).unwrap(), 1);
+            assert_eq!(ctx.alt_groups[0].inline_ops, vec![target_id]);
+            assert_eq!(ctx.ops.iter().find(|op| op.id == literal_id).unwrap().opcode, Opcode::ConstChoice);
+        }
+    }
+
+    #[test]
+    fn a_nominal_const_choice_tag_cannot_override_an_inexact_encoding() {
+        let (mut ctx, _, _, _) = literal_fixture();
+        let producer =
+            ctx.ops.iter_mut().find(|op| op.produces_constant == Some(9) && op.opcode == Opcode::ConstChoice).unwrap();
+        producer.const_alternatives.as_mut().unwrap().push(ConstEncoding::Mul { a_value: 33, b_value: 33 });
+        assert_eq!(offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None, None).unwrap(), 0);
+        assert!(ctx.alt_groups.is_empty());
+    }
+
+    #[test]
+    fn forced_alu_keeps_optional_vector_arithmetic_off() {
+        let (mut ctx, _, _, _) = literal_fixture();
+        ctx.config.compiler.enable_valu_shift = true;
+        ctx.config.cpsat.as_mut().unwrap().valu_shift_mode = ValuShiftMode::ForceAlu;
+        assert_eq!(offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None, None).unwrap(), 0);
+        assert!(ctx.alt_groups.is_empty());
+    }
+
+    #[test]
+    fn preserves_elimination_of_an_existing_broadcast_anchor() {
+        let (mut ctx, _, _, [left, right]) = literal_fixture();
+        ctx.config.compiler.enable_valu_shift = true;
+        ctx.config.cpsat.as_mut().unwrap().enable_vbroadcast_elimination = true;
+        let reader =
+            ctx.ops.iter().position(|op| op.opcode == Opcode::Vstore && op.srcs[1] == Operand::VReg(right)).unwrap();
+        let id = ctx.ops.last().unwrap().id + 1;
+        let sum = VReg::vector(ctx.vreg_count);
+        ctx.vreg_count += 1;
+        ctx.vreg_def.insert(sum, id);
+        ctx.ops[reader].srcs[1] = Operand::VReg(sum);
+        ctx.ops.insert(
+            reader,
+            SsaOp::new(id, Engine::Valu, Opcode::Add, Some(sum), vec![Operand::VReg(left), Operand::VReg(right)]),
+        );
+        crate::kernel_builder::emit_ssa::compute_ssa_dependencies(
+            &mut ctx.ops,
+            &ctx.vreg_def,
+            ctx.zero_vreg,
+            Some(&ctx.vector_group_lanes),
+        );
+        assert_eq!(offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None, None).unwrap(), 0);
+        assert!(ctx.alt_groups.is_empty());
     }
 
     #[test]
