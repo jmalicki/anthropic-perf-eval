@@ -171,3 +171,32 @@ wall backstop of `420` seconds for both arms. Switch only
 `use_capacity_floor`. This proof concerns schedules of the kept instructions
 and scratch dependencies. It gives no lower bound for different compiler
 emissions or scratch allocations.
+
+### A common dependency through alternative implementations
+
+When every implementation reads a value, the value has a successor even if
+each implementation uses a different instruction. Dropping all guarded edges
+loses that fact. For each implementation, take the largest guaranteed lag
+over its applicable edges. An implementation without an applicable edge
+contributes zero. The minimum of these lags holds for every implementation.
+Take the maximum with the mandatory-edge lags. Apply this rule in topological
+order for issue clocks and in reverse for remaining cycles. If the union of
+the compatible edges is cyclic, the compiler uses the earlier one-directional
+projections. Conditionally live producers contribute no compulsory work.
+
+On the narrowed full 883-cycle program, CP-SAT had 124 Boolean select/FMA
+choices, 64 gather choices and its usual instruction encodings. The original
+arithmetic window proved 879 cycles with one mandatory cycle before the work.
+Retaining the dependency through the choices proves 880 cycles with one
+mandatory cycle on each side. The weaker individual resource floor is 869.
+The two exported models have 75,148 variables and 352,845 constraints. Clearing
+only the lower endpoint of the projected makespan row gives byte-identical
+models, including their complete hints. The normalized protobuf SHA-256 is
+`2c77b6caec399eb1bf7d43e4526f5489a1205ac183730bb7d15918fde00a2f61`.
+The original model returned the replayed 883-cycle schedule at a budget of 12
+deterministic units. A bound on this family leaves other SSA rewrites open.
+
+The native regression `projected_joins_match_or_relax_every_selected_dag`
+checks 256 dependency graphs and all four combinations of two binary choices.
+`python verification/makespan_rows.py` checks the local inference in Z3 and
+exhibits a counterexample when the maximum across implementations is used.
