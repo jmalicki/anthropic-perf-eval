@@ -142,6 +142,16 @@ def check_temporal_scratch_and_issue_guards_are_independent():
     assert clobbered["counts"]["temporal_prerequisite"] == 1
     assert clobbered["counts"]["two_constant_survives"] == 0
 
+    class OnlyInputScratch(FakePhysical):
+        def blocked(self, _removed):
+            busy = [(1 << 128) - 1] * 1536
+            busy[100:108] = [0] * 8
+            return busy
+
+    input_only = inspect(OnlyInputScratch(), [candidate()])
+    assert input_only["counts"]["two_constant_survives"] == 1
+    assert input_only["counts"]["scratch_possible_ignoring_slots"] == 0
+
 
 def test_isolated_key_and_placement_checks():
     result = subprocess.run([sys.executable, __file__], check=False, capture_output=True, text=True)
