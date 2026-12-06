@@ -2,8 +2,58 @@
 
 from collections import defaultdict
 
+from scripts.inspect_schedule import slot_effects
 from scripts.kernel_lift import VLEN
 from solver.finite_jump_domains import BINARY, Unknown, validate_slot
+
+
+# Lanes may move across stores. A trap on any moved lane would change which
+# stores commit before the machine stops.
+FUSIBLE = BINARY.keys() - {"//", "cdiv", "%"}
+
+
+def reaching_octets(ops) -> tuple[tuple[int, ...], ...]:
+    """Find a vector reader's eight scalar producers, even when issued on different ticks."""
+    cycles = defaultdict(list)
+    for i, op in enumerate(ops):
+        cycles[op.cycle].append(i)
+    groups = set()
+    writers = {}
+    for tick in sorted(cycles):
+        pending = {}
+        for i in cycles[tick]:
+            op = ops[i]
+            for word in op.writes:
+                # Multiple simultaneous writers do not identify a unique reaching value.
+                pending[word] = i if word not in pending else None
+            if op.engine not in ("valu", "flow", "store") or not op.slot:
+                continue
+            try:
+                validate_slot(op.engine, tuple(op.slot))
+            except Unknown:
+                continue
+            _, reads = slot_effects(op.engine, op.slot)
+            for base, width in reads:
+                if width != VLEN:
+                    continue
+                lanes = tuple(writer for word in range(base, base + width) if (writer := writers.get(word)) is not None)
+                if len(set(lanes)) != VLEN:
+                    continue
+                first = ops[lanes[0]]
+                if first.engine != "alu" or not first.slot or first.slot[0] not in FUSIBLE:
+                    continue
+                try:
+                    validate_slot("valu", tuple(first.slot))
+                except Unknown:
+                    continue
+                opcode, *bases = first.slot
+                if all(
+                    ops[member].engine == "alu" and tuple(ops[member].slot) == (opcode, *(b + lane for b in bases))
+                    for lane, member in enumerate(lanes)
+                ):
+                    groups.add(lanes)
+        writers.update(pending)
+    return tuple(sorted(groups))
 
 
 def alu_octets(ops) -> tuple[tuple[int, ...], ...]:
@@ -15,7 +65,7 @@ def alu_octets(ops) -> tuple[tuple[int, ...], ...]:
             op.engine != "alu"
             or not op.slot
             or not isinstance(op.slot[0], str)
-            or op.slot[0] not in BINARY
+            or op.slot[0] not in FUSIBLE
             or any(type(operand) is not int for operand in op.slot[1:])
         ):
             continue
@@ -35,7 +85,7 @@ def alu_octets(ops) -> tuple[tuple[int, ...], ...]:
             if any(key not in slots or (cycle, key) in ambiguous for key in keys):
                 continue
             result.append(tuple(slots[key] for key in keys))
-    return tuple(result)
+    return tuple(dict.fromkeys([*result, *reaching_octets(ops)]))
 
 
 def verified_octets(ops, times, octets) -> dict[int, tuple[int, ...]]:
