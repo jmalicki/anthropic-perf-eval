@@ -107,6 +107,7 @@ pub struct Expansion {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ConditionalAssembly {
+    pub alias: VReg,
     pub group: usize,
     pub implementation: usize,
     pub lanes: Vec<(VReg, usize)>,
@@ -524,10 +525,26 @@ impl Expansion {
         }
         let mut conditional_assemblies = Vec::new();
         for (g, group) in groups.iter().enumerate() {
-            if assembled_outputs.values().any(|&index| index == g) {
+            // A group of scalar definitions occupies one vector allocation even if
+            // the last consumer reads just one lane. Locate its ordered alias.
+            let inline_alias = vector_group_lanes
+                .into_iter()
+                .flatten()
+                .filter(|(owner, lanes)| !def.contains_key(owner) && *lanes == &group.outputs)
+                .map(|(&owner, _)| owner)
+                .min();
+            if let Some(alias) = inline_alias.filter(|_| {
+                group.implementations.iter().skip(1).all(|imp| {
+                    imp.outputs
+                        .first()
+                        .and_then(|v| lane_owners.get(v))
+                        .is_some_and(|owner| vector_lanes.get(owner) == Some(&imp.outputs))
+                })
+            }) {
                 conditional_assemblies.push(ConditionalAssembly {
                     group: g,
                     implementation: 0,
+                    alias,
                     lanes: group.outputs.iter().map(|&lane| (lane, def[&lane])).collect(),
                 });
             }
@@ -555,6 +572,7 @@ impl Expansion {
                             conditional_assemblies.push(ConditionalAssembly {
                                 group: g,
                                 implementation: k,
+                                alias: input,
                                 lanes: writers,
                             });
                         }
