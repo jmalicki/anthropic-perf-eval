@@ -1,0 +1,125 @@
+{
+  "full_kernel_conditional_resource_screen": {
+    "pooled_limit": 51600,
+    "original": {
+      "groups": 0,
+      "load": 1667,
+      "store": 95,
+      "flow": 849,
+      "native_pooled": 52655,
+      "optimistic_pooled": 51887
+    },
+    "forced_bank": {
+      "groups": 32,
+      "load": 1738,
+      "store": 607,
+      "flow": 913,
+      "native_pooled": 52398,
+      "optimistic_pooled": 51630
+    },
+    "open_under_flow_cap": {
+      "groups": 5,
+      "load": 1684,
+      "store": 175,
+      "flow": 859,
+      "native_pooled": 52622,
+      "optimistic_pooled": 51854
+    }
+  },
+  "original": {
+    "optimal_cycles": 18,
+    "solver_bound": 18,
+    "deterministic_time": 9.635999999999987e-06,
+    "selected": "original",
+    "issues": {
+      "alu": 3,
+      "load": 18,
+      "store": 1,
+      "valu": 2
+    },
+    "schedule_sha256": "ad038d42c6de4bf9c9860c405e62d9b999647558620646246cba068b39dde366",
+    "first_bank_writer_war": 0,
+    "physical_replays": {
+      "arms": 256,
+      "payload_sha256": "4b40761d0027470cc5485c17bddb001862a355b5de6223560b43aa7dcf5221ec"
+    }
+  },
+  "paid": {
+    "optimal_cycles": 24,
+    "solver_bound": 24,
+    "deterministic_time": 3.830879999999972e-05,
+    "selected": "paid",
+    "issues": {
+      "alu": 10,
+      "flow": 2,
+      "load": 27,
+      "store": 17,
+      "valu": 1
+    },
+    "schedule_sha256": "dc96684e448161d41a31ca067da6bad2eed04801f32d05f0521611c68d30c50b",
+    "first_bank_writer_war": 0,
+    "physical_replays": {
+      "arms": 256,
+      "payload_sha256": "4b40761d0027470cc5485c17bddb001862a355b5de6223560b43aa7dcf5221ec"
+    }
+  },
+  "open": {
+    "optimal_cycles": 18,
+    "solver_bound": 18,
+    "deterministic_time": 0.003162950000000131,
+    "selected": "original",
+    "issues": {
+      "alu": 3,
+      "load": 18,
+      "store": 1,
+      "valu": 2
+    },
+    "schedule_sha256": "add44945e261079bd0ebc1ecae2167a545e72fe20ef777a1e59c4ce9b9c7fe77",
+    "first_bank_writer_war": 0,
+    "physical_replays": {
+      "arms": 256,
+      "payload_sha256": "4b40761d0027470cc5485c17bddb001862a355b5de6223560b43aa7dcf5221ec"
+    }
+  },
+  "paid_live_alias_control": {
+    "optimal_cycles": 24,
+    "solver_bound": 24,
+    "deterministic_time": 3.88313999999997e-05,
+    "selected": "paid",
+    "issues": {
+      "alu": 11,
+      "flow": 2,
+      "load": 27,
+      "store": 17,
+      "valu": 1
+    },
+    "schedule_sha256": "e6046383ce847136633833363504eb767bf2fcf6164909d6f7c41f4292f194e3",
+    "first_bank_writer_war": 1,
+    "physical_replays": {
+      "arms": 256,
+      "payload_sha256": "4b40761d0027470cc5485c17bddb001862a355b5de6223560b43aa7dcf5221ec"
+    }
+  },
+  "paid_after_write": {
+    "optimal_cycles": 24,
+    "solver_bound": 24,
+    "deterministic_time": 3.691699999999977e-05,
+    "selected": "paid",
+    "issues": {
+      "alu": 10,
+      "flow": 2,
+      "load": 27,
+      "store": 17,
+      "valu": 1
+    },
+    "schedule_sha256": "253a9c841e3eea106cf4df29a4f1ee1eb8e695df13c0ba7750c3e2fd53f8f8b1",
+    "physical_replays": {
+      "arms": 256,
+      "payload_sha256": "4b40761d0027470cc5485c17bddb001862a355b5de6223560b43aa7dcf5221ec"
+    }
+  },
+  "live_alias_after_write": {
+    "status": "INFEASIBLE",
+    "deterministic_time": 8e-08
+  }
+}
