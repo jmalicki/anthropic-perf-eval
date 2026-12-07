@@ -8,6 +8,10 @@ same coordinate at the following gather and all eight scalar address lanes
 consumed by loads. A record covers an adjacent parent and child visit.
 The compiler derives carry sites from those edges, including a carry into
 the first non-record gather when the original SSA supports it.
+The matcher runs on a fresh canonical emission from the compiler. Its
+cached-boundary check recognizes the native selector and its live payload
+operand. The compiler's existing cached selector semantics supply the
+leaf/predicate relation used at that boundary.
 
 The chooser tries child-first and root-first contiguous triples. It uses
 the requested batch size to bound complete eight-word loads, and calls the
