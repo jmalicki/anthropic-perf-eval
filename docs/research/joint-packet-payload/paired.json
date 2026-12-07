@@ -1,0 +1,102 @@
+[
+  {
+    "sha256": "aa5df655c23de127900d3489ac1b017595caa0d6cc57a58a736235b4cbf1ce40",
+    "budget": 2.0,
+    "results": [
+      {
+        "arm": "bank",
+        "status": "FEASIBLE",
+        "bound": 37.0,
+        "deterministic_time": 2.0036912884632465,
+        "cycles": 45.0,
+        "selected": [
+          0
+        ],
+        "absent": 0
+      },
+      {
+        "arm": "direct",
+        "status": "OPTIMAL",
+        "bound": 47.0,
+        "deterministic_time": 0.45644170647025645,
+        "cycles": 47.0,
+        "selected": [
+          1
+        ],
+        "absent": 20
+      },
+      {
+        "arm": "copies",
+        "status": "OPTIMAL",
+        "bound": 36.0,
+        "deterministic_time": 0.4102292470388714,
+        "cycles": 36.0,
+        "selected": [
+          2
+        ],
+        "absent": 20
+      },
+      {
+        "arm": "open",
+        "status": "OPTIMAL",
+        "bound": 36.0,
+        "deterministic_time": 1.6376454588152847,
+        "cycles": 36.0,
+        "selected": [
+          2
+        ],
+        "absent": 20
+      }
+    ]
+  },
+  {
+    "sha256": "d2cbce519af35b0bf2c1f5df28d754fe1e8609a63dd97e0b75428b170db6101e",
+    "budget": 2.0,
+    "results": [
+      {
+        "arm": "bank",
+        "status": "FEASIBLE",
+        "bound": 74.0,
+        "deterministic_time": 2.000030816915113,
+        "cycles": 76.0,
+        "selected": [
+          0
+        ],
+        "absent": 0
+      },
+      {
+        "arm": "direct",
+        "status": "FEASIBLE",
+        "bound": 58.0,
+        "deterministic_time": 2.0000353720405313,
+        "cycles": 60.0,
+        "selected": [
+          1
+        ],
+        "absent": 20
+      },
+      {
+        "arm": "copies",
+        "status": "OPTIMAL",
+        "bound": 58.0,
+        "deterministic_time": 1.064311809135511,
+        "cycles": 58.0,
+        "selected": [
+          2
+        ],
+        "absent": 20
+      },
+      {
+        "arm": "open",
+        "status": "FEASIBLE",
+        "bound": 58.0,
+        "deterministic_time": 2.4741785373216523,
+        "cycles": 87.0,
+        "selected": [
+          2
+        ],
+        "absent": 20
+      }
+    ]
+  }
+]
