@@ -1,0 +1,15 @@
+{
+  "status": "UNKNOWN",
+  "horizon": 982,
+  "objective": null,
+  "bound": 982.0,
+  "branches": 99592,
+  "deterministic_time": 8.00002793544289,
+  "deterministic_time_budget": 8.0,
+  "hit_wall_clock": false,
+  "stop": "dtime",
+  "encoding": "fixed",
+  "model_variables": 18260,
+  "model_constraints": 221044,
+  "source_sha256": "5163a4a34700387ec295d6ca72ea3cf19a7b9c04054323a5416a1466a6bfe8fb"
+}

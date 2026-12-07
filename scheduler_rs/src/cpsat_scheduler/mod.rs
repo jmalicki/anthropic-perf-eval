@@ -168,6 +168,10 @@ pub(crate) mod op_times;
 #[cfg(feature = "cpsat")]
 mod flow_pair_bound;
 #[cfg(feature = "cpsat")]
+mod guarded_flow_service;
+#[cfg(feature = "cpsat")]
+mod terminal_store_bound;
+#[cfg(feature = "cpsat")]
 mod fork_join;
 #[cfg(feature = "cpsat")]
 mod issue_hint;

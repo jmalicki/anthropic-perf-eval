@@ -1,0 +1,210 @@
+{
+  "horizon": 887,
+  "projections": [
+    {
+      "source_sha256": "dd1bc42eec73d567ebc97eb1f2e2894837d37ab58fb8fa59cc66a51b7068ed4a",
+      "horizon": 887,
+      "width": 1,
+      "constraint_counts": {
+        "linear": 603,
+        "bool_or": 324
+      },
+      "lag_counts": {
+        "guarded": 128,
+        "unconditional": 1348
+      },
+      "upper": 8,
+      "minimum_idle": 52,
+      "feasible": 8,
+      "status": "OPTIMAL",
+      "deterministic_budget": 4,
+      "deterministic_time": 0.00038375800000000005,
+      "branches": 0,
+      "conflicts": 0
+    },
+    {
+      "source_sha256": "dd1bc42eec73d567ebc97eb1f2e2894837d37ab58fb8fa59cc66a51b7068ed4a",
+      "horizon": 887,
+      "width": 2,
+      "constraint_counts": {
+        "linear": 603,
+        "bool_or": 324
+      },
+      "lag_counts": {
+        "guarded": 128,
+        "unconditional": 1348
+      },
+      "upper": 40,
+      "minimum_idle": 80,
+      "feasible": 40,
+      "status": "OPTIMAL",
+      "deterministic_budget": 4,
+      "deterministic_time": 0.003294278348233145,
+      "branches": 566,
+      "conflicts": 2
+    },
+    {
+      "source_sha256": "dd1bc42eec73d567ebc97eb1f2e2894837d37ab58fb8fa59cc66a51b7068ed4a",
+      "horizon": 887,
+      "width": 3,
+      "constraint_counts": {
+        "linear": 603,
+        "bool_or": 324
+      },
+      "lag_counts": {
+        "guarded": 128,
+        "unconditional": 1348
+      },
+      "upper": 75,
+      "minimum_idle": 105,
+      "feasible": 75,
+      "status": "OPTIMAL",
+      "deterministic_budget": 4,
+      "deterministic_time": 0.2059509919587654,
+      "branches": 17816,
+      "conflicts": 108
+    },
+    {
+      "source_sha256": "dd1bc42eec73d567ebc97eb1f2e2894837d37ab58fb8fa59cc66a51b7068ed4a",
+      "horizon": 887,
+      "width": 4,
+      "constraint_counts": {
+        "linear": 603,
+        "bool_or": 324
+      },
+      "lag_counts": {
+        "guarded": 128,
+        "unconditional": 1348
+      },
+      "upper": 135,
+      "minimum_idle": 105,
+      "feasible": 135,
+      "status": "OPTIMAL",
+      "deterministic_budget": 4,
+      "deterministic_time": 0.6807504102330968,
+      "branches": 34380,
+      "conflicts": 104
+    },
+    {
+      "source_sha256": "dd1bc42eec73d567ebc97eb1f2e2894837d37ab58fb8fa59cc66a51b7068ed4a",
+      "horizon": 887,
+      "width": 5,
+      "constraint_counts": {
+        "linear": 603,
+        "bool_or": 324
+      },
+      "lag_counts": {
+        "guarded": 128,
+        "unconditional": 1348
+      },
+      "upper": 195,
+      "minimum_idle": 105,
+      "feasible": 192,
+      "status": "FEASIBLE",
+      "deterministic_budget": 4,
+      "deterministic_time": 4.0006249505988665,
+      "branches": 95390,
+      "conflicts": 424
+    }
+  ],
+  "required_prefix": 75,
+  "case_budget": 6,
+  "cases": [
+    {
+      "scalar": 3,
+      "status": "INFEASIBLE",
+      "branches": 68779,
+      "deterministic_time": 2.083392561928792
+    },
+    {
+      "scalar": 11,
+      "status": "OPTIMAL",
+      "branches": 201764,
+      "deterministic_time": 5.714698972604763,
+      "prefix_alu_valu": [
+        [
+          0,
+          1
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          8,
+          6
+        ],
+        [
+          12,
+          6
+        ],
+        [
+          12,
+          6
+        ]
+      ]
+    },
+    {
+      "scalar": 19,
+      "status": "OPTIMAL",
+      "branches": 142360,
+      "deterministic_time": 4.577866990189795,
+      "prefix_alu_valu": [
+        [
+          8,
+          0
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          9,
+          6
+        ],
+        [
+          12,
+          6
+        ],
+        [
+          12,
+          6
+        ]
+      ]
+    },
+    {
+      "scalar": 27,
+      "status": "OPTIMAL",
+      "branches": 205462,
+      "deterministic_time": 5.397537190335043,
+      "prefix_alu_valu": [
+        [
+          8,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          8,
+          6
+        ],
+        [
+          12,
+          6
+        ],
+        [
+          12,
+          6
+        ]
+      ]
+    },
+    {
+      "scalar": 35,
+      "status": "INFEASIBLE",
+      "branches": 12170,
+      "deterministic_time": 0.13030990552372618
+    }
+  ]
+}

@@ -504,6 +504,26 @@ class NormTerms(Terms):
             d = self.scale(d, MASK)
         return self._intern(("eqz", d))
 
+    def _select_term(self, condition: int, yes: int, no: int) -> int:
+        # Within an arm, repeated tests of the same word have a known outcome.
+        # Limit the walk to the two-stage mux and its priority overwrite.
+        def restrict(value, truth, depth):
+            node = self.defs[value]
+            if depth == 0 or node[0] != "sel":
+                return value
+            _, guard, left, right = node
+            if guard == condition:
+                return restrict(left if truth else right, truth, depth - 1)
+            a = restrict(left, truth, depth - 1)
+            b = restrict(right, truth, depth - 1)
+            if (a, b) == (left, right):
+                return value
+            return self._select_term(guard, a, b)
+
+        yes = restrict(yes, True, 3)
+        no = restrict(no, False, 3)
+        return yes if yes == no else self._intern(("sel", condition, yes, no))
+
     def sel(self, c: int, t: int, f: int) -> int:
         cc = self.const_value(c)
         if cc is not None:
@@ -531,14 +551,14 @@ class NormTerms(Terms):
         # XOR distributes over a select (R18). Share factors that both arms
         # already carry so the factored and unfactored expressions intern alike.
         if self.defs[t][0] != "xor" or self.defs[f][0] != "xor":
-            return self._intern(("sel", c, t, f))
+            return self._select_term(c, t, f)
         ct, at = self._xor_parts(t)
         cf, af = self._xor_parts(f)
         common_c, common_a = ct & cf, at & af
         if common_c or common_a:
             common = self.xor([self.const(common_c), *sorted(common_a)])
-            return self.xor([common, self._intern(("sel", c, self.xor([t, common]), self.xor([f, common])))])
-        return self._intern(("sel", c, t, f))
+            return self.xor([common, self._select_term(c, self.xor([t, common]), self.xor([f, common]))])
+        return self._select_term(c, t, f)
 
     # ---- the Terms interface used by kernel_dataflow.ssa_values -------------------------
 
@@ -593,6 +613,10 @@ class NormTerms(Terms):
             return self.xor([a, b])
         if op == "==":
             return self.eqz(self.linear(0, [(a, 1), (b, MASK)]))
+        if op == "|" and (ca == MASK - 1 or cb == MASK - 1):
+            # All upper bits are set. Keep the low input bit visible to affine address proofs.
+            low = self._binop("&", b if ca == MASK - 1 else a, self.const(1))
+            return self.linear(-2, [(low, 1)])
         if op == "&" and (ca == 1 or cb == 1):
             lazy = self._late_hash_for_early_bit(b if ca == 1 else a)
             if lazy is not None:
@@ -710,6 +734,8 @@ def well_formed(sched: dict, name: str) -> dict:
     live = _live_ops(sched["ssa_ops"])
     first: dict[int, dict] = {}
     for op in live:
+        if "vstore_view" in op:
+            raise EquivalenceError(f"{name}: demanded VSTORE padding requires physical dataflow replay")
         dest = op.get("dest")
         if not dest:
             if op["opcode"] == "pause":

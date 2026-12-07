@@ -255,6 +255,23 @@ def _relative_job_windows(members, releases, tails):
     }
 
 
+def _strongest_window_step(paths, before, after, resources):
+    releases = paths.distances(before, reverse=False)
+    tails = paths.distances(after, reverse=True)
+    strongest = releases.get(after)
+    best = None
+    for index, (capacity, members) in resources:
+        jobs = _relative_job_windows(members, releases, tails)
+        if jobs:
+            release, tail = _best_window(jobs, capacity)
+            count = sum(r >= release and t >= tail for r, t in jobs.values())
+            lag = release + tail + (count - 1) // capacity
+            if strongest is None or lag > strongest:
+                strongest = lag
+                best = ResourceLagStep(before, after, index, lag, release, tail)
+    return best
+
+
 def _open_paths(source, guards):
     from ortools.sat import cp_model_pb2
 
@@ -319,22 +336,10 @@ def discover_resource_lags(
         for before, after in pairs:
             if checks == max_resource_checks:
                 return ResourceLagDiscovery(tuple(steps), completed, checks, False)
-            releases = paths.distances(before, reverse=False)
-            tails = paths.distances(after, reverse=True)
-            best = None
-            strongest = releases.get(after)
             allowed = (
                 len(resources) if max_resource_checks is None else min(len(resources), max_resource_checks - checks)
             )
-            for index, (capacity, members) in islice(resources.items(), allowed):
-                jobs = _relative_job_windows(members, releases, tails)
-                if jobs:
-                    release, tail = _best_window(jobs, capacity)
-                    count = sum(r >= release and t >= tail for r, t in jobs.values())
-                    lag = release + tail + (count - 1) // capacity
-                    if strongest is None or lag > strongest:
-                        strongest = lag
-                        best = ResourceLagStep(before, after, index, lag, release, tail)
+            best = _strongest_window_step(paths, before, after, islice(resources.items(), allowed))
             checks += allowed
             if best is not None:
                 _install_discovered_lag(paths, best)

@@ -177,6 +177,7 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
             let is_select = op.opcode == Opcode::SelectChoice;
 
             SsaOpDebugOut {
+                vstore_view: op.vstore_view,
                 id: op.id,
                 vstore_padding: (op.vstore_padding != 0).then_some(op.vstore_padding),
                 engine: op.engine.as_str().to_string(),
@@ -304,6 +305,8 @@ struct SsaOpBulkMoveOut {
 
 #[derive(Serialize)]
 struct SsaOpDebugOut {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vstore_view: Option<u8>,
     id: usize,
     /// Full-width VSTORE lanes with deliberately unspecified data.
     #[serde(skip_serializing_if = "Option::is_none")]

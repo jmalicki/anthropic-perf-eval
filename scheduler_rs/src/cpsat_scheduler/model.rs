@@ -1158,6 +1158,17 @@ pub fn schedule_ssa_cpsat(
     };
 
 
+    let hinted_shift = |op_id| {
+        required_shift(valu_shift_mode, forced_shifts, op_id)
+            .unwrap_or_else(|| shift_hints.is_some_and(|ids| ids.contains(&op_id)))
+    };
+    // A repaired section reports the model's completion clock, which may be
+    // later than its last scalar lane. The full model preserves that clock
+    // in the issue hint and requires completion to be at least both.
+    let hinted_completion = |op_id, issue: i32| {
+        hinted_lanes(op_id).into_iter().flatten().copied().fold(issue, i32::max)
+    };
+
     // 3. Build the CP model
     let mut model = CpModelBuilder::default();
     if let Some(name) = &model_name {
@@ -1227,6 +1238,24 @@ pub fn schedule_ssa_cpsat(
     // Alternative-group literals and presence (created after every other per-op variable)
     let alt_vars: Option<super::alt_groups::AltVars> =
         alt_exp.as_ref().map(|e| super::alt_groups::AltVars::create(&mut model, e, hints.fixed_alt_choices));
+    if let (Some(exp), Some(vars)) = (&alt_exp, &alt_vars) {
+        let mode = match select_choice_mode {
+            SelectChoiceMode::ForceVselect => Some(0),
+            SelectChoiceMode::ForceFma => Some(1),
+            SelectChoiceMode::Optimize => None,
+        };
+        if let Some(k) = mode {
+            for (i, membership) in exp.optional.iter().enumerate() {
+                if !exp.ops[i].parallel_mux_choice {
+                    continue;
+                }
+                if let Some(super::alt_groups::Optional::Impl { g, k: 0 }) = membership {
+                    let row = model.add_eq(vars.u[*g][k], 1);
+                    model.set_constraint_name(row, &format!("parallel_mux_mode_{g}_{k}"));
+                }
+            }
+        }
+    }
     if let (Some(vars), Some(fixed)) = (&alt_vars, hints.fixed_alt_choices) {
         for (g, &k) in fixed.iter().enumerate() {
             let row = model.add_eq(vars.u[g][k], 1);
@@ -1695,13 +1724,18 @@ pub fn schedule_ssa_cpsat(
             .unwrap_or(false);
         let alternatives = ops[idx].const_alternatives.as_deref();
 
+        let presence = alt_vars.as_ref().and_then(|vars| vars.presence[idx]);
+        let forced_interval = |model: &mut CpModelBuilder| match presence {
+            Some(active) => model.new_optional_fixed_size_interval_var(times[idx].issue(), 1, active),
+            None => model.new_fixed_size_interval_var(times[idx].issue(), 1),
+        };
         match const_choice_mode {
             ConstChoiceMode::ForceLoad => {
-                let load_interval = model.new_fixed_size_interval_var(times[idx].issue(), 1);
+                let load_interval = forced_interval(&mut model);
                 const_load_intervals.insert(idx, load_interval);
             }
             ConstChoiceMode::ForceAddImm => {
-                let add_imm_interval = model.new_fixed_size_interval_var(times[idx].issue(), 1);
+                let add_imm_interval = forced_interval(&mut model);
                 const_flow_intervals.insert(idx, add_imm_interval);
             }
             ConstChoiceMode::Optimize => {
@@ -1713,15 +1747,18 @@ pub fn schedule_ssa_cpsat(
                     let choice_var = *choice_var;
                     const_choice_vars.insert(idx, choice_var);
 
-                    let load_interval = model.new_optional_fixed_size_interval_var(
-                        times[idx].issue(),
-                        1,
-                        choice_var.not(),
-                    );
+                    // Binary ConstChoice has one active encoding iff its result is needed.
+                    // The absent case canonically sets both resource literals false.
+                    let use_load = if let Some(active) = presence {
+                        let load = model.new_bool_var_with_name(format!("const_active_load_{idx}"));
+                        model.add_eq(LinearExpr::from(load) + LinearExpr::from(choice_var), active);
+                        load
+                    } else {
+                        choice_var.not()
+                    };
+                    let load_interval = model.new_optional_fixed_size_interval_var(times[idx].issue(), 1, use_load);
                     const_load_intervals.insert(idx, load_interval);
-
-                    let add_imm_interval =
-                        model.new_optional_fixed_size_interval_var(times[idx].issue(), 1, choice_var);
+                    let add_imm_interval = model.new_optional_fixed_size_interval_var(times[idx].issue(), 1, choice_var);
                     const_flow_intervals.insert(idx, add_imm_interval);
 
                     let use_add_imm =
@@ -2781,7 +2818,7 @@ pub fn schedule_ssa_cpsat(
         };
         let hinted_exec_end = |idx: usize| -> Option<i32> {
             let cycle = hinted_issue(idx)?;
-            Some(hinted_lanes(ops[idx].id).and_then(|lanes| lanes.iter().copied().max()).unwrap_or(cycle))
+            Some(hinted_completion(ops[idx].id, cycle))
         };
         let hinted_read_end = |idx: usize| -> Option<i32> {
             if !present_in_hint(idx) {
@@ -4093,7 +4130,7 @@ pub fn schedule_ssa_cpsat(
     let load_count = engine_count(Engine::Load);
     let store_count = engine_count(Engine::Store);
     let shiftable_count = shiftable_set.len() as i64;
-    let const_choice_count = const_choice_ops.len() as i64;
+    let const_choice_count = const_choice_ops.iter().filter(|&&idx| !alt_optional(idx)).count() as i64;
     // ConstChoices with ALU-derived alternatives (one literal per encoding): each may take an
     // ALU slot instead of Load or Flow. The floor below assigns every ConstChoice to Load or
     // Flow, so it counts these as neither (load = load_count - y - n_nway): a lower bound for
@@ -4691,9 +4728,7 @@ pub fn schedule_ssa_cpsat(
                 .get(&idx)
                 .expect("shift_var should exist for all shiftable ops");
             let op_id = ops[idx].id;
-            let should_shift = required_shift(valu_shift_mode, forced_shifts, op_id)
-                .or_else(|| shift_hints.map(|h| h.contains(&op_id)))
-                .unwrap_or(false);
+            let should_shift = hinted_shift(op_id);
             if should_shift {
                 hinted_true += 1;
             }
@@ -4712,9 +4747,9 @@ pub fn schedule_ssa_cpsat(
         }
     }
 
-    // Hint completion_cycle and alu_cycle for shiftable ops so CP-SAT gets a full solution hint.
-    // Greedy gives one cycle per op; we use that for completion_cycle and all 8 alu_cycles
-    // (valid when shifted: all 8 ALU ops at same cycle -> completion_cycle = that cycle).
+    // Hint the completion and lane cycles for shiftable ops. A whole shift
+    // places every lane on the reported cycle. A split shift keeps its lane
+    // cycles and the reported completion floor.
     // If the greedy scheduled these with encodings the forced modes exclude (e.g. as VALU under
     // ForceAlu), hinting all 8 ALU ops at its cycle would exceed ALU capacity (12/cycle). Skip
     // these hints then so the solver can find a feasible assignment.
@@ -4744,8 +4779,8 @@ pub fn schedule_ssa_cpsat(
             }
             let lanes = hinted_lanes(ops[idx].id);
             if let Some(completion_var) = times[idx].completion() {
-                let done = lanes.map_or(clamped, |lanes| lanes.iter().copied().max().unwrap_or(0) as i64);
-                model.add_hint(completion_var, done);
+                let done = hinted_completion(ops[idx].id, clamped as i32);
+                model.add_hint(completion_var, i64::from(done));
             }
             for (lane, &alu_var) in times[idx].lanes().iter().enumerate() {
                 // Match the lane cycles used in the capacity check. A whole shift
@@ -4758,7 +4793,7 @@ pub fn schedule_ssa_cpsat(
 
     // Hint shiftable_chosen_cycle and select_chosen_cycle so "solution hint is complete" (no unhinted vars).
     // These tie-breaker vars are equal to the effective cycle (completion_cycle when shifted, cycle when not;
-    // fma_last when FMA, cycle when vselect). Greedy gives one cycle per op -> use that for chosen.
+    // fma_last when FMA, cycle when vselect).
     // When ForceAlu and the greedy did not shift every shiftable op, skip shiftable_chosen_cycle
     // hints (same reason as completion/alu_cycle above).
     if let Some(hints) = greedy_hints {
@@ -4777,7 +4812,12 @@ pub fn schedule_ssa_cpsat(
                 let lb = *final_asap.get(&ops[idx].id).unwrap_or(&0) as i64;
                 let ub = *final_alap.get(&ops[idx].id).unwrap_or(&((horizon - 1) as i32)) as i64;
                 let clamped = (hint_cycle as i64).max(lb).min(ub);
-                model.add_hint(chosen, clamped);
+                let chosen_cycle = if hinted_shift(ops[idx].id) {
+                    i64::from(hinted_completion(ops[idx].id, clamped as i32))
+                } else {
+                    clamped
+                };
+                model.add_hint(chosen, chosen_cycle);
             }
         }
         for &idx in &select_choice_ops {
@@ -5196,6 +5236,27 @@ pub fn schedule_ssa_cpsat(
     } else {
         Vec::new()
     };
+    if tuning.terminal_store_bound && window.is_none() && initial_live.is_none() && issue_calendar.is_none() {
+        let omitted = HashSet::new();
+        let eliminable = eliminable_vbs.iter().map(|(idx, _, _)| *idx).collect();
+        if let Some(paths) = projected_paths(ops, alt_exp.as_ref(), &omitted, &eliminable) {
+            let classes = OpClasses { shiftable: &shiftable_set, eliminable_vbs: &eliminable };
+            if let Some(bound) = super::terminal_store_bound::discover(
+                model.proto(), makespan.index(), max_cycle.index(), ops, times, &paths, &classes,
+                alt_exp.as_ref().zip(alt_vars.as_ref()),
+            ) {
+                let row = model.add_ge(makespan, bound.lower);
+                model.set_constraint_name(row, "makespan_ge_terminal_store_service");
+                if verbose {
+                    eprintln!(
+                        "  Terminal store bound: makespan >= {} ({} lane slots at {} per cycle, final two caps {} and {}; {} terminals, {} parents)",
+                        bound.lower, bound.work, bound.capacity, bound.last, bound.penultimate,
+                        bound.terminals, bound.parents,
+                    );
+                }
+            }
+        }
+    }
     if tuning.compact_precedence && window.is_none() {
         let started = std::time::Instant::now();
         let removed = super::precedence_compaction::compact_precedence(model.proto_mut());
@@ -5233,8 +5294,41 @@ pub fn schedule_ssa_cpsat(
     }
     model.proto_mut().constraints.extend(fork_join_rows);
 
+    if tuning.guarded_flow_service && window.is_none() && initial_live.is_none() {
+        if let Some(vars) = &alt_vars {
+            let groups: Vec<_> = vars.u.iter().map(|lits| lits.iter().map(|v| v.index()).collect()).collect();
+            let analysis = super::guarded_flow_service::discover(model.proto(), makespan.index(), &groups);
+            if verbose {
+                eprintln!("  Guarded FLOW service work: {:?}; exhausted={}", analysis.work, analysis.exhausted);
+            }
+            for (g, (literals, arms)) in vars.u.iter().zip(analysis.arms).enumerate() {
+                let common = arms.iter().map(|arm| arm.as_ref().map(|b| b.lower)).collect::<Option<Vec<_>>>();
+                for (k, (&literal, arm)) in literals.iter().zip(arms).enumerate() {
+                    if let Some(bound) = arm {
+                        let row = model.add_ge(makespan, bound.lower);
+                        model.only_enforce_if(row, [literal]);
+                        model.set_constraint_name(row, &format!("guarded_flow_service_{g}_{k}"));
+                        if verbose {
+                            eprintln!(
+                                "  Guarded FLOW service {g}/{k}: makespan >= {} ({} jobs, release {}, tail {})",
+                                bound.lower, bound.jobs, bound.release, bound.tail,
+                            );
+                        }
+                    }
+                }
+                if let Some(lower) = common.and_then(|bounds| bounds.into_iter().min()) {
+                    let row = model.add_ge(makespan, lower);
+                    model.set_constraint_name(row, &format!("guarded_flow_service_floor_{g}"));
+                }
+            }
+        }
+    }
+
     // Export-only is an explicit diagnostic path: build the normal model but do not start a solve.
     if std::env::var_os("CPSAT_EXPORT_ONLY").is_some() {
+        if crate::speculative_build::SpeculativeBuild::active() {
+            return Err("CP-SAT export-only: speculative model export suppressed".to_string());
+        }
         let path = std::env::var("CPSAT_EXPORT_MODEL")
             .map_err(|_| "CPSAT_EXPORT_ONLY requires CPSAT_EXPORT_MODEL".to_string())?;
         std::fs::write(&path, prost::Message::encode_to_vec(model.proto()))
@@ -5245,16 +5339,17 @@ pub fn schedule_ssa_cpsat(
     // Optional export of the exact model handed to the solver (CPSAT_EXPORT_MODEL=path), e.g.
     // to diff two builds with scripts/diff_cpsat_models.py. Later solves in the same process
     // (per-section runs come first) overwrite the file, so it holds the last model built.
-    if let Ok(path) = std::env::var("CPSAT_EXPORT_MODEL") {
+    if let Some(path) = std::env::var_os("CPSAT_EXPORT_MODEL").filter(|_| !crate::speculative_build::SpeculativeBuild::active()) {
+        let path = std::path::PathBuf::from(path);
         let bytes = prost::Message::encode_to_vec(model.proto());
         match std::fs::write(&path, &bytes) {
-            Ok(()) => eprintln!("  CP-SAT model exported to {}", path),
-            Err(e) => eprintln!("  CP-SAT model export to {} failed: {}", path, e),
+            Ok(()) => eprintln!("  CP-SAT model exported to {}", path.display()),
+            Err(e) => eprintln!("  CP-SAT model export to {} failed: {}", path.display(), e),
         }
     }
     // CPSAT_EXPORT_MODEL_DIR=dir keeps every model built in this process, per-section solves
     // included, as dir/model_000.pb, dir/model_001.pb, ... in build order.
-    if let Ok(dir) = std::env::var("CPSAT_EXPORT_MODEL_DIR") {
+    if let Some(dir) = std::env::var_os("CPSAT_EXPORT_MODEL_DIR").filter(|_| !crate::speculative_build::SpeculativeBuild::active()) {
         static EXPORTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = EXPORTED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let path = std::path::Path::new(&dir).join(format!("model_{:03}.pb", n));
@@ -6204,7 +6299,7 @@ pub fn schedule_ssa_cpsat(
             }
             // Export model on INFEASIBLE for debugging (CPSAT_EXPORT_INFEASIBLE=1)
             if status == CpsatStatus::Infeasible {
-                if std::env::var("CPSAT_EXPORT_INFEASIBLE").is_ok() {
+                if !crate::speculative_build::SpeculativeBuild::active() && std::env::var("CPSAT_EXPORT_INFEASIBLE").is_ok() {
                     let path = std::env::var("CPSAT_EXPORT_INFEASIBLE_PATH")
                         .unwrap_or_else(|_| "cpsat_infeasible_model.pb".to_string());
                     let proto = model.proto();

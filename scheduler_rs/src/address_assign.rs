@@ -1555,6 +1555,20 @@ pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result
         }
     }
 
+    if let Some(offset) = ssa_op.vstore_view {
+        let [_, Operand::VReg(source)] = ssa_op.srcs.as_slice() else {
+            return Err("demanded VSTORE needs one vector source".into());
+        };
+        if ssa_op.opcode != Opcode::Vstore || !source.is_vector() || usize::from(offset) + 2 > VLEN {
+            return Err("invalid demanded VSTORE source view".into());
+        }
+        let shifted = vreg_to_addr[source] + i64::from(offset);
+        if !(0..=crate::architecture::anthropic_perf_eval::SCRATCH_SIZE as i64 - VLEN as i64).contains(&shifted) {
+            return Err(format!("demanded VSTORE source at {shifted} needs eight in-range scratch words"));
+        }
+        slot[2] = SlotVal::Int(shifted);
+    }
+
     // Debug: print resulting slot for vstore
     if debug && ssa_op.opcode == Opcode::Vstore {
         let slot_vals: Vec<String> = slot
@@ -1569,12 +1583,13 @@ pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result
 
     // Build reads set
     let mut reads: HashSet<i64> = HashSet::new();
-    for src in &ssa_op.srcs {
+    for (source_index, src) in ssa_op.srcs.iter().enumerate() {
         if let Operand::VReg(vreg) = src {
             if let Some(&addr) = vreg_to_addr.get(vreg) {
                 if vreg.is_vector() {
+                    let first = if source_index == 1 { ssa_op.vstore_view.unwrap_or(0) } else { 0 };
                     for i in 0..VLEN as i64 {
-                        reads.insert(addr + i);
+                        reads.insert(addr + i64::from(first) + i);
                     }
                 } else {
                     reads.insert(addr);
@@ -2339,6 +2354,22 @@ mod tests {
         if let SlotVal::Int(dest) = &lowered.slot[1] {
             assert_eq!(*dest, 102);
         }
+    }
+
+    #[test]
+    fn test_lower_ssa_op_checks_entire_vstore_view() {
+        let address = VReg::scalar(1);
+        let packet = VReg::vector(2);
+        let mut view =
+            SsaOp::new(0, Engine::Store, Opcode::Vstore, None, vec![Operand::VReg(address), Operand::VReg(packet)]);
+        view.vstore_view = Some(4);
+        let end = crate::architecture::anthropic_perf_eval::SCRATCH_SIZE as i64;
+        let mut scratch = HashMap::from([(address, 1), (packet, end - 12)]);
+        let lowered = lower_ssa_op(&view, &scratch).unwrap();
+        assert!(matches!(lowered.slot[2], SlotVal::Int(word) if word == end - 8));
+        assert_eq!(lowered.reads, [1].into_iter().chain(end - 8..end).collect());
+        scratch.insert(packet, end - 11);
+        assert!(lower_ssa_op(&view, &scratch).unwrap_err().contains("eight in-range"));
     }
 
     #[test]
