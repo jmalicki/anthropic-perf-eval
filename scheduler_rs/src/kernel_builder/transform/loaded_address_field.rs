@@ -119,6 +119,16 @@ fn find_address_pack(program: &SsaProgram, layout: MemoryLayout) -> Result<Optio
     if packets.is_empty() {
         return Ok(None);
     }
+    // Address equality must hold for every physical constant implementation.
+    // A nominal tag alone cannot establish the word loaded into the field.
+    let (literals, _) = super::values::safe_literals(&graph, program.zero_vreg.is_some(), &Default::default());
+    if program.ops.iter().any(|op| {
+        op.vector_const_alternatives.is_some()
+            || ((matches!(op.opcode, Opcode::Const | Opcode::ConstChoice) || op.produces_constant.is_some())
+                && op.dest.is_none_or(|dest| !literals.contains_key(&dest)))
+    }) {
+        return Err("cannot authenticate physical literal suppliers for loaded address equality".into());
+    }
     let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
     let bounds = AddressBounds::compute(&graph, &facts, &layout);
     Ok((0..program.ops.len()).find_map(|index| {
@@ -438,6 +448,25 @@ mod tests {
                 interp::run(&rewritten, &mut input).unwrap();
                 assert_eq!(input, expected);
             }
+        }
+    }
+
+    #[test]
+    fn nominal_cursor_offset_must_match_every_physical_encoding() {
+        use crate::types::ConstEncoding;
+        let (mut source, _, _) = scalar_cursor(false, false);
+        let offset = source.ops.iter_mut().find(|op| op.produces_constant == Some(48)).unwrap();
+        offset.const_alternatives.as_mut().unwrap().push(ConstEncoding::Add { a_value: 1, b_value: 1 });
+        let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
+        let (_, report) = apply_loaded_address_field(clone_program(&source), layout).unwrap();
+        assert_eq!(report.n_sites(), 0);
+        assert!(report.refused.unwrap().contains("literal suppliers"));
+        #[cfg(feature = "cpsat")]
+        {
+            use crate::kernel_builder::pipeline::PipelineContext;
+            let mut ctx = PipelineContext::new(source, comparison_config(false, true));
+            assert_eq!(offer_loaded_address_field(&mut ctx).unwrap(), 0);
+            assert!(ctx.alt_groups.is_empty());
         }
     }
 
