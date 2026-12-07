@@ -1695,18 +1695,13 @@ pub fn schedule_ssa_cpsat(
             .unwrap_or(false);
         let alternatives = ops[idx].const_alternatives.as_deref();
 
-        let presence = alt_vars.as_ref().and_then(|vars| vars.presence[idx]);
-        let forced_interval = |model: &mut CpModelBuilder| match presence {
-            Some(active) => model.new_optional_fixed_size_interval_var(times[idx].issue(), 1, active),
-            None => model.new_fixed_size_interval_var(times[idx].issue(), 1),
-        };
         match const_choice_mode {
             ConstChoiceMode::ForceLoad => {
-                let load_interval = forced_interval(&mut model);
+                let load_interval = model.new_fixed_size_interval_var(times[idx].issue(), 1);
                 const_load_intervals.insert(idx, load_interval);
             }
             ConstChoiceMode::ForceAddImm => {
-                let add_imm_interval = forced_interval(&mut model);
+                let add_imm_interval = model.new_fixed_size_interval_var(times[idx].issue(), 1);
                 const_flow_intervals.insert(idx, add_imm_interval);
             }
             ConstChoiceMode::Optimize => {
@@ -1718,17 +1713,13 @@ pub fn schedule_ssa_cpsat(
                     let choice_var = *choice_var;
                     const_choice_vars.insert(idx, choice_var);
 
-                    // Binary ConstChoice has one active encoding iff its result is needed.
-                    // The absent case canonically sets both resource literals false.
-                    let use_load = if let Some(active) = presence {
-                        let load = model.new_bool_var_with_name(format!("const_active_load_{idx}"));
-                        model.add_eq(LinearExpr::from(load) + LinearExpr::from(choice_var), active);
-                        load
-                    } else {
-                        choice_var.not()
-                    };
-                    let load_interval = model.new_optional_fixed_size_interval_var(times[idx].issue(), 1, use_load);
+                    let load_interval = model.new_optional_fixed_size_interval_var(
+                        times[idx].issue(),
+                        1,
+                        choice_var.not(),
+                    );
                     const_load_intervals.insert(idx, load_interval);
+
                     let add_imm_interval =
                         model.new_optional_fixed_size_interval_var(times[idx].issue(), 1, choice_var);
                     const_flow_intervals.insert(idx, add_imm_interval);
@@ -1747,11 +1738,10 @@ pub fn schedule_ssa_cpsat(
                     let sum_expr = use_vars
                         .iter()
                         .skip(1)
-                        .fold(LinearExpr::from(use_vars[0]), |acc, &b| acc + LinearExpr::from(b));
-                    let c = match presence {
-                        Some(active) => model.add_eq(sum_expr, active),
-                        None => model.add_eq(sum_expr, 1),
-                    };
+                        .fold(LinearExpr::from(use_vars[0]), |acc, &b| {
+                            acc + LinearExpr::from(b)
+                        });
+                    let c = model.add_eq(sum_expr, 1);
                     model.set_constraint_name(c, &format!("const_choice_one_{}", idx));
 
                     let use_load = use_vars[0];
@@ -4103,7 +4093,7 @@ pub fn schedule_ssa_cpsat(
     let load_count = engine_count(Engine::Load);
     let store_count = engine_count(Engine::Store);
     let shiftable_count = shiftable_set.len() as i64;
-    let const_choice_count = const_choice_ops.iter().filter(|&&idx| !alt_optional(idx)).count() as i64;
+    let const_choice_count = const_choice_ops.len() as i64;
     // ConstChoices with ALU-derived alternatives (one literal per encoding): each may take an
     // ALU slot instead of Load or Flow. The floor below assigns every ConstChoice to Load or
     // Flow, so it counts these as neither (load = load_count - y - n_nway): a lower bound for

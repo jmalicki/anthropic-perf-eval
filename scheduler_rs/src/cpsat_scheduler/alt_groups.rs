@@ -400,27 +400,16 @@ impl Expansion {
         loop {
             let mut changed = false;
             for i in 0..out.len() {
-                let candidate = &out[i];
-                let literal = conditional_bank
-                    && candidate.engine == Engine::Load
-                    && matches!(candidate.opcode, Opcode::Const | Opcode::ConstChoice)
-                    && candidate.dest.is_some_and(|v| v.is_scalar())
-                    && matches!(candidate.srcs.as_slice(), [Operand::Imm(_)])
-                    && candidate.mem_loc.is_none()
-                    && !candidate.produces_constant.is_some_and(|tag| named_constants.contains(&tag));
-                let choice = !literal
-                    && matches!(out[i].opcode, crate::types::Opcode::ConstChoice | crate::types::Opcode::SelectChoice);
+                let choice = matches!(out[i].opcode, Opcode::ConstChoice | Opcode::SelectChoice);
                 if optional[i].is_some()
                     || readers[i].is_empty()
                     || roots(&out[i])
                     // dep_ids can also carry effect ordering. Only known pure
                     // definitions may disappear because a binding removes their last use.
-                    || (!address_bindings.is_empty()
-                        && (out[i].live_out || (out[i].engine == Engine::Valu && out[i].opcode.can_shift_to_alu())
-                        || (!literal && !out[i].dest.is_some_and(|dest| pure_cse::supported(&out[i], dest)))))
-                    || (conditional_bank && (out[i].live_out || out[i].earliest_issue.is_some()
-                        || out[i].produces_constant.is_some_and(|x| named_constants.contains(&x))
-                        || !out[i].dest.is_some_and(|dest| pure_cse::supported(&out[i], dest))))
+                    || ((!address_bindings.is_empty() || conditional_bank)
+                        && (out[i].live_out || !out[i].dest.is_some_and(|dest| pure_cse::supported(&out[i], dest))))
+                    || (conditional_bank && (out[i].earliest_issue.is_some()
+                        || out[i].produces_constant.is_some_and(|x| named_constants.contains(&x))))
                     || out[i].keep_live.is_some()
                     || choice
                 {
