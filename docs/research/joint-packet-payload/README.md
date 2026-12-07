@@ -28,3 +28,14 @@ CPSAT_EXPORT_MODEL="$OUT/full.pb" python docs/research/selected-packet-payloads/
 ```
 
 The full source hash is `e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5`. It has 73,379 variables and 404,624 constraints.
+
+Full site 14 has three private FLOW address selectors (SSA operation IDs 5940, 5941 and 5942) and shared address setup. Against the bank, either alternate removes 32 STORE issues and one LOAD. Direct adds 14 net FLOW and zero arithmetic. Copies add 32 scalar ALU issues and zero net FLOW. Those are branch costs, independent of a choice of issue clocks.
+
+The 887-cycle donor and the native bank source agree on all 12,833 operation IDs, opcodes, destinations, operands, regions and source coordinates. Importing 49,400 issue/mode/presence coordinates from the fixed model, including the original bank decision, allowed native CP-SAT to complete a 73,379-coordinate assignment at 887 in 0.032930 deterministic units. The completion bound with coordinates fixed applies only to the pinned calendar. The unrestricted lower bound remains 883.
+
+```sh
+mkdir -p "$OUT/replay"
+cp "$OUT/full.pb" "$OUT/replay/model.pb"
+gzip -dc docs/research/joint-packet-payload/887-assignment.json.gz > "$OUT/replay/solution.json"
+CPSAT_REPLAY_DIR="$OUT/replay" python docs/research/selected-packet-payloads/build.py "$OUT/bank887" --parallel-mux --joint-site 14
+```
