@@ -1,0 +1,24 @@
+{
+  "model_sha256": "594b55d8bd3cb9adb2849d4d911965242eebfed7e203a4c76765b334fbca9fcb",
+  "hint_sha256": "edf8e0cc02859f74a27ab11eb17fdf0e61c1bc59ee99cab86028ec4832be0ebb",
+  "budget": 2,
+  "floor": 883,
+  "results": [
+    {
+      "cut": false,
+      "status": "FEASIBLE",
+      "cycles": 887.0,
+      "bound": 879.0,
+      "branches": 9206,
+      "deterministic_time": 2.083958046310225
+    },
+    {
+      "cut": true,
+      "status": "FEASIBLE",
+      "cycles": 887.0,
+      "bound": 883.0,
+      "branches": 9206,
+      "deterministic_time": 2.083958046310225
+    }
+  ]
+}

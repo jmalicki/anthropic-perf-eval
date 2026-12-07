@@ -88,10 +88,12 @@ def test_paired_anchor_stores_reject_short_second_window():
         build_tick_tock_kernel_ssa(**kwargs)
 
 
-def test_legacy_half_anchor_bank_keeps_its_source_reads(tmp_path):
+@pytest.mark.parametrize("reverse_rows", [False, True])
+def test_legacy_half_anchor_bank_keeps_its_source_reads(reverse_rows, tmp_path):
     packets = records(False, [0])
     packets[0]["fields"] = [4, 2, 3]
     packets[0]["anchor"] = {"field": 0, "target_depth": 5, "half_anchors": True}
+    packets[1]["reverse_rows"] = reverse_rows
     _, _, graph = run(_options(3, 176), packets, tmp_path / "half.json")
     assert shape(graph, 0, 3)["load", "vload"] == 8
     consumer = shape(graph, 0, 5)

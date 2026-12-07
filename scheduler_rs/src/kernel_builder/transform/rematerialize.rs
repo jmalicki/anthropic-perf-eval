@@ -130,6 +130,14 @@ pub(crate) fn discover(ops: &[SsaOp], lanes: &HashMap<VReg, Vec<VReg>>, first_re
     None
 }
 
+/// A later pressure-triggered opportunity cannot be ruled out before scheduling
+/// under these settings.
+pub(crate) fn eligible_mode(scratch_budget: usize, enable_valu_shift: bool, makespan_rows: MakespanRows) -> bool {
+    scratch_budget > 0
+        && !enable_valu_shift
+        && matches!(makespan_rows, MakespanRows::None | MakespanRows::Floor | MakespanRows::EngineLoad)
+}
+
 /// Called only for whole programs without section boundaries or existing CSE
 /// groups. Inline instructions must retain every originally enabled encoding.
 pub(crate) fn offer(
@@ -141,10 +149,8 @@ pub(crate) fn offer(
     pressure: bool,
 ) {
     if !pressure
-        || config.scratch_budget == 0
-        || config.enable_valu_shift
         || !groups.is_empty()
-        || !matches!(config.tuning.makespan_rows, MakespanRows::None | MakespanRows::Floor | MakespanRows::EngineLoad)
+        || !eligible_mode(config.scratch_budget, config.enable_valu_shift, config.tuning.makespan_rows)
     {
         return;
     }

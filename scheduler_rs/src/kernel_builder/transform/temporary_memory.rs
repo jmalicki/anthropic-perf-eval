@@ -13,8 +13,9 @@ use super::super::SsaProgram;
 use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::graph::SsaGraph;
 use super::rule::Rejection;
-use super::values::{Address, MemoryLayout, ValueFacts};
-use crate::types::{MemLocation, MemOffset, MemRegion, Opcode, VLEN};
+use super::supplied_affine_select::{constant_producers, valid_constant_menus};
+use super::values::{reserved_zero_vector_equality, Address, MemoryLayout, ValueFacts};
+use crate::types::{ConstEncoding, MemLocation, MemOffset, MemRegion, Opcode, VLEN};
 
 /// Physical backing and the original store which ends any observable difference in memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,8 +70,32 @@ impl TemporaryMemory {
         if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
             return Err(Rejection("temporary memory requires straight-line SSA".into()));
         }
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let zero = program.zero_vreg;
         if infer_bounds {
-            if let Some(op) = program.ops.iter().find(|op| !valid_operand_kinds(op)) {
+            if zero.is_some_and(|v| {
+                !v.is_scalar()
+                    || graph.def_index(v).is_some()
+                    || program.vector_group_lanes.iter().any(|(group, lanes)| *group == v || lanes.contains(&v))
+            }) {
+                return Err(Rejection("temporary memory requires a genuine reserved zero".into()));
+            }
+            // A pause or arithmetic trap could expose dirty memory before any
+            // covering restore, regardless of the address footprints.
+            if let Some(op) = program
+                .ops
+                .iter()
+                .find(|op| matches!(op.opcode, Opcode::Pause | Opcode::Div | Opcode::Mod | Opcode::Cdiv))
+            {
+                return Err(Rejection(format!(
+                    "op {} ({}) may stop before a temporary restore",
+                    op.id,
+                    op.opcode.as_str(),
+                )));
+            }
+            if let Some(op) =
+                program.ops.iter().find(|op| !valid_operand_kinds(op) && !reserved_zero_vector_equality(op, zero))
+            {
                 return Err(Rejection(format!(
                     "op {} ({}) does not have supported scratch and literal operands",
                     op.id,
@@ -79,9 +104,30 @@ impl TemporaryMemory {
             }
         }
         let layout = MemoryLayout::problem_with_tree(n_nodes, batch_size);
-        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
-        let bounds = infer_bounds.then(|| AddressBounds::compute(&graph, &facts, &layout));
+        let bounds = if infer_bounds {
+            // Surgery can add constants and regenerate options from
+            // surviving tags. Even a name unused by the original menus
+            // might become a supplier, so authenticate every tagged word.
+            let invalid_tag = graph.ops.iter().any(|op| {
+                op.produces_constant.is_some_and(|tag| {
+                    !op.dest.is_some_and(|reg| facts.value(&graph, reg).is_some_and(|word| word as u32 == tag as u32))
+                })
+            });
+            let no_load_encoding = graph.ops.iter().any(|op| {
+                op.opcode == Opcode::ConstChoice
+                    && !op.const_alternatives.as_ref().is_some_and(|menu| menu.contains(&ConstEncoding::Load))
+            });
+            if invalid_tag
+                || no_load_encoding
+                || !valid_constant_menus(&graph, zero, &facts, &constant_producers(&graph), true)
+            {
+                return Err(Rejection("temporary memory requires authenticated constant encodings".into()));
+            }
+            Some(AddressBounds::compute(&graph, &facts, &layout))
+        } else {
+            None
+        };
         let mut accesses = Vec::new();
         for (index, op) in program.ops.iter().enumerate().filter(|(_, op)| op.is_memory_op()) {
             let width = if matches!(op.opcode, Opcode::Vload | Opcode::Vstore) { VLEN as i64 } else { 1 };
@@ -119,6 +165,54 @@ impl TemporaryMemory {
             });
         }
         Ok(Self { layout, accesses, op_count: program.ops.len(), infer_bounds })
+    }
+
+    /// Verify that a fixed packet may be saved and overwritten between two original ops.
+    /// The caller must emit the save and matching restore around every temporary access.
+    /// The address supplier, if present, is an original read that every inserted store
+    /// already depends on by a mandatory data edge.
+    pub(super) fn check_snapshot(
+        &self,
+        backing: MemLocation,
+        address_supplier: Option<usize>,
+    ) -> Result<(), Rejection> {
+        let MemOffset::Const(offset) = backing.offset else {
+            return Err(Rejection("snapshot requires a fixed packet".into()));
+        };
+        let address = Address { word: self.layout.tree_word, offset };
+        let width = i64::from(backing.width);
+        if backing.region != MemRegion::Tree || width != VLEN as i64 || !self.layout.located(address, width) {
+            return Err(Rejection("snapshot packet exceeds the tree".into()));
+        }
+        let start =
+            self.layout.relative_to_indices(address).ok_or_else(|| Rejection("unbounded tree packet".into()))?;
+        let bank = start..start + width;
+        let tree_start = -self.layout.n_nodes.unwrap();
+        for access in &self.accesses {
+            // A possible trap can expose the Tree while staged data is resident.
+            let Some(physical) = access.physical.as_ref() else {
+                return Err(Rejection(format!("op {} has a possible out-of-bounds memory access", access.index)));
+            };
+            // A store to any header word can invalidate another proven array address.
+            if access.writes && physical.start < tree_start {
+                return Err(Rejection(format!("op {} may write outside the problem arrays", access.index)));
+            }
+            if !access.writes && address_supplier == Some(access.index) {
+                continue;
+            }
+            if !self.checked_footprint(access, backing, &bank) {
+                return Err(Rejection(format!(
+                    "op {} ({}) has no proven footprint for an access that could overlap the snapshot",
+                    access.index,
+                    access.opcode.as_str()
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn has_checked_addresses(&self) -> bool {
+        self.infer_bounds
     }
 
     /// In-range starts of writes which could cover a full vector lease, in physical order.
@@ -277,6 +371,23 @@ mod tests {
 
     fn last_store(program: &SsaProgram, region: MemRegion) -> usize {
         program.ops.iter().rposition(|op| op.writes_memory() && op.mem_loc.unwrap().region == region).unwrap()
+    }
+
+    #[test]
+    fn bounded_bank_refuses_a_pause_or_possible_arithmetic_trap() {
+        for opcode in [Opcode::Pause, Opcode::Div, Opcode::Mod, Opcode::Cdiv] {
+            let (spec, mut program) = fixture();
+            let id = program.ops.len();
+            let operation = if opcode == Opcode::Pause {
+                SsaOp::new(id, Engine::Flow, opcode, None, Vec::new())
+            } else {
+                let zero = Operand::VReg(program.zero_vreg.unwrap());
+                SsaOp::new(id, Engine::Alu, opcode, Some(VReg::scalar(program.vreg_count)), vec![zero.clone(), zero])
+            };
+            program.ops.insert(last_store(&program, MemRegion::Values), operation);
+            let error = TemporaryMemory::analyze_bounded(&program, spec.n_nodes, spec.batch_size).err().unwrap();
+            assert!(error.0.contains("may stop before a temporary restore"), "{}", error.0);
+        }
     }
 
     #[test]

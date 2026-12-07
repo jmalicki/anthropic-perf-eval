@@ -106,7 +106,34 @@ def shared_work_controls():
         raise AssertionError("nested free results mispriced")
 
 
+def paid_grant_controls():
+    from itertools import combinations
+    from solver.live_work import minimum_granted_groups, reach
+
+    parents = {"out": {"x", "y"}, "x": {"shared"}, "y": {"shared"}, "shared": set()}
+    weights = {"out": 1, "x": 4, "y": 2, "shared": 5}
+    groups = {"x": {"x"}, "y": {"y"}}
+    costs = {"x": 5, "y": 1}
+    for target in (6, 7, 11, 12):
+        witnesses = []
+        for n in range(3):
+            for selection in combinations(groups, n):
+                total = sum(weights[k] for k in reach({"out"}, parents, set(selection))) + sum(
+                    costs[k] for k in selection
+                )
+                if total <= target:
+                    witnesses.append(n)
+        proof = minimum_granted_groups(parents, {"out"}, set(), groups, weights, target, 1, replacement_costs=costs)
+        assert proof["minimum_groups"] == min(witnesses, default=None)
+        if witnesses:
+            assert proof["witness_total_work"] == proof["witness_remaining_work"] + sum(
+                costs[k] for k in proof["witness"]
+            )
+            assert proof["witness_total_work"] <= target
+
+
 if __name__ == "__main__":
     storage_controls()
     binding_controls()
     shared_work_controls()
+    paid_grant_controls()

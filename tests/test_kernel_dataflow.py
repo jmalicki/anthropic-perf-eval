@@ -288,3 +288,38 @@ def test_equality_of_a_term_with_itself_is_one():
     y = t._intern(("in", "other"))
     assert t.binop("==", x, x) == t.const(1)
     assert t.binop("==", x, y) != t.const(1)
+
+
+def test_store_padding_cannot_hide_an_ssa_producer():
+    def reg(i, width="scalar"):
+        return {"VReg": {"id": i, "width": width}}
+
+    constants = [
+        {"id": i, "engine": "load", "opcode": "const", "dest": f"v{i}_s", "srcs": [{"Imm": i + 9}], "cycle": 0}
+        for i in range(1, 9)
+    ]
+    store = {
+        "id": 9,
+        "engine": "store",
+        "opcode": "vstore",
+        "dest": None,
+        "srcs": [reg(0), reg(9, "vector")],
+        "cycle": 1,
+    }
+    tape = [{}, {"store": [["vstore", 0, 1]]}]
+    schedule = {
+        "ssa_ops": [*constants, store],
+        "vector_group_lanes": {"9": list(range(1, 9))},
+        "ops": [{"id": 9, "cycle": 1, "opcode": "vstore", "slot": ["vstore", 0, 1]}],
+    }
+    assert not check(tape, schedule).ok
+
+    for bad_mask in (255, True, 0, 256, None):
+        store["vstore_padding"] = bad_mask
+        verdict = check(tape, schedule)
+        assert not verdict.ok
+        assert verdict.findings[0].kind == "invalid-store-padding"
+
+    store["vstore_padding"] = 255
+    schedule["ssa_ops"] = [store]
+    assert check(tape, schedule).ok
