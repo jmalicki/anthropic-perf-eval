@@ -22,7 +22,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::types::{Engine, Opcode, Operand, SsaOp, VLEN, VReg};
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::super::SsaProgram;
 use super::graph::SsaGraph;
@@ -701,7 +701,7 @@ pub(crate) fn apply_address_forms(
 
 #[cfg(test)]
 mod key_tests {
-    use super::{AddressFormKey, Engine, LinearBias, Opcode, SsaGraph, SsaOp, VReg, linear_bias, mk};
+    use super::{linear_bias, mk, AddressFormKey, Engine, LinearBias, Opcode, SsaGraph, SsaOp, VReg};
 
     #[test]
     fn keys_parse_and_print() {
