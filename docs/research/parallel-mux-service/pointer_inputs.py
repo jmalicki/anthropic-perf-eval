@@ -3,12 +3,13 @@
 import argparse
 from collections import Counter
 import hashlib
+from itertools import product
 import json
 import sys
 from pathlib import Path
 
 from problem import SLOT_LIMITS, VLEN
-from solver.count_bounds.affine_gather_sources import register
+from solver.count_bounds.affine_gather_sources import Affine, register
 from solver.live_work import minimum_granted_groups, project_word_dependencies, reach
 
 
@@ -47,7 +48,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def inputs_for(graph, index, visit):
+def inputs_for(graph, index, visit, *, rank_groups=None):
     """Bind the two-bit relative gather recurrence to physical reaching definitions."""
     previous = address_groups(index, graph, 3) if visit == 5 else {}
     require(visit in (5, 9), "unsupported address layout")
@@ -118,7 +119,26 @@ def inputs_for(graph, index, visit):
         require({w for w, _ in operand(final, 2, "multiply_add")} == {graph.refs[inner["id"]]}, "bad inner FMA")
         require({w for w, _ in operand(inner, 2, "vselect")} == {graph.refs[select["id"]]}, "bad bias choice")
         row = operand(inner, 0, "multiply_add")
-        require({w for w, _ in row} == previous[group], "row does not address the previous packet")
+        if {w for w, _ in row} != previous[group]:
+            require(rank_groups is not None, "row does not address the previous packet")
+            (earlier,) = [
+                addr
+                for addr, loads in index.gathers.items()
+                if index.ops[loads[0]]["source_info"]["round"] == 3
+                and index.ops[loads[0]]["source_info"]["group"] == group
+            ]
+            require({graph.refs[index.op(earlier)["id"]]} == previous[group], "wrong physical R3 gather input")
+            rank = register(inner["srcs"][0])
+            require(register(index.op(earlier)["srcs"][0]) == rank, "R3 and R5 do not use the same rank")
+            require({w for w, _ in row} == {graph.refs[index.op(rank)["id"]]}, "wrong reaching rank definition")
+            roots, bits = index.leaves(earlier)
+            require(not roots and len(bits) == 3, "expected three R3 path bits")
+            values = [
+                index.arm(rank, None, dict(zip(bits, assignment, strict=True)))
+                for assignment in product(range(2), repeat=3)
+            ]
+            require(values == list(map(Affine, range(8))), "R5 input does not encode the canonical R3 rank")
+            rank_groups.add(group)
         sites[group] = (bit(select, 0), bit(final, 0), row)
     return sites
 

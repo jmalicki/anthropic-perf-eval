@@ -28,7 +28,7 @@ from pointer_inputs import (
 )
 
 
-def measure(directory, *, keep_root_xors=False, free_r3_cursor=False):
+def measure(directory, *, keep_root_xors=False, free_r3_cursor=False, rank_groups=None, explain_window=None):
     source = json.loads((directory / "ssa.json").read_bytes())
     code = json.loads((directory / "kernel.json").read_bytes())["instrs"]
     graph = Physical(source, code)
@@ -60,7 +60,7 @@ def measure(directory, *, keep_root_xors=False, free_r3_cursor=False):
     needed = set(dynamic)
     groups = {}
     for visit in (5, 9):
-        sites = inputs_for(graph, index, visit)
+        sites = inputs_for(graph, index, visit, rank_groups=rank_groups)
         for g, rs in address_groups(index, graph, visit).items():
             (ref,) = rs
             groups[visit, g] = rs
@@ -93,6 +93,8 @@ def measure(directory, *, keep_root_xors=False, free_r3_cursor=False):
         memory.project(live, cut | rg, inputs, check_paths=True)
         timed = physical.project(live, cut | rg, inputs)
         window = mandatory_window(live, timed, weights)
+        if explain_window is not None and k in (0, 32):
+            explain_window(k, timed, window)
         front = {}
         for visit in (5, 9, None):
             choices = {g: refs for g, refs in groups.items() if visit is None or g[0] == visit}
