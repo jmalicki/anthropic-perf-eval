@@ -316,13 +316,19 @@ impl PipelineContext {
         self.config.compiler.cpsat_scratch_budget(self.zero_vreg.is_some())
     }
 
-    /// Scratch budget the greedy schedules against: the configured budget less the greedy
-    /// headroom. With the scratch model `pools` the base is capped at the assignable words
-    /// (`effective_scratch_budget`, which excludes the reserved zero word), since the pool
-    /// condition is checked against exactly those words at address assignment; `words` keeps
-    /// the configured budget so default schedules do not change.
+    /// Scratch budget used by the greedy scheduler and justification, after headroom.
+    ///
+    /// Pool accounting and CP-SAT's policy-only warm start use assignable words,
+    /// as the standalone greedy path does. The latter must see the same pressure
+    /// budget to reproduce the same calendar when its other settings agree.
     pub fn greedy_budget(&self) -> usize {
-        let base = if self.config.compiler.scratch_model.is_pools() {
+        let use_assignable_words = self.config.compiler.scratch_model.is_pools();
+        #[cfg(feature = "cpsat")]
+        let use_assignable_words = use_assignable_words
+            || (self.config.cpsat.is_some()
+                && self.config.compiler.cpsat_greedy_policy_bounds
+                && !self.config.bounds.greedy_use_full_bounds);
+        let base = if use_assignable_words {
             self.config.scratch_budget.min(self.effective_scratch_budget())
         } else {
             self.config.scratch_budget
