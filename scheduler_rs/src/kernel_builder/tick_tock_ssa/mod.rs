@@ -2155,6 +2155,21 @@ impl SsaTickTockKernelBuilder {
             export_partial_result_on_error_safe(&ctx, &error);
             return Err(error);
         }
+        // Vector-constant choice: rewrite the sites that took their alternative and drop the
+        // absent roots before anything reads the program (checks, address assignment, lowering).
+        if let Err(e) = crate::cpsat_scheduler::vector_const_choice::apply_resolution(
+            &mut ctx.ops,
+            &mut ctx.vreg_def,
+            &cpsat_result.vector_const_resolution,
+            ctx.zero_vreg,
+            Some(&ctx.vector_group_lanes),
+            &mut cse_groups,
+            &mut cpsat_result.schedule_constraints,
+        ) {
+            let error = KernelBuilderError::Other(e);
+            export_partial_result_on_error_safe(&ctx, &error);
+            return Err(error);
+        }
 
         if cpsat_result.alt_resolution.is_some() {
             ctx.alt_groups.clear();
@@ -2257,8 +2272,10 @@ impl SsaTickTockKernelBuilder {
         }
 
         // Capture CP-SAT extra results (bulk-move, constraints, etc.)
-        // Indexed like `ctx.ops` (the resolved program when groups were offered)
-        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some() {
+        // Reindex cycles when a choice changed the program's operation list.
+        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some()
+            || !cpsat_result.vector_const_resolution.absent_roots.is_empty()
+        {
             ctx.ops.iter().map(|op| op.cycle).collect()
         } else {
             cpsat_result.cycle_assignments.clone()
