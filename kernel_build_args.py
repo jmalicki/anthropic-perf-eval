@@ -1758,6 +1758,7 @@ def build_kernel_with_args(
     kwargs = args_to_build_kwargs(args, output_json=output_json, use_git_sha=use_git_sha, **overrides)
     kwargs["verbose"] = verbose
     joint_portfolio = overrides.get("auto_joint_packet_portfolio", getattr(args, "auto_joint_packet_portfolio", False))
+    semantic_layout = kwargs
     if joint_portfolio or overrides.get("auto_packet_band", getattr(args, "auto_packet_band", False)):
         from solver.ordinary_packet_layout import choose
 
@@ -1780,11 +1781,15 @@ def build_kernel_with_args(
         if verbose:
             print(f"Cached-pair high choice: {receipt['selected']}", flush=True)
     if joint_portfolio:
-        from solver.joint_packet_portfolio import choose_joint
+        from solver.joint_packet_portfolio import choose_joint, choose_record_chain
 
         kwargs, receipt = choose_joint(ordinary_layout, kwargs, score=cached_pair_high_score)
+        kwargs = choose_record_chain(semantic_layout, kwargs, score=cached_pair_high_score)
         if verbose:
             print(f"Joint packet choice: {receipt['selected']}", flush=True)
+            chain = json.loads(kwargs["run_options_json"]).get("auto_packet_record_chain")
+            if chain is not None:
+                print(f"Packet record chain choice: {chain['selected']}", flush=True)
     if deferred_bank_portfolio:
         from solver.packet_bank_portfolio import build_packet_bank_portfolio
 

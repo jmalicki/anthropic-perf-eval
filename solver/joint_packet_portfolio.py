@@ -10,7 +10,9 @@ from tempfile import TemporaryDirectory
 
 from problem import SLOT_LIMITS, VLEN
 from scripts.address_forms_producer import match_sites
+from scripts.inspect_schedule import Schedule
 from scripts.research.ssa_slot_cut import IssuedGraph
+from solver.count_bounds.record_layouts import _visited_accesses, verify_shape
 
 ENGINES = ("alu", "valu", "flow", "load", "store")
 PORTS = (*ENGINES, "lanes")
@@ -95,6 +97,210 @@ def covers(source):
         if len(modes) > 1:
             result[r, g] = modes
     return result
+
+
+def record_chain_sites(source):
+    """Match actual hash inputs and mirrored parent-to-child coordinate uses."""
+    visits = _visited_accesses(source)
+    groups = source["run_options"]["batch_size"] // VLEN
+    defs, indices = {}, {}
+    addresses = defaultdict(list)
+    loads = defaultdict(set)
+    cached = set()
+    for op in source["ssa_ops"]:
+        props = region(op)
+        site = props.get("round"), props.get("depth"), props.get("group")
+        name = props.get("kind", "")
+        dest = op.get("dest")
+        if dest:
+            defs[dest] = op
+        operands = Schedule.operand_names(op)
+        if name == "tree_access:gather":
+            if op["opcode"] == "-" and dest and dest.endswith("_v"):
+                addresses[site].append((dest, operands))
+            if op["opcode"] == "load" and len(operands) == 1:
+                loads[site].add(operands[0])
+        if name.startswith("tree_access:") and name != "tree_access:gather":
+            cached.add(site)
+        if name == "index_step" and op["opcode"] == "multiply_add":
+            indices[site] = dest, operands
+
+    address_inputs = {}
+    for site, roots in addresses.items():
+        for dest, operands in roots:
+            lanes = source["vector_group_lanes"].get(dest[1:-2], ())
+            if len(lanes) == VLEN and {f"v{lane}_s" for lane in lanes} == loads[site]:
+                address_inputs[site] = operands
+
+    def broadcast_literal(value, literal):
+        op = defs.get(value, {})
+        operands = Schedule.operand_names(op)
+        if op.get("opcode") != "vbroadcast" or len(operands) != 1:
+            return False
+        scalar = defs.get(operands[0], {})
+        return scalar.get("opcode") in {"const", "const_choice"} and scalar.get("srcs") == [{"Imm": literal}]
+
+    transitions = set()
+    for rnd, depth in visits:
+        if depth == 0 or (rnd - 1, depth - 1) not in visits:
+            continue
+        for group in range(groups):
+            previous = rnd - 1, depth - 1, group
+            dest, args = indices.get(previous, (None, ()))
+            operands = address_inputs.get((rnd, depth, group), ())
+            if len(args) != 3 or len(operands) != 2 or dest != operands[1] or not broadcast_literal(args[1], 2):
+                break
+            bit = defs.get(args[2], {})
+            bit_site = region(bit)
+            bit_args = Schedule.operand_names(bit)
+            if (
+                bit.get("opcode") != "&"
+                or (bit_site.get("round"), bit_site.get("depth"), bit_site.get("group")) != previous
+                or len(bit_args) != 2
+                or not broadcast_literal(bit_args[1], 1)
+            ):
+                break
+            if (ancestor := indices.get((rnd - 2, depth - 2, group))) and ancestor[0] != args[0]:
+                break
+        else:
+            transitions.add((rnd, depth))
+
+    boundaries = {
+        depth
+        for rnd, depth in visits
+        if (rnd + 1, depth + 1) in transitions and all((rnd, depth, g) in cached for g in range(groups))
+    }
+    return visits, transitions, boundaries
+
+
+def record_chain_layouts(options, source):
+    """Generate adjacent two-level leases for typed full-group access chains."""
+    visits, transitions, boundaries = record_chain_sites(source)
+    if not boundaries:
+        return
+    first = min(boundaries)
+    rounds, batch = options["rounds"], options["batch_size"]
+    groups = batch // VLEN
+    for fields in ([2, 0, 1], [0, 1, 2]):
+        records, parents, children = [], set(), set()
+        offset, depth = 0, first
+        while 0 < depth < 31:
+            current = {r for r, d in visits if d == depth and r + 1 < rounds}
+            if not current or any((r + 1, depth + 1) not in transitions for r in current):
+                break
+            if records and any(r - 1 not in children or (r, depth) not in transitions for r in current):
+                break
+            words = (1 << depth) * len(fields)
+            read_end = offset + words - len(fields) + VLEN
+            if read_end > 2 * batch:
+                break
+            records.append(dict(depth=depth, offset=offset, fields=fields, lease_values=read_end > batch))
+            offset += words
+            parents.update(current)
+            children.update(r + 1 for r in current)
+            depth += 2
+            if len(records) < 2:
+                continue
+            raw = {r for r, d in transitions if d == depth and r - 1 in children}
+            carries = {r for r in parents if r - 1 in children} | raw
+            yield (
+                list(records),
+                {
+                    "packet_groups": 0,
+                    "packet_levels": 2,
+                    "shallow_packet_groups": [],
+                    "packet_child_dedicated_bank": False,
+                    "packet_child_shared_bank_sites": None,
+                    "packet_grandchild_shared_sink": False,
+                    "relax_dead_sink_waw": False,
+                    "parallel_mux_displacements": None,
+                    "packet_strided_selects": [[r, g, 2] for r in sorted(children) for g in range(groups)]
+                    if fields == [2, 0, 1]
+                    else None,
+                    "packet_address_flow_bias": False,
+                    "packet_address_reuse_prefix": [groups if r in carries else 0 for r in range(rounds)],
+                    "deep_pointer_mode": "window-flow" if raw else "off",
+                    "deep_pointer_prefix": [groups if r in raw else 0 for r in range(rounds)] if raw else None,
+                },
+            )
+
+
+def choose_record_chain(ordinary, fallback, *, score=None):
+    """Price typed record providers against the already selected public program."""
+    import scheduler_rs
+
+    batch = ordinary["batch_size"]
+    if not ordinary["values_only"] or batch < VLEN or batch % VLEN:
+        return fallback
+    errors = (scheduler_rs.ScratchBudgetExceeded, scheduler_rs.ScratchAllocationFailed, OSError, ValueError)
+    chain_rules = [
+        "coalesce-loads",
+        "pure-cse",
+        "affine-packet-address",
+        "pack-xor",
+        "vector-constants",
+        "hash-tail-fold",
+        "header-read",
+        "pointer-increments",
+    ]
+    report = {"selected": "fallback", "trials": []}
+    selected = fallback
+    with TemporaryDirectory(prefix="packet-record-chain-") as scratch:
+        folder = Path(scratch)
+        try:
+            _, semantic_source, _ = place(ordinary, folder, emit_only=True)
+            layouts = list(record_chain_layouts(ordinary, semantic_source))
+            if not layouts:
+                return fallback
+            tape, _, stats = place(fallback, folder)
+            if stats["budget_exceeded"]:
+                return fallback
+            best = score(tape["instrs"]) if score is not None else stats["cycles"]
+        except errors:
+            return fallback
+        report["fallback_cycles"] = best
+        for records, layout in layouts:
+            label = "/".join(str(record["depth"]) for record in records) + (
+                "/child-first" if records[0]["fields"] == [2, 0, 1] else "/root-first"
+            )
+            candidate = with_metadata(
+                fallback, **layout, transform=chain_rules, address_forms=None, packet_records=records
+            )
+            candidate["packet_records"] = json.dumps(records)
+            try:
+                _, source, _ = place(candidate, folder, emit_only=True)
+                verify_shape(source, records)
+                offered = covers(source)
+                forms = {}
+                for (rnd, group), modes in offered.items():
+                    key = f"r{rnd}.g{group}"
+                    mode = (fallback.get("address_forms") or {}).get(key)
+                    if mode in modes:
+                        forms[key] = mode
+                candidate = with_metadata(candidate, address_forms=forms or None)
+                tape, _, stats = place(candidate, folder)
+                if stats["budget_exceeded"]:
+                    raise ValueError("native placement exceeds scratch budget")
+                measured = score(tape["instrs"]) if score is not None else stats["cycles"]
+                issues = Counter(e for b in tape["instrs"] for e, slots in b.items() for _ in slots)
+            except errors as error:
+                report["trials"].append({"name": label, "refused": str(error)})
+                continue
+            report["trials"].append(
+                {
+                    "name": label,
+                    "cycles": measured,
+                    "native_cycles": stats["cycles"],
+                    "peak": stats["peak_live"],
+                    "work": cost(issues),
+                    "records": records,
+                }
+            )
+            if measured < best:
+                best, selected = measured, candidate
+                report["selected"] = label
+    metadata = json.loads(selected["run_options_json"]) | {"auto_packet_record_chain": report}
+    return dict(selected, run_options_json=json.dumps(metadata))
 
 
 def child_windows(reference, source, eligible):
