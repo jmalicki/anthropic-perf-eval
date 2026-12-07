@@ -6,8 +6,8 @@ encodings. `--auto-cached-pair-high` compares their actual allocated schedules
 on the same selected layout. The current encoding remains available, and
 wins a tie. The trial receipt reports paid engines and peak live scratch.
 The trial uses native greedy placement for both encodings. With the greedy
-public entry and physical scratch retiming as its sole postpass, it instead
-ranks the resulting checked physical cycle counts.
+public entry, a fixed native bank route and physical scratch retiming as
+its sole postpass, it ranks the resulting checked physical cycle counts.
 
 | Input | Sum cycles | Broadcast cycles | Selected | Native arithmetic and peak change |
 | --- | ---: | ---: | --- | --- |

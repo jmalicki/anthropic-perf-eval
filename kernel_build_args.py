@@ -1755,13 +1755,15 @@ def build_kernel_with_args(
         kwargs, receipt = choose_xor_masks(kwargs)
         if verbose:
             print(f"XOR mask choice: {receipt['selected']}", flush=True)
+    deferred_bank_portfolio = kwargs["packet_grandchild_cpsat_choice"] and not kwargs["packet_grandchild_cpsat_seed_bounded"]
     if overrides.get("auto_cached_pair_high", getattr(args, "auto_cached_pair_high", False)):
         from solver.ordinary_packet_layout import choose_cached_pair_high
 
-        kwargs, receipt = choose_cached_pair_high(kwargs, score=cached_pair_high_score)
+        score = None if deferred_bank_portfolio else cached_pair_high_score
+        kwargs, receipt = choose_cached_pair_high(kwargs, score=score)
         if verbose:
             print(f"Cached-pair high choice: {receipt['selected']}", flush=True)
-    if kwargs["packet_grandchild_cpsat_choice"] and not kwargs["packet_grandchild_cpsat_seed_bounded"]:
+    if deferred_bank_portfolio:
         from solver.packet_bank_portfolio import build_packet_bank_portfolio
 
         return build_packet_bank_portfolio(
