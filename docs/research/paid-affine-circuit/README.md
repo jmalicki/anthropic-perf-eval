@@ -117,6 +117,14 @@ The result does not apply to an ABI-specialized program, a changed
 layout or other instruction grammar. The previous support-only
 860 floor is recorded separately.
 
+An independent checker found all 1,024 ten-bit histories using one
+fixed tree and 6,087 candidate Values words. Four physical runs per
+ABI exercise the same logical histories and capture all five native
+gather address ports. Each matches its exact predicted prefix address.
+The runs also match the reference Values and preserve the header and
+Tree. The [coverage receipt](coverage.json) records the five observed
+prefix counts on each ABI.
+
 ### Materializing a shared bit prefix
 
 The normalized endpoint forms use prefixes of length 3, 5, 8, 9 and
@@ -168,3 +176,4 @@ port relaxation.
     PYTHONPATH=. python scripts/build_slot.py run --slot S --who affine-rank \
         --purpose 'Price normalized rank and its exposed address outputs' --minutes 5 -- \
         python docs/research/paid-affine-circuit/rank.py "$SSA_889" "$RANK_RECEIPT"
+    PYTHONPATH=. python docs/research/paid-affine-circuit/cover.py "$FAMILY_RECEIPT" "$KERNEL_889" "$SSA_889"
