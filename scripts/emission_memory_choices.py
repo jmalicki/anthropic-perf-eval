@@ -55,6 +55,7 @@ PLAN_KEYS = (
     "packet_child_shared_bank_sites",
     "packet_child_dedicated_bank",
     "relax_dead_sink_waw",
+    "allow_ordered_store_ties",
     "deep_pointer_mode",
     "deep_pointer_prefix",
     PACKET_ADDRESS_REUSE,

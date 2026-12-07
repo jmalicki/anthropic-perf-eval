@@ -136,7 +136,6 @@ include = [
     "solver/control_dispatch/joint.py",
     "solver/control_dispatch/switch.py",
     "solver/count_bounds/acceptance.py",
-    "solver/count_bounds/affine_constant_views.py",
     "solver/count_bounds/bounds.py",
     "solver/count_bounds/from_ssa.py",
     "solver/count_bounds/packet_half_select.py",

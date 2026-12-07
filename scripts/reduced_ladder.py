@@ -101,6 +101,10 @@ class Program:
     solver_status: str = ""
     caps: dict[str, int] | None = None  # issue widths every bundle was checked against
 
+    # Native schedule readers pass through lb_scope only from version-1 schedule JSON.
+    lb_scope: str | None = None
+    lb_scope_version: int | None = None
+
     @classmethod
     def from_bundles(
         cls,
@@ -110,6 +114,7 @@ class Program:
         *,
         cycles: int | None = None,
         solver_status: str = "",
+        lb_scope: str | None = None,
         note: str = "",
     ) -> "Program":
         """An executed program from its bundles, checked against the rung's machine.
@@ -124,7 +129,16 @@ class Program:
             cycles = len(bundles)
         elif cycles > len(bundles):
             raise ValueError(f"{cycles} executed cycles from {len(bundles)} bundles")
-        return cls(cycles, issue_counts(bundles), checked, note=note, solver_status=solver_status, caps=dict(ctx.caps))
+        return cls(
+            cycles,
+            issue_counts(bundles),
+            checked,
+            note=note,
+            solver_status=solver_status,
+            caps=dict(ctx.caps),
+            lb_scope=lb_scope,
+            lb_scope_version=1 if lb_scope is not None else None,
+        )
 
 
 class CapacityError(ValueError):
@@ -146,6 +160,8 @@ class Outcome:
     reference: Program | None = None
     bounds: list[Bound] = field(default_factory=list)
     note: str = ""
+    reference_controls: dict[str, dict] = field(default_factory=dict)
+    native_controls: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -275,7 +291,7 @@ def cpsat_log_summary(text: str) -> dict:
 
 
 def native_cpsat_result(
-    ctx: "Context", schedule_cycles, lb_cycles, log: Path | None = None
+    ctx: "Context", schedule_cycles, lb_cycles, log: Path | None = None, *, lb_scope: str | None = None
 ) -> tuple[str, list["Bound"], str]:
     """(solver_status, bounds, cost note) of a native side: "" and nothing for the greedy; for
     CP-SAT, OPTIMAL only when the proved lower bound equals the schedule's makespan, and the model
@@ -284,7 +300,10 @@ def native_cpsat_result(
         return "", [], ""
     if schedule_cycles is None or lb_cycles is None:
         return "UNKNOWN (no CP-SAT bound recorded)", [], ""
-    status = "OPTIMAL" if lb_cycles == schedule_cycles else f"FEASIBLE (makespan {schedule_cycles}, bound {lb_cycles})"
+    if lb_cycles == schedule_cycles:
+        status = "OPTIMAL" if lb_scope is not None else "PROOF UNVERIFIED (no bound scope recorded)"
+    else:
+        status = f"FEASIBLE (makespan {schedule_cycles}, bound {lb_cycles})"
     cost = ""
     if log is not None and log.exists():
         c = cpsat_log_summary(log.read_text())
@@ -294,7 +313,17 @@ def native_cpsat_result(
                 f"{c['intervals']} intervals; {c['dtime']} dtime total, {c['wall']}s wall, best incumbent at "
                 f"{c['wall_to_best']}s wall; {ctx.native_cpsat.workers} workers"
             )
-    return status, [Bound(lb_cycles, "native op graph (this emission; CP-SAT model)", f"CP-SAT {status}")], cost
+    applies_to = {
+        "emission": "native op graph (this emission; CP-SAT model)",
+        "greedy_alap_restricted": "native op graph with hint-relative deadlines",
+        "declared_symmetry_restricted": "native op graph with unchecked declared ordering",
+        "greedy_alap_and_declared_symmetry_restricted": "native op graph with hint-relative deadlines and unchecked declared ordering",
+        "local_window": "native local scheduling window",
+        "local_window_greedy_alap_restricted": "native local scheduling window with hint-relative deadlines",
+        "local_window_declared_symmetry_restricted": "native local scheduling window with unchecked declared ordering",
+        "local_window_greedy_alap_and_declared_symmetry_restricted": "native local scheduling window with hint-relative deadlines and unchecked declared ordering",
+    }.get(lb_scope, "recorded native CP-SAT model (unspecified scope)")
+    return status, [Bound(lb_cycles, applies_to, f"CP-SAT {status}")] if lb_scope is not None else [], cost
 
 
 @dataclass
@@ -381,9 +410,33 @@ def verdict(outcome: Outcome | dict | None, rung: Rung) -> str:
     for side, program in (("native", native), ("reference", reference)):
         if "solver_status" not in program:
             unproved.append(f"{side} solver status not recorded")
+        elif side == "native" and rung.native_kind == "compiler" and program["solver_status"] == "OPTIMAL":
+            if program.get("lb_scope_version") != 1 or not program.get("lb_scope"):
+                unproved.append("native CP-SAT proof scope unverified")
+            elif program["lb_scope"] != "emission":
+                unproved.append(f"native CP-SAT optimum restricted to {program['lb_scope']}")
         elif program["solver_status"] not in ("", "OPTIMAL"):
             unproved.append(f"{side} CP-SAT {program['solver_status']}")
     if unproved:
+        if (
+            outcome is not None
+            and rung.family == "batch-slice"
+            and rung.reference_kind == "public-slice"
+            and rung.native_kind == "compiler"
+            and native.get("solver_status") is not None
+            and reference.get("solver_status") is not None
+        ):
+            lower = max(
+                (item["cycles"] for item in outcome.get("bounds", ()) if item["applies_to"] == REFERENCE_FIXED_SLICE),
+                default=0,
+            )
+            # An executed native upper bound below a scoped reference lower bound
+            # suffices even when neither search proved its incumbent optimal.
+            if native["cycles"] < lower <= reference["cycles"]:
+                return (
+                    f"SLICE-ONLY BEAT by at least {lower - native['cycles']} "
+                    f"(verified native calendar below fixed public slice bound {lower}; {'; '.join(unproved)})"
+                )
         return f"NOT PROVED ({'; '.join(unproved)})"
     delta = native["cycles"] - reference["cycles"]
     text = "MATCH" if delta == 0 else (f"BEAT by {-delta}" if delta < 0 else f"LOSE by {delta}")
@@ -986,6 +1039,7 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
             row.get("schedule_cycles"),
             row.get("lb_cycles"),
             out / Path(row["kernel"]).name.replace(".kernel.json", ".log"),
+            lb_scope=row.get("lb_scope"),
         )
         return Outcome(
             native=Program.from_bundles(
@@ -994,6 +1048,7 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
                 "PROVED (dataflow replay) + PASSED (values only); both layouts, seeds 123/9241, frame outside index",
                 cycles=row["cycles"],
                 solver_status=status,
+                lb_scope=row.get("lb_scope") if solver else None,
                 note=f"{solver.describe() if solver else 'greedy'}; allocated scratch {row['allocated_scratch_words']}"
                 + (f"; {cost}" if cost else ""),
             ),
@@ -1106,7 +1161,11 @@ def _public_bank(height: int, batch: int, banked: bool):
         )
         native_sim = simulate_samples(native, seeds=seeds)
         status, bounds, cost = native_cpsat_result(
-            ctx, native.get("schedule_cycles"), native.get("lb_cycles"), Path(schedule_json).with_suffix(".log")
+            ctx,
+            native.get("schedule_cycles"),
+            native.get("lb_cycles"),
+            Path(schedule_json).with_suffix(".log"),
+            lb_scope=native.get("lb_scope"),
         )
         matched, _, _ = build(height, batch, banked=banked)
         matched_sim = simulate_samples(matched, seeds=seeds)
@@ -1117,6 +1176,7 @@ def _public_bank(height: int, batch: int, banked: bool):
                 checked,
                 cycles=native_sim["cycles"],
                 solver_status=status,
+                lb_scope=native.get("lb_scope") if solver else None,
                 note=f"native {solver.describe() if solver else 'greedy'}, per-yield-wrapped contract"
                 + (f"; {cost}" if cost else ""),
             ),
@@ -1195,39 +1255,80 @@ def tape_sha(tape: dict) -> str:
 SLICE_SOURCES = ("scripts/research/public_batch_slice.py", "scripts/kernel_lift.py", "scripts/reschedule_kernel.py")
 SLICE_CHECK_SEEDS = tuple(range(10_000, 10_128))
 SLICE_MEMORY = "alias"
+SLICE_REFERENCE_DTIME = 10.0
+SLICE_REFERENCE_WORKERS = 1
+SLICE_FIXED_SOURCE = "scripts/research/fixed_instruction_control.py"
+REFERENCE_FIXED_SLICE = "reference fixed slice graph (kept instructions and addresses)"
 
 
 def slice_cache_key(tape: dict, groups: int) -> str:
-    """Tape digest, group count, slicer/lifter/rescheduler sources, check seeds and memory mode:
-    a cached slice is reused only if every input that produced it is unchanged."""
+    """Fingerprint the fixed slice's graph, replay and deterministic solver settings."""
     import hashlib
+    from importlib.metadata import version
 
     digest = hashlib.sha256()
-    for part in (tape_sha(tape), str(groups), SLICE_MEMORY, json.dumps(SLICE_CHECK_SEEDS)):
-        digest.update(part.encode() + b"\0")
-    for source in SLICE_SOURCES:
+    inputs = (
+        tape_sha(tape),
+        [tape.get(k) for k in ("forest_height", "batch_size", "rounds")],
+        groups,
+        SLICE_MEMORY,
+        SLICE_CHECK_SEEDS,
+        SLICE_REFERENCE_DTIME,
+        SLICE_REFERENCE_WORKERS,
+        version("ortools"),
+        version("z3-solver"),
+    )
+    digest.update(json.dumps(inputs).encode() + b"\0")
+    for source in (
+        *SLICE_SOURCES,
+        SLICE_FIXED_SOURCE,
+        "scripts/research/solver_budget.py",
+        "verification/memory_alias.py",
+        "upstream/tests/frozen_problem.py",
+    ):
         digest.update((ROOT / source).read_bytes() + b"\0")
     return digest.hexdigest()[:24]
 
 
-def cached_slice(tape: dict, groups: int, out: Path) -> dict:
-    """public_batch_slice.measure, cached by slice_cache_key. A cache hit is never trusted: both
-    stored programs are executed again with public_batch_slice.check on the check seeds."""
-    from scripts.research.public_batch_slice import check, measure
+def cached_slice(tape_path: Path, groups: int, out: Path) -> dict:
+    """Isolate the solver and replay every cached program before using its timing."""
+    from tempfile import NamedTemporaryFile
 
+    from scripts.research.fixed_instruction_control import check_identity
+    from scripts.research.public_batch_slice import check
+
+    tape = json.loads(tape_path.read_text())
     path = out / "slices" / f"{slice_cache_key(tape, groups)}.g{groups}.json"
     if path.exists():
         row = json.loads(path.read_text())
-        for kind in ("thinned", "rescheduled"):
-            bundles = [{e: [tuple(slot) for slot in slots] for e, slots in b.items()} for b in row[f"{kind}_bundles"]]
-            row[f"{kind}_bundles"] = bundles
+        thinned = row["thinned_bundles"]
+        programs = {
+            "thinned": thinned,
+            "rescheduled": row["rescheduled_bundles"],
+        }
+        if "bundles" in row["cpsat"]:
+            programs["cpsat"] = row["cpsat"]["bundles"]
+        for kind, bundles in programs.items():
+            check_identity(thinned, bundles)
             cycles = check(tape, bundles, groups, SLICE_CHECK_SEEDS)
             if cycles != row[kind]["cycles"]:
                 raise RuntimeError(f"cached {kind} slice ran {cycles} cycles, cache says {row[kind]['cycles']}: {path}")
         return row
-    row = measure(tape, groups, check_seeds=SLICE_CHECK_SEEDS, memory=SLICE_MEMORY)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(row) + "\n")
+    row = call_isolated(
+        "scripts.research.public_batch_slice:measure_path",
+        str(tape_path.resolve()),
+        groups,
+        SLICE_CHECK_SEEDS,
+        SLICE_MEMORY,
+        SLICE_REFERENCE_DTIME,
+        SLICE_REFERENCE_WORKERS,
+    )
+    if not row["cpsat"]["hit_wall_clock"]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            json.dump(row, tmp)
+        tmp_path.replace(path)
     return row
 
 
@@ -1237,38 +1338,56 @@ def _slice_program(row: dict, what: str, batch: int, ctx: Context) -> Program:
         f"{row['check_seeds'][2]} inputs; slice closure sampled ({row['traced_inputs']} traced inputs, "
         "stable for 16)"
     )
-    # The shorter of the two executed programs: the slice in its original bundle order (thinned) or
-    # the greedy reschedule, so a verdict never rests on the rescheduler doing worse than the tape.
-    kind = "thinned" if row["thinned"]["cycles"] <= row["rescheduled"]["cycles"] else "rescheduled"
+    from scripts.research.public_batch_slice import best_schedule
+
+    kind = best_schedule(row)
+    solved = row["cpsat"]
+    status = f"{solved['status']} (incomplete, wall-clock backstop)" if solved["hit_wall_clock"] else solved["status"]
+    bundles = solved["bundles"] if kind == "cpsat" else row[f"{kind}_bundles"]
     return Program.from_bundles(
-        row[f"{kind}_bundles"],
+        bundles,
         ctx,
         checked,
         cycles=row[kind]["cycles"],
-        note=f"{what} slice ({row['kept_slots']} slots), {kind} program (thinned original order "
-        f"{row['thinned']['cycles']} cycles, greedy-rescheduled with Z3 memory edges {row['rescheduled']['cycles']})",
+        solver_status=status,
+        note=f"{what} slice ({row['kept_slots']} slots), {kind} program (thinned {row['thinned']['cycles']}, "
+        f"greedy {row['rescheduled']['cycles']}, fixed CP-SAT {status}, "
+        f"incumbent {solved.get('cycles', 'none')}, bound {solved['bound']:g}, stop {solved['stop']}, "
+        f"used {solved['deterministic_time']:.5g} of {solved['budget']:g} deterministic units, "
+        f"{solved['workers']} worker(s))",
     )
 
 
 def _slice_bounds(row: dict, side: str) -> list[Bound]:
-    return [
-        Bound(capacity_floor(row["rescheduled"]["issues"]), f"{side} slice op multiset", "capacity floor"),
-        Bound(
-            row["graph_critical_path"], f"{side} slice graph (kept addresses, Z3 memory edges)", "longest latency path"
-        ),
+    graph_scope = REFERENCE_FIXED_SLICE if side == "reference" else f"{side} fixed slice graph"
+    bounds = [
+        Bound(capacity_floor(row["rescheduled"]["issues"]), graph_scope, "capacity floor"),
+        Bound(row["graph_critical_path"], graph_scope, "longest latency path"),
     ]
+    solved = row["cpsat"]
+    if witness := solved.get("capacity_floor"):
+        bounds.append(
+            Bound(
+                witness["bound"],
+                graph_scope,
+                f"{witness['engine']} capacity with {witness['side']} >= {witness['threshold']}",
+            )
+        )
+    if solved["bound"] > 0:
+        bounds.append(Bound(int(solved["bound"]), graph_scope, f"CP-SAT {solved['status']} lower bound"))
+    return bounds
 
 
 def _batch_slice(public: int, batch: int, native_kind: str):
     groups = batch // 8
 
     def run(ctx: Context) -> Outcome:
-        ref_row = cached_slice(json.loads(public_tape(public).read_text()), groups, ctx.out)
+        ref_row = cached_slice(public_tape(public), groups, ctx.out)
         reference = _slice_program(ref_row, f"{public} tape", batch, ctx)
         bounds = _slice_bounds(ref_row, "reference")
         if native_kind == "895":
             tape = native_895_tape()
-            nat_row = cached_slice(tape, groups, ctx.out)
+            nat_row = cached_slice(NATIVE_895, groups, ctx.out)
             native = _slice_program(nat_row, f"native 895 tape (sha256 {tape_sha(tape)[:12]})", batch, ctx)
             bounds += _slice_bounds(nat_row, "native")
         else:
@@ -1283,7 +1402,11 @@ def _batch_slice(public: int, batch: int, native_kind: str):
                 solver.generator_flags() if solver else None,
             )
             status, solved, cost = native_cpsat_result(
-                ctx, row.get("schedule_cycles"), row.get("lb_cycles"), Path(row["log"]) if row.get("log") else None
+                ctx,
+                row.get("schedule_cycles"),
+                row.get("lb_cycles"),
+                Path(row["log"]) if row.get("log") else None,
+                lb_scope=row.get("lb_scope"),
             )
             native = Program.from_bundles(
                 row["instrs"],
@@ -1291,6 +1414,7 @@ def _batch_slice(public: int, batch: int, native_kind: str):
                 "PROVED + PASSED (values only), both layouts, seeds 123/9241",
                 cycles=row["cycles"],
                 solver_status=status,
+                lb_scope=row.get("lb_scope") if solver else None,
                 note="generic native flags (reduced_full_kernels packet mode), "
                 + (solver.describe() if solver else "greedy")
                 + (f"; {cost}" if cost else ""),
@@ -1312,13 +1436,16 @@ def native_cold_row(
     row = build(Path(out), height, batch, rounds, mode, scheduler_args=scheduler_args)
     if row["status"] != "ok":
         raise RuntimeError(f"native refused: {row.get('last_error')}")
-    instrs = json.loads((Path(out) / row["kernel"]).read_text())["instrs"]
+    kernel = Path(out) / row["kernel"]
+    instrs = json.loads(kernel.read_text())["instrs"]
     return {
         "cycles": row["cycles"],
         "slots": {e: row["slots"][e] for e in ENGINES},
         "instrs": instrs,
+        "kernel": str(kernel),
         "schedule_cycles": row.get("schedule_cycles"),
         "lb_cycles": row.get("lb_cycles"),
+        "lb_scope": row.get("lb_scope"),
         "log": str(Path(out) / row["kernel"].replace(".kernel.json", ".log")),
     }
 
@@ -1356,7 +1483,7 @@ for _native in ("895", "generic"):
                     ),
                     reference_how=(
                         f"scripts/research/public_batch_slice.py: word-level slice of the {_public} tape for "
-                        f"groups 0..{_batch // 8 - 1}, greedy-rescheduled over kernel_lift's graph"
+                        f"groups 0..{_batch // 8 - 1}, retimed over kernel_lift's fixed graph with greedy and CP-SAT"
                     ),
                     reference_kind="public-slice",
                     # The 895 side is the compiler's b256 tape sliced and rescheduled by a research tool, not
@@ -1425,41 +1552,142 @@ def _setup(fragment: str, native_low: str, ref_low: str, mode: str):
 # Round-prefix rungs: k-round kernels vs public prefix slices with the state stored back
 # ============================================================================
 
-PREFIX_SOURCES = SLICE_SOURCES + ("scripts/research/prefix_slice.py", "scripts/reschedule_kernel.py")
+PREFIX_SOURCES = SLICE_SOURCES + (
+    "scripts/research/prefix_slice.py",
+    "scripts/research/solver_budget.py",
+    "verification/memory_alias.py",
+    "upstream/tests/frozen_problem.py",
+)
 PREFIX_REFERENCE_DTIME = 10.0  # CP-SAT budget for the reference slice's own graph (floor 10: dtime accounting)
+PREFIX_REFERENCE_WORKERS = 4
+PREFIX_REFERENCE_SEED = 0
+PREFIX_FIXED_SOURCES = (
+    "scripts/research/prefix_fixed_reference.py",
+    "scripts/research/fixed_instruction_control.py",
+)
+PREFIX_NATIVE_FIXED_SOURCES = (
+    PREFIX_SOURCES
+    + PREFIX_FIXED_SOURCES
+    + (
+        "scripts/research/prefix_fixed_native.py",
+        "scripts/research/core_guided_retiming.py",
+        "scripts/research/scratch_order_cut.py",
+        "solver/count_bounds/replay.py",
+        "problem.py",
+        "uv.lock",
+    )
+)
+
+
+def cached_fixed_native(kernel: Path, out: Path) -> dict:
+    """Reuse the control across donors only when the exact native tape and solver match."""
+    import hashlib
+    from tempfile import NamedTemporaryFile
+
+    from scripts.research.prefix_fixed_native import verify_cached
+
+    tape = json.loads(kernel.read_text())
+    budget = (PREFIX_REFERENCE_DTIME, PREFIX_REFERENCE_WORKERS, PREFIX_REFERENCE_SEED)
+    dimensions = tuple(tape[key] for key in ("forest_height", "batch_size", "rounds")) + (
+        tape.get("values_only", True),
+    )
+    source_hash = tape_sha(tape)
+    digest = hashlib.sha256(json.dumps((source_hash, dimensions, budget)).encode())
+    for source in PREFIX_NATIVE_FIXED_SOURCES:
+        digest.update((ROOT / source).read_bytes() + b"\0")
+    path = out / "prefix-fixed-native" / f"{digest.hexdigest()[:24]}.json"
+    cached = path.exists()
+    if cached:
+        controls = json.loads(path.read_text())
+    else:
+        controls = call_isolated("scripts.research.prefix_fixed_native:measure_path", str(kernel.resolve()), *budget)
+    if controls["source_sha256"] != source_hash:
+        raise RuntimeError("native prefix control was measured on a different tape")
+    if cached:
+        verify_cached(tape, controls)
+    elif not controls["fixed_cpsat"]["hit_wall_clock"]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+            json.dump(controls, tmp)
+        Path(tmp.name).replace(path)
+    return {
+        kind: {k: v for k, v in controls[kind].items() if k != "bundles"}
+        | {"source_sha256": source_hash, "layouts": controls["layouts"]}
+        for kind in ("greedy", "fixed_cpsat")
+    }
 
 
 def cached_prefix_slice(public: int, groups: int, rounds: int, out: Path) -> dict:
-    """prefix_slice.measure (with the CP-SAT schedule of the slice graph), run in a fresh interpreter
-    (Python OR-Tools) and cached like cached_slice (tape, groups, rounds, budget, sources); a hit is
-    executed and checked again."""
+    """Read or solve one prefix reference shared across compiler variants.
+
+    Keep the fixed-instruction arm in its own cache so an existing optional-shift or renamed run
+    can supply the original slice without solving those arms again. Replay cached tapes on a hit.
+    """
     import hashlib
 
+    from scripts.research.prefix_fixed_reference import verify
     from scripts.research.prefix_slice import check
 
     tape_path = public_tape(public)
     tape = json.loads(tape_path.read_text())
-    key = f"{tape_sha(tape)}\0{groups}\0{rounds}\0{PREFIX_REFERENCE_DTIME}\0"
-    digest = hashlib.sha256(key.encode())
+    key = (
+        tape_sha(tape),
+        tape["forest_height"],
+        tape["batch_size"],
+        tape["rounds"],
+        groups,
+        rounds,
+        PREFIX_REFERENCE_DTIME,
+        PREFIX_REFERENCE_WORKERS,
+        PREFIX_REFERENCE_SEED,
+    )
+    digest = hashlib.sha256(json.dumps(key).encode())
     for source in PREFIX_SOURCES:
         digest.update((ROOT / source).read_bytes() + b"\0")
     path = out / "prefix-slices" / f"{digest.hexdigest()[:24]}.g{groups}.r{rounds}.json"
     if path.exists():
         row = json.loads(path.read_text())
         programs = [("original", row["original"]), ("rescheduled", row["rescheduled"])]
-        programs += [("cpsat", row["cpsat"])] if row.get("cpsat", {}).get("bundles") else []
+        programs += [("cpsat", row["cpsat"])] if (row.get("cpsat") or {}).get("bundles") else []
         for kind, entry in programs:
             bundles = entry["bundles"] if kind == "cpsat" else row[f"{kind}_bundles"]
             cycles = check(tape, bundles, groups, rounds, tuple(range(20_000, 20_064)))
             if cycles != entry["cycles"]:
                 raise RuntimeError(f"cached {kind} prefix slice ran {cycles} cycles, cache says {entry['cycles']}")
-        return row
-    row = call_isolated(
-        "scripts.research.prefix_slice:measure_path", str(tape_path), groups, rounds, PREFIX_REFERENCE_DTIME
-    )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(row) + "\n")
-    return row
+    else:
+        row = call_isolated(
+            "scripts.research.prefix_slice:measure_path",
+            str(tape_path),
+            groups,
+            rounds,
+            PREFIX_REFERENCE_DTIME,
+            PREFIX_REFERENCE_WORKERS,
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(row) + "\n")
+
+    digest.update(json.dumps(row["original_bundles"]).encode())
+    for source in PREFIX_FIXED_SOURCES:
+        digest.update((ROOT / source).read_bytes() + b"\0")
+    fixed_path = out / "prefix-fixed-slices" / f"{digest.hexdigest()[:24]}.g{groups}.r{rounds}.json"
+    if fixed_path.exists():
+        fixed = json.loads(fixed_path.read_text())
+        if "bundles" in fixed and verify(tape, row["original_bundles"], fixed, groups, rounds) != fixed["cycles"]:
+            raise RuntimeError("cached fixed-instruction prefix slice has inconsistent cycle counts")
+    else:
+        fixed = call_isolated(
+            "scripts.research.prefix_fixed_reference:measure_path",
+            str(tape_path),
+            str(path),
+            groups,
+            rounds,
+            PREFIX_REFERENCE_DTIME,
+            PREFIX_REFERENCE_WORKERS,
+            PREFIX_REFERENCE_SEED,
+        )
+        fixed_path.parent.mkdir(parents=True, exist_ok=True)
+        fixed_path.write_text(json.dumps(fixed) + "\n")
+    return row | {"fixed_cpsat": fixed}
 
 
 def prefix_native_row(groups: int, rounds: int, variant: str, out: str, solver_options: dict) -> dict:
@@ -1470,6 +1698,7 @@ def prefix_native_row(groups: int, rounds: int, variant: str, out: str, solver_o
     row = build(groups, rounds, variant, Path(out), NativeCpsat(**solver_options))
     kernel = Path(out) / f"h10-b{8 * groups}-r{rounds}-{variant}.kernel.json"
     row["instrs"] = json.loads(kernel.read_text())["instrs"]
+    row["kernel"] = str(kernel)
     return row
 
 
@@ -1485,14 +1714,18 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
         cycles = {"original": row["original"]["cycles"], "rescheduled": row["rescheduled"]["cycles"]}
         if solved_ref.get("bundles"):
             programs["cpsat"], cycles["cpsat"] = solved_ref["bundles"], solved_ref["cycles"]
+        fixed_ref = row["fixed_cpsat"]
+        if "bundles" in fixed_ref:
+            programs["fixed_cpsat"], cycles["fixed_cpsat"] = fixed_ref["bundles"], fixed_ref["cycles"]
         kind = min(cycles, key=lambda k: (cycles[k], k != "original"))
+        chosen_solve = {"cpsat": solved_ref, "fixed_cpsat": fixed_ref}.get(kind, {})
         reference = Program.from_bundles(
             programs[kind],
             ctx,
             f"values[0:{batch}] after {rounds} rounds vs the frozen reference on the full b256 image, "
             f"{row['check_seeds'][2]} inputs; slice closure sampled ({row['traced_inputs']} traced inputs)",
             cycles=cycles[kind],
-            solver_status=solved_ref.get("status", "") if kind == "cpsat" else "",
+            solver_status=chosen_solve.get("status", ""),
             note=f"{public} slice ({row['kept_slots']} slots) + stores, {kind} program (original order "
             f"{cycles['original']}, greedy reschedule {cycles['rescheduled']}"
             + (
@@ -1501,7 +1734,9 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
                 if solved_ref
                 else ""
             )
-            + f"); restore constant {row['restore_constant']:#x}",
+            + f", fixed-instruction CP-SAT {fixed_ref['status']} {fixed_ref.get('cycles')} "
+            f"(bound {fixed_ref['bound']:.0f}, {fixed_ref['deterministic_time']:.2f} dtime of {fixed_ref['budget']}, "
+            f"{fixed_ref['workers']} workers); restore constant {row['restore_constant']:#x}",
         )
         bounds = [Bound(row["graph_critical_path"], "reference slice graph (kept addresses)", "longest latency path")]
         renamed = row.get("renamed") or {}
@@ -1521,6 +1756,10 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
             )
         if solved_ref.get("status") == "OPTIMAL":
             bounds.append(Bound(int(solved_ref["bound"]), "reference slice graph (kept addresses)", "CP-SAT OPTIMAL"))
+        if fixed_ref["status"] == "OPTIMAL":
+            bounds.append(
+                Bound(int(fixed_ref["bound"]), "reference slice exact instructions and addresses", "CP-SAT OPTIMAL")
+            )
         solver = ctx.native_cpsat
         if variant == "base":
             native_row = call_isolated(
@@ -1552,7 +1791,11 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
                 raise RuntimeError("native kernel not PROVED by the dataflow replay")
             how = f"scripts/research/prefix_native.py {variant}"
         status, solved, cost = native_cpsat_result(
-            ctx, native_row.get("schedule_cycles"), native_row.get("lb_cycles"), log
+            ctx,
+            native_row.get("schedule_cycles"),
+            native_row.get("lb_cycles"),
+            log,
+            lb_scope=native_row.get("lb_scope"),
         )
         native = Program.from_bundles(
             native_row["instrs"],
@@ -1560,9 +1803,16 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
             "PROVED + PASSED (values only), both layouts",
             cycles=native_row["cycles"],
             solver_status=status,
+            lb_scope=native_row.get("lb_scope") if solver else None,
             note=f"{how}, " + (solver.describe() if solver else "greedy") + (f"; {cost}" if cost else ""),
         )
-        return Outcome(native=native, reference=reference, bounds=bounds + solved)
+        return Outcome(
+            native=native,
+            reference=reference,
+            bounds=bounds + solved,
+            reference_controls={"fixed_cpsat": {k: v for k, v in fixed_ref.items() if k != "bundles"}},
+            native_controls=cached_fixed_native(Path(native_row["kernel"]), ctx.out),
+        )
 
     return run
 
@@ -2046,12 +2296,31 @@ def not_run_text(rung: Rung) -> str:
     return f"not run at this revision{needs}"
 
 
+def _native_solver_bound(bound: dict) -> bool:
+    # Persisted native_cpsat_result labels, including those written before scope versioning.
+    return bound["how"].startswith("CP-SAT ") and bound["applies_to"].startswith(
+        ("native op graph", "native local scheduling window", "recorded native CP-SAT model")
+    )
+
+
+def _verified_bound(native: dict | None, bound: dict) -> bool:
+    return not _native_solver_bound(bound) or bool(
+        native and native.get("lb_scope_version") == 1 and native.get("lb_scope")
+    )
+
+
 def native_minus_bound(native: dict | None, bounds: list[dict]) -> str:
     """Native cycles minus the strongest bound that covers the native side (its own lowering
     family or op graph, or the interface). Never a bound on the reference's graph."""
     if not native or native.get("cycles") is None or native.get("cycles_kind") != "executed":
         return "—"
-    own = [b["cycles"] for b in bounds if b["applies_to"].startswith(("native", "interface"))]
+    own = [
+        b["cycles"]
+        for b in bounds
+        if b["applies_to"].startswith(("native", "interface"))
+        and _verified_bound(native, b)
+        and (not _native_solver_bound(b) or native.get("lb_scope") == "emission")
+    ]
     return str(native["cycles"] - max(own)) if own else "—"
 
 
@@ -2118,7 +2387,10 @@ def markdown_table(results: dict, names=None) -> str:
             outcome = entry["outcome"]
             native, reference, bounds = outcome["native"], outcome["reference"], outcome["bounds"]
             verdict_text = entry_verdict(name, entry)
-        bound_text = "; ".join(f"≥{b['cycles']} ({b['applies_to']}; {b['how']})" for b in bounds) or "—"
+        bound_text = (
+            "; ".join(f"≥{b['cycles']} ({b['applies_to']}; {b['how']})" for b in bounds if _verified_bound(native, b))
+            or "—"
+        )
         gap = native_minus_bound(native, bounds)
         rows.append(
             f"| `{name}` | {rung.owner} | {rung.machine.split()[0]} | {rung.native_kind} | "
@@ -2139,11 +2411,16 @@ FAMILY_NOTES = {
         "in a row add nothing. Vector ops shared with other groups stay whole; their other lanes compute "
         "garbage that nothing reads. The kept slots are rescheduled by `reschedule_kernel.greedy` over "
         "`kernel_lift.lift`'s graph of the kept program (exact scratch edges at the kept addresses, memory edges "
-        "where Z3 finds addresses can be equal, Assumption A) and checked on 128 fresh inputs. Each side is the "
-        "shorter of the thinned program (kept slots in their original bundles) and the reschedule. First runs take "
-        "up to ~8 min per 864/865 b128 slice (Z3); slices are cached under artifacts/reduced-ladder/slices/, keyed "
-        "by tape, groups, check seeds, memory mode and the slicer/lifter/rescheduler sources, and both cached programs "
-        "are executed and checked again on every hit. The slice closure is sampled, not proved. `895-vs-*` rungs slice the graded 895 "
+        "where Z3 finds addresses can be equal, Assumption A). Fixed-instruction CP-SAT schedules the same graph "
+        "with one worker and a budget of 10 deterministic units. Every incumbent retains the engine, opcode and "
+        "physical operands of every kept slot. All calendars are checked on 128 fresh inputs. Each side uses the "
+        "shortest checked calendar across thinned original order, greedy and CP-SAT. A solve without OPTIMAL "
+        "keeps its unproved status even when the best replayed calendar is the original or greedy one. A verified "
+        "compiler calendar below a lower bound for the fixed public graph establishes a slice-only timing win "
+        "even when the reference optimum remains open. First runs "
+        "can take several minutes. Slices are cached under artifacts/reduced-ladder/slices/ with their solver "
+        "settings and each stored calendar is replayed on every hit. The slice closure is sampled. "
+        "`895-vs-*` rungs slice the graded 895 "
         "tape with the same slicer and rescheduler (like for like: both are b256 emissions on fixed frozen "
         "addresses); `generic-vs-*` rungs compile natively at the reduced batch with generic flags (not the "
         "895 configuration). **Regime caveat:** at b8-b128 the slices sit near the longest path of their own "
@@ -2155,7 +2432,9 @@ FAMILY_NOTES = {
         "Reproduce the full-model CP-SAT comparison with "
         "`uv run python -m scripts.reduced_ladder --family round-prefix --native-cpsat 10`. "
         "The native and reference solves each have a budget of 10 deterministic time units and use four workers. "
-        "The native builds use the makespan objective, checked symmetry rows and every capacity constraint group."
+        "The native builds use the makespan objective, checked symmetry rows and every capacity constraint group. "
+        "The [fixed-instruction control](round-prefix-fixed-instruction.md) retimes each donor's exact slice "
+        "alongside the optional VALU-to-ALU shift solve and the renamed relaxation."
     ),
     "public-fragment": (
         "Retained slices of public tapes replayed in their original bundles. Their spans are not compacted "
@@ -2206,9 +2485,9 @@ CP-SAT solve), not the compiler; `HAND-WRITTEN ...`: a hand emitter (`hand-emitt
 exists, not that the compiler emits it.
 `CONTROL-ONLY ...`: the reference is a deliberately serial re-implementation (`serial-control`), so the result is
 not a native-vs-public measurement. `SLICE-ONLY ...`: the reference is a sampled slice of a public tape, run in the
-shorter of its original order and a research reschedule (`public-slice`), not the public program itself. `NOT PROVED (...)`: a side's timing comes from a CP-SAT solve that did not
-return OPTIMAL within its limit (load-dependent), or a saved result has no recorded solver status, so no
-comparison is made. `REFUSED`: the native builder refused
+shortest checked calendar (`public-slice`). Batch slices can report a scoped win when a replayed compiler
+calendar is below the fixed public graph's lower bound. `NOT PROVED (...)`: an incomplete solve or missing
+solver status leaves the comparison unresolved. `REFUSED`: the native builder refused
 the shape. Native kinds: `compiler`, `research-synth`, `hand-emitter`, `none`. Reference kinds: `public-tape` (ops
 taken from a public kernel), `public-slice`, `public-motif` (a public mechanism re-emitted at this shape), `semantic-spec`
 (reference semantics only), `serial-control`, `none`.

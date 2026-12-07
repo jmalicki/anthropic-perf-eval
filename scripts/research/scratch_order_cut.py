@@ -11,7 +11,7 @@ from pathlib import Path
 from problem import SLOT_LIMITS, VLEN
 from scripts.inspect_schedule import slot_effects
 from scripts.kernel_lift import Graph, asap, condense, heights, scratch_edges
-from scripts.static_bounds import SHIFTABLE_OPCODES
+from solver.finite_jump_domains import BINARY, Unknown, validate_slot
 from verification.memory_alias import KOp
 
 WAR = Path(__file__).with_name("woven_scratch_war.json")
@@ -23,6 +23,23 @@ def tape_key(code):
     return hashlib.sha256(json.dumps(code, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def straight_line_slot_effects(engine: str, slot: list | tuple) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Validate a physical issue and return its scratch write and read ranges."""
+    if not isinstance(slot, (list, tuple)) or not slot or not isinstance(slot[0], str):
+        raise ValueError("expected an opcode-bearing physical slot")
+    if not isinstance(engine, str):
+        raise ValueError("expected a physical issue engine")
+    if any(type(operand) is not int for operand in slot[1:]):
+        raise ValueError("non-integer instruction operand")
+    if engine == "flow" and slot[0] not in ("add_imm", "select", "vselect"):
+        raise ValueError(f"unsupported straight-line FLOW instruction {slot[0]!r}")
+    try:
+        validate_slot(engine, tuple(slot))
+    except Unknown as exc:
+        raise ValueError(str(exc)) from None
+    return slot_effects(engine, list(slot))
+
+
 def decode(code, split_fma=False, *, split_binary=True):
     ops = []
     for t, bundle in enumerate(code):
@@ -31,21 +48,12 @@ def decode(code, split_fma=False, *, split_binary=True):
             if engine not in SLOT_LIMITS or engine == "debug" or len(slots) > SLOT_LIMITS[engine]:
                 raise ValueError("invalid issue engine or capacity")
             for slot in slots:
-                if (engine == "alu" and slot[0] not in SHIFTABLE_OPCODES
-                        or engine == "valu" and slot[0] not in SHIFTABLE_OPCODES | {"vbroadcast", "multiply_add"}):
-                    raise ValueError("unrecognized arithmetic opcode")
-                if engine == "flow" and slot[0] not in {"vselect", "select", "add_imm"}:
-                    raise ValueError("only straight-line data operations are supported")
-                if engine == "load" and slot[0] not in {"load", "vload", "load_offset", "const"}:
-                    raise ValueError("unrecognized load")
-                if engine == "store" and slot[0] not in {"store", "vstore"}:
-                    raise ValueError("unrecognized store")
-                wr, rd = slot_effects(engine, slot)
+                wr, rd = straight_line_slot_effects(engine, slot)
                 writes = [x for a, n in wr for x in range(a, a + n)]
                 if written.intersection(writes):
                     raise ValueError(f"ambiguous simultaneous scratch writers at {t}")
                 written.update(writes)
-                split = split_binary and slot[0] in SHIFTABLE_OPCODES or split_fma and slot[0] == "multiply_add"
+                split = split_binary and slot[0] in BINARY or split_fma and slot[0] == "multiply_add"
                 if engine == "valu" and split:
                     if len(writes) != VLEN or not all(n == VLEN for _, n in rd):
                         raise ValueError("unexpected lane geometry")

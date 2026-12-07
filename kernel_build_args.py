@@ -87,6 +87,15 @@ def _early_stagger(text):
     return (k, c)
 
 
+def _issue_hint_target(text: str):
+    if text.lower() == "auto":
+        return "auto"
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("expected auto or a nonnegative makespan")
+    return value
+
+
 def _positive_int(text: str) -> int:
     """argparse type: an integer greater than zero."""
     try:
@@ -147,6 +156,25 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_linearization_level", "linearization_level"),
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
+    ("cpsat_boolean_select_fma", "boolean_select_fma"),
+    ("cpsat_cursor_mask_choice", "cursor_mask_choice"),
+    ("cpsat_supplied_affine_select", "supplied_affine_select"),
+    ("cpsat_carrier_rebias", "carrier_rebias"),
+    ("cpsat_compact_child_staging", "compact_child_staging"),
+    ("cpsat_affine_bit_join", "affine_bit_join"),
+    ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
+    ("cpsat_unit_fma_choice", "unit_fma_choice"),
+    ("cpsat_packed_xor_choice", "packed_xor_choice"),
+    ("cpsat_packet_payload_choice", "packet_payload_choice"),
+    ("cpsat_resident_scalar_const", "resident_scalar_const"),
+    ("cpsat_constant_materialization", "constant_materialization"),
+    ("cpsat_shared_constant_dag", "shared_constant_dag"),
+    ("cpsat_select_precedence_pairs", "select_precedence_pairs"),
+    ("cpsat_flow_pair_bound", "flow_pair_bound"),
+    ("cpsat_guarded_flow_service", "guarded_flow_service"),
+    ("cpsat_terminal_store_bound", "terminal_store_bound"),
+    ("cpsat_fork_join_lags", "fork_join_lags"),
+    ("cpsat_issue_hint_target", "issue_hint_target"),
     ("cpsat_symmetry_rows", "symmetry_rows"),
     ("cpsat_random_seed", "random_seed"),
     ("choice_restrictions", "choice_restrictions"),
@@ -311,10 +339,13 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_bank_limit": None,
     "packet_grandchild_bank_sites": None,
     "packet_grandchild_shared_sink": False,
+    "packet_bank_payload_select_groups": None,
+    "packet_bank_register_select_groups": None,
     "packet_grandchild_reload_banks": None,
     "packet_child_shared_bank_sites": None,
     "packet_child_dedicated_bank": False,
     "relax_dead_sink_waw": False,
+    "allow_ordered_store_ties": False,
     "shared_route": None,
     "deep_pointer_mode": "off",
     "deep_pointer_prefix": None,
@@ -332,10 +363,11 @@ EMISSION_DEFAULTS = {
 # Names --transform accepts (scheduler_rs TransformKind::as_str, in declaration order).
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
-                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "tree-access",
-                   "memory-forward", "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "pointer-increments",
-                   "vector-constants", "vector-constants-choice", "hash-tail-fold"]
+                   "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
+                   "memory-forward", "loaded-address-field", "collected-field-select-delta", "parallel-mux-delta", "parallel-mux-fma", "collected-field-select-fma",
+                   "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
+                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
+                   "compact-child-staging", "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
 _SITE_KEY = re.compile(r"r([0-9]+)\.g([0-9]+)")
@@ -452,7 +484,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "always emits the delta; broadcast builds high = vbroadcast(node) and emits the "
                             "delta only for bits leaves (9 lanes, 2 ops fewer per pair; R5)")
     group.add_argument("--early-branch-bit-groups", type=int, nargs="+",
-                       help="With --transform early-branch-bit, choose one group prefix per branch round")
+                       help="With --transform early-branch-bit or early-select-bit, choose one group prefix per branch round")
     group.add_argument("--index-early-terms", choices=["none", "final", "first-gather"],
                        default=EMISSION_DEFAULTS["index_early_terms"],
                        help="Mirrored index only: write consumers of n' = 2n + bit as madd(n, -2, V) - bit, so "
@@ -514,11 +546,15 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "round XOR of the value with a SelectChoice only it reads becomes a SelectChoice of two "
                             "XORs, the programs --select-xor-pushdown first-pass / all emit (proof: R18; first-pass "
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
-                            "standard, where the flag is an error). These five assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail (proof: R19). "
-                            "pure-cse reuses earlier equal pure computations. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
+                            "standard, where the flag is an error). These rules assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail and early-select-bit applies the same identity to cached select predicates (proof: R19). "
+                            "pure-cse reuses earlier equal pure computations. address-cse shares equal scalar addresses after "
+                            "memory lowering. observed-vload-lanes omits memory edges affecting only proven dead VLOAD columns. late-pure-cse repeats discovery after deferred packet "
+                            "addresses are installed. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
                             "with the stored SSA value. coalesce-loads: group adjacent scalar reads into an "
                             "in-bounds vector load when the memory version is unchanged. header-read: read the header pointers with one "
-                            "vector load from the zero word (store-address readers keep a scalar re-load) and drop p + 0 address copies. pointer-increments: rebase B + 8k addresses on an earlier address of B by a power-of-two step. tree-access: choose the tree access of every round and group as "
+                            "vector load from the zero word (store-address readers keep a scalar re-load) and drop p + 0 address copies. "
+                            "header-load-forward: reuse an earlier live header-vector lane in place of a redundant scalar load. "
+                            "pointer-increments: rebase B + 8k addresses on an earlier address of B by a power-of-two step. tree-access: choose the tree access of every round and group as "
                             "--transform-plan says, giving the program --emission-plan emits for that plan: the "
                             "emitter writes the canonical program (gather at depths 1 to 4) with every alternative "
                             "built next to each site, and the transform selects among them. It must be the first "
@@ -527,16 +563,17 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default. "
                             "memory-bank-select keeps qualifying vector selects under the conservative cost policy. "
                             "memory-bank-select-force-one materializes one qualifying site for experiments. "
+                            "snapshot-table routes one packed row of scalar selects through saved and restored Tree packets. "
                             "route-lanes-scratch-one writes one select's producer lanes directly into vector "
                             "scratch (or use --route-lane-sites to choose a subset). route-lanes-bank-one uses scalar stores into restored output words "
                             "followed by a vector reload. route-lanes-bank-sites reports legal bank sites in "
                             "the schedule JSON's route_lane_report without editing SSA. "
-                            "Use any memory-bank-select or route-lanes mode as the last transform. "
+                            "Use any memory-bank-select, snapshot-table, or route-lanes mode as the last transform. "
                             "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
                             "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--address-forms", dest="address_forms", type=_address_forms_arg, default=argparse.SUPPRESS,
                        help="Address form per three-bit packet address site: JSON object (or a path to one) "
-                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b or c "
+                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b, c, d or e "
                             "(count-bounds producer; "
                             "transform/address_forms.rs). Absent = the emitted program, byte-identical")
     group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
@@ -570,6 +607,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Maximum number of discovered packet-grandchild-bank sites")
     group.add_argument("--packet-child-dedicated-bank", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Give selected packet children a reload bank separate from the grandchild banks.")
+    group.add_argument("--allow-ordered-store-ties", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                       help="Allow overlapping STOREs to share a cycle in original write order.")
     group.add_argument("--relax-dead-sink-waw", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Relax sink-only output dependencies before a proven unobserved restore.")
     group.add_argument("--packet-child-shared-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
@@ -652,13 +691,16 @@ def emission_options(get) -> dict:
     # The explicit rewrite needs index stores in its input to prove and remove them.
     if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
         options["values_only"] = False
+    terminal_transform = next(
+        (name for name in reversed(options["transform"] or ()) if name not in ("late-pure-cse", "address-cse", "observed-vload-lanes", "resident-vector-literal")), None
+    )
     missing = object()
     route_site = get("route_lane_site", missing)
     if route_site is missing:
         route_site = plan.get("route_lane_site") if isinstance(plan, dict) else None
     if route_site is not None and (type(route_site) is not int or route_site < 0):
         raise ValueError("route_lane_site must be a nonnegative integer or None")
-    if route_site is not None and (options["transform"] or [None])[-1] not in (
+    if route_site is not None and terminal_transform not in (
         "route-lanes-bank-one", "route-lanes-scratch-one",
     ):
         raise ValueError("route_lane_site requires a terminal one-site lane routing transform")
@@ -671,7 +713,7 @@ def emission_options(get) -> dict:
             type(site) is not int or site < 0 for site in route_sites
         ) or len(set(route_sites)) != len(route_sites):
             raise ValueError("route_lane_sites must be a list of distinct nonnegative integers or None")
-        if route_site is not None or (options["transform"] or [None])[-1] != "route-lanes-scratch-one":
+        if route_site is not None or terminal_transform != "route-lanes-scratch-one":
             raise ValueError("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site")
         route_sites = list(route_sites)
     options["route_lane_sites"] = route_sites
@@ -741,7 +783,7 @@ def emission_options(get) -> dict:
         if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
         options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
-    for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw"):
+    for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw", "allow_ordered_store_ties"):
         value = get(name, None)
         if value is None and isinstance(plan, dict):
             value = plan.get(name, plan.get("build_options", {}).get(name))
@@ -758,6 +800,16 @@ def emission_options(get) -> dict:
     if share_sink and "packet-grandchild-bank" not in (options["transform"] or []):
         raise ValueError("packet_grandchild_shared_sink requires packet-grandchild-bank")
     options["packet_grandchild_shared_sink"] = bool(share_sink)
+    for name in ("packet_bank_payload_select_groups", "packet_bank_register_select_groups"):
+        value = get(name, None)
+        if value is None and isinstance(plan, dict):
+            value = plan.get(name, plan.get("build_options", {}).get(name))
+        if value is not None and (not isinstance(value, (list, tuple)) or
+                                  any(type(i) is not int or i < 0 for i in value) or len(set(value)) != len(value)):
+            raise ValueError(f"{name} must be a list of distinct nonnegative group ordinals")
+        if value and "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError(f"{name} requires packet-grandchild-bank")
+        options[name] = list(value) if value else None
     reload_banks = options["packet_grandchild_reload_banks"]
     if reload_banks is None and isinstance(plan, dict):
         reload_banks = plan.get("packet_grandchild_reload_banks", plan.get("build_options", {}).get(
@@ -843,11 +895,11 @@ def emission_options(get) -> dict:
     if forms is None and isinstance(plan, dict):
         forms = plan.get("address_forms", plan.get("build_options", {}).get("address_forms"))
     if forms is not None and not isinstance(forms, dict):
-        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b' or 'c'")
+        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b', 'c', 'd' or 'e'")
     address_forms = {}
     for key, form in (forms or {}).items():
         norm = address_form_key(key)
-        if norm in address_forms or form not in ("a", "b", "c"):
+        if norm in address_forms or form not in ("a", "b", "c", "d", "e"):
             raise ValueError(f"invalid or duplicate address_forms choice {key!r}: {form!r}")
         address_forms[norm] = form
     options["address_forms"] = address_forms or None
@@ -887,10 +939,10 @@ def emission_options(get) -> dict:
     if early is None and isinstance(plan, dict):
         early = plan.get("early_branch_bit_groups")
     if early is not None:
-        if ("early-branch-bit" not in (options["transform"] or [])
+        if (not {"early-branch-bit", "early-select-bit"}.intersection(options["transform"] or ())
                 or not isinstance(early, (list, tuple)) or len(early) != get("rounds", 16)
                 or any(type(n) is not int or not 0 <= n <= get("batch_size", 256) // 8 for n in early)):
-            raise ValueError("early_branch_bit_groups requires early-branch-bit and one group prefix per round")
+            raise ValueError("early_branch_bit_groups requires early-branch-bit or early-select-bit and one group prefix per round")
         options["early_branch_bit_groups"] = list(early)
     options["emission_plan"] = resolve_emission_plan(
         plan, get("rounds", 16), get("batch_size", 256), get("forest_height", 10),
@@ -993,8 +1045,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "completion cycles). 'makespan' drops the tie-breaker: the solve stops once the "
                             "makespan is proved, and the schedule returned is not left-packed.")
     group.add_argument("--cpsat-greedy-alap-slack", type=_slack_or_none, default=None, metavar="K|none",
-                       help="Cap each op's latest cycle at its greedy cycle + K (default: 15). The cap confines "
-                            "the search to a neighbourhood of the greedy schedule; 'none' removes it.")
+                       help="Opt into a local CP-SAT search. Cap each op's latest cycle at its greedy cycle + K. "
+                            "The resulting bounds apply to that restricted search. Default: none.")
     group.add_argument("--cpsat-horizon-max-latency", action=argparse.BooleanOptionalAction, default=None,
                        help="Raise the horizon (greedy makespan + 20) to the max-latency critical path, i.e. "
                             "every shiftable op at its worst-case latency (default: on). "
@@ -1030,11 +1082,54 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "LP relaxations and cuts of cumulatives; see docs/CPSAT_CONFIG_ABLATION.md.")
     group.add_argument("--cpsat-probing-level", type=int, choices=[0, 1, 2, 3], default=None,
                        help="CP-SAT cp_model_probing_level (default: 2)")
-    group.add_argument("--cpsat-makespan-rows", choices=["none", "static", "bucketed"], default=None,
-                       help="Extra makespan lower-bound rows (default: none). static: per-engine head/tail "
-                            "energy rows from static longest-path heads and tails. bucketed: static plus "
+    group.add_argument("--cpsat-select-precedence-pairs", action=argparse.BooleanOptionalAction, default=None,
+                       help="Add implied guarded pairwise precedence rows for select latency (default: off).")
+    group.add_argument("--cpsat-issue-hint-target", type=_issue_hint_target, default=None,
+                       help="Try an exact-completion issue hint at this makespan or auto to minimize the projected makespan "
+                            "(requires the makespan objective and deterministic time limit).")
+    group.add_argument("--cpsat-fork-join-lags", action=argparse.BooleanOptionalAction, default=None,
+                       help="Add implied mandatory unit-job fork/join capacity lags (default: off).")
+    group.add_argument("--cpsat-terminal-store-bound", action=argparse.BooleanOptionalAction, default=None,
+                       help="Tighten the makespan floor when stores limit terminal arithmetic (default: off).")
+    group.add_argument("--cpsat-guarded-flow-service", action=argparse.BooleanOptionalAction, default=None,
+                       help="Bound each native implementation by the FLOW work compulsory in that arm.")
+    group.add_argument("--cpsat-flow-pair-bound", action=argparse.BooleanOptionalAction, default=None,
+                       help="Discover a makespan lower bound from optional unit FLOW pairs (default: off).")
+    group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer exact affine FMA alternatives for Boolean selects of scalar broadcasts "
+                            "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
+    group.add_argument("--cpsat-cursor-mask-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer proven conditional cursor masks in whole-kernel CP-SAT")
+    group.add_argument("--cpsat-supplied-affine-select", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer equivalent FMA and FLOW implementations for Boolean affine expressions with supplied operands.")
+    group.add_argument("--cpsat-carrier-rebias", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer shared palette rebiasing for a translated vector gather and affine users.")
+    group.add_argument("--cpsat-compact-child-staging", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer compact child-only staging and keep the original memory arm in joint CP-SAT.")
+    group.add_argument("--cpsat-affine-bit-join", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer Boolean affine address joins as whole-kernel CP-SAT alternatives.")
+    group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
+    group.add_argument("--cpsat-resident-scalar-const", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer scalar constant sums of existing typed words as CP-SAT alternatives.")
+    group.add_argument("--cpsat-packed-xor-choice", type=_non_negative_int, default=None, metavar="ORDINAL",
+                       help="Offer packed and register-assembled XOR alternatives for this eligible select.")
+    group.add_argument("--cpsat-packet-payload-choice", type=_non_negative_int, default=None, metavar="ORDINAL",
+                       help="Offer bank, direct-register and copied-vector implementations for this eligible packet bank.")
+    group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
+    group.add_argument("--cpsat-constant-materialization", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer alternate SSA scalar constants and broadcasts from proven header lanes.")
+    group.add_argument("--cpsat-shared-constant-dag", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer bounded shared scalar and vector constant DAGs during native whole-kernel scheduling.")
+    group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed", "engine_load"], default=None,
+                       help="Extra makespan lower-bound rows (default: none). floor: one proved constant head/tail bound. "
+                            "static: the floor plus per-engine head/tail "
+                            "energy rows from static longest-path heads and tails. factored_static: the same rows with "
+                            "shared counts for repeated Boolean work terms. bucketed: static plus "
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
-                            "See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
+                            "engine_load: aggregate selected issue work by engine instead of the legacy "
+                            "direct capacity rows. See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
     group.add_argument("--cpsat-makespan-lower-bound", type=certified_lower_bound, default=None, metavar="CERT",
                        help="Certified makespan lower bound for the full-kernel CP-SAT model: a certificate JSON from "
                             "scripts/research/time_indexed_bound.py --certify (the time-indexed relaxation of the same "
@@ -1049,8 +1144,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Set the CP-SAT solver seed (default: CP-SAT's own). Reproducible parallel search "
                             "requires deterministic interleaving and must finish before the wall-clock limit.")
     group.add_argument("--cpsat-symmetry-rows", choices=["declared", "none", "checked"], default=None,
-                       help="Symmetry-breaking ordering rows (default: declared = the sym_ord/sym_lex rows emission "
-                            "declares, unchecked). none = no ordering rows. checked = only orderings justified by a "
+                       help="Symmetry-breaking ordering rows (default: none). declared = search constrained by "
+                            "unchecked sym_ord/sym_lex rows from emission. checked = only orderings justified by a "
                             "swap of structurally identical vector groups (one anchor per group; "
                             "scheduler_rs/src/cpsat_scheduler/group_symmetry.rs)")
     group.add_argument("--per-section-optimize-secs", type=float, default=None, metavar="SECS",
@@ -1075,7 +1170,7 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "'valu' none. Also under --use-greedy, where 'alu' is very slow (about one shifted "
                             "op per cycle: 7,148 cycles at 16 rounds against 2,007; a warning is printed)")
     group.add_argument("--force-zero-gap", action="store_true",
-                       help="Force 0 integral gap: prove the schedule optimal for the emitted ops (not for the problem)")
+                       help="Force 0 integral gap for the model being solved. See lb_scope for the scope of a result.")
     group.add_argument("--asap-alap-tightening", choices=["none", "simple", "symmetry-aware", "energetic"],
                        default="energetic",
                        help="ASAP/ALAP tightening mode: none, simple (precedence only), symmetry-aware, or energetic (default: symmetry-aware plus resource-aware earliest/latest cycles). "
@@ -1242,7 +1337,7 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="ConstChoice hint pass: set add_imm where Flow has slack and Load is tight.")
     group.add_argument("--select-choice-hint-pass", action="store_true", dest="enable_select_choice_hint_pass",
                        default=False,
-                       help="SelectChoice hint pass: prefer FMA over vselect when VALU saturated.")
+                       help="SelectChoice hint pass: free Flow slots where VALU has room for the multiply-add form.")
     group.add_argument("--valu-shift-hint-pass", action="store_true", dest="enable_valu_shift_hint_pass",
                        default=False,
                        help="VALU shift hint pass: add ops to shifted_ops where ALU has slack.")
@@ -1412,8 +1507,8 @@ def args_to_build_kwargs(
         restr = dict(cpsat_tuning["choice_restrictions"])
         cert_model_options = restr.pop("_model_options", None)
         cpsat_tuning["choice_restrictions"] = restr
-        if (restr.get("fix_not") or restr.get("count_rows")) and cpsat_tuning.get("symmetry_rows") != "none":
-            raise ValueError("--choice-restrictions with restrictions needs --cpsat-symmetry-rows none: the declared "
+        if (restr.get("fix_not") or restr.get("count_rows")) and cpsat_tuning.get("symmetry_rows", "none") != "none":
+            raise ValueError("--choice-restrictions with restrictions needs --cpsat-symmetry-rows none: "
                              "ordering rows are not invariant under a per-site restriction")
     cpsat_tuning_json = json.dumps(cpsat_tuning) if cpsat_tuning else None
     cpsat_tuning_effective = json.loads(scheduler_rs.resolve_cpsat_tuning(cpsat_tuning_json))

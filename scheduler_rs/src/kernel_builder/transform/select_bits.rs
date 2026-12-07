@@ -243,6 +243,13 @@ impl BitPaths {
                 l.pop();
                 Ok(Known { form: BitForm::Pos(l), assumed: assumed || konst_assumed(k) })
             }
+            (Opcode::Lt, &[one, x]) if konst(one) == Some(1) => {
+                let (l, assumed) = self.pos(graph, values, x)?;
+                let [oldest, _] = l.as_slice() else {
+                    return Err("comparison with 1 needs an index position of two bits".into());
+                };
+                Ok(Known { form: BitForm::Pos(vec![*oldest]), assumed: assumed || konst_assumed(one) })
+            }
             (Opcode::Sub, &[c, x]) => {
                 let Some(cv) = konst(c) else { return Err("SUB minuend is not a constant".into()) };
                 let ca = konst_assumed(c);
@@ -457,14 +464,14 @@ impl SelectBitsRule {
         Ok(SelectBitsSite { op: i, output, bit, bit_def, round: label(|t| t.round), group: label(|t| t.group), facts })
     }
 
-    /// Candidate ops: vector AND, SHR, SUB and multiply_add with an operand defined by one of
+    /// Candidate ops: vector AND, SHR, LT, SUB and multiply_add with an operand defined by one of
     /// those (a cheap structural filter; hash ops pass it too). `find_sites` counts a
     /// rejection only for a candidate with an operand shown to be index-derived
     /// (`index_derived`), so rejections are about index-derived ops, not hash stages.
     fn is_candidate(graph: &SsaGraph, i: usize) -> bool {
         let op = &graph.ops[i];
         if op.engine != Engine::Valu
-            || !matches!(op.opcode, Opcode::And | Opcode::Shr | Opcode::Sub | Opcode::MultiplyAdd)
+            || !matches!(op.opcode, Opcode::And | Opcode::Shr | Opcode::Lt | Opcode::Sub | Opcode::MultiplyAdd)
         {
             return false;
         }

@@ -1,0 +1,167 @@
+{
+  "height": 10,
+  "batch": 256,
+  "rounds": 16,
+  "rows": [
+    {
+      "layout": "original",
+      "promoted": 0,
+      "raw_carry": false,
+      "setup": "ordinary",
+      "cycles": 883,
+      "arithmetic_lanes": 52655,
+      "issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "instruction_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b"
+    },
+    {
+      "layout": "relocated",
+      "promoted": 0,
+      "raw_carry": false,
+      "setup": "ordinary",
+      "cycles": 902,
+      "arithmetic_lanes": 52673,
+      "issues": {
+        "load": 1679,
+        "flow": 860,
+        "valu": 5341,
+        "alu": 9945,
+        "store": 98
+      },
+      "instruction_sha256": "eb973dff4ffd6906bfd25f876127f1e69b8be137d7deb6c76775ce7bfb3171c2"
+    },
+    {
+      "layout": "anchored",
+      "promoted": 0,
+      "raw_carry": false,
+      "setup": "ordinary",
+      "cycles": 921,
+      "arithmetic_lanes": 52727,
+      "issues": {
+        "load": 1718,
+        "flow": 860,
+        "valu": 5398,
+        "alu": 9543,
+        "store": 102
+      },
+      "instruction_sha256": "eab815cd33b8259808190d32a69e10873a2da65090f64bcf338221a73fac8ed9"
+    },
+    {
+      "layout": "anchored",
+      "promoted": 1,
+      "raw_carry": false,
+      "setup": "ordinary",
+      "cycles": 926,
+      "arithmetic_lanes": 52825,
+      "issues": {
+        "load": 1728,
+        "valu": 5453,
+        "flow": 855,
+        "alu": 9201,
+        "store": 102
+      },
+      "instruction_sha256": "2caf095f5df6deff8bf0be38d5e713df1aa9e81d03b2a17dc6862ff785db500e"
+    },
+    {
+      "layout": "anchored",
+      "promoted": 4,
+      "raw_carry": false,
+      "setup": "ordinary",
+      "cycles": 915,
+      "arithmetic_lanes": 53049,
+      "issues": {
+        "load": 1752,
+        "valu": 5419,
+        "flow": 844,
+        "alu": 9697,
+        "store": 102
+      },
+      "instruction_sha256": "f45eee5af622ba25e9a4787e0829c465d924ce95e2ab20bec6e7097c609d5117"
+    },
+    {
+      "layout": "anchored",
+      "promoted": 1,
+      "raw_carry": true,
+      "setup": "ordinary",
+      "cycles": 927,
+      "arithmetic_lanes": 52760,
+      "issues": {
+        "load": 1723,
+        "valu": 5420,
+        "flow": 864,
+        "alu": 9400,
+        "store": 102
+      },
+      "instruction_sha256": "a9d5ed18e6d35e5c12dce831a3af0e050e6616f7d48cf940b90897a285f5cb90"
+    },
+    {
+      "layout": "anchored",
+      "promoted": 4,
+      "raw_carry": true,
+      "setup": "ordinary",
+      "cycles": 951,
+      "arithmetic_lanes": 52832,
+      "issues": {
+        "load": 1751,
+        "flow": 860,
+        "valu": 5400,
+        "alu": 9632,
+        "store": 102
+      },
+      "instruction_sha256": "f32cb1f05165443d1ea933a824f5fd2f29bd521ae5a90e39ecf2a03dfb76e861"
+    },
+    {
+      "layout": "anchored",
+      "promoted": 0,
+      "raw_carry": true,
+      "setup": "FLOW",
+      "cycles": 1114,
+      "arithmetic_lanes": 52695,
+      "issues": {
+        "load": 1696,
+        "flow": 882,
+        "valu": 5704,
+        "alu": 7063,
+        "store": 102
+      },
+      "instruction_sha256": "7e88555ac229434803ab9d9ce0a2a18177d2622ee7bba9ca423e1d8c317bc5f9"
+    },
+    {
+      "layout": "anchored",
+      "promoted": 1,
+      "raw_carry": true,
+      "setup": "FLOW",
+      "cycles": 1116,
+      "arithmetic_lanes": 52728,
+      "issues": {
+        "flow": 883,
+        "load": 1704,
+        "valu": 5703,
+        "alu": 7104,
+        "store": 102
+      },
+      "instruction_sha256": "bf2582a2cfa919cde52ebafea25022a580b4b95960a697e369bef0a2b7f5252a"
+    },
+    {
+      "layout": "anchored",
+      "promoted": 4,
+      "raw_carry": true,
+      "setup": "FLOW",
+      "cycles": 1101,
+      "arithmetic_lanes": 52800,
+      "issues": {
+        "load": 1729,
+        "flow": 882,
+        "valu": 5698,
+        "alu": 7216,
+        "store": 102
+      },
+      "instruction_sha256": "19beb5b09c029e78d24b760bfe6443f9fd15c9bd7c7e716e9a68e492aacc958d"
+    }
+  ]
+}

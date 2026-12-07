@@ -19,6 +19,13 @@ impl Pass for FilterDeadStoresPass {
 
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
         let before = ctx.ops.len();
+        #[cfg(feature = "cpsat")]
+        if !ctx.final_decisions.cse_groups.is_empty() && ctx.ops.iter().any(|op| op.cycle < 0) {
+            let mut positions = 0..;
+            let old_to_new: Vec<_> =
+                ctx.ops.iter().map(|op| if op.cycle >= 0 { positions.next() } else { None }).collect();
+            crate::cpsat_scheduler::cse_groups::remap_cse_indices(&mut ctx.final_decisions.cse_groups, &old_to_new)?;
+        }
         ctx.ops.retain(|op| op.cycle >= 0);
         // A memory edge from a removed op (a load whose result nobody reads) orders nothing
         // any more: drop it so no edge names an op that is not in the list.

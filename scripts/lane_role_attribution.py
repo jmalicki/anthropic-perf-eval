@@ -47,6 +47,7 @@ from scripts.public_hash_trace import signatures, key as sig_key
 from upstream.tests import frozen_problem as fp
 
 VLEN = fp.VLEN
+ISSUE_ENGINES = ("alu", "valu", "load", "store", "flow")
 
 # Edge kinds.
 DATA, ADDR, COND, JUMP = 0, 1, 2, 3
@@ -113,8 +114,8 @@ class TraceMachine(fp.Machine):
         self.arith: list[int] = []  # node ids of arithmetic lanes
         self.sigs: dict[int, tuple] = {}  # node -> matched (label, round, lane) list
         self.jumps: list[int] = []
-        # Independent of the graph: issued ALU slots and VALU slots, counted from the bundles.
-        self.issued = {"alu": 0, "valu": 0}
+        # Count the bundles actually visited, including control transfers.
+        self.issued = dict.fromkeys(ISSUE_ENGINES, 0)
         self.label_overlaps: Counter = Counter()  # lanes whose operands match anchors of two roles
 
     def mem_node(self, addr):
@@ -136,7 +137,7 @@ class TraceMachine(fp.Machine):
 
     def step(self, instr, core):
         pc = core.pc - 1
-        for engine in ("alu", "valu"):
+        for engine in self.issued:
             self.issued[engine] += len(instr.get(engine, ()))
         sp, g = self.sp, self.g
         sc = core.scratch
@@ -415,6 +416,7 @@ def tabulate(m, roles, flow):
         raise AssertionError(f"role partition covers {len(roles)} lanes, bundles issue {issued}")
     return {
         "cycles": m.cycle,
+        "issued_slots": dict(m.issued),
         "arithmetic_lanes": sum(lanes_by_role.values()),
         "issued_alu_plus_8_valu": m.issued["alu"] + 8 * m.issued["valu"],
         "roles": {r: lanes_by_role[r] for r in ROLE_ORDER if lanes_by_role[r]},
@@ -489,7 +491,46 @@ def constant_origins(m, roles):
     return dict(origin.most_common())
 
 
-def profile(path, seeds, schedule=None):
+def target_headroom(issued, cycles):
+    """Capacity minus executed work. Arithmetic pooling is an optimistic relaxation."""
+    headroom = {e: cycles * fp.SLOT_LIMITS[e] - issued[e] for e in ISSUE_ENGINES}
+    headroom["arithmetic_lanes"] = headroom["alu"] + VLEN * headroom["valu"]
+    return headroom
+
+
+def stored_address_inputs(machine):
+    """Count load issues whose address consumes a reloaded word, directly or through one arithmetic op."""
+    graph = machine.g
+    counts = Counter()
+    for node, kind in enumerate(graph.kind):
+        if kind != "load":
+            continue
+        _, _, _, lane, load_op, _ = graph.info[node]
+        if load_op == "vload" and lane != 0:
+            continue  # All eight lanes use the same base register.
+        address = graph.preds[node][0][0]
+        if graph.kind[address] == "load":
+            producer = "direct"
+            operands = (address,)
+        elif graph.kind[address] in ("alu", "valu"):
+            producer = graph.info[address][4]
+            operands = [pred for pred, _ in graph.preds[address] if graph.kind[pred] == "load"]
+        else:
+            continue
+        regions = set()
+        for operand in operands:
+            memory_version = graph.preds[operand][1][0]
+            if graph.kind[memory_version] == "store":
+                regions.add(machine.layout(graph.info[memory_version][1]))
+        if regions:
+            counts[producer, tuple(sorted(regions)), load_op] += 1
+    return [
+        {"address_producer": producer, "stored_regions": list(regions), "load_opcode": load, "issues": count}
+        for (producer, regions, load), count in sorted(counts.items())
+    ]
+
+
+def profile(path, seeds, schedule=None, target_cycles=None):
     raw = json.loads(path.read_text())
     program = [{e: [list(s) for s in ss] for e, ss in b.items()} for b in raw["instrs"]]
     results = []
@@ -497,6 +538,10 @@ def profile(path, seeds, schedule=None):
         m, layout, values = run(program, seed)
         roles, flow = classify(m, layout, values)
         row = tabulate(m, roles, flow)
+        row["stored_address_inputs"] = stored_address_inputs(m)
+        if target_cycles is not None:
+            row["target_cycles"] = target_cycles
+            row["target_headroom"] = target_headroom(row["issued_slots"], target_cycles)
         row["constant_operand_words"] = constant_origins(m, roles)
         row["anchor_role_overlaps"] = {"|".join(k): v for k, v in m.label_overlaps.items()}
         row["seed"] = seed
@@ -559,6 +604,15 @@ def markdown(results, names):
     out.append("|---|" + "---:|" * len(cols))
     for name, r in zip(names, rows):
         out.append(f"| {name} | " + " | ".join(str(r["constant_operand_words"].get(c, 0)) for c in cols) + " |")
+    if "target_headroom" in rows[0]:
+        horizon = rows[0]["target_cycles"]
+        cols = (*ISSUE_ENGINES, "arithmetic_lanes")
+        out += ["", f"**Issue capacity remaining at {horizon} cycles** (negative values are deficits). "
+                "FLOW includes jumps. Pooled arithmetic counts eight lanes per VALU.",
+                "", "| Kernel | ALU | VALU | LOAD | STORE | FLOW | Pooled arithmetic lanes |",
+                "|---|---:|---:|---:|---:|---:|---:|"]
+        for name, r in zip(names, rows):
+            out.append(f"| {name} | " + " | ".join(f'{r["target_headroom"][c]:+,}' for c in cols) + " |")
     return "\n".join(out)
 
 
@@ -566,14 +620,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("kernel", type=Path, nargs="+")
     parser.add_argument("--seeds", type=int, nargs="+", default=[123, 9241])
+    parser.add_argument("--target-cycles", type=int, help="show signed capacity remaining at this horizon")
     parser.add_argument("--native-schedule", type=Path,
                         help="scheduler JSON of the first kernel (a native straight-line build): adds an SSA-phase cross-tab")
     parser.add_argument("--markdown", action="store_true", help="print comparison tables instead of JSON")
     parser.add_argument("--names", nargs="+", help="column names for --markdown (default: file stems)")
     args = parser.parse_args()
+    if args.target_cycles is not None and args.target_cycles < 1:
+        parser.error("--target-cycles must be positive")
     out = []
     for i, path in enumerate(args.kernel):
-        out.append(profile(path, args.seeds, args.native_schedule if i == 0 else None))
+        out.append(profile(path, args.seeds, args.native_schedule if i == 0 else None, args.target_cycles))
         print(f"{path}: {out[-1]['per_seed'][0]['arithmetic_lanes']} lanes", file=sys.stderr)
     if args.markdown:
         names = args.names or [p.name.split(".")[0] for p in args.kernel]

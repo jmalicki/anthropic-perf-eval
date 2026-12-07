@@ -173,7 +173,7 @@ def _forced_shift_build(tmp_path, forced, **kwargs):
     return sched, log
 
 
-def test_forced_shifts_reach_cpsat_as_a_feasible_hint(tmp_path):
+def test_forced_shifts_reach_cpsat_as_a_feasible_hint(tmp_path, monkeypatch):
     """The greedy must place individually forced shifts as 8 scalar ops.
 
     The CP-SAT model fixes their shift literals to 1 and hints their lanes at the greedy's
@@ -182,7 +182,11 @@ def test_forced_shifts_reach_cpsat_as_a_feasible_hint(tmp_path):
     solution hint is complete, but it is infeasible", and domains and horizon were bounded by
     a schedule that is not a schedule of the model (BUGS.md).
     """
+    from scripts.diff_cpsat_models import load
+
     forced = _two_vector_ops_the_greedy_runs_together(tmp_path)
+    model_path = tmp_path / "model.pb"
+    monkeypatch.setenv("CPSAT_EXPORT_MODEL", str(model_path))
     sched, log = _forced_shift_build(
         tmp_path,
         forced,
@@ -193,12 +197,88 @@ def test_forced_shifts_reach_cpsat_as_a_feasible_hint(tmp_path):
     )
     hint_lines = [line for line in log.splitlines() if line.startswith("The solution hint is")]
     assert hint_lines and all("complete and is feasible" in line for line in hint_lines), hint_lines
+    assert "All sections within budget; no per-section CP-SAT." in log
     assert "SSA Greedy hint:" in log and "(2 VALU shifted)" in log, [
         line for line in log.splitlines() if "Greedy hint" in line
     ]
+    model = load(str(model_path))
+    hints = list(zip(model.solution_hint.vars, model.solution_hint.values, strict=True))
+    total = next(i for i, var in enumerate(model.variables) if var.name == "total_shifted_ops")
+    shifts = {
+        i
+        for i, var in enumerate(model.variables)
+        if var.name.startswith("shift_") and var.name.removeprefix("shift_").isdigit()
+    }
+    assert len(shifts) > 3
+    assert [value for var, value in hints if var == total] == [len(forced)]
+    assert sum(value for var, value in hints if var in shifts) == len(forced)
+    rows = {row.name: row.linear for row in model.constraints}
+    definition = rows["total_shifted_ops_definition"]
+    assert list(definition.domain) == [0, 0]
+    assert dict(zip(definition.vars, definition.coeffs, strict=True)) == dict.fromkeys(shifts, 1) | {total: -1}
+    for name, coefficient in [("capacity_valu", 1), ("capacity_alu", -8)]:
+        terms = dict(zip(rows[name].vars, rows[name].coeffs, strict=True))
+        assert terms[total] == coefficient
+        assert shifts.isdisjoint(terms)
     for op_id in forced:
         assert str(op_id) in sched["shifted_alu_cycles"], (op_id, sched["shifted_alu_cycles"])
         assert len(_lowered_lanes(sched, op_id)) == 8
+
+
+@pytest.mark.deep
+def test_forced_shifts_are_preserved_by_section_repair(tmp_path, monkeypatch):
+    """Cycle scratch accounting forces a later section to repair and rebase its lanes."""
+    from scripts.diff_cpsat_models import load
+
+    instance = dict(SMALL, forest_height=5, n_nodes=63, rounds=3)
+    greedy_path = tmp_path / "greedy.json"
+    scheduler_rs.build_tick_tock_kernel_ssa(**instance, verbose=False, output_json=str(greedy_path))
+    greedy = json.loads(greedy_path.read_text())
+    forced = [
+        op["id"]
+        for op in greedy["ssa_ops"]
+        if op["engine"] == "valu" and op["opcode"] not in ("vbroadcast", "multiply_add")
+    ]
+    assert forced, "fixture has no shiftable operations"
+
+    export_dir = tmp_path / "models"
+    monkeypatch.setenv("CPSAT_EXPORT_MODEL_DIR", str(export_dir))
+    monkeypatch.delenv("CPSAT_REPLAY_DIR", raising=False)
+    sched, log = _forced_shift_build(
+        tmp_path,
+        forced,
+        forest_height=5,
+        n_nodes=63,
+        rounds=3,
+        use_cpsat=True,
+        verbose=True,
+        scratch_size=238,
+        cpsat_scratch_time="cycle",
+        cpsat_time_limit=90.0,
+        cpsat_deterministic_time=3.0,
+    )
+
+    models = [load(str(path)) for path in sorted(export_dir.glob("model_*.pb"))]
+    sections = [model for model in models if model.name.startswith("section_")]
+    assert [model.name for model in sections] == ["section_1_feasibility"]
+    model = sections[0]
+    shifts = {
+        var.name.removeprefix("shift_")
+        for var in model.variables
+        if var.name.startswith("shift_") and var.name.removeprefix("shift_").isdigit()
+    }
+    fixed = {
+        row.name.split("_")[2]
+        for row in model.constraints
+        if row.name.startswith("shift_fix_") and row.name.endswith("_1")
+    }
+    assert shifts and fixed == shifts
+
+    assert models[-1].name == "full_kernel_optimization"
+
+    hint_lines = [line for line in log.splitlines() if line.startswith("The solution hint is")]
+    assert hint_lines and "complete and is feasible" in hint_lines[-1], hint_lines
+    assert all(str(op_id) in sched["shifted_alu_cycles"] for op_id in forced)
 
 
 def test_forced_shifts_are_honoured_by_the_greedy_alone(tmp_path):

@@ -1,0 +1,82 @@
+{
+  "calendars": {
+    "closure": {
+      "changed_active_clocks": 177
+    },
+    "minimum_cut": {
+      "changed_active_clocks": 542
+    }
+  },
+  "fixed_binary_or_singleton": 4441,
+  "hard_engine_orders": [
+    "cumul_flow",
+    "cumul_store",
+    "cumul_load"
+  ],
+  "minimal_order_sets_with_anchored_path": [
+    {
+      "anchor": [
+        "domain",
+        1228
+      ],
+      "anchor_minimum": 12,
+      "arc_count": 872,
+      "arc_kinds": {
+        "cumul_valu": 690,
+        "linear": 182
+      },
+      "path_sha256": "a2276e072d236f74c49c1dcca4b39bc10acd842f9ee92376f66b89902c01b027",
+      "resource_orders": [
+        "cumul_valu"
+      ],
+      "start_clock": "c1228",
+      "start_index": 1228,
+      "total_lag": 871
+    },
+    {
+      "anchor": [
+        "domain",
+        120
+      ],
+      "anchor_minimum": 1,
+      "arc_count": 885,
+      "arc_kinds": {
+        "cumul_alu": 129,
+        "cumul_flow": 715,
+        "linear": 41
+      },
+      "path_sha256": "9bad49a7330699e4a0effb7658f124ad6fc4a0ac99d55fe05d2d87bf098c4415",
+      "resource_orders": [
+        "cumul_alu",
+        "cumul_flow"
+      ],
+      "start_clock": "c120",
+      "start_index": 120,
+      "total_lag": 882
+    },
+    {
+      "anchor": [
+        "domain",
+        49
+      ],
+      "anchor_minimum": 1,
+      "arc_count": 885,
+      "arc_kinds": {
+        "cumul_alu": 757,
+        "cumul_load": 70,
+        "linear": 58
+      },
+      "path_sha256": "7238de4279dff62138184645254559e438ba07af37252687860b77a9cabde67f",
+      "resource_orders": [
+        "cumul_alu",
+        "cumul_load"
+      ],
+      "start_clock": "c49",
+      "start_index": 49,
+      "total_lag": 882
+    }
+  ],
+  "minimum_cut_unit_cost": 25,
+  "source_objective": 883,
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+}

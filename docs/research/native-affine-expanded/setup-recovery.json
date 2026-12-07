@@ -1,0 +1,219 @@
+{
+  "source_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+  "pricing_candidate_sha256": "8cc4740875c9c65c111cd61838cce5d5d440bffabbb6c85c07ef0fae02db866b",
+  "target": 881,
+  "max_priced_issues": 1,
+  "conditional_setup_pairs": [
+    {
+      "scalar_guard": 51246,
+      "scalar_clock": 2165,
+      "scalar_release_row": 4001,
+      "vector_guard": 51247,
+      "vector_clock": 2166,
+      "scalar_to_vector_row": 4002,
+      "number_of_old_consumers": 62,
+      "vector_tail_paths": [
+        {
+          "old": 50998,
+          "rows_and_lags": [
+            [
+              4038,
+              1
+            ],
+            [
+              4041,
+              1
+            ],
+            [
+              4045,
+              1
+            ],
+            [
+              342037,
+              1
+            ]
+          ]
+        },
+        {
+          "old": 51002,
+          "rows_and_lags": [
+            [
+              4059,
+              1
+            ],
+            [
+              4062,
+              1
+            ],
+            [
+              4066,
+              1
+            ],
+            [
+              342049,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "scalar_guard": 51248,
+      "scalar_clock": 2171,
+      "scalar_release_row": 4006,
+      "vector_guard": 51249,
+      "vector_clock": 2172,
+      "scalar_to_vector_row": 4008,
+      "number_of_old_consumers": 62,
+      "vector_tail_paths": [
+        {
+          "old": 51000,
+          "rows_and_lags": [
+            [
+              4040,
+              1
+            ],
+            [
+              4042,
+              1
+            ],
+            [
+              4045,
+              1
+            ],
+            [
+              342037,
+              1
+            ]
+          ]
+        },
+        {
+          "old": 51004,
+          "rows_and_lags": [
+            [
+              4061,
+              1
+            ],
+            [
+              4063,
+              1
+            ],
+            [
+              4066,
+              1
+            ],
+            [
+              342049,
+              1
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "formerly_unowned_tail_paths": [
+    {
+      "clock": 2169,
+      "paths": [
+        {
+          "old": 51000,
+          "rows_and_lags": [
+            [
+              4039,
+              1
+            ],
+            [
+              4042,
+              1
+            ],
+            [
+              4045,
+              1
+            ],
+            [
+              342037,
+              1
+            ]
+          ]
+        },
+        {
+          "old": 51004,
+          "rows_and_lags": [
+            [
+              4060,
+              1
+            ],
+            [
+              4063,
+              1
+            ],
+            [
+              4066,
+              1
+            ],
+            [
+              342049,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "clock": 2168,
+      "paths": [
+        {
+          "old": 51000,
+          "rows_and_lags": [
+            [
+              4005,
+              1
+            ],
+            [
+              4039,
+              1
+            ],
+            [
+              4042,
+              1
+            ],
+            [
+              342036,
+              1
+            ]
+          ]
+        },
+        {
+          "old": 51004,
+          "rows_and_lags": [
+            [
+              4005,
+              1
+            ],
+            [
+              4060,
+              1
+            ],
+            [
+              4063,
+              1
+            ],
+            [
+              342048,
+              1
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "core_lanes": 52637,
+  "extra_compulsory_lanes": 18,
+  "required_lanes": 52655,
+  "launch_upper": 76,
+  "middle_upper": 52500,
+  "drain_upper": 64,
+  "capacity_upper": 52640,
+  "deficit": 15,
+  "certified_makespan_floor": 882
+}
