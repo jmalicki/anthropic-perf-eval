@@ -1426,6 +1426,8 @@ pub struct SsaOp {
     /// Points to the original SelectChoice op's ID.
     /// None for regular ops or the SelectChoice op itself.
     pub select_choice_parent: Option<usize>,
+    /// Direct delta SelectChoice proved by the parallel mux pass.
+    pub parallel_mux_choice: bool,
 
     /// For SelectChoice ops WITHOUT delta: VReg to hold the sub temp result.
     /// When FMA path is chosen without a precomputed delta, we emit:
@@ -1448,6 +1450,8 @@ pub struct SsaOp {
     /// Internally emitted equal packet address pending late substitution.
     /// Its defining VReg is the sole keep_live entry on this address op.
     pub(crate) packet_address_alternative: bool,
+    /// Authenticated predicates of an emitted four-field bank reload.
+    pub(crate) packet_bank_predicates: Option<(VReg, VReg)>,
 
     /// Main-memory words this op reads or writes, set by the emitter on every op that touches
     /// main memory (`load`, `vload`, `load_offset`, `store`, `vstore`). `None` on every other
@@ -1814,11 +1818,13 @@ impl SsaOp {
             const_alternatives: None,
             needs_subtraction: true, // Default: subtraction needed (false_val != 0)
             delta_vreg: None,        // Default: no precomputed delta
+            parallel_mux_choice: false,
             select_choice_parent: None, // Default: not part of SelectChoice expansion
             sub_temp_vreg: None, // Default: no sub temp needed (set for SelectChoice without delta)
             trace_id: None,
             keep_live: None,
             packet_address_alternative: false,
+            packet_bank_predicates: None,
             vstore_padding: 0,
             mem_loc: None,
             mem_deps: Vec::new(),

@@ -1,0 +1,344 @@
+{
+  "a-carry": {
+    "ssa_sha256": "41be522f37cc3d915410a5b0e95466f981994125ff1f3e0814d2794789d45525",
+    "tape_sha256": "5163a4a34700387ec295d6ca72ea3cf19a7b9c04054323a5416a1466a6bfe8fb",
+    "cycles": 983,
+    "rank_groups": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+    ],
+    "interior_roles": {
+      "0": {
+        "123": {
+          "broadcast": 168,
+          "constant/setup": 205,
+          "hash": 40960,
+          "hash C5 repair": 1024,
+          "index/address": 1296,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 255
+        },
+        "9241": {
+          "broadcast": 168,
+          "constant/setup": 205,
+          "hash": 40960,
+          "hash C5 repair": 1024,
+          "index/address": 1296,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 255
+        }
+      },
+      "32": {
+        "123": {
+          "broadcast": 168,
+          "constant/setup": 170,
+          "hash": 40960,
+          "hash C5 repair": 1024,
+          "index/address": 1296,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 255
+        },
+        "9241": {
+          "broadcast": 168,
+          "constant/setup": 170,
+          "hash": 40960,
+          "hash C5 repair": 1024,
+          "index/address": 1296,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 255
+        }
+      }
+    },
+    "rows": [
+      {
+        "replaced_R7": 0,
+        "retired_stores": 0,
+        "retained_engines": {
+          "alu": 8604,
+          "flow": 519,
+          "load": 1175,
+          "store": 1599,
+          "valu": 5374
+        },
+        "retained_lanes": 51596,
+        "window": {
+          "head": 1,
+          "tail": 1,
+          "work": 51588,
+          "capacity_per_tick": 60,
+          "lower_bound": 862
+        },
+        "frontiers": {
+          "5": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          },
+          "9": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          },
+          "either": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          }
+        },
+        "available_STORE": 121,
+        "available_STORE_after_24_per_R5": null,
+        "available_STORE_after_32_per_R5": null
+      },
+      {
+        "replaced_R7": 3,
+        "retired_stores": 96,
+        "retained_engines": {
+          "alu": 8604,
+          "flow": 510,
+          "load": 1172,
+          "store": 1503,
+          "valu": 5374
+        },
+        "retained_lanes": 51596,
+        "window": {
+          "head": 1,
+          "tail": 1,
+          "work": 51588,
+          "capacity_per_tick": 60,
+          "lower_bound": 862
+        },
+        "frontiers": {
+          "5": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          },
+          "9": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          },
+          "either": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          }
+        },
+        "available_STORE": 217,
+        "available_STORE_after_24_per_R5": null,
+        "available_STORE_after_32_per_R5": null
+      },
+      {
+        "replaced_R7": 7,
+        "retired_stores": 224,
+        "retained_engines": {
+          "alu": 8604,
+          "flow": 498,
+          "load": 1168,
+          "store": 1375,
+          "valu": 5374
+        },
+        "retained_lanes": 51596,
+        "window": {
+          "head": 1,
+          "tail": 1,
+          "work": 51588,
+          "capacity_per_tick": 60,
+          "lower_bound": 862
+        },
+        "frontiers": {
+          "5": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          },
+          "9": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          },
+          "either": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          }
+        },
+        "available_STORE": 345,
+        "available_STORE_after_24_per_R5": null,
+        "available_STORE_after_32_per_R5": null
+      },
+      {
+        "replaced_R7": 9,
+        "retired_stores": 288,
+        "retained_engines": {
+          "alu": 8604,
+          "flow": 492,
+          "load": 1166,
+          "store": 1311,
+          "valu": 5374
+        },
+        "retained_lanes": 51596,
+        "window": {
+          "head": 1,
+          "tail": 1,
+          "work": 51588,
+          "capacity_per_tick": 60,
+          "lower_bound": 862
+        },
+        "frontiers": {
+          "5": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          },
+          "9": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          },
+          "either": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          }
+        },
+        "available_STORE": 409,
+        "available_STORE_after_24_per_R5": null,
+        "available_STORE_after_32_per_R5": null
+      },
+      {
+        "replaced_R7": 32,
+        "retired_stores": 1024,
+        "retained_engines": {
+          "alu": 8569,
+          "flow": 423,
+          "load": 1142,
+          "store": 575,
+          "valu": 5374
+        },
+        "retained_lanes": 51561,
+        "window": {
+          "head": 1,
+          "tail": 1,
+          "work": 51553,
+          "capacity_per_tick": 60,
+          "lower_bound": 862
+        },
+        "frontiers": {
+          "5": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          },
+          "9": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          },
+          "either": {
+            "status": "INFEASIBLE",
+            "minimum_groups": null,
+            "capacity": 51480,
+            "witness": null,
+            "witness_certificate_lanes": null,
+            "witness_actual_interior_lanes": null,
+            "deterministic": 0.0
+          }
+        },
+        "available_STORE": 1145,
+        "available_STORE_after_24_per_R5": null,
+        "available_STORE_after_32_per_R5": null
+      }
+    ]
+  }
+}
