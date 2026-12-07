@@ -1379,13 +1379,44 @@ def _slice_bounds(row: dict, side: str) -> list[Bound]:
 
 
 def native_stage1_row(batch: int, out: str, budget: int = 4) -> dict:
-    """Refine and validate a values-only plan at h10/r16 for this batch."""
+    """Refine and replay a graded, values-only h10/r16 plan at this batch."""
+    from tempfile import TemporaryDirectory
+
     from solver.count_bounds.replay import simulate_samples
 
-    target = Path(out) / "stage1" / git_revision() / f"b{batch}-budget{budget}"
-    kernel, plan = target / "kernel.json", target / "plan.json"
-    if not (kernel.exists() and plan.exists()):
-        target.mkdir(parents=True, exist_ok=True)
+    default_shape = {"forest_height": 10, "batch_size": 256, "rounds": 16}
+    expected_shape = default_shape | {"batch_size": batch}
+
+    def replay(directory):
+        kernel, plan = directory / "kernel.json", directory / "plan.json"
+        data = json.loads(kernel.read_bytes())
+        actual = {key: data.get(key) for key in expected_shape}
+        if actual != expected_shape or data.get("values_only") is not True:
+            raise ValueError(
+                f"Stage 1 cache {kernel} does not contain the requested values-only h10/b{batch}/r16 kernel"
+            )
+        planned = json.loads(plan.read_bytes())["build_options"]
+        plan_shape = default_shape | {key: planned[key] for key in expected_shape if key in planned}
+        if plan_shape != expected_shape:
+            raise ValueError(f"Stage 1 cache {plan} does not contain the requested h10/b{batch}/r16 plan")
+        if planned.get("execution_contract") != "graded" or planned.get("values_only") is not True:
+            raise ValueError(f"Stage 1 cache {plan} does not describe a graded values-only plan")
+        cycles = simulate_samples(data, seeds=(123, 9241))["cycles"]
+        return {"cycles": cycles, "instrs": data["instrs"], "budget": budget}
+
+    revision = git_revision()
+    cacheable = bool(revision) and not revision.endswith("+dirty")
+    base = Path(out).resolve() / "stage1"
+    target = base / revision / f"b{batch}-budget{budget}" / "verified"
+    if cacheable and target.is_dir():
+        return replay(target)
+
+    parent = target.parent if cacheable else base
+    parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".refine-", dir=parent) as tmp:
+        pending = Path(tmp) / "output"
+        pending.mkdir()
+        kernel, plan = pending / "kernel.json", pending / "plan.json"
         command = [
             sys.executable,
             "-m",
@@ -1402,25 +1433,24 @@ def native_stage1_row(batch: int, out: str, budget: int = 4) -> dict:
             "--save-kernel",
             str(kernel),
             "--trace",
-            str(target / "trace.json"),
+            str(pending / "trace.json"),
         ]
         run = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
-        (target / "run.log").write_text(run.stdout + run.stderr)
-        if run.returncode or not (kernel.exists() and plan.exists()):
+        (pending / "run.log").write_text(run.stdout + run.stderr)
+        if run.returncode or not (kernel.is_file() and plan.is_file()):
             raise RuntimeError(f"Stage 1 refine failed at b{batch}: {(run.stderr or run.stdout).strip()[-300:]}")
-    data = json.loads(kernel.read_text())
-    native_shape = {key: data.get(key) for key in ("forest_height", "batch_size", "rounds")}
-    planned = json.loads(plan.read_text())["build_options"]
-    expected = {"forest_height": 10, "batch_size": batch, "rounds": 16}
-    if native_shape != expected or data.get("values_only") is not True:
-        raise ValueError(f"Stage 1 cache {kernel} does not contain the requested values-only h10/b{batch}/r16 kernel")
-    plan_shape = {"forest_height": 10, "batch_size": 256, "rounds": 16} | {
-        key: planned[key] for key in expected if key in planned
-    }
-    if plan_shape != expected:
-        raise ValueError(f"Stage 1 cache {plan} does not contain the requested h10/b{batch}/r16 plan")
-    cycles = simulate_samples(data, seeds=(123, 9241))["cycles"]
-    return {"cycles": cycles, "instrs": data["instrs"], "budget": budget}
+
+        result = replay(pending)
+        if cacheable:
+            # Only complete, replayed pairs reach the shared cache, and one
+            # successful generation never replaces another.
+            try:
+                pending.rename(target)
+            except OSError:
+                if not target.is_dir():
+                    raise
+                return replay(target)
+        return result
 
 
 def _batch_slice(public: int, batch: int, native_kind: str):
