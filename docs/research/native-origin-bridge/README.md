@@ -68,3 +68,16 @@ uv run python -m scripts.narrow_gather_origins new-source.json new-result \
 ```
 
 Bundle mode publishes both files with one exclusive directory rename on Linux and macOS. The new directory contains `program.json` and `certificate.json`. Single-program mode accepts a new file path. Speculative CP-SAT builds suppress both single-model and per-section model file exports.
+
+For the native gather-packing study, use the verified input certificate above
+or generate the two-file bundle with the current planner. The earlier
+gather study used a separate certificate-output argument. With both features
+integrated, the checked-in witness can be replayed directly:
+
+```sh
+gzip -dc docs/research/native-origin-bridge/certificate.json.gz > certificate.json
+python docs/research/native-gather-pack/run.py native open out-open --certificate certificate.json --budget 12
+```
+
+Run this CP-SAT command under the solver lease. For a newly generated bundle,
+the equivalent certificate argument is `new-result/certificate.json`.
