@@ -2406,6 +2406,10 @@ pub struct CompilerConfig {
     pub early_branch_bit_groups: Option<Vec<usize>>,
     /// Maximum number of eligible affine packet address sites to rewrite.
     pub affine_packet_limit: Option<usize>,
+    /// Maximum certified Values addresses to lower to an immediate FLOW add.
+    pub pointer_immediate_limit: usize,
+    /// Keep the common Indices header lane available to late store addresses.
+    pub retain_index_header_lane: bool,
     /// Research, off by default: affine-packet-address emits its two inner selects as
     /// shared-delta SelectChoices (mirrors `ProblemSpec::select_choice_forms`).
     pub select_choice_forms: bool,
@@ -2770,6 +2774,8 @@ impl Default for CompilerConfig {
             transforms: Vec::new(),
             early_branch_bit_groups: None,
             affine_packet_limit: None,
+            pointer_immediate_limit: 0,
+            retain_index_header_lane: false,
             select_choice_forms: false,
             two_bit_path_prefix: None,
             address_forms: std::collections::BTreeMap::new(),
@@ -3128,6 +3134,14 @@ impl KernelConfig {
         let affine_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::AffinePacketAddress).count();
         if affine_count > 1 || (affine_count == 0 && self.compiler.affine_packet_limit.is_some()) {
             return Err("affine_packet_limit requires exactly one --transform affine-packet-address".into());
+        }
+        for (enabled, kind, option) in [
+            (self.compiler.pointer_immediate_limit > 0, TransformKind::PointerIncrements, "pointer_immediate_limit"),
+            (self.compiler.retain_index_header_lane, TransformKind::HeaderRead, "retain_index_header_lane"),
+        ] {
+            if enabled && self.compiler.transforms.iter().filter(|&&t| t == kind).count() != 1 {
+                return Err(format!("{option} requires exactly one --transform {}", kind.as_str()));
+            }
         }
         if self.compiler.shared_route.is_some() && !self.compiler.transforms.contains(&TransformKind::SharedRoute) {
             return Err("shared_route needs --transform shared-route".into());

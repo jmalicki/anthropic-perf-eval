@@ -112,7 +112,7 @@ pub fn apply_transform_with(
             batch_size.ok_or("compact-child-staging requires the batch size")?,
             &crate::kernel_builder::memory_contract::benchmark::frame_preserving(),
         )?,
-        TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
+        TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?, 0)?),
         TransformKind::LoadedAddressField => rule_outcome(
             crate::kernel_builder::transform::loaded_address_field::apply_loaded_address_field(program, layout()?)?,
         ),
@@ -403,6 +403,18 @@ impl Pass for TransformPass {
                 apply_pack_xor_banks(
                     program, layout, ctx.config.compiler.pack_xor_prefix.as_deref(),
                     &ctx.config.compiler.child_arm_banks)?
+            } else if matches!(t, TransformKind::HeaderRead | TransformKind::PointerIncrements) {
+                let batch = batch_size.ok_or("address rewrites require the batch size")?;
+                let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
+                    |nodes| MemoryLayout::problem_with_tree(nodes, batch));
+                let compiler = &ctx.config.compiler;
+                rule_outcome(if t == TransformKind::HeaderRead {
+                    crate::kernel_builder::transform::header_read::apply_header_read_with_index_lane(
+                        program, layout, compiler.retain_index_header_lane,
+                    )?
+                } else {
+                    apply_pointer_increments(program, layout, compiler.pointer_immediate_limit)?
+                })
             } else if t == TransformKind::AffinePacketAddress {
                 let batch = batch_size.ok_or("affine packet address requires the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),

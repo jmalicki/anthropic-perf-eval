@@ -44,6 +44,8 @@ PLAN_KEYS = (
     CSE_SIGNATURE,
     PACK_XOR_PREFIX,
     AFFINE_LIMIT,
+    "pointer_immediate_limit",
+    "retain_index_header_lane",
     TWO_BIT_PREFIX,
     SHARED_ROUTE,
     PACKET_BANK_LIMIT,
