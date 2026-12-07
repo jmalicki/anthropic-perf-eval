@@ -54,11 +54,7 @@ def build(horizon: int, encoding: str):
     jobs = defaultdict(list)
     for name, expected in ENGINE.items():
         rows = [r for r in proto.constraints if r.name == f"cumul_{name}"]
-        if (
-            len(rows) != 1
-            or rows[0].enforcement_literal
-            or not rows[0].HasField("cumulative")
-        ):
+        if len(rows) != 1 or rows[0].enforcement_literal or not rows[0].HasField("cumulative"):
             raise ValueError(f"unexpected {name} cumulative")
         cumul = rows[0].cumulative
         if cumul.capacity.vars or cumul.capacity.offset != expected:
@@ -84,10 +80,7 @@ def build(horizon: int, encoding: str):
                 raise ValueError(f"non-unit {name} interval {index}")
             jobs[name].append(interval.start.vars[0])
     model = cp_model.CpModel()
-    clocks = [
-        model.new_int_var(v.domain[0], v.domain[-1], f"v{i}")
-        for i, v in enumerate(proto.variables)
-    ]
+    clocks = [model.new_int_var(v.domain[0], v.domain[-1], f"v{i}") for i, v in enumerate(proto.variables)]
     for u, v, lag in edges:
         if u == zero:
             model.add(clocks[v] >= lag)
@@ -103,27 +96,19 @@ def build(horizon: int, encoding: str):
             raise ValueError(f"invalid issue window {clock}: {lo}..{hi}")
         model.add_linear_constraint(clocks[clock], lo, hi)
         if encoding == "indexed":
-            flags = {
-                tick: model.new_bool_var(f"issue_{clock}_{tick}")
-                for tick in range(lo, hi + 1)
-            }
+            flags = {tick: model.new_bool_var(f"issue_{clock}_{tick}") for tick in range(lo, hi + 1)}
             model.add_exactly_one(flags.values())
             model.add(clocks[clock] == sum(t * flag for t, flag in flags.items()))
             by_clock[clock] = flags
     for name, capacity in ENGINE.items():
         if encoding == "indexed":
             for tick in range(horizon):
-                issues = [
-                    by_clock[clock][tick]
-                    for clock in jobs[name]
-                    if tick in by_clock[clock]
-                ]
+                issues = [by_clock[clock][tick] for clock in jobs[name] if tick in by_clock[clock]]
                 if issues:
                     model.add(sum(issues) <= capacity)
         else:
             intervals = [
-                model.new_fixed_size_interval_var(clocks[clock], 1, f"{name}_{i}")
-                for i, clock in enumerate(jobs[name])
+                model.new_fixed_size_interval_var(clocks[clock], 1, f"{name}_{i}") for i, clock in enumerate(jobs[name])
             ]
             model.add_cumulative(intervals, [1] * len(intervals), capacity)
     receipt = {
@@ -144,11 +129,7 @@ def build(horizon: int, encoding: str):
 
 def verify_incumbent(context):
     proto, groups, edges, jobs, early, late = context
-    assignments = json.loads(
-        gzip.decompress(
-            (STUDY / "late-bit-affine-join/assignments.json.gz").read_bytes()
-        )
-    )
+    assignments = json.loads(gzip.decompress((STUDY / "late-bit-affine-join/assignments.json.gz").read_bytes()))
     values = assignments["result-original"]
     if len(values) != len(proto.variables):
         raise ValueError("wrong incumbent length")
@@ -161,9 +142,7 @@ def verify_incumbent(context):
     for name, clocks in jobs.items():
         counts = Counter(values[c] for c in clocks)
         peaks[name] = max(counts.values(), default=0)
-        if peaks[name] > ENGINE[name] or any(
-            not early[c] <= values[c] <= -late[c] for c in clocks
-        ):
+        if peaks[name] > ENGINE[name] or any(not early[c] <= values[c] <= -late[c] for c in clocks):
             raise ValueError(f"incumbent violates {name} dates/capacity")
     (goal,) = proto.objective.vars
     return {
@@ -177,9 +156,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--horizon", type=int, default=123)
     parser.add_argument("--budget", type=float, default=4.0)
-    parser.add_argument(
-        "--encoding", choices=("indexed", "interval"), default="indexed"
-    )
+    parser.add_argument("--encoding", choices=("indexed", "interval"), default="indexed")
     parser.add_argument(
         "--pair",
         action="store_true",
