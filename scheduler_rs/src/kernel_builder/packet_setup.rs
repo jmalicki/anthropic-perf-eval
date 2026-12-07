@@ -177,6 +177,9 @@ pub struct AnchorBank {
     /// A separate restored bank for the coupled child, if it cannot share the
     /// continuation's backing. The alignment is translated by the offset difference.
     pub child_offset: Option<usize>,
+    /// Read the adjacent continuation pair from the original packet in scratch.
+    #[serde(default)]
+    pub demanded_views: bool,
     pub users: Vec<usize>,
 }
 
@@ -1061,10 +1064,10 @@ impl SsaTickTockKernelBuilder {
     /// before the odd home words are repaired.
     pub(super) fn emit_paired_packet_anchor_bank(
         &mut self, offset: usize, first_bit: VReg, second_bit: VReg, rows: &[VReg], views: &[VReg],
-        child_route: Option<(VReg, usize)>,
+        child_route: Option<(VReg, usize)>, demanded_views: bool,
     ) -> VReg {
         assert_eq!(rows.len(), VLEN);
-        assert_eq!(views.len(), if child_route.is_some() { VLEN } else { VLEN / 2 });
+        assert_eq!(views.len(), if demanded_views { 0 } else if child_route.is_some() { VLEN } else { VLEN / 2 });
         let first = offset as i64 + 1;
         let sink_offset = offset as i64 + 2 * VLEN as i64;
         let (read_address, on, off) = self.packet_anchor_bank_addresses(offset);
@@ -1089,13 +1092,15 @@ impl SsaTickTockKernelBuilder {
         let alternate_home = self.emit.decompose_vector(alternate_home);
         let homes = self.emit.vector_group_lanes[&on].clone();
         for lane in (0..VLEN).step_by(2) {
-            let (primary, view) = if child_route.is_some() {
+            let (primary, view) = if demanded_views {
+                (rows[lane], rows[lane])
+            } else if child_route.is_some() {
                 (views[lane], views[lane + 1])
             } else {
                 (rows[lane], views[lane / 2])
             };
             self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, VLEN as u32));
-            self.emit.emit_vstore(chosen[lane], primary);
+            self.emit.emit_vstore_source(chosen[lane], primary, demanded_views.then_some(2));
             // The two bank starts and the separate eight-word sink fit within
             // this conservative footprint. Positive WAW edges preserve order.
             self.emit.set_next_mem_loc(MemLocation {
@@ -1103,7 +1108,7 @@ impl SsaTickTockKernelBuilder {
                 offset: MemOffset::Range { lo: first + lane as i64 - 1, hi: sink_offset + 1 },
                 width: VLEN as u32,
             });
-            self.emit.emit_vstore(alternate[lane], view);
+            self.emit.emit_vstore_source(alternate[lane], view, demanded_views.then_some(4));
         }
         for lane in (1..VLEN).step_by(2) {
             let fields = self.emit.vector_group_lanes[&rows[lane]].clone();

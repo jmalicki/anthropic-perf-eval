@@ -906,16 +906,22 @@ impl SsaEmitContext {
     /// The addr VReg is a scalar holding the base address.
     #[track_caller]
     pub fn emit_vstore(&mut self, addr: VReg, src: VReg) {
+        self.emit_vstore_source(addr, src, None);
+    }
+
+    pub(super) fn emit_vstore_source(&mut self, addr: VReg, src: VReg, view: Option<u8>) {
         assert!(addr.is_scalar(), "vstore addr must be scalar");
         assert!(src.is_vector(), "vstore src must be vector");
+        assert!(view.is_none_or(|offset| usize::from(offset) + 2 <= VLEN));
 
-        let op = SsaOp::new(
+        let mut op = SsaOp::new(
             0,
             Engine::Store,
             Opcode::Vstore,
             None,
             vec![Operand::VReg(addr), Operand::VReg(src)],
         );
+        op.vstore_view = view;
         self.emit(op);
     }
 
