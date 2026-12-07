@@ -1,5 +1,51 @@
 # Fixed physical store-lane elimination
 
+## Compiler stage
+
+`python generate_ssa_kernel.py --physical-dead-store-producers ...` runs the proof after physical scratch allocation and before saving or validating the kernel. SSA dead-code elimination keeps all eight producers feeding a vector store because the store's assembly is one use. The physical pass follows each lane through scratch and memory last writers, so it can remove a pure producer even when other lanes from the same store remain live. Every memory address, write destination and final word must agree on both layouts. The proof checks the full width of each load against the guaranteed memory range. A load whose range cannot be proved observes all previously committed memory, which must also agree before that bundle. The pass preserves the original bundle calendar and records its result and native parent digests in `physical_postpass`.
+
+On the 889-cycle [pooled tape](https://github.com/jmalicki/anthropic-perf-eval/pull/767), the direct VSTORE screen below retired zero issues from 656 candidates. The compiler stage retired one scalar ALU, two VALU, nine FLOW and one immediate LOAD, saving all 17 arithmetic lanes identified in the [store-retirement study](https://github.com/jmalicki/anthropic-perf-eval/pull/771). It kept 2,315 memory events and 768 written words on both layouts. All load accesses were proved in bounds. The resulting instruction SHA-256 is `ec93390cc2695563436845c8fdda772740becb1a08f6f8ddae08be31782cc13a`. All eight whole-memory replays at seeds 1, 67, 123 and 9241 on the two ABIs stayed at 889 cycles.
+
+To apply the same proof to a saved straight-line kernel JSON, invoke `python -m scripts.research.dead_packet_store_lanes INPUT OUTPUT --transitive`. Set `values_only` to `false` in the input to use the compiler stage's full-memory observation. The standalone proof requires matching benchmark shape declarations and a whole-kernel tape without a scratch live-in or live-out contract.
+
+### Partial broadcasts
+
+`--physical-partial-splats` tags individual VBROADCAST and VSELECT result lanes with the same proof. A selected lane can use a scalar SELECT when its original broadcast sources still hold the same reaching values. The pass then retires broadcasts without an observable use. When a broadcast still has a few required lanes, the compiler can issue scalar OR copies in its original bundle if they fit the available ALU slots. Both paths preserve read-before-write behavior and use the existing scratch allocation.
+
+On each 889-cycle tape from #767 and #771, one VSELECT narrows to a scalar SELECT and makes two VBROADCASTs unnecessary. This frees two VALU slots, or 16 arithmetic lanes, without consuming ALU slots or changing the calendar. The other sparse broadcasts stay in the tape. All eight final-memory replays per tape passed on the two ABIs at seeds 1, 67, 123 and 9241. The rewritten digests are `0a13e4c443ce6f9b7e52a432eaa15c0432e7f0c3c59b003f4b42557b824cccb6` and `3dde1aabbbf84ed337a8785124bf1a597cc2d9ec12efd51fd4daf945a5af6d37`, respectively.
+
+For an existing kernel JSON, run `python -m scripts.research.partial_splat INPUT OUTPUT`. Set `values_only` to `false` to match the compiler stage. The generator runs partial splat lowering before dead producer retirement when both are enabled.
+
+### Fixed-address retiming control
+
+With the audited memory order, fixed scratch addresses and synchronous VALU shifting, both the original and the retired tape are infeasible at horizon 888. Both proofs finished before branching and consumed zero deterministic time. The LOAD floor on the original is `118 + ceil(1541 / 2) = 889`. On the retired tape it is `113 + ceil(1551 / 2) = 889`. The available issue slots can be explored by a subsequent scheduler with more freedom.
+
+The two input paths below accept plain or gzipped tapes, either as a list of bundles or a kernel JSON. The second input is the result of the transitive pass above.
+
+```sh
+export PYTHONPATH=.:docs/research/interleaved-pooled-retiming:docs/research/scatter-alias-retiming:docs/research/ssa-gather-fields
+python - ORIGINAL RETIRED <<'PYTHON'
+import sys
+from pathlib import Path
+from compare import lift
+from scripts.research.affine_select_repack import read_json
+from scripts.reschedule_kernel import cpsat
+
+for path in map(Path, sys.argv[1:]):
+    raw = read_json(path)
+    tape = dict(forest_height=10, batch_size=256, rounds=16,
+                instrs=raw if isinstance(raw, list) else raw["instrs"])
+    graph, _, _ = lift(tape)
+    clocks = [op.cycle for op in graph.ops]
+    _, _, stats = cpsat(graph, clocks, 4, float("inf"), workers=1,
+                        seed=0, valu_shift=True, project_valu_shift=True,
+                        log=False, target_horizon=888)
+    print({key: stats[key] for key in ("status", "deterministic_time", "branches", "capacity_floor")})
+PYTHON
+```
+
+## Direct store-operand screen
+
 A packed record can contain a physical word that every later vector load reads and no result uses. The postpass finds scalar ALU definitions whose only readers are VSTORE payload lanes. It follows the reaching scratch versions through complete bundles, excluding every use as an address. Concrete word provenance proposes a set of deletions on two frozen inputs. A second screen replaces every proposed scalar with a distinct arbitrary symbolic word and computes which tags can reach a memory address or protected output. Before emitting any result, both the seven- and eight-word layouts independently replay the original and candidate symbolically. They must agree on the address of every memory instruction, every write destination and every protected final memory word. The `values_only` contract permits residual data in the index array. Other contracts preserve that array too.
 
 The full height-10, 256-item, 16-round input has ordinary three-word D5 records at input offset 408, and four-word D7 records. The first 32 D7 rows borrow the final 128 tree words and restore them before the D10 leaf read. The rest occupy input offsets 0 through 383. D3 is at offset 384. The D7 packet address derives from the preceding D5 record pointer using modular multiplication by the inverse of its three-word stride. At D9, converting the D7 physical pointer to the raw tree coordinate has multiplier one. The four-word D7 layout holds three independently consumed payloads and a padding word.

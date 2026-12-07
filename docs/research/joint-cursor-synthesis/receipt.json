@@ -1,0 +1,881 @@
+{
+  "48-anchor-first": {
+    "status": "OPTIMAL",
+    "independent_lower_bound": 250263,
+    "budget": 4.0,
+    "deterministic_time": 0.05335694709999463,
+    "best_bound": 250263.0,
+    "layout": {
+      "capacity": 48,
+      "starts": [
+        [
+          40,
+          36
+        ],
+        [
+          33,
+          30,
+          27,
+          24
+        ],
+        [
+          21,
+          18,
+          15,
+          12,
+          9,
+          6,
+          3,
+          0
+        ]
+      ],
+      "modes": [
+        "anchor",
+        "rank"
+      ],
+      "pitch": [
+        -4,
+        3,
+        -3
+      ],
+      "tagged_delta": [
+        [
+          0,
+          -3
+        ],
+        [
+          -66,
+          -66
+        ]
+      ],
+      "blocks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "floor": 25,
+    "counts": {
+      "alu": 130,
+      "valu": 46,
+      "load": 49,
+      "store": 14,
+      "flow": 24
+    },
+    "objective": 250263.0,
+    "paid": {
+      "solver": {
+        "status": "FEASIBLE",
+        "objective": 35.0,
+        "bound": 33.0,
+        "deterministic_time": 8.003430730019877,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 38,
+        "encoding": "fixed",
+        "model_variables": 264,
+        "model_constraints": 806,
+        "branches": 49627,
+        "critical_path": 18,
+        "capacity_floor": {
+          "bound": 30,
+          "side": "tail",
+          "threshold": 6,
+          "engine": "flow",
+          "work": 24,
+          "capacity": 1
+        },
+        "budget": 8.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "returned_hint_clocks": false
+      },
+      "scratch": 1194,
+      "greedy": 38,
+      "physical": {
+        "samples_by_header": {
+          "7": 12,
+          "8": 12
+        },
+        "charged": 35
+      },
+      "tape_sha256": "f6f940da31c0b42c10931a6c90e23061b6b4347784ac617173b5ff427e8af184"
+    }
+  },
+  "48-original": {
+    "status": "OPTIMAL",
+    "independent_lower_bound": 250263,
+    "budget": 4.0,
+    "deterministic_time": 0.4270824531998984,
+    "best_bound": 250263.0,
+    "layout": {
+      "capacity": 48,
+      "starts": [
+        [
+          0,
+          3
+        ],
+        [
+          39,
+          36,
+          33,
+          30
+        ],
+        [
+          27,
+          24,
+          21,
+          18,
+          15,
+          12,
+          9,
+          6
+        ]
+      ],
+      "modes": [
+        "rank",
+        "rank"
+      ],
+      "pitch": [
+        3,
+        -3,
+        -3
+      ],
+      "tagged_delta": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "blocks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "floor": 25,
+    "counts": {
+      "alu": 130,
+      "valu": 47,
+      "load": 49,
+      "store": 14,
+      "flow": 23
+    },
+    "objective": 250263.0,
+    "paid": {
+      "solver": {
+        "status": "OPTIMAL",
+        "objective": 36.0,
+        "bound": 36.0,
+        "deterministic_time": 4.64941063609698,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 38,
+        "encoding": "fixed",
+        "model_variables": 264,
+        "model_constraints": 812,
+        "branches": 76953,
+        "critical_path": 19,
+        "capacity_floor": {
+          "bound": 31,
+          "side": "tail",
+          "threshold": 10,
+          "engine": "flow",
+          "work": 21,
+          "capacity": 1
+        },
+        "budget": 8.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "returned_hint_clocks": false
+      },
+      "scratch": 1203,
+      "greedy": 38,
+      "physical": {
+        "samples_by_header": {
+          "7": 12,
+          "8": 12
+        },
+        "charged": 36
+      },
+      "tape_sha256": "123363090c46419b65d18d12171ddb6188c1337769d056355084cd9ef2715c1e"
+    }
+  },
+  "48-open": {
+    "status": "OPTIMAL",
+    "independent_lower_bound": 250263,
+    "budget": 4.0,
+    "deterministic_time": 0.008472307799999112,
+    "best_bound": 250263.0,
+    "layout": {
+      "capacity": 48,
+      "starts": [
+        [
+          40,
+          36
+        ],
+        [
+          30,
+          33,
+          24,
+          27
+        ],
+        [
+          21,
+          18,
+          15,
+          12,
+          9,
+          6,
+          3,
+          0
+        ]
+      ],
+      "modes": [
+        "anchor",
+        "rank"
+      ],
+      "pitch": [
+        -4,
+        -8,
+        -3
+      ],
+      "tagged_delta": [
+        [
+          -80,
+          3
+        ],
+        [
+          -80,
+          -80
+        ]
+      ],
+      "blocks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "floor": 25,
+    "counts": {
+      "alu": 130,
+      "valu": 46,
+      "load": 49,
+      "store": 14,
+      "flow": 24
+    },
+    "objective": 250263.0,
+    "paid": {
+      "solver": {
+        "status": "FEASIBLE",
+        "objective": 35.0,
+        "bound": 33.0,
+        "deterministic_time": 8.000054355152082,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 38,
+        "encoding": "fixed",
+        "model_variables": 264,
+        "model_constraints": 806,
+        "branches": 70038,
+        "critical_path": 18,
+        "capacity_floor": {
+          "bound": 30,
+          "side": "tail",
+          "threshold": 6,
+          "engine": "flow",
+          "work": 24,
+          "capacity": 1
+        },
+        "budget": 8.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "returned_hint_clocks": false
+      },
+      "scratch": 1194,
+      "greedy": 38,
+      "physical": {
+        "samples_by_header": {
+          "7": 12,
+          "8": 12
+        },
+        "charged": 35
+      },
+      "tape_sha256": "e093275ed8ffd7a2ed0668e6604b335fb1fe16a2e12cb7af22d1d2f7c6136d79"
+    }
+  },
+  "48-direct-first": {
+    "status": "OPTIMAL",
+    "independent_lower_bound": 320275,
+    "budget": 4.0,
+    "deterministic_time": 0.007550838399999275,
+    "best_bound": 320275.0,
+    "layout": {
+      "capacity": 48,
+      "starts": [
+        [
+          39,
+          36
+        ],
+        [
+          33,
+          30,
+          27,
+          24
+        ],
+        [
+          21,
+          18,
+          15,
+          12,
+          9,
+          6,
+          3,
+          0
+        ]
+      ],
+      "modes": [
+        2,
+        "rank"
+      ],
+      "pitch": [
+        -3,
+        3,
+        -3
+      ],
+      "tagged_delta": [
+        [
+          -45,
+          -48
+        ],
+        [
+          -80,
+          -80
+        ]
+      ],
+      "blocks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "floor": 32,
+    "counts": {
+      "alu": 131,
+      "valu": 48,
+      "load": 50,
+      "store": 14,
+      "flow": 32
+    },
+    "objective": 320275.0,
+    "paid": {
+      "solver": {
+        "status": "OPTIMAL",
+        "objective": 43.0,
+        "bound": 43.0,
+        "deterministic_time": 7.306654539103361,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 43,
+        "encoding": "fixed",
+        "model_variables": 276,
+        "model_constraints": 844,
+        "branches": 87832,
+        "critical_path": 19,
+        "capacity_floor": {
+          "bound": 38,
+          "side": "tail",
+          "threshold": 6,
+          "engine": "flow",
+          "work": 32,
+          "capacity": 1
+        },
+        "budget": 8.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "returned_hint_clocks": false
+      },
+      "scratch": 1278,
+      "greedy": 43,
+      "physical": {
+        "samples_by_header": {
+          "7": 12,
+          "8": 12
+        },
+        "charged": 43
+      },
+      "tape_sha256": "37fb4449a44f250bf03f5dc7867d60e00159ae92406b7f3b71843d7d85ca448b"
+    }
+  },
+  "48-two-anchors": {
+    "status": "INFEASIBLE",
+    "independent_lower_bound": null,
+    "budget": 4.0,
+    "deterministic_time": 0.0,
+    "best_bound": 0.0
+  },
+  "56-original": {
+    "status": "OPTIMAL",
+    "independent_lower_bound": 250263,
+    "budget": 4.0,
+    "deterministic_time": 0.6796462038852131,
+    "best_bound": 250263.0,
+    "layout": {
+      "capacity": 56,
+      "starts": [
+        [
+          32,
+          35
+        ],
+        [
+          39,
+          42,
+          45,
+          48
+        ],
+        [
+          0,
+          3,
+          6,
+          9,
+          12,
+          15,
+          18,
+          21
+        ]
+      ],
+      "modes": [
+        "rank",
+        "rank"
+      ],
+      "pitch": [
+        3,
+        3,
+        3
+      ],
+      "tagged_delta": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "blocks": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        6
+      ]
+    },
+    "floor": 25,
+    "counts": {
+      "alu": 130,
+      "valu": 47,
+      "load": 49,
+      "store": 14,
+      "flow": 23
+    },
+    "objective": 250263.0,
+    "paid": {
+      "solver": {
+        "status": "OPTIMAL",
+        "objective": 34.0,
+        "bound": 34.0,
+        "deterministic_time": 7.411430019507049,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 35,
+        "encoding": "fixed",
+        "model_variables": 264,
+        "model_constraints": 796,
+        "branches": 66458,
+        "critical_path": 19,
+        "capacity_floor": {
+          "bound": 29,
+          "side": "tail",
+          "threshold": 4,
+          "engine": "load",
+          "work": 49,
+          "capacity": 2
+        },
+        "budget": 8.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "returned_hint_clocks": false
+      },
+      "scratch": 1203,
+      "greedy": 35,
+      "physical": {
+        "samples_by_header": {
+          "7": 12,
+          "8": 12
+        },
+        "charged": 34
+      },
+      "tape_sha256": "b38bbe7abb004da22bfe01dde9a5c540d1c4f31022b35de5cc31d244e6644bde"
+    }
+  },
+  "56-open": {
+    "status": "OPTIMAL",
+    "independent_lower_bound": 250263,
+    "budget": 4.0,
+    "deterministic_time": 0.01781270059999869,
+    "best_bound": 250263.0,
+    "layout": {
+      "capacity": 56,
+      "starts": [
+        [
+          40,
+          36
+        ],
+        [
+          30,
+          33,
+          24,
+          27
+        ],
+        [
+          21,
+          18,
+          15,
+          12,
+          9,
+          6,
+          3,
+          0
+        ]
+      ],
+      "modes": [
+        "anchor",
+        "rank"
+      ],
+      "pitch": [
+        -4,
+        -8,
+        -3
+      ],
+      "tagged_delta": [
+        [
+          -96,
+          3
+        ],
+        [
+          -96,
+          9
+        ]
+      ],
+      "blocks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "floor": 25,
+    "counts": {
+      "alu": 130,
+      "valu": 46,
+      "load": 49,
+      "store": 14,
+      "flow": 24
+    },
+    "objective": 250263.0,
+    "paid": {
+      "solver": {
+        "status": "FEASIBLE",
+        "objective": 35.0,
+        "bound": 33.0,
+        "deterministic_time": 8.000054355152082,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 38,
+        "encoding": "fixed",
+        "model_variables": 264,
+        "model_constraints": 806,
+        "branches": 70038,
+        "critical_path": 18,
+        "capacity_floor": {
+          "bound": 30,
+          "side": "tail",
+          "threshold": 6,
+          "engine": "flow",
+          "work": 24,
+          "capacity": 1
+        },
+        "budget": 8.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "returned_hint_clocks": false
+      },
+      "scratch": 1194,
+      "greedy": 38,
+      "physical": {
+        "samples_by_header": {
+          "7": 12,
+          "8": 12
+        },
+        "charged": 35
+      },
+      "tape_sha256": "e093275ed8ffd7a2ed0668e6604b335fb1fe16a2e12cb7af22d1d2f7c6136d79"
+    }
+  },
+  "56-direct-first": {
+    "status": "OPTIMAL",
+    "independent_lower_bound": 320275,
+    "budget": 4.0,
+    "deterministic_time": 0.0727959955512791,
+    "best_bound": 320275.0,
+    "layout": {
+      "capacity": 56,
+      "starts": [
+        [
+          0,
+          3
+        ],
+        [
+          33,
+          30,
+          39,
+          36
+        ],
+        [
+          6,
+          9,
+          12,
+          15,
+          18,
+          21,
+          24,
+          27
+        ]
+      ],
+      "modes": [
+        2,
+        "rank"
+      ],
+      "pitch": [
+        3,
+        3,
+        3
+      ],
+      "tagged_delta": [
+        [
+          33,
+          30
+        ],
+        [
+          -96,
+          -8
+        ]
+      ],
+      "blocks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "floor": 32,
+    "counts": {
+      "alu": 131,
+      "valu": 48,
+      "load": 50,
+      "store": 14,
+      "flow": 32
+    },
+    "objective": 320275.0,
+    "paid": {
+      "solver": {
+        "status": "OPTIMAL",
+        "objective": 43.0,
+        "bound": 43.0,
+        "deterministic_time": 0.7109288202870462,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 43,
+        "encoding": "fixed",
+        "model_variables": 276,
+        "model_constraints": 852,
+        "branches": 3478,
+        "critical_path": 19,
+        "capacity_floor": {
+          "bound": 40,
+          "side": "tail",
+          "threshold": 10,
+          "engine": "flow",
+          "work": 30,
+          "capacity": 1
+        },
+        "budget": 8.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "returned_hint_clocks": true
+      },
+      "scratch": 1278,
+      "greedy": 43,
+      "physical": {
+        "samples_by_header": {
+          "7": 12,
+          "8": 12
+        },
+        "charged": 43
+      },
+      "tape_sha256": "eaad5ba05977bd1db946f704320c9317ce6da1c6de2d6dbaf0261e8d5848b634"
+    }
+  },
+  "56-two-anchors": {
+    "status": "OPTIMAL",
+    "independent_lower_bound": 270249,
+    "budget": 4.0,
+    "deterministic_time": 0.5198232431489155,
+    "best_bound": 270249.0,
+    "layout": {
+      "capacity": 56,
+      "starts": [
+        [
+          44,
+          40
+        ],
+        [
+          8,
+          0,
+          12,
+          4
+        ],
+        [
+          37,
+          34,
+          19,
+          16,
+          31,
+          28,
+          25,
+          22
+        ]
+      ],
+      "modes": [
+        "anchor",
+        "anchor"
+      ],
+      "pitch": [
+        -4,
+        3,
+        3
+      ],
+      "tagged_delta": [
+        [
+          0,
+          -8
+        ],
+        [
+          0,
+          -3
+        ]
+      ],
+      "blocks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "floor": 27,
+    "counts": {
+      "alu": 130,
+      "valu": 29,
+      "load": 49,
+      "store": 14,
+      "flow": 27
+    },
+    "objective": 270249.0,
+    "paid": {
+      "solver": {
+        "status": "OPTIMAL",
+        "objective": 40.0,
+        "bound": 40.0,
+        "deterministic_time": 6.189819964243285,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 40,
+        "encoding": "fixed",
+        "model_variables": 250,
+        "model_constraints": 743,
+        "branches": 84960,
+        "critical_path": 17,
+        "capacity_floor": {
+          "bound": 34,
+          "side": "tail",
+          "threshold": 9,
+          "engine": "flow",
+          "work": 25,
+          "capacity": 1
+        },
+        "budget": 8.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "returned_hint_clocks": false
+      },
+      "scratch": 1057,
+      "greedy": 40,
+      "physical": {
+        "samples_by_header": {
+          "7": 12,
+          "8": 12
+        },
+        "charged": 40
+      },
+      "tape_sha256": "4ffd4e271f20c8070b7a34eef5f251b7ff7bce45b820ea9ff4a010d3f182ae1f"
+    }
+  }
+}

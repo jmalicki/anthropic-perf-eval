@@ -57,7 +57,7 @@ def _check_bundles(bundles):
 def materialize(program, common, family_ticks, finish):
     """Turn executed issue ticks into physical PCs while keeping every original case slot.
 
-    Common slots list all prefix/suffix work and any work replicated in the 64
+    Common slots list all prefix/suffix work and any work replicated across
     cases at a family tick. The prefix contains the original indirect entry
     instruction. Original case PCs (and hence computed targets) stay fixed.
     """
@@ -77,16 +77,21 @@ def materialize(program, common, family_ticks, finish):
     if source_common - _counts(calendar):
         raise ValueError("calendar drops or changes an original common instruction")
 
-    families = [list(stage) for stage in program.stages if len(stage) > 1]
+    indexed_families = [(i, stage) for i, stage in enumerate(program.stages) if len(stage) > 1]
+    families = [list(stage) for _, stage in indexed_families]
     if not program.tables and not families:
         if family_ticks or controls or not all(calendar):
             raise ValueError("straight-line fixture requires a dense control-free calendar")
         return replace(program, code=calendar, stages=[[pc] for pc in range(finish)])
 
-    if not program.tables or not families or any(stage != list(range(stage[0], stage[0] + 64)) for stage in families):
-        raise ValueError("expected physical 64-entry native case families")
+    if (
+        not program.tables
+        or not families
+        or any(stage != list(range(stage[0], stage[0] + len(stage))) for stage in families)
+    ):
+        raise ValueError("expected contiguous physical native case families")
     bases = [stage[0] for stage in families]
-    if len(set(bases)) != len(bases) or any(b != a + 64 for a, b in zip(bases, bases[1:])):
+    if any(current[0] != prior[-1] + 1 for prior, current in zip(families, families[1:])):
         raise ValueError("native case families must be contiguous and ordered")
     if family_ticks.keys() != set(bases) or any(type(tick) is not int for tick in family_ticks.values()):
         raise ValueError("calendar must assign one tick to each source family")
@@ -110,8 +115,8 @@ def materialize(program, common, family_ticks, finish):
     (source_entry,) = source_entry
     if tuple(program.tables[source_entry]) != tuple(families[0]) or program.code[source_entry]["flow"] != [entry_slot]:
         raise ValueError("calendar changed the source indirect entry")
-    exit_pc = bases[-1] + 64
-    after_cases = program.stages[program.stages.index(families[-1]) + 1 :]
+    exit_pc = families[-1][-1] + 1
+    after_cases = program.stages[indexed_families[-1][0] + 1 :]
     if not after_cases or after_cases != [[pc] for pc in range(exit_pc, exit_pc + len(after_cases))]:
         raise ValueError("expected a straight-line suffix from the original native rejoin")
     if program.code[exit_pc] or any(
@@ -120,20 +125,29 @@ def materialize(program, common, family_ticks, finish):
         raise ValueError("expected the empty source rejoin and no further control transfer")
 
     code = [*prefix, *({} for _ in range(bases[0] - len(prefix)))]
-    tables = {entry_tick: list(families[0])}
+    targets_by_family = [tuple(family) for family in families]
+    tables = {entry_tick: targets_by_family[0]}
     for index, family in enumerate(families):
-        following = families[index + 1] if index + 1 < len(families) else None
+        following = targets_by_family[index + 1] if index + 1 < len(families) else None
         extra = calendar[family_ticks[family[0]]]
+        checked_targets = set()
         for pc in family:
             bundle = {engine: list(slots) for engine, slots in program.code[pc].items()}
             (jump,) = bundle["flow"]
             if following is None:
                 if jump != ("jump", exit_pc) or pc in program.tables:
                     raise ValueError("source family does not jump to its original rejoin")
-            elif jump[0] != "jump_indirect" or tuple(program.tables.get(pc, ())) != tuple(following):
-                raise ValueError("source case does not jump to its original later family")
             else:
-                tables[pc] = list(following)
+                source_targets = program.tables.get(pc)
+                if jump[0] != "jump_indirect" or source_targets is None:
+                    raise ValueError("source case does not jump to its original later family")
+                # Wide cases all jump to the same later family. Validate each
+                # shared source sequence once and keep one immutable copy.
+                if id(source_targets) not in checked_targets:
+                    if tuple(source_targets) != following:
+                        raise ValueError("source case changed the targets of its later family")
+                    checked_targets.add(id(source_targets))
+                tables[pc] = following
             for engine, slots in extra.items():
                 bundle.setdefault(engine, []).extend(slots)
             code.append(bundle)

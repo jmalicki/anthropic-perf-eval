@@ -331,6 +331,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         groups.push(AltGroup {
             inline_ops: vec![inner.id, op.id],
             outputs: vec![dest],
+            conditional_scratch_input: None,
             address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "two-fma".into(), ops: Vec::new(), outputs: vec![dest] },
@@ -674,6 +675,7 @@ mod tests {
         ctx.alt_groups.push(AltGroup {
             inline_ops: vec![source.id],
             outputs: vec![original],
+            conditional_scratch_input: None,
             address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "original".into(), ops: Vec::new(), outputs: vec![original] },
