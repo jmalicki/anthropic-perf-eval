@@ -84,6 +84,7 @@ def build_unit_alternatives(
     capacities: Mapping[str, int],
     *,
     separate_blocks: bool = True,
+    precedence_domains: bool = True,
     forced: int | None = None,
 ) -> UnitAlternativeModel:
     """Build an exact makespan model for a choice of complete unit schedules.
@@ -93,6 +94,8 @@ def build_unit_alternatives(
     witnesses while the chosen arm optimizes against the shared objective.
     The returned clocks of unused arms have no scheduling meaning. Do not
     add constraints between private arms or bind an unused arm to the end.
+    Turning off precedence domains widens issue-clock domains for comparison.
+    The lag rows and common objective floor stay in the model.
     """
     from ortools.sat.python import cp_model
 
@@ -129,11 +132,13 @@ def build_unit_alternatives(
         dates = []
         for j, (head, tail, resource, witness) in enumerate(zip(heads, tails, arm.resources, arm.witness, strict=True)):
             if separate_blocks:
-                date = model.new_int_var(head, horizon - tail, f"t{i}-{j}")
+                lo, hi = (head, horizon - tail) if precedence_domains else (0, horizon - 1)
+                date = model.new_int_var(lo, hi, f"t{i}-{j}")
                 model.add(date + tail <= arm_end)
                 interval = model.new_fixed_size_interval_var(date, 1, "issue")
             else:
-                domain = cp_model.Domain.from_intervals([[0, 0], [head, horizon - tail]])
+                supported = [[0, 0], [head, horizon - tail]] if precedence_domains else [[0, horizon - 1]]
+                domain = cp_model.Domain.from_intervals(supported)
                 date = model.new_int_var_from_domain(domain, f"t{i}-{j}")
                 if head:
                     model.add(date >= head).only_enforce_if(literal)

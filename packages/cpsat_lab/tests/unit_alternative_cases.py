@@ -30,8 +30,10 @@ class UnitAlternativeCases(unittest.TestCase):
                 )
             )
 
-        for separate in (False, True):
-            built = build_unit_alternatives(self.arms, self.capacity, separate_blocks=separate)
+        for separate, windows in itertools.product((False, True), repeat=2):
+            built = build_unit_alternatives(
+                self.arms, self.capacity, separate_blocks=separate, precedence_domains=windows
+            )
             self.assertEqual(built.horizon, 4)
             self.assertEqual(built.common_floor, 2)
 
