@@ -8,6 +8,7 @@ Rust rejects unknown kwargs via PyO3. Both generate_ssa_kernel.py and bisection 
 """
 
 import argparse
+from collections.abc import Callable
 import dataclasses
 import json
 import math
@@ -1731,7 +1732,7 @@ def build_kernel_with_args(
     verbose: bool = True,
     output_json: Optional[str] = None,
     use_git_sha: bool = True,
-    cached_pair_high_score=None,
+    cached_pair_high_score: Callable[[list], int] | None = None,
     **overrides: Any,
 ):
     """

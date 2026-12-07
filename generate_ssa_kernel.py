@@ -328,7 +328,7 @@ def main():
 
     output_json_path = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
     start_time = time.time()
-    scoring = {}
+    cached_pair_high_score = None
     if (
         args.auto_cached_pair_high
         and args.use_greedy
@@ -341,12 +341,14 @@ def main():
             or args.physical_partial_splats
         )
     ):
-        scoring["cached_pair_high_score"] = lambda tape: cached_pair_high_physical_score(tape, args)
+        def cached_pair_high_score(tape):
+            return cached_pair_high_physical_score(tape, args)
+
     instrs, stats = build_kernel_with_args(
         args,
         verbose=verbose,
         output_json=output_json_path,
-        **scoring,
+        cached_pair_high_score=cached_pair_high_score,
     )
     build_time = time.time() - start_time
     restricted = (getattr(args, "choice_restrictions", None) or {})
