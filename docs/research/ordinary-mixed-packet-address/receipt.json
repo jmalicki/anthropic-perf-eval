@@ -1,0 +1,179 @@
+{
+  "ordinary": {
+    "cycles": 936,
+    "issued": {
+      "alu": 9705,
+      "arithmetic": 53225,
+      "fixed_issue_floor": 907,
+      "flow": 814,
+      "load": 1659,
+      "store": 1087,
+      "valu": 5440
+    },
+    "ordered_ssa_digest": "c155fcc9de082d0df24de33986c0d63749c88fafab64367f804c2ecfaf85b074",
+    "instruction_digest": "4ce2f44a1aff18f08066cfbe6ef69c754838769dfdebf706d50301c970652e0f"
+  },
+  "typed": {
+    "cycles": 886,
+    "issued": {
+      "alu": 10531,
+      "arithmetic": 52859,
+      "fixed_issue_floor": 882,
+      "flow": 844,
+      "load": 1671,
+      "store": 1279,
+      "valu": 5291
+    },
+    "ordered_ssa_digest": "177e97ad9b8ae43d527d5658e943fa8abea4e879b9d60fb422cd1c2603cd8e3a",
+    "instruction_digest": "426105be4705ddc3b7eb3a0de7efc56191f010d99cdb926d12c9151b7cdf2823"
+  },
+  "semantic": {
+    "form-c": {
+      "cycles": 932,
+      "issued": {
+        "alu": 9617,
+        "arithmetic": 52977,
+        "fixed_issue_floor": 904,
+        "flow": 845,
+        "load": 1660,
+        "store": 1087,
+        "valu": 5420
+      },
+      "ordered_ssa_digest": "a712b0b4552944032af669b1dc6d610c5bdcaf438ae01c81a44a3f5d9c59ae1e",
+      "instruction_digest": "5c8d446da23666ca2d424dec58dacf99ba392595b8a79adcd10dabcf83c87297"
+    },
+    "form-c-early-index": {
+      "cycles": 932,
+      "issued": {
+        "alu": 9617,
+        "arithmetic": 52977,
+        "fixed_issue_floor": 904,
+        "flow": 845,
+        "load": 1660,
+        "store": 1087,
+        "valu": 5420
+      },
+      "ordered_ssa_digest": "a712b0b4552944032af669b1dc6d610c5bdcaf438ae01c81a44a3f5d9c59ae1e",
+      "instruction_digest": "5c8d446da23666ca2d424dec58dacf99ba392595b8a79adcd10dabcf83c87297"
+    },
+    "form-e": {
+      "cycles": 937,
+      "issued": {
+        "alu": 9672,
+        "arithmetic": 53224,
+        "fixed_issue_floor": 908,
+        "flow": 814,
+        "load": 1658,
+        "store": 1087,
+        "valu": 5444
+      },
+      "ordered_ssa_digest": "a3408df528d1b515033e670b3114f33475e7124fb7714d15ef822223ff6f8549",
+      "instruction_digest": "df652ed3199354c53517165db550ea2bb8b1fec3feb2e68f78a84b38aae1eb8e"
+    }
+  },
+  "physical": {
+    "form_c": {
+      "original": "d4c562eb840537d2235c2cfec3c4b2341be4674b603e9550b5a90b2ee1d80775",
+      "result": "b4009ae5726b7e1060a4020b08978bbd8963be09b5521d0ee04fbb8564406f54",
+      "before": 932,
+      "after": 929,
+      "vector_shifts": 91,
+      "calendars": 24,
+      "proof": {
+        "scratch_word_reads": 148174,
+        "memory_order_edges": 8241
+      }
+    },
+    "form_e": {
+      "original": "03b4ae25c5b43bf8f8cfe5fc7f8c57ff6c3e13a740ff9c36efeccf133e71e616",
+      "result": "e2cbece3672077ef4dc6f06036cff4968f082ba10c3d81e5e54b3b2e65b0e440",
+      "before": 937,
+      "after": 932,
+      "vector_shifts": 95,
+      "proof": {
+        "scratch_word_reads": 148172,
+        "memory_order_edges": 8394
+      }
+    },
+    "replay": {
+      "form-c": {
+        "arithmetic_lanes": 52977,
+        "cycles": 929,
+        "fixed_issue_floor": 889,
+        "issues": {
+          "alu": 10345,
+          "flow": 845,
+          "load": 1660,
+          "store": 1087,
+          "valu": 5329
+        },
+        "receipt": {
+          "cycles": 929,
+          "samples": [
+            {
+              "cycles": 929,
+              "layout": "problem",
+              "seed": 123
+            },
+            {
+              "cycles": 929,
+              "layout": "problem",
+              "seed": 9241
+            },
+            {
+              "cycles": 929,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123
+            },
+            {
+              "cycles": 929,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst",
+          "values_only": true
+        }
+      },
+      "form-e": {
+        "arithmetic_lanes": 53224,
+        "cycles": 932,
+        "fixed_issue_floor": 892,
+        "issues": {
+          "alu": 10432,
+          "flow": 814,
+          "load": 1658,
+          "store": 1087,
+          "valu": 5349
+        },
+        "receipt": {
+          "cycles": 932,
+          "samples": [
+            {
+              "cycles": 932,
+              "layout": "problem",
+              "seed": 123
+            },
+            {
+              "cycles": 932,
+              "layout": "problem",
+              "seed": 9241
+            },
+            {
+              "cycles": 932,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123
+            },
+            {
+              "cycles": 932,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst",
+          "values_only": true
+        }
+      }
+    }
+  }
+}
