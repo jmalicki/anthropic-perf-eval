@@ -118,7 +118,23 @@ def choose_xor_masks(options):
     return _screen(options, candidates, json.loads(options["run_options_json"]), "auto_xor_masks", {})
 
 
-def _screen(options, candidates, metadata, receipt_key, fields):
+def choose_cached_pair_high(options, *, score=None):
+    """Place both native ways to supply a cached pair's high value."""
+    original = options["cached_pair_high"]
+    alternates = {"sum": "broadcast", "broadcast": "sum"}
+    if original not in alternates:
+        raise ValueError("cached pair-high mode must be sum or broadcast")
+    alternate = alternates[original]
+    candidates = [
+        ({}, [], original),
+        ({"cached_pair_high": alternate}, list(options.get("transform") or ()), alternate),
+    ]
+    return _screen(
+        options, candidates, json.loads(options["run_options_json"]), "auto_cached_pair_high", {}, score=score
+    )
+
+
+def _screen(options, candidates, metadata, receipt_key, fields, *, score=None):
     import scheduler_rs
 
     trials = []
@@ -160,22 +176,30 @@ def _screen(options, candidates, metadata, receipt_key, fields):
         issues = Counter()
         for bundle in tape:
             issues.update({engine: len(slots) for engine, slots in bundle.items()})
-        trials.append(
-            {
-                "name": name,
-                "cycles": stats["cycles"],
-                "peak_live_words": stats["peak_live"],
-                "budget_exceeded": stats["budget_exceeded"],
-                "issues": dict(issues),
-                "arithmetic_lanes": issues["alu"] + VLEN * issues["valu"],
-                "fixed_issue_floor": fixed_issue_floor(issues),
-                "transform_sites": dict(stats["transform_sites"]),
-            }
-        )
-    admitted = [i for i, trial in enumerate(trials) if trial["cycles"] is not None and not trial["budget_exceeded"]]
+        result = {
+            "name": name,
+            "cycles": stats["cycles"],
+            "peak_live_words": stats["peak_live"],
+            "budget_exceeded": stats["budget_exceeded"],
+            "issues": dict(issues),
+            "arithmetic_lanes": issues["alu"] + VLEN * issues["valu"],
+            "fixed_issue_floor": fixed_issue_floor(issues),
+            "transform_sites": dict(stats["transform_sites"]),
+        }
+        if score is not None and not stats["budget_exceeded"]:
+            try:
+                result["selection_cycles"] = score(tape)
+            except (OSError, ValueError) as error:
+                result["selection_refused"] = str(error)
+        trials.append(result)
+    admitted = [
+        i
+        for i, trial in enumerate(trials)
+        if trial["cycles"] is not None and not trial["budget_exceeded"] and "selection_refused" not in trial
+    ]
     # A failed allocation rejects this trial only. If there is no physical
     # witness, let the caller's ordinary native pipeline handle the original.
-    winner = min(admitted, key=lambda i: (trials[i]["cycles"], i)) if admitted else 0
+    winner = min(admitted, key=lambda i: (trials[i].get("selection_cycles", trials[i]["cycles"]), i)) if admitted else 0
     picked, picked_metadata = variants[winner]
     receipt = dict(fields, selected=trials[winner]["name"], trials=trials)
     picked_metadata[receipt_key] = receipt

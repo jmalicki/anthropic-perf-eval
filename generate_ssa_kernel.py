@@ -328,10 +328,27 @@ def main():
 
     output_json_path = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
     start_time = time.time()
+    cached_pair_high_score = None
+    if (
+        args.auto_cached_pair_high
+        and args.use_greedy
+        and args.physical_scratch_retime
+        and not relaxed
+        and not (
+            args.physical_operand_sharing is not None
+            or args.scalar_issue_dtime is not None
+            or args.physical_dead_store_producers
+            or args.physical_partial_splats
+        )
+    ):
+        def cached_pair_high_score(tape):
+            return cached_pair_high_physical_score(tape, args)
+
     instrs, stats = build_kernel_with_args(
         args,
         verbose=verbose,
         output_json=output_json_path,
+        cached_pair_high_score=cached_pair_high_score,
     )
     build_time = time.time() - start_time
     restricted = (getattr(args, "choice_restrictions", None) or {})
@@ -629,6 +646,13 @@ def retire_dead_store_producers(instrs, args):
         instrs, args, module="dead_packet_store_lanes", kind="physical dead store producers",
         schedule_role="native pre-retirement scheduler mapping", options=("--transitive",), counts=("retired",),
     )
+
+
+def cached_pair_high_physical_score(instrs, args):
+    if not linear_pause_wrapped(instrs) and not linear_unpaused(instrs):
+        raise ValueError("cached-pair physical scoring requires a straight-line schedule")
+    rewritten, _ = retime_physical_scratch(instrs, args)
+    return static_bundle_footprint(rewritten)[0]
 
 
 def retime_physical_scratch(instrs, args):

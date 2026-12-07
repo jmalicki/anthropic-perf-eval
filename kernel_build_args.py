@@ -8,6 +8,7 @@ Rust rejects unknown kwargs via PyO3. Both generate_ssa_kernel.py and bisection 
 """
 
 import argparse
+from collections.abc import Callable
 import dataclasses
 import json
 import math
@@ -507,6 +508,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Compare the original and common-XOR-mask cancellation before scheduling the selected emission")
     group.add_argument("--auto-packet-band", action="store_true",
                        help="Place legal native sibling and descendant packet layouts, keeping the fastest ordinary or packet arm")
+    group.add_argument("--auto-cached-pair-high", action="store_true",
+                       help="Compare both cached-pair high recipes on the selected layout and keep the faster placement")
     group.add_argument("--packet-groups", type=int, default=None, metavar="N",
                        help="fetch a consecutive band starting at tree depth 5 with subtree packets for the first N vector groups "
                             "(overrides packet_groups in the emission plan; default 0)")
@@ -1634,7 +1637,12 @@ def args_to_build_kwargs(
     enable_cse = False if get("no_cse_groups", False) else None
     if get("auto_packet_band") and get("auto_xor_masks"):
         raise ValueError("select one automatic emission policy")
-    auto_emission = get("auto_packet_band") or get("auto_xor_masks")
+    auto_pair_high = get("auto_cached_pair_high")
+    auto_emission = get("auto_packet_band") or get("auto_xor_masks") or auto_pair_high
+    if auto_pair_high and (get("enable_trace_ids") or per_section_optimize):
+        raise ValueError("automatic cached-pair choice requires an untraced whole-program build")
+    if auto_pair_high and any(isinstance(key, int) for key in (emission["address_forms"] or ())):
+        raise ValueError("automatic cached-pair choice requires round/group address-form keys")
     if cpsat_tuning.get("choice_restrictions") and auto_emission:
         raise ValueError("automatic emission cannot use choice restrictions from another emission")
     if cpsat_tuning.get("makespan_lower_bound") and auto_emission:
@@ -1724,6 +1732,7 @@ def build_kernel_with_args(
     verbose: bool = True,
     output_json: Optional[str] = None,
     use_git_sha: bool = True,
+    cached_pair_high_score: Callable[[list], int] | None = None,
     **overrides: Any,
 ):
     """
@@ -1747,7 +1756,15 @@ def build_kernel_with_args(
         kwargs, receipt = choose_xor_masks(kwargs)
         if verbose:
             print(f"XOR mask choice: {receipt['selected']}", flush=True)
-    if kwargs["packet_grandchild_cpsat_choice"] and not kwargs["packet_grandchild_cpsat_seed_bounded"]:
+    deferred_bank_portfolio = kwargs["packet_grandchild_cpsat_choice"] and not kwargs["packet_grandchild_cpsat_seed_bounded"]
+    if overrides.get("auto_cached_pair_high", getattr(args, "auto_cached_pair_high", False)):
+        from solver.ordinary_packet_layout import choose_cached_pair_high
+
+        score = None if deferred_bank_portfolio else cached_pair_high_score
+        kwargs, receipt = choose_cached_pair_high(kwargs, score=score)
+        if verbose:
+            print(f"Cached-pair high choice: {receipt['selected']}", flush=True)
+    if deferred_bank_portfolio:
         from solver.packet_bank_portfolio import build_packet_bank_portfolio
 
         return build_packet_bank_portfolio(
