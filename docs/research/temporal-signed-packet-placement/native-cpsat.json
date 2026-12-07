@@ -1,0 +1,223 @@
+{
+  "arms": {
+    "original": {
+      "shape": {
+        "height": 6,
+        "batch": 88,
+        "rounds": 7
+      },
+      "budget": 8.0,
+      "tight_horizon": true,
+      "engine_rows": false,
+      "contract": "frame-preserving,tree=may-overwrite",
+      "solver": {
+        "cpsat_status": "Feasible",
+        "cpsat_stop": "deterministic budget",
+        "cpsat_deterministic_time": 8.003966954929515,
+        "lb_scope": "emission",
+        "lb_cycles": 147,
+        "cpsat_variables": 12167,
+        "cpsat_constraints": 55271
+      },
+      "cycles": 203,
+      "peak_scratch": 511,
+      "issues": {
+        "flow": 85,
+        "load": 228,
+        "valu": 965,
+        "alu": 1047,
+        "store": 26
+      },
+      "digest": "5fc911a423aebbb4810e67cccb5e564c1d27f069521393337cb63edb08e9ea91",
+      "samples": [
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 203,
+          "tree_words_written": 0
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 203,
+          "tree_words_written": 0
+        },
+        {
+          "abi": "problem",
+          "seed": 123,
+          "cycles": 203,
+          "tree_words_written": 0
+        },
+        {
+          "abi": "problem",
+          "seed": 9241,
+          "cycles": 203,
+          "tree_words_written": 0
+        }
+      ]
+    },
+    "forced": {
+      "shape": {
+        "height": 6,
+        "batch": 88,
+        "rounds": 7
+      },
+      "budget": 8.0,
+      "tight_horizon": true,
+      "engine_rows": false,
+      "contract": "frame-preserving,tree=may-overwrite",
+      "solver": {
+        "cpsat_status": "Feasible",
+        "cpsat_stop": "deterministic budget",
+        "cpsat_deterministic_time": 8.00109077777051,
+        "lb_scope": "emission",
+        "lb_cycles": 144,
+        "cpsat_variables": 12330,
+        "cpsat_constraints": 56300
+      },
+      "cycles": 205,
+      "peak_scratch": 619,
+      "issues": {
+        "flow": 105,
+        "load": 228,
+        "alu": 1111,
+        "valu": 934,
+        "store": 31
+      },
+      "digest": "b63f313af10ce98c4b2912483f0a7adb0e43d52c5179cfbfb0784616e5b59e07",
+      "samples": [
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 205,
+          "tree_words_written": 80,
+          "overwritten_raw_words_checked": 80,
+          "r3_reads": {
+            "tree": 45,
+            "indices": 43
+          },
+          "r5_reads": {
+            "tree": 45,
+            "indices": 43
+          }
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 205,
+          "tree_words_written": 80,
+          "overwritten_raw_words_checked": 80,
+          "r3_reads": {
+            "tree": 46,
+            "indices": 42
+          },
+          "r5_reads": {
+            "tree": 46,
+            "indices": 42
+          }
+        },
+        {
+          "abi": "problem",
+          "seed": 123,
+          "cycles": 205,
+          "tree_words_written": 80,
+          "overwritten_raw_words_checked": 80,
+          "r3_reads": {
+            "tree": 45,
+            "indices": 43
+          },
+          "r5_reads": {
+            "tree": 45,
+            "indices": 43
+          }
+        },
+        {
+          "abi": "problem",
+          "seed": 9241,
+          "cycles": 205,
+          "tree_words_written": 80,
+          "overwritten_raw_words_checked": 80,
+          "r3_reads": {
+            "tree": 46,
+            "indices": 42
+          },
+          "r5_reads": {
+            "tree": 46,
+            "indices": 42
+          }
+        }
+      ]
+    },
+    "protected": {
+      "shape": {
+        "height": 6,
+        "batch": 88,
+        "rounds": 7
+      },
+      "budget": 8.0,
+      "tight_horizon": true,
+      "engine_rows": false,
+      "contract": "frame-preserving",
+      "solver": {
+        "cpsat_status": "Feasible",
+        "cpsat_stop": "deterministic budget",
+        "cpsat_deterministic_time": 8.003966954929515,
+        "lb_scope": "emission",
+        "lb_cycles": 147,
+        "cpsat_variables": 12167,
+        "cpsat_constraints": 55271
+      },
+      "cycles": 203,
+      "peak_scratch": 511,
+      "issues": {
+        "flow": 85,
+        "load": 228,
+        "valu": 965,
+        "alu": 1047,
+        "store": 26
+      },
+      "digest": "5fc911a423aebbb4810e67cccb5e564c1d27f069521393337cb63edb08e9ea91",
+      "samples": [
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 203,
+          "tree_words_written": 0
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 203,
+          "tree_words_written": 0
+        },
+        {
+          "abi": "problem",
+          "seed": 123,
+          "cycles": 203,
+          "tree_words_written": 0
+        },
+        {
+          "abi": "problem",
+          "seed": 9241,
+          "cycles": 203,
+          "tree_words_written": 0
+        }
+      ]
+    },
+    "protected-refusal": {
+      "error": "split signed product needs two aligned prefix tiles in disposable Tree and Indices",
+      "budget": null,
+      "contract": "frame-preserving"
+    }
+  },
+  "open_tree_may_overwrite": {
+    "chosen_arm": "original",
+    "lower_cycles": 144,
+    "cycles": 203
+  },
+  "open_frame_preserving": {
+    "chosen_arm": "protected",
+    "lower_cycles": 147,
+    "cycles": 203
+  }
+}

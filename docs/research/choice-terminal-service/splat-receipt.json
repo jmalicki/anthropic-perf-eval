@@ -1,0 +1,62 @@
+{
+  "control_native_floor": 880,
+  "control_raw_domain_minimum": 878,
+  "control_terminal_proof": {
+    "capacity": 60,
+    "core": 51861,
+    "counted_work": 52629,
+    "floor": 881,
+    "last_capacity": 16,
+    "parents": 64,
+    "penultimate_capacity": 48,
+    "price_counts": {
+      "8": 124
+    },
+    "rhs": 52805,
+    "source_sha256": "ef502c987c432457e1b2f676d18f2b86905951070e0beb2ecee50f79cc794835",
+    "terminals": 32
+  },
+  "deterministic_budget": 4,
+  "matched_open_runs": {
+    "open": {
+      "best_bound": 878,
+      "deterministic_time": 4.001784272649951,
+      "makespan": 883,
+      "model_sha256": "7be1d81fb5504c2524ffc488e7b04bd1bef69e684277fcbd49d59018ba812116",
+      "root_bound": 878,
+      "status": "FEASIBLE",
+      "warm_hint_difference_count": 64,
+      "warm_hint_differences_all_liveness_sizes": true
+    },
+    "open.terminal": {
+      "best_bound": 879,
+      "deterministic_time": 4.0001283762987745,
+      "makespan": 883,
+      "model_sha256": "e1f36dbb69fe4fe664c23e804094ae371257c11147935756bb0f600eac6fe386",
+      "root_bound": 879,
+      "status": "FEASIBLE",
+      "warm_hint_difference_count": 64,
+      "warm_hint_differences_all_liveness_sizes": true
+    }
+  },
+  "open_native_floor": 878,
+  "open_raw_domain_minimum": 875,
+  "open_terminal_proof": {
+    "capacity": 60,
+    "core": 51767,
+    "counted_work": 52535,
+    "floor": 879,
+    "last_capacity": 16,
+    "parents": 64,
+    "penultimate_capacity": 48,
+    "price_counts": {
+      "5": 17,
+      "8": 124
+    },
+    "rhs": 52711,
+    "source_sha256": "7be1d81fb5504c2524ffc488e7b04bd1bef69e684277fcbd49d59018ba812116",
+    "terminals": 32,
+    "uncharged_common_work": 3
+  },
+  "same_full_solution_assignment": true
+}

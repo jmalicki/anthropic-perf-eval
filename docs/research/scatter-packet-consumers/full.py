@@ -13,7 +13,7 @@ from scratch_repack import verify
 from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
 
 
-def r9(tape, ssa, staged):
+def r9(tape, ssa, staged, pointer_delta=0):
     definitions = {o["dest"]: o for o in ssa["ssa_ops"]}
     physical = {o["id"]: o for o in ssa["ops"]}
 
@@ -25,6 +25,7 @@ def r9(tape, ssa, staged):
         op = physical[o["id"]]["slot"]
         return [op[0], *map(int, op[1:])]
 
+    groups = []
     edits = {}
     deletes = {}
     for g in range(32):
@@ -39,7 +40,8 @@ def r9(tape, ssa, staged):
         a, b = src(mid, 1), src(lo, 1)
         for op, c in ((a, -1537), (b, -1535)):
             const = src(op, 0)
-            edits[const["id"]] = const, ["const", sl(const)[1], c & 0xFFFFFFFF]
+            edits[const["id"]] = const, ["const", sl(const)[1], (c - pointer_delta) & 0xFFFFFFFF]
+        groups.append((hs["id"], mid["id"], lo["id"]))
         for k in (1, 2):
             bc = src(hs, k)
             sub = src(bc, 0)
@@ -54,16 +56,66 @@ def r9(tape, ssa, staged):
         slots[slots.index(sl(o))] = new
     for o in deletes.values():
         staged[o["cycle"]][o["engine"]].remove(sl(o))
+    return [[edits[i][1] for i in group] for group in groups]
 
 
-def build(archive, layout=None):
-    tape, ssa, staged, prefix, report = producer.build(archive)
+def build(
+    archive,
+    layout=None,
+    *,
+    aligned=False,
+    uniform_sink=False,
+    pointer_fields=4,
+    stream_anchor=False,
+    slim=None,
+    embed=False,
+    extend=False,
+    d9_groups=(),
+    r5_groups=(),
+    interleaved=False,
+    two_anchor_groups=(),
+    dual_reload=False,
+    logical_only=False,
+):
+    r5_groups = tuple(r5_groups)
+    two_anchor_groups = tuple(two_anchor_groups)
+    if interleaved and (r5_groups or extend):
+        raise ValueError("interleaved layout cannot combine with joint R5 or lifetime extension")
+    if two_anchor_groups and (
+        not interleaved
+        or not stream_anchor
+        or not aligned
+        or slim is None
+        or slim.LAYOUT.fields != 5
+        or embed
+        or extend
+    ):
+        raise ValueError("two-anchor groups require the five-field interleaved streaming layout")
+    if dual_reload and not two_anchor_groups:
+        raise ValueError("dual reload requires selected groups")
+    tape, ssa, staged, prefix, report = (
+        slim.build(archive) if slim else producer.build(archive, aligned=True) if aligned else producer.build(archive)
+    )
     for t, e, i, old, new in readout_patch(tape, ssa):
         # D7 late banks occupy a fresh virtual interval, later globally recolored.
         redirected = [new[0], *(v - 1400 + 1900 if 1400 <= v < 1484 else v for v in new[1:])]
         slots = staged[t][e]
         slots[slots.index(old)] = redirected
-    r9(tape, ssa, staged)
+    if d9_groups and (slim is None or not aligned or (not stream_anchor and not logical_only) or extend):
+        raise ValueError("joint D9 requires the aligned slim streamed source")
+    if r5_groups:
+        if slim is None or not aligned or not stream_anchor or extend:
+            raise ValueError("joint R5 requires the aligned slim streamed source")
+        from joint_r5 import source_sites
+
+        r5_reference, r5_sites = source_sites(ssa, staged, slim.NEGATIVE_FOUR, r5_groups)
+    if interleaved:
+        from interleaved import mark, check_layout, DEFAULT_PARAMS
+
+        params = getattr(slim, "PARAMS", DEFAULT_PARAMS)
+        check_layout(slim.LAYOUT, params)
+        interleaved_sites = mark(ssa, staged)
+    d9_sites = r9(tape, ssa, staged, int(aligned))
     idx = Index(ssa)
     cases = [
         f
@@ -78,19 +130,66 @@ def build(archive, layout=None):
     extra = Extra()
     before = defaultdict(list)
     after = defaultdict(list)
-    after[0] = list(prefix)
+    if aligned:
+        after.update({t: list(bs) for t, bs in prefix.items()})
+    else:
+        after[0] = list(prefix)
 
     def pack(code, extra):
+        d9_selected = [d9_sites[i] for i in d9_groups]
+        if interleaved:
+            from interleaved import rewrite as stage_tables
+
+            code, removed, d9_selected = stage_tables(code, extra, interleaved_sites, d9_selected, params)
+        if r5_groups:
+            from joint_r5 import rewrite as lift_r5
+
+            code, d9_selected = lift_r5(code, extra, r5_reference, r5_sites, d9_selected)
+        if d9_groups:
+            from joint_d9 import rewrite
+
+            code = rewrite(code, extra, d9_selected, logical_source=logical_only)
+        if two_anchor_groups:
+            from stream import forward_captures
+
+            code, survivors = forward_captures(code, extra)
+        if logical_only:
+            return extra.next, code
         layout = ScratchLayout(code, extra.next)
         physical = layout.lower(allocate(layout, 1536, repack_one=True))
         verify_versions(code, physical, extra.next, 1536)
-        return physical, verify(code, physical, source_words=extra.next, budget=1536)
+        cert = verify(code, physical, source_words=extra.next, budget=1536)
+        if interleaved:
+            cert["interleaved"] = removed
+        if two_anchor_groups:
+            cert["captured_lanes"] = survivors
+        return physical, cert
 
+    if stream_anchor:
+        if not aligned:
+            raise ValueError("streamed anchor requires aligned fields")
+        from stream import stream
+
+        return stream(
+            staged,
+            ssa,
+            extra,
+            groups,
+            prefix,
+            layout or pack,
+            negative_four=slim.NEGATIVE_FOUR if slim else None,
+            embed=embed,
+            bank_pointers=report.get("bank_pointers") if embed else None,
+            bank_offsets=tuple(sorted(report["bank_pointers"])) if interleaved else (159, 167),
+            extend=extend,
+            two_anchor_groups=set(two_anchor_groups),
+            dual_reload=dual_reload,
+        )
     return consume(
         staged,
         tape,
         ssa,
-        159,
+        min(report.get("bank_pointers", {159: None})),
         extra,
         [],
         before,
@@ -102,6 +201,9 @@ def build(archive, layout=None):
         [],
         [],
         bank_saved=True,
+        uniform_sink=uniform_sink,
+        pointer_fields=pointer_fields,
+        late_setup=aligned,
         relayout=layout or pack,
     )
 

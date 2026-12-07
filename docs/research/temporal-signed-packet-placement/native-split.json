@@ -1,0 +1,120 @@
+{
+  "packed": {
+    "issues": {
+      "flow": 211,
+      "load": 603,
+      "valu": 2701,
+      "alu": 3313,
+      "store": 63
+    },
+    "peak_scratch": 805,
+    "digest": "53468b47d774e24e4cdf2ab0df0d24dcaa132969685e3e17e3197c4ee78f529f",
+    "replay": [
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 489,
+        "tree_words_written": 0
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 489,
+        "tree_words_written": 0
+      },
+      {
+        "abi": "problem",
+        "seed": 123,
+        "cycles": 489,
+        "tree_words_written": 0
+      },
+      {
+        "abi": "problem",
+        "seed": 9241,
+        "cycles": 489,
+        "tree_words_written": 0
+      }
+    ]
+  },
+  "split": {
+    "issues": {
+      "flow": 276,
+      "load": 603,
+      "valu": 2629,
+      "alu": 3235,
+      "store": 72
+    },
+    "peak_scratch": 1055,
+    "digest": "552815f011fb4709fe2a8f75bb6dbcef9b3736de8bf50e30f0998c8ea91891dd",
+    "replay": [
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 477,
+        "tree_words_written": 160,
+        "overwritten_raw_words_checked": 95,
+        "r3_reads": {
+          "tree": 134,
+          "indices": 122
+        },
+        "r5_reads": {
+          "tree": 134,
+          "indices": 122
+        }
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 477,
+        "tree_words_written": 160,
+        "overwritten_raw_words_checked": 95,
+        "r3_reads": {
+          "tree": 129,
+          "indices": 127
+        },
+        "r5_reads": {
+          "tree": 129,
+          "indices": 127
+        }
+      },
+      {
+        "abi": "problem",
+        "seed": 123,
+        "cycles": 477,
+        "tree_words_written": 160,
+        "overwritten_raw_words_checked": 95,
+        "r3_reads": {
+          "tree": 134,
+          "indices": 122
+        },
+        "r5_reads": {
+          "tree": 134,
+          "indices": 122
+        }
+      },
+      {
+        "abi": "problem",
+        "seed": 9241,
+        "cycles": 477,
+        "tree_words_written": 160,
+        "overwritten_raw_words_checked": 95,
+        "r3_reads": {
+          "tree": 129,
+          "indices": 127
+        },
+        "r5_reads": {
+          "tree": 129,
+          "indices": 127
+        }
+      }
+    ]
+  },
+  "packed_equal_with_overwrite_permission": true,
+  "protected_split": "split signed product needs two aligned prefix tiles in disposable Tree and Indices",
+  "index_only": "signed-product packet record at depth 3: records leave the region",
+  "late_raw_observer": "SSA build failed: split signed Tree block 88 overlaps observer 5998 (load, round Some(7), MemLocation { region: Tree, offset: Range { lo: 0, hi: 511 }, width: 1 })",
+  "open_greedy_portfolio": {
+    "protected": "packed",
+    "tree_may_overwrite": "split"
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "single": {
+    "ssa_sha256": [
+      "570fc444bdcb4525f70d55f2a1eeab62ce66e75ceae71f0536091045a1afe93a",
+      "0f5fc70426b2880b0385e1ef33e1eadfd146e5437dd9f88726fe7e58220df3cf"
+    ],
+    "proofs": [
+      {
+        "header_words": 7,
+        "compared": 256,
+        "proved": 256,
+        "temporal": true
+      },
+      {
+        "header_words": 8,
+        "compared": 256,
+        "proved": 256,
+        "temporal": true
+      }
+    ]
+  },
+  "two": {
+    "ssa_sha256": [
+      "570fc444bdcb4525f70d55f2a1eeab62ce66e75ceae71f0536091045a1afe93a",
+      "6e6c6436e75b86e9e8ccc469d0bac5e2070efffff11975657361eabd7cf6e32f"
+    ],
+    "proofs": [
+      {
+        "header_words": 7,
+        "compared": 256,
+        "proved": 256,
+        "temporal": true
+      },
+      {
+        "header_words": 8,
+        "compared": 256,
+        "proved": 256,
+        "temporal": true
+      }
+    ]
+  },
+  "all-assembled": {
+    "ssa_sha256": [
+      "904ac02eaa19f354a7bdb79956c9ff8c8e0880d1a0f8c0ab0a923e6eb1f5fb0b",
+      "739e51ca32f2d3b33a455433ff99fcb671b0c1106166bb5ec000f672753e263f"
+    ],
+    "proofs": [
+      {
+        "header_words": 7,
+        "compared": 256,
+        "proved": 256,
+        "temporal": true
+      },
+      {
+        "header_words": 8,
+        "compared": 256,
+        "proved": 256,
+        "temporal": true
+      }
+    ]
+  },
+  "all-direct": {
+    "ssa_sha256": [
+      "904ac02eaa19f354a7bdb79956c9ff8c8e0880d1a0f8c0ab0a923e6eb1f5fb0b",
+      "da637de227df6ffb812af9b87a2443aa2bd3b7e2e49db06df06c7bf94427406d"
+    ],
+    "proofs": [
+      {
+        "header_words": 7,
+        "compared": 256,
+        "proved": 256,
+        "temporal": true
+      },
+      {
+        "header_words": 8,
+        "compared": 256,
+        "proved": 256,
+        "temporal": true
+      }
+    ]
+  },
+  "mixed": {
+    "ssa_sha256": [
+      "904ac02eaa19f354a7bdb79956c9ff8c8e0880d1a0f8c0ab0a923e6eb1f5fb0b",
+      "c81904bfd485c0884039d60deec5ca3e7f81f5d15cf8e8e169998ba9a1c3ce78"
+    ],
+    "proofs": [
+      {
+        "header_words": 7,
+        "compared": 256,
+        "proved": 256,
+        "temporal": true
+      },
+      {
+        "header_words": 8,
+        "compared": 256,
+        "proved": 256,
+        "temporal": true
+      }
+    ]
+  }
+}
