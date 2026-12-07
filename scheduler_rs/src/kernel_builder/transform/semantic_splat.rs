@@ -31,7 +31,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, shared: &[CseGroup]) -> Result<us
     let protected: HashSet<_> = ctx
         .ops
         .iter()
-        .chain(earlier_templates)
+        .chain(earlier_templates.clone())
         .flat_map(|op| op.keep_live.iter().flatten().copied().chain(op.delta_vreg))
         .chain(shared.iter().flat_map(|group| [group.true_val, group.false_val]))
         .collect();
@@ -54,7 +54,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, shared: &[CseGroup]) -> Result<us
             || !op.fma_only_deps.is_empty()
             || !op.vselect_only_deps.is_empty()
             || op.dep_ids.iter().any(|&id| id != src_def.id)
-            || ctx.ops.iter().any(|reader| (reader.dep_ids.contains(&op.id) && !reader.reads().any(|word| word == dest))
+            || ctx.ops.iter().chain(earlier_templates.clone()).any(|reader| (reader.dep_ids.contains(&op.id) && !reader.reads().any(|word| word == dest))
                 || reader.fma_only_deps.contains(&op.id)
                 || reader.vselect_only_deps.contains(&op.id) || reader.mem_deps.iter().any(|&(id, _)| id == op.id))
             || op.keep_live.is_some()

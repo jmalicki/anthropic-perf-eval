@@ -83,7 +83,14 @@ fn fixture_with(pressure: Engine, sites: usize, vector_chains: usize) -> Pipelin
     )
 }
 
-fn replay(ops: &[SsaOp], pressure: Engine, budget: usize, zero_vreg: Option<crate::types::VReg>) -> usize {
+fn replay(
+    ops: &[SsaOp],
+    pressure: Engine,
+    budget: usize,
+    zero_vreg: Option<crate::types::VReg>,
+    sites: usize,
+    chains: usize,
+) -> usize {
     let allocation = assign_addresses(
         ops,
         &AddressAssignConfig {
@@ -100,15 +107,16 @@ fn replay(ops: &[SsaOp], pressure: Engine, budget: usize, zero_vreg: Option<crat
     assert!(verify_no_address_conflicts(&allocation.live_intervals, &allocation.vreg_to_addr).is_empty());
     let lowered = lower_ssa_ops(ops, &allocation.vreg_to_addr).unwrap();
     for seed in [0u32, 1, 93, u32::MAX - 11] {
-        let mut memory: Vec<_> = (0..160).map(|n: u32| seed.wrapping_add(n.wrapping_mul(0x9e3779b9))).collect();
+        let mut memory: Vec<_> = (0..320).map(|n: u32| seed.wrapping_add(n.wrapping_mul(0x9e3779b9))).collect();
         let mut expected = memory.clone();
-        for i in 0..CASES {
+        for i in 0..sites {
             expected[64 + i * VLEN..64 + (i + 1) * VLEN].fill(memory[i]);
         }
         if pressure == Engine::Flow {
             expected[128] = memory[0].wrapping_add(PRESSURE_CHAIN as u32);
         } else {
-            expected[128..136].fill(0);
+            let start = (64 + sites * VLEN).max(128);
+            expected[start..start + chains * VLEN].fill(0);
         }
         super::tests_lowered_fixture::replay_lowered_fixture(&lowered, &mut memory);
         assert_eq!(memory, expected);
@@ -123,9 +131,24 @@ fn solve(
     enable: bool,
     fixed: Option<&[usize]>,
 ) -> (usize, usize, usize) {
-    let mut ctx = fixture(pressure);
+    let slots = if pressure == Engine::Flow { 6 } else { 1 };
+    solve_shape(pressure, budget, cap_scratch, enable, fixed, CASES, 1, slots)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn solve_shape(
+    pressure: Engine,
+    budget: usize,
+    cap_scratch: bool,
+    enable: bool,
+    fixed: Option<&[usize]>,
+    sites: usize,
+    chains: usize,
+    slots: usize,
+) -> (usize, usize, usize) {
+    let mut ctx = fixture_with(pressure, sites, chains);
     if enable {
-        assert_eq!(super::semantic_splat::offer(&mut ctx, &[]).unwrap(), CASES);
+        assert_eq!(super::semantic_splat::offer(&mut ctx, &[]).unwrap(), sites);
     }
     let config = SsaCpsatConfig {
         deterministic_time_limit: Some(1.0),
@@ -134,7 +157,7 @@ fn solve(
         force_zero_gap: true,
         enable_valu_shift: false,
         verbose: false,
-        machine: MachineConfig { valu_slots: if pressure == Engine::Flow { 6 } else { 1 }, ..Default::default() },
+        machine: MachineConfig { valu_slots: slots as _, ..Default::default() },
         tuning: CpsatTuning {
             workers: 1,
             random_seed: Some(0),
@@ -151,7 +174,10 @@ fn solve(
     )
     .unwrap()
     .unwrap();
-    assert_eq!(result.status, CpsatStatus::Optimal);
+    if chains == 1 {
+        assert_eq!(result.status, CpsatStatus::Optimal);
+    }
+    eprintln!("native result {:?} incumbent {} bound {:?}", result.status, result.makespan, result.lb_cycles);
     for (op, &cycle) in ctx.ops.iter_mut().zip(&result.cycle_assignments) {
         op.cycle = cycle;
     }
@@ -171,8 +197,10 @@ fn solve(
         ctx.ops.iter().filter(|op| op.engine == Engine::Alu && matches!(op.opcode, Opcode::Eq | Opcode::Xor)).count();
     // The fixture already defines enough nonzero store addresses to fill the
     // even mask lanes. Only the four zero writers are paid.
-    assert_eq!(mask_ops, if splats > 0 { VLEN / 2 } else { 0 });
-    let peak = replay(&ctx.ops, pressure, budget, ctx.zero_vreg);
+    if chains == 1 {
+        assert_eq!(mask_ops, if splats > 0 { VLEN / 2 } else { 0 });
+    }
+    let peak = replay(&ctx.ops, pressure, budget, ctx.zero_vreg, sites, chains);
     (result.makespan, splats, peak)
 }
 
@@ -289,4 +317,41 @@ fn unrelated_issue_dependency_keeps_the_original_site() {
     reader.dep_ids.insert(first);
     assert_eq!(super::semantic_splat::offer(&mut ctx, &[]).unwrap(), CASES - 1);
     assert!(ctx.alt_groups.iter().all(|group| !group.inline_ops.contains(&first)));
+}
+
+#[test]
+fn independent_earlier_template_order_edge_keeps_broadcast_inline() {
+    let mut ctx = fixture(Engine::Valu);
+    let broadcasts = ctx.ops.iter().filter(|op| op.opcode == Opcode::Vbroadcast).cloned().collect::<Vec<_>>();
+    let mut template = broadcasts[0].clone();
+    template.id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+    let output = crate::types::VReg::vector(ctx.vreg_count);
+    ctx.vreg_count += 1;
+    template.dest = Some(output);
+    template.dep_ids.insert(broadcasts[1].id);
+    use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+    let initial = broadcasts[0].dest.unwrap();
+    ctx.alt_groups.push(AltGroup {
+        inline_ops: vec![broadcasts[0].id],
+        outputs: vec![initial],
+        implementations: vec![
+            AltImpl { name: "original".into(), ops: vec![], outputs: vec![initial] },
+            AltImpl { name: "ordered".into(), ops: vec![template], outputs: vec![output] },
+        ],
+        address_bindings: vec![],
+        conditional_scratch_input: None,
+    });
+    assert_eq!(super::semantic_splat::offer(&mut ctx, &[]).unwrap(), CASES - 2);
+    assert!(ctx.alt_groups.iter().all(|group| !group.inline_ops.contains(&broadcasts[1].id)));
+}
+
+#[test]
+fn stock_machine_parallel_valu_chains() {
+    let sites = 12;
+    for (name, enable, fixed) in
+        [("original", false, None), ("forced", true, Some(vec![1; sites])), ("open", true, None)]
+    {
+        let result = solve_shape(Engine::Valu, 256, true, enable, fixed.as_deref(), sites, 6, 6);
+        eprintln!("six VALU {name}: {result:?}");
+    }
 }
