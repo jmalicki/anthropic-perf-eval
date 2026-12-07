@@ -37,7 +37,7 @@ Each definite one-bank graph gets the same requested deterministic time and reta
 | Reuse | 944 | 899 | 2.092 |
 | Translated sink | 911 | 899 | 2.101 |
 
-The scalar model has the same digest as the #855 one-bank export, whose two-sided arithmetic certificate proves a stronger 903-cycle lower bound. [Source-bound certificate](full-footprints.json)
+The two-sided arithmetic certificate proves a stronger 903-cycle lower bound on each model. Both cases require 54,132 lane slots for scalar, 54,131 for reuse, and 54,138 for translated sink. A 902-cycle schedule has 54,120 slots. The scalar model digest matches the original #855 one-bank export. [Source-bound certificates](bank-addresses.json)
 
 ## Reproduction
 
@@ -62,3 +62,11 @@ done
 ```
 
 Pass `--address-cse` to repeat the CSE column. For four sites, use `--limit 4` and the default reload-bank count.
+
+To regenerate an arithmetic certificate directly from a native export, run the two-sided case analysis without another solve.
+
+```sh
+PYTHONPATH="$PYTHONPATH:docs/research/ssa-gather-fields" python -c \
+  'import json, sys; from pathlib import Path; from consumer_split import derive; print(json.dumps(derive(Path(sys.argv[1]).read_bytes())[1], indent=2))' \
+  "$OUT/export-reuse/model.pb"
+```
