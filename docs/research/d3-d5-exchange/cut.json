@@ -1,0 +1,52 @@
+{
+  "original": {
+    "sha256": "0bb86d2f32bc04bc532588e6eba0d3eeba740348aa19ff4ca0c88c2857c4902b",
+    "cycles": 765,
+    "issues": {
+      "load": 606,
+      "valu": 1716,
+      "flow": 299,
+      "alu": 2628,
+      "store": 58
+    },
+    "checked": [
+      {
+        "header": 7,
+        "cases": 10240,
+        "d3": 256,
+        "d5": 256
+      },
+      {
+        "header": 8,
+        "cases": 10240,
+        "d3": 256,
+        "d5": 256
+      }
+    ]
+  },
+  "moved": {
+    "sha256": "d7d52a4772a4fbe863f88753f8371037cba281843d29083c579d0d8fb761dd55",
+    "cycles": 762,
+    "issues": {
+      "load": 583,
+      "valu": 1716,
+      "flow": 313,
+      "alu": 2605,
+      "store": 29
+    },
+    "checked": [
+      {
+        "header": 7,
+        "cases": 10240,
+        "d3": 256,
+        "d5": 256
+      },
+      {
+        "header": 8,
+        "cases": 10240,
+        "d3": 256,
+        "d5": 256
+      }
+    ]
+  }
+}
