@@ -1,0 +1,72 @@
+{
+  "changed_sha256": "97caf19366f34ed7af06e6b928a98b7604102a3334a4052e9335098d0e930fd9",
+  "metrics": {
+    "added_alu": 15,
+    "added_flow": 0,
+    "existing_store_operands": 15,
+    "missing_offsets": [
+      0,
+      8,
+      16,
+      24,
+      40,
+      48,
+      120,
+      128,
+      136,
+      144,
+      160,
+      168,
+      240,
+      248
+    ],
+    "removed_restore_vstores": 29,
+    "typed_shift": 2032
+  },
+  "new": {
+    "alu": 10527,
+    "flow": 860,
+    "load": 1720,
+    "store": 592,
+    "valu": 5185
+  },
+  "old": {
+    "alu": 10512,
+    "flow": 860,
+    "load": 1720,
+    "store": 621,
+    "valu": 5185
+  },
+  "replays": {
+    "problem": {
+      "1": 917,
+      "67": 917,
+      "123": 917,
+      "9241": 917
+    },
+    "upstream.tests.frozen_problem": {
+      "1": 917,
+      "67": 917,
+      "123": 917,
+      "9241": 917
+    }
+  },
+  "source_cycles": 902,
+  "source_sha256": "b36f9fd0439f00a7b85909ff9c739e977000cf9345aa6eb826cd8f377e83e7e3",
+  "static": [
+    {
+      "header": 7,
+      "verified": {
+        "d3": 4096,
+        "d5": 8192
+      }
+    },
+    {
+      "header": 8,
+      "verified": {
+        "d3": 4096,
+        "d5": 8192
+      }
+    }
+  ]
+}

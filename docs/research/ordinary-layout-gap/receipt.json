@@ -1,0 +1,4679 @@
+{
+  "control-baseline": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "12": 32,
+      "13": 32,
+      "14": 32,
+      "2": 32,
+      "3": 32,
+      "4": 32,
+      "5": 32,
+      "6": 32,
+      "7": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 976,
+      "valu/&": 326,
+      "valu/multiply_add": 384
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 976,
+        "arithmetic": 6656,
+        "fixed_issue_floor": 119,
+        "valu": 710
+      },
+      "hash": {
+        "alu": 4192,
+        "arithmetic": 40960,
+        "fixed_issue_floor": 766,
+        "valu": 4596
+      },
+      "init": {
+        "alu": 18,
+        "arithmetic": 130,
+        "fixed_issue_floor": 9,
+        "flow": 7,
+        "load": 18,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 272,
+        "arithmetic": 288,
+        "fixed_issue_floor": 27,
+        "flow": 9,
+        "load": 53,
+        "valu": 2
+      },
+      "store_data": {
+        "alu": 32,
+        "arithmetic": 288,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 32
+      },
+      "tree_access": {
+        "alu": 288,
+        "arithmetic": 4168,
+        "fixed_issue_floor": 1026,
+        "flow": 707,
+        "load": 2052,
+        "valu": 485
+      },
+      "valu_selection_init": {
+        "alu": 30,
+        "arithmetic": 206,
+        "fixed_issue_floor": 4,
+        "load": 8,
+        "valu": 22
+      },
+      "xor": {
+        "alu": 760,
+        "arithmetic": 4096,
+        "fixed_issue_floor": 70,
+        "valu": 417
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 1072,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 90,
+        "valu": 250
+      },
+      "1": {
+        "alu": 1328,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 111,
+        "flow": 32,
+        "valu": 250
+      },
+      "10": {
+        "alu": 17,
+        "arithmetic": 3337,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 415
+      },
+      "11": {
+        "alu": 64,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 63,
+        "valu": 376
+      },
+      "12": {
+        "alu": 136,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 67,
+        "flow": 32,
+        "valu": 399
+      },
+      "13": {
+        "alu": 128,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 400
+      },
+      "14": {
+        "alu": 880,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 224,
+        "flow": 224,
+        "valu": 306
+      },
+      "15": {
+        "alu": 113,
+        "arithmetic": 3337,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 403
+      },
+      "2": {
+        "alu": 1152,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 272
+      },
+      "3": {
+        "alu": 1128,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 224,
+        "flow": 224,
+        "valu": 275
+      },
+      "4": {
+        "alu": 145,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 463
+      },
+      "5": {
+        "alu": 25,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 478
+      },
+      "6": {
+        "alu": 25,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 478
+      },
+      "7": {
+        "alu": 1,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 481
+      },
+      "8": {
+        "alu": 1,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 481
+      },
+      "9": {
+        "alu": 1,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 481
+      },
+      "setup-or-final": {
+        "alu": 352,
+        "arithmetic": 912,
+        "fixed_issue_floor": 40,
+        "flow": 16,
+        "load": 79,
+        "store": 32,
+        "valu": 70
+      }
+    },
+    "cycles": 1108,
+    "instruction_digest": "59bf6bc9ed4e1c42110ab3790ddb48260dd685aecf18f35d75050dd9276c2c07",
+    "issued": {
+      "alu": 6568,
+      "arithmetic": 56792,
+      "fixed_issue_floor": 1066,
+      "flow": 723,
+      "load": 2131,
+      "store": 32,
+      "valu": 6278
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "9be14a2d6b5bbefb8b8ffa807c3b5393f6e955b8b0adc5399f68fefd0c77b98a",
+    "portfolio": null,
+    "replay": {
+      "cycles": 1108,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 1108,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 1108,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 1108,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 1108,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-cpsat-automatic": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "12": 32,
+      "13": 32,
+      "2": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1088,
+      "flow/vselect": 64,
+      "valu/&": 312,
+      "valu/multiply_add": 192
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1088,
+        "arithmetic": 5120,
+        "fixed_issue_floor": 91,
+        "flow": 64,
+        "valu": 504
+      },
+      "hash": {
+        "alu": 4608,
+        "arithmetic": 40704,
+        "fixed_issue_floor": 752,
+        "valu": 4512
+      },
+      "init": {
+        "alu": 16,
+        "arithmetic": 136,
+        "fixed_issue_floor": 7,
+        "flow": 6,
+        "load": 13,
+        "valu": 15
+      },
+      "load_data": {
+        "alu": 554,
+        "arithmetic": 594,
+        "fixed_issue_floor": 47,
+        "flow": 4,
+        "load": 68,
+        "store": 31,
+        "valu": 5
+      },
+      "store_data": {
+        "alu": 16,
+        "arithmetic": 512,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 62
+      },
+      "tree_access": {
+        "alu": 3310,
+        "arithmetic": 5542,
+        "fixed_issue_floor": 788,
+        "flow": 580,
+        "load": 1575,
+        "store": 1024,
+        "valu": 279
+      },
+      "valu_selection_init": {
+        "alu": 10,
+        "arithmetic": 90,
+        "fixed_issue_floor": 2,
+        "valu": 10
+      },
+      "xor": {
+        "alu": 560,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 47,
+        "valu": 250
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 872,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 73,
+        "valu": 275
+      },
+      "1": {
+        "alu": 544,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 58,
+        "flow": 32,
+        "valu": 348
+      },
+      "10": {
+        "alu": 424,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 331
+      },
+      "11": {
+        "alu": 488,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "valu": 323
+      },
+      "12": {
+        "alu": 640,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 56,
+        "flow": 32,
+        "valu": 336
+      },
+      "13": {
+        "alu": 568,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 345
+      },
+      "14": {
+        "alu": 872,
+        "arithmetic": 3840,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 371
+      },
+      "15": {
+        "alu": 136,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 51,
+        "flow": 32,
+        "valu": 303
+      },
+      "2": {
+        "alu": 368,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 370
+      },
+      "3": {
+        "alu": 1145,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 338
+      },
+      "4": {
+        "alu": 512,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 320
+      },
+      "5": {
+        "alu": 995,
+        "arithmetic": 4123,
+        "fixed_issue_floor": 129,
+        "flow": 34,
+        "load": 258,
+        "valu": 391
+      },
+      "6": {
+        "alu": 512,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 320
+      },
+      "7": {
+        "alu": 272,
+        "arithmetic": 3136,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 33,
+        "store": 1024,
+        "valu": 358
+      },
+      "8": {
+        "alu": 610,
+        "arithmetic": 4162,
+        "fixed_issue_floor": 130,
+        "flow": 129,
+        "load": 260,
+        "valu": 444
+      },
+      "9": {
+        "alu": 608,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 372
+      },
+      "setup-or-final": {
+        "alu": 596,
+        "arithmetic": 1332,
+        "fixed_issue_floor": 50,
+        "flow": 10,
+        "load": 81,
+        "store": 63,
+        "valu": 92
+      }
+    },
+    "cycles": 968,
+    "instruction_digest": "45afb8c267bdde21b736c0692f71d853ca27e28a629df4773ca64770450c6d2d",
+    "issued": {
+      "alu": 10162,
+      "arithmetic": 55258,
+      "fixed_issue_floor": 940,
+      "flow": 654,
+      "load": 1656,
+      "store": 1087,
+      "valu": 5637
+    },
+    "native_bound": 923,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": 2.00273,
+    "ordered_ssa_digest": "0d6c8dd6c3683c6bf94b32c865652c375a07d8be84a3a75ba61160d4051d5c57",
+    "portfolio": {
+      "legal_layouts": 13,
+      "selected": "sibling=True/descendant=3/carry=True/linked=True/bank-cleanup",
+      "trials": [
+        {
+          "arithmetic_lanes": 56792,
+          "budget_exceeded": false,
+          "cycles": 1108,
+          "fixed_issue_floor": 1066,
+          "issues": {
+            "alu": 6568,
+            "flow": 723,
+            "load": 2131,
+            "store": 32,
+            "valu": 6278
+          },
+          "name": "original",
+          "peak_live_words": 1081,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56960,
+          "budget_exceeded": false,
+          "cycles": 1139,
+          "fixed_issue_floor": 1067,
+          "issues": {
+            "alu": 5744,
+            "flow": 339,
+            "load": 2130,
+            "store": 35,
+            "valu": 6402
+          },
+          "name": "sibling=True/descendant=0/carry=False/linked=False",
+          "peak_live_words": 993,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56653,
+          "budget_exceeded": false,
+          "cycles": 992,
+          "fixed_issue_floor": 967,
+          "issues": {
+            "alu": 10253,
+            "flow": 755,
+            "load": 1890,
+            "store": 44,
+            "valu": 5800
+          },
+          "name": "sibling=False/descendant=2/carry=False/linked=False",
+          "peak_live_words": 1145,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55875,
+          "budget_exceeded": false,
+          "cycles": 990,
+          "fixed_issue_floor": 957,
+          "issues": {
+            "alu": 9955,
+            "flow": 851,
+            "load": 1887,
+            "store": 44,
+            "valu": 5740
+          },
+          "name": "sibling=False/descendant=2/carry=True/linked=False",
+          "peak_live_words": 1097,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55647,
+          "budget_exceeded": false,
+          "cycles": 987,
+          "fixed_issue_floor": 958,
+          "issues": {
+            "alu": 9703,
+            "flow": 883,
+            "load": 1890,
+            "store": 44,
+            "valu": 5743
+          },
+          "name": "sibling=False/descendant=2/carry=True/linked=True",
+          "peak_live_words": 1113,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56814,
+          "budget_exceeded": false,
+          "cycles": 1020,
+          "fixed_issue_floor": 988,
+          "issues": {
+            "alu": 9414,
+            "flow": 371,
+            "load": 1886,
+            "store": 47,
+            "valu": 5925
+          },
+          "name": "sibling=True/descendant=2/carry=False/linked=False",
+          "peak_live_words": 953,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56036,
+          "budget_exceeded": false,
+          "cycles": 1028,
+          "fixed_issue_floor": 989,
+          "issues": {
+            "alu": 8580,
+            "flow": 467,
+            "load": 1883,
+            "store": 47,
+            "valu": 5932
+          },
+          "name": "sibling=True/descendant=2/carry=True/linked=False",
+          "peak_live_words": 913,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55570,
+          "budget_exceeded": false,
+          "cycles": 1015,
+          "fixed_issue_floor": 977,
+          "issues": {
+            "alu": 8674,
+            "flow": 531,
+            "load": 1888,
+            "store": 47,
+            "valu": 5862
+          },
+          "name": "sibling=True/descendant=2/carry=True/linked=True",
+          "peak_live_words": 937,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 57316,
+          "budget_exceeded": false,
+          "cycles": 999,
+          "fixed_issue_floor": 968,
+          "issues": {
+            "alu": 10860,
+            "flow": 851,
+            "load": 1649,
+            "store": 60,
+            "valu": 5807
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False",
+          "peak_live_words": 1201,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56363,
+          "budget_exceeded": false,
+          "cycles": 987,
+          "fixed_issue_floor": 956,
+          "issues": {
+            "alu": 10475,
+            "flow": 851,
+            "load": 1683,
+            "store": 1084,
+            "valu": 5736
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False/bank",
+          "peak_live_words": 1429,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 56298,
+          "budget_exceeded": false,
+          "cycles": 982,
+          "fixed_issue_floor": 957,
+          "issues": {
+            "alu": 10370,
+            "flow": 846,
+            "load": 1647,
+            "store": 1084,
+            "valu": 5741
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False/bank-cleanup",
+          "peak_live_words": 1432,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 56803,
+          "budget_exceeded": false,
+          "cycles": 990,
+          "fixed_issue_floor": 959,
+          "issues": {
+            "alu": 10795,
+            "flow": 915,
+            "load": 1647,
+            "store": 60,
+            "valu": 5751
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False",
+          "peak_live_words": 1185,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55850,
+          "budget_exceeded": false,
+          "cycles": 981,
+          "fixed_issue_floor": 950,
+          "issues": {
+            "alu": 10290,
+            "flow": 915,
+            "load": 1681,
+            "store": 1084,
+            "valu": 5695
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False/bank",
+          "peak_live_words": 1389,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55785,
+          "budget_exceeded": false,
+          "cycles": 976,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10137,
+            "flow": 910,
+            "load": 1646,
+            "store": 1084,
+            "valu": 5706
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False/bank-cleanup",
+          "peak_live_words": 1392,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 56331,
+          "budget_exceeded": false,
+          "cycles": 1049,
+          "fixed_issue_floor": 1011,
+          "issues": {
+            "alu": 8131,
+            "flow": 1011,
+            "load": 1651,
+            "store": 60,
+            "valu": 6025
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True",
+          "peak_live_words": 1305,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55378,
+          "budget_exceeded": false,
+          "cycles": 1051,
+          "fixed_issue_floor": 1011,
+          "issues": {
+            "alu": 7890,
+            "flow": 1011,
+            "load": 1685,
+            "store": 1084,
+            "valu": 5936
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True/bank",
+          "peak_live_words": 1501,
+          "transform_sites": {
+            "packet-address-reuse": 32,
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55313,
+          "budget_exceeded": false,
+          "cycles": 1046,
+          "fixed_issue_floor": 1006,
+          "issues": {
+            "alu": 7601,
+            "flow": 1006,
+            "load": 1650,
+            "store": 1084,
+            "valu": 5964
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True/bank-cleanup",
+          "peak_live_words": 1504,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-address-reuse": 32,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 57485,
+          "budget_exceeded": false,
+          "cycles": 1001,
+          "fixed_issue_floor": 968,
+          "issues": {
+            "alu": 11021,
+            "flow": 467,
+            "load": 1646,
+            "store": 63,
+            "valu": 5808
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False",
+          "peak_live_words": 1121,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56532,
+          "budget_exceeded": false,
+          "cycles": 993,
+          "fixed_issue_floor": 961,
+          "issues": {
+            "alu": 10444,
+            "flow": 467,
+            "load": 1680,
+            "store": 1087,
+            "valu": 5761
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False/bank",
+          "peak_live_words": 1437,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 56481,
+          "budget_exceeded": false,
+          "cycles": 989,
+          "fixed_issue_floor": 962,
+          "issues": {
+            "alu": 10345,
+            "flow": 462,
+            "load": 1650,
+            "store": 1087,
+            "valu": 5767
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False/bank-cleanup",
+          "peak_live_words": 1440,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 56972,
+          "budget_exceeded": false,
+          "cycles": 993,
+          "fixed_issue_floor": 960,
+          "issues": {
+            "alu": 10900,
+            "flow": 531,
+            "load": 1644,
+            "store": 63,
+            "valu": 5759
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False",
+          "peak_live_words": 1097,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56019,
+          "budget_exceeded": false,
+          "cycles": 984,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10379,
+            "flow": 531,
+            "load": 1678,
+            "store": 1087,
+            "valu": 5705
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False/bank",
+          "peak_live_words": 1437,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55968,
+          "budget_exceeded": false,
+          "cycles": 978,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10328,
+            "flow": 525,
+            "load": 1650,
+            "store": 1087,
+            "valu": 5705
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False/bank-cleanup",
+          "peak_live_words": 1400,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 56262,
+          "budget_exceeded": false,
+          "cycles": 982,
+          "fixed_issue_floor": 949,
+          "issues": {
+            "alu": 10742,
+            "flow": 659,
+            "load": 1651,
+            "store": 63,
+            "valu": 5690
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True",
+          "peak_live_words": 1073,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55309,
+          "budget_exceeded": false,
+          "cycles": 973,
+          "fixed_issue_floor": 941,
+          "issues": {
+            "alu": 10149,
+            "flow": 659,
+            "load": 1685,
+            "store": 1087,
+            "valu": 5645
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/bank",
+          "peak_live_words": 1445,
+          "transform_sites": {
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55258,
+          "budget_exceeded": false,
+          "cycles": 968,
+          "fixed_issue_floor": 940,
+          "issues": {
+            "alu": 10162,
+            "flow": 654,
+            "load": 1656,
+            "store": 1087,
+            "valu": 5637
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/bank-cleanup",
+          "peak_live_words": 1440,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        }
+      ]
+    },
+    "replay": {
+      "cycles": 968,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 968,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 968,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 968,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 968,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-cpsat-automatic-affine": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "2": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1056,
+      "flow/vselect": 64,
+      "valu/&": 316,
+      "valu/multiply_add": 128
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1056,
+        "arithmetic": 4608,
+        "fixed_issue_floor": 88,
+        "flow": 64,
+        "valu": 444
+      },
+      "hash": {
+        "alu": 4368,
+        "arithmetic": 40704,
+        "fixed_issue_floor": 757,
+        "valu": 4542
+      },
+      "init": {
+        "alu": 16,
+        "arithmetic": 136,
+        "fixed_issue_floor": 7,
+        "flow": 6,
+        "load": 13,
+        "valu": 15
+      },
+      "load_data": {
+        "alu": 554,
+        "arithmetic": 594,
+        "fixed_issue_floor": 47,
+        "flow": 5,
+        "load": 71,
+        "store": 31,
+        "valu": 5
+      },
+      "store_data": {
+        "alu": 56,
+        "arithmetic": 512,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 57
+      },
+      "tree_access": {
+        "alu": 3304,
+        "arithmetic": 5576,
+        "fixed_issue_floor": 789,
+        "flow": 676,
+        "load": 1577,
+        "store": 1024,
+        "valu": 284
+      },
+      "valu_selection_init": {
+        "alu": 10,
+        "arithmetic": 90,
+        "fixed_issue_floor": 2,
+        "valu": 10
+      },
+      "xor": {
+        "alu": 632,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 53,
+        "valu": 241
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 896,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 75,
+        "valu": 272
+      },
+      "1": {
+        "alu": 416,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 61,
+        "flow": 32,
+        "valu": 364
+      },
+      "10": {
+        "alu": 536,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 317
+      },
+      "11": {
+        "alu": 496,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "valu": 322
+      },
+      "12": {
+        "alu": 688,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 58,
+        "flow": 32,
+        "valu": 298
+      },
+      "13": {
+        "alu": 680,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 299
+      },
+      "14": {
+        "alu": 880,
+        "arithmetic": 3840,
+        "fixed_issue_floor": 128,
+        "flow": 96,
+        "load": 256,
+        "valu": 370
+      },
+      "15": {
+        "alu": 48,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 53,
+        "flow": 32,
+        "valu": 314
+      },
+      "2": {
+        "alu": 392,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 367
+      },
+      "3": {
+        "alu": 1164,
+        "arithmetic": 3876,
+        "fixed_issue_floor": 129,
+        "flow": 1,
+        "load": 258,
+        "valu": 339
+      },
+      "4": {
+        "alu": 512,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 320
+      },
+      "5": {
+        "alu": 971,
+        "arithmetic": 4123,
+        "fixed_issue_floor": 129,
+        "flow": 34,
+        "load": 258,
+        "valu": 394
+      },
+      "6": {
+        "alu": 488,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 323
+      },
+      "7": {
+        "alu": 231,
+        "arithmetic": 3143,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 33,
+        "store": 1024,
+        "valu": 364
+      },
+      "8": {
+        "alu": 498,
+        "arithmetic": 4162,
+        "fixed_issue_floor": 130,
+        "flow": 129,
+        "load": 260,
+        "valu": 458
+      },
+      "9": {
+        "alu": 464,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 390
+      },
+      "setup-or-final": {
+        "alu": 636,
+        "arithmetic": 1332,
+        "fixed_issue_floor": 53,
+        "flow": 11,
+        "load": 84,
+        "store": 63,
+        "valu": 87
+      }
+    },
+    "cycles": 962,
+    "instruction_digest": "f066bd2e2bdd3ad504bc73481d096e855323b6ba5e5a9a1ff8e9b179f0efa07d",
+    "issued": {
+      "alu": 9996,
+      "arithmetic": 54780,
+      "fixed_issue_floor": 933,
+      "flow": 751,
+      "load": 1661,
+      "store": 1087,
+      "valu": 5598
+    },
+    "native_bound": 915,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": 2.00208,
+    "ordered_ssa_digest": "e997b47c07584d3f6da59144c4f785d78a514797c15d25e8a86ee3c138c115be",
+    "portfolio": {
+      "legal_layouts": 13,
+      "selected": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-cleanup",
+      "trials": [
+        {
+          "arithmetic_lanes": 56792,
+          "budget_exceeded": false,
+          "cycles": 1108,
+          "fixed_issue_floor": 1066,
+          "issues": {
+            "alu": 6568,
+            "flow": 723,
+            "load": 2131,
+            "store": 32,
+            "valu": 6278
+          },
+          "name": "original",
+          "peak_live_words": 1081,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56960,
+          "budget_exceeded": false,
+          "cycles": 1139,
+          "fixed_issue_floor": 1067,
+          "issues": {
+            "alu": 5744,
+            "flow": 339,
+            "load": 2130,
+            "store": 35,
+            "valu": 6402
+          },
+          "name": "sibling=True/descendant=0/carry=False/linked=False",
+          "peak_live_words": 993,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56653,
+          "budget_exceeded": false,
+          "cycles": 992,
+          "fixed_issue_floor": 967,
+          "issues": {
+            "alu": 10253,
+            "flow": 755,
+            "load": 1890,
+            "store": 44,
+            "valu": 5800
+          },
+          "name": "sibling=False/descendant=2/carry=False/linked=False",
+          "peak_live_words": 1145,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55875,
+          "budget_exceeded": false,
+          "cycles": 990,
+          "fixed_issue_floor": 957,
+          "issues": {
+            "alu": 9955,
+            "flow": 851,
+            "load": 1887,
+            "store": 44,
+            "valu": 5740
+          },
+          "name": "sibling=False/descendant=2/carry=True/linked=False",
+          "peak_live_words": 1097,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55647,
+          "budget_exceeded": false,
+          "cycles": 987,
+          "fixed_issue_floor": 958,
+          "issues": {
+            "alu": 9703,
+            "flow": 883,
+            "load": 1890,
+            "store": 44,
+            "valu": 5743
+          },
+          "name": "sibling=False/descendant=2/carry=True/linked=True",
+          "peak_live_words": 1113,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56814,
+          "budget_exceeded": false,
+          "cycles": 1020,
+          "fixed_issue_floor": 988,
+          "issues": {
+            "alu": 9414,
+            "flow": 371,
+            "load": 1886,
+            "store": 47,
+            "valu": 5925
+          },
+          "name": "sibling=True/descendant=2/carry=False/linked=False",
+          "peak_live_words": 953,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56036,
+          "budget_exceeded": false,
+          "cycles": 1028,
+          "fixed_issue_floor": 989,
+          "issues": {
+            "alu": 8580,
+            "flow": 467,
+            "load": 1883,
+            "store": 47,
+            "valu": 5932
+          },
+          "name": "sibling=True/descendant=2/carry=True/linked=False",
+          "peak_live_words": 913,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55570,
+          "budget_exceeded": false,
+          "cycles": 1015,
+          "fixed_issue_floor": 977,
+          "issues": {
+            "alu": 8674,
+            "flow": 531,
+            "load": 1888,
+            "store": 47,
+            "valu": 5862
+          },
+          "name": "sibling=True/descendant=2/carry=True/linked=True",
+          "peak_live_words": 937,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 57316,
+          "budget_exceeded": false,
+          "cycles": 999,
+          "fixed_issue_floor": 968,
+          "issues": {
+            "alu": 10860,
+            "flow": 851,
+            "load": 1649,
+            "store": 60,
+            "valu": 5807
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False",
+          "peak_live_words": 1201,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56363,
+          "budget_exceeded": false,
+          "cycles": 987,
+          "fixed_issue_floor": 956,
+          "issues": {
+            "alu": 10475,
+            "flow": 851,
+            "load": 1683,
+            "store": 1084,
+            "valu": 5736
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False/bank",
+          "peak_live_words": 1429,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 56298,
+          "budget_exceeded": false,
+          "cycles": 982,
+          "fixed_issue_floor": 957,
+          "issues": {
+            "alu": 10370,
+            "flow": 846,
+            "load": 1647,
+            "store": 1084,
+            "valu": 5741
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False/bank-cleanup",
+          "peak_live_words": 1432,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 56803,
+          "budget_exceeded": false,
+          "cycles": 990,
+          "fixed_issue_floor": 959,
+          "issues": {
+            "alu": 10795,
+            "flow": 915,
+            "load": 1647,
+            "store": 60,
+            "valu": 5751
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False",
+          "peak_live_words": 1185,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55850,
+          "budget_exceeded": false,
+          "cycles": 981,
+          "fixed_issue_floor": 950,
+          "issues": {
+            "alu": 10290,
+            "flow": 915,
+            "load": 1681,
+            "store": 1084,
+            "valu": 5695
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False/bank",
+          "peak_live_words": 1389,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55785,
+          "budget_exceeded": false,
+          "cycles": 976,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10137,
+            "flow": 910,
+            "load": 1646,
+            "store": 1084,
+            "valu": 5706
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False/bank-cleanup",
+          "peak_live_words": 1392,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 56331,
+          "budget_exceeded": false,
+          "cycles": 1049,
+          "fixed_issue_floor": 1011,
+          "issues": {
+            "alu": 8131,
+            "flow": 1011,
+            "load": 1651,
+            "store": 60,
+            "valu": 6025
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True",
+          "peak_live_words": 1305,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55378,
+          "budget_exceeded": false,
+          "cycles": 1051,
+          "fixed_issue_floor": 1011,
+          "issues": {
+            "alu": 7890,
+            "flow": 1011,
+            "load": 1685,
+            "store": 1084,
+            "valu": 5936
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True/bank",
+          "peak_live_words": 1501,
+          "transform_sites": {
+            "packet-address-reuse": 32,
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55313,
+          "budget_exceeded": false,
+          "cycles": 1046,
+          "fixed_issue_floor": 1006,
+          "issues": {
+            "alu": 7601,
+            "flow": 1006,
+            "load": 1650,
+            "store": 1084,
+            "valu": 5964
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True/bank-cleanup",
+          "peak_live_words": 1504,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-address-reuse": 32,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 57485,
+          "budget_exceeded": false,
+          "cycles": 1001,
+          "fixed_issue_floor": 968,
+          "issues": {
+            "alu": 11021,
+            "flow": 467,
+            "load": 1646,
+            "store": 63,
+            "valu": 5808
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False",
+          "peak_live_words": 1121,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56532,
+          "budget_exceeded": false,
+          "cycles": 993,
+          "fixed_issue_floor": 961,
+          "issues": {
+            "alu": 10444,
+            "flow": 467,
+            "load": 1680,
+            "store": 1087,
+            "valu": 5761
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False/bank",
+          "peak_live_words": 1437,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 56481,
+          "budget_exceeded": false,
+          "cycles": 989,
+          "fixed_issue_floor": 962,
+          "issues": {
+            "alu": 10345,
+            "flow": 462,
+            "load": 1650,
+            "store": 1087,
+            "valu": 5767
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False/bank-cleanup",
+          "peak_live_words": 1440,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 56972,
+          "budget_exceeded": false,
+          "cycles": 993,
+          "fixed_issue_floor": 960,
+          "issues": {
+            "alu": 10900,
+            "flow": 531,
+            "load": 1644,
+            "store": 63,
+            "valu": 5759
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False",
+          "peak_live_words": 1097,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56019,
+          "budget_exceeded": false,
+          "cycles": 984,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10379,
+            "flow": 531,
+            "load": 1678,
+            "store": 1087,
+            "valu": 5705
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False/bank",
+          "peak_live_words": 1437,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55968,
+          "budget_exceeded": false,
+          "cycles": 978,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10328,
+            "flow": 525,
+            "load": 1650,
+            "store": 1087,
+            "valu": 5705
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False/bank-cleanup",
+          "peak_live_words": 1400,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 56262,
+          "budget_exceeded": false,
+          "cycles": 982,
+          "fixed_issue_floor": 949,
+          "issues": {
+            "alu": 10742,
+            "flow": 659,
+            "load": 1651,
+            "store": 63,
+            "valu": 5690
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True",
+          "peak_live_words": 1073,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55309,
+          "budget_exceeded": false,
+          "cycles": 973,
+          "fixed_issue_floor": 941,
+          "issues": {
+            "alu": 10149,
+            "flow": 659,
+            "load": 1685,
+            "store": 1087,
+            "valu": 5645
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/bank",
+          "peak_live_words": 1445,
+          "transform_sites": {
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55258,
+          "budget_exceeded": false,
+          "cycles": 968,
+          "fixed_issue_floor": 940,
+          "issues": {
+            "alu": 10162,
+            "flow": 654,
+            "load": 1656,
+            "store": 1087,
+            "valu": 5637
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/bank-cleanup",
+          "peak_live_words": 1440,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 54780,
+          "budget_exceeded": false,
+          "cycles": 962,
+          "fixed_issue_floor": 933,
+          "issues": {
+            "alu": 9996,
+            "flow": 751,
+            "load": 1661,
+            "store": 1087,
+            "valu": 5598
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-cleanup",
+          "peak_live_words": 1459,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        }
+      ]
+    },
+    "replay": {
+      "cycles": 962,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 962,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 962,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 962,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 962,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-cpsat-original": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "12": 32,
+      "13": 32,
+      "14": 32,
+      "2": 32,
+      "3": 32,
+      "4": 32,
+      "5": 32,
+      "6": 32,
+      "7": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 976,
+      "valu/&": 326,
+      "valu/multiply_add": 384
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 976,
+        "arithmetic": 6656,
+        "fixed_issue_floor": 119,
+        "valu": 710
+      },
+      "hash": {
+        "alu": 4192,
+        "arithmetic": 40960,
+        "fixed_issue_floor": 766,
+        "valu": 4596
+      },
+      "init": {
+        "alu": 18,
+        "arithmetic": 130,
+        "fixed_issue_floor": 9,
+        "flow": 7,
+        "load": 18,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 272,
+        "arithmetic": 288,
+        "fixed_issue_floor": 27,
+        "flow": 9,
+        "load": 53,
+        "valu": 2
+      },
+      "store_data": {
+        "alu": 32,
+        "arithmetic": 288,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 32
+      },
+      "tree_access": {
+        "alu": 288,
+        "arithmetic": 4168,
+        "fixed_issue_floor": 1026,
+        "flow": 707,
+        "load": 2052,
+        "valu": 485
+      },
+      "valu_selection_init": {
+        "alu": 30,
+        "arithmetic": 206,
+        "fixed_issue_floor": 4,
+        "load": 8,
+        "valu": 22
+      },
+      "xor": {
+        "alu": 760,
+        "arithmetic": 4096,
+        "fixed_issue_floor": 70,
+        "valu": 417
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 1072,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 90,
+        "valu": 250
+      },
+      "1": {
+        "alu": 1328,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 111,
+        "flow": 32,
+        "valu": 250
+      },
+      "10": {
+        "alu": 17,
+        "arithmetic": 3337,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 415
+      },
+      "11": {
+        "alu": 64,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 63,
+        "valu": 376
+      },
+      "12": {
+        "alu": 136,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 67,
+        "flow": 32,
+        "valu": 399
+      },
+      "13": {
+        "alu": 128,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 400
+      },
+      "14": {
+        "alu": 880,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 224,
+        "flow": 224,
+        "valu": 306
+      },
+      "15": {
+        "alu": 113,
+        "arithmetic": 3337,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 403
+      },
+      "2": {
+        "alu": 1152,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 272
+      },
+      "3": {
+        "alu": 1128,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 224,
+        "flow": 224,
+        "valu": 275
+      },
+      "4": {
+        "alu": 145,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 463
+      },
+      "5": {
+        "alu": 25,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 478
+      },
+      "6": {
+        "alu": 25,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 478
+      },
+      "7": {
+        "alu": 1,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 481
+      },
+      "8": {
+        "alu": 1,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 481
+      },
+      "9": {
+        "alu": 1,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 481
+      },
+      "setup-or-final": {
+        "alu": 352,
+        "arithmetic": 912,
+        "fixed_issue_floor": 40,
+        "flow": 16,
+        "load": 79,
+        "store": 32,
+        "valu": 70
+      }
+    },
+    "cycles": 1108,
+    "instruction_digest": "59bf6bc9ed4e1c42110ab3790ddb48260dd685aecf18f35d75050dd9276c2c07",
+    "issued": {
+      "alu": 6568,
+      "arithmetic": 56792,
+      "fixed_issue_floor": 1066,
+      "flow": 723,
+      "load": 2131,
+      "store": 32,
+      "valu": 6278
+    },
+    "native_bound": 1087,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": 2.00101,
+    "ordered_ssa_digest": "9be14a2d6b5bbefb8b8ffa807c3b5393f6e955b8b0adc5399f68fefd0c77b98a",
+    "portfolio": null,
+    "replay": {
+      "cycles": 1108,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 1108,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 1108,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 1108,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 1108,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-deep": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "12": 32,
+      "13": 32,
+      "14": 32,
+      "2": 32,
+      "3": 32,
+      "4": 32,
+      "5": 32,
+      "6": 32,
+      "7": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1112,
+      "valu/&": 309,
+      "valu/multiply_add": 384
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1112,
+        "arithmetic": 6656,
+        "fixed_issue_floor": 116,
+        "valu": 693
+      },
+      "hash": {
+        "alu": 5528,
+        "arithmetic": 40960,
+        "fixed_issue_floor": 739,
+        "valu": 4429
+      },
+      "init": {
+        "alu": 18,
+        "arithmetic": 130,
+        "fixed_issue_floor": 10,
+        "flow": 8,
+        "load": 19,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 550,
+        "arithmetic": 566,
+        "fixed_issue_floor": 46,
+        "flow": 7,
+        "load": 84,
+        "store": 28,
+        "valu": 2
+      },
+      "store_data": {
+        "alu": 112,
+        "arithmetic": 288,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 22
+      },
+      "tree_access": {
+        "alu": 2574,
+        "arithmetic": 4670,
+        "fixed_issue_floor": 836,
+        "flow": 836,
+        "load": 1538,
+        "valu": 262
+      },
+      "valu_selection_init": {
+        "alu": 30,
+        "arithmetic": 206,
+        "fixed_issue_floor": 4,
+        "load": 8,
+        "valu": 22
+      },
+      "xor": {
+        "alu": 936,
+        "arithmetic": 3840,
+        "fixed_issue_floor": 78,
+        "valu": 363
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 760,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 64,
+        "valu": 289
+      },
+      "1": {
+        "alu": 528,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 59,
+        "flow": 32,
+        "valu": 350
+      },
+      "10": {
+        "alu": 489,
+        "arithmetic": 3337,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 356
+      },
+      "11": {
+        "alu": 608,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 52,
+        "valu": 308
+      },
+      "12": {
+        "alu": 712,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 60,
+        "flow": 32,
+        "valu": 327
+      },
+      "13": {
+        "alu": 368,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 370
+      },
+      "14": {
+        "alu": 248,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 224,
+        "flow": 224,
+        "valu": 385
+      },
+      "15": {
+        "alu": 137,
+        "arithmetic": 3337,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 400
+      },
+      "2": {
+        "alu": 448,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 360
+      },
+      "3": {
+        "alu": 528,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 224,
+        "flow": 224,
+        "valu": 350
+      },
+      "4": {
+        "alu": 665,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 398
+      },
+      "5": {
+        "alu": 2129,
+        "arithmetic": 5137,
+        "fixed_issue_floor": 178,
+        "flow": 2,
+        "load": 256,
+        "valu": 376
+      },
+      "6": {
+        "alu": 536,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 349
+      },
+      "7": {
+        "alu": 752,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 63,
+        "flow": 32,
+        "valu": 322
+      },
+      "8": {
+        "alu": 721,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 391
+      },
+      "9": {
+        "alu": 521,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 416
+      },
+      "setup-or-final": {
+        "alu": 710,
+        "arithmetic": 1190,
+        "fixed_issue_floor": 60,
+        "flow": 15,
+        "load": 111,
+        "store": 60,
+        "valu": 60
+      }
+    },
+    "cycles": 999,
+    "instruction_digest": "fddc4f4b098d1f561472f16e6f3c6001c30f4d5f5b9fb94b75c2eb619a115b2d",
+    "issued": {
+      "alu": 10860,
+      "arithmetic": 57316,
+      "fixed_issue_floor": 968,
+      "flow": 851,
+      "load": 1649,
+      "store": 60,
+      "valu": 5807
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "b8163ed07abfcebd7b1be019094fb357f21be461f5a3eb17fceb8fea3081332d",
+    "portfolio": null,
+    "replay": {
+      "cycles": 999,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 999,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 999,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 999,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 999,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-deep-bank": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "12": 32,
+      "13": 32,
+      "14": 32,
+      "2": 32,
+      "3": 32,
+      "4": 32,
+      "5": 32,
+      "6": 32,
+      "7": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1200,
+      "valu/&": 298,
+      "valu/multiply_add": 384
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1200,
+        "arithmetic": 6656,
+        "fixed_issue_floor": 114,
+        "valu": 682
+      },
+      "hash": {
+        "alu": 6136,
+        "arithmetic": 40960,
+        "fixed_issue_floor": 726,
+        "valu": 4353
+      },
+      "init": {
+        "alu": 18,
+        "arithmetic": 130,
+        "fixed_issue_floor": 10,
+        "flow": 8,
+        "load": 20,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 550,
+        "arithmetic": 566,
+        "fixed_issue_floor": 46,
+        "flow": 8,
+        "load": 83,
+        "store": 28,
+        "valu": 2
+      },
+      "store_data": {
+        "alu": 56,
+        "arithmetic": 288,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 29
+      },
+      "tree_access": {
+        "alu": 1533,
+        "arithmetic": 3717,
+        "fixed_issue_floor": 835,
+        "flow": 835,
+        "load": 1572,
+        "store": 1024,
+        "valu": 273
+      },
+      "valu_selection_init": {
+        "alu": 30,
+        "arithmetic": 206,
+        "fixed_issue_floor": 4,
+        "load": 8,
+        "valu": 22
+      },
+      "xor": {
+        "alu": 952,
+        "arithmetic": 3840,
+        "fixed_issue_floor": 80,
+        "valu": 361
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 752,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 63,
+        "valu": 290
+      },
+      "1": {
+        "alu": 736,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 62,
+        "flow": 32,
+        "valu": 324
+      },
+      "10": {
+        "alu": 497,
+        "arithmetic": 3337,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 355
+      },
+      "11": {
+        "alu": 696,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 58,
+        "valu": 297
+      },
+      "12": {
+        "alu": 656,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 56,
+        "flow": 32,
+        "valu": 334
+      },
+      "13": {
+        "alu": 312,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 377
+      },
+      "14": {
+        "alu": 528,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 224,
+        "flow": 224,
+        "valu": 350
+      },
+      "15": {
+        "alu": 265,
+        "arithmetic": 3337,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 384
+      },
+      "2": {
+        "alu": 424,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 363
+      },
+      "3": {
+        "alu": 552,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 224,
+        "flow": 224,
+        "valu": 347
+      },
+      "4": {
+        "alu": 537,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 414
+      },
+      "5": {
+        "alu": 1145,
+        "arithmetic": 4113,
+        "fixed_issue_floor": 128,
+        "flow": 2,
+        "load": 256,
+        "valu": 371
+      },
+      "6": {
+        "alu": 736,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 62,
+        "flow": 32,
+        "valu": 324
+      },
+      "7": {
+        "alu": 743,
+        "arithmetic": 3399,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 33,
+        "store": 1024,
+        "valu": 332
+      },
+      "8": {
+        "alu": 593,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 407
+      },
+      "9": {
+        "alu": 649,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 400
+      },
+      "setup-or-final": {
+        "alu": 654,
+        "arithmetic": 1190,
+        "fixed_issue_floor": 56,
+        "flow": 16,
+        "load": 111,
+        "store": 60,
+        "valu": 67
+      }
+    },
+    "cycles": 987,
+    "instruction_digest": "49c543f0e359ec6dcd098dbab7ea8e991676b227e4a5545a615d6e9e8487c336",
+    "issued": {
+      "alu": 10475,
+      "arithmetic": 56363,
+      "fixed_issue_floor": 956,
+      "flow": 851,
+      "load": 1683,
+      "store": 1084,
+      "valu": 5736
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "f4a3e733cd1c1bcc08a15f2dd201bb41853d571469b19df68033b1432d9ebcad",
+    "portfolio": null,
+    "replay": {
+      "cycles": 987,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 987,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 987,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 987,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 987,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-independent-bank": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "2": 32,
+      "3": 32,
+      "4": 32
+    },
+    "branch_roles": {
+      "alu/&": 240,
+      "valu/&": 194,
+      "valu/multiply_add": 128
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 240,
+        "arithmetic": 2816,
+        "fixed_issue_floor": 54,
+        "valu": 322
+      },
+      "hash": {
+        "alu": 1104,
+        "arithmetic": 20480,
+        "fixed_issue_floor": 404,
+        "valu": 2422
+      },
+      "init": {
+        "alu": 18,
+        "arithmetic": 130,
+        "fixed_issue_floor": 10,
+        "flow": 8,
+        "load": 20,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 550,
+        "arithmetic": 566,
+        "fixed_issue_floor": 46,
+        "flow": 8,
+        "load": 83,
+        "store": 28,
+        "valu": 2
+      },
+      "store_data": {
+        "alu": 32,
+        "arithmetic": 288,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 32
+      },
+      "tree_access": {
+        "alu": 873,
+        "arithmetic": 1633,
+        "fixed_issue_floor": 512,
+        "flow": 483,
+        "load": 545,
+        "store": 1024,
+        "valu": 95
+      },
+      "valu_selection_init": {
+        "alu": 30,
+        "arithmetic": 206,
+        "fixed_issue_floor": 4,
+        "load": 8,
+        "valu": 22
+      },
+      "xor": {
+        "alu": 248,
+        "arithmetic": 1792,
+        "fixed_issue_floor": 33,
+        "valu": 193
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 856,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 72,
+        "valu": 277
+      },
+      "1": {
+        "alu": 88,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 68,
+        "flow": 32,
+        "valu": 405
+      },
+      "2": {
+        "alu": 48,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 410
+      },
+      "3": {
+        "alu": 40,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 224,
+        "flow": 224,
+        "valu": 411
+      },
+      "4": {
+        "alu": 265,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 448
+      },
+      "5": {
+        "alu": 1001,
+        "arithmetic": 3857,
+        "fixed_issue_floor": 128,
+        "flow": 2,
+        "load": 256,
+        "valu": 357
+      },
+      "6": {
+        "alu": 96,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 62,
+        "flow": 32,
+        "valu": 372
+      },
+      "7": {
+        "alu": 71,
+        "arithmetic": 2887,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 33,
+        "store": 1024,
+        "valu": 352
+      },
+      "setup-or-final": {
+        "alu": 630,
+        "arithmetic": 1190,
+        "fixed_issue_floor": 56,
+        "flow": 16,
+        "load": 111,
+        "store": 60,
+        "valu": 70
+      }
+    },
+    "cycles": 647,
+    "instruction_digest": "4985553aec1833bbd9ed89edcbb36e374a4e904781c031ab7ea5479cbba011ce",
+    "issued": {
+      "alu": 3095,
+      "arithmetic": 27911,
+      "fixed_issue_floor": 542,
+      "flow": 499,
+      "load": 656,
+      "store": 1084,
+      "valu": 3102
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "dcfd8d193736cffe25af9a4229945d73859d6ac354406710271692fd9c6655f8",
+    "portfolio": null,
+    "replay": {
+      "cycles": 647,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 647,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 647,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 647,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 647,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 7,
+      "rounds": 8,
+      "values_only": true
+    }
+  },
+  "control-independent-open-final": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "2": 32,
+      "3": 32,
+      "4": 32
+    },
+    "branch_roles": {
+      "alu/&": 336,
+      "valu/&": 182,
+      "valu/multiply_add": 128
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 336,
+        "arithmetic": 2816,
+        "fixed_issue_floor": 52,
+        "valu": 310
+      },
+      "hash": {
+        "alu": 1640,
+        "arithmetic": 20480,
+        "fixed_issue_floor": 393,
+        "valu": 2355
+      },
+      "init": {
+        "alu": 10,
+        "arithmetic": 122,
+        "fixed_issue_floor": 11,
+        "flow": 6,
+        "load": 21,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 571,
+        "arithmetic": 595,
+        "fixed_issue_floor": 48,
+        "flow": 10,
+        "load": 85,
+        "store": 31,
+        "valu": 3
+      },
+      "store_data": {
+        "alu": 40,
+        "arithmetic": 288,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 31
+      },
+      "tree_access": {
+        "alu": 2562,
+        "arithmetic": 3106,
+        "fixed_issue_floor": 291,
+        "flow": 291,
+        "load": 513,
+        "valu": 68
+      },
+      "valu_selection_init": {
+        "alu": 10,
+        "arithmetic": 90,
+        "fixed_issue_floor": 2,
+        "valu": 10
+      },
+      "xor": {
+        "alu": 312,
+        "arithmetic": 1536,
+        "fixed_issue_floor": 26,
+        "valu": 153
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 784,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 66,
+        "valu": 286
+      },
+      "1": {
+        "alu": 392,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 62,
+        "flow": 32,
+        "valu": 367
+      },
+      "2": {
+        "alu": 200,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 391
+      },
+      "3": {
+        "alu": 985,
+        "arithmetic": 4113,
+        "fixed_issue_floor": 128,
+        "flow": 2,
+        "load": 256,
+        "valu": 391
+      },
+      "4": {
+        "alu": 264,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 64,
+        "flow": 32,
+        "valu": 383
+      },
+      "5": {
+        "alu": 2017,
+        "arithmetic": 4881,
+        "fixed_issue_floor": 169,
+        "flow": 1,
+        "load": 257,
+        "valu": 358
+      },
+      "6": {
+        "alu": 72,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 375
+      },
+      "7": {
+        "alu": 136,
+        "arithmetic": 2816,
+        "fixed_issue_floor": 56,
+        "flow": 32,
+        "valu": 335
+      },
+      "setup-or-final": {
+        "alu": 631,
+        "arithmetic": 1095,
+        "fixed_issue_floor": 53,
+        "flow": 16,
+        "load": 106,
+        "store": 63,
+        "valu": 58
+      }
+    },
+    "cycles": 526,
+    "instruction_digest": "deed42ee75d18ab28150885b9bf8d6957ddc2a1bf380d83b9487be5f8eee2f14",
+    "issued": {
+      "alu": 5481,
+      "arithmetic": 29033,
+      "fixed_issue_floor": 491,
+      "flow": 307,
+      "load": 619,
+      "store": 63,
+      "valu": 2944
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "2b230d362c72cb6af100059ee8277449c3f1a56af56ada5ff48c9e524bb5beeb",
+    "portfolio": {
+      "legal_layouts": 5,
+      "selected": "sibling=True/descendant=3/carry=False/linked=False",
+      "trials": [
+        {
+          "arithmetic_lanes": 28852,
+          "budget_exceeded": false,
+          "cycles": 596,
+          "fixed_issue_floor": 552,
+          "issues": {
+            "alu": 3860,
+            "flow": 371,
+            "load": 1104,
+            "store": 32,
+            "valu": 3124
+          },
+          "name": "original",
+          "peak_live_words": 929,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 29020,
+          "budget_exceeded": false,
+          "cycles": 603,
+          "fixed_issue_floor": 552,
+          "issues": {
+            "alu": 3820,
+            "flow": 179,
+            "load": 1103,
+            "store": 35,
+            "valu": 3150
+          },
+          "name": "sibling=True/descendant=0/carry=False/linked=False",
+          "peak_live_words": 857,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 28713,
+          "budget_exceeded": false,
+          "cycles": 536,
+          "fixed_issue_floor": 500,
+          "issues": {
+            "alu": 4753,
+            "flow": 403,
+            "load": 863,
+            "store": 44,
+            "valu": 2995
+          },
+          "name": "sibling=False/descendant=2/carry=False/linked=False",
+          "peak_live_words": 929,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 28874,
+          "budget_exceeded": false,
+          "cycles": 531,
+          "fixed_issue_floor": 495,
+          "issues": {
+            "alu": 5122,
+            "flow": 211,
+            "load": 859,
+            "store": 47,
+            "valu": 2969
+          },
+          "name": "sibling=True/descendant=2/carry=False/linked=False",
+          "peak_live_words": 881,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 28864,
+          "budget_exceeded": false,
+          "cycles": 554,
+          "fixed_issue_floor": 515,
+          "issues": {
+            "alu": 4168,
+            "flow": 499,
+            "load": 622,
+            "store": 60,
+            "valu": 3087
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False",
+          "peak_live_words": 1089,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 27911,
+          "budget_exceeded": false,
+          "cycles": 647,
+          "fixed_issue_floor": 542,
+          "issues": {
+            "alu": 3095,
+            "flow": 499,
+            "load": 656,
+            "store": 1084,
+            "valu": 3102
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False/bank",
+          "peak_live_words": 1356,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 27855,
+          "budget_exceeded": false,
+          "cycles": 640,
+          "fixed_issue_floor": 542,
+          "issues": {
+            "alu": 3135,
+            "flow": 492,
+            "load": 622,
+            "store": 1084,
+            "valu": 3090
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False/bank-cleanup",
+          "peak_live_words": 1350,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 39,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 29033,
+          "budget_exceeded": false,
+          "cycles": 526,
+          "fixed_issue_floor": 491,
+          "issues": {
+            "alu": 5481,
+            "flow": 307,
+            "load": 619,
+            "store": 63,
+            "valu": 2944
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False",
+          "peak_live_words": 1060,
+          "transform_sites": {}
+        },
+        {
+          "budget_exceeded": true,
+          "cycles": null,
+          "name": "sibling=True/descendant=3/carry=False/linked=False/bank",
+          "reason": "SSA build failed: scratch budget exceeded in address assignment: peak_live=1541 > budget=1536"
+        },
+        {
+          "budget_exceeded": true,
+          "cycles": null,
+          "name": "sibling=True/descendant=3/carry=False/linked=False/bank-cleanup",
+          "reason": "SSA build failed: scratch budget exceeded in address assignment: peak_live=1544 > budget=1536"
+        }
+      ]
+    },
+    "replay": {
+      "cycles": 526,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 526,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 526,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 526,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 526,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 7,
+      "rounds": 8,
+      "values_only": true
+    }
+  },
+  "control-independent-original": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "2": 32,
+      "3": 32,
+      "4": 32,
+      "5": 32,
+      "6": 32
+    },
+    "branch_roles": {
+      "alu/&": 792,
+      "valu/&": 125,
+      "valu/multiply_add": 192
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 792,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 66,
+        "valu": 317
+      },
+      "hash": {
+        "alu": 1768,
+        "arithmetic": 20480,
+        "fixed_issue_floor": 390,
+        "valu": 2339
+      },
+      "init": {
+        "alu": 18,
+        "arithmetic": 130,
+        "fixed_issue_floor": 9,
+        "flow": 7,
+        "load": 18,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 272,
+        "arithmetic": 288,
+        "fixed_issue_floor": 27,
+        "flow": 9,
+        "load": 53,
+        "valu": 2
+      },
+      "store_data": {
+        "alu": 32,
+        "arithmetic": 288,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 32
+      },
+      "tree_access": {
+        "alu": 428,
+        "arithmetic": 2084,
+        "fixed_issue_floor": 513,
+        "flow": 355,
+        "load": 1025,
+        "valu": 207
+      },
+      "valu_selection_init": {
+        "alu": 30,
+        "arithmetic": 206,
+        "fixed_issue_floor": 4,
+        "load": 8,
+        "valu": 22
+      },
+      "xor": {
+        "alu": 520,
+        "arithmetic": 2048,
+        "fixed_issue_floor": 44,
+        "valu": 191
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 696,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 58,
+        "valu": 297
+      },
+      "1": {
+        "alu": 792,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 66,
+        "flow": 32,
+        "valu": 317
+      },
+      "2": {
+        "alu": 512,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 352
+      },
+      "3": {
+        "alu": 504,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 224,
+        "flow": 224,
+        "valu": 353
+      },
+      "4": {
+        "alu": 401,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 431
+      },
+      "5": {
+        "alu": 225,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 453
+      },
+      "6": {
+        "alu": 321,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "flow": 1,
+        "load": 256,
+        "valu": 441
+      },
+      "7": {
+        "alu": 57,
+        "arithmetic": 3337,
+        "fixed_issue_floor": 129,
+        "load": 257,
+        "valu": 410
+      },
+      "setup-or-final": {
+        "alu": 352,
+        "arithmetic": 912,
+        "fixed_issue_floor": 40,
+        "flow": 16,
+        "load": 79,
+        "store": 32,
+        "valu": 70
+      }
+    },
+    "cycles": 596,
+    "instruction_digest": "e091f8c5df70cfd643452420ba01a95e49770ac4c588d9cb71f83b18104f0ce9",
+    "issued": {
+      "alu": 3860,
+      "arithmetic": 28852,
+      "fixed_issue_floor": 552,
+      "flow": 371,
+      "load": 1104,
+      "store": 32,
+      "valu": 3124
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "3f0c9c835adf554d684f70af72296917f55af0ec78b0a37637cea7ce06aff5f8",
+    "portfolio": null,
+    "replay": {
+      "cycles": 596,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 596,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 596,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 596,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 596,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 7,
+      "rounds": 8,
+      "values_only": true
+    }
+  },
+  "control-linked-affine-front": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "2": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1056,
+      "flow/vselect": 64,
+      "valu/&": 316,
+      "valu/multiply_add": 128
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1056,
+        "arithmetic": 4608,
+        "fixed_issue_floor": 88,
+        "flow": 64,
+        "valu": 444
+      },
+      "hash": {
+        "alu": 4368,
+        "arithmetic": 40704,
+        "fixed_issue_floor": 757,
+        "valu": 4542
+      },
+      "init": {
+        "alu": 16,
+        "arithmetic": 136,
+        "fixed_issue_floor": 7,
+        "flow": 6,
+        "load": 13,
+        "valu": 15
+      },
+      "load_data": {
+        "alu": 554,
+        "arithmetic": 594,
+        "fixed_issue_floor": 47,
+        "flow": 5,
+        "load": 71,
+        "store": 31,
+        "valu": 5
+      },
+      "store_data": {
+        "alu": 56,
+        "arithmetic": 512,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 57
+      },
+      "tree_access": {
+        "alu": 3304,
+        "arithmetic": 5576,
+        "fixed_issue_floor": 789,
+        "flow": 676,
+        "load": 1577,
+        "store": 1024,
+        "valu": 284
+      },
+      "valu_selection_init": {
+        "alu": 10,
+        "arithmetic": 90,
+        "fixed_issue_floor": 2,
+        "valu": 10
+      },
+      "xor": {
+        "alu": 632,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 53,
+        "valu": 241
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 896,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 75,
+        "valu": 272
+      },
+      "1": {
+        "alu": 416,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 61,
+        "flow": 32,
+        "valu": 364
+      },
+      "10": {
+        "alu": 536,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 317
+      },
+      "11": {
+        "alu": 496,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "valu": 322
+      },
+      "12": {
+        "alu": 688,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 58,
+        "flow": 32,
+        "valu": 298
+      },
+      "13": {
+        "alu": 680,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 299
+      },
+      "14": {
+        "alu": 880,
+        "arithmetic": 3840,
+        "fixed_issue_floor": 128,
+        "flow": 96,
+        "load": 256,
+        "valu": 370
+      },
+      "15": {
+        "alu": 48,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 53,
+        "flow": 32,
+        "valu": 314
+      },
+      "2": {
+        "alu": 392,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 367
+      },
+      "3": {
+        "alu": 1164,
+        "arithmetic": 3876,
+        "fixed_issue_floor": 129,
+        "flow": 1,
+        "load": 258,
+        "valu": 339
+      },
+      "4": {
+        "alu": 512,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 320
+      },
+      "5": {
+        "alu": 971,
+        "arithmetic": 4123,
+        "fixed_issue_floor": 129,
+        "flow": 34,
+        "load": 258,
+        "valu": 394
+      },
+      "6": {
+        "alu": 488,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 323
+      },
+      "7": {
+        "alu": 231,
+        "arithmetic": 3143,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 33,
+        "store": 1024,
+        "valu": 364
+      },
+      "8": {
+        "alu": 498,
+        "arithmetic": 4162,
+        "fixed_issue_floor": 130,
+        "flow": 129,
+        "load": 260,
+        "valu": 458
+      },
+      "9": {
+        "alu": 464,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 390
+      },
+      "setup-or-final": {
+        "alu": 636,
+        "arithmetic": 1332,
+        "fixed_issue_floor": 53,
+        "flow": 11,
+        "load": 84,
+        "store": 63,
+        "valu": 87
+      }
+    },
+    "cycles": 962,
+    "instruction_digest": "f066bd2e2bdd3ad504bc73481d096e855323b6ba5e5a9a1ff8e9b179f0efa07d",
+    "issued": {
+      "alu": 9996,
+      "arithmetic": 54780,
+      "fixed_issue_floor": 933,
+      "flow": 751,
+      "load": 1661,
+      "store": 1087,
+      "valu": 5598
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "e997b47c07584d3f6da59144c4f785d78a514797c15d25e8a86ee3c138c115be",
+    "portfolio": null,
+    "replay": {
+      "cycles": 962,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 962,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 962,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 962,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 962,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-linked-cpsat": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "12": 32,
+      "13": 32,
+      "2": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1096,
+      "flow/vselect": 64,
+      "valu/&": 311,
+      "valu/multiply_add": 192
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1096,
+        "arithmetic": 5120,
+        "fixed_issue_floor": 92,
+        "flow": 64,
+        "valu": 503
+      },
+      "hash": {
+        "alu": 4496,
+        "arithmetic": 40960,
+        "fixed_issue_floor": 760,
+        "valu": 4558
+      },
+      "init": {
+        "alu": 10,
+        "arithmetic": 122,
+        "fixed_issue_floor": 11,
+        "flow": 6,
+        "load": 22,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 571,
+        "arithmetic": 595,
+        "fixed_issue_floor": 48,
+        "flow": 7,
+        "load": 88,
+        "store": 31,
+        "valu": 3
+      },
+      "store_data": {
+        "alu": 64,
+        "arithmetic": 288,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 28
+      },
+      "tree_access": {
+        "alu": 3246,
+        "arithmetic": 5574,
+        "fixed_issue_floor": 788,
+        "flow": 582,
+        "load": 1575,
+        "store": 1024,
+        "valu": 291
+      },
+      "valu_selection_init": {
+        "alu": 10,
+        "arithmetic": 90,
+        "fixed_issue_floor": 2,
+        "valu": 10
+      },
+      "xor": {
+        "alu": 656,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 55,
+        "valu": 238
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 960,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 80,
+        "valu": 264
+      },
+      "1": {
+        "alu": 328,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 63,
+        "flow": 32,
+        "valu": 375
+      },
+      "10": {
+        "alu": 560,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 314
+      },
+      "11": {
+        "alu": 712,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 60,
+        "valu": 295
+      },
+      "12": {
+        "alu": 712,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 60,
+        "flow": 32,
+        "valu": 327
+      },
+      "13": {
+        "alu": 752,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 322
+      },
+      "14": {
+        "alu": 785,
+        "arithmetic": 3849,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 383
+      },
+      "15": {
+        "alu": 40,
+        "arithmetic": 2816,
+        "fixed_issue_floor": 58,
+        "flow": 32,
+        "valu": 347
+      },
+      "2": {
+        "alu": 376,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 369
+      },
+      "3": {
+        "alu": 1025,
+        "arithmetic": 3857,
+        "fixed_issue_floor": 128,
+        "flow": 2,
+        "load": 256,
+        "valu": 354
+      },
+      "4": {
+        "alu": 624,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 52,
+        "flow": 32,
+        "valu": 306
+      },
+      "5": {
+        "alu": 939,
+        "arithmetic": 4131,
+        "fixed_issue_floor": 130,
+        "flow": 34,
+        "load": 259,
+        "valu": 399
+      },
+      "6": {
+        "alu": 448,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 55,
+        "flow": 32,
+        "valu": 328
+      },
+      "7": {
+        "alu": 255,
+        "arithmetic": 3143,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 33,
+        "store": 1024,
+        "valu": 361
+      },
+      "8": {
+        "alu": 410,
+        "arithmetic": 4162,
+        "fixed_issue_floor": 130,
+        "flow": 130,
+        "load": 259,
+        "valu": 469
+      },
+      "9": {
+        "alu": 568,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 377
+      },
+      "setup-or-final": {
+        "alu": 655,
+        "arithmetic": 1095,
+        "fixed_issue_floor": 55,
+        "flow": 13,
+        "load": 110,
+        "store": 63,
+        "valu": 55
+      }
+    },
+    "cycles": 973,
+    "instruction_digest": "679b97537cbaa4ae2afce5e4568fa987b93dc25bf206e61480d21e76e26862ba",
+    "issued": {
+      "alu": 10149,
+      "arithmetic": 55309,
+      "fixed_issue_floor": 941,
+      "flow": 659,
+      "load": 1685,
+      "store": 1087,
+      "valu": 5645
+    },
+    "native_bound": 924,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": 2.00074,
+    "ordered_ssa_digest": "6080166f7bce1e7aae64969ce86e68204e4aeb85cba02cdecb34b0eac9227d71",
+    "portfolio": null,
+    "replay": {
+      "cycles": 973,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 973,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 973,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 973,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 973,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-linked-late-b": {
+    "branch_fmas_by_round": {
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1056,
+      "flow/vselect": 64,
+      "valu/&": 316,
+      "valu/multiply_add": 64
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1056,
+        "arithmetic": 4096,
+        "fixed_issue_floor": 88,
+        "flow": 64,
+        "valu": 380
+      },
+      "hash": {
+        "alu": 3928,
+        "arithmetic": 40704,
+        "fixed_issue_floor": 767,
+        "valu": 4597
+      },
+      "init": {
+        "alu": 16,
+        "arithmetic": 136,
+        "fixed_issue_floor": 7,
+        "flow": 5,
+        "load": 14,
+        "valu": 15
+      },
+      "load_data": {
+        "alu": 570,
+        "arithmetic": 594,
+        "fixed_issue_floor": 48,
+        "flow": 5,
+        "load": 71,
+        "store": 31,
+        "valu": 3
+      },
+      "store_data": {
+        "alu": 16,
+        "arithmetic": 512,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 62
+      },
+      "tree_access": {
+        "alu": 3328,
+        "arithmetic": 5576,
+        "fixed_issue_floor": 788,
+        "flow": 773,
+        "load": 1576,
+        "store": 1024,
+        "valu": 281
+      },
+      "valu_selection_init": {
+        "alu": 10,
+        "arithmetic": 90,
+        "fixed_issue_floor": 2,
+        "valu": 10
+      },
+      "xor": {
+        "alu": 664,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 56,
+        "valu": 237
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 648,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "valu": 303
+      },
+      "1": {
+        "alu": 536,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 53,
+        "flow": 32,
+        "valu": 317
+      },
+      "10": {
+        "alu": 472,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 325
+      },
+      "11": {
+        "alu": 576,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 52,
+        "valu": 312
+      },
+      "12": {
+        "alu": 640,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 304
+      },
+      "13": {
+        "alu": 656,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 302
+      },
+      "14": {
+        "alu": 792,
+        "arithmetic": 3840,
+        "fixed_issue_floor": 128,
+        "flow": 96,
+        "load": 256,
+        "valu": 381
+      },
+      "15": {
+        "alu": 8,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 319
+      },
+      "2": {
+        "alu": 408,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 333
+      },
+      "3": {
+        "alu": 964,
+        "arithmetic": 3876,
+        "fixed_issue_floor": 129,
+        "flow": 98,
+        "load": 257,
+        "valu": 364
+      },
+      "4": {
+        "alu": 416,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 56,
+        "flow": 32,
+        "valu": 332
+      },
+      "5": {
+        "alu": 987,
+        "arithmetic": 4123,
+        "fixed_issue_floor": 129,
+        "flow": 34,
+        "load": 258,
+        "valu": 392
+      },
+      "6": {
+        "alu": 512,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 320
+      },
+      "7": {
+        "alu": 239,
+        "arithmetic": 3143,
+        "fixed_issue_floor": 512,
+        "flow": 97,
+        "load": 32,
+        "store": 1024,
+        "valu": 363
+      },
+      "8": {
+        "alu": 594,
+        "arithmetic": 4162,
+        "fixed_issue_floor": 131,
+        "flow": 128,
+        "load": 261,
+        "valu": 446
+      },
+      "9": {
+        "alu": 528,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 382
+      },
+      "setup-or-final": {
+        "alu": 612,
+        "arithmetic": 1332,
+        "fixed_issue_floor": 51,
+        "flow": 10,
+        "load": 85,
+        "store": 63,
+        "valu": 90
+      }
+    },
+    "cycles": 966,
+    "instruction_digest": "e65d4a2a256be17859df99eb8c50d75989c774b8da509bafd3684f1cfdcdc25f",
+    "issued": {
+      "alu": 9588,
+      "arithmetic": 54268,
+      "fixed_issue_floor": 931,
+      "flow": 847,
+      "load": 1661,
+      "store": 1087,
+      "valu": 5585
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "7a8b63f1acec8e07701875b49e577aec500023605dcf072d0222118a3af42017",
+    "portfolio": null,
+    "replay": {
+      "cycles": 966,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 966,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 966,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 966,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 966,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-linked-late-e": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "2": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1120,
+      "flow/vselect": 64,
+      "valu/&": 308,
+      "valu/multiply_add": 128
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1120,
+        "arithmetic": 4608,
+        "fixed_issue_floor": 94,
+        "flow": 64,
+        "valu": 436
+      },
+      "hash": {
+        "alu": 4296,
+        "arithmetic": 40704,
+        "fixed_issue_floor": 759,
+        "valu": 4551
+      },
+      "init": {
+        "alu": 16,
+        "arithmetic": 136,
+        "fixed_issue_floor": 7,
+        "flow": 5,
+        "load": 14,
+        "valu": 15
+      },
+      "load_data": {
+        "alu": 554,
+        "arithmetic": 594,
+        "fixed_issue_floor": 47,
+        "flow": 3,
+        "load": 73,
+        "store": 31,
+        "valu": 5
+      },
+      "store_data": {
+        "alu": 24,
+        "arithmetic": 512,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 61
+      },
+      "tree_access": {
+        "alu": 3335,
+        "arithmetic": 5575,
+        "fixed_issue_floor": 787,
+        "flow": 679,
+        "load": 1573,
+        "store": 1024,
+        "valu": 280
+      },
+      "valu_selection_init": {
+        "alu": 10,
+        "arithmetic": 90,
+        "fixed_issue_floor": 2,
+        "valu": 10
+      },
+      "xor": {
+        "alu": 648,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 54,
+        "valu": 239
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 968,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 81,
+        "valu": 263
+      },
+      "1": {
+        "alu": 536,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 59,
+        "flow": 32,
+        "valu": 349
+      },
+      "10": {
+        "alu": 432,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 330
+      },
+      "11": {
+        "alu": 544,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 53,
+        "valu": 316
+      },
+      "12": {
+        "alu": 688,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 58,
+        "flow": 32,
+        "valu": 298
+      },
+      "13": {
+        "alu": 664,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 301
+      },
+      "14": {
+        "alu": 840,
+        "arithmetic": 3840,
+        "fixed_issue_floor": 128,
+        "flow": 96,
+        "load": 256,
+        "valu": 375
+      },
+      "15": {
+        "alu": 112,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 51,
+        "flow": 32,
+        "valu": 306
+      },
+      "2": {
+        "alu": 440,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 361
+      },
+      "3": {
+        "alu": 1060,
+        "arithmetic": 3876,
+        "fixed_issue_floor": 129,
+        "flow": 2,
+        "load": 257,
+        "valu": 352
+      },
+      "4": {
+        "alu": 416,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 56,
+        "flow": 32,
+        "valu": 332
+      },
+      "5": {
+        "alu": 922,
+        "arithmetic": 4122,
+        "fixed_issue_floor": 128,
+        "flow": 35,
+        "load": 256,
+        "valu": 400
+      },
+      "6": {
+        "alu": 424,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 56,
+        "flow": 32,
+        "valu": 331
+      },
+      "7": {
+        "alu": 335,
+        "arithmetic": 3143,
+        "fixed_issue_floor": 512,
+        "flow": 97,
+        "load": 32,
+        "store": 1024,
+        "valu": 351
+      },
+      "8": {
+        "alu": 562,
+        "arithmetic": 4162,
+        "fixed_issue_floor": 130,
+        "flow": 129,
+        "load": 260,
+        "valu": 450
+      },
+      "9": {
+        "alu": 456,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 391
+      },
+      "setup-or-final": {
+        "alu": 604,
+        "arithmetic": 1332,
+        "fixed_issue_floor": 51,
+        "flow": 8,
+        "load": 87,
+        "store": 63,
+        "valu": 91
+      }
+    },
+    "cycles": 963,
+    "instruction_digest": "069b41afd960e8157f369b9af697b6811fff19b519a498388bce5af09c677146",
+    "issued": {
+      "alu": 10003,
+      "arithmetic": 54779,
+      "fixed_issue_floor": 933,
+      "flow": 751,
+      "load": 1660,
+      "store": 1087,
+      "valu": 5597
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "40040060467f16b875a73df0204e343e096fc379ce5688252dd1d0ca5293147c",
+    "portfolio": null,
+    "replay": {
+      "cycles": 963,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 963,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 963,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 963,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 963,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-preserve-index-final": {
+    "branch_fmas_by_round": {
+      "1": 4,
+      "2": 4,
+      "3": 4
+    },
+    "branch_roles": {
+      "valu/&": 16,
+      "valu/multiply_add": 12
+    },
+    "by_phase": {
+      "branch": {
+        "arithmetic": 224,
+        "fixed_issue_floor": 5,
+        "valu": 28
+      },
+      "hash": {
+        "arithmetic": 1600,
+        "fixed_issue_floor": 34,
+        "valu": 200
+      },
+      "init": {
+        "alu": 18,
+        "arithmetic": 130,
+        "fixed_issue_floor": 10,
+        "flow": 8,
+        "load": 19,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 20,
+        "arithmetic": 36,
+        "fixed_issue_floor": 3,
+        "flow": 1,
+        "load": 5,
+        "valu": 2
+      },
+      "store_data": {
+        "alu": 8,
+        "arithmetic": 48,
+        "fixed_issue_floor": 4,
+        "store": 8,
+        "valu": 5
+      },
+      "tree_access": {
+        "alu": 1,
+        "arithmetic": 73,
+        "fixed_issue_floor": 45,
+        "flow": 45,
+        "load": 32,
+        "valu": 9
+      },
+      "valu_selection_init": {
+        "alu": 30,
+        "arithmetic": 206,
+        "fixed_issue_floor": 4,
+        "load": 8,
+        "valu": 22
+      },
+      "xor": {
+        "arithmetic": 160,
+        "fixed_issue_floor": 4,
+        "valu": 20
+      }
+    },
+    "by_round": {
+      "0": {
+        "arithmetic": 384,
+        "fixed_issue_floor": 8,
+        "valu": 48
+      },
+      "1": {
+        "arithmetic": 416,
+        "fixed_issue_floor": 9,
+        "flow": 4,
+        "valu": 52
+      },
+      "2": {
+        "arithmetic": 416,
+        "fixed_issue_floor": 12,
+        "flow": 12,
+        "valu": 52
+      },
+      "3": {
+        "arithmetic": 416,
+        "fixed_issue_floor": 28,
+        "flow": 28,
+        "valu": 52
+      },
+      "4": {
+        "alu": 1,
+        "arithmetic": 425,
+        "fixed_issue_floor": 16,
+        "flow": 1,
+        "load": 32,
+        "valu": 53
+      },
+      "setup-or-final": {
+        "alu": 76,
+        "arithmetic": 420,
+        "fixed_issue_floor": 16,
+        "flow": 9,
+        "load": 32,
+        "store": 8,
+        "valu": 43
+      }
+    },
+    "cycles": 98,
+    "instruction_digest": "47ecf1f94da421396363cdfb999653642e492cbbbd392dedaaa6b1c6009b67e0",
+    "issued": {
+      "alu": 77,
+      "arithmetic": 2477,
+      "fixed_issue_floor": 54,
+      "flow": 54,
+      "load": 64,
+      "store": 8,
+      "valu": 300
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "574096f1ddb0d17fe08ff6f7c0ed8ec0f9f932f2ff0a2eaf14c16d750dc7e944",
+    "portfolio": {
+      "legal_layouts": 0,
+      "selected": "original",
+      "trials": []
+    },
+    "replay": {
+      "cycles": 98,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 98,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 98,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 98,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 98,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": false
+    },
+    "shape": {
+      "batch_size": 32,
+      "forest_height": 4,
+      "rounds": 5,
+      "values_only": false
+    }
+  },
+  "pressure-api-full": {
+    "branch_fmas_by_round": {
+      "2": 2,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 848,
+      "flow/vselect": 68,
+      "valu/&": 342,
+      "valu/multiply_add": 66
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 848,
+        "arithmetic": 4112,
+        "fixed_issue_floor": 71,
+        "flow": 68,
+        "valu": 408
+      },
+      "hash": {
+        "alu": 5552,
+        "arithmetic": 40704,
+        "fixed_issue_floor": 733,
+        "valu": 4394
+      },
+      "init": {
+        "alu": 16,
+        "arithmetic": 136,
+        "fixed_issue_floor": 8,
+        "flow": 4,
+        "load": 15,
+        "valu": 15
+      },
+      "load_data": {
+        "alu": 338,
+        "arithmetic": 338,
+        "fixed_issue_floor": 35,
+        "flow": 5,
+        "load": 69,
+        "store": 31
+      },
+      "store_data": {
+        "alu": 304,
+        "arithmetic": 512,
+        "fixed_issue_floor": 26,
+        "store": 32,
+        "valu": 26
+      },
+      "tree_access": {
+        "alu": 2536,
+        "arithmetic": 4760,
+        "fixed_issue_floor": 787,
+        "flow": 734,
+        "load": 1574,
+        "store": 1024,
+        "valu": 278
+      },
+      "unattributed": {
+        "arithmetic": 8,
+        "fixed_issue_floor": 1,
+        "flow": 1,
+        "load": 1,
+        "valu": 1
+      },
+      "valu_selection_init": {
+        "alu": 7,
+        "arithmetic": 63,
+        "fixed_issue_floor": 2,
+        "valu": 7
+      },
+      "xor": {
+        "alu": 930,
+        "arithmetic": 2226,
+        "fixed_issue_floor": 96,
+        "flow": 32,
+        "load": 12,
+        "store": 192,
+        "valu": 162
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 720,
+        "arithmetic": 3080,
+        "fixed_issue_floor": 60,
+        "valu": 295
+      },
+      "1": {
+        "alu": 600,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 52,
+        "flow": 36,
+        "valu": 309
+      },
+      "10": {
+        "alu": 712,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 295
+      },
+      "11": {
+        "alu": 600,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 52,
+        "valu": 309
+      },
+      "12": {
+        "alu": 752,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 63,
+        "flow": 32,
+        "valu": 290
+      },
+      "13": {
+        "alu": 880,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 274
+      },
+      "14": {
+        "alu": 632,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 128,
+        "flow": 96,
+        "load": 256,
+        "valu": 337
+      },
+      "15": {
+        "alu": 784,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 66,
+        "flow": 64,
+        "valu": 222
+      },
+      "2": {
+        "alu": 392,
+        "arithmetic": 3088,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 337
+      },
+      "3": {
+        "alu": 596,
+        "arithmetic": 3364,
+        "fixed_issue_floor": 128,
+        "flow": 93,
+        "load": 256,
+        "valu": 346
+      },
+      "4": {
+        "alu": 592,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 64,
+        "flow": 64,
+        "valu": 310
+      },
+      "5": {
+        "alu": 587,
+        "arithmetic": 3611,
+        "fixed_issue_floor": 130,
+        "flow": 33,
+        "load": 259,
+        "valu": 378
+      },
+      "6": {
+        "alu": 602,
+        "arithmetic": 3250,
+        "fixed_issue_floor": 96,
+        "flow": 32,
+        "load": 12,
+        "store": 192,
+        "valu": 331
+      },
+      "7": {
+        "alu": 187,
+        "arithmetic": 3107,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 32,
+        "store": 1024,
+        "valu": 365
+      },
+      "8": {
+        "alu": 566,
+        "arithmetic": 4398,
+        "fixed_issue_floor": 130,
+        "flow": 64,
+        "load": 259,
+        "valu": 479
+      },
+      "9": {
+        "alu": 664,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 365
+      },
+      "setup-or-final": {
+        "alu": 665,
+        "arithmetic": 1057,
+        "fixed_issue_floor": 56,
+        "flow": 10,
+        "load": 85,
+        "store": 63,
+        "valu": 49
+      }
+    },
+    "cycles": 886,
+    "instruction_digest": "426105be4705ddc3b7eb3a0de7efc56191f010d99cdb926d12c9151b7cdf2823",
+    "issued": {
+      "alu": 10531,
+      "arithmetic": 52859,
+      "fixed_issue_floor": 882,
+      "flow": 844,
+      "load": 1671,
+      "store": 1279,
+      "valu": 5291
+    },
+    "native_bound": 879,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "177e97ad9b8ae43d527d5658e943fa8abea4e879b9d60fb422cd1c2603cd8e3a",
+    "portfolio": null,
+    "replay": {
+      "cycles": 886,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 886,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 886,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 886,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 886,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  }
+}

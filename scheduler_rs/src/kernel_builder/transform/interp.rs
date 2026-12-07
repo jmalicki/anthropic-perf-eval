@@ -166,6 +166,10 @@ pub fn run_with(p: &SsaProgram, mem: &mut [u32], select: SelectLowering) -> Resu
                 Some(Operand::Imm(k)) => Some(vec![src(0, &regs)?[0].wrapping_add(*k as u32)]),
                 _ => return Err(format!("interp: op {} add_imm without an immediate", i)),
             },
+            Opcode::Vbroadcast if op.vector_literal_splat.is_some() => {
+                let value = op.vector_literal_splat.as_ref().unwrap().value;
+                Some(vec![value as u32; VLEN])
+            }
             Opcode::Vbroadcast => {
                 let s = src(0, &regs)?;
                 if s.len() != 1 {
@@ -192,6 +196,18 @@ pub fn run_with(p: &SsaProgram, mem: &mut [u32], select: SelectLowering) -> Resu
             Opcode::Select | Opcode::Vselect => {
                 let (c, t, f) = (lanes(0, &regs, n)?, lanes(1, &regs, n)?, lanes(2, &regs, n)?);
                 Some((0..n).map(|k| if c[k] != 0 { t[k] } else { f[k] }).collect())
+            }
+            Opcode::AlternatingSplat => {
+                let splat = crate::kernel_builder::alternating_splat::AlternatingSplat::parse(op)?;
+                let mut value = Vec::new();
+                for lane in 0..n {
+                    let predicate = read(&regs, splat.mask[lane])?[0];
+                    if (predicate != 0) != (lane % 2 == 0) {
+                        return Err(format!("interp: invalid alternating predicate at {}", op.id));
+                    }
+                    value.push(read(&regs, splat.carrier[lane / 2])?[0]);
+                }
+                Some(value)
             }
             Opcode::SelectChoice => {
                 let (c, t, f) = (lanes(0, &regs, n)?, lanes(1, &regs, n)?, lanes(2, &regs, n)?);
@@ -222,6 +238,13 @@ pub fn run_with(p: &SsaProgram, mem: &mut [u32], select: SelectLowering) -> Resu
                         }
                     }
                 }
+            }
+            // VALU equality of a scratch block with itself is lane-uniform even
+            // when the shared scratch address names the reserved scalar zero.
+            Opcode::Eq
+                if n == VLEN && op.srcs.len() == 2 && op.srcs[0] == op.srcs[1] && Some(vreg(0)?) == p.zero_vreg =>
+            {
+                Some(vec![1; VLEN])
             }
             opc if op.srcs.len() == 2 => {
                 let (a, b) = (lanes(0, &regs, n)?, lanes(1, &regs, n)?);
