@@ -50,6 +50,8 @@ pub mod critical_path;
 #[cfg(feature = "cpsat")]
 pub(crate) mod gather_pack;
 pub mod graph;
+#[cfg(feature = "cpsat")]
+pub(crate) mod broadcast_reload;
 pub mod fused_load_window;
 pub mod hash_merge;
 pub mod interp;

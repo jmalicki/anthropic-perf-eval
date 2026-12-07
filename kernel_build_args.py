@@ -205,7 +205,9 @@ def _choice_restrictions_file(path: str) -> dict:
         raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
     if not isinstance(data, dict):
         raise argparse.ArgumentTypeError(f"{path}: expected a JSON object")
-    if {"instance_sha256", "refused", "restrictions"} & data.keys():
+    scope = data.get("scope")
+    legacy_proof = isinstance(scope, str) and "; U=" in scope.partition("; instance sha256 ")[2]
+    if {"instance_sha256", "refused", "restrictions", "certified"} & data.keys() or legacy_proof:
         raise argparse.ArgumentTypeError(
             f"{path}: saved count-bounds certificates cannot be verified against this emission; "
             "use --count-bounds to derive a fresh certificate")
@@ -355,6 +357,8 @@ EMISSION_DEFAULTS = {
     "packet_child_dedicated_bank": False,
     "packet_child_exchanged_bank_sites": None,
     "relax_dead_sink_waw": False,
+    "broadcast_reload_limit": 0,
+    "force_broadcast_reload": False,
     "allow_ordered_store_ties": False,
     "shared_route": None,
     "deep_pointer_mode": "off",
@@ -621,6 +625,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Carry node or window pointers across consecutive gathers")
     group.add_argument("--deep-pointer-prefix", nargs="+", type=int, metavar="COUNT",
                        help="Number of eligible groups to begin a pointer chain per round")
+    group.add_argument("--broadcast-reload-limit", type=_non_negative_int, default=0, metavar="COUNT",
+                       help="Offer up to COUNT certified scalar broadcast reloads to whole-kernel CP-SAT.")
+    group.add_argument("--force-broadcast-reload", action="store_true",
+                       help="Require every offered broadcast reload (experimental control).")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
     group.add_argument("--packet-child-exchanged-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
@@ -706,6 +714,13 @@ def emission_options(get) -> dict:
     """Every emission option with its value, read through `get(name, default)`. The emission
     plan comes back expanded (resolve_emission_plan)."""
     options = {name: get(name, default) for name, default in EMISSION_DEFAULTS.items()}
+    limit = options["broadcast_reload_limit"]
+    if type(limit) is not int or limit < 0:
+        raise ValueError("broadcast_reload_limit must be a nonnegative integer")
+    if options["force_broadcast_reload"] and not limit:
+        raise ValueError("force_broadcast_reload requires a positive broadcast_reload_limit")
+    if limit and get("use_greedy", False):
+        raise ValueError("broadcast_reload_limit requires whole-kernel CP-SAT")
     plan = options["emission_plan"]
     if isinstance(plan, (str, os.PathLike)):
         from solver.emission_plan import load_plan
@@ -1658,6 +1673,9 @@ def args_to_build_kwargs(
                      else (2 if get("execution_contract") in (None, "per-yield-wrapped") else 1),
         "pause_bundles": 2 if get("execution_contract") in (None, "per-yield-wrapped") and get("emit_pauses", True) is not False else 0,
     }
+    if not emission["broadcast_reload_limit"]:
+        run_options.pop("broadcast_reload_limit")
+        run_options.pop("force_broadcast_reload")
     origin_path = get("origin_certificate")
     origin_bytes = Path(origin_path).read_bytes() if origin_path is not None else None
     if origin_bytes is not None:

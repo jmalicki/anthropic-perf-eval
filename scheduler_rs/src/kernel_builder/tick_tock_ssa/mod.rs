@@ -1804,7 +1804,7 @@ impl SsaTickTockKernelBuilder {
         run_pass_with_error_export!(&mut ctx, &ElideBarriersPass);
 
         // Collect hints for full-kernel CP-SAT
-        let greedy_hints: Vec<i32> = ctx.ops.iter().map(|op| op.cycle).collect();
+        let mut greedy_hints: Vec<i32> = ctx.ops.iter().map(|op| op.cycle).collect();
         let hint_makespan = greedy_hints.iter().copied().max().map(|c| c + 1).unwrap_or(0);
         let effective_budget_hint = effective_budget;
         let hint_peak = budget_or_export!(section_budget(
@@ -2088,6 +2088,27 @@ impl SsaTickTockKernelBuilder {
             ctx.transform_sites.push(("constant-materialization".into(), count));
         }
 
+        let broadcast_reload_offers = if ctx.config.compiler.broadcast_reload_limit == 0 {
+            0
+        } else {
+            if window_probe_spec.is_some() {
+                return Err(KernelBuilderError::Other("broadcast reload requires a whole-kernel solve".into()));
+            }
+            if !ctx.alt_groups.is_empty() {
+                return Err(KernelBuilderError::Other("broadcast reload requires its own alternative groups".into()));
+            }
+            let count = super::transform::broadcast_reload::offer(&mut ctx, &cse_groups)
+                .map_err(KernelBuilderError::Other)?;
+            greedy_hints.resize(ctx.ops.len(), 0);
+            ctx.transform_sites.push(("broadcast-reload-offers".into(), count));
+            count
+        };
+        let force_broadcast_reload = ctx.config.compiler.force_broadcast_reload;
+        if force_broadcast_reload && broadcast_reload_offers == 0 {
+            return Err(KernelBuilderError::Other("no certified broadcast reload window for the forced control".into()));
+        }
+        let fixed_broadcast_reloads = force_broadcast_reload.then(|| vec![1; broadcast_reload_offers]);
+
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
             .filter(|lanes| !lanes.is_empty());
@@ -2137,7 +2158,7 @@ impl SsaTickTockKernelBuilder {
             &ctx.ops,
             cpsat_config,
             SsaCpsatHints {
-                greedy_hints: Some(&greedy_hints),
+                greedy_hints: (!force_broadcast_reload).then_some(greedy_hints.as_slice()),
                 shift_hints,
                 shifted_lane_cycle_hints: split_shift_lane_hints,
                 forced_shifts: forced_shifts_ref,
@@ -2151,6 +2172,7 @@ impl SsaTickTockKernelBuilder {
                 vector_group_lanes: Some(&ctx.vector_group_lanes),
                 zero_reserved: ctx.zero_vreg.is_some(),
                 alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
+                fixed_alt_choices: fixed_broadcast_reloads.as_deref(),
                 ..Default::default()
             },
             Some(!greedy_budget_exceeded),
@@ -2177,6 +2199,13 @@ impl SsaTickTockKernelBuilder {
         };
 
         // Apply cycle assignments
+        if broadcast_reload_offers != 0 {
+            let staged = cpsat_result.alt_resolution.as_ref().map_or(0, |choice| {
+                choice.chosen.iter().filter(|&&implementation| implementation == 1).count()
+            });
+            ctx.transform_sites.push(("broadcast-reload".into(), staged));
+            eprintln!("  Broadcast reload: chose {} of {} staged forms", staged, broadcast_reload_offers);
+        }
         for (idx, op) in ctx.ops.iter_mut().enumerate() {
             if idx < cpsat_result.cycle_assignments.len() {
                 op.cycle = cpsat_result.cycle_assignments[idx];

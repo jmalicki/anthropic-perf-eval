@@ -494,8 +494,11 @@ pub struct ChoiceRestrictions {
     pub fix_not: std::collections::BTreeMap<String, Vec<String>>,
     /// `lo <= (number of sites taking enc) <= hi`.
     pub count_rows: Vec<ChoiceCountRow>,
-    /// Certificate scope and digest, recorded with the run; never read by the model.
+    /// Human-readable scope, including the digest for a certified run.
     pub scope: Option<String>,
+    /// The restrictions were proved for one original program and incumbent.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub certified: bool,
 }
 
 /// One count row of [`ChoiceRestrictions`].
@@ -520,6 +523,14 @@ impl ChoiceRestrictions {
     /// True when nothing is restricted (the model is unchanged).
     pub fn is_empty(&self) -> bool {
         self.fix_not.values().all(|v| v.is_empty()) && self.count_rows.is_empty()
+    }
+
+    /// Older count-bounds receipts carry the proof origin only in their scope.
+    pub(crate) fn is_certified(&self) -> bool {
+        self.certified
+            || self.scope.as_deref().is_some_and(|scope| {
+                scope.rsplit_once("; instance sha256 ").is_some_and(|(_, proof)| proof.contains("; U="))
+            })
     }
 
     /// Check names and ranges the types do not express.

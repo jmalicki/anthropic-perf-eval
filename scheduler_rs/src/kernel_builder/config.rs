@@ -2515,6 +2515,10 @@ pub struct CompilerConfig {
     pub packet_child_exchanged_bank_sites: Vec<(usize, usize)>,
     /// Omit sink-only WAW edges with an unobserved interval and guaranteed restore.
     pub relax_dead_sink_waw: bool,
+    /// Offer a certified shared-window scalar broadcast alternative to whole-kernel CP-SAT.
+    pub broadcast_reload_limit: usize,
+    /// Select every certified staged form in an explicit experimental control.
+    pub force_broadcast_reload: bool,
     /// Permit tied, program-ordered real STORE slots in straight-line SSA.
     pub allow_ordered_store_ties: bool,
     /// Child selectors borrowing the bank and first route of a matched grandchild.
@@ -2865,6 +2869,8 @@ impl Default for CompilerConfig {
             packet_child_dedicated_bank: false,
             packet_child_exchanged_bank_sites: Vec::new(),
             relax_dead_sink_waw: false,
+            broadcast_reload_limit: 0,
+            force_broadcast_reload: false,
             allow_ordered_store_ties: false,
             packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,

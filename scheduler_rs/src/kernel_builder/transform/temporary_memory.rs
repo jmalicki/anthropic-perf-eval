@@ -353,6 +353,21 @@ impl TemporaryMemory {
         offsets
     }
 
+    /// An untouched vector in an existing array. The caller must separately
+    /// show that its final contents are disposable.
+    #[cfg(feature = "cpsat")]
+    pub(super) fn unused_vector_offset(&self, word: i64) -> Option<i64> {
+        if !self.infer_bounds {
+            return None;
+        }
+        let start = self.layout.relative_to_indices(Address { word, offset: 0 })?;
+        let ranges: Vec<_> = self.accesses.iter().map(|access| access.physical.as_ref()).collect::<Option<_>>()?;
+        (0..=self.layout.batch_size - VLEN as i64).find(|offset| {
+            let lo = start + offset;
+            ranges.iter().all(|span| span.end <= lo || span.start >= lo + VLEN as i64)
+        })
+    }
+
     /// Check that the scheduler will serialize every possible access to our
     /// borrowed words. The proven physical footprint, not the annotation,
     /// decides whether an access is disjoint.
