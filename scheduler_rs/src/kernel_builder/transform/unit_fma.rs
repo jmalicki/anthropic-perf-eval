@@ -192,6 +192,16 @@ fn replacements(
 
 pub(crate) fn lower(program: SsaProgram) -> Result<(SsaProgram, RuleReport), String> {
     let mut report = RuleReport { rule: "unit-scale-fma", ..Default::default() };
+    // Surgery compacts op IDs. A conditional or parent ID on even an
+    // unrelated surviving op cannot safely pass through that compaction.
+    if program
+        .ops
+        .iter()
+        .any(|op| op.select_choice_parent.is_some() || !op.vselect_only_deps.is_empty() || !op.fma_only_deps.is_empty())
+    {
+        report.refused = Some("unit-scale-fma cannot compact pre-existing conditional operation IDs".into());
+        return Ok((program, report));
+    }
     if let Err(reason) = Surgery::check(&program) {
         report.refused = Some(reason);
         return Ok((program, report));
@@ -537,6 +547,62 @@ mod tests {
             let expected = if coefficient == 1 { Opcode::Add } else { Opcode::Sub };
             assert_eq!(replacement.opcode, expected);
             assert!(replacement.opcode.can_shift_to_alu());
+        }
+    }
+
+    #[test]
+    fn eager_compaction_refuses_unrelated_conditional_ids() {
+        for parent in [false, true] {
+            let mut ctx = fixture(1, false, false);
+            for op in &mut ctx.ops {
+                op.dep_ids.clear();
+            }
+            let x = ctx.ops[0].dest.unwrap();
+            let zero = ctx.ops[3].dest.unwrap();
+            let selected = VReg::vector(ctx.vreg_count);
+            let choice_id = ctx.ops.len();
+            let mut choice = SsaOp::new(
+                choice_id,
+                Engine::Flow,
+                Opcode::SelectChoice,
+                Some(selected),
+                vec![Operand::VReg(zero), Operand::VReg(x), Operand::VReg(zero)],
+            );
+            choice.delta_vreg = Some(x);
+            let out = ctx.ops.last().unwrap().srcs[0].clone();
+            ctx.ops.push(choice);
+            ctx.ops.push(SsaOp::new(
+                choice_id + 1,
+                Engine::Store,
+                Opcode::Vstore,
+                None,
+                vec![out, Operand::VReg(selected)],
+            ));
+            ctx.vreg_def.insert(selected, choice_id);
+            let program = SsaProgram {
+                ops: ctx.ops,
+                vreg_def: ctx.vreg_def,
+                vreg_count: ctx.vreg_count + 1,
+                const_alternatives: ctx.const_alternatives,
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes,
+            };
+            let (control, report) = lower(program.clone()).unwrap();
+            assert_eq!(report.n_sites(), 1);
+            assert!(control.ops.iter().find(|op| op.opcode == Opcode::SelectChoice).unwrap().id < choice_id);
+            let mut program = program;
+            let unrelated = program.ops.iter_mut().find(|op| op.id == choice_id).unwrap();
+            if parent {
+                unrelated.select_choice_parent = Some(8);
+            } else {
+                unrelated.vselect_only_deps.insert(3);
+            }
+            let (same, report) = lower(program).unwrap();
+            assert!(report.refused.unwrap().contains("conditional operation IDs"));
+            let unchanged = same.ops.iter().find(|op| op.id == choice_id).unwrap();
+            assert_eq!(unchanged.select_choice_parent, parent.then_some(8));
+            assert_eq!(unchanged.vselect_only_deps.contains(&3), !parent);
+            assert!(same.ops.iter().any(|op| op.opcode == Opcode::MultiplyAdd));
         }
     }
 

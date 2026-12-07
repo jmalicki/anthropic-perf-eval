@@ -5,7 +5,9 @@ The compiler supports eager lowering via `--transform unit-scale-fma` and an
 coefficient proof. Eager lowering keeps the destination, runs after deferred
 packet addresses and explicit address forms, and lets normal dependency
 construction, dead-code removal and scalar shifting process the new operations.
-Both options are opt-in. Use one mode at a time.
+Both options are opt-in. Use one mode at a time. Eager lowering declines
+pre-existing conditional operation IDs and rejects graph-specific forced shifts,
+choice restrictions and makespan certificates.
 
 ## Current native reproduction
 
