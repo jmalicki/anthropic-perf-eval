@@ -35,3 +35,20 @@ python -m pytest -q tests/test_packet_records.py -k leased_packet_scratch
 ```
 
 Each output includes the SSA, physical kernel and a receipt. The driver verifies the protected frame, checks emitted dataflow against the source SSA on both benchmark headers with zero initial indices, and runs the benchmark reference comparison for seeds 123 and 9241 on both layouts. A separate temporal comparison of the banked and compact SSAs with two random samples per ABI and a zero-node SMT budget found no sample disagreement. Normalization alone proved 0 of 256 output words on each header. The schedules are feasible incumbents.
+
+## Per-round equivalence and record encoding
+
+A separate induction proves the **full 256 outputs and protected frame** for both the compact 885 and banked 886 ordered SSAs, on each ABI, under the existing benchmark preconditions (fixed header/shape and zero initial indices, arbitrary admissible tree and input values). The physical-to-SSA check and reference replays remain separate. The original whole-expression normalization result above motivated the round decomposition.
+
+1. Interpret each actual source in SSA order with its temporal memory overlay. In the compact setup prefix all 384 D7 words resolve to the expected immutable input atoms. At row `j` the stored offsets from the initial Tree base, in physical field order, are `255+2j, 256+2j, 127+j`. **All three fields are XORed with 0xb55a4f09.** Retaining raw D8 children in situ requires a different consumer or encoding.
+2. At each lane and round, isolate the word combined with the preceding hash at the actual input to the first hash FMA. The previous round leaves the final XOR constant pending. The checker cancels it algebraically, then requires the result to be a selection among immutable input words.
+3. Enumerate all bit histories since the last root. Addresses and predicates may depend only on the authenticated preceding hash low bits for this lane, constants and the supported exact 32-bit operations. The checker rejects an unknown address expression. For every history require the selected address to be `Tree + 2^depth - 1 + rank`. At D7 it separately checks every compact record VLOAD starts at `Indices + 120 + 3*rank`.
+4. Build the reference's six 32-bit hash stages on that very input. Require the actual result to equal the reference modulo the pending XOR. Its verified low bit supplies the next path condition. At the final round compare the stored word directly. Reject possible traps or writes that change any protected word outside the outputs.
+
+Each source and header checks **4,096 lane-rounds and 531,968 path cases**. The finite enumeration concerns possible history bits. Node data remains symbolic. The proof consumes no SMT budget. The negative controls clear the packet mask and substitute another group's final output vector.
+
+```sh
+python docs/research/compact-child-record/induction.py /tmp/compact-paid/ssa.json --compact
+python docs/research/compact-child-record/induction.py /path/to/banked/direct/ssa.json
+python docs/research/compact-child-record/mutations.py /tmp/compact-paid/ssa.json
+```
