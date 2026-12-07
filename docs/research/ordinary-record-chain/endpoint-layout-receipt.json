@@ -63,6 +63,115 @@
       "tape": "f9015324cd63b2588f3cabfde64d8aacb8ad2e5cb977cea0459abbaa3f1b44f9"
     }
   ],
+  "independently_refined_fixed_family": {
+    "by_arm_floor": [
+      219,
+      200
+    ],
+    "common_floor": 200,
+    "hall_transcript": "hall-layout-certificate.jsonl",
+    "independent_hall_replay": [
+      {
+        "assume": null,
+        "engine": "load",
+        "horizon": 199,
+        "interval": [
+          35,
+          53
+        ],
+        "jobs": 40,
+        "refuted": true,
+        "slots": 38
+      },
+      {
+        "assume": null,
+        "horizon": 200,
+        "refuted": false,
+        "remaining_dates": 39626
+      },
+      {
+        "assume": [
+          2942,
+          152,
+          true
+        ],
+        "horizon": 200,
+        "refuted": false,
+        "remaining_dates": 39073
+      },
+      {
+        "assume": [
+          2942,
+          152,
+          false
+        ],
+        "horizon": 200,
+        "refuted": false,
+        "remaining_dates": 39624
+      }
+    ],
+    "records_horizon_199": {
+      "assume": null,
+      "engine": "load",
+      "horizon": 199,
+      "interval": [
+        35,
+        53
+      ],
+      "jobs": 40,
+      "refuted": true,
+      "slots": 38
+    },
+    "records_horizon_200": {
+      "boolean_thresholds": {
+        "branches": 0,
+        "conflicts": 0,
+        "deterministic_time": 2.0018073210000003,
+        "horizon": 200,
+        "rows": 116175,
+        "status": "UNKNOWN",
+        "thresholds": 36440
+      },
+      "direct_intervals": {
+        "bound": 199.0,
+        "branches": 63184,
+        "deterministic_time": 2.0000229479318903,
+        "horizon": 200,
+        "status": "UNKNOWN"
+      },
+      "guarded_hall_split": {
+        "branches": 111810,
+        "conflicts": 4372,
+        "dates": 39626,
+        "deterministic_time": 2.001949114811686,
+        "guarded_date_rows": 149,
+        "horizon": 200,
+        "rows": 25728,
+        "status": "UNKNOWN",
+        "variables": 3187
+      },
+      "hall_preprocessed": {
+        "branches": 131758,
+        "conflicts": 4318,
+        "dates": 39626,
+        "deterministic_time": 2.0203578714840797,
+        "horizon": 200,
+        "rows": 25577,
+        "status": "UNKNOWN",
+        "variables": 3186
+      }
+    },
+    "threshold_control_horizon_199": {
+      "branches": 0,
+      "conflicts": 0,
+      "deterministic_time": 2.0020939790000005,
+      "horizon": 199,
+      "rows": 102095,
+      "status": "UNKNOWN",
+      "thresholds": 33254
+    },
+    "witness_cycles": 201
+  },
   "proved_endpoint_open": {
     "arm": "open",
     "bound": 199.0,

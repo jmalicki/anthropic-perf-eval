@@ -45,7 +45,7 @@ def replay(predecessors, ports):
     return times, {"lag_merges": merges, "resource_cohorts": checked, "histogram_cells": hist_cells}
 
 
-def check(tape):
+def check(tape, *, include_windows=False):
     graph = physical_graph(tape)
     components = condense(graph)
     order = [issue for group in components.order for issue in components.members[group]]
@@ -68,13 +68,17 @@ def check(tape):
     if any(not lo <= graph.ops[issue].cycle <= horizon - hi - 1 for issue, lo, hi in windows):
         raise ValueError("physical witness fails replayed windows")
     data = json.dumps(windows, separators=(",", ":"))
-    return {
+    receipt = {
         "tape": instruction_digest(tape["instrs"]),
         "digest": sha256(data.encode()).hexdigest(),
         "floor": max(heads[-1], *(head + tail + 1 for _, head, tail in windows)),
         "forward": forward_work,
         "backward": backward_work,
     }
+
+    if include_windows:
+        return receipt, {issue: (head, tail) for issue, head, tail in windows}
+    return receipt
 
 
 def main():

@@ -115,6 +115,20 @@ Adding each proved guarded floor and the unconditional 199 row leaves the open C
 
 The proof pass is separate from the solver budget. It checks both whole graphs and does about 53.7 million ancestor-lag merges for the original and 57.0 million for records across both directions, then verifies a capacity overload at horizon 198. An independent histogram recurrence reproduces both complete window digests. The result concerns these fixed instruction and scratch bindings with the retained memory chronology. [Endpoint and solver receipt](endpoint-layout-receipt.json)
 
+### Refining the 199–201 gap
+
+At horizon 199, ten saturated VALU intervals exclude other VALUs from their slots and remove 578 issue dates. Propagating the original precedence edges removes another 3,709 dates. Forty mandatory LOADs then fit only in ticks 35–53, which have 38 slots. Independent replay uses ordinary Python date sets to check the ten saturations, every retained precedence, and the named terminal LOAD cohort. This raises the certified two-arm floor to 200 for the same fixed scratch bindings and memory chronology. The 201 witness remains the upper bound.
+
+At horizon 200 the root domains have no saturated resource interval, leaving 39,626 dates. The single bounded split tests whether LOAD issue 2942 starts by tick 152. The selected LOAD window 147–152 has eight compulsory jobs and 12 slots. Both complementary cases survive. The early case removes 545 more dates beyond its assumption and the late case removes one. The union recovers the original dates. Keeping the actual conditional restrictions gives 149 guarded date rows in an otherwise exact fixed-resource interval model.
+
+| Horizon 200 formulation | Status | Actual deterministic time | Branches |
+| --- | --- | ---: | ---: |
+| Prior direct intervals with proved windows | UNKNOWN | 2.00002 | 63,184 |
+| Boolean issue thresholds | UNKNOWN | 2.00181 | 0 |
+| Hall domains with a single guarded split | UNKNOWN | 2.00195 | 111,810 |
+
+The Boolean model uses one literal for each date threshold inside a proved issue window. Each precedence becomes a family of literal implications. Each resource charges the unique transition for every issue. This represents the same fixed schedules, and its 116,175 rows spend the measured H200 budget before any branch. The Hall model retains all resources and edges with 25,728 rows. The guarded split allows branching but still yields neither a witness nor refutation. [Proof transcript](hall-layout-certificate.jsonl)
+
 ## Charged physical work
 
 | Issue owner | Change in ALU-equivalent lanes | LOAD | STORE | FLOW |
@@ -217,6 +231,18 @@ PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/endpo
   short-chain.kernel.json 199 200 --out feasibility --budget 2
 PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/verify_endpoint_windows.py \
   short-original.kernel.json short-chain.kernel.json
+```
+
+Run the threshold model, Hall experiment and independent certificate replay on the same records tape as follows.
+
+```sh
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/order_encoding.py \
+  short-chain.kernel.json 199 200 --out thresholds --budget 2
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/hall_encoding.py \
+  short-chain.kernel.json 199 200 --out hall --split --budget 2
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/verify_hall_encoding.py \
+  short-chain.kernel.json docs/research/ordinary-record-chain/hall-layout-certificate.jsonl
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/check_encodings.py
 ```
 
 The census takes the native kernel and corresponding native SSA at the
