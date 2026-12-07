@@ -264,7 +264,7 @@ fn nominal_nonzero_with_a_zero_encoding_cannot_supply_a_predicate_lane() {
 
     let mut ctx = fixture(Engine::Valu);
     assert_eq!(super::semantic_splat::offer(&mut ctx, &[]).unwrap(), CASES);
-    let select = ctx.alt_groups[0].implementations[0]
+    let select = ctx.alt_groups[0].implementations[1]
         .ops
         .iter()
         .find(|op| op.opcode == Opcode::AlternatingSplat)
@@ -277,7 +277,7 @@ fn nominal_nonzero_with_a_zero_encoding_cannot_supply_a_predicate_lane() {
     def.srcs = vec![Operand::Imm(64)];
     def.produces_constant = Some(64);
     def.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::Sub { a_value: 1, b_value: 1 }]);
-    ctx.ops.extend(ctx.alt_groups[0].implementations[0].ops.iter().cloned());
+    ctx.ops.extend(ctx.alt_groups[0].implementations[1].ops.iter().cloned());
     assert!(windows(&ctx.ops).is_err());
 }
 
