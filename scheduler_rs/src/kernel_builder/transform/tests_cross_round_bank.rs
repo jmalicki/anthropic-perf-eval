@@ -459,3 +459,341 @@ fn scalar_bank_rejects_a_counterfeit_tag_named_only_by_the_rewrite() {
     assert_eq!(ctx.transform_sites.iter().find(|(name, _)| name == "packet-grandchild-bank").unwrap().1, 0);
     replay(&ctx);
 }
+
+#[test]
+fn selected_payload_bank_releases_scalar_stores() {
+    use crate::kernel_builder::config::TransformKind;
+    for rows in [0, SPREAD_ROWS] {
+        let mut counts = Vec::new();
+        for (groups, register) in [(0, 0), (1, 0), (0, 1)] {
+            let mut ctx = fixture_with_spread(rows);
+            ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+            ctx.config.compiler.packet_bank_payload_select_groups = (0..groups).collect();
+            ctx.config.compiler.packet_bank_register_select_groups = (0..register).collect();
+            ctx.run_greedy_pipeline(true).unwrap();
+            if register == 0 {
+                verify_shared_reload(&ctx);
+            }
+            replay_spread(&ctx, rows);
+            let ops = ctx.lowered_ops.as_ref().unwrap();
+            let count = |engine| ops.iter().filter(|op| op.engine == engine).count();
+            counts.push((count(Engine::Store), count(Engine::Alu) + 8 * count(Engine::Valu), count(Engine::Flow)));
+            eprintln!("selected payload groups={groups} register={register} rows={rows} {}", metrics(&ctx));
+        }
+        assert_eq!(counts[0].0, counts[1].0 + 16);
+        assert_eq!(counts[0].1, counts[1].1);
+        assert_eq!(counts[0].2 + 14, counts[1].2);
+        assert_eq!(counts[0].0, counts[2].0 + 32);
+    }
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+#[ignore = "matched deterministic source comparison"]
+fn matched_scalar_payload_bank_routes() {
+    use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, MakespanRows};
+    use crate::kernel_builder::config::TransformKind;
+    use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+
+    for rows in [0, SPREAD_ROWS] {
+        for (memory, register, joint) in [(0, 0, false), (1, 0, false), (0, 1, false), (0, 0, true)] {
+            let mut ctx = fixture_with_spread(rows);
+            ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+            ctx.config.compiler.packet_bank_payload_select_groups = (0..memory).collect();
+            ctx.config.compiler.packet_bank_register_select_groups = (0..register).collect();
+            let mut config = CpSatPipelineConfig {
+                deterministic_time_limit: Some(2.0),
+                force_zero_gap: true,
+                const_choice_mode: ConstChoiceMode::ForceLoad,
+                ..Default::default()
+            };
+            config.tuning.packet_payload_choice = joint.then_some(0);
+            config.tuning.workers = 1;
+            config.tuning.random_seed = Some(0);
+            config.tuning.objective = CpsatObjective::Makespan;
+            config.tuning.makespan_rows = if joint { MakespanRows::Floor } else { MakespanRows::Static };
+            config.tuning.greedy_alap_slack = None;
+            ctx.config.cpsat = Some(config);
+            ctx.run_cpsat_pipeline(true).unwrap();
+            replay_spread(&ctx, rows);
+            let extra = ctx.cpsat_extra.as_ref().unwrap();
+            let (stats, status) = extra.solve.as_ref().unwrap();
+            eprintln!(
+                "arm memory={memory} register={register} joint={joint} spread={rows} {} bound={:?} {status:?} dtime={}",
+                metrics(&ctx),
+                extra.lb_cycles,
+                stats.deterministic_time
+            );
+        }
+    }
+}
+
+#[test]
+fn packet_payload_route_refuses_unavailable_and_overlapping_ordinals() {
+    use crate::kernel_builder::config::TransformKind;
+    for (memory, registers) in [(vec![1], vec![]), (vec![0], vec![0]), (vec![], vec![0, 0])] {
+        let mut ctx = fixture_with_spread(0);
+        ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+        ctx.config.compiler.packet_bank_payload_select_groups = memory;
+        ctx.config.compiler.packet_bank_register_select_groups = registers;
+        let reason = ctx.run_greedy_pipeline(true).unwrap_err();
+        assert!(reason.contains("ordinal"), "{reason}");
+    }
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packet_payload_offer_rejects_faults_added_after_the_bank_lease() {
+    use crate::kernel_builder::config::TransformKind;
+    use crate::types::SsaOp;
+
+    for memory_fault in [false, true] {
+        let mut ctx = fixture();
+        ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+        ctx.run_greedy_pipeline(true).unwrap();
+        let reload = ctx.ops.iter().position(|op| op.packet_bank_predicates.is_some()).unwrap();
+        let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let dest = VReg::scalar(ctx.vreg_count);
+        ctx.vreg_count += 1;
+        if memory_fault {
+            let mut load = SsaOp::new(
+                id + 1,
+                Engine::Load,
+                Opcode::Load,
+                Some(VReg::scalar(ctx.vreg_count)),
+                vec![Operand::VReg(dest)],
+            );
+            ctx.vreg_count += 1;
+            // A nominally disjoint footprint cannot prove the physical address.
+            load.mem_loc = Some(MemLocation::word(MemRegion::Tree, 4000));
+            let pointer = SsaOp::new(id, Engine::Load, Opcode::Const, Some(dest), vec![Operand::Imm(4000)]);
+            ctx.ops.splice(reload + 1..reload + 1, [pointer, load]);
+        } else {
+            let zero = Operand::VReg(ctx.zero_vreg.unwrap());
+            let div = SsaOp::new(id, Engine::Alu, Opcode::Div, Some(dest), vec![zero.clone(), zero]);
+            ctx.ops.insert(reload + 1, div);
+        }
+        let reason = super::packet_payload_choice::offer(&mut ctx, 0, 0).unwrap_err();
+        let expected =
+            if memory_fault { "may access memory out of bounds" } else { "may stop before a temporary restore" };
+        assert!(reason.contains(expected), "{reason}");
+        assert!(ctx.alt_groups.is_empty());
+    }
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packet_payload_offer_checks_actual_observers_and_exact_restores() {
+    use crate::kernel_builder::config::TransformKind;
+    use crate::types::{MemOffset, SsaOp};
+
+    for add_observer in [true, false] {
+        let mut ctx = fixture();
+        ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+        ctx.run_greedy_pipeline(true).unwrap();
+        let reload = ctx.ops.iter().position(|op| op.packet_bank_predicates.is_some()).unwrap();
+        if add_observer {
+            let ptr = ctx.ops[reload].srcs[0].clone();
+            let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+            let mut reader = SsaOp::new(id, Engine::Load, Opcode::Load, Some(VReg::scalar(ctx.vreg_count)), vec![ptr]);
+            ctx.vreg_count += 1;
+            // View the actual bank while disguising the metadata as disjoint.
+            reader.mem_loc = Some(MemLocation::word(MemRegion::Tree, 0));
+            ctx.ops.insert(reload + 1, reader);
+        } else {
+            let first_routed_store = &ctx.ops[reload - 3 * VLEN];
+            let loc = first_routed_store.mem_loc.unwrap();
+            let MemOffset::Pair { second, .. } = loc.offset else { panic!("expected routed bank STORE") };
+            let sink = MemLocation::block(loc.region, second, VLEN as u32);
+            let restore =
+                ctx.ops.iter().rposition(|op| op.opcode == Opcode::Vstore && op.mem_loc == Some(sink)).unwrap();
+            let other = ctx
+                .ops
+                .iter()
+                .find(|op| {
+                    op.opcode == Opcode::Vstore
+                        && op.mem_loc == Some(MemLocation::block(MemRegion::Values, 0, VLEN as u32))
+                })
+                .unwrap();
+            ctx.ops[restore].srcs[0] = other.srcs[0].clone();
+        }
+        let reason = super::packet_payload_choice::offer(&mut ctx, 0, 0).unwrap_err();
+        let expected =
+            if add_observer { "unauthenticated packet bank footprint" } else { "lacks a definite physical restore" };
+        assert!(reason.contains(expected), "{reason}");
+        assert!(ctx.alt_groups.is_empty());
+    }
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packet_payload_offer_preserves_independently_observed_reload() {
+    use crate::kernel_builder::config::TransformKind;
+
+    let mut ctx = fixture();
+    ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+    ctx.run_greedy_pipeline(true).unwrap();
+    let reload = ctx.ops.iter_mut().find(|op| op.packet_bank_predicates.is_some()).unwrap();
+    reload.trace_id = Some("the bank reload is observable".into());
+    let reason = super::packet_payload_choice::offer(&mut ctx, 0, 0).unwrap_err();
+    assert!(reason.contains("independent observation"), "{reason}");
+    assert!(ctx.alt_groups.is_empty());
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+#[ignore = "matched native packed XOR choice controls"]
+fn matched_packed_xor_register_choice_late_common() {
+    check_packed_xor_register_choice(false);
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+#[ignore = "matched native packed XOR choice controls"]
+fn matched_packed_xor_register_choice_late_predicate() {
+    check_packed_xor_register_choice(true);
+}
+
+#[cfg(feature = "cpsat")]
+fn packed_xor_register_fixture(late_predicate: bool, packet_source: bool) -> PipelineContext {
+    let mut e = SsaEmitContext::new();
+    e.reserve_zero_vreg();
+    let input = header(&mut e, 4);
+    let output = header(&mut e, 6);
+    let a = load(&mut e, input, MemRegion::Tree, 0);
+    let b = load(&mut e, output, MemRegion::Values, 0);
+    let one = e.emit_const_choice(1);
+    let one = e.emit_vbroadcast(one);
+    let mut chain = b;
+    for _ in 0..16 {
+        chain = e.emit_valu(Opcode::Add, chain, a);
+    }
+    let predicate = e.emit_valu(Opcode::And, if late_predicate { chain } else { b }, one);
+    let a_lanes = e.decompose_vector(a);
+    let a_lanes = if packet_source {
+        let packets = std::array::from_fn(|_| load(&mut e, input, MemRegion::Tree, 0));
+        let views = packets.map(|v| e.decompose_vector(v));
+        let observed = e.emit_demanded_packet_select(predicate, packets, 0, false);
+        let kept = e.decompose_vector(observed)[0];
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
+        e.emit_store(output, kept);
+        let mut fields = a_lanes;
+        fields[1] = views[0][0]; // A surviving field: scalar XOR can read it; scalar FLOW cannot.
+        fields
+    } else {
+        a_lanes
+    };
+    let b_lanes = e.decompose_vector(b);
+    let common = if late_predicate { b_lanes.clone() } else { e.decompose_vector(chain) };
+    let mut arms = Vec::new();
+    for fields in [&a_lanes, &b_lanes] {
+        let (pack, lanes) = e.fresh_vector_group();
+        for i in 0..VLEN {
+            e.emit_alu_into(Opcode::Xor, common[i], fields[(i + 1) % VLEN], lanes[i]);
+        }
+        arms.push(pack);
+    }
+    let result = e.emit_select_choice(predicate, arms[0], arms[1]);
+    e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
+    e.emit_vstore(output, result);
+    context(e)
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packed_xor_choice_rejects_unaligned_lanes_or_an_unproved_fma_predicate() {
+    use crate::cpsat_scheduler::SelectChoiceMode;
+    let offer =
+        |ctx: &mut PipelineContext| super::packed_xor_choice::offer(ctx, 0, &mut vec![], SelectChoiceMode::Optimize);
+    let mut control = packed_xor_register_fixture(false, false);
+    offer(&mut control).unwrap();
+    let mut malformed = packed_xor_register_fixture(false, false);
+    let predicate = malformed.ops.iter_mut().find(|op| op.opcode == Opcode::And).unwrap();
+    predicate.opcode = Opcode::Or;
+    assert!(offer(&mut malformed).unwrap_err().contains("proven bit"));
+    let mut misaligned = packed_xor_register_fixture(false, false);
+    let select = misaligned.ops.iter().find(|op| op.opcode == Opcode::SelectChoice).unwrap();
+    let upper = select.srcs[1].as_vreg().unwrap();
+    misaligned.vector_group_lanes.get_mut(&upper).unwrap().swap(0, 1);
+    assert!(offer(&mut misaligned).unwrap_err().contains("missing eligible"));
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packed_xor_preserves_packet_ownership_and_conditional_order() {
+    use crate::cpsat_scheduler::SelectChoiceMode;
+    let offer =
+        |ctx: &mut PipelineContext| super::packed_xor_choice::offer(ctx, 0, &mut vec![], SelectChoiceMode::Optimize);
+    let mut packet = packed_xor_register_fixture(false, true);
+    crate::kernel_builder::packet_select::scratch_edges(&packet.ops, &packet.vector_group_lanes).unwrap();
+    assert!(offer(&mut packet).unwrap_err().contains("missing eligible"));
+
+    for fault in 0..4 {
+        let mut ctx = packed_xor_register_fixture(false, false);
+        let site = ctx.ops.iter().position(|op| op.opcode == Opcode::SelectChoice).unwrap();
+        let xor = ctx.ops.iter().position(|op| op.opcode == Opcode::Xor).unwrap();
+        let xor_id = ctx.ops[xor].id;
+        let upper = ctx.ops[site].srcs[1].as_vreg().unwrap();
+        match fault {
+            0 => ctx.ops[site].live_out = true,
+            1 => {
+                // Giving the assembled arm a vector definition changes the source of its words.
+                let mut def = ctx.ops.iter().find(|op| op.opcode == Opcode::Vbroadcast).unwrap().clone();
+                def.id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+                def.dest = Some(upper);
+                ctx.ops.insert(xor, def);
+            }
+            2 => {
+                ctx.ops.last_mut().unwrap().vselect_only_deps.insert(xor_id);
+            }
+            _ => {
+                ctx.ops[xor].fma_only_deps.insert(0);
+            }
+        }
+        assert!(offer(&mut ctx).is_err());
+        assert!(ctx.alt_groups.is_empty());
+    }
+}
+
+#[cfg(feature = "cpsat")]
+fn check_packed_xor_register_choice(late_predicate: bool) {
+    use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, MakespanRows};
+    use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+    let mut ctx = packed_xor_register_fixture(late_predicate, false);
+    let mut cfg = CpSatPipelineConfig {
+        deterministic_time_limit: Some(2.0),
+        force_zero_gap: true,
+        const_choice_mode: ConstChoiceMode::ForceLoad,
+        ..Default::default()
+    };
+    cfg.tuning.workers = 1;
+    cfg.tuning.random_seed = Some(0);
+    cfg.tuning.greedy_alap_slack = None;
+    cfg.tuning.objective = CpsatObjective::Makespan;
+    cfg.tuning.makespan_rows = MakespanRows::Floor;
+    cfg.tuning.packed_xor_choice = Some(0);
+    ctx.config.cpsat = Some(cfg);
+    ctx.run_cpsat_pipeline(true).unwrap();
+    for tree in [7usize, 8] {
+        for salt in [17u32, 0x9000_0052] {
+            let mut memory: Vec<_> = (0..96u32).map(|x| x.wrapping_mul(0x9e3779b1).wrapping_add(salt)).collect();
+            memory[4] = tree as u32;
+            memory[5] = 40;
+            memory[6] = 64;
+            let mut expected = memory.clone();
+            for i in 0..VLEN {
+                let chain = memory[64 + i].wrapping_add(memory[tree + i].wrapping_mul(16));
+                let pred = if late_predicate { chain } else { memory[64 + i] };
+                let common = if late_predicate { memory[64 + i] } else { chain };
+                expected[64 + i] = common ^ memory[(if pred & 1 != 0 { tree } else { 64 }) + (i + 1) % VLEN];
+            }
+            replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut memory);
+            assert_eq!(memory, expected);
+        }
+    }
+    eprintln!(
+        "late_predicate={late_predicate} {} bound={:?}",
+        metrics(&ctx),
+        ctx.cpsat_extra.as_ref().unwrap().lb_cycles
+    );
+}

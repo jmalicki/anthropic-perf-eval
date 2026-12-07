@@ -1899,7 +1899,7 @@ impl SsaTickTockKernelBuilder {
         } else {
             vec![]
         };
-        let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
+
 
         // Window optimality probe (analysis only; CPSAT_WINDOW_PROBE=spec.json): instead of the
         // whole-program solve, re-optimise windows of the warm start with everything outside
@@ -1913,6 +1913,10 @@ impl SsaTickTockKernelBuilder {
                 return Err(error);
             }
         };
+        if window_probe_spec.is_none() && ctx.ops.iter().any(|op| op.parallel_mux_choice) {
+            let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            crate::kernel_builder::transform::collected_field_select::offer_groups(&mut ctx, reserved);
+        }
         if cpsat_config.tuning.boolean_select_fma {
             if window_probe_spec.is_some() {
                 return Err(KernelBuilderError::Other(
@@ -1943,6 +1947,21 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if let Some(ordinal) = cpsat_config.tuning.packed_xor_choice {
+            if window_probe_spec.is_none() {
+                crate::kernel_builder::transform::packed_xor_choice::offer(&mut ctx, ordinal, &mut cse_groups, cpsat_config.select_choice_mode).map_err(KernelBuilderError::Other)?;
+                ctx.transform_sites.push(("packed-xor-choice".into(), 1));
+            }
+        }
+        if let Some(ordinal) = cpsat_config.tuning.packet_payload_choice {
+            if window_probe_spec.is_none() {
+                let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+                crate::kernel_builder::transform::packet_payload_choice::offer(&mut ctx, ordinal, first_vreg)
+                    .map_err(KernelBuilderError::Other)?;
+                ctx.transform_sites.push(("packet-payload-choice".into(), 1));
+            }
+        }
+        let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
         if cpsat_config.tuning.unit_fma_choice && window_probe_spec.is_none() {
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(&mut ctx, first_vreg)
@@ -1969,6 +1988,15 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("supplied-affine-select".into(), count));
         }
+        if cpsat_config.tuning.cursor_mask_choice && window_probe_spec.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer_cursor_masks(&mut ctx, &cse_groups, shift_hints)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("cursor-mask-choice".into(), count));
+        }
+        if cpsat_config.tuning.compact_child_staging && window_probe_spec.is_none() && cse_groups.is_empty() {
+            let count = crate::kernel_builder::transform::child_staging::offer(&mut ctx);
+            ctx.transform_sites.push(("compact-child-staging-choice".into(), count));
+        }
         if cpsat_config.tuning.resident_scalar_const
             && window_probe_spec.is_none()
             && cse_groups.is_empty()
@@ -1977,6 +2005,20 @@ impl SsaTickTockKernelBuilder {
             let count = crate::kernel_builder::transform::resident_scalar_const::offer(&mut ctx, &greedy_hints)
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("resident-scalar-const".into(), count));
+        }
+
+        if cpsat_config.tuning.constant_materialization && window_probe_spec.is_none() {
+            let spec = &self.config.spec;
+            let mut header = [None; crate::types::VLEN];
+            for (word, value) in [spec.rounds, spec.n_nodes, spec.batch_size, spec.forest_height].into_iter().enumerate() {
+                header[word] = u32::try_from(value).ok();
+            }
+            let layout = super::transform::values::MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
+            let count = super::transform::constant_materialization::offer(
+                &mut ctx, &header, layout, &cse_groups, shift_hints,
+            )
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("constant-materialization".into(), count));
         }
 
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
