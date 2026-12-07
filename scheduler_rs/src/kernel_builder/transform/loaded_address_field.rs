@@ -119,18 +119,9 @@ fn find_address_pack(program: &SsaProgram, layout: MemoryLayout) -> Result<Optio
     if packets.is_empty() {
         return Ok(None);
     }
-    // Address equality must hold for every physical constant implementation.
-    // A nominal tag alone cannot establish the word loaded into the field.
-    let (literals, _) = super::values::safe_literals(&graph, program.zero_vreg.is_some(), &Default::default());
-    let uniform = ValueFacts::uniform_words(&graph, program.zero_vreg);
-    if program.ops.iter().any(|op| {
-        op.vector_const_alternatives.is_some()
-            || (matches!(op.opcode, Opcode::Const | Opcode::ConstChoice)
-                && op.dest.is_none_or(|dest| !literals.contains_key(&dest)))
-            || op.produces_constant.is_some_and(|tag| {
-                op.dest.and_then(|dest| uniform.value(&graph, dest)).map(|value| value as u32) != Some(tag as u32)
-            })
-    }) {
+    // The address proof uses the SSA literal, so every physical spelling
+    // and named supplier must produce that same machine word.
+    if !super::constant_proofs::authentic_constant_words(&graph, program.zero_vreg) {
         return Err("cannot authenticate physical literal suppliers for loaded address equality".into());
     }
     let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
@@ -533,6 +524,81 @@ mod tests {
                 (input, expected)
             })
         })
+    }
+
+    #[test]
+    fn declines_vector_address_reuse_for_a_mismatched_physical_literal() {
+        use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
+        use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
+        use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
+        use crate::types::{AluDeriveInfo, ConstChoiceEncoding, ConstEncoding, SlotVal};
+
+        let mut source = fixture(Fixture::Equal);
+        let id_of = |word| source.ops.iter().find(|op| op.produces_constant == Some(word)).unwrap().id;
+        let (offset_id, left_op_id, right_op_id) = (id_of(56), id_of(48), id_of(1));
+        assert!(left_op_id < offset_id && right_op_id < offset_id);
+        let offset = source.ops.iter_mut().find(|op| op.id == offset_id).unwrap();
+        let false_menu = ConstEncoding::Add { a_value: 48, b_value: 1 };
+        let menu = offset.const_alternatives.as_mut().unwrap();
+        assert!(!menu.contains(&false_menu));
+        menu.push(false_menu);
+
+        #[cfg(feature = "cpsat")]
+        {
+            let mut ctx = PipelineContext::new(clone_program(&source), comparison_config(false, true));
+            ctx.run_unplaced_pipeline(true).unwrap();
+            assert_eq!(offer_loaded_address_field(&mut ctx).unwrap(), 0);
+            assert!(ctx.alt_groups.is_empty());
+        }
+
+        let lower = |mut program: SsaProgram| {
+            // An explicit legal calendar keeps this control independent of
+            // whether a particular solve prefers the ALU spelling.
+            for (cycle, op) in program.ops.iter_mut().enumerate() {
+                op.cycle = cycle as i32;
+            }
+            let mut ctx = PipelineContext::new(program, PipelineConfig::default());
+            ctx.final_metrics.cycles = ctx.ops.len();
+            ctx.final_decisions.const_choice_encoding.insert(
+                offset_id,
+                ConstChoiceEncoding::AluDerive(AluDeriveInfo { left_op_id, right_op_id, opcode: Opcode::Add }),
+            );
+            ctx.run_pass(&AssignAddressesPass).unwrap();
+            ctx.run_pass(&LowerToOpsPass).unwrap();
+            let ops = ctx.lowered_ops.unwrap();
+            let issue =
+                ops.iter().find(|op| op.cycle == ctx.ops.iter().find(|op| op.id == offset_id).unwrap().cycle).unwrap();
+            assert_eq!(issue.engine, Engine::Alu);
+            assert_eq!(issue.slot[0], SlotVal::Str("+".into()));
+            ops
+        };
+
+        let original = lower(clone_program(&source));
+        let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
+        let (rewritten, report) = apply_loaded_address_field(source, layout).unwrap();
+        let candidate = lower(rewritten);
+        for (mut expected, _) in layouts() {
+            let tree = expected[4] as usize;
+            let indices = expected[5] as usize;
+            let values = expected[6] as usize;
+            let lane = (0..VLEN).find(|lane| expected[values + lane] & 3 == 1).unwrap();
+            let raw = expected[tree + 56];
+            let other = expected[tree + 49];
+            assert_ne!(raw, other);
+            let mut actual = expected.clone();
+            replay_lowered_fixture(&original, &mut expected);
+            replay_lowered_fixture(&candidate, &mut actual);
+            assert_eq!(expected[indices + 9], (tree + 49) as u32);
+            assert_eq!(expected[values + VLEN + lane], 101 ^ (tree + 49) as u32 ^ raw);
+            assert_eq!(
+                actual[values + VLEN + lane],
+                expected[values + VLEN + lane],
+                "rebound gather changed Tree+56 to Tree+49 on header {tree}"
+            );
+            assert_eq!(actual, expected);
+        }
+        assert_eq!(report.n_sites(), 0);
+        assert!(report.refused.unwrap().contains("literal suppliers"));
     }
 
     #[test]
