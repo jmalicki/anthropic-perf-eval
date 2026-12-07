@@ -16,13 +16,15 @@ from . import dispatch_rungs as rung
 CONTROL = {"jump", "jump_indirect", "cond_jump", "cond_jump_rel", "halt", "pause"}
 
 
-def fixture(name, groups, *, layout, case_origin=None):
+def fixture(name, groups, *, layout, case_origin=None, record_fields=(0, 1, 2)):
     """Build a canonical rung with fixed addresses and resident background constants."""
     header = rung.LAYOUT_HEADERS[layout]
     if name in ("native-chain", "native-chain-promoted"):
-        program = rung.build_native_chain(groups, mem_out=header[5], case_origin=case_origin)
+        program = rung.build_native_chain(
+            groups, mem_out=header[5], case_origin=case_origin, record_fields=record_fields
+        )
     elif name == "native-gather" and case_origin is None:
-        program = rung.build_native_gather(groups)
+        program = rung.build_native_gather(groups, record_fields=record_fields)
     else:
         raise ValueError("expected a native dispatch fixture (native-gather has no case_origin)")
     program = replace(
@@ -183,7 +185,11 @@ def _check_contract(program, layout):
 
 def _expected_issues(program, groups, layout, background, source_program):
     source = fixture(program.name, groups, layout=layout) if source_program is None else source_program
-    if source.ports != program.ports or source.workspace != program.workspace:
+    if (source.ports, source.workspace, source.record_fields) != (
+        program.ports,
+        program.workspace,
+        program.record_fields,
+    ):
         raise ValueError("program changed its source fixture ports or workspace")
     if source_program is not None and source.constants != program.constants:
         raise ValueError("program changed its source fixture constants")
@@ -281,8 +287,9 @@ def _expectations(program, groups, background, memory, scratch):
             a, b, c = (scratch[incoming[name] + lane] for name in ("b0", "b1", "b2"))
             record = scratch[rung.P_WORD] - 3 * (4 * a + 2 * b + c)
             outputs = program.ports[g]
-            reads["s", outputs["x"][lane]] = scratch[incoming["v"] + lane] ^ memory[record]
-            for field, name in ((1, "c1"), (2, "c2")):
+            root, left, right = program.record_fields
+            reads["s", outputs["x"][lane]] = scratch[incoming["v"] + lane] ^ memory[record + root]
+            for field, name in ((left, "c1"), (right, "c2")):
                 out = outputs[name][lane]
                 reads[out if isinstance(out, tuple) else ("s", out)] = memory[record + field]
     alu, valu, loads, flow = background
