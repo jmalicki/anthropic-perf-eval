@@ -1,0 +1,320 @@
+{
+  "base": "2f890af9fca12d5c8ba74824e2a24e27db1735b3",
+  "control_tape_sha256": "83332b75188f33a5676973f7df29c6116fb903e8df22c608f67f47e08ff8b644",
+  "independent_replay": [
+    {
+      "cycles": 290,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 290,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 290,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 290,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 290,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    {
+      "cycles": 289,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 289,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 289,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 289,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 289,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    }
+  ],
+  "independent_selection": {
+    "selected": "broadcast",
+    "trials": [
+      {
+        "arithmetic_lanes": 11811,
+        "budget_exceeded": false,
+        "cycles": 290,
+        "fixed_issue_floor": 245,
+        "issues": {
+          "alu": 75,
+          "flow": 160,
+          "load": 330,
+          "store": 12,
+          "valu": 1467
+        },
+        "name": "sum",
+        "peak_live_words": 677,
+        "transform_sites": {}
+      },
+      {
+        "arithmetic_lanes": 11748,
+        "budget_exceeded": false,
+        "cycles": 289,
+        "fixed_issue_floor": 244,
+        "issues": {
+          "alu": 68,
+          "flow": 160,
+          "load": 330,
+          "store": 12,
+          "valu": 1460
+        },
+        "name": "broadcast",
+        "peak_live_words": 669,
+        "transform_sites": {}
+      }
+    ]
+  },
+  "ordinary_native_selection": {
+    "selected": "sum",
+    "trials": [
+      {
+        "arithmetic_lanes": 52977,
+        "budget_exceeded": false,
+        "cycles": 932,
+        "fixed_issue_floor": 904,
+        "issues": {
+          "alu": 9617,
+          "flow": 845,
+          "load": 1660,
+          "store": 1087,
+          "valu": 5420
+        },
+        "name": "sum",
+        "peak_live_words": 1402,
+        "transform_sites": {
+          "affine-packet-address": 32,
+          "cancel-xor-masks": 32,
+          "coalesce-loads": 1,
+          "hash-tail-fold": 32,
+          "header-read": 3,
+          "pack-xor": 32,
+          "pack-xor-strided": 64,
+          "packet-address-mixed": 32,
+          "packet-address-reuse": 64,
+          "packet-grandchild-bank": 32,
+          "pointer-increments": 73,
+          "pure-cse": 34,
+          "vector-constants": 8
+        }
+      },
+      {
+        "arithmetic_lanes": 52950,
+        "budget_exceeded": false,
+        "cycles": 932,
+        "fixed_issue_floor": 902,
+        "issues": {
+          "alu": 9654,
+          "flow": 845,
+          "load": 1660,
+          "store": 1087,
+          "valu": 5412
+        },
+        "name": "broadcast",
+        "peak_live_words": 1407,
+        "transform_sites": {
+          "affine-packet-address": 32,
+          "cancel-xor-masks": 32,
+          "coalesce-loads": 1,
+          "hash-tail-fold": 32,
+          "header-read": 3,
+          "pack-xor": 32,
+          "pack-xor-strided": 64,
+          "packet-address-mixed": 32,
+          "packet-address-reuse": 64,
+          "packet-grandchild-bank": 32,
+          "pointer-increments": 73,
+          "pure-cse": 34,
+          "vector-constants": 8
+        }
+      }
+    ]
+  },
+  "ordinary_physical_selection": {
+    "selected": "broadcast",
+    "trials": [
+      {
+        "arithmetic_lanes": 52977,
+        "budget_exceeded": false,
+        "cycles": 932,
+        "fixed_issue_floor": 904,
+        "issues": {
+          "alu": 9617,
+          "flow": 845,
+          "load": 1660,
+          "store": 1087,
+          "valu": 5420
+        },
+        "name": "sum",
+        "peak_live_words": 1402,
+        "selection_cycles": 929,
+        "transform_sites": {
+          "affine-packet-address": 32,
+          "cancel-xor-masks": 32,
+          "coalesce-loads": 1,
+          "hash-tail-fold": 32,
+          "header-read": 3,
+          "pack-xor": 32,
+          "pack-xor-strided": 64,
+          "packet-address-mixed": 32,
+          "packet-address-reuse": 64,
+          "packet-grandchild-bank": 32,
+          "pointer-increments": 73,
+          "pure-cse": 34,
+          "vector-constants": 8
+        }
+      },
+      {
+        "arithmetic_lanes": 52950,
+        "budget_exceeded": false,
+        "cycles": 932,
+        "fixed_issue_floor": 902,
+        "issues": {
+          "alu": 9654,
+          "flow": 845,
+          "load": 1660,
+          "store": 1087,
+          "valu": 5412
+        },
+        "name": "broadcast",
+        "peak_live_words": 1407,
+        "selection_cycles": 928,
+        "transform_sites": {
+          "affine-packet-address": 32,
+          "cancel-xor-masks": 32,
+          "coalesce-loads": 1,
+          "hash-tail-fold": 32,
+          "header-read": 3,
+          "pack-xor": 32,
+          "pack-xor-strided": 64,
+          "packet-address-mixed": 32,
+          "packet-address-reuse": 64,
+          "packet-grandchild-bank": 32,
+          "pointer-increments": 73,
+          "pure-cse": 34,
+          "vector-constants": 8
+        }
+      }
+    ]
+  },
+  "physical_proof": {
+    "cycles": [
+      932,
+      928
+    ],
+    "data_only": {
+      "drain": {
+        "deterministic_time": 0.00014403799999999998,
+        "maximum": 1860
+      },
+      "floor": 885,
+      "memory_edges": 0,
+      "startup": {
+        "deterministic_time": 0.0020838840000000016,
+        "maximum": 1868
+      },
+      "weighted_arithmetic": 52950,
+      "width": 32
+    },
+    "postpass": {
+      "drain": {
+        "deterministic_time": 0.003391188199999829,
+        "maximum": 1052
+      },
+      "floor": 898,
+      "memory_edges": 8378,
+      "startup": {
+        "deterministic_time": 0.0015098470000000014,
+        "maximum": 1868
+      },
+      "weighted_arithmetic": 52950,
+      "width": 32
+    },
+    "result": "c4041392b90c37ab733d6f761440a95727f88a09bbc0b6d87306e14f425133f6",
+    "schedule_ssa_sha256": "141347a9df8bef1a7fd83f3e9931e05f6f35032139e45f3d3741abedfc35102a",
+    "source": "8770b11934f84878981abc47919460ae155c0b6aed7941347bdb76b9a24da953",
+    "symbolic": [
+      {
+        "final_words": 504,
+        "header": 7,
+        "loads": 13065,
+        "stores": 1528
+      },
+      {
+        "final_words": 504,
+        "header": 8,
+        "loads": 13065,
+        "stores": 1528
+      }
+    ]
+  },
+  "selected_tape_sha256": "b83a4d15eb38717fee3e0da6060b99514bb21dfb5bc6e87aae448f6149eb17e3",
+  "ties": {
+    "selected": "sum",
+    "trials": [
+      {
+        "arithmetic_lanes": 2465,
+        "budget_exceeded": false,
+        "cycles": 139,
+        "fixed_issue_floor": 58,
+        "issues": {
+          "alu": 57,
+          "flow": 58,
+          "load": 58,
+          "store": 4,
+          "valu": 301
+        },
+        "name": "sum",
+        "peak_live_words": 358,
+        "transform_sites": {}
+      },
+      {
+        "arithmetic_lanes": 2402,
+        "budget_exceeded": false,
+        "cycles": 139,
+        "fixed_issue_floor": 58,
+        "issues": {
+          "alu": 50,
+          "flow": 58,
+          "load": 58,
+          "store": 4,
+          "valu": 294
+        },
+        "name": "broadcast",
+        "peak_live_words": 358,
+        "transform_sites": {}
+      }
+    ]
+  }
+}

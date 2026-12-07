@@ -328,10 +328,29 @@ def main():
 
     output_json_path = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
     start_time = time.time()
+    scoring = {}
+    if (
+        args.auto_cached_pair_high
+        and args.use_greedy
+        and args.physical_scratch_retime
+        and not relaxed
+        and not (
+            args.physical_operand_sharing is not None
+            or args.scalar_issue_dtime is not None
+            or args.physical_dead_store_producers
+            or args.physical_partial_splats
+        )
+    ):
+        def score_cached_pair_high(tape, cycles):
+            _, stage = retime_physical_scratch(tape, args)
+            return cycles + stage["after"] - stage["before"] if stage else cycles
+
+        scoring["cached_pair_high_score"] = score_cached_pair_high
     instrs, stats = build_kernel_with_args(
         args,
         verbose=verbose,
         output_json=output_json_path,
+        **scoring,
     )
     build_time = time.time() - start_time
     restricted = (getattr(args, "choice_restrictions", None) or {})

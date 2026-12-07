@@ -106,7 +106,7 @@ def test_unplaceable_packet_window_keeps_original(options, monkeypatch):
     assert selected["packet_groups"] == base["packet_groups"]
 
 
-@pytest.mark.parametrize("policy", ["auto_packet_band", "auto_xor_masks"])
+@pytest.mark.parametrize("policy", ["auto_packet_band", "auto_xor_masks", "auto_cached_pair_high"])
 def test_automatic_layout_rejects_external_bound(options, policy):
     with pytest.raises(ValueError, match="makespan certificate from another emission"):
         args_to_build_kwargs(
@@ -144,3 +144,64 @@ def test_address_cover_without_a_live_bias_keeps_original(options):
     original, _ = scheduler_rs.build_tick_tock_kernel_ssa(**base)
     emitted, _ = scheduler_rs.build_tick_tock_kernel_ssa(**selected)
     assert emitted == original
+
+
+def test_cached_high_retains_original_on_tie(options, tmp_path):
+    settings = dict(options, forest_height=5, batch_size=32, rounds=5)
+    control, _ = build_kernel_with_args(**settings, verbose=False, use_git_sha=False)
+    path = tmp_path / "selected.json"
+    chosen, _ = build_kernel_with_args(
+        **settings, auto_cached_pair_high=True, verbose=False, use_git_sha=False, output_json=str(path)
+    )
+    saved = json.loads(path.read_text())["run_options"]
+    receipt = saved["auto_cached_pair_high"]
+    original, alternate = receipt["trials"]
+    assert original["name"] == saved["cached_pair_high"] == receipt["selected"] == "sum"
+    assert alternate["name"] == "broadcast"
+    assert alternate["arithmetic_lanes"] < original["arithmetic_lanes"]
+    assert alternate["cycles"] == original["cycles"]
+    assert chosen == control
+
+
+def test_cached_high_keeps_original_when_alternate_is_unplaceable(options, monkeypatch):
+    import scheduler_rs
+
+    from solver.ordinary_packet_layout import choose_cached_pair_high
+
+    base = args_to_build_kwargs(None, use_git_sha=False, forest_height=5, batch_size=32, rounds=5, **options)
+    native = scheduler_rs.build_tick_tock_kernel_ssa
+
+    def build(**kwargs):
+        assert kwargs["speculative_build"] is True
+        assert kwargs["export_error_json"] is False
+        if kwargs["cached_pair_high"] == "broadcast":
+            raise scheduler_rs.ScratchAllocationFailed("no contiguous value window")
+        return native(**kwargs)
+
+    monkeypatch.setattr(scheduler_rs, "build_tick_tock_kernel_ssa", build)
+    selected, receipt = choose_cached_pair_high(base)
+    assert receipt["selected"] == selected["cached_pair_high"] == base["cached_pair_high"]
+    assert receipt["trials"][1]["allocation_failed"]
+
+
+def test_cached_high_can_select_broadcast_on_an_independent_shape(options, tmp_path):
+    settings = dict(
+        options,
+        forest_height=6,
+        batch_size=96,
+        rounds=9,
+        greedy_priority="wavefront",
+        greedy_barriers="none",
+        enable_valu_shift=False,
+    )
+    path = tmp_path / "selected.json"
+    _, stats = build_kernel_with_args(
+        **settings, auto_cached_pair_high=True, verbose=False, use_git_sha=False, output_json=str(path)
+    )
+    saved = json.loads(path.read_text())["run_options"]
+    receipt = saved["auto_cached_pair_high"]
+    original, alternate = receipt["trials"]
+    assert original["cycles"] == 290
+    assert saved["cached_pair_high"] == receipt["selected"] == "broadcast"
+    assert alternate["cycles"] == stats["cycles"] == 289
+    assert alternate["peak_live_words"] < original["peak_live_words"]
