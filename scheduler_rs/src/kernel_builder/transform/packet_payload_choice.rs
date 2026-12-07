@@ -2,19 +2,24 @@
 
 use super::graph::SsaGraph;
 use super::temporary_memory::TemporaryMemory;
+use super::values::{Address, MemoryLayout, ValueFacts};
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::memory_deps::surviving_bank_edges;
 use crate::kernel_builder::pipeline::PipelineContext;
-use crate::types::{Engine, MemLocation, MemOffset, Opcode, Operand, SsaOp, VReg, VLEN};
-use std::collections::{BTreeSet, HashMap};
+use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
+use std::collections::{HashMap, HashSet};
 
-fn check_routing(ctx: &PipelineContext, index: usize, stores: &[SsaOp], p: VReg, q: VReg) -> Result<(), String> {
-    let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
-    if !graph.redefined().is_empty() {
-        return Err("packet bank choices require SSA".into());
-    }
-    let home = ctx.ops[index].mem_loc.ok_or("reload has no memory footprint")?;
+fn check_routing(
+    graph: &SsaGraph,
+    facts: &ValueFacts,
+    layout: &MemoryLayout,
+    reload: &SsaOp,
+    stores: &[SsaOp],
+    p: VReg,
+    q: VReg,
+) -> Result<[MemLocation; 2], String> {
+    let home = reload.mem_loc.ok_or("reload has no memory footprint")?;
     let MemOffset::Const(start) = home.offset else { return Err("nonconstant reload footprint".into()) };
     if home.width != VLEN as u32 {
         return Err("unexpected reload width".into());
@@ -62,7 +67,27 @@ fn check_routing(ctx: &PipelineContext, index: usize, stores: &[SsaOp], p: VReg,
     if region != home.region || bank0 != start || home.may_alias(&MemLocation::block(region, sink0, VLEN as u32)) {
         return Err("overlapping four-field destinations".into());
     }
-    let mut dirty = BTreeSet::new();
+    let word = match region {
+        MemRegion::Indices => layout.indices_word,
+        MemRegion::Values => layout.values_word,
+        _ => return Err("packet bank must be in an input or output array".into()),
+    };
+    let address = |value| facts.address(graph, value);
+    let check_vector = |vector, base| {
+        graph.group_lanes(vector).is_some_and(|lanes| {
+            lanes.len() == VLEN
+                && lanes
+                    .iter()
+                    .enumerate()
+                    .all(|(i, &lane)| address(lane) == Some(Address { word, offset: base + i as i64 }))
+        })
+    };
+    if !check_vector(bank, start)
+        || !check_vector(sink, sink0)
+        || reload.srcs.first().and_then(Operand::as_vreg).and_then(address) != Some(Address { word, offset: start })
+    {
+        return Err("packet bank or sink differs from its physical addresses".into());
+    }
     for (i, store) in stores.iter().enumerate() {
         let lane = (i % VLEN) as i64;
         let mut loc = MemLocation::word(region, start + lane);
@@ -72,32 +97,8 @@ fn check_routing(ctx: &PipelineContext, index: usize, stores: &[SsaOp], p: VReg,
         if store.mem_loc != Some(loc) {
             return Err("bank write footprint changed".into());
         }
-        dirty.extend([start + lane, sink0 + lane]);
     }
-    for op in &ctx.ops[index + 1..] {
-        if dirty.is_empty() {
-            break;
-        }
-        if op.opcode == Opcode::Pause {
-            return Err("bank content observable at a pause".into());
-        }
-        if !op.is_memory_op() {
-            continue;
-        }
-        let loc = op.mem_loc.ok_or("unknown memory observer")?;
-        if op.writes_memory() {
-            if loc.region == region && matches!(loc.offset, MemOffset::Const(_)) {
-                let (lo, hi) = loc.word_range();
-                dirty.retain(|offset| !(lo..hi).contains(offset));
-            }
-        } else if dirty.iter().any(|&word| loc.may_alias(&MemLocation::word(region, word))) {
-            return Err("bank or sink content read before a covering overwrite".into());
-        }
-    }
-    if !dirty.is_empty() {
-        return Err("bank or sink lacks a covering overwrite".into());
-    }
-    Ok(())
+    Ok([home, MemLocation::block(region, sink0, VLEN as u32)])
 }
 
 fn bank_fields(stores: &[SsaOp]) -> Result<Vec<VReg>, String> {
@@ -110,12 +111,20 @@ fn bank_fields(stores: &[SsaOp]) -> Result<Vec<VReg>, String> {
         .collect()
 }
 
-fn check_totality(ctx: &PipelineContext) -> Result<(), String> {
+fn check_totality(ctx: &PipelineContext, discard: usize) -> Result<(), String> {
     let compiler = &ctx.config.compiler;
     let (n_nodes, batch_size) = compiler
         .transform_n_nodes
         .zip(compiler.transform_batch_size)
         .ok_or("packet payload choices require a complete benchmark layout")?;
+    let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
+    if !graph.redefined().is_empty() {
+        return Err("packet bank choices require SSA".into());
+    }
+    let layout = MemoryLayout::problem_with_tree(n_nodes, batch_size);
+    let facts = ValueFacts::compute(&graph, ctx.zero_vreg, &layout, &[]);
+    let mut discarded = None;
+    let mut checked_routes = HashSet::new();
     let mut next_vreg = ctx.vreg_count;
     let mut fresh = |vector| {
         let id = next_vreg;
@@ -137,7 +146,12 @@ fn check_totality(ctx: &PipelineContext) -> Result<(), String> {
         };
         let stores = &ctx.ops[index.checked_sub(4 * VLEN).ok_or("short bank writes")?..index];
         let fields = bank_fields(stores)?;
-        check_routing(ctx, index, stores, p, q)?;
+        let spans = check_routing(&graph, &facts, &layout, op, stores, p, q)?;
+        let reload = analysis.len() - 1;
+        checked_routes.extend(reload - 4 * VLEN..=reload);
+        if index == discard {
+            discarded = Some((reload, spans));
+        }
         // Keep the physical reload in the bounds proof, but derive its result
         // from the same lane choices as its authenticated preceding writes.
         analysis.last_mut().unwrap().dest = Some(fresh(true));
@@ -173,8 +187,10 @@ fn check_totality(ctx: &PipelineContext) -> Result<(), String> {
         });
         emit(Opcode::Vselect, output, [q, chosen[1], chosen[0]]);
     }
-    TemporaryMemory::check_totality(&analysis, &groups, ctx.zero_vreg, n_nodes, batch_size)
-        .map_err(|rejection| rejection.0)
+    let memory = TemporaryMemory::check_totality(&analysis, &groups, ctx.zero_vreg, n_nodes, batch_size)
+        .map_err(|rejection| rejection.0)?;
+    let (reload, backing) = discarded.ok_or("missing discarded packet bank")?;
+    memory.check_restored_banks(&analysis, reload, backing, &checked_routes).map_err(|rejection| rejection.0)
 }
 
 pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) -> Result<(), String> {
@@ -200,10 +216,9 @@ pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) ->
     {
         return Err("bank stores are no longer contiguous plain writes".into());
     }
-    check_routing(ctx, index, stores, p, q)?;
     let zero = ctx.zero_vreg.ok_or("missing packet copy zero")?;
     let fields = bank_fields(stores)?;
-    check_totality(ctx)?;
+    check_totality(ctx, index)?;
     let inline_ops: Vec<_> = stores.iter().map(|op| op.id).chain([load.id]).collect();
     let mut next = ctx.vreg_count.max(reserved);
     let mut fresh = |vector: bool| {

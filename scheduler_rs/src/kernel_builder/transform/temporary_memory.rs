@@ -7,7 +7,7 @@
 //! every temporary word they read. Recompute the analysis after edits.
 //! As with other transforms, the supplied problem shape must describe the executing image.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use std::ops::Range;
 
@@ -34,6 +34,7 @@ struct Access {
     physical: Option<Range<i64>>,
     opcode: Opcode,
     footprint: Option<MemLocation>,
+    checked_pair: Option<[Range<i64>; 2]>,
     width: i64,
     address_reg: Option<crate::types::VReg>,
     writes: bool,
@@ -80,7 +81,7 @@ impl TemporaryMemory {
         zero: Option<VReg>,
         n_nodes: usize,
         batch_size: usize,
-    ) -> Result<(), Rejection> {
+    ) -> Result<Self, Rejection> {
         let memory = Self::analyze_with_bounds(ops, groups, zero, n_nodes, batch_size, true)?;
         let array_start = -memory.layout.n_nodes.unwrap();
         for access in &memory.accesses {
@@ -94,6 +95,56 @@ impl TemporaryMemory {
             if access.writes && physical.start < array_start {
                 return Err(Rejection(format!("op {} may change header pointers", ops[access.index].id)));
             }
+        }
+        Ok(memory)
+    }
+
+    /// For the bank being discarded, check actual possible reads and definite
+    /// restores. Trust a staged issue's narrower footprint only when the
+    /// caller authenticated its complete routed addresses.
+    pub(super) fn check_restored_banks(
+        &self,
+        ops: &[SsaOp],
+        reload: usize,
+        backing: [MemLocation; 2],
+        checked_routes: &HashSet<usize>,
+    ) -> Result<(), Rejection> {
+        let spans = backing.map(|location| annotated_span(&self.layout, location));
+        let [Some(bank), Some(sink)] = spans else {
+            return Err(Rejection("packet bank or sink is not a fixed physical span".into()));
+        };
+        let spans = [bank, sink];
+        let mut dirty: BTreeSet<_> = spans.iter().cloned().flatten().collect();
+        for access in &self.accesses {
+            let op = &ops[access.index];
+            let physical = access.physical.as_ref().ok_or_else(|| Rejection("missing bounded access".into()))?;
+            if !checked_routes.contains(&access.index)
+                && backing.iter().zip(&spans).any(|(&region, span)| !self.checked_footprint(access, region, span))
+            {
+                return Err(Rejection(format!("op {} has an unauthenticated packet bank footprint", op.id)));
+            }
+            if access.index <= reload || dirty.range(physical.clone()).next().is_none() {
+                continue;
+            }
+            if !access.writes {
+                return Err(Rejection(format!(
+                    "op {} can read packet bank or sink before definite restoration",
+                    op.id
+                )));
+            }
+            if physical.end - physical.start == access.width
+                && access
+                    .footprint
+                    .filter(|loc| matches!(loc.offset, MemOffset::Const(_)))
+                    .and_then(|loc| annotated_span(&self.layout, loc))
+                    .as_ref()
+                    == Some(physical)
+            {
+                dirty.retain(|offset| !physical.contains(offset));
+            }
+        }
+        if !dirty.is_empty() {
+            return Err(Rejection("packet bank or sink lacks a definite physical restore".into()));
         }
         Ok(())
     }
@@ -193,12 +244,40 @@ impl TemporaryMemory {
                     let start = layout.relative_to_indices(address)?;
                     Some(start..start.checked_add(width)?)
                 });
+            let checked_pair = (|| {
+                let loc = op.mem_loc?;
+                let MemOffset::Pair { first, second } = loc.offset else { return None };
+                let physical = physical.as_ref()?;
+                let addr = op.srcs.first()?.as_vreg()?;
+                let bound = bounds.as_ref()?.reg(addr)?;
+                let windows = [first, second]
+                    .map(|start| annotated_span(&layout, MemLocation::block(loc.region, start, loc.width)));
+                let [Some(first), Some(second)] = windows else { return None };
+                let windows = [first, second];
+                let nodes = layout.n_nodes?;
+                for header in [7, 8] {
+                    // Allow precise sparse footprints without treating their
+                    // convex hull as proof that an in-between word is touched.
+                    for word in bound.machine_words(&layout, header, 2)? {
+                        let start = i64::from(word) - nodes - header;
+                        let stop = start.checked_add(width)?;
+                        if start < physical.start
+                            || stop > physical.end
+                            || !windows.iter().any(|window| window.start <= start && stop <= window.end)
+                        {
+                            return None;
+                        }
+                    }
+                }
+                Some(windows)
+            })();
             accesses.push(Access {
                 index,
                 address,
                 physical,
                 opcode: op.opcode,
                 footprint: op.mem_loc,
+                checked_pair,
                 width,
                 address_reg: op.srcs.first().and_then(|s| s.as_vreg()),
                 writes: op.writes_memory(),
@@ -285,6 +364,10 @@ impl TemporaryMemory {
         let end = actual.end.min(bank.end);
         if first >= end {
             return true;
+        }
+        if let Some(windows) = &access.checked_pair {
+            return windows.iter().all(|window| window.end <= bank.start || window.start >= bank.end)
+                || access.footprint.is_some_and(|footprint| footprint.may_alias(&backing));
         }
         let Some(footprint) = access.footprint else {
             return false;

@@ -580,3 +580,47 @@ fn packet_payload_offer_rejects_faults_added_after_the_bank_lease() {
         assert!(ctx.alt_groups.is_empty());
     }
 }
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packet_payload_offer_checks_actual_observers_and_exact_restores() {
+    use crate::kernel_builder::config::TransformKind;
+    use crate::types::{MemOffset, SsaOp};
+
+    for add_observer in [true, false] {
+        let mut ctx = fixture();
+        ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+        ctx.run_greedy_pipeline(true).unwrap();
+        let reload = ctx.ops.iter().position(|op| op.packet_bank_predicates.is_some()).unwrap();
+        if add_observer {
+            let ptr = ctx.ops[reload].srcs[0].clone();
+            let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+            let mut reader = SsaOp::new(id, Engine::Load, Opcode::Load, Some(VReg::scalar(ctx.vreg_count)), vec![ptr]);
+            ctx.vreg_count += 1;
+            // View the actual bank while disguising the metadata as disjoint.
+            reader.mem_loc = Some(MemLocation::word(MemRegion::Tree, 0));
+            ctx.ops.insert(reload + 1, reader);
+        } else {
+            let first_routed_store = &ctx.ops[reload - 3 * VLEN];
+            let loc = first_routed_store.mem_loc.unwrap();
+            let MemOffset::Pair { second, .. } = loc.offset else { panic!("expected routed bank STORE") };
+            let sink = MemLocation::block(loc.region, second, VLEN as u32);
+            let restore =
+                ctx.ops.iter().rposition(|op| op.opcode == Opcode::Vstore && op.mem_loc == Some(sink)).unwrap();
+            let other = ctx
+                .ops
+                .iter()
+                .find(|op| {
+                    op.opcode == Opcode::Vstore
+                        && op.mem_loc == Some(MemLocation::block(MemRegion::Values, 0, VLEN as u32))
+                })
+                .unwrap();
+            ctx.ops[restore].srcs[0] = other.srcs[0].clone();
+        }
+        let reason = super::packet_payload_choice::offer(&mut ctx, 0, 0).unwrap_err();
+        let expected =
+            if add_observer { "unauthenticated packet bank footprint" } else { "lacks a definite physical restore" };
+        assert!(reason.contains(expected), "{reason}");
+        assert!(ctx.alt_groups.is_empty());
+    }
+}

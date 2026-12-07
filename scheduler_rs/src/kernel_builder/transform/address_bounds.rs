@@ -315,6 +315,9 @@ impl<'a> AddressBounds<'a> {
                         return Some(bound);
                     }
                 }
+                if let Some(bound) = self.vector_select_lane(vector, lane, 4) {
+                    return Some(bound);
+                }
             }
             return self.reg(vector);
         }
@@ -325,6 +328,30 @@ impl<'a> AddressBounds<'a> {
         let mut lanes = lanes.iter();
         let first = self.reg(*lanes.next()?)?;
         lanes.try_fold(first, |bound, &lane| bound.union(self.reg(lane)?))
+    }
+
+    /// Track the selected lane of an address vector. The complete vector hull
+    /// can fill the gap between a bank and sink, even though this lane picks
+    /// just its own word in either backing.
+    fn vector_select_lane(&self, vector: VReg, lane: usize, depth: usize) -> Option<Bound> {
+        if depth == 0 {
+            return None;
+        }
+        let def = self.graph.def_op(vector)?;
+        if !valid_operand_kinds(def) || def.opcode != Opcode::Vselect {
+            return None;
+        }
+        let arm = |source: &Operand| {
+            let value = source.as_vreg()?;
+            // On a decomposed vector, only use a lane with its own definition.
+            // An alias of a whole vector would otherwise re-enter this query.
+            let scalar = self.graph.group_lanes(value).and_then(|lanes| lanes.get(lane));
+            if let Some(&scalar) = scalar.filter(|&&reg| self.graph.def_index(reg).is_some()) {
+                return self.reg(scalar);
+            }
+            self.vector_select_lane(value, lane, depth - 1).or_else(|| self.reg(value))
+        };
+        arm(&def.srcs[1])?.union(arm(&def.srcs[2])?)
     }
 
     /// Stored-pointer bound of lane `lane` of load op `index` (docs/research/deep-pointer-word.md;
@@ -693,6 +720,11 @@ impl<'a> AddressBounds<'a> {
             Operand::Imm(_) => None,
         };
         match (op.engine, op.opcode, op.srcs.as_slice()) {
+            // A plain LOAD literal has only this machine encoding. Some late
+            // transforms leave it untagged because no ConstChoice names it.
+            (Engine::Load, Opcode::Const, [Operand::Imm(word)]) if valid_operand_kinds(op) => {
+                Some(Bound::integer(*word))
+            }
             (Engine::Flow, Opcode::AddImm, [base, Operand::Imm(step)]) => operand(base)?.add(Bound::integer(*step)),
             (Engine::Valu, Opcode::Vbroadcast, [src]) => operand(src),
             (Engine::Valu, Opcode::MultiplyAdd, [a, b, c]) => operand(a)?.product(operand(b)?)?.add(operand(c)?),
@@ -732,6 +764,61 @@ impl<'a> AddressBounds<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn untagged_plain_immediate_has_an_exact_address_bound() {
+        let plain = VReg::scalar(1);
+        let choice = VReg::scalar(2);
+        let imm = || vec![Operand::Imm(4_294_967_292)];
+        let ops = [
+            SsaOp::new(0, Engine::Load, Opcode::Const, Some(plain), imm()),
+            SsaOp::new(1, Engine::Load, Opcode::ConstChoice, Some(choice), imm()),
+        ];
+        let groups = HashMap::new();
+        let graph = SsaGraph::new(&ops, &groups);
+        let layout = MemoryLayout::problem_with_tree(2047, 256);
+        let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
+        assert_eq!(bounds.reg(plain).and_then(Bound::point), Some(-4));
+        assert!(bounds.reg(choice).is_none());
+    }
+
+    #[test]
+    fn routed_address_lane_is_not_the_hull_of_both_packs() {
+        let bank = VReg::vector(1);
+        let sink = VReg::vector(2);
+        let routed = VReg::vector(3);
+        let predicate = VReg::vector(4);
+        let groups: HashMap<_, Vec<_>> = [bank, sink, routed]
+            .into_iter()
+            .map(|v| (v, (0..VLEN as u32).map(|lane| VReg::scalar(v.id * VLEN as u32 + lane)).collect()))
+            .collect();
+        let mut ops = Vec::new();
+        for (vector, first) in [(bank, 12), (sink, 44)] {
+            for (lane, &dest) in groups[&vector].iter().enumerate() {
+                ops.push(SsaOp::new(
+                    ops.len(),
+                    Engine::Load,
+                    Opcode::Const,
+                    Some(dest),
+                    vec![Operand::Imm(first + lane as i64)],
+                ));
+            }
+        }
+        ops.push(SsaOp::new(
+            ops.len(),
+            Engine::Flow,
+            Opcode::Vselect,
+            Some(routed),
+            [predicate, bank, sink].into_iter().map(Operand::VReg).collect(),
+        ));
+        let graph = SsaGraph::new(&ops, &groups);
+        let layout = MemoryLayout::problem_with_tree(2047, 256);
+        let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+        let bounds = AddressBounds::compute(&graph, &facts, &layout);
+        assert_eq!(bounds.reg(groups[&routed][3]).unwrap().words(0, 2), Some(vec![15, 47]));
+        assert!(bounds.reg(routed).unwrap().words(0, 2).is_none());
+    }
 
     #[test]
     fn wide_integer_hulls_cannot_overflow_finite_word_enumeration() {

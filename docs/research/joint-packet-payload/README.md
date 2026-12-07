@@ -43,3 +43,24 @@ CPSAT_REPLAY_DIR="$OUT/replay" python docs/research/selected-packet-payloads/bui
 A matched two-unit solve with the entire verified assignment supplied as a hint returned **887 / 883**, bank selected, at 2.001056 deterministic units. The resulting 73,379 values were identical to the supplied witness. Cold and warm use the same source model, worker, seed, resource rows and objective. Reproduce with `PYTHONPATH=. python docs/research/joint-packet-payload/warm.py "$OUT/full.pb"`.
 
 Native replay regenerated the exact source bytes on the review branch with the optional mux discovery overlay, validated all 73,379 values, and lowered the 887-cycle assignment. Both header layouts passed physical replay at both seeds; the native dataflow verifier proved final stores match the compiled SSA for its admitted inputs. [Full warm physical receipt](full-warm.json).
+
+## Validating the bank at the scheduling boundary
+
+The offer checks the current physical address of the reload and each bank and sink lane, including writes that use a conditional address. It follows actual memory readers and only releases a dirty word after a store with an exact physical address and matching footprint overwrites it. A late divide, a late out-of-bounds LOAD, a reader hidden by disjoint metadata, or a restore that actually writes elsewhere fails the offer. The positive reduced fixtures keep the same lowerings and schedules.
+
+The address analysis retains every original memory operation while representing each authenticated bank result as its equivalent direct select. This lets downstream address proofs see the selected pointer. It requires bounded actual accesses in both header layouts and rejects header writes. The original memory operations still enter the solver through their implementation choices.
+
+Two facts matter in the full native program:
+
+- R8 group 0 VLOAD 6997 uses the R5 address `Indices + 7*j` for `0 <= j <= 31`. The modular multiplier `3067833784` satisfies `7 * 3067833784 == 8` in 32-bit arithmetic. The actual address reduces to `Tree + 255 + 8*j - 4*b5 - 2*b6 - b7`. Its head stays in Tree-relative words 248 through 503, so the last lane stays within word 510. The late LOAD of the immediate `4294967292` has a single machine encoding even though no literal alias names it. Removing the stride-seven fact admits invalid addresses.
+- R6 scalar STORE 4588 selects between Indices-relative words 264 and 296 on both layouts. A whole-vector hull includes neighboring lanes and the gap between the two addresses. The lane proof checks the two actual alternatives against the annotated pair.
+
+The guarded full model has the same SHA256 as the archived `887` model, `e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5`. Native replay validated all 73,379 coordinates and reproduced the 887-cycle kernel, scheduler JSON and [physical receipt](full-warm.json) byte for byte. The two header layouts each passed seeds 123 and 9241.
+
+```sh
+cargo test --manifest-path scheduler_rs/Cargo.toml --features cpsat --lib packet_payload_offer
+cargo test --manifest-path scheduler_rs/Cargo.toml --features cpsat --lib address_bounds::tests
+CPSAT_EXPORT_ONLY=1 CPSAT_EXPORT_MODEL="$OUT/joint.pb" \
+  PYTHONPATH=. python docs/research/selected-packet-payloads/build.py \
+  "$OUT/full" --parallel-mux --joint-site 14 --budget 2
+```
