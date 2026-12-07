@@ -843,7 +843,7 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=No
                     base = state.read(addr)
                     slot_words = set()
                     arbitrary = padding.pop((cycle, tuple(slot)), {}) if padding else {}
-                    scratch_size = (sched.get("run_options") or {}).get("scratch_size") or 1536
+                    scratch_size = (sched.get("run_options") or {}).get("scratch_size", 1536)
                     if arbitrary and not 0 <= src <= scratch_size - VLEN:
                         findings.append(Finding("scratch-bounds", cycle, "padded VSTORE source is outside scratch"))
                     for k in range(VLEN if slot[0] == "vstore" else 1):

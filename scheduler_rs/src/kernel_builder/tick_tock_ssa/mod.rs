@@ -99,6 +99,8 @@ pub struct SsaScheduleResult {
     /// When Optimal, equals cycles; when Feasible, solver best_bound in cycles. Not a bound on
     /// the problem: emitting fewer ops lowers it.
     pub lb_cycles: Option<usize>,
+    /// Scope of the bound, including any local search restrictions.
+    pub lb_scope: Option<&'static str>,
     /// Scratch budget the full-kernel CP-SAT model was given (CP-SAT only; 0 = the model had no
     /// scratch constraint, `--no-scratch-constraint`). The allocator's limit is
     /// `address_result.budget`.
@@ -710,6 +712,7 @@ pub fn export_partial_result_on_error(
         ssa_ops: Some(ctx.ops.clone()), // Include SSA ops for debugging
         eliminated_vbroadcast_ops: ctx.final_decisions.eliminated_vbroadcast_ops.iter().copied().collect(),
         lb_cycles: ctx.cpsat_extra.as_ref().and_then(|e| e.lb_cycles),
+        lb_scope: ctx.cpsat_extra.as_ref().and_then(|e| e.lb_scope),
         cpsat_scratch_budget: ctx.cpsat_extra.as_ref().and_then(|e| e.cpsat_scratch_budget),
         cpsat_solve: ctx.cpsat_extra.as_ref().and_then(|e| e.solve.clone()),
         scratch_relaxed: ctx.config.compiler.is_relaxed_scratch(),
@@ -1173,7 +1176,7 @@ impl SsaTickTockKernelBuilder {
         // DCE assertion: every defined VReg must have a use
         if self.config.compiler.enable_ssa_dce {
             let defined: HashSet<_> = ctx.ops.iter().filter_map(|op| op.dest).collect();
-            let mut used: HashSet<_> = ctx.ops.iter().flat_map(|op| op.reads()).collect();
+            let mut used: HashSet<_> = ctx.ops.iter().flat_map(|op| op.reads().chain(op.delta_vreg)).collect();
             // Vector group members are implicitly used through their group alias.
             // Bidirectional: write groups (alias used → lanes used) and
             // read groups / decompositions (any lane used → group key used).
@@ -1910,6 +1913,10 @@ impl SsaTickTockKernelBuilder {
                 return Err(error);
             }
         };
+        if window_probe_spec.is_none() && ctx.ops.iter().any(|op| op.parallel_mux_choice) {
+            let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            crate::kernel_builder::transform::collected_field_select::offer_groups(&mut ctx, reserved);
+        }
         if cpsat_config.tuning.boolean_select_fma {
             if window_probe_spec.is_some() {
                 return Err(KernelBuilderError::Other(
@@ -1956,6 +1963,45 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("affine-bit-join".into(), count));
         }
+        if cpsat_config.tuning.carrier_rebias && window_probe_spec.is_none() {
+            let count = crate::kernel_builder::transform::carrier_rebias::offer(&mut ctx, &cse_groups, shift_hints)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("carrier-rebias".into(), count));
+        }
+        if cpsat_config.tuning.supplied_affine_select && window_probe_spec.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer(&mut ctx, &cse_groups, shift_hints)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("supplied-affine-select".into(), count));
+        }
+        if cpsat_config.tuning.cursor_mask_choice && window_probe_spec.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer_cursor_masks(&mut ctx, &cse_groups, shift_hints)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("cursor-mask-choice".into(), count));
+        }
+        if cpsat_config.tuning.resident_scalar_const
+            && window_probe_spec.is_none()
+            && cse_groups.is_empty()
+            && cpsat_config.const_choice_mode == crate::cpsat_scheduler::ConstChoiceMode::Optimize
+        {
+            let count = crate::kernel_builder::transform::resident_scalar_const::offer(&mut ctx, &greedy_hints)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("resident-scalar-const".into(), count));
+        }
+
+        if cpsat_config.tuning.constant_materialization && window_probe_spec.is_none() {
+            let spec = &self.config.spec;
+            let mut header = [None; crate::types::VLEN];
+            for (word, value) in [spec.rounds, spec.n_nodes, spec.batch_size, spec.forest_height].into_iter().enumerate() {
+                header[word] = u32::try_from(value).ok();
+            }
+            let layout = super::transform::values::MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
+            let count = super::transform::constant_materialization::offer(
+                &mut ctx, &header, layout, &cse_groups, shift_hints,
+            )
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("constant-materialization".into(), count));
+        }
+
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
             .filter(|lanes| !lanes.is_empty());
@@ -2202,6 +2248,7 @@ impl SsaTickTockKernelBuilder {
             ssa_cycle_assignments,
             ssa_ops_bulk_move,
             lb_cycles: cpsat_result.lb_cycles,
+            lb_scope: cpsat_result.lb_cycles.map(|_| cpsat_result.lb_scope),
             cpsat_scratch_budget: Some(full_kernel_scratch_budget),
             solve: cpsat_result.solve_stats.clone()
                 .filter(|_| window_probe_spec.is_none())
