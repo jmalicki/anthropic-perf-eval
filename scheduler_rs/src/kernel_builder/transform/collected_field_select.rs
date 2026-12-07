@@ -292,6 +292,7 @@ fn apply_select_delta(
         } else {
             replacement.opcode = Opcode::SelectChoice;
             if parallel {
+                replacement.parallel_mux_choice = true;
                 replacement.needs_subtraction = true;
             }
             replacement.delta_vreg = Some(setup);
@@ -321,6 +322,75 @@ fn apply_select_delta(
             (program, report)
         }
     })
+}
+
+/// Split a proved delta selection into real inline and alternative ops before the
+/// whole-kernel solve. Their SSA reads then guard exclusive upstream producers.
+pub(crate) fn offer_groups(ctx: &mut crate::kernel_builder::pipeline::PipelineContext, reserved: u32) {
+    use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+    use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
+    let mut next_op = ctx
+        .ops
+        .iter()
+        .map(|op| op.id)
+        .chain(ctx.alt_groups.iter().flat_map(|g| g.implementations.iter().flat_map(|a| a.ops.iter().map(|op| op.id))))
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let mut next_reg = ctx.vreg_count.max(reserved);
+    for op in &mut ctx.ops {
+        if !op.parallel_mux_choice {
+            continue;
+        }
+        let (Some(dest), Some(delta)) = (op.dest, op.delta_vreg) else { continue };
+        let [Operand::VReg(pred), _, Operand::VReg(low)] = op.srcs.as_slice() else { continue };
+        let output = VReg::vector(next_reg);
+        let mut fma = SsaOp::new(
+            next_op,
+            Engine::Valu,
+            Opcode::MultiplyAdd,
+            Some(output),
+            vec![Operand::VReg(*pred), Operand::VReg(delta), Operand::VReg(*low)],
+        );
+        next_reg += 1;
+        next_op += 1;
+        fma.region = op.region;
+        fma.source = op.source;
+        fma.source_info = op.source_info.clone();
+        fma.var_type = op.var_type;
+        // Both forms retain non-data ordering. Project only the independently
+        // computed conditional operand edges specific to the opposite form.
+        fma.dep_ids = op.dep_ids.difference(&op.vselect_only_deps).copied().collect();
+        fma.dep_ids.extend(&op.fma_only_deps);
+        let mut actual = fma.clone();
+        compute_ssa_dependencies(
+            std::slice::from_mut(&mut actual),
+            &ctx.vreg_def,
+            ctx.zero_vreg,
+            Some(&ctx.vector_group_lanes),
+        );
+        fma.dep_ids.extend(actual.dep_ids);
+        op.dep_ids.retain(|id| !op.fma_only_deps.contains(id));
+        op.dep_ids.extend(&op.vselect_only_deps);
+        op.fma_only_deps.clear();
+        op.vselect_only_deps.clear();
+        op.opcode = Opcode::Vselect;
+        op.delta_vreg = None;
+        op.needs_subtraction = false;
+        if ctx.config.verbose {
+            eprintln!("parallel mux group {} inline {} FMA {}", ctx.alt_groups.len(), op.id, fma.id);
+        }
+        ctx.alt_groups.push(AltGroup {
+            inline_ops: vec![op.id],
+            outputs: vec![dest],
+            address_bindings: vec![],
+            implementations: vec![
+                AltImpl { name: "vselect".into(), ops: vec![], outputs: vec![dest] },
+                AltImpl { name: "parallel-mux-fma".into(), ops: vec![fma], outputs: vec![output] },
+            ],
+        });
+    }
+    ctx.vreg_count = next_reg;
 }
 
 #[cfg(test)]
@@ -477,6 +547,59 @@ mod tests {
         }
     }
 
+    #[test]
+    fn native_mux_groups_gate_only_exclusive_pure_readers() {
+        use crate::cpsat_scheduler::alt_groups::{Expansion, Optional};
+        use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
+        use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
+        use crate::types::ConstEncoding;
+        for (shared, named) in [(false, false), (true, false), (false, true)] {
+            let mut source = parallel_fixture(false, shared, 0);
+            for op in &mut source.ops {
+                if let Some(alts) = &mut op.const_alternatives {
+                    alts.truncate(2);
+                }
+            }
+            let (mut offered, report) = apply_parallel_mux(source, MemoryLayout::problem(0), false).unwrap();
+            assert_eq!(report.n_sites(), 1);
+            if named {
+                // An alternative of a distinct literal can read 4 by tag,
+                // even though an ordinary edge between these ops is absent.
+                let tagged = offered.ops.iter_mut().find(|op| op.produces_constant == Some(8)).unwrap();
+                tagged.const_alternatives.as_mut().unwrap().push(ConstEncoding::Add { a_value: 4, b_value: 4 });
+            }
+            compute_ssa_dependencies(
+                &mut offered.ops,
+                &offered.vreg_def,
+                offered.zero_vreg,
+                Some(&offered.vector_group_lanes),
+            );
+            let mut ctx = PipelineContext::new(offered, PipelineConfig::default());
+            let outer = ctx.ops.iter().find(|op| op.parallel_mux_choice).unwrap();
+            let upper = outer.srcs[1].as_vreg().unwrap();
+            let delta = outer.delta_vreg.unwrap();
+            offer_groups(&mut ctx, 0);
+            let exp = Expansion::build(
+                &ctx.ops,
+                &ctx.alt_groups,
+                &|o| o.engine == Engine::Store,
+                Some(&ctx.vector_group_lanes),
+            )
+            .unwrap();
+            let presence = |v| &exp.optional[exp.ops.iter().position(|op| op.dest == Some(v)).unwrap()];
+            let literal = exp.ops.iter().find(|op| op.produces_constant == Some(4)).unwrap().dest.unwrap();
+            assert_eq!(presence(upper).is_none(), shared);
+            assert_eq!(presence(literal).is_none(), shared || named);
+            assert!(matches!(presence(delta), Some(Optional::Producer { .. })));
+            assert!(exp
+                .ops
+                .iter()
+                .zip(&exp.optional)
+                .all(|(o, p)| !matches!(o.opcode, Opcode::Vload | Opcode::Load | Opcode::Vstore | Opcode::Store)
+                    || p.is_none()));
+        }
+    }
+
     fn images() -> impl Iterator<Item = Vec<u32>> {
         [7, 8].into_iter().flat_map(|header| {
             [0, 19, u32::MAX].into_iter().map(move |seed| {
@@ -520,10 +643,9 @@ mod tests {
         original: SsaProgram,
         forced: crate::kernel_builder::config::TransformKind,
         offered: crate::kernel_builder::config::TransformKind,
+        const_choice_mode: crate::cpsat_scheduler::ConstChoiceMode,
     ) -> Vec<usize> {
-        use crate::cpsat_scheduler::{
-            ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SelectChoiceMode, SymmetryRows,
-        };
+        use crate::cpsat_scheduler::{CpsatObjective, CpsatStatus, CpsatTuning, SelectChoiceMode, SymmetryRows};
 
         use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
         use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
@@ -541,7 +663,7 @@ mod tests {
             config.compiler.transform_n_nodes = Some(NODES);
             config.compiler.transforms = rule.into_iter().collect();
             config.cpsat = Some(CpSatPipelineConfig {
-                const_choice_mode: ConstChoiceMode::ForceLoad,
+                const_choice_mode,
                 select_choice_mode,
                 force_zero_gap: true,
                 deterministic_time_limit: Some(1.0),
@@ -593,7 +715,12 @@ mod tests {
     #[test]
     fn original_forced_and_open_schedule_and_replay() {
         use crate::kernel_builder::config::TransformKind::*;
-        schedule_controls(fixture(1, false, false), CollectedFieldSelectFma, CollectedFieldSelectDelta);
+        schedule_controls(
+            fixture(1, false, false),
+            CollectedFieldSelectFma,
+            CollectedFieldSelectDelta,
+            crate::cpsat_scheduler::ConstChoiceMode::ForceLoad,
+        );
     }
 
     #[cfg(feature = "cpsat")]
@@ -602,9 +729,31 @@ mod tests {
         use crate::kernel_builder::config::TransformKind::*;
         for (shared, pressure, expected) in [(false, 0, [10, 9, 9, 9]), (true, 3, [14, 15, 14, 15])] {
             assert_eq!(
-                schedule_controls(parallel_fixture(false, shared, pressure), ParallelMuxFma, ParallelMuxDelta),
+                schedule_controls(
+                    parallel_fixture(false, shared, pressure),
+                    ParallelMuxFma,
+                    ParallelMuxDelta,
+                    crate::cpsat_scheduler::ConstChoiceMode::ForceLoad
+                ),
                 expected
             );
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn optional_literal_engine_modes_schedule_and_replay() {
+        use crate::cpsat_scheduler::ConstChoiceMode;
+        use crate::kernel_builder::config::TransformKind::*;
+        for mode in [ConstChoiceMode::Optimize, ConstChoiceMode::ForceAddImm] {
+            let mut source = parallel_fixture(false, false, 0);
+            for op in &mut source.ops {
+                if let Some(alts) = &mut op.const_alternatives {
+                    alts.truncate(2);
+                }
+            }
+            let cycles = schedule_controls(source, ParallelMuxFma, ParallelMuxDelta, mode);
+            assert!(cycles[2] <= cycles[0] && cycles[2] <= cycles[1]);
         }
     }
 
