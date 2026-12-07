@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unicodedata import normalize
 
-from problem import SCRATCH_SIZE
+from problem import SCRATCH_SIZE, VLEN
 from scripts.kernel_lift import CAP, scratch_edges, simulator_cycles
 from scripts.research.physical_operand_sharing import instruction_sha
 from scripts.research.retiming_price_certificate import (
@@ -24,7 +24,7 @@ from scripts.research.retiming_price_certificate import (
     verify,
 )
 from scripts.research.scratch_order_cut import straight_line_slot_effects
-from scripts.research.scratch_version_layout import ScratchLayout, _guard_span, allocate, verify_versions
+from scripts.research.scratch_version_layout import VIEW_LANES, ScratchLayout, _guard_span, allocate, verify_versions
 from verification.memory_alias import MemLayout
 from verification.packet_layout_frame import validate_straight_line_tape
 
@@ -46,10 +46,11 @@ def _priced_graph(physical, edges, certificate):
     )
 
 
-def _logical_operands(ops, size):
+def _logical_operands(ops, size, demanded_vstores=()):
     """Tag every scratch read with its reaching original issue and destination lane."""
     active = [(-1, 0)] * size
     reads = {}
+    pending_views = set(demanded_vstores)
     for _, bundle in groupby(ops, key=lambda op: op.cycle):
         pending = {}
         for op in bundle:
@@ -58,6 +59,16 @@ def _logical_operands(ops, size):
             outputs = [word for base, width in writes for word in range(base, base + width)]
             if any(word < 0 or word >= size for word in inputs + outputs):
                 raise ValueError("scratch address is outside the target")
+            if op.index in demanded_vstores:
+                if (
+                    op.index not in pending_views
+                    or op.engine != "store"
+                    or op.slot[0] != "vstore"
+                    or len(inputs) != 1 + VLEN
+                ):
+                    raise ValueError("expected a VSTORE address and eight source words")
+                pending_views.remove(op.index)
+                inputs = inputs[: 1 + VIEW_LANES]
             reads[op.index] = tuple(active[word] for word in inputs)
             for lane, word in enumerate(outputs):
                 if word in pending:
@@ -65,6 +76,8 @@ def _logical_operands(ops, size):
                 pending[word] = op.index, lane
         for word, value in pending.items():
             active[word] = value
+    if pending_views:
+        raise ValueError("store view absent from reaching-operand comparison")
     return reads
 
 

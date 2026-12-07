@@ -1,0 +1,34 @@
+{
+  "123": {
+    "0": {
+      "mask": 0,
+      "root_issue_count": 1,
+      "root_producers_by_lane": {
+        "vbroadcast": 256
+      }
+    },
+    "11": {
+      "mask": 3042594569,
+      "root_issue_count": 3,
+      "root_producers_by_lane": {
+        "vselect": 256
+      }
+    }
+  },
+  "9241": {
+    "0": {
+      "mask": 0,
+      "root_issue_count": 1,
+      "root_producers_by_lane": {
+        "vbroadcast": 256
+      }
+    },
+    "11": {
+      "mask": 3042594569,
+      "root_issue_count": 3,
+      "root_producers_by_lane": {
+        "vselect": 256
+      }
+    }
+  }
+}

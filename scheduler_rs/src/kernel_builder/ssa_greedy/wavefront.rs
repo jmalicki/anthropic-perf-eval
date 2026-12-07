@@ -119,8 +119,8 @@ impl Wavefront {
         early: Option<EarlyStagger>,
     ) -> Result<Self, String> {
         let n = ops.len();
-        // Conditional scalar stores can pass a produced vector through a
-        // fixed reload. Rank the latest complete bank write as a value chain.
+        // Conditional stores can pass a produced vector through a fixed
+        // reload. Rank the latest complete bank write as a value chain.
         // RAW from older, killed definitions and WAR/WAW still gate issue.
         let mut routing_consumers: Option<Vec<Vec<usize>>> = None;
         for (target, op) in ops.iter().enumerate() {
@@ -152,17 +152,27 @@ impl Wavefront {
                     continue;
                 }
                 rank_sources.push(source);
-                match location.offset {
-                    MemOffset::Pair { .. } if ops[source].opcode == Opcode::Store => {
+                let guaranteed = match location.offset {
+                    MemOffset::Pair { first, second }
+                        if matches!(ops[source].opcode, Opcode::Store | Opcode::Vstore) =>
+                    {
                         conditional = true;
+                        // Only words written by both possible starts count as
+                        // covered. A shifted VSTORE can guarantee some homes;
+                        // a scalar bank-or-sink store guarantees neither.
+                        let lo = first.max(second);
+                        first.min(second).checked_add(i64::from(location.width)).map(|hi| lo..hi)
                     }
                     MemOffset::Const(_) => {
                         let (lo, hi) = location.word_range();
-                        for (lane, covered) in covered.iter_mut().enumerate() {
-                            *covered |= (lo..hi).contains(&(start + lane as i64));
-                        }
+                        Some(lo..hi)
                     }
-                    _ => {}
+                    _ => None,
+                };
+                if let Some(range) = guaranteed {
+                    for (lane, covered) in covered.iter_mut().enumerate() {
+                        *covered |= range.contains(&(start + lane as i64));
+                    }
                 }
                 if covered.iter().all(|&lane| lane) {
                     if conditional {
@@ -433,4 +443,63 @@ fn topological_order(consumers: &[Vec<usize>]) -> Result<Vec<usize>, String> {
         return Err(format!("wavefront priority: dependency cycle ({} of {} ops ordered)", order.len(), n));
     }
     Ok(order)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{Engine, MemLocation, MemRegion};
+
+    fn bank_reload(shifted: bool, repair_word: i64) -> Wavefront {
+        let region = MemRegion::Indices;
+        let mut wide = SsaOp::new(0, Engine::Store, Opcode::Vstore, None, vec![]);
+        let mut repair = SsaOp::new(1, Engine::Store, Opcode::Store, None, vec![]);
+        if shifted {
+            wide.mem_loc =
+                Some(MemLocation { region, offset: MemOffset::Pair { first: 0, second: 1 }, width: VLEN as u32 });
+            repair.mem_loc = Some(MemLocation::word(region, repair_word));
+        } else {
+            wide.mem_loc = Some(MemLocation::block(region, 1, VLEN as u32));
+            repair.mem_loc =
+                Some(MemLocation { region, offset: MemOffset::Pair { first: repair_word, second: 16 }, width: 1 });
+        }
+        let mut reload = SsaOp::new(2, Engine::Load, Opcode::Vload, None, vec![]);
+        reload.mem_loc = Some(MemLocation::block(region, 1, VLEN as u32));
+        reload.mem_deps = vec![(0, MemEdgeKind::Raw), (1, MemEdgeKind::Raw)];
+        let mut output_a = SsaOp::new(3, Engine::Store, Opcode::Store, None, vec![]);
+        let mut output_b = SsaOp::new(4, Engine::Store, Opcode::Store, None, vec![]);
+        // Both consumers restore a word written by the temporary bank. Their
+        // real ordering with the bank is separate from the reload's data use.
+        output_a.mem_deps = vec![(0, MemEdgeKind::Waw), (2, MemEdgeKind::War)];
+        output_b.mem_deps = vec![(1, MemEdgeKind::Waw), (2, MemEdgeKind::War)];
+
+        Wavefront::new(
+            &[wide, repair, reload, output_a, output_b],
+            &[vec![], vec![], vec![3, 4], vec![], vec![]],
+            &(0..5).map(|i| (i, i)).collect(),
+            &HashSet::new(),
+            &HashSet::new(),
+            9,
+            Some(8),
+            None,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn shifted_wide_store_preserves_the_complete_bank_chain() {
+        assert_eq!(bank_reload(false, 8).chain_count(), 1);
+
+        // The two writes intersect at words 1–7. Word 8 is written by only
+        // one arm and still requires the fixed repair for complete coverage.
+        let complete = bank_reload(true, 8);
+        assert_eq!(complete.chain_count(), 1);
+        assert!(complete.feeds_load(0));
+        assert!(complete.feeds_load(1));
+
+        let missing = bank_reload(true, 7);
+        assert_eq!(missing.chain_count(), 0);
+        assert!(!missing.feeds_load(0));
+        assert!(!missing.feeds_load(1));
+    }
 }
