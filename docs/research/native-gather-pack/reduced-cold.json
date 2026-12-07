@@ -1,0 +1,62 @@
+{
+  "alu": {
+    "source_sha256": "cc383e90a34831872c004ae295b178be10998224de73514caca845d3408d2f88",
+    "requested_dtime": 1,
+    "arms": {
+      "scalar": {
+        "fixed": 1,
+        "status": "OPTIMAL",
+        "incumbent": 11.0,
+        "bound": 11.0,
+        "branches": 508,
+        "consumed_dtime": 0.0174389843659261
+      },
+      "packed": {
+        "fixed": 1,
+        "status": "OPTIMAL",
+        "incumbent": 8.0,
+        "bound": 8.0,
+        "branches": 0,
+        "consumed_dtime": 0.001850641816216164
+      },
+      "open": {
+        "fixed": 0,
+        "status": "OPTIMAL",
+        "incumbent": 8.0,
+        "bound": 8.0,
+        "branches": 4522,
+        "consumed_dtime": 0.11896877815554949
+      }
+    }
+  },
+  "valu": {
+    "source_sha256": "a410950ec46822481b566d14a1524a70276166c098b5998f8bed90b2142803e5",
+    "requested_dtime": 1,
+    "arms": {
+      "scalar": {
+        "fixed": 1,
+        "status": "OPTIMAL",
+        "incumbent": 13.0,
+        "bound": 13.0,
+        "branches": 860,
+        "consumed_dtime": 0.24136007744126217
+      },
+      "packed": {
+        "fixed": 1,
+        "status": "OPTIMAL",
+        "incumbent": 14.0,
+        "bound": 14.0,
+        "branches": 978,
+        "consumed_dtime": 0.2511313051378216
+      },
+      "open": {
+        "fixed": 0,
+        "status": "OPTIMAL",
+        "incumbent": 13.0,
+        "bound": 13.0,
+        "branches": 149,
+        "consumed_dtime": 0.10500856344868187
+      }
+    }
+  }
+}

@@ -15,6 +15,18 @@ Each arm uses a budget of 1 deterministic unit, one worker, seed 0 and a zero ga
 
 The reduced tests also replay three input patterns, including unsigned wraparound. Run the `original_and_packed_choices_both_lower_and_replay` and `competing_vector_chain_keeps_the_original_choice` tests in [`gather_pack.rs`](../../../scheduler_rs/src/kernel_builder/transform/gather_pack.rs). The first fixture forces the packed selector in the alternative model. The second compiles the packed implementation as fixed SSA before scheduling it.
 
+The current-main reconciliation also checks a reader of one result word issued at tick 20 or later. Both fixed implementations lower with a second, independently assembled source vector, reuse scratch across a read and write in the same tick, and replay three memory patterns. A native pipeline test covers both a shared-subtraction arm and a delta equal to the false arm. Each retains the scalar operations through scheduling, allocation and physical replay. With the option off, the 2-round, batch-16 default, shift-valu, const-load and makespan-objective controls produced byte-identical model and kernel files relative to the merged compiler.
+
+### Hint-free reduced controls
+
+All six cold solves reached the same optima as the native physical controls. In scalar/packed/open order, they consumed 0.017439/0.001851/0.118969 deterministic units on the ALU-constrained input and 0.241360/0.251131/0.105009 on the VALU-constrained input. Every solve used one worker, seed zero and a budget of one deterministic unit. The [receipts](reduced-cold.json) include the open model digest and bound for each arm.
+
+To reproduce, set `CPSAT_EXPORT_MODEL_DIR` to a fresh directory for each native fixture and run each fixture in a separate test process. The first fixture above writes its open model as `model_002.pb`. The competing-vector fixture writes its open model as `model_001.pb`. Run the following for each open model, with a fresh output directory.
+
+```sh
+python docs/research/native-gather-pack/run.py cold "$open_model" "$results" --expected-gathers 1 --expected-groups 1 --budget 1
+```
+
 ## Historical whole-kernel native CP-SAT
 
 The full results below depend on the separately developed origin-certificate importer. The public 889-cycle source instead has 256 vector loads at R8 and no scalar gather loads at that stage. This transformation requires scalar load producers and therefore offers no R8 gather packing on that source.
