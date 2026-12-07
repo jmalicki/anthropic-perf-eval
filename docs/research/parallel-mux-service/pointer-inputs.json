@@ -2083,6 +2083,73 @@
           "witness_actual_interior_lanes": 51480,
           "deterministic": 0.0003961126
         }
+      },
+      "store_capacity": {
+        "retained": 1279,
+        "capacity": 1720,
+        "available": 441,
+        "prices": [
+          {
+            "stores_per_R5": 8,
+            "stores_per_R9": 8,
+            "minimum_added": 312,
+            "remaining": 129,
+            "cardinality_witness": [
+              22,
+              17
+            ]
+          },
+          {
+            "stores_per_R5": 12,
+            "stores_per_R9": 12,
+            "minimum_added": 468,
+            "remaining": -27,
+            "cardinality_witness": [
+              22,
+              17
+            ]
+          },
+          {
+            "stores_per_R5": 24,
+            "stores_per_R9": 0,
+            "minimum_added": 528,
+            "remaining": -87,
+            "cardinality_witness": [
+              22,
+              17
+            ]
+          },
+          {
+            "stores_per_R5": 32,
+            "stores_per_R9": 0,
+            "minimum_added": 704,
+            "remaining": -263,
+            "cardinality_witness": [
+              22,
+              17
+            ]
+          },
+          {
+            "stores_per_R5": 8,
+            "stores_per_R9": 24,
+            "minimum_added": 424,
+            "remaining": 17,
+            "cardinality_witness": [
+              32,
+              7
+            ]
+          },
+          {
+            "stores_per_R5": 24,
+            "stores_per_R9": 8,
+            "minimum_added": 664,
+            "remaining": -223,
+            "cardinality_witness": [
+              22,
+              17
+            ]
+          }
+        ]
       }
     }
   ]

@@ -2,7 +2,6 @@
 
 import argparse
 from collections import Counter
-from functools import cache
 import hashlib
 import json
 import sys
@@ -10,7 +9,7 @@ from pathlib import Path
 
 from problem import SLOT_LIMITS, VLEN
 from solver.count_bounds.affine_gather_sources import register
-from solver.live_work import minimum_granted_groups, reach
+from solver.live_work import minimum_granted_groups, project_word_dependencies, reach
 
 
 RESEARCH = Path(__file__).resolve().parents[1]
@@ -148,50 +147,31 @@ def shallow_inputs(graph, records):
     return mapping
 
 
-def port_dependencies(graph, live, cut, mapping):
-    @cache
-    def expand(ref, word):
-        if ref is None:
-            return frozenset()
-        if ref not in cut:
-            require(ref in live, "boundary depends on uncharged work")
-            return frozenset([ref])
-        return frozenset().union(*(expand(p, w) for p, w in mapping.get((ref, word), ())))
+class WordDependencies:
+    def __init__(self, graph):
+        self.order = sorted(graph.effects)
+        self.outputs = {ref: writes for ref, (writes, _) in graph.effects.items()}
+        self.inputs = {
+            ref: [(p, w) for w in reads if (p := graph.reaches(w, ref[0])) is not None]
+            for ref, (_, reads) in graph.effects.items()
+        }
 
-    result = {}
-    for ref in live:
-        result[ref] = set().union(*(expand(graph.reaches(w, ref[0]), w) for w in graph.effects[ref][1]))
-        require(all(p[0] < ref[0] for p in result[ref]), "boundary is not topologically ordered")
-    return result
-
-
-def check_original_paths(graph, cut, mapping):
-    # Contract all earlier replacement ports first. A requirement whose only
-    # old path traversed an erased word would otherwise escape this check.
-    sources = {p for values in mapping.values() for p, _ in values if p is not None}
-    bits = {ref: 1 << i for i, ref in enumerate(sorted(sources))}
-    latest = {}
-    for ref in sorted(graph.effects):
-        writes, reads = graph.effects[ref]
-        supplied = 0
-        for word in reads:
-            supplied |= latest.get((graph.reaches(word, ref[0]), word), 0)
-        for word in writes:
-            seen = supplied
-            if ref in cut:
-                seen = 0
-                for p, w in mapping.get((ref, word), ()):
-                    if p is not None:
-                        require(supplied & bits[p], "replacement adds a dependency after other ports are contracted")
-                        seen |= latest[p, w]
-            latest[ref, word] = bits.get(ref, 0) | seen
+    def project(self, live, cut, mapping, *, check_paths=False):
+        replacements = {ref: {} for ref in cut}
+        for (ref, word), sources in mapping.items():
+            if ref in replacements:
+                replacements[ref][word] = {(p, w) for p, w in sources if p is not None}
+        graph = project_word_dependencies(self.order, self.inputs, self.outputs, replacements, check_paths=check_paths)
+        result = {ref: graph[ref] for ref in live}
+        require(all(parents <= live for parents in result.values()), "boundary depends on uncharged work")
+        return result
 
 
-def interior_frontier(physical, parents, roots, free, groups, weights, mapping, capacity):
+def interior_frontier(words, parents, roots, free, groups, weights, mapping, capacity):
     """Find a necessary group count using only ticks strictly inside the horizon."""
     raw = set.union(*groups.values())
     fixed = reach(roots, parents, free | raw)
-    relaxed = port_dependencies(physical, fixed, free | raw, mapping)
+    relaxed = words.project(fixed, free | raw, mapping)
     has_successor = set().union(*relaxed.values())
     # A conditional operation is required by a retained reader unless it is
     # itself a root. Every uncut direct operand is compulsory when it issues.
@@ -205,7 +185,7 @@ def interior_frontier(physical, parents, roots, free, groups, weights, mapping, 
     if grants is not None:
         cut = free.union(*(groups[g] for g in grants))
         surviving = reach(roots, parents, cut)
-        graph = port_dependencies(physical, surviving, cut, mapping)
+        graph = words.project(surviving, cut, mapping)
         used = set().union(*graph.values())
         actual = {r for r in surviving if graph[r] and r in used}
         require(all(r in actual for r in surviving if interior[r]), "witness overcharges interior work")
@@ -221,10 +201,32 @@ def interior_frontier(physical, parents, roots, free, groups, weights, mapping, 
     )
 
 
+def store_budget(graph, frontiers, horizon):
+    # Relax all routing and timing details to necessary cohort cardinalities.
+    r5_min, r9_min, joint_min = (frontiers[key]["minimum_groups"] for key in ("5", "9", "either"))
+    candidates = [(n5, n9) for n5 in range(r5_min, 33) for n9 in range(r9_min, 33) if n5 + n9 >= joint_min]
+    retained = sum(ref[1] == "store" for ref in graph.effects)
+    capacity = horizon * SLOT_LIMITS["store"]
+    prices = []
+    for per5, per9 in ((8, 8), (12, 12), (24, 0), (32, 0), (8, 24), (24, 8)):
+        cost, n5, n9 = min((per5 * n5 + per9 * n9, n5, n9) for n5, n9 in candidates)
+        prices.append(
+            dict(
+                stores_per_R5=per5,
+                stores_per_R9=per9,
+                minimum_added=cost,
+                remaining=capacity - retained - cost,
+                cardinality_witness=[n5, n9],
+            )
+        )
+    return dict(retained=retained, capacity=capacity, available=capacity - retained, prices=prices)
+
+
 def measure(program):
     source = json.loads((program / "ssa.json").read_bytes())
     tape = json.loads((program / "kernel.json").read_bytes())["instrs"]
     physical = Physical(source, tape)
+    words = WordDependencies(physical)
     index = Index(source)
     records = [
         discover(source, Layout.from_params(*recorded_shape(source), upstream=up))["records"] for up in (False, True)
@@ -281,7 +283,9 @@ def measure(program):
             interface=name,
             retained_lanes=sum(weights[x] for x in live),
             mandatory_window=mandatory_window(live, parents, weights),
-            connected_window=mandatory_window(live, port_dependencies(physical, live, raw | free, mapping), weights),
+            connected_window=mandatory_window(
+                live, words.project(live, raw | free, mapping, check_paths=True), weights
+            ),
             additional_ops=dict(sorted(Counter(f"{r[1]}.{physical.slot(r)[0]}" for r in extra).items())),
             thresholds=[],
         )
@@ -300,7 +304,6 @@ def measure(program):
                 {k: sol[k] for k in ("minimum_groups", "status", "witness_total_work", "witness", "deterministic")}
                 | {"price": price}
             )
-        check_original_paths(physical, free | raw, mapping)
         if name == "joint-bits-and-R3-row":
             cap = available - 2 * (SLOT_LIMITS["alu"] + VLEN * SLOT_LIMITS["valu"])
             row["interior_frontiers"] = {}
@@ -308,8 +311,9 @@ def measure(program):
                 selected = {g: refs for g, refs in groups.items() if keep is None or g[0] == keep}
                 granted = free.union(*(refs for g, refs in groups.items() if g not in selected))
                 row["interior_frontiers"][str(keep or "either")] = interior_frontier(
-                    physical, parents, roots | needed, granted, selected, weights, mapping, cap
+                    words, parents, roots | needed, granted, selected, weights, mapping, cap
                 )
+            row["store_capacity"] = store_budget(physical, row["interior_frontiers"], 860)
         rows.append(row)
     return dict(
         kernel_sha256=hashlib.sha256(json.dumps(tape, separators=(",", ":")).encode()).hexdigest(),
