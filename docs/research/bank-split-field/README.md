@@ -1,6 +1,6 @@
 # Routing payload and successor through the R7 bank
 
-The fixed 887-cycle combined export writes 1,024 scalar words at R7. Each group chooses one of four payloads per lane using the R5 and R6 branch bits. Its eight-word reload supplies the R7 hash. The subsequent R8 address separately uses the R5 row address and the R5 and R6 bits to compute an even base, then subtracts the R7 bit. The R7 bit depends on the bank reload through the R7 hash. Storing the finished R8 address alongside the payload on which it depends would create a cycle.
+The fixed 887-cycle native benchmark has one payload word per R7 destination. It has neither a neighboring pointer field with safe backing nor an input-range guarantee that would permit sharing the payload word. Its combined export writes 1,024 scalar words at R7. Each group chooses one of four payloads per lane using the R5 and R6 branch bits. Its eight-word reload supplies the R7 hash. The subsequent R8 address separately uses the R5 row address and the R5 and R6 bits to compute an even base, then subtracts the R7 bit. The R7 bit depends on the bank reload through the R7 hash. Storing the finished R8 address alongside the payload on which it depends would create a cycle.
 
 ## The existing operands and backing
 
@@ -20,7 +20,13 @@ Paired anchor writes already address the case where explicitly staged fields are
 
 ## Reproduce
 
-Use the combined greedy artifacts from the #875 driver with `--shallow --mux fma`. Its placed SSA SHA-256 is `570fc444bdcb4525f70d55f2a1eeab62ce66e75ceae71f0536091045a1afe93a`. [Source study](https://github.com/jmalicki/anthropic-perf-eval/pull/875)
+Build the native extension from compiler commit `ae79f39fc32f9b5822d0f84e465d6028797af898` and run its `docs/research/parallel-mux/measure.py "$OUT" --shallow --mux fma`. The auditor checks both artifact hashes before inspecting any fields. [Compiler source and driver](https://github.com/jmalicki/anthropic-perf-eval/tree/ae79f39fc32f9b5822d0f84e465d6028797af898/docs/research/parallel-mux)
+
+| Input | SHA-256 |
+| --- | --- |
+| `docs/studies/stage1-graded-888-plan.json` | `1427d4601aa2dcbdc7402e5b2015b4fa6ae981a1bbec1887511d9a3f65f2a191` |
+| Placed `ssa.json` | `570fc444bdcb4525f70d55f2a1eeab62ce66e75ceae71f0536091045a1afe93a` |
+| Physical `kernel.json` | `772aca7cc1426869aa4c49f37277aeca5dcbe6d212abb94c0d0c5dcce2ee589a` |
 
 ```sh
 PYTHONPATH=. python docs/research/bank-split-field/audit.py "$OUT/ssa.json" --kernel "$OUT/kernel.json"

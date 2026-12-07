@@ -17,6 +17,10 @@ from verification.kernel_dataflow import check, format_report, normalize_ssa_pla
 from verification.ssa_equivalence import Layout, NormTerms, _ConcreteTemporalMemory, _TemporalMemory
 
 WIDTH = 8
+COMPILER_COMMIT = "ae79f39fc32f9b5822d0f84e465d6028797af898"
+PLAN_SHA256 = "1427d4601aa2dcbdc7402e5b2015b4fa6ae981a1bbec1887511d9a3f65f2a191"
+SSA_SHA256 = "570fc444bdcb4525f70d55f2a1eeab62ce66e75ceae71f0536091045a1afe93a"
+KERNEL_SHA256 = "772aca7cc1426869aa4c49f37277aeca5dcbe6d212abb94c0d0c5dcce2ee589a"
 
 
 def band(op):
@@ -244,17 +248,23 @@ def main():
     parser.add_argument("--kernel", required=True, type=Path)
     args = parser.parse_args()
     raw = args.ssa.read_bytes()
+    kernel_raw = args.kernel.read_bytes()
+    if sha256(raw).hexdigest() != SSA_SHA256 or sha256(kernel_raw).hexdigest() != KERNEL_SHA256:
+        parser.error("SSA and kernel must match the pinned banked 887 export")
     source = normalize_ssa_placement(json.loads(raw))
     index = Index(source)
     sites = cases(index)
-    kernel = json.loads(args.kernel.read_bytes())
+    kernel = json.loads(kernel_raw)
     physical = check(kernel, source)
     assert physical.ok, format_report(physical)
     tape = kernel["instrs"]
     print(
         json.dumps(
             {
-                "source_sha256": sha256(raw).hexdigest(),
+                "compiler_commit": COMPILER_COMMIT,
+                "plan_sha256": PLAN_SHA256,
+                "source_sha256": SSA_SHA256,
+                "kernel_sha256": KERNEL_SHA256,
                 "groups": len(sites),
                 "R7_store_pairs_tested": 32 * len(sites),
                 "full_address_has_reload_dependency": len(sites),

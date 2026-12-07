@@ -67,6 +67,7 @@
         "samples": 8
       }
     },
+    "compiler_commit": "ae79f39fc32f9b5822d0f84e465d6028797af898",
     "full_address_has_reload_dependency": 32,
     "full_word_counterexample": {
       "problem": [
@@ -107,6 +108,8 @@
       ]
     },
     "groups": 32,
+    "kernel_sha256": "772aca7cc1426869aa4c49f37277aeca5dcbe6d212abb94c0d0c5dcce2ee589a",
+    "plan_sha256": "1427d4601aa2dcbdc7402e5b2015b4fa6ae981a1bbec1887511d9a3f65f2a191",
     "rank_support": {
       "example_witnesses": {
         "0": 37,
