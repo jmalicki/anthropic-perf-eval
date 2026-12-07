@@ -1,0 +1,12 @@
+{
+  "source_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c",
+  "incumbent_sha256": "d2af7f52740b66e5adbbbcf3f2249988fb576e783fb180a433c4cf621ab39551",
+  "deterministic_time": {
+    "radius_series": 3.0012603527288717,
+    "ablation_reproduction": 0.08650036460000234,
+    "targeted_repair_including_relaxed_hint": 0.06641752160000142,
+    "initial_ablation": 0.08650036460000234,
+    "presolve_diagnostic_reproduction": 6e-07
+  },
+  "total": 3.2406792035288774
+}

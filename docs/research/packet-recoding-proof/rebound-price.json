@@ -1,0 +1,38 @@
+{
+  "horizon": 874,
+  "earlier": 884,
+  "later": 873,
+  "prices": [
+    {
+      "resource": "arithmetic lanes",
+      "start": 3,
+      "stop": 871,
+      "weight": 2
+    },
+    {
+      "resource": "flow",
+      "start": 0,
+      "stop": 2,
+      "weight": 16
+    },
+    {
+      "resource": "load",
+      "start": 0,
+      "stop": 2,
+      "weight": 16
+    },
+    {
+      "resource": "store",
+      "start": 872,
+      "stop": 873,
+      "weight": 19
+    },
+    {
+      "resource": "store",
+      "start": 873,
+      "stop": 874,
+      "weight": 48
+    }
+  ],
+  "project_valu_shift": true
+}

@@ -4,7 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts.emission_record_choices import control as without_records, verify  # re-use native materialization checks
+from scripts.emission_record_choices import verify, without_records  # re-use native materialization checks
 from solver.count_bounds.providers import Port, Problem, Provider, Setup, Work
 from solver.count_bounds.record_layouts import (
     ENGINES,

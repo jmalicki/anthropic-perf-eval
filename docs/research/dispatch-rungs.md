@@ -6,6 +6,10 @@ the 895's depth-3 site ([native-dispatch/README.md](native-dispatch/README.md)).
 that interface six ways and proves every program on every path against **one**
 specification with [cfg_dataflow](cfg-dataflow.md).
 
+The [consumer-complete CP-SAT comparison](dispatch-choice-schedule/README.md)
+reschedules the fixed instructions of the gather and dispatch arms, prices the
+delivery of their outputs to the next hash, and then lets the solver choose.
+
 **The interface.**
 - Inputs, per group of 8 lanes: three Boolean bit vectors b0, b1, b2 and the lane hash
   words V. The key is k = 4·b0 + 2·b1 + b2.

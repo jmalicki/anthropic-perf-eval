@@ -1,0 +1,171 @@
+{
+  "source_sha256": "d98c71a995d71b7b3a5e2e698b322b2644a1a0494eaf54ff8973074f41ae084c",
+  "assignment_sha256": "93d0dae835b78e5525e34a7fa7d31b243717da1c611fdba09ae31730054e2325",
+  "witness_cycles": 887,
+  "completion": {
+    "primary_values": 48711,
+    "total_values": 72992,
+    "deterministic_time": 0.033597534999951856
+  },
+  "endpoint": {
+    "source": "banked native",
+    "sha256": "d98c71a995d71b7b3a5e2e698b322b2644a1a0494eaf54ff8973074f41ae084c",
+    "source_domain_floor": 881,
+    "horizon_cap": 887,
+    "switches": 3925,
+    "balanced_intervals": 40439,
+    "core_mass": 52859,
+    "lag_rows": {
+      "guarded": 128,
+      "unconditional": 1300
+    },
+    "launch": [
+      {
+        "source_sha256": "d98c71a995d71b7b3a5e2e698b322b2644a1a0494eaf54ff8973074f41ae084c",
+        "horizon": 887,
+        "width": 1,
+        "constraint_counts": {
+          "linear": 459,
+          "bool_or": 276
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1300
+        },
+        "upper": 8,
+        "minimum_idle": 52,
+        "feasible": 8,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.00032064999999999996,
+        "branches": 0,
+        "conflicts": 0
+      },
+      {
+        "source_sha256": "d98c71a995d71b7b3a5e2e698b322b2644a1a0494eaf54ff8973074f41ae084c",
+        "horizon": 887,
+        "width": 2,
+        "constraint_counts": {
+          "linear": 459,
+          "bool_or": 276
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1300
+        },
+        "upper": 40,
+        "minimum_idle": 80,
+        "feasible": 40,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.0029348953283196565,
+        "branches": 543,
+        "conflicts": 1
+      },
+      {
+        "source_sha256": "d98c71a995d71b7b3a5e2e698b322b2644a1a0494eaf54ff8973074f41ae084c",
+        "horizon": 887,
+        "width": 3,
+        "constraint_counts": {
+          "linear": 459,
+          "bool_or": 276
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1300
+        },
+        "upper": 75,
+        "minimum_idle": 105,
+        "feasible": 75,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.1394432095363442,
+        "branches": 18444,
+        "conflicts": 84
+      },
+      {
+        "source_sha256": "d98c71a995d71b7b3a5e2e698b322b2644a1a0494eaf54ff8973074f41ae084c",
+        "horizon": 887,
+        "width": 4,
+        "constraint_counts": {
+          "linear": 459,
+          "bool_or": 276
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1300
+        },
+        "upper": 135,
+        "minimum_idle": 105,
+        "feasible": 77,
+        "status": "FEASIBLE",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.20013815125022621,
+        "branches": 11415,
+        "conflicts": 50
+      },
+      {
+        "source_sha256": "d98c71a995d71b7b3a5e2e698b322b2644a1a0494eaf54ff8973074f41ae084c",
+        "horizon": 887,
+        "width": 5,
+        "constraint_counts": {
+          "linear": 459,
+          "bool_or": 276
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1300
+        },
+        "upper": 195,
+        "minimum_idle": 105,
+        "feasible": null,
+        "status": "UNKNOWN",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.20017415940111494,
+        "branches": 12317,
+        "conflicts": 0
+      }
+    ],
+    "late_intervals": 864,
+    "excluded_by_choice": 0,
+    "unowned_intervals": 0,
+    "unowned_credit": 0,
+    "per_choice_improved_clocks": {},
+    "owned_intervals": 864,
+    "drain_upper_by_store_tick": [
+      16,
+      48
+    ],
+    "capacity_rhs": 53080,
+    "unconditional_floor": 885
+  },
+  "arms": {
+    "original": {
+      "status": "FEASIBLE",
+      "objective": 909.0,
+      "bound": 883.0,
+      "deterministic_budget": 2.0,
+      "deterministic_time": 2.1163340574002087,
+      "branches": 8534,
+      "matches_transferred_assignment": null
+    },
+    "calendar": {
+      "status": "FEASIBLE",
+      "objective": 887.0,
+      "bound": 883.0,
+      "deterministic_budget": 2.0,
+      "deterministic_time": 2.1163340574002087,
+      "branches": 8534,
+      "matches_transferred_assignment": true
+    },
+    "calendar_and_floor": {
+      "status": "FEASIBLE",
+      "objective": 887.0,
+      "bound": 885.0,
+      "deterministic_budget": 2.0,
+      "deterministic_time": 2.116334057400209,
+      "branches": 8534,
+      "matches_transferred_assignment": true
+    }
+  }
+}

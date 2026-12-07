@@ -1,0 +1,461 @@
+[
+  {
+    "arms": [
+      {
+        "arm": "original",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0003851648587248614,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "forced",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0003817893084143231,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "open",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.00048754130841432465,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      }
+    ],
+    "issue_mix": {
+      "alu:>>": 8,
+      "alu:^": 8,
+      "load:vload": 8,
+      "valu:&": 1,
+      "valu:^": 2,
+      "valu:multiply_add": 2
+    },
+    "rotated_only_edges": 8,
+    "slots": 29,
+    "unrotated_only_edges": 8
+  },
+  {
+    "arms": [
+      {
+        "arm": "original",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.00042551002407379177,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "forced",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0017991027901177392,
+        "objective": 11,
+        "rotated": true,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "open",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.001875291155153744,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      }
+    ],
+    "issue_mix": {
+      "alu:&": 8,
+      "alu:>>": 8,
+      "alu:^": 24,
+      "load:vload": 8,
+      "valu:multiply_add": 2
+    },
+    "rotated_only_edges": 8,
+    "slots": 50,
+    "unrotated_only_edges": 8
+  },
+  {
+    "arms": [
+      {
+        "arm": "original",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0005185064097338984,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "forced",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0005185064097338984,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "open",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0005185064097338984,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      }
+    ],
+    "issue_mix": {
+      "alu:&": 8,
+      "alu:^": 24,
+      "load:vload": 8,
+      "valu:>>": 1,
+      "valu:multiply_add": 2
+    },
+    "rotated_only_edges": 8,
+    "slots": 43,
+    "unrotated_only_edges": 8
+  },
+  {
+    "arms": [
+      {
+        "arm": "original",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0005078135427188964,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "forced",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0005055089427188964,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "open",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0006157999597703946,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      }
+    ],
+    "issue_mix": {
+      "alu:&": 8,
+      "alu:>>": 8,
+      "alu:^": 8,
+      "load:vload": 8,
+      "valu:^": 2,
+      "valu:multiply_add": 2
+    },
+    "rotated_only_edges": 8,
+    "slots": 36,
+    "unrotated_only_edges": 8
+  },
+  {
+    "arms": [
+      {
+        "arm": "original",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0005055089427188964,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "forced",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0005055089427188964,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "open",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0005055089427188964,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      }
+    ],
+    "issue_mix": {
+      "alu:&": 8,
+      "alu:^": 16,
+      "load:vload": 8,
+      "valu:>>": 1,
+      "valu:^": 1,
+      "valu:multiply_add": 2
+    },
+    "rotated_only_edges": 1,
+    "slots": 36,
+    "unrotated_only_edges": 8
+  },
+  {
+    "arms": [
+      {
+        "arm": "original",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0003871435037960452,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "forced",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0003871435037960452,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "open",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0003871435037960452,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      }
+    ],
+    "issue_mix": {
+      "alu:&": 8,
+      "alu:^": 8,
+      "load:vload": 8,
+      "valu:>>": 1,
+      "valu:^": 2,
+      "valu:multiply_add": 2
+    },
+    "rotated_only_edges": 1,
+    "slots": 29,
+    "unrotated_only_edges": 1
+  },
+  {
+    "arms": [
+      {
+        "arm": "original",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.00038838342407378933,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "forced",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.00038838342407378933,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "open",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.00038838342407378933,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      }
+    ],
+    "issue_mix": {
+      "alu:^": 16,
+      "load:vload": 8,
+      "valu:&": 1,
+      "valu:>>": 1,
+      "valu:^": 1,
+      "valu:multiply_add": 2
+    },
+    "rotated_only_edges": 1,
+    "slots": 29,
+    "unrotated_only_edges": 8
+  },
+  {
+    "arms": [
+      {
+        "arm": "original",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0004181300367810481,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "forced",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0016850424092406742,
+        "objective": 11,
+        "rotated": true,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "open",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0019199804981904363,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      }
+    ],
+    "issue_mix": {
+      "alu:&": 8,
+      "alu:>>": 8,
+      "alu:^": 16,
+      "load:vload": 8,
+      "valu:^": 1,
+      "valu:multiply_add": 2
+    },
+    "rotated_only_edges": 8,
+    "slots": 43,
+    "unrotated_only_edges": 8
+  },
+  {
+    "arms": [
+      {
+        "arm": "original",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.00042316540000000337,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "forced",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.00042316540000000337,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "open",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.00042316540000000337,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      }
+    ],
+    "issue_mix": {
+      "alu:^": 24,
+      "load:vload": 8,
+      "valu:&": 1,
+      "valu:>>": 1,
+      "valu:multiply_add": 2
+    },
+    "rotated_only_edges": 8,
+    "slots": 36,
+    "unrotated_only_edges": 8
+  },
+  {
+    "arms": [
+      {
+        "arm": "original",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.00027727259602840004,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "forced",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.00027727259602840004,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "open",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.00027727259602840004,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      }
+    ],
+    "issue_mix": {
+      "alu:^": 8,
+      "load:vload": 8,
+      "valu:&": 1,
+      "valu:>>": 1,
+      "valu:^": 2,
+      "valu:multiply_add": 2
+    },
+    "rotated_only_edges": 1,
+    "slots": 22,
+    "unrotated_only_edges": 1
+  },
+  {
+    "arms": [
+      {
+        "arm": "original",
+        "bound": 11.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0004060696367810483,
+        "objective": 11,
+        "rotated": false,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "forced",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0003999530367810488,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      },
+      {
+        "arm": "open",
+        "bound": 10.0,
+        "budget": 0.5,
+        "deterministic_time": 0.0005386409084143247,
+        "objective": 10,
+        "rotated": true,
+        "status": "OPTIMAL"
+      }
+    ],
+    "issue_mix": {
+      "alu:>>": 8,
+      "alu:^": 16,
+      "load:vload": 8,
+      "valu:&": 1,
+      "valu:^": 1,
+      "valu:multiply_add": 2
+    },
+    "rotated_only_edges": 8,
+    "slots": 36,
+    "unrotated_only_edges": 8
+  }
+]

@@ -1,0 +1,44 @@
+{
+  "edges": 81767,
+  "status": "UNKNOWN",
+  "objective": null,
+  "bound": 886.0,
+  "deterministic_time": 7.866013576611262,
+  "hit_wall_clock": false,
+  "stop": "dtime",
+  "horizon": 887,
+  "encoding": "fixed",
+  "model_variables": 18454,
+  "model_constraints": 100257,
+  "branches": 18196,
+  "critical_path": 457,
+  "capacity_floor": {
+    "bound": 885,
+    "side": "head",
+    "threshold": 1,
+    "engine": "valu",
+    "work": 5302,
+    "capacity": 6
+  },
+  "mandatory_window_floor": {
+    "bound": 886,
+    "target": 885,
+    "engine": "valu",
+    "first_tick": 1,
+    "last_tick": 883,
+    "capacity": 6,
+    "available_slots": 5298,
+    "required_issues": 5302
+  },
+  "requested_deterministic_units": 4,
+  "memory_overlap_audit": [
+    {
+      "overlap_pairs": 25950,
+      "same_tick_pairs": 0
+    },
+    {
+      "overlap_pairs": 25950,
+      "same_tick_pairs": 0
+    }
+  ]
+}
