@@ -13,29 +13,53 @@ case also checks the covering store's exact annotation and rejects an observer
 inside the source interval. Scratch address operations use ordinary optional
 producers and are paid once if any staged site needs them. A zero offer limit
 preserves the baseline. The prototype inherits the alternative-group scheduler's
-restrictions, including the existing incompatibility with shared SUB CSE
-groups.
+restrictions. The current expansion keeps original shared SUB CSE definitions
+mandatory and declines any overlap. Shared pure address setup is appended so
+that the source hint's operation indices remain stable.
 
-## Small native control
+The restored lease authenticates every original memory access that could
+overlap its physical span. A contiguous annotation must cover the actual
+intersection, and an accepted pair must cover each complete possible access
+on both header layouts. Every overlapping store lane therefore aliases the
+authenticated footprint under the scheduler's region mapping. Earlier readers
+keep their old values through the staged stores' WAR edges. The chosen reloads
+precede the original covering store, and the original memory edges order that
+restore before later readers. Missing or mislabelled annotations for a real
+prior reader cause the offer to decline.
 
-Three rounds, 16 items and height 5. One worker and a two-deterministic-time
-budget in every solver case. The native tapes passed simulation and
-machine-to-SSA dataflow proof under the frame-preserving memory contract.
+## Current small native control
 
-| Whole-kernel choice | Cycles | Staged sites | Deterministic time used |
-|---|---:|---:|---:|
-| Disabled | 50 | 0 | 1.59722 |
-| Solver chooses | 50 | 0 of 2 | 0.68900 |
-| Both staged | 57 | 2 of 2 | 1.66299 |
+Three rounds, 16 items and height 5. Each arm uses the same frame-preserving
+contract, one worker, seed zero and two configured deterministic units. All
+tapes passed machine-to-SSA verification and simulator comparison. Comparing
+the entire final memory images of the three arms also passed at both seeds
+on both headers, including the end-of-program contents of the borrowed window.
 
-The forced tape wrote one shared Values window. Its two vector reloads took
-place at cycles 8 and 12. The original store restored the final output at
-cycle 52. Compared with the disabled SSA, the forced choice removed two
-broadcasts and added seven scalar address adds, one constant load, sixteen
-scalar stores and two vector reloads. The unrestricted choice kept the
-original operation set.
+| Whole-kernel choice | Incumbent / bound | Staged sites | DT consumed | Peak scratch words | ALU | VALU | LOAD | FLOW | STORE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Disabled | 50 / 50 | 0 | 1.420542851 | 227 | 36 | 126 | 16 | 14 | 2 |
+| Open | 50 / 50 | 0 of 2 | 1.522633896 | 227 | 36 | 126 | 16 | 14 | 2 |
+| Both staged | 57 / 57 | 2 of 2 | 1.854523846 | 219 | 25 | 125 | 22 | 13 | 18 |
 
-## Full native control
+The forced tape writes one shared Values window. Each stage issues eight scalar
+stores before its vector reload at tick 8 or 12. The first reload precedes
+every store of the second stage, and both reloads precede the original covering
+store at tick 52. The whole-tape resource counts include the solver's other
+instruction choices, such as scalar versus vector encodings. The grouped
+template itself pays for the sixteen stores and two reloads, with one shared
+set of address suppliers.
+
+## Current full native comparison
+
+On the archived height-10, batch-256, 16-round input, the current physical
+analysis offers two sites on Indices +0 with covering store 151. The disabled
+and open arms emit the same verified 904-cycle tape, with lower bound 878.
+Their consumed deterministic times were 2.013396620 and 2.012827569 at the same
+configured 2 DT, one worker and seed zero. The open incumbent retains both
+broadcasts. Forcing both staged forms ends UNKNOWN with no incumbent after
+2.0246 DT. The full forced outcome remains unresolved.
+
+## Historical full native control
 
 With the offer disabled, the #357 recipe reproduced 884 cycles and the
 archived instruction digest `03078db45b7f5412c0a939a90b565c7569274ed76017c6640ab56b09c34c875c`.

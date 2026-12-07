@@ -174,6 +174,9 @@ pub(crate) fn offer(ctx: &mut PipelineContext, cse_groups: &[CseGroup]) -> Resul
             store.dep_ids = original.dep_ids.clone();
             store.dep_ids.insert(address_id);
             store.mem_loc = Some(location);
+            // A restored window's lease authenticated the annotations of all
+            // physically intersecting accesses, including every lane of a
+            // sparse pair. An untouched window has no physical intersection.
             for prior in &graph.ops[..at] {
                 if is_observer(prior) || prior.mem_loc.is_some_and(|loc| loc.may_alias(&location)) {
                     let kind =
@@ -402,6 +405,46 @@ mod tests {
         assert_eq!(offer(&mut ctx, &[]).unwrap(), 0);
         assert_eq!(format!("{:?}", ctx.ops), before);
         assert!(ctx.alt_groups.is_empty());
+    }
+
+    #[test]
+    fn prior_read_requires_a_covering_footprint_on_every_aliased_lane() {
+        let correct = Some(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        for footprint in [None, Some(MemLocation::block(MemRegion::Indices, 0, VLEN as u32)), correct] {
+            let mut ctx = test_program();
+            let mut read =
+                SsaOp::new(8, Engine::Load, Opcode::Vload, Some(VReg::vector(8)), vec![Operand::VReg(VReg::scalar(1))]);
+            read.mem_loc = footprint;
+            ctx.ops.insert(3, read);
+            let restore = ctx.ops.len() - 1;
+            ctx.ops.insert(
+                restore,
+                SsaOp::new(
+                    9,
+                    Engine::Valu,
+                    Opcode::Xor,
+                    Some(VReg::vector(9)),
+                    vec![Operand::VReg(VReg::vector(6)), Operand::VReg(VReg::vector(8))],
+                ),
+            );
+            ctx.ops.last_mut().unwrap().srcs[1] = Operand::VReg(VReg::vector(9));
+            ctx.vreg_def.extend([(VReg::vector(8), 8), (VReg::vector(9), 9)]);
+            ctx.vreg_count = 10;
+            let before = format!("{:?}", ctx.ops);
+            let sites = offer(&mut ctx, &[]).unwrap();
+            if footprint == correct {
+                assert_eq!(sites, 2);
+                for group in &ctx.alt_groups {
+                    let stores: Vec<_> = group.implementations[1].ops.iter().filter(|op| op.writes_memory()).collect();
+                    assert_eq!(stores.len(), VLEN);
+                    assert!(stores.iter().all(|store| store.mem_deps.contains(&(8, MemEdgeKind::War))));
+                }
+            } else {
+                assert_eq!(sites, 0);
+                assert!(ctx.alt_groups.is_empty());
+                assert_eq!(format!("{:?}", ctx.ops), before);
+            }
+        }
     }
 
     #[test]
