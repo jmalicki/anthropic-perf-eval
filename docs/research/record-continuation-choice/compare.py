@@ -14,6 +14,9 @@ from ortools.sat.python import cp_model
 from upstream.tests import frozen_problem
 from scripts.research.fixed_issue_bounds import issue_windows
 
+if not __debug__:
+    raise RuntimeError("record continuation verification requires Python assertions; run without -O")
+
 helpers = runpy.run_path(str(Path(__file__).resolve().parents[1] / "product-record-placement" / "compare.py"))
 Program = helpers["Program"]
 V = 8
