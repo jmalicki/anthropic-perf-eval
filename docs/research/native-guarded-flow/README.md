@@ -24,6 +24,44 @@ without splitting a group, and skips window and subprogram solves.
 Unresolved alternatives in other groups remain unknown. Issue hints,
 kernel sites and physical schedule dates play no role.
 
+## Construction work and fallback
+
+The pass prepares one shared view of the in-memory CP-SAT model. It
+normalizes the source constraints once, reuses the unconditional graph,
+and checks only relevant clauses, conditional differences, and FLOW
+intervals for each arm. It counts source rows, expression terms,
+presence checks, graph work, and window checks. These are deterministic
+counts of inspected records, independent of solver deterministic time.
+The limit is 4,000,000 work units per model. If analysis exhausts it, the
+scheduler appends no resource rows and retains the original model.
+
+The pinned native reserve export has 72,396 variables, 348,333 rows,
+and 124 two-arm groups. The initial implementation could inspect
+33,439,968 source rows across the 32-arm prefix even before repeated
+presence propagation or graph work. The revised pass inspects 348,333
+source rows once and reaches its cap at 3,999,998 work units without
+returning any partitions. The small private and retained-address
+controls use 26,392 and 26,692 work units respectively and retain the
+same exact model bytes and solving receipts as before this change.
+
+A matched export through `build_kernel_with_args` on the full reserve
+plan reached 3,999,999 work units after one pass over its 348,334
+source rows. The enabled and original models were byte-identical.
+The export-only control starts no solver.
+[Construction work and model identity receipt](construction-audit.json)
+
+```sh
+PYTHONPATH=. python docs/research/native-guarded-flow/export_audit.py "$SSA" "$OUT"
+```
+
+The optional ignored audit consumes a native export and performs no
+solve. Set `MODEL` to the [native Boolean FMA reserve export](../native-boolean-select-fma.md)
+whose SHA-256 begins `befbf793`.
+
+```sh
+NATIVE_FLOW_AUDIT_MODEL="$MODEL" ./scripts/test.sh rust-shallow audit_guarded_flow_export -- --ignored --nocapture
+```
+
 The [native child-only control](../native-child-staging/README.md)
 has original and compact arms with real FLOW address setup. The same
 native solver now proves the following per-arm windows.

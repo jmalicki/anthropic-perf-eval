@@ -5256,16 +5256,12 @@ pub fn schedule_ssa_cpsat(
 
     if tuning.guarded_flow_service && window.is_none() && initial_live.is_none() {
         if let Some(vars) = &alt_vars {
-            // Bound a deterministic prefix of whole implementation partitions.
-            // Partial partitions never support an unconditional minimum.
-            let mut cases = 0;
-            for (g, literals) in vars.u.iter().enumerate() {
-                cases += literals.len();
-                if cases > 32 {
-                    break;
-                }
-                let group: Vec<_> = literals.iter().map(|v| v.index()).collect();
-                let arms = super::guarded_flow_service::discover(model.proto(), makespan.index(), &group);
+            let groups: Vec<_> = vars.u.iter().map(|lits| lits.iter().map(|v| v.index()).collect()).collect();
+            let analysis = super::guarded_flow_service::discover(model.proto(), makespan.index(), &groups);
+            if verbose {
+                eprintln!("  Guarded FLOW service work: {:?}; exhausted={}", analysis.work, analysis.exhausted);
+            }
+            for (g, (literals, arms)) in vars.u.iter().zip(analysis.arms).enumerate() {
                 let common = arms.iter().map(|arm| arm.as_ref().map(|b| b.lower)).collect::<Option<Vec<_>>>();
                 for (k, (&literal, arm)) in literals.iter().zip(arms).enumerate() {
                     if let Some(bound) = arm {
