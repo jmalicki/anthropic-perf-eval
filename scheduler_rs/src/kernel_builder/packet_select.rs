@@ -10,6 +10,16 @@ use std::collections::{HashMap, HashSet};
 use crate::types::{Engine, MemEdgeKind, Opcode, Operand, SsaOp, VReg, VLEN};
 
 const STRIDE: usize = 2;
+
+/// Whether another VLOAD in this parity chain overwrites the selected field.
+pub(super) fn overlaps_next_packet(tail: bool, field: usize) -> bool {
+    if tail {
+        field < VLEN - STRIDE
+    } else {
+        field >= STRIDE
+    }
+}
+
 pub(crate) const PACKETS: usize = VLEN / STRIDE;
 const WINDOW: usize = VLEN + STRIDE * (PACKETS - 1);
 
@@ -27,9 +37,9 @@ impl PacketSelect {
     /// Which subsequent packet load first overwrites this scratch word.
     pub(crate) fn overwriter(&self, packet: usize, field: usize) -> Option<usize> {
         if self.tail {
-            (field < VLEN - STRIDE && packet > 0).then(|| packet - 1)
+            (overlaps_next_packet(true, field) && packet > 0).then(|| packet - 1)
         } else {
-            (field >= STRIDE && packet + 1 < PACKETS).then(|| packet + 1)
+            (overlaps_next_packet(false, field) && packet + 1 < PACKETS).then(|| packet + 1)
         }
     }
 
@@ -55,10 +65,7 @@ impl PacketSelect {
                 tail: *parity >= 2,
             });
         }
-        Err(format!(
-            "invalid demanded packet select operands at {}",
-            op.id
-        ))
+        Err(format!("invalid demanded packet select operands at {}", op.id))
     }
 
     pub fn width(self) -> usize {
@@ -74,9 +81,11 @@ impl PacketSelect {
         // For each live lane l = parity + 2*i, left+l and right+l are
         // the paired fields of packet i after adding its field offset. Both bases are full-width.
         if left < 0
-            || self.packets.iter().enumerate().any(|(i, packet)| {
-                addresses.get(packet) != Some(&(left + self.packet_offset(i) as i64))
-            })
+            || self
+                .packets
+                .iter()
+                .enumerate()
+                .any(|(i, packet)| addresses.get(packet) != Some(&(left + self.packet_offset(i) as i64)))
         {
             return Err(format!("misaligned child arms for {:?}", self.dest));
         }
@@ -86,8 +95,7 @@ impl PacketSelect {
 }
 
 pub(crate) fn selections(ops: &[SsaOp]) -> impl Iterator<Item = &SsaOp> {
-    ops.iter()
-        .filter(|op| op.opcode == Opcode::DemandedPacketSelect)
+    ops.iter().filter(|op| op.opcode == Opcode::DemandedPacketSelect)
 }
 
 /// Prove the relative layout from the live SSA. Returns the same edges for
@@ -99,21 +107,13 @@ pub(crate) fn scratch_edges(
     if selections(ops).next().is_none() {
         return Ok(Vec::new());
     }
-    let defs: HashMap<_, _> = ops
-        .iter()
-        .enumerate()
-        .filter_map(|(i, op)| op.dest.map(|dest| (dest, i)))
-        .collect();
+    let defs: HashMap<_, _> = ops.iter().enumerate().filter_map(|(i, op)| op.dest.map(|dest| (dest, i))).collect();
     let mut packet_vecs = HashSet::new();
     let mut packet_fields = HashMap::new();
     let mut selects = HashMap::new();
     let mut dead_outputs = HashSet::new();
     let mut edges = Vec::new();
-    for (index, op) in ops
-        .iter()
-        .enumerate()
-        .filter(|(_, op)| op.opcode == Opcode::DemandedPacketSelect)
-    {
+    for (index, op) in ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::DemandedPacketSelect) {
         let select = PacketSelect::parse(op)?;
         let outputs = groups
             .get(&select.dest)
@@ -128,24 +128,17 @@ pub(crate) fn scratch_edges(
         let mut loads = [0; PACKETS];
         let mut location = None;
         for (i, &packet) in select.packets.iter().enumerate() {
-            let load = *defs
-                .get(&packet)
-                .ok_or_else(|| format!("missing packet {:?}", packet))?;
+            let load = *defs.get(&packet).ok_or_else(|| format!("missing packet {:?}", packet))?;
             let producer = &ops[load];
             if load >= index
                 || (i > 0 && if select.tail { load >= loads[i - 1] } else { load <= loads[i - 1] })
                 || producer.engine != Engine::Load
                 || producer.opcode != Opcode::Vload
-                || !producer
-                    .mem_loc
-                    .is_some_and(|loc| loc.width as usize == VLEN)
+                || !producer.mem_loc.is_some_and(|loc| loc.width as usize == VLEN)
                 || (i > 0 && producer.mem_loc != location)
                 || !packet_vecs.insert(packet)
             {
-                return Err(format!(
-                    "invalid full-width packet producer {} in select {}",
-                    producer.id, op.id
-                ));
+                return Err(format!("invalid full-width packet producer {} in select {}", producer.id, op.id));
             }
             location = producer.mem_loc;
             loads[i] = load;
@@ -168,41 +161,21 @@ pub(crate) fn scratch_edges(
         selects.insert(index, select);
     }
     for (index, op) in ops.iter().enumerate() {
-        for reg in op
-            .reads()
-            .chain(op.keep_live.iter().flatten().copied())
-            .chain(op.delta_vreg)
-        {
+        for reg in op.reads().chain(op.keep_live.iter().flatten().copied()).chain(op.delta_vreg) {
             if dead_outputs.contains(&reg) {
-                return Err(format!(
-                    "op {} observes an undemanded packet select output",
-                    op.id
-                ));
+                return Err(format!("op {} observes an undemanded packet select output", op.id));
             }
-            if packet_vecs.contains(&reg)
-                && !selects
-                    .get(&index)
-                    .is_some_and(|select| select.packets.contains(&reg))
-            {
-                return Err(format!(
-                    "op {} observes a complete overlapping packet",
-                    op.id
-                ));
+            if packet_vecs.contains(&reg) && !selects.get(&index).is_some_and(|select| select.packets.contains(&reg)) {
+                return Err(format!("op {} observes a complete overlapping packet", op.id));
             }
             if let Some(&(load, clobber)) = packet_fields.get(&reg) {
                 // ALU ops and scalar stores (an anchor bank) read single fields.
                 if !matches!(op.engine, Engine::Alu | Engine::Store) || index <= load {
-                    return Err(format!(
-                        "op {} cannot read an overlapping packet field",
-                        op.id
-                    ));
+                    return Err(format!("op {} cannot read an overlapping packet field", op.id));
                 }
                 if let Some(writer) = clobber {
                     if index >= writer {
-                        return Err(format!(
-                            "op {} reads a packet field after its overwrite",
-                            op.id
-                        ));
+                        return Err(format!("op {} reads a packet field after its overwrite", op.id));
                     }
                     edges.push((index, writer, MemEdgeKind::War));
                 }

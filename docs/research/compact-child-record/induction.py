@@ -85,14 +85,14 @@ def setup_words(source, terms, layout):
         )
 
 
-def verify(schedule, *, upstream, compact, check_raw_r9=False):
+def verify(schedule, *, upstream, compact, memory_type=_TemporalMemory, check_raw_r9=False):
     require(recorded_shape(schedule) == (16, 256, 10), "unexpected native benchmark shape")
     layout = Layout.from_params(16, 256, 10, upstream=upstream)
     terms = NormTerms(layout, layout.sample_images(2, 0), temporal_memory=True)
     source = well_formed(schedule, "source")
     if compact:
         setup_words(source, terms, layout)
-    memory = _TemporalMemory(terms)
+    memory = memory_type(terms)
     values = ssa_values(source, terms, memory).values
     if check_raw_r9:
         require(compact, "the address relation requires compact D7")
