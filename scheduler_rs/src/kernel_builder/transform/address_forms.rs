@@ -285,10 +285,17 @@ fn existing_offset(
         if got != word {
             continue;
         }
+        let Some(sum) = op.dest.filter(|dest| dest.is_scalar()) else { continue };
         for &r in graph.readers(i) {
             let rop = &program.ops[r];
-            if r < before && rop.engine == Engine::Valu && rop.opcode == Opcode::Vbroadcast {
-                return rop.dest;
+            if r < before
+                && rop.engine == Engine::Valu
+                && rop.opcode == Opcode::Vbroadcast
+                && rop.srcs.as_slice() == [Operand::VReg(sum)]
+            {
+                if let Some(dest) = rop.dest.filter(|dest| dest.is_vector()) {
+                    return Some(dest);
+                }
             }
         }
     }
