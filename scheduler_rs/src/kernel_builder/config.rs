@@ -654,6 +654,12 @@ impl ProblemSpec {
             .anchor_banks.iter().find(|bank| bank.users.contains(&group)).map(|bank| bank.offset)
     }
 
+    pub(super) fn packet_paired_anchor_bank(&self, depth: usize, group: usize) -> Option<usize> {
+        let record = self.packet_records.iter().find(|record| record.depth == depth)?;
+        record.anchor.filter(|anchor| anchor.per_descendant)?;
+        record.anchor_banks.iter().find(|bank| bank.users.contains(&group)).map(|bank| bank.offset)
+    }
+
     pub(super) fn shared_record_user(&self, depth: usize, group: usize) -> bool {
         self.packet_records.iter().find(|r| r.depth == depth)
             .and_then(|r| r.shared_users.as_ref())
@@ -1866,12 +1872,25 @@ impl ProblemSpec {
                     {
                         return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
                     }
+                    if anchor.scalar_descendant_select {
+                        let strided = (0..self.rounds).any(|round| {
+                            self.round_depth(round) == record.depth
+                                && (0..self.n_groups()).any(|g| {
+                                    record.uses_group(g) && self.packet_strided_parity(round + 1, g).is_some()
+                                })
+                        });
+                        if !anchor.per_descendant || anchor.direct_words || record.anchor_bank_count.is_some()
+                            || !record.anchor_banks.is_empty() || strided
+                        {
+                            return Err("scalar descendant select needs four unbanked fields and nonoverlapping reads".into());
+                        }
+                    }
                     if anchor.direct_words && (anchor.width() != 1 || record.anchor_bank_count.is_some() || !record.anchor_banks.is_empty()) {
                         return Err("direct anchor words require one unbanked pointer".into());
                     }
                     if anchor.raw_tree && (anchor.target_depth > self.forest_height
                         || self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
-                        || !record.anchor_banks.is_empty()) {
+                        || (!anchor.per_descendant && !record.anchor_banks.is_empty())) {
                         return Err("raw tree anchors require reachable grandchildren and a direct record readout".into());
                     }
                     if anchor.per_descendant && anchor.half_anchors {
@@ -1932,9 +1951,19 @@ impl ProblemSpec {
 
         let mut occupied = Vec::<MemLocation>::new();
         for record in self.packet_records.iter().filter(|r| !r.anchor_banks.is_empty()) {
-            let Some(anchor) = record.anchor.filter(|a| a.half_anchors && a.field == 0 && !record.lookbehind) else {
-                return Err(format!("packet anchor bank at depth {} needs two leading half-anchors", record.depth));
+            let Some(anchor) = record.anchor.filter(|a| {
+                (a.half_anchors || a.per_descendant) && a.field == 0 && !record.lookbehind
+            }) else {
+                return Err(format!("packet anchor bank at depth {} needs leading half or descendant anchors", record.depth));
             };
+            if anchor.per_descendant {
+                let table = self.packet_table(record);
+                if table.region != MemRegion::Indices || record.shared.is_some() || record.bilinear.is_some()
+                    || record.terminal_two_hop || table.read_end().checked_add(2).is_none_or(|end| end > self.batch_size)
+                {
+                    return Err(format!("paired anchor bank at depth {} needs both packet read windows in Indices", record.depth));
+                }
+            }
             let mut users = std::collections::BTreeSet::new();
             for bank in &record.anchor_banks {
                 let width = VLEN * 3;
@@ -1942,7 +1971,8 @@ impl ProblemSpec {
                     || bank.offset.checked_add(width).is_none_or(|end| end > self.batch_size)
                     || bank.users.is_empty()
                     || bank.users.iter().any(|&g| g >= self.n_groups() || !users.insert(g)
-                        || !record.uses_group(g) || !self.packet_record_uses_anchor(anchor.target_depth, g))
+                        || !record.uses_group(g)
+                        || (!anchor.raw_tree && !self.packet_record_uses_anchor(anchor.target_depth, g)))
                 {
                     return Err(format!("invalid packet anchor bank or users at depth {}", record.depth));
                 }

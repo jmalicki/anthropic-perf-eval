@@ -2053,6 +2053,21 @@ impl SsaTickTockKernelBuilder {
         self.ctx.packet_mixed[group] = true;
     }
 
+    /// Select the continuation directly in each loaded record. The final scalar
+    /// destinations form the usual pointer vector, without transposing its arms.
+    fn emit_scalar_descendant_address(&mut self, first: VReg, second: VReg, fields: &[VReg]) -> VReg {
+        assert_eq!(fields.len(), 4 * VLEN);
+        let first = self.emit.decompose_vector(first);
+        let second = self.emit.decompose_vector(second);
+        let (pointer, words) = self.emit.fresh_vector_group();
+        for (((first, second), dest), row) in first.into_iter().zip(second).zip(words).zip(fields.chunks_exact(4)) {
+            let left = self.emit.emit_select(first, row[0], row[2]);
+            let right = self.emit.emit_select(first, row[1], row[3]);
+            self.emit.emit_select_into(second, left, right, dest);
+        }
+        pointer
+    }
+
     /// If the matching source record was visited, take its physical heap anchor.
     /// All pointers are input-header relative, including on the extended ABI.
     fn raw_tree_anchor(&mut self, depth: usize, group: usize, lane: usize) -> Option<VReg> {
@@ -2066,11 +2081,33 @@ impl SsaTickTockKernelBuilder {
         let anchor = source.anchor?;
         let bits = &self.ctx.path_bits[group];
         let (first, second) = (*bits.get(depth - 2)?, *bits.get(depth - 1)?);
+        let address = if let Some(bank) = self.config.spec.packet_paired_anchor_bank(depth - 2, group) {
+            self.emit_paired_anchor_transfer(group, bank, first, second)
+        } else {
+            self.emit_raw_packet_anchor(anchor, group, first, second)?
+        };
+        if lane == 0 { Some(address) } else {
+            let displacement = self.v_constant(lane as i64);
+            Some(self.emit.emit_valu(Opcode::Sub, address, displacement))
+        }
+    }
+
+    fn emit_paired_anchor_transfer(&mut self, group: usize, bank: usize, first: VReg, second: VReg) -> VReg {
+        let rows = std::mem::take(&mut self.ctx.packet_anchor_rows[group]);
+        let views = std::mem::take(&mut self.ctx.packet_anchor_views[group]);
+        self.emit_paired_packet_anchor_bank(bank, first, second, &rows, &views)
+    }
+
+    fn emit_raw_packet_anchor(
+        &mut self, anchor: super::packet_setup::PacketAnchor, group: usize, first: VReg, second: VReg,
+    ) -> Option<VReg> {
         let anchors = &self.ctx.packet_anchors[group];
         let direct = anchor.direct_words && anchors.len() == VLEN;
-        if !direct && anchors.len() != anchor.width() { return None; }
+        let scalar_descendants = anchor.scalar_descendant_select && anchors.len() == 4 * VLEN;
+        if !direct && !scalar_descendants && anchors.len() != anchor.width() { return None; }
         let anchors = std::mem::take(&mut self.ctx.packet_anchors[group]);
-        let address = match anchors.as_slice() {
+        Some(match anchors.as_slice() {
+            fields if scalar_descendants => self.emit_scalar_descendant_address(first, second, fields),
             sources if direct => {
                 let high = self.select_constants(second, 3, 2);
                 let digit = self.select_2way(first, high, second);
@@ -2096,11 +2133,7 @@ impl SsaTickTockKernelBuilder {
                 self.select_2way(second, a, b)
             }
             _ => unreachable!("validated anchor width"),
-        };
-        if lane == 0 { Some(address) } else {
-            let displacement = self.v_constant(lane as i64);
-            Some(self.emit.emit_valu(Opcode::Sub, address, displacement))
-        }
+        })
     }
 
     /// Transpose only the demanded words, even if the full vector load
@@ -2120,6 +2153,7 @@ impl SsaTickTockKernelBuilder {
             self.config.spec.packet_strided_parity(round + 1, g).is_some()
         });
         let bank_anchors = self.config.spec.packet_anchor_bank(table.depth, g).is_some();
+        let paired_anchors = self.config.spec.packet_paired_anchor_bank(table.depth, g).is_some();
         let ordinary_bank = table.anchor.filter(|_| !bank_anchors).and_then(|anchor| {
             let count = self.config.spec.packet_records.iter()
                 .find(|r| r.depth == table.depth)?.anchor_bank_count?;
@@ -2146,8 +2180,14 @@ impl SsaTickTockKernelBuilder {
         // before the grandchild hash. Save that word immediately there.
         let direct_field = table.anchor.filter(|a| a.direct_words && (!a.raw_tree || !strided))
             .map(|a| table.read_prefix() + a.field);
+        let scalar_descendants = table.anchor.filter(|a| a.scalar_descendant_select)
+            .map(|a| table.read_prefix() + a.field);
         let mut direct_words = [self.zero_vreg.unwrap(); VLEN];
-        let pointers: Vec<_> = table.anchor.filter(|_| direct_field.is_none() && !bank_anchors && single_bank.is_none())
+        let mut descendant_words = Vec::new();
+        let mut bank_rows = Vec::new();
+        let mut paired_views = Vec::new();
+        let pointers: Vec<_> = table.anchor.filter(|_| direct_field.is_none() && scalar_descendants.is_none()
+            && !bank_anchors && single_bank.is_none())
             .into_iter().flat_map(|a| a.field..a.field + a.width())
             .map(|field| (field, self.emit.fresh_vector_group())).collect();
         let zero = self.zero_vreg.unwrap();
@@ -2173,6 +2213,9 @@ impl SsaTickTockKernelBuilder {
                     words[field]
                 };
             }
+            if let Some(field) = scalar_descendants {
+                descendant_words.extend_from_slice(&words[field..field + 4]);
+            }
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
             }
@@ -2188,8 +2231,24 @@ impl SsaTickTockKernelBuilder {
                 packets.push((packet, words));
             }
             if bank_anchors {
-                self.ctx.packet_anchor_rows[g].push(packet);
+                bank_rows.push(packet);
+                if paired_anchors && lane % 2 == 0 {
+                    // Keep two physical VLOADs explicit until the allocator can
+                    // represent both VSTORE source windows of one packet.
+                    let alternate = self.emit.emit_add_imm(address, 2);
+                    let (lo, end) = footprint.word_range();
+                    self.emit.set_next_mem_loc(MemLocation {
+                        region: footprint.region,
+                        offset: MemOffset::Range { lo: lo + 2, hi: end + 3 - VLEN as i64 },
+                        width: VLEN as u32,
+                    });
+                    paired_views.push(self.emit.emit_vload(alternate));
+                }
             }
+        }
+        if bank_anchors {
+            self.ctx.packet_anchor_rows[g] = bank_rows;
+            self.ctx.packet_anchor_views[g] = paired_views;
         }
         if strided {
             if reversed {
@@ -2197,7 +2256,9 @@ impl SsaTickTockKernelBuilder {
             }
             self.ctx.packet_select_inputs[g] = packets;
         }
-        self.ctx.packet_anchors[g] = if direct_field.is_some() {
+        self.ctx.packet_anchors[g] = if scalar_descendants.is_some() {
+            descendant_words
+        } else if direct_field.is_some() {
             direct_words.to_vec()
         } else {
             pointers.into_iter().map(|(_, (vector, _))| vector).collect()
@@ -2744,12 +2805,17 @@ impl SsaTickTockKernelBuilder {
                             let path = &self.ctx.path_bits[g];
                             let (left, right) = (path[tree_depth - 2], path[tree_depth - 1]);
                             match anchors.as_slice() {
+                                fields if fields.len() == 4 * VLEN => self.emit_scalar_descendant_address(left, right, fields),
                                 [] => {
                                     let offset = self.config.spec.packet_anchor_bank(tree_depth - 2, g).unwrap();
-                                    let rows = std::mem::take(&mut self.ctx.packet_anchor_rows[g]);
-                                    let half = self.emit_packet_anchor_bank(offset, left, &rows);
-                                    let step = self.v_constant(-table.signed_stride());
-                                    self.emit.emit_fma(right, step, half)
+                                    if self.config.spec.packet_paired_anchor_bank(tree_depth - 2, g).is_some() {
+                                        self.emit_paired_anchor_transfer(g, offset, left, right)
+                                    } else {
+                                        let rows = std::mem::take(&mut self.ctx.packet_anchor_rows[g]);
+                                        let half = self.emit_packet_anchor_bank(offset, left, &rows);
+                                        let step = self.v_constant(-table.signed_stride());
+                                        self.emit.emit_fma(right, step, half)
+                                    }
                                 }
                                 words if words.len() == VLEN => {
                                     // Each scalar consumes its own loaded address. Only aliases overwritten
