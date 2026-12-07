@@ -1,6 +1,6 @@
 # Share scalar addresses through immediate-form lowering
 
-The late `address-cse` pass now tracks addresses through scalar FLOW `add_imm` as well as register ALU addition. For example, a pointer computed as `indices + (batch + 2)` can also supply a later access through `values + 2`. The existing code establishes the relationship between the entry-header bases, checks both producers for unmatched faulting ancestors and preserves the original memory effects. The new address fact uses the same 32-bit wraparound as the machine. An intervening write that may change the header invalidates a later reload. The native tests exercise both encodings as the retained value and cover both header sizes.
+The late `address-cse` pass now tracks addresses through scalar FLOW `add_imm` as well as register ALU addition. For example, a pointer computed as `indices + (batch + 2)` can also supply a later access through `values + 2`. The existing code establishes the relationship between the entry-header bases, checks both producers for unmatched faulting ancestors and preserves the original memory effects. The new address fact uses the same 32-bit wraparound as the machine. An intervening write that may change the header invalidates a later reload. Only the late pass uses the new address facts. The existing bank admission test still refuses an unrestored sink. The native tests exercise both encodings as the retained value and cover both header sizes.
 
 ## Full compiler programs
 

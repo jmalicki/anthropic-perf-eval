@@ -178,7 +178,10 @@
       "tree_words_changed": 384
     }
   },
-  "compiler_patch": "338427efb93c17fdc033442e36ef83234dfcc4b2",
+  "compiler_patch": [
+    "338427efb93c17fdc033442e36ef83234dfcc4b2",
+    "30a1fbd5f6392780118e6b58215337f1bd7b75d1"
+  ],
   "replayed_header_widths": [
     7,
     8
