@@ -72,6 +72,8 @@ def wrapper(**o):
             # The native scheduler and Python CP-SAT can link different OR-Tools builds.
             study = Path(__file__).with_name("bank_placement.py")
             placement = json.loads(subprocess.check_output([sys.executable, study, args.reuse_from]))
+            if len(placement["banks"]) > min(n, 8):
+                raise ValueError("routed placement exceeds the eight-bank limit")
             if sorted(g for owners in placement["banks"] for g in owners) != list(range(32 - n, 32)):
                 raise ValueError("routed group set differs from the source calendar")
             d5["anchor_banks"] = [

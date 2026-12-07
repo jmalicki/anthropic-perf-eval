@@ -41,8 +41,9 @@ python "$study/full.py" bank-mutable 8 "$out/five-round-robin" --bank-count 5
 python "$study/full.py" bank-mutable 8 "$out/five-colored" --reuse-from "$out/bank8/ssa.json"
 python "$study/full.py" bank-mutable 32 "$out/all-four" --bank-count 4 --emit-only
 python "$study/arithmetic_floor.py" "$out/all-four/ssa.json"
+python "$study/full.py" mutable-reg 32 "$out/mutable-reg-32"
 python "$study/copy_funding.py" "$out/mutable-reg-32"
-python -m pytest -q tests/test_compact_bank_placement.py
+python -m pytest -q "$study/../../../tests/test_compact_bank_placement.py"
 ```
 
 [Measurements and tape digests](bank-placement.json)

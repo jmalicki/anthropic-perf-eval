@@ -67,32 +67,32 @@ def solve(owners, budget=1.0):
     if not keys or any(not owners[key] for key in keys):
         raise ValueError("expected nonempty bank lifetimes")
     m = cp_model.CpModel()
-    color = {k: m.new_int_var(0, len(keys) - 1, f"bank_{k}") for k in keys}
-    last = m.new_int_var(0, len(keys) - 1, "last")
+    color = {k: m.NewIntVar(0, len(keys) - 1, f"bank_{k}") for k in keys}
+    last = m.NewIntVar(0, len(keys) - 1, "last")
     edges = [(a, b) for a, b in combinations(keys, 2) if conflicts(owners[a], owners[b])]
     for a, b in edges:
-        m.add(color[a] != color[b])
-    m.add_max_equality(last, list(color.values()))
-    m.add(color[keys[0]] == 0)
-    m.minimize(last)
+        m.Add(color[a] != color[b])
+    m.AddMaxEquality(last, list(color.values()))
+    m.Add(color[keys[0]] == 0)
+    m.Minimize(last)
     solver = cp_model.CpSolver()
-    solver.parameters.num_workers = 1
+    solver.parameters.num_search_workers = 1
     solver.parameters.random_seed = 0
     solver.parameters.max_deterministic_time = budget
-    status = solver.solve(m)
+    status = solver.Solve(m)
     if status not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
-        raise ValueError(f"no placement found: {solver.status_name(status)}")
+        raise ValueError(f"no placement found: {solver.StatusName(status)}")
     groups = {}
     for key in keys:
-        groups.setdefault(solver.value(color[key]), []).append(key)
+        groups.setdefault(solver.Value(color[key]), []).append(key)
     assignment = sorted(groups.values())
     if any(conflicts(owners[a], owners[b]) for users in assignment for a, b in combinations(users, 2)):
         raise ValueError("returned allocation merges conflicting leases")
     return dict(
         banks=assignment,
-        bound=1 + ceil(solver.best_objective_bound),
-        status=solver.status_name(status),
-        deterministic_time=solver.response_proto.deterministic_time,
+        bound=1 + ceil(solver.BestObjectiveBound()),
+        status=solver.StatusName(status),
+        deterministic_time=solver.ResponseProto().deterministic_time,
         edges=edges,
         epochs={k: [asdict(e) for e in owners[k]] for k in keys},
     )
