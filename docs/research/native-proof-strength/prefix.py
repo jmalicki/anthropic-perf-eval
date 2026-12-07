@@ -14,16 +14,16 @@ from endpoint import WEIGHT, objective_cap, read_model, require, tighten
 CAPACITY = {"cumul_alu": 12, "cumul_valu": 6, "cumul_flow": 1, "cumul_load": 2, "cumul_store": 2}
 
 
-def task_list(proto):
+def task_list(proto, capacities=CAPACITY):
     tasks = []
     seen = set()
     for c in proto.constraints:
-        if c.name not in CAPACITY:
+        if c.name not in capacities:
             continue
         require(c.name not in seen and c.HasField("cumulative") and not c.enforcement_literal, "unexpected resource")
         seen.add(c.name)
         cu = c.cumulative
-        require(not cu.capacity.vars and cu.capacity.offset == CAPACITY[c.name], "unexpected capacity")
+        require(not cu.capacity.vars and cu.capacity.offset == capacities[c.name], "unexpected capacity")
         for i, demand in zip(cu.intervals, cu.demands, strict=True):
             row = proto.constraints[i]
             start = row.interval.start
@@ -44,11 +44,24 @@ def task_list(proto):
             )
             literal = row.enforcement_literal[0] if row.enforcement_literal else None
             tasks.append((c.name, start.vars[0], literal))
-    require(seen == CAPACITY.keys(), "missing issue cumulative")
+    require(seen == capacities.keys(), "missing issue cumulative")
     return tasks
 
 
-def project(proto, bounds, ordinary, guarded, tasks, width, earlier, *, artifacts=None):
+def project(
+    proto,
+    bounds,
+    ordinary,
+    guarded,
+    tasks,
+    width,
+    earlier,
+    *,
+    artifacts=None,
+    capacities=CAPACITY,
+    weights=WEIGHT,
+    charged=None,
+):
     model = cp_model.CpModel()
     n = len(proto.variables)
     thresholds, guards = {}, {}
@@ -57,7 +70,7 @@ def project(proto, bounds, ordinary, guarded, tasks, width, earlier, *, artifact
     charge = Counter()
     for resource, _, literal in tasks:
         if literal is not None:
-            charge[literal] += WEIGHT.get(resource, 0)
+            charge[literal] += weights.get(resource, 0)
     balanced = {lit for lit in charge if lit >= 0 and charge[lit] > 0 and charge[lit] == charge[~lit]}
 
     def le(clock, tick):
@@ -95,8 +108,9 @@ def project(proto, bounds, ordinary, guarded, tasks, width, earlier, *, artifact
             for term in terms:
                 clause([~issue, term])
             bins[resource, tick].append(issue)
-            if resource in WEIGHT and (literal is None or (literal if literal >= 0 else ~literal) in balanced):
-                work[tick].append(WEIGHT[resource] * issue)
+            priced = (literal is None or max(literal, ~literal) in balanced) if charged is None else task in charged
+            if resource in weights and priced:
+                work[tick].append(weights[resource] * issue)
 
     # If x <= t and x >= y+d then y <= t-d. Restrict the projection to ancestors
     # of issue clocks. Dropping any other proposition only relaxes the upper bound.
@@ -126,7 +140,7 @@ def project(proto, bounds, ordinary, guarded, tasks, width, earlier, *, artifact
         for (_, before), (_, after) in zip(props, props[1:]):
             clause([~before, after])
     for (resource, _), issued in bins.items():
-        model.add(sum(issued) <= CAPACITY[resource])
+        model.add(sum(issued) <= capacities[resource])
     for length, upper in earlier.items():
         model.add(sum(term for tick in range(length) for term in work[tick]) <= upper)
     model.maximize(sum(term for row in work.values() for term in row))
