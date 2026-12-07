@@ -99,9 +99,14 @@ impl Plan {
             vector_group_lanes.unwrap_or(&empty),
             true,
         );
+        // The ordinary scratch model includes a donor only if the original graph
+        // already reads it. A dead equal broadcast can survive with DCE disabled.
+        let read: HashSet<_> = ops.iter().flat_map(SsaOp::reads).collect();
         let mut vector_of = BTreeMap::new();
         for (&idx, &(_, value)) in &certified {
-            vector_of.entry(value).or_insert(idx);
+            if ops[idx].dest.is_some_and(|v| read.contains(&v)) {
+                vector_of.entry(value).or_insert(idx);
+            }
         }
         let mut sites = Vec::new();
         for (i, op) in ops.iter().enumerate() {
@@ -406,7 +411,8 @@ impl Resolution {
 /// # Returns
 /// The ops of the resolved program, or an error when the resolution names an op that does
 /// not offer what it took or an absent root that is still read.
-pub fn resolve(ops: Vec<SsaOp>, resolution: &Resolution, zero: Option<VReg>) -> Result<Vec<SsaOp>, String> {
+#[cfg(test)]
+fn resolve(ops: Vec<SsaOp>, resolution: &Resolution, zero: Option<VReg>) -> Result<Vec<SsaOp>, String> {
     resolve_program(&ops, resolution, zero, None)
 }
 
@@ -428,7 +434,7 @@ fn resolve_program(
     Ok(out)
 }
 
-/// Apply a solve's resolution to a builder's program in place: [`resolve`] the ops (cycles
+/// Apply a solve's resolution to a builder's program in place: resolve the ops (cycles
 /// already assigned) and drop the absent roots' results from `vreg_def`. A no-op for an
 /// empty resolution. Every caller of a whole-kernel solve runs this before address assignment.
 pub fn apply_resolution(
@@ -635,6 +641,11 @@ mod tests {
         ops.insert(2, duplicate);
         let lanes = [(original, (30..38).map(VReg::scalar).collect())].into();
         let choice = Resolution { alternative_taken: [4].into(), absent_roots: [3].into() };
+        assert!(resolve_program(&ops, &choice, Some(zero), Some(&lanes)).is_err());
+        let reader = ops.iter_mut().find(|op| op.id == 5).unwrap();
+        reader.srcs[0] = Operand::VReg(replacement);
+        reader.dep_ids.remove(&2);
+        reader.dep_ids.insert(22);
         let out = resolve_program(&ops, &choice, Some(zero), Some(&lanes)).unwrap();
         let derive = out.iter().find(|op| op.id == 4).unwrap();
         assert_eq!(derive.srcs, vec![Operand::VReg(replacement); 2]);
