@@ -75,6 +75,8 @@ def build(
     interleaved=False,
 ):
     r5_groups = tuple(r5_groups)
+    if interleaved and (r5_groups or extend):
+        raise ValueError("interleaved layout cannot combine with joint R5 or lifetime extension")
     tape, ssa, staged, prefix, report = (
         slim.build(archive) if slim else producer.build(archive, aligned=True) if aligned else producer.build(archive)
     )
