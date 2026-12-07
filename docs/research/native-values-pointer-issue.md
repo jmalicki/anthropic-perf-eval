@@ -16,7 +16,35 @@ supported header layouts. Keeping that lane can extend the header vector's scrat
 lifetime. Both options are off by default. Stage 1 refine keeps explicit
 settings in the saved plan, and the generator reads them back on rebuild.
 
-## Pinned 16-round comparison
+## Reconciled 16-round comparison
+
+The compiler at `04c3a4fc39f059285cc46a80d3a5c243b9054939` authenticates the
+scalar offset across all its encodings before replacing the add. The increment
+chain also needs a certified step already defined before the rewritten add.
+The Indices-only policy authenticates the header address and scalar readers.
+It keeps the existing policy for late Values readers. The broad
+`header-load-forward` transform remains available separately.
+
+| Immediate limit | Retain index lane | Cycles | Arithmetic lanes | LOAD | FLOW | Peak scratch |
+|---:|:---:|---:|---:|---:|---:|---:|
+| 0 | No | 891 | 53,113 | 1,662 | 860 | 1,499 |
+| 2 | No | 891 | 53,111 | 1,662 | 859 | 1,475 |
+| 4 | No | 891 | 53,109 | 1,664 | 859 | 1,472 |
+| 8 | No | 892 | 53,105 | 1,668 | 859 | 1,496 |
+| 16 | No | 891 | 53,097 | 1,670 | 865 | 1,499 |
+| 0 | Yes | 891 | 53,113 | 1,661 | 860 | 1,499 |
+| 4 | Yes | 891 | 53,109 | 1,663 | 859 | 1,440 |
+
+All seven builds passed native dataflow and sampled simulation on both layouts.
+The control reproduced the historical digest below. The four-site composition
+uses 59 fewer peak words, with digest
+`344aba771bb1da2ae8f4b7d37a07c56a7ce357df9057b1e63edc7f38ac89fd71`.
+The control, two- and four-site immediate cases, Index-only case and composition
+passed the strict vendored grader and frame-preserving replay on both layouts.
+Temporal SSA proved the four changed schedules preserved final memory on both
+layouts. Nineteen focused Rust tests and 80 Python tests passed.
+
+## Historical pinned 16-round comparison
 
 Measured at compiler commit `520b3cfd1a223f6b53d2358fb0a7686cdf8ec580`.
 All rows use the benchmark's graded contract and the exact emission, address
