@@ -96,6 +96,9 @@ pub(crate) fn offer(
     if !ctx.alt_groups.is_empty() || mode == SelectChoiceMode::ForceFma {
         return Err("packed XOR choice requires an independent whole program permitting FLOW selects".into());
     }
+    if ctx.config.cpsat.as_ref().is_some_and(|config| !config.tuning.choice_restrictions.is_empty()) {
+        return Err("packed XOR choice cannot replace a restricted encoding menu".into());
+    }
     let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
     if !graph.redefined().is_empty() {
         return Err("packed XOR choice requires SSA".into());

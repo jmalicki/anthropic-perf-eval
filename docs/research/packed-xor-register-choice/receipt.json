@@ -1,0 +1,180 @@
+{
+  "memory_sites": [],
+  "register_sites": [],
+  "parallel_mux": true,
+  "engine_issues": {
+    "load": 1671,
+    "valu": 5292,
+    "flow": 851,
+    "alu": 10515,
+    "store": 1279
+  },
+  "arithmetic_lanes": 52851,
+  "peak_live_words": 1457,
+  "kernel_sha256": "2f3701839078158c7ba2564ca3d9d74bbda2c64939dad42acd187f16850b8991",
+  "ssa_sha256": "a7edfc54db1a0ca8ef366eb22376cf21719eeade1a156077b23eb9cf9863d28f",
+  "replay": {
+    "cycles": 886,
+    "samples": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 886
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 886
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 886
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 886
+      }
+    ],
+    "score_kind": "sampled_frozen_max_not_proven_worst",
+    "values_only": true,
+    "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+  },
+  "model_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+  "matched": [
+    {
+      "hint": "native greedy",
+      "cycles": 908,
+      "bound": 883,
+      "implementation": 0,
+      "dtime": 2.0005475373025168
+    },
+    {
+      "hint": "completed direct",
+      "cycles": 886,
+      "bound": 883,
+      "implementation": 1,
+      "dtime": 2.0005475373025168
+    }
+  ],
+  "completion": {
+    "fixed": 48720,
+    "coordinates": 73135,
+    "dtime": 0.03523282549994385
+  },
+  "reduced": [
+    {
+      "sha256": "a4d8d1faf290e29b5fbaaca460b249e82764f32772cd7a3248e2471dbb4f2459",
+      "budget": 2.0,
+      "results": [
+        {
+          "arm": "packed",
+          "status": "OPTIMAL",
+          "bound": 23.0,
+          "deterministic_time": 5.545359999999968e-05,
+          "verified_open_coordinates": 340,
+          "verified_open_cycles": 23.0,
+          "cycles": 23.0,
+          "selected": [
+            0
+          ],
+          "absent": 0
+        },
+        {
+          "arm": "direct",
+          "status": "OPTIMAL",
+          "bound": 21.0,
+          "deterministic_time": 0.0005393993941314085,
+          "verified_open_coordinates": 340,
+          "verified_open_cycles": 21.0,
+          "cycles": 21.0,
+          "selected": [
+            1
+          ],
+          "absent": 16
+        },
+        {
+          "arm": "packed_fma",
+          "status": "OPTIMAL",
+          "bound": 24.0,
+          "deterministic_time": 0.0004642974280319564,
+          "verified_open_coordinates": 340,
+          "verified_open_cycles": 24.0,
+          "cycles": 24.0,
+          "selected": [
+            2
+          ],
+          "absent": 0
+        },
+        {
+          "arm": "open",
+          "status": "OPTIMAL",
+          "bound": 21.0,
+          "deterministic_time": 0.05141039839431331,
+          "cycles": 21.0,
+          "selected": [
+            1
+          ],
+          "absent": 16
+        }
+      ]
+    },
+    {
+      "sha256": "4b3cfc4df91171ff453af8b6ec3953130e094ea092861607a4a68c769f6c36fa",
+      "budget": 2.0,
+      "results": [
+        {
+          "arm": "packed",
+          "status": "OPTIMAL",
+          "bound": 22.0,
+          "deterministic_time": 1.3293999999999951e-05,
+          "verified_open_coordinates": 262,
+          "verified_open_cycles": 22.0,
+          "cycles": 22.0,
+          "selected": [
+            0
+          ],
+          "absent": 0
+        },
+        {
+          "arm": "direct",
+          "status": "OPTIMAL",
+          "bound": 30.0,
+          "deterministic_time": 0.01871194599999897,
+          "verified_open_coordinates": 262,
+          "verified_open_cycles": 30.0,
+          "cycles": 30.0,
+          "selected": [
+            1
+          ],
+          "absent": 16
+        },
+        {
+          "arm": "packed_fma",
+          "status": "OPTIMAL",
+          "bound": 22.0,
+          "deterministic_time": 3.703080000000032e-05,
+          "verified_open_coordinates": 262,
+          "verified_open_cycles": 22.0,
+          "cycles": 22.0,
+          "selected": [
+            2
+          ],
+          "absent": 0
+        },
+        {
+          "arm": "open",
+          "status": "OPTIMAL",
+          "bound": 22.0,
+          "deterministic_time": 0.009562260000000699,
+          "cycles": 22.0,
+          "selected": [
+            0
+          ],
+          "absent": 0
+        }
+      ]
+    }
+  ]
+}
