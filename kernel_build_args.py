@@ -358,7 +358,7 @@ EMISSION_DEFAULTS = {
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
-                   "memory-forward", "loaded-address-field", "collected-field-select-delta", "collected-field-select-fma",
+                   "memory-forward", "loaded-address-field", "collected-field-select-delta", "parallel-mux-delta", "parallel-mux-fma", "collected-field-select-fma",
                    "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
                    "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
                    "vector-constants", "vector-constants-choice", "hash-tail-fold"]
@@ -567,7 +567,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--address-forms", dest="address_forms", type=_address_forms_arg, default=argparse.SUPPRESS,
                        help="Address form per three-bit packet address site: JSON object (or a path to one) "
-                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b, c or d "
+                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b, c, d or e "
                             "(count-bounds producer; "
                             "transform/address_forms.rs). Absent = the emitted program, byte-identical")
     group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
@@ -870,11 +870,11 @@ def emission_options(get) -> dict:
     if forms is None and isinstance(plan, dict):
         forms = plan.get("address_forms", plan.get("build_options", {}).get("address_forms"))
     if forms is not None and not isinstance(forms, dict):
-        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b', 'c' or 'd'")
+        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b', 'c', 'd' or 'e'")
     address_forms = {}
     for key, form in (forms or {}).items():
         norm = address_form_key(key)
-        if norm in address_forms or form not in ("a", "b", "c", "d"):
+        if norm in address_forms or form not in ("a", "b", "c", "d", "e"):
             raise ValueError(f"invalid or duplicate address_forms choice {key!r}: {form!r}")
         address_forms[norm] = form
     options["address_forms"] = address_forms or None
@@ -1083,6 +1083,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
     group.add_argument("--cpsat-resident-scalar-const", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer scalar constant sums of existing typed words as CP-SAT alternatives.")
+    group.add_argument("--cpsat-packet-payload-choice", type=_non_negative_int, default=None, metavar="ORDINAL",
+                       help="Offer bank, direct-register and copied-vector implementations for this eligible packet bank.")
     group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-constant-materialization", action=argparse.BooleanOptionalAction, default=None,

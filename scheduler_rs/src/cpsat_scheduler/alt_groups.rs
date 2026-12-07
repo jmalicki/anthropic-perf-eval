@@ -19,7 +19,8 @@
 //!
 //! Restrictions (H): optional ops are not shiftable (H-shift); checked symmetry ignores groups
 //! (H-sym); section and window solves offer no groups (H-window); ConstChoice and SelectChoice
-//! ops are never in a group nor optional producers (H-choice: they keep their own literals).
+//! ops cannot be in a group. A pure binary ConstChoice feeding mux groups may also guard its
+//! engine choice by its readers; other choice ops remain mandatory.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -389,29 +390,69 @@ impl Expansion {
         }
         let conditional_bank =
             groups.iter().any(|g| g.inline_ops.iter().any(|id| out[idx_of[id]].packet_bank_predicates.is_some()));
-        let named_constants: BTreeSet<_> = if conditional_bank {
-            out.iter()
-                .flat_map(|op| op.const_alternatives.iter().flatten())
-                .flat_map(|enc| enc.dependencies())
-                .collect()
-        } else {
-            BTreeSet::new()
-        };
+        // Track the demand cones of the marked mux implementations without changing
+        // producer eligibility in independent alternative families.
+        let mux_groups: Vec<_> = groups
+            .iter()
+            .map(|group| group.inline_ops.iter().any(|id| ops[id_to_idx[id]].parallel_mux_choice))
+            .collect();
+        let mut mux_demand: Vec<_> =
+            optional.iter().map(|owner| matches!(owner, Some(Optional::Impl{g,..}) if mux_groups[*g])).collect();
+        let mut named_tags = BTreeSet::new();
+        let mut memory_order = BTreeSet::new();
+        if conditional_bank || mux_groups.contains(&true) {
+            // ALU encodings name suppliers by tag outside ordinary SSA operand reads.
+            named_tags.extend(
+                out.iter()
+                    .flat_map(|op| op.const_alternatives.iter().flatten())
+                    .flat_map(|encoding| encoding.dependencies()),
+            );
+        }
+        if mux_groups.contains(&true) {
+            memory_order
+                .extend(out.iter().flat_map(|op| op.mem_deps.iter().flat_map(move |(source, _)| [*source, op.id])));
+        }
         loop {
             let mut changed = false;
             for i in 0..out.len() {
-                let choice = matches!(out[i].opcode, Opcode::ConstChoice | Opcode::SelectChoice);
+                let op = &out[i];
                 if optional[i].is_some()
                     || readers[i].is_empty()
-                    || roots(&out[i])
-                    // dep_ids can also carry effect ordering. Only known pure
-                    // definitions may disappear because a binding removes their last use.
-                    || ((!address_bindings.is_empty() || conditional_bank)
-                        && (out[i].live_out || !out[i].dest.is_some_and(|dest| pure_cse::supported(&out[i], dest))))
-                    || (conditional_bank && (out[i].earliest_issue.is_some()
-                        || out[i].produces_constant.is_some_and(|x| named_constants.contains(&x))))
-                    || out[i].keep_live.is_some()
-                    || choice
+                    || roots(op)
+                    || op.keep_live.is_some()
+                    || readers[i].iter().any(|&r| optional[r].is_none())
+                {
+                    continue;
+                }
+                let feeds_mux = readers[i].iter().any(|&r| mux_demand[r]);
+                let literal = op.engine == Engine::Load
+                    && matches!(op.srcs.as_slice(), [Operand::Imm(_)])
+                    && op.dest.is_some_and(|v| v.is_scalar())
+                    && op.mem_loc.is_none();
+                let binary = literal
+                    && op.opcode == Opcode::ConstChoice
+                    && matches!(
+                        op.const_alternatives.as_deref(),
+                        Some([crate::types::ConstEncoding::Load, crate::types::ConstEncoding::AddImm { .. }])
+                    );
+                let pure = op.dest.is_some_and(|dest| pure_cse::supported(op, dest));
+                if feeds_mux
+                    && (op.live_out
+                        || op.earliest_issue.is_some()
+                        || (op.engine == Engine::Valu && op.opcode.can_shift_to_alu())
+                        || memory_order.contains(&op.id)
+                        || op.trace_id.is_some()
+                        || op.produces_constant.is_some_and(|tag| named_tags.contains(&tag))
+                        || !(pure || binary || (literal && op.opcode == Opcode::Const)))
+                {
+                    continue;
+                }
+                if op.opcode == Opcode::SelectChoice
+                    || (op.opcode == Opcode::ConstChoice && (conditional_bank || !(feeds_mux && binary)))
+                    || ((!address_bindings.is_empty() || conditional_bank) && (op.live_out || !pure))
+                    || (conditional_bank
+                        && (op.earliest_issue.is_some()
+                            || op.produces_constant.is_some_and(|tag| named_tags.contains(&tag))))
                 {
                     continue;
                 }
@@ -425,10 +466,9 @@ impl Expansion {
                 if covered.iter().any(|(&g, ks)| ks.len() == groups[g].implementations.len()) {
                     continue;
                 }
-                if readers[i].iter().all(|&r| optional[r].is_some()) {
-                    optional[i] = Some(Optional::Producer { readers: readers[i].clone() });
-                    changed = true;
-                }
+                optional[i] = Some(Optional::Producer { readers: readers[i].clone() });
+                mux_demand[i] = feeds_mux;
+                changed = true;
             }
             if !changed {
                 break;
