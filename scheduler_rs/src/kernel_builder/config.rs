@@ -697,6 +697,9 @@ impl ProblemSpec {
                 source.depth.checked_add(2) == Some(record.depth) && source.reverse_rows
             });
         }
+        if table.signed_split().is_some() {
+            table.region = crate::types::MemRegion::InputStorage { batch_size: self.batch_size };
+        }
         table
     }
 
@@ -1587,17 +1590,50 @@ impl ProblemSpec {
         {
             return Err(format!("signed-product parent at depth {} needs a plain relative child and disjoint index storage", record.depth));
         }
+        if let Some((pitch, tree_offset)) = table.signed_split() {
+            use crate::kernel_builder::memory_contract::{
+                benchmark::{INDICES, TREE},
+                FinalRule,
+            };
+            let disposable = |region: &str| {
+                self.memory_contract.may_write(region)
+                    && self.memory_contract.rule(region).is_some_and(|rule| rule.final_rule == FinalRule::MayOverwrite)
+            };
+            if !disposable(TREE)
+                || !disposable(INDICES)
+                || record.depth != 3
+                || self.packet_records.len() != 2
+                // Keep Tree[0] outside the staged blocks: the frozen header's
+                // last physical lane can alias it.
+                || tree_offset == 0 || !tree_offset.is_multiple_of(VLEN)
+                || tree_offset.checked_add(pitch).is_none_or(|end| end > self.n_nodes)
+            {
+                return Err("split signed product needs two aligned prefix tiles in disposable Tree and Indices".into());
+            }
+        }
         self.check_scattered_record(record, table, capacity)
     }
 
     fn check_scattered_record(&self, record: &PacketRecord, table: PacketTable, capacity: usize) -> Result<(), String> {
         let name = if record.bilinear.is_some() { "bilinear" } else { "signed-product" };
         let fail = |why: &str| Err(format!("{name} packet record at depth {}: {why}", record.depth));
-        if !(3..=VLEN).contains(&table.stride()) || (1usize << record.depth) > capacity / table.stride() {
+        let live_capacity = table.signed_split().map_or(capacity, |(pitch, _)| pitch.saturating_mul(2));
+        if !(3..=VLEN).contains(&table.stride()) || (1usize << record.depth) > live_capacity / table.stride() {
             return fail("record words do not fit the vector read width or storage capacity");
         }
         let starts = table.scattered_starts().unwrap();
-        if starts.iter().any(|&s| s < 0 || s.checked_add(VLEN as i64).is_none_or(|end| end as usize > capacity)) {
+        if let Some((pitch, _)) = table.signed_split() {
+            if pitch == 0 || pitch > capacity || pitch > i32::MAX as usize || !pitch.is_multiple_of(VLEN)
+                || starts.iter().enumerate().any(|(ordinal, &start)| {
+                    let tile = ordinal / (1 << (table.depth - 1));
+                    let lo = (tile as i64) * (pitch as i64);
+                    let hi = lo + pitch as i64;
+                    start < lo || start.checked_add(VLEN as i64).is_none_or(|end| end > hi)
+                })
+            {
+                return fail("full vector reads leave their original prefix tile");
+            }
+        } else if starts.iter().any(|&s| s < 0 || s.checked_add(VLEN as i64).is_none_or(|end| end as usize > capacity)) {
             return fail("records leave the region");
         }
         let mut ours = std::collections::BTreeSet::new();
@@ -1624,7 +1660,8 @@ impl ProblemSpec {
             match t.scattered_starts() {
                 Some(s) => {
                     let other_capacity = self.batch_size.saturating_mul(if other.lease_values { 2 } else { 1 });
-                    if s.iter().any(|&start| start < 0 || start.checked_add(VLEN as i64).is_none_or(|end| end as usize > other_capacity)) {
+                    let logical_capacity = t.signed_split().map_or(other_capacity, |(pitch, _)| pitch.saturating_mul(2));
+                    if s.iter().any(|&start| start < 0 || start.checked_add(VLEN as i64).is_none_or(|end| end as usize > logical_capacity)) {
                         return fail("a neighboring table leaves the region");
                     }
                     others.extend(s.iter().flat_map(|&a| (0..t.stride()).map(move |f| a as usize + f)));
