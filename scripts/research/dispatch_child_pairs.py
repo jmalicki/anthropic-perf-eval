@@ -22,6 +22,9 @@ def child_only(program, layout):
     node word. Stores issue from left to right, and later stores cover the old
     padding, leaving only a single six-word disposable fringe.
     """
+    covered = {pc for stage in program.stages for pc in stage}
+    if any(bundle and pc not in covered for pc, bundle in enumerate(program.code)):
+        raise ValueError("unexpected instruction outside the closed case chain")
     header = rung.LAYOUT_HEADERS[layout]
     start = header[5]
     ports = {}
@@ -50,7 +53,7 @@ def child_only(program, layout):
     ordered = []
     cases = set()
     address_words = set()
-    for stage in program.stages:
+    for stage_index, stage in enumerate(program.stages):
         stage_writes = set()
         for pc in stage:
             bundle = code[pc]
@@ -59,6 +62,20 @@ def child_only(program, layout):
                 if stores or (cases and bundle):
                     raise ValueError("unexpected effect outside the closed case chain")
                 continue
+            if stage_index + 1 >= len(program.stages):
+                raise ValueError("case has no declared successor stage")
+            following = program.stages[stage_index + 1]
+            flow = bundle.get("flow", ())
+            if len(following) == 1:
+                follows_chain = len(flow) == 1 and tuple(flow[0]) == ("jump", following[0]) and pc not in program.tables
+            else:
+                follows_chain = (
+                    len(flow) == 1
+                    and flow[0][0] == "jump_indirect"
+                    and tuple(program.tables.get(pc, ())) == tuple(following)
+                )
+            if not follows_chain:
+                raise ValueError("case must jump to the next declared stage")
             if len(stores) != 2 or bundle.get("load"):
                 raise ValueError("case needs two VSTOREs and no memory observer")
             words = []
@@ -97,6 +114,9 @@ def child_only(program, layout):
                     reads = reads[1:]
                 if address_words.intersection(reads) or address_words.intersection(writes):
                     raise ValueError("store destination shared with another scratch use")
+    # Repacking relies on the source stores occurring in stage order on every path.
+    # A stage list alone cannot establish the destinations of the machine's jumps.
+    replay.verify_all_paths(program, len(program.ports), layout=layout, source_program=program)
     return replace(
         program,
         name="child-only-chain",
