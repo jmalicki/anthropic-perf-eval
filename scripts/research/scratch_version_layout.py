@@ -3,8 +3,13 @@
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
+from problem import VLEN
+
 from scripts.research.frozen_region import straight_line_slot_effects
 from scripts.research.scratch_reuse_distance import trace
+
+
+VIEW_LANES = 2
 
 
 def scratch_fields(engine, slot):
@@ -26,25 +31,39 @@ class Component:
 class ScratchLayout:
     """Contiguous operands tie their reaching word versions to one translation."""
 
-    def __init__(self, tape, size):
+    def __init__(self, tape, size, *, demanded_vstores=()):
         self.tape = tape
+        self.size = size
         self.parents = []
         self.words = []
         self.born = []
         self.last_read = []
         self.slots = []
         self.initial_reads = set()
+        self.store_view_locations = tuple(sorted(set(demanded_vstores)))
+        requested = set(self.store_view_locations)
+        self.demanded_store_indices = set()
+        view_bases = []
 
         active = [self._new(word, 0) for word in range(size)]
         for tick, bundle in enumerate(tape):
             pending = {}
             for engine, slots in bundle.items():
-                for slot in slots:
+                for position, slot in enumerate(slots):
+                    demanded = engine == "store" and (tick, position) in requested
+                    if demanded:
+                        if slot[0] != "vstore" or not 0 <= slot[2] <= size - VLEN:
+                            raise ValueError("demanded source needs a complete physical VSTORE")
+                        requested.remove((tick, position))
+                        self.demanded_store_indices.add(len(self.slots))
                     writes, reads = straight_line_slot_effects(engine, slot)
                     operands = []
                     for ordinal, ((field, adjust), (base, width)) in enumerate(
                         zip(scratch_fields(engine, slot), writes + reads, strict=True)
                     ):
+                        if demanded and field == 2:
+                            width = VIEW_LANES
+                            view_bases.append(active[base])
                         versions = []
                         for word in range(base, base + width):
                             if not 0 <= word < size:
@@ -67,6 +86,8 @@ class ScratchLayout:
             for word, version in pending.items():
                 active[word] = version
 
+        if requested:
+            raise ValueError("demanded VSTORE absent from the physical tape")
         by_component = defaultdict(list)
         for version in range(len(self.parents)):
             if version >= size or version in self.initial_reads:
@@ -84,6 +105,11 @@ class ScratchLayout:
                 spans[offset] |= span
                 self.offsets[version] = offset
             self.components[root] = Component(base, max(spans) + 1, dict(spans))
+
+        # Padding words impose a physical read bound but carry no live versions.
+        for version in view_bases:
+            component = self.components[self.root(version)]
+            component.width = max(component.width, self.offsets[version] + VLEN)
 
     def _new(self, word, tick):
         version = len(self.parents)
@@ -105,10 +131,12 @@ class ScratchLayout:
     def lower(self, assignment):
         # Even an empty engine list charges a simulator cycle.
         tape = [{engine: [] for engine in bundle} for bundle in self.tape]
-        for tick, engine, original, operands in self.slots:
+        for index, (tick, engine, original, operands) in enumerate(self.slots):
             slot = list(original)
             for field, version, adjust in operands:
                 slot[field] = assignment[self.root(version)] + self.offsets[version] - adjust
+            if index in self.demanded_store_indices and not 0 <= slot[2] <= self.size - VLEN:
+                raise ValueError("relocated VSTORE source does not fit its full physical width")
             tape[tick][engine].append(slot)
         return tape
 
