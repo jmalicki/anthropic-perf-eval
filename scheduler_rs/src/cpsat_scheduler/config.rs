@@ -277,10 +277,10 @@ pub enum MakespanRows {
 #[serde(rename_all = "snake_case")]
 pub enum SymmetryRows {
     /// The rows emission declares (`sym_ord_*` from `symmetry_hint.ordering_group`,
-    /// `sym_lex_*` from `symmetry_hint.lexicographic_stream`), unchecked (default).
-    #[default]
+    /// `sym_lex_*` from `symmetry_hint.lexicographic_stream`), unchecked.
     Declared,
-    /// No ordering rows.
+    /// No ordering rows (default).
+    #[default]
     None,
     /// Only rows justified by a swap of structurally identical groups (`group_symmetry.rs`):
     /// one anchor op per group, groups of an orbit in a chain. Replaces the declared rows and
@@ -343,6 +343,8 @@ pub enum IssueHintTarget {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CpsatTuning {
+    /// Let proven scalar literals materialize directly into their vector lanes.
+    pub vector_literal_splats: bool,
     /// `num_workers` (default 8). Ignored (forced to 1) when the solve stops at the first solution.
     pub workers: i32,
     /// `interleave_search` (default true): deterministic round-robin of subsolvers. OR-Tools
@@ -357,7 +359,7 @@ pub struct CpsatTuning {
     pub ignore_subsolvers: Vec<String>,
     /// Objective: makespan with the sum-of-cycles tie-breaker (default) or makespan alone.
     pub objective: CpsatObjective,
-    /// Cap every op's ALAP at `greedy cycle + slack` (default `Some(15)`). The cap is a search
+    /// Cap every op's ALAP at `greedy cycle + slack` (default off). The cap is a search
     /// restriction, not a valid bound: a schedule that runs some op more than `slack` cycles
     /// later than the greedy did is outside the model. `None` (JSON `null`) removes the cap;
     /// ALAP then comes from the horizon alone.
@@ -406,19 +408,47 @@ pub struct CpsatTuning {
     pub select_precedence_pairs: bool,
     /// Discover an unconditional makespan floor from optional unit FLOW pairs.
     pub flow_pair_bound: bool,
+    /// Bound each implementation from guaranteed FLOW issue windows.
+    pub guarded_flow_service: bool,
+    /// Tighten the joint arithmetic floor when distinct mandatory stores limit its last two ticks.
+    pub terminal_store_bound: bool,
     /// Add implied mandatory unit-job fork/join capacity lags (default: off).
     pub fork_join_lags: bool,
     /// Trial makespan for a private compulsory-issue calendar and exact hint completion.
     pub issue_hint_target: Option<IssueHintTarget>,
     /// Offer exact affine FMA alternatives for Boolean selects of broadcasts.
     pub boolean_select_fma: bool,
+    /// Offer a factored inner-bit FMA on the repeated shallow packet visits.
+    pub factored_shallow_addresses: bool,
+    /// Offer a FLOW select when both Boolean FMA arms are already supplied.
+    pub supplied_affine_select: bool,
+    /// Offer per-lane proven conditional masks for paged cursor arithmetic.
+    pub cursor_mask_choice: bool,
+    /// Offer an affine carrier with its gather displacement folded into shared select palettes.
+    pub carrier_rebias: bool,
+    /// Offer compact storage of a proved child-only spill.
+    #[serde(default)]
+    pub compact_child_staging: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
     /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
     pub unit_fma_choice: bool,
-    /// Symmetry-breaking ordering rows (default: the ones emission declares). See [`SymmetryRows`].
+    /// Offer one packed vector instruction for eight compatible scalar gather consumers.
+    pub gather_pack_choice: bool,
+    /// Factor the common XOR across an eligible packed select at this ordinal.
+    pub packed_xor_choice: Option<usize>,
+    /// Offer a four-field bank and packed scalar alternatives at the selected reload ordinal.
+    pub packet_payload_choice: Option<usize>,
+    /// Offer SSA constant materialization through absolute FLOW, LOAD, or a live header lane.
+    pub constant_materialization: bool,
+    /// Also offer region-wide shared scalar and vector constant recipes.
+    pub shared_constant_dag: bool,
+    /// Offer existing typed scalar words as explicit additive constant operands.
+    #[serde(default)]
+    pub resident_scalar_const: bool,
+    /// Symmetry-breaking ordering rows (default: none). See [`SymmetryRows`].
     pub symmetry_rows: SymmetryRows,
     /// Seed for CP-SAT (default: `None`, CP-SAT's own default).
     /// Reproducible parallel search requires deterministic interleaving and a solve that
@@ -545,13 +575,14 @@ impl ChoiceRestrictions {
 impl Default for CpsatTuning {
     fn default() -> Self {
         Self {
+            vector_literal_splats: false,
             workers: 8,
             interleave_search: true,
             subsolvers: Vec::new(),
             extra_subsolvers: Vec::new(),
             ignore_subsolvers: Vec::new(),
             objective: CpsatObjective::default(),
-            greedy_alap_slack: Some(15),
+            greedy_alap_slack: None,
             horizon_at_least_max_latency_path: true,
             horizon_at_least_num_ops: true,
             makespan_interval: false,
@@ -565,13 +596,26 @@ impl Default for CpsatTuning {
             makespan_rows: MakespanRows::None,
             select_precedence_pairs: false,
             flow_pair_bound: false,
+            guarded_flow_service: false,
+            terminal_store_bound: false,
             fork_join_lags: false,
             issue_hint_target: None,
             boolean_select_fma: false,
+            factored_shallow_addresses: false,
+            supplied_affine_select: false,
+            cursor_mask_choice: false,
+            carrier_rebias: false,
+            compact_child_staging: false,
             affine_bit_join: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
-            symmetry_rows: SymmetryRows::Declared,
+            gather_pack_choice: false,
+            packet_payload_choice: None,
+            packed_xor_choice: None,
+            constant_materialization: false,
+            shared_constant_dag: false,
+            resident_scalar_const: false,
+            symmetry_rows: SymmetryRows::None,
             random_seed: None,
             choice_restrictions: ChoiceRestrictions::default(),
             makespan_lower_bound: None,

@@ -42,8 +42,7 @@ def bank_addresses(code, header):
     def collect(tick, _, scratch):
         if tick in SITES:
             options[tick] = [
-                {r for r, word in enumerate(scratch) if word.const == start + lane}
-                for lane in range(VLEN)
+                {r for r, word in enumerate(scratch) if word.const == start + lane} for lane in range(VLEN)
             ]
 
     prove(code, header, before_bundle=collect)
@@ -112,7 +111,7 @@ def build(code):
             continue
         stores = [["store", addr, source[tick]] for addr in pointers[tick]]
         capacity = SLOT_LIMITS["store"]
-        transformed.extend({"store": stores[i:i + capacity]} for i in range(0, len(stores), capacity))
+        transformed.extend({"store": stores[i : i + capacity]} for i in range(0, len(stores), capacity))
         transformed.append({"load": [["vload", dest[tick], pointers[tick][0]]]})
     return transformed, {
         "transformed_ticks": SITES,

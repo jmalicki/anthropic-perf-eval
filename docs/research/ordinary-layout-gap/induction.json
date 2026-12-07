@@ -1,0 +1,107 @@
+{
+  "auto-962": {
+    "checks": [
+      {
+        "checked_d7_payloads": 0,
+        "checked_frame": true,
+        "header_words": 8,
+        "lane_rounds": 4096,
+        "outputs": 256,
+        "path_cases": 531968
+      },
+      {
+        "checked_d7_payloads": 0,
+        "checked_frame": true,
+        "header_words": 7,
+        "lane_rounds": 4096,
+        "outputs": 256,
+        "path_cases": 531968
+      }
+    ],
+    "ssa_sha256": "79c206b62e67634aee5643c2b5ddfe1c19d45c0a1fd9f48a855486a7d907e0fe"
+  },
+  "auto-968": {
+    "checks": [
+      {
+        "checked_d7_payloads": 0,
+        "checked_frame": true,
+        "header_words": 8,
+        "lane_rounds": 4096,
+        "outputs": 256,
+        "path_cases": 531968
+      },
+      {
+        "checked_d7_payloads": 0,
+        "checked_frame": true,
+        "header_words": 7,
+        "lane_rounds": 4096,
+        "outputs": 256,
+        "path_cases": 531968
+      }
+    ],
+    "ssa_sha256": "7c35435c506842b99a29667848eb41e3d380a6ba2ed9a5768818724a80048113"
+  },
+  "linked-973": {
+    "checks": [
+      {
+        "checked_d7_payloads": 0,
+        "checked_frame": true,
+        "header_words": 8,
+        "lane_rounds": 4096,
+        "outputs": 256,
+        "path_cases": 531968
+      },
+      {
+        "checked_d7_payloads": 0,
+        "checked_frame": true,
+        "header_words": 7,
+        "lane_rounds": 4096,
+        "outputs": 256,
+        "path_cases": 531968
+      }
+    ],
+    "ssa_sha256": "bd5f8b19725069afaa0e44cd0e63c363af3f9d8caea61f73a56b81f227891be3"
+  },
+  "ordinary-1108": {
+    "checks": [
+      {
+        "checked_d7_payloads": 0,
+        "checked_frame": true,
+        "header_words": 8,
+        "lane_rounds": 4096,
+        "outputs": 256,
+        "path_cases": 531968
+      },
+      {
+        "checked_d7_payloads": 0,
+        "checked_frame": true,
+        "header_words": 7,
+        "lane_rounds": 4096,
+        "outputs": 256,
+        "path_cases": 531968
+      }
+    ],
+    "ssa_sha256": "b6da9d93a640c4f827c7d63ec558bf91005908c2a543cdf32ecaa5cd4ba78167"
+  },
+  "typed-886": {
+    "checks": [
+      {
+        "checked_d7_payloads": 0,
+        "checked_frame": true,
+        "header_words": 8,
+        "lane_rounds": 4096,
+        "outputs": 256,
+        "path_cases": 531968
+      },
+      {
+        "checked_d7_payloads": 0,
+        "checked_frame": true,
+        "header_words": 7,
+        "lane_rounds": 4096,
+        "outputs": 256,
+        "path_cases": 531968
+      }
+    ],
+    "ssa_sha256": "5c4effb8349743fc7cb70de35040b86c510279d742aa33f541838a7d079caff1"
+  }
+}

@@ -1,0 +1,158 @@
+{
+  "paid_tape_sha256": "cb397d1f149313ec4d13ac9afc0515e680edbe91f8919c035963e5a8f04a56b9",
+  "paid_ssa_sha256": "e494d327fd01caf7bd3d3ab74fb10f48de49c331e6ea961f6ef68d9b32e77a57",
+  "endpoint_proofs": [
+    {
+      "capacity": 52736,
+      "compulsory": 52737,
+      "excludes": true,
+      "first_middle_tick": 2,
+      "horizon": 882,
+      "last_middle_tick": 879,
+      "source_sha256": "7d2f4c5744f1cd86799472967b648f412ed5504719a60c600ab6bbd123ad68ea",
+      "startup": [
+        {
+          "deterministic_units": 0.000246328,
+          "status": "OPTIMAL",
+          "upper": 8,
+          "width": 1
+        },
+        {
+          "deterministic_units": 0.003012012575979184,
+          "status": "OPTIMAL",
+          "upper": 40,
+          "width": 2
+        }
+      ],
+      "terminal": [
+        {
+          "deterministic_units": 0.00024225,
+          "status": "OPTIMAL",
+          "upper": 0,
+          "width": 1
+        },
+        {
+          "deterministic_units": 0.013200923084234654,
+          "status": "OPTIMAL",
+          "upper": 16,
+          "width": 2
+        }
+      ],
+      "optional_terms": 323,
+      "optional_prices_sha256": "f1230864370c2f59f7d875f0f020457a879dd105dee53dda880dc1f296da0a8a"
+    },
+    {
+      "capacity": 52770,
+      "compulsory": 52737,
+      "excludes": false,
+      "first_middle_tick": 3,
+      "horizon": 883,
+      "last_middle_tick": 880,
+      "source_sha256": "7d2f4c5744f1cd86799472967b648f412ed5504719a60c600ab6bbd123ad68ea",
+      "startup": [
+        {
+          "deterministic_units": 0.000246328,
+          "status": "OPTIMAL",
+          "upper": 8,
+          "width": 1
+        },
+        {
+          "deterministic_units": 0.003012012575979184,
+          "status": "OPTIMAL",
+          "upper": 40,
+          "width": 2
+        },
+        {
+          "deterministic_units": 0.08134633641777873,
+          "status": "OPTIMAL",
+          "upper": 74,
+          "width": 3
+        }
+      ],
+      "terminal": [
+        {
+          "deterministic_units": 0.00024225,
+          "status": "OPTIMAL",
+          "upper": 0,
+          "width": 1
+        },
+        {
+          "deterministic_units": 0.013200923084234654,
+          "status": "OPTIMAL",
+          "upper": 16,
+          "width": 2
+        }
+      ],
+      "optional_terms": 323,
+      "optional_prices_sha256": "f1230864370c2f59f7d875f0f020457a879dd105dee53dda880dc1f296da0a8a"
+    }
+  ],
+  "comparison": [
+    {
+      "sha256": "7d2f4c5744f1cd86799472967b648f412ed5504719a60c600ab6bbd123ad68ea",
+      "witness": 71129,
+      "original_rows": 345234,
+      "requested_dtime": 2
+    },
+    {
+      "arm": "source",
+      "status": "FEASIBLE",
+      "objective": 885.0,
+      "bound": 879.0,
+      "deterministic_time": 2.0385955114567955,
+      "reuses_checked_source_assignment": true,
+      "variables": 71129,
+      "rows": 345234,
+      "checked_assignment_sha256": "a639dc3838806db7a29e833f00e87b9a5395403e03e144ef8350ed309a5e605f"
+    },
+    {
+      "arm": "floor",
+      "status": "FEASIBLE",
+      "objective": 885.0,
+      "bound": 883.0,
+      "deterministic_time": 2.038537601456795,
+      "reuses_checked_source_assignment": true,
+      "variables": 71129,
+      "rows": 345235,
+      "checked_assignment_sha256": "a639dc3838806db7a29e833f00e87b9a5395403e03e144ef8350ed309a5e605f"
+    },
+    {
+      "arm": "floor_and_windows",
+      "status": "FEASIBLE",
+      "objective": 885.0,
+      "bound": 883.0,
+      "deterministic_time": 2.023989907359537,
+      "reuses_checked_source_assignment": true,
+      "variables": 71130,
+      "rows": 345238,
+      "checked_assignment_sha256": "a639dc3838806db7a29e833f00e87b9a5395403e03e144ef8350ed309a5e605f"
+    }
+  ],
+  "physical_replay": {
+    "abis": [
+      "frozen7",
+      "local8"
+    ],
+    "seeds": [
+      123,
+      9241
+    ],
+    "frame_preserved": true
+  },
+  "exact_cutoff_checks": [
+    {
+      "cutoff": 883,
+      "status": "UNKNOWN",
+      "incumbent": null,
+      "bound": 883.0,
+      "dtime": 2.02345446348286
+    },
+    {
+      "cutoff": 884,
+      "status": "UNKNOWN",
+      "incumbent": null,
+      "bound": 883.0,
+      "dtime": 2.1007589325600136
+    }
+  ]
+}

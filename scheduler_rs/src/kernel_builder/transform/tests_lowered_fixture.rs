@@ -31,7 +31,12 @@ pub(crate) fn replay_lowered_fixture(ops: &[crate::types::Op], memory: &mut [u32
                     "vbroadcast" => input[arg(2)],
                     "+" => input[arg(2) + lane].wrapping_add(input[arg(3) + lane]),
                     "-" => input[arg(2) + lane].wrapping_sub(input[arg(3) + lane]),
+                    "*" => input[arg(2) + lane].wrapping_mul(input[arg(3) + lane]),
                     "&" => input[arg(2) + lane] & input[arg(3) + lane],
+                    "|" => input[arg(2) + lane] | input[arg(3) + lane],
+                    "<" => u32::from(input[arg(2) + lane] < input[arg(3) + lane]),
+                    "==" => u32::from(input[arg(2) + lane] == input[arg(3) + lane]),
+                    "<<" => input[arg(2) + lane].checked_shl(input[arg(3) + lane]).unwrap_or(0),
                     ">>" => input[arg(2) + lane].checked_shr(input[arg(3) + lane]).unwrap_or(0),
                     "^" => input[arg(2) + lane] ^ input[arg(3) + lane],
                     "multiply_add" => {

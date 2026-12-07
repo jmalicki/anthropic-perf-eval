@@ -1,0 +1,1319 @@
+{
+  "budget": 2,
+  "common_scratch_hazard_delta": {
+    "original_recolor_new": {
+      "WAR": 694,
+      "WAW": 674
+    },
+    "original_recolor_removed": {
+      "WAR": 1115,
+      "WAW": 673
+    },
+    "packed_new": {
+      "WAR": 323,
+      "WAW": 246
+    },
+    "packed_removed": {
+      "WAR": 294,
+      "WAW": 268
+    }
+  },
+  "cut": [
+    487,
+    503
+  ],
+  "focus": {
+    "group": 19961,
+    "packed_recipe": {
+      "bound": 493,
+      "clocks": [
+        490,
+        497,
+        490,
+        497,
+        491,
+        493,
+        493,
+        491
+      ],
+      "deterministic": 0.002115793347,
+      "ready": 493,
+      "status": "OPTIMAL",
+      "tick": 492,
+      "victim": [
+        492,
+        "valu",
+        4
+      ]
+    },
+    "scalars": [
+      [
+        490,
+        "alu",
+        8
+      ],
+      [
+        490,
+        "alu",
+        9
+      ],
+      [
+        491,
+        "alu",
+        8
+      ],
+      [
+        491,
+        "alu",
+        9
+      ],
+      [
+        493,
+        "alu",
+        2
+      ],
+      [
+        493,
+        "alu",
+        3
+      ],
+      [
+        497,
+        "alu",
+        4
+      ],
+      [
+        497,
+        "alu",
+        5
+      ]
+    ]
+  },
+  "graphs": {
+    "original": {
+      "all_scratch_hazards": {
+        "WAR": 778,
+        "WAW": 730
+      },
+      "boundary_edges": {
+        "in_RAW": 1558,
+        "in_WAR": 192,
+        "in_WAW": 406,
+        "in_memory": 144,
+        "out_RAW": 417,
+        "out_WAR": 362,
+        "out_WAW": 402
+      },
+      "common_scratch_hazards": {
+        "WAR": 751,
+        "WAW": 711
+      },
+      "counts": {
+        "alu": 192,
+        "flow": 16,
+        "load": 30,
+        "valu": 96
+      },
+      "fma_earliest_precedence_only": 498,
+      "fma_path": {
+        "edges": [
+          {
+            "RAW": [
+              99,
+              100,
+              101,
+              102,
+              103,
+              104,
+              105,
+              106
+            ],
+            "WAR": [],
+            "WAW": [],
+            "lag": 1,
+            "source": "s487_valu_0",
+            "target": "s488_valu_1"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              967,
+              968
+            ],
+            "lag": 1,
+            "source": "s488_valu_1",
+            "target": "s489_valu_3"
+          },
+          {
+            "RAW": [
+              969,
+              970,
+              971,
+              972,
+              973,
+              974
+            ],
+            "WAR": [
+              736,
+              737,
+              738,
+              739,
+              740,
+              741,
+              742,
+              743
+            ],
+            "WAW": [],
+            "lag": 0,
+            "source": "s489_valu_3",
+            "target": "s489_valu_2"
+          },
+          {
+            "RAW": [
+              736,
+              737,
+              738,
+              739,
+              740,
+              741,
+              742,
+              743
+            ],
+            "WAR": [
+              975,
+              976
+            ],
+            "WAW": [],
+            "lag": 0,
+            "source": "s489_valu_2",
+            "target": "s489_valu_4"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              976,
+              977,
+              978,
+              979,
+              980,
+              981,
+              982
+            ],
+            "lag": 1,
+            "source": "s489_valu_4",
+            "target": "s490_flow_0"
+          },
+          {
+            "RAW": [
+              977
+            ],
+            "WAR": [],
+            "WAW": [],
+            "lag": 1,
+            "source": "s490_flow_0",
+            "target": "s491_alu_4"
+          },
+          {
+            "RAW": [
+              962
+            ],
+            "WAR": [],
+            "WAW": [],
+            "lag": 1,
+            "source": "s491_alu_4",
+            "target": "s492_valu_1"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              919,
+              920,
+              921,
+              922,
+              923,
+              924
+            ],
+            "lag": 1,
+            "source": "s492_valu_1",
+            "target": "s493_valu_1"
+          },
+          {
+            "RAW": [],
+            "WAR": [
+              945,
+              946,
+              947,
+              948,
+              949,
+              950
+            ],
+            "WAW": [],
+            "lag": 0,
+            "source": "s493_valu_1",
+            "target": "s493_flow_0"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              943,
+              944,
+              945,
+              946,
+              947,
+              948,
+              949,
+              950
+            ],
+            "lag": 1,
+            "source": "s493_flow_0",
+            "target": "s494_valu_5"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              943,
+              944,
+              945,
+              946,
+              947,
+              948,
+              949,
+              950
+            ],
+            "lag": 1,
+            "source": "s494_valu_5",
+            "target": "s495_flow_0"
+          },
+          {
+            "RAW": [],
+            "WAR": [
+              147,
+              148,
+              149,
+              150,
+              151,
+              152,
+              153,
+              154
+            ],
+            "WAW": [],
+            "lag": 0,
+            "source": "s495_flow_0",
+            "target": "s495_valu_0"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              147,
+              148,
+              149,
+              150,
+              151,
+              152,
+              153,
+              154
+            ],
+            "lag": 1,
+            "source": "s495_valu_0",
+            "target": "s496_valu_1"
+          },
+          {
+            "RAW": [],
+            "WAR": [
+              919,
+              920,
+              921,
+              922,
+              923,
+              924,
+              925,
+              926
+            ],
+            "WAW": [],
+            "lag": 0,
+            "source": "s496_valu_1",
+            "target": "s496_flow_0"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              919
+            ],
+            "lag": 1,
+            "source": "s496_flow_0",
+            "target": "s497_alu_4"
+          },
+          {
+            "RAW": [
+              919
+            ],
+            "WAR": [],
+            "WAW": [],
+            "lag": 1,
+            "source": "s497_alu_4",
+            "target": "s498_valu_3"
+          }
+        ],
+        "release": 487,
+        "start": "s487_valu_0"
+      },
+      "fma_tail": 5,
+      "issue_edges": 1178,
+      "source_fma_tick": 498,
+      "static_floors": {
+        "alu": 16,
+        "flow": 16,
+        "load": 16,
+        "precedence": 16,
+        "valu": 16
+      }
+    },
+    "original_raw_static": {
+      "all_scratch_hazards": {
+        "WAR": 1222,
+        "WAW": 735
+      },
+      "boundary_edges": {
+        "in_RAW": 1558,
+        "in_WAR": 236,
+        "in_WAW": 414,
+        "in_memory": 144,
+        "out_RAW": 417,
+        "out_WAR": 885,
+        "out_WAW": 414
+      },
+      "common_scratch_hazards": {
+        "WAR": 1172,
+        "WAW": 710
+      },
+      "counts": {
+        "alu": 192,
+        "flow": 16,
+        "load": 30,
+        "valu": 96
+      },
+      "fma_earliest_precedence_only": 498,
+      "fma_path": {
+        "edges": [
+          {
+            "RAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "WAR": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "WAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "lag": 1,
+            "source": "s487_valu_0",
+            "target": "s488_valu_1"
+          },
+          {
+            "RAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "WAR": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "WAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "lag": 1,
+            "source": "s488_valu_1",
+            "target": "s489_valu_0"
+          },
+          {
+            "RAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "WAR": [],
+            "WAW": [],
+            "lag": 1,
+            "source": "s489_valu_0",
+            "target": "s490_valu_1"
+          },
+          {
+            "RAW": [
+              25,
+              26,
+              27,
+              28,
+              29,
+              30,
+              31,
+              32
+            ],
+            "WAR": [],
+            "WAW": [],
+            "lag": 1,
+            "source": "s490_valu_1",
+            "target": "s491_valu_2"
+          },
+          {
+            "RAW": [
+              57,
+              58,
+              59,
+              60,
+              61,
+              62,
+              63,
+              64
+            ],
+            "WAR": [],
+            "WAW": [],
+            "lag": 1,
+            "source": "s491_valu_2",
+            "target": "s492_valu_0"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "lag": 1,
+            "source": "s492_valu_0",
+            "target": "s493_valu_2"
+          },
+          {
+            "RAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "WAR": [],
+            "WAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "lag": 1,
+            "source": "s493_valu_2",
+            "target": "s494_valu_3"
+          },
+          {
+            "RAW": [],
+            "WAR": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "WAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "lag": 1,
+            "source": "s494_valu_3",
+            "target": "s495_valu_0"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "lag": 1,
+            "source": "s495_valu_0",
+            "target": "s496_valu_1"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "lag": 1,
+            "source": "s496_valu_1",
+            "target": "s497_flow_0"
+          },
+          {
+            "RAW": [
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "WAR": [],
+            "WAW": [],
+            "lag": 1,
+            "source": "s497_flow_0",
+            "target": "s498_valu_1"
+          },
+          {
+            "RAW": [],
+            "WAR": [
+              457
+            ],
+            "WAW": [],
+            "lag": 0,
+            "source": "s498_valu_1",
+            "target": "s498_alu_0"
+          },
+          {
+            "RAW": [],
+            "WAR": [
+              297
+            ],
+            "WAW": [],
+            "lag": 0,
+            "source": "s498_alu_0",
+            "target": "s498_valu_3"
+          }
+        ],
+        "release": 487,
+        "start": "s487_valu_0"
+      },
+      "fma_tail": 4,
+      "issue_edges": 1217,
+      "source_fma_tick": 498,
+      "static_floors": {
+        "alu": 16,
+        "flow": 16,
+        "load": 16,
+        "precedence": 16,
+        "valu": 16
+      }
+    },
+    "packed": {
+      "all_scratch_hazards": {
+        "WAR": 802,
+        "WAW": 709
+      },
+      "boundary_edges": {
+        "in_RAW": 1558,
+        "in_WAR": 188,
+        "in_WAW": 419,
+        "in_memory": 144,
+        "out_RAW": 417,
+        "out_WAR": 348,
+        "out_WAW": 415
+      },
+      "common_scratch_hazards": {
+        "WAR": 780,
+        "WAW": 689
+      },
+      "counts": {
+        "alu": 192,
+        "flow": 16,
+        "load": 30,
+        "valu": 96
+      },
+      "fma_earliest_precedence_only": 493,
+      "fma_path": {
+        "edges": [
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              967
+            ],
+            "lag": 1,
+            "source": "s487_alu_0",
+            "target": "s488_valu_1"
+          },
+          {
+            "RAW": [
+              961,
+              962,
+              963,
+              964,
+              965,
+              966,
+              967,
+              968
+            ],
+            "WAR": [],
+            "WAW": [],
+            "lag": 1,
+            "source": "s488_valu_1",
+            "target": "s489_valu_1"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              971
+            ],
+            "lag": 1,
+            "source": "s489_valu_1",
+            "target": "s490_alu_10"
+          },
+          {
+            "RAW": [
+              971
+            ],
+            "WAR": [],
+            "WAW": [],
+            "lag": 1,
+            "source": "s490_alu_10",
+            "target": "s491_valu_4"
+          },
+          {
+            "RAW": [
+              58,
+              59,
+              60,
+              61,
+              62,
+              63,
+              64,
+              65
+            ],
+            "WAR": [
+              953,
+              954,
+              955,
+              956,
+              957,
+              958,
+              959,
+              960
+            ],
+            "WAW": [],
+            "lag": 0,
+            "source": "s491_valu_4",
+            "target": "s491_valu_5"
+          },
+          {
+            "RAW": [],
+            "WAR": [
+              841,
+              842,
+              843,
+              844,
+              845,
+              846,
+              847,
+              848
+            ],
+            "WAW": [],
+            "lag": 0,
+            "source": "s491_valu_5",
+            "target": "s491_valu_1"
+          },
+          {
+            "RAW": [],
+            "WAR": [
+              204,
+              205,
+              206,
+              207,
+              208,
+              209,
+              210,
+              211
+            ],
+            "WAW": [],
+            "lag": 0,
+            "source": "s491_valu_1",
+            "target": "s491_load_0"
+          },
+          {
+            "RAW": [],
+            "WAR": [],
+            "WAW": [
+              207,
+              208,
+              209,
+              210,
+              211
+            ],
+            "lag": 1,
+            "source": "s491_load_0",
+            "target": "pack_492_valu_5"
+          },
+          {
+            "RAW": [
+              207,
+              208,
+              209,
+              210,
+              211,
+              212,
+              213,
+              214
+            ],
+            "WAR": [],
+            "WAW": [],
+            "lag": 1,
+            "source": "pack_492_valu_5",
+            "target": "s498_valu_3"
+          }
+        ],
+        "release": 487,
+        "start": "s487_alu_0"
+      },
+      "fma_tail": 4,
+      "issue_edges": 1173,
+      "source_fma_tick": 498,
+      "static_floors": {
+        "alu": 16,
+        "flow": 16,
+        "load": 16,
+        "precedence": 16,
+        "valu": 16
+      }
+    }
+  },
+  "input_tape_sha256": "48f4bd6790aa1fb6b8fa4dff667a1d3d9dc13d0064b10435430c4b3f7484681c",
+  "isolated_alternative_sha256": "4f6fbf5872c1db3b2a502943539a6f101995d4826544f0eead17b80c293f296b",
+  "normalized_original_sha256": "525f1b1d02d92fc692391653cd66f981676e89374ee8196cbae5ccf774e6a4d8",
+  "packed_earliest_fma_capacity": {
+    "horizon": 16,
+    "overloads": [
+      {
+        "capacity": 6,
+        "demand": 7,
+        "engine": "valu",
+        "issues": {
+          "s493_valu_0": 1,
+          "s493_valu_1": 1,
+          "s493_valu_2": 1,
+          "s493_valu_3": 1,
+          "s493_valu_4": 1,
+          "s493_valu_5": 1,
+          "s498_valu_3": 1
+        },
+        "tick": 493
+      }
+    ],
+    "pinned_fma": 493
+  },
+  "physical": {
+    "open": {
+      "bound": 16,
+      "branches": 4579,
+      "clock_sha256": "82592c9533d0f49f795f99d3105ce489b1e0d546a94198141782856bddb6945a",
+      "conflicts": 1269,
+      "cycles": 16,
+      "deterministic_time": 0.008734382220342198,
+      "global_cycles": 883,
+      "global_fma_tick": 494,
+      "padding_flow": 0,
+      "replays": [
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 0
+        },
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 67
+        },
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 9241
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 0
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 67
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 9241
+        }
+      ],
+      "selected": "packed",
+      "static_bounds": {
+        "original": {
+          "alu": 16,
+          "flow": 16,
+          "load": 16,
+          "precedence": 16,
+          "valu": 16
+        },
+        "packed": {
+          "alu": 16,
+          "flow": 16,
+          "load": 16,
+          "precedence": 16,
+          "valu": 16
+        }
+      },
+      "status": "OPTIMAL",
+      "tape_sha256": "88b4ea5ad758b41fcf81988ff89f341b82889d13649663c0acacca18964ce238",
+      "tie_issue": "s498_valu_3",
+      "tie_tick": 7,
+      "weighted_objective": 279.0,
+      "weighted_objective_bound": 279.0,
+      "witness_mix_ready": 493
+    },
+    "original": {
+      "bound": 16,
+      "branches": 0,
+      "clock_sha256": "8ed0b2a474096a8430ea3306f70bca6681d5f068a197b098cf69769c62785ff2",
+      "conflicts": 0,
+      "cycles": 16,
+      "deterministic_time": 0.0003577850000000027,
+      "global_cycles": 883,
+      "global_fma_tick": 498,
+      "padding_flow": 0,
+      "replays": [
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 0
+        },
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 67
+        },
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 9241
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 0
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 67
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 9241
+        }
+      ],
+      "selected": "original",
+      "static_bounds": {
+        "original": {
+          "alu": 16,
+          "flow": 16,
+          "load": 16,
+          "precedence": 16,
+          "valu": 16
+        },
+        "packed": {
+          "alu": 16,
+          "flow": 16,
+          "load": 16,
+          "precedence": 16,
+          "valu": 16
+        }
+      },
+      "status": "OPTIMAL",
+      "tape_sha256": "525f1b1d02d92fc692391653cd66f981676e89374ee8196cbae5ccf774e6a4d8",
+      "tie_issue": "s498_valu_3",
+      "tie_tick": 11,
+      "weighted_objective": 283.0,
+      "weighted_objective_bound": 283.0,
+      "witness_mix_ready": 498
+    },
+    "packed": {
+      "bound": 16,
+      "branches": 954,
+      "clock_sha256": "4fa919677f8232f024ac99c9baaad4a43e2db7446c18ddad5ffca34bde2ddb8e",
+      "conflicts": 0,
+      "cycles": 16,
+      "deterministic_time": 0.0005703017999999979,
+      "global_cycles": 883,
+      "global_fma_tick": 494,
+      "padding_flow": 0,
+      "replays": [
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 0
+        },
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 67
+        },
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 9241
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 0
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 67
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 9241
+        }
+      ],
+      "selected": "packed",
+      "static_bounds": {
+        "original": {
+          "alu": 16,
+          "flow": 16,
+          "load": 16,
+          "precedence": 16,
+          "valu": 16
+        },
+        "packed": {
+          "alu": 16,
+          "flow": 16,
+          "load": 16,
+          "precedence": 16,
+          "valu": 16
+        }
+      },
+      "status": "OPTIMAL",
+      "tape_sha256": "f7bf57652b3b06a2a5fc5d0576603deba76d4ed914d215ea93fbc2f0b9c492a3",
+      "tie_issue": "s498_valu_3",
+      "tie_tick": 7,
+      "weighted_objective": 279.0,
+      "weighted_objective_bound": 279.0,
+      "witness_mix_ready": 493
+    }
+  },
+  "rebound_result": {
+    "arms": {
+      "original": {
+        "all_donor_compatible": 530,
+        "check": {
+          "bundle_count": 883,
+          "checked_read_lanes": 146316,
+          "input_scratch_words": 1118,
+          "input_sha256": "6b5b57330c9ae5d59932f266e52f06cd9529934394fad8b3140faa15cc0053f7",
+          "output_scratch_words": 1118,
+          "output_sha256": "61d4d677daa709dd1fae52684ceeec7161285bd8ce3d03b315963488c21b6b23",
+          "rewritten_slots": 10,
+          "version": 1
+        },
+        "cut_free_bases": 457,
+        "fields": [
+          [
+            498,
+            "valu",
+            3,
+            1
+          ],
+          [
+            500,
+            "alu",
+            8,
+            2
+          ],
+          [
+            500,
+            "alu",
+            9,
+            2
+          ],
+          [
+            500,
+            "alu",
+            10,
+            2
+          ],
+          [
+            500,
+            "alu",
+            11,
+            2
+          ],
+          [
+            501,
+            "alu",
+            8,
+            2
+          ],
+          [
+            501,
+            "alu",
+            9,
+            2
+          ],
+          [
+            501,
+            "alu",
+            10,
+            2
+          ],
+          [
+            501,
+            "alu",
+            11,
+            2
+          ],
+          [
+            502,
+            "valu",
+            4,
+            2
+          ]
+        ],
+        "from": 873,
+        "in_footprint_donor_compatible": 119,
+        "scratch_limit": 1536
+      },
+      "packed": {
+        "all_donor_compatible": 538,
+        "check": {
+          "bundle_count": 883,
+          "checked_read_lanes": 146316,
+          "input_scratch_words": 1118,
+          "input_sha256": "27897bccceca6fb02fc3fc1bb4fd7f76ec976f1cc595f9627ee2bd5d58231b22",
+          "output_scratch_words": 1118,
+          "output_sha256": "4f6fbf5872c1db3b2a502943539a6f101995d4826544f0eead17b80c293f296b",
+          "rewritten_slots": 10,
+          "version": 1
+        },
+        "cut_free_bases": 465,
+        "fields": [
+          [
+            498,
+            "valu",
+            3,
+            1
+          ],
+          [
+            500,
+            "alu",
+            8,
+            2
+          ],
+          [
+            500,
+            "alu",
+            9,
+            2
+          ],
+          [
+            500,
+            "alu",
+            10,
+            2
+          ],
+          [
+            500,
+            "alu",
+            11,
+            2
+          ],
+          [
+            501,
+            "alu",
+            8,
+            2
+          ],
+          [
+            501,
+            "alu",
+            9,
+            2
+          ],
+          [
+            501,
+            "alu",
+            10,
+            2
+          ],
+          [
+            501,
+            "alu",
+            11,
+            2
+          ],
+          [
+            502,
+            "valu",
+            4,
+            2
+          ]
+        ],
+        "from": 873,
+        "in_footprint_donor_compatible": 127,
+        "scratch_limit": 1536
+      }
+    },
+    "common_cut_free_in_footprint": [
+      [
+        1021,
+        1058
+      ],
+      [
+        1071,
+        1080
+      ]
+    ],
+    "common_cut_free_in_footprint_count": 46,
+    "destination": [
+      1021,
+      1029
+    ],
+    "same_model_as_spare_tail_at": 1118
+  },
+  "repack": {
+    "original": {
+      "bundle_count": 883,
+      "checked_read_lanes": 146316,
+      "input_scratch_words": 1302,
+      "input_sha256": "75caa104bb6d56ee9419ab8b3f5f0fd9f5febad2f862d7d4d74a99411fa6fa99",
+      "output_scratch_words": 1118,
+      "output_sha256": "6b5b57330c9ae5d59932f266e52f06cd9529934394fad8b3140faa15cc0053f7",
+      "rewritten_slots": 18355,
+      "version": 1
+    },
+    "packed": {
+      "bundle_count": 883,
+      "checked_read_lanes": 146316,
+      "input_scratch_words": 1544,
+      "input_sha256": "3931f63464224a1e259ec10a9b500481d91556b3d93ff03a5afd891efc181e3c",
+      "output_scratch_words": 1118,
+      "output_sha256": "27897bccceca6fb02fc3fc1bb4fd7f76ec976f1cc595f9627ee2bd5d58231b22",
+      "rewritten_slots": 18355,
+      "version": 1
+    }
+  }
+}

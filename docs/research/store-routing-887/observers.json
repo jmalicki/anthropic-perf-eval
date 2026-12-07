@@ -1,0 +1,95 @@
+{
+  "source_sha256": "a08ce810a8276121cd1202431daeed5b26aaf3f54e8aa7b0d9f8c93b5ec6d5e8",
+  "headers": {
+    "7": {
+      "seeds": 30,
+      "rounds": {
+        "6": {
+          "bank_loads": 12,
+          "stores": 192,
+          "possible_writers_per_lane": {
+            "2": 96
+          },
+          "other_possible_load_observers": 0,
+          "stores_possibly_observable_at_exit": 0,
+          "stores_by_possible_destinations": {
+            "1": 96,
+            "2": 96
+          },
+          "witness_sha256": "fca6e2efe7ad48775ce540662f4e612ad9df99d150d3ae058a20309482cbf741",
+          "witnessed_changed_store": 192,
+          "missing": [],
+          "changed_final_values_on_deletion": {
+            "1": 192
+          },
+          "unchanged_on_deletion": []
+        },
+        "7": {
+          "bank_loads": 32,
+          "stores": 1024,
+          "possible_writers_per_lane": {
+            "4": 256
+          },
+          "other_possible_load_observers": 0,
+          "stores_possibly_observable_at_exit": 0,
+          "stores_by_possible_destinations": {
+            "1": 256,
+            "2": 768
+          },
+          "witness_sha256": "864844c264e072229f75e7ea9f01a2f89abbb17753701cb11ae1805f4b1d7d8d",
+          "witnessed_changed_store": 1024,
+          "missing": [],
+          "changed_final_values_on_deletion": {
+            "1": 1024
+          },
+          "unchanged_on_deletion": []
+        }
+      }
+    },
+    "8": {
+      "seeds": 30,
+      "rounds": {
+        "6": {
+          "bank_loads": 12,
+          "stores": 192,
+          "possible_writers_per_lane": {
+            "2": 96
+          },
+          "other_possible_load_observers": 0,
+          "stores_possibly_observable_at_exit": 0,
+          "stores_by_possible_destinations": {
+            "1": 96,
+            "2": 96
+          },
+          "witness_sha256": "fca6e2efe7ad48775ce540662f4e612ad9df99d150d3ae058a20309482cbf741",
+          "witnessed_changed_store": 192,
+          "missing": [],
+          "changed_final_values_on_deletion": {
+            "1": 192
+          },
+          "unchanged_on_deletion": []
+        },
+        "7": {
+          "bank_loads": 32,
+          "stores": 1024,
+          "possible_writers_per_lane": {
+            "4": 256
+          },
+          "other_possible_load_observers": 0,
+          "stores_possibly_observable_at_exit": 0,
+          "stores_by_possible_destinations": {
+            "1": 256,
+            "2": 768
+          },
+          "witness_sha256": "864844c264e072229f75e7ea9f01a2f89abbb17753701cb11ae1805f4b1d7d8d",
+          "witnessed_changed_store": 1024,
+          "missing": [],
+          "changed_final_values_on_deletion": {
+            "1": 1024
+          },
+          "unchanged_on_deletion": []
+        }
+      }
+    }
+  }
+}

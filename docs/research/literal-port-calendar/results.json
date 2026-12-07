@@ -1,0 +1,801 @@
+{
+  "full": {
+    "guarded": {
+      "controls": {
+        "fixed_forced": {
+          "block_clocks": 159,
+          "deterministic_time": 0.0,
+          "literals": 40,
+          "routes_after_filter": 33,
+          "routes_before_filter": 33,
+          "status": "INFEASIBLE"
+        },
+        "fixed_open": {
+          "block_clocks": 159,
+          "changed_dates": 0,
+          "compulsory_loads": {
+            "matching_edges": 33,
+            "matching_jobs": 40,
+            "matching_ports": 16,
+            "minimum": 21,
+            "neighborhood": [
+              [
+                0,
+                "flow",
+                1
+              ],
+              [
+                12,
+                "flow",
+                1
+              ]
+            ],
+            "site_definitions": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                8
+              ],
+              [
+                2,
+                10
+              ],
+              [
+                3,
+                10
+              ],
+              [
+                3,
+                9
+              ],
+              [
+                4,
+                10
+              ],
+              [
+                5,
+                151
+              ],
+              [
+                5,
+                11
+              ],
+              [
+                12,
+                47
+              ],
+              [
+                12,
+                49
+              ],
+              [
+                12,
+                48
+              ],
+              [
+                13,
+                22
+              ],
+              [
+                14,
+                50
+              ],
+              [
+                15,
+                137
+              ],
+              [
+                16,
+                153
+              ],
+              [
+                19,
+                154
+              ],
+              [
+                21,
+                177
+              ],
+              [
+                22,
+                12
+              ],
+              [
+                22,
+                119
+              ],
+              [
+                67,
+                15
+              ],
+              [
+                74,
+                14
+              ],
+              [
+                86,
+                75
+              ],
+              [
+                87,
+                12
+              ]
+            ],
+            "sites": 23
+          },
+          "deterministic_time": 1.8570000000000003e-05,
+          "literals": 40,
+          "routes": {
+            "alu": 12,
+            "flow": 7,
+            "load": 21
+          },
+          "routes_after_filter": 72,
+          "routes_before_filter": 72,
+          "status": "OPTIMAL"
+        },
+        "fixed_original": {
+          "block_clocks": 159,
+          "changed_dates": 0,
+          "deterministic_time": 1.313e-05,
+          "literals": 40,
+          "routes": {
+            "flow": 9,
+            "load": 31
+          },
+          "routes_after_filter": 40,
+          "routes_before_filter": 40,
+          "status": "OPTIMAL"
+        },
+        "retimed_forced": {
+          "block_clocks": 159,
+          "deterministic_time": 0.0,
+          "literals": 40,
+          "routes_after_filter": 1009,
+          "routes_before_filter": 1009,
+          "status": "INFEASIBLE"
+        },
+        "retimed_open": {
+          "block_clocks": 159,
+          "changed_dates": 14,
+          "compulsory_loads": {
+            "matching_edges": 491,
+            "matching_jobs": 40,
+            "matching_ports": 23,
+            "minimum": 11,
+            "neighborhood": [
+              [
+                0,
+                "flow",
+                1
+              ],
+              [
+                18,
+                "flow",
+                1
+              ]
+            ],
+            "site_definitions": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                8
+              ],
+              [
+                2,
+                10
+              ],
+              [
+                3,
+                10
+              ],
+              [
+                3,
+                9
+              ],
+              [
+                4,
+                10
+              ],
+              [
+                5,
+                11
+              ],
+              [
+                21,
+                177
+              ],
+              [
+                22,
+                12
+              ],
+              [
+                67,
+                15
+              ],
+              [
+                74,
+                14
+              ],
+              [
+                86,
+                75
+              ],
+              [
+                87,
+                12
+              ]
+            ],
+            "sites": 13
+          },
+          "deterministic_time": 0.10847729609105863,
+          "literals": 40,
+          "physical": {
+            "replay": [
+              {
+                "cycles": 894,
+                "engines": {
+                  "alu": 10593,
+                  "flow": 825,
+                  "load": 1695,
+                  "store": 541,
+                  "valu": 5193
+                },
+                "header": 7,
+                "seed": 42
+              },
+              {
+                "cycles": 894,
+                "engines": {
+                  "alu": 10593,
+                  "flow": 825,
+                  "load": 1695,
+                  "store": 541,
+                  "valu": 5193
+                },
+                "header": 7,
+                "seed": 917
+              },
+              {
+                "cycles": 894,
+                "engines": {
+                  "alu": 10593,
+                  "flow": 826,
+                  "load": 1695,
+                  "store": 541,
+                  "valu": 5193
+                },
+                "header": 8,
+                "seed": 42
+              },
+              {
+                "cycles": 894,
+                "engines": {
+                  "alu": 10593,
+                  "flow": 826,
+                  "load": 1695,
+                  "store": 541,
+                  "valu": 5193
+                },
+                "header": 8,
+                "seed": 917
+              }
+            ],
+            "sha256": "b7d4a10a881111ea428b69df002ff3a4d982ab0c83b42a207d089ddf9a80a23a"
+          },
+          "routes": {
+            "alu": 24,
+            "flow": 5,
+            "load": 11
+          },
+          "routes_after_filter": 1470,
+          "routes_before_filter": 1470,
+          "status": "OPTIMAL"
+        },
+        "retimed_original": {
+          "block_clocks": 159,
+          "changed_dates": 0,
+          "deterministic_time": 0.003919952000000001,
+          "literals": 40,
+          "routes": {
+            "flow": 9,
+            "load": 31
+          },
+          "routes_after_filter": 414,
+          "routes_before_filter": 414,
+          "status": "OPTIMAL"
+        }
+      },
+      "matching_first": [
+        [
+          "OPTIMAL",
+          {
+            "alu": 17,
+            "flow": 12,
+            "load": 11
+          },
+          0.0320837723
+        ]
+      ],
+      "source_sha256": "049acc81cec4303be002d2aebaedcbf0412d231e4187d839287361e319a4880c",
+      "strength": [
+        {
+          "budget": 0.06,
+          "deterministic_time": 0.060619638999999996,
+          "encoded_routes": 1470,
+          "formulation": "open",
+          "incumbent_loads": null,
+          "solver_bound_on_loads": 0.0,
+          "status": "UNKNOWN"
+        },
+        {
+          "budget": 0.06,
+          "deterministic_time": 0.060611306999999996,
+          "encoded_routes": 1470,
+          "formulation": "hall_row",
+          "incumbent_loads": null,
+          "solver_bound_on_loads": 0.0,
+          "status": "UNKNOWN"
+        },
+        {
+          "budget": 0.06,
+          "deterministic_time": 0.06057537899999985,
+          "encoded_routes": 1470,
+          "formulation": "at_bound",
+          "incumbent_loads": null,
+          "solver_bound_on_loads": 0.0,
+          "status": "UNKNOWN"
+        },
+        {
+          "budget": 0.06,
+          "deterministic_time": 0.0320837723,
+          "encoded_routes": 1000,
+          "formulation": "at_bound_supported",
+          "incumbent_loads": 11,
+          "solver_bound_on_loads": 11.0,
+          "status": "OPTIMAL"
+        },
+        {
+          "budget": 2,
+          "deterministic_time": 0.09919863910816197,
+          "encoded_routes": 1470,
+          "formulation": "open",
+          "incumbent_loads": 11,
+          "solver_bound_on_loads": 11.0,
+          "status": "OPTIMAL"
+        },
+        {
+          "budget": 2,
+          "deterministic_time": 0.09787410440260913,
+          "encoded_routes": 1470,
+          "formulation": "hall_row",
+          "incumbent_loads": 11,
+          "solver_bound_on_loads": 11.0,
+          "status": "OPTIMAL"
+        },
+        {
+          "budget": 2,
+          "deterministic_time": 0.10668865259698174,
+          "encoded_routes": 1470,
+          "formulation": "at_bound",
+          "incumbent_loads": 11,
+          "solver_bound_on_loads": 11.0,
+          "status": "OPTIMAL"
+        },
+        {
+          "budget": 2,
+          "deterministic_time": 0.0320837723,
+          "encoded_routes": 1000,
+          "formulation": "at_bound_supported",
+          "incumbent_loads": 11,
+          "solver_bound_on_loads": 11.0,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    "ordinary": {
+      "controls": {
+        "fixed_forced": {
+          "block_clocks": 883,
+          "deterministic_time": 0.0,
+          "literals": 33,
+          "routes_after_filter": 37,
+          "routes_before_filter": 37,
+          "status": "INFEASIBLE"
+        },
+        "fixed_open": {
+          "block_clocks": 883,
+          "changed_dates": 0,
+          "compulsory_loads": {
+            "matching_edges": 37,
+            "matching_jobs": 33,
+            "matching_ports": 19,
+            "minimum": 14,
+            "neighborhood": [
+              [
+                0,
+                "flow",
+                1
+              ],
+              [
+                4,
+                "flow",
+                1
+              ],
+              [
+                9,
+                "flow",
+                1
+              ],
+              [
+                12,
+                "flow",
+                1
+              ]
+            ],
+            "site_definitions": [
+              [
+                0,
+                18
+              ],
+              [
+                0,
+                17
+              ],
+              [
+                2,
+                73
+              ],
+              [
+                2,
+                74
+              ],
+              [
+                3,
+                105
+              ],
+              [
+                4,
+                129
+              ],
+              [
+                4,
+                857
+              ],
+              [
+                4,
+                130
+              ],
+              [
+                9,
+                329
+              ],
+              [
+                9,
+                330
+              ],
+              [
+                9,
+                331
+              ],
+              [
+                12,
+                290
+              ],
+              [
+                12,
+                778
+              ],
+              [
+                12,
+                289
+              ],
+              [
+                15,
+                785
+              ],
+              [
+                18,
+                586
+              ],
+              [
+                18,
+                513
+              ],
+              [
+                19,
+                824
+              ]
+            ],
+            "sites": 18
+          },
+          "deterministic_time": 1.6490000000000003e-05,
+          "literals": 33,
+          "routes": {
+            "alu": 12,
+            "flow": 7,
+            "load": 14
+          },
+          "routes_after_filter": 66,
+          "routes_before_filter": 66,
+          "status": "OPTIMAL"
+        },
+        "fixed_original": {
+          "block_clocks": 883,
+          "changed_dates": 0,
+          "deterministic_time": 1.089e-05,
+          "literals": 33,
+          "routes": {
+            "flow": 12,
+            "load": 21
+          },
+          "routes_after_filter": 33,
+          "routes_before_filter": 33,
+          "status": "OPTIMAL"
+        },
+        "retimed_forced": {
+          "block_clocks": 883,
+          "deterministic_time": 0.0,
+          "literals": 33,
+          "routes_after_filter": 871,
+          "routes_before_filter": 871,
+          "status": "INFEASIBLE"
+        },
+        "retimed_open": {
+          "block_clocks": 883,
+          "changed_dates": 11,
+          "compulsory_loads": {
+            "matching_edges": 337,
+            "matching_jobs": 33,
+            "matching_ports": 22,
+            "minimum": 5,
+            "neighborhood": [
+              [
+                0,
+                "flow",
+                1
+              ],
+              [
+                4,
+                "flow",
+                1
+              ]
+            ],
+            "site_definitions": [
+              [
+                0,
+                18
+              ],
+              [
+                0,
+                17
+              ],
+              [
+                2,
+                73
+              ],
+              [
+                2,
+                74
+              ],
+              [
+                3,
+                105
+              ],
+              [
+                4,
+                129
+              ],
+              [
+                4,
+                857
+              ]
+            ],
+            "sites": 7
+          },
+          "deterministic_time": 0.010065332900000001,
+          "literals": 33,
+          "physical": {
+            "replay": [
+              {
+                "cycles": 883,
+                "engines": {
+                  "alu": 10493,
+                  "flow": 854,
+                  "load": 1640,
+                  "store": 95,
+                  "valu": 5273
+                },
+                "header": 7,
+                "seed": 42
+              },
+              {
+                "cycles": 883,
+                "engines": {
+                  "alu": 10493,
+                  "flow": 854,
+                  "load": 1640,
+                  "store": 95,
+                  "valu": 5273
+                },
+                "header": 7,
+                "seed": 917
+              },
+              {
+                "cycles": 883,
+                "engines": {
+                  "alu": 10493,
+                  "flow": 854,
+                  "load": 1640,
+                  "store": 95,
+                  "valu": 5273
+                },
+                "header": 8,
+                "seed": 42
+              },
+              {
+                "cycles": 883,
+                "engines": {
+                  "alu": 10493,
+                  "flow": 854,
+                  "load": 1640,
+                  "store": 95,
+                  "valu": 5273
+                },
+                "header": 8,
+                "seed": 917
+              }
+            ],
+            "sha256": "2b51d8b136ec889649b5d85eceb1b414b93bd08d68f5186e7f9a55887abefce3"
+          },
+          "routes": {
+            "alu": 22,
+            "flow": 5,
+            "load": 6
+          },
+          "routes_after_filter": 1076,
+          "routes_before_filter": 1076,
+          "status": "OPTIMAL"
+        },
+        "retimed_original": {
+          "block_clocks": 883,
+          "changed_dates": 0,
+          "deterministic_time": 9.6914e-05,
+          "literals": 33,
+          "routes": {
+            "flow": 12,
+            "load": 21
+          },
+          "routes_after_filter": 198,
+          "routes_before_filter": 198,
+          "status": "OPTIMAL"
+        }
+      },
+      "matching_first": [
+        [
+          "INFEASIBLE",
+          null,
+          0.00356156
+        ],
+        [
+          "OPTIMAL",
+          {
+            "alu": 22,
+            "flow": 5,
+            "load": 6
+          },
+          0.008280964999999996
+        ]
+      ],
+      "source_sha256": "d3d3ef2c4b8594c8c9dec7d1aa9eb62852b1e74702499a22aaaeee1550cc388d",
+      "strength": [
+        {
+          "budget": 0.06,
+          "deterministic_time": 0.008280964999999996,
+          "encoded_routes": 1076,
+          "formulation": "open",
+          "incumbent_loads": 6,
+          "solver_bound_on_loads": 6.0,
+          "status": "OPTIMAL"
+        },
+        {
+          "budget": 0.06,
+          "deterministic_time": 0.008293749099999996,
+          "encoded_routes": 1076,
+          "formulation": "hall_row",
+          "incumbent_loads": 6,
+          "solver_bound_on_loads": 6.0,
+          "status": "OPTIMAL"
+        },
+        {
+          "budget": 0.06,
+          "deterministic_time": 0.00610409,
+          "encoded_routes": 1076,
+          "formulation": "at_bound",
+          "incumbent_loads": null,
+          "solver_bound_on_loads": 0.0,
+          "status": "INFEASIBLE"
+        },
+        {
+          "budget": 0.06,
+          "deterministic_time": 0.00356156,
+          "encoded_routes": 825,
+          "formulation": "at_bound_supported",
+          "incumbent_loads": null,
+          "solver_bound_on_loads": 0.0,
+          "status": "INFEASIBLE"
+        },
+        {
+          "budget": 2,
+          "deterministic_time": 0.008280964999999996,
+          "encoded_routes": 1076,
+          "formulation": "open",
+          "incumbent_loads": 6,
+          "solver_bound_on_loads": 6.0,
+          "status": "OPTIMAL"
+        },
+        {
+          "budget": 2,
+          "deterministic_time": 0.008293749099999996,
+          "encoded_routes": 1076,
+          "formulation": "hall_row",
+          "incumbent_loads": 6,
+          "solver_bound_on_loads": 6.0,
+          "status": "OPTIMAL"
+        },
+        {
+          "budget": 2,
+          "deterministic_time": 0.00610409,
+          "encoded_routes": 1076,
+          "formulation": "at_bound",
+          "incumbent_loads": null,
+          "solver_bound_on_loads": 0.0,
+          "status": "INFEASIBLE"
+        },
+        {
+          "budget": 2,
+          "deterministic_time": 0.00356156,
+          "encoded_routes": 825,
+          "formulation": "at_bound_supported",
+          "incumbent_loads": null,
+          "solver_bound_on_loads": 0.0,
+          "status": "INFEASIBLE"
+        }
+      ]
+    }
+  },
+  "reduced": {
+    "affine": {
+      "forced": [
+        "INFEASIBLE",
+        null
+      ],
+      "open": [
+        "OPTIMAL",
+        {
+          "flow": 1,
+          "load": 1
+        }
+      ],
+      "original": [
+        "OPTIMAL",
+        {
+          "load": 2
+        }
+      ]
+    },
+    "cyclic_donors": {
+      "matching_bound": 0,
+      "proven_minimum": 1
+    },
+    "removed_source_read": {
+      "flow": 2
+    }
+  }
+}

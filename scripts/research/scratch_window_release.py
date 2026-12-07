@@ -22,7 +22,7 @@ def required_edges(source, layout):
     for edge, lag in source.memory.items():
         edges[edge] = max(lag, edges.get(edge, 0))
 
-    active = list(range(SCRATCH_SIZE))
+    active = list(range(layout.size))
     readers = defaultdict(set)
     writers = []
     for _, bundle in groupby(source.ops, key=lambda op: op.cycle):
@@ -31,7 +31,7 @@ def required_edges(source, layout):
             for word in op.reads:
                 readers[active[word]].add(op.index)
             for word in op.writes:
-                version = SCRATCH_SIZE + len(writers)
+                version = layout.size + len(writers)
                 if layout.words[version] != word:
                     raise ValueError("scratch layout and writer order differ")
                 writers.append(op.index)
@@ -44,9 +44,9 @@ def required_edges(source, layout):
         versions[layout.root(version), offset].append(version)
     for sharing in versions.values():
         for prior, later in zip(sharing, sharing[1:]):
-            writer = writers[later - SCRATCH_SIZE]
-            if prior >= SCRATCH_SIZE:
-                edges[writers[prior - SCRATCH_SIZE], writer] = 1
+            writer = writers[later - layout.size]
+            if prior >= layout.size:
+                edges[writers[prior - layout.size], writer] = 1
             for reader in readers[prior] - {writer}:
                 edges.setdefault((reader, writer), 0)
     return edges

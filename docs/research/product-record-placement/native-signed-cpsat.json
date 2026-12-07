@@ -1,0 +1,613 @@
+{
+  "native_graph_builder_commit": "56c45fb48b35c4bc767370c1d9fd56350cdbf7b3",
+  "native_extension_sha256": "b3a3fa4ac375ffc2d06f0d5cd926980ee8ffb16328632409017d80333b359541",
+  "duration_comparison": "native deterministic time",
+  "settings": {
+    "workers": 1,
+    "seed": 0,
+    "budget": 4,
+    "greedy_alap_slack": 15,
+    "objective": "makespan",
+    "scope": "native model with hint-relative operation ALAP caps",
+    "wall_backstop_seconds": 240
+  },
+  "reduced_round_barriers": {
+    "shape": [
+      6,
+      168,
+      7
+    ],
+    "static_open_selection": [
+      "relative/parent-cursor"
+    ],
+    "arms": [
+      {
+        "name": "native",
+        "native": {
+          "status": "FEASIBLE",
+          "objective": 620,
+          "best_bound": 351,
+          "branches": 6869,
+          "conflicts": 33,
+          "lp_iterations": 16840,
+          "deterministic_time": 4.00072
+        },
+        "initial_model": {
+          "fingerprint": "0x19eafa14dc98bf38",
+          "variables": 30260
+        },
+        "presolved_model": {
+          "fingerprint": "0xe1e5195826ecdf69",
+          "variables": 29916
+        },
+        "reached_search": true,
+        "used_complete_hint": 620,
+        "solver_invocations": 1,
+        "native_model_constraints": 144292,
+        "cycles": 620,
+        "bound": 351,
+        "open_cycles": 269,
+        "tape_sha256": "ac148963099935200db0d3db3486dde50320d569b50d01b5ae532cc739e78310",
+        "samples": [
+          {
+            "cycles": 620,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 620,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 620,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 620,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "stop": "deterministic budget",
+        "actual_deterministic_time": 4.000715437539419
+      },
+      {
+        "name": "packed/mirrored",
+        "native": {
+          "status": "FEASIBLE",
+          "objective": 512,
+          "best_bound": 321,
+          "branches": 6416,
+          "conflicts": 110,
+          "lp_iterations": 16539,
+          "deterministic_time": 4.00228
+        },
+        "initial_model": {
+          "fingerprint": "0x2362d40f0fa7084e",
+          "variables": 28837
+        },
+        "presolved_model": {
+          "fingerprint": "0xfcd4fbfe148dfbef",
+          "variables": 28577
+        },
+        "reached_search": true,
+        "used_complete_hint": 512,
+        "solver_invocations": 1,
+        "native_model_constraints": 133165,
+        "cycles": 512,
+        "bound": 321,
+        "open_cycles": 191,
+        "tape_sha256": "8af213e83963a09a0bb4939f949efa4dc5d8c1e520c969cce4194449fb4cbbbe",
+        "samples": [
+          {
+            "cycles": 512,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 512,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 512,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 512,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "stop": "deterministic budget",
+        "actual_deterministic_time": 4.0022782444313805
+      },
+      {
+        "name": "relative/parent-cursor",
+        "native": {
+          "status": "FEASIBLE",
+          "objective": 506,
+          "best_bound": 316,
+          "branches": 6514,
+          "conflicts": 110,
+          "lp_iterations": 16647,
+          "deterministic_time": 4.00148
+        },
+        "initial_model": {
+          "fingerprint": "0x9df2fe482f59b216",
+          "variables": 28860
+        },
+        "presolved_model": {
+          "fingerprint": "0x28474512fb613833",
+          "variables": 28600
+        },
+        "reached_search": true,
+        "used_complete_hint": 506,
+        "solver_invocations": 1,
+        "native_model_constraints": 133708,
+        "cycles": 506,
+        "bound": 316,
+        "open_cycles": 190,
+        "tape_sha256": "8848737d122ff4eef03fe7280a50347da60c82dc559ee3162497eafe72643bea",
+        "samples": [
+          {
+            "cycles": 506,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 506,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 506,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 506,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "stop": "deterministic budget",
+        "actual_deterministic_time": 4.00147637607673
+      },
+      {
+        "name": "signed-product/parent-cursor",
+        "native": {
+          "status": "FEASIBLE",
+          "objective": 507,
+          "best_bound": 317,
+          "branches": 6938,
+          "conflicts": 111,
+          "lp_iterations": 18553,
+          "deterministic_time": 4.00118
+        },
+        "initial_model": {
+          "fingerprint": "0x4c2ff3c0cd951abf",
+          "variables": 29105
+        },
+        "presolved_model": {
+          "fingerprint": "0x9c98e870279a964d",
+          "variables": 28845
+        },
+        "reached_search": true,
+        "used_complete_hint": 507,
+        "solver_invocations": 1,
+        "native_model_constraints": 136823,
+        "cycles": 507,
+        "bound": 317,
+        "open_cycles": 190,
+        "tape_sha256": "7fb6b9dfd4940b0cf29199962f9720c7837053d90d073575d015ad83a181518b",
+        "samples": [
+          {
+            "cycles": 507,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 507,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 507,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 507,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "stop": "deterministic budget",
+        "actual_deterministic_time": 4.001176059960567
+      },
+      {
+        "name": "open:relative/parent-cursor",
+        "native": {
+          "status": "FEASIBLE",
+          "objective": 506,
+          "best_bound": 316,
+          "branches": 6514,
+          "conflicts": 110,
+          "lp_iterations": 16647,
+          "deterministic_time": 4.00148
+        },
+        "initial_model": {
+          "fingerprint": "0x9df2fe482f59b216",
+          "variables": 28860
+        },
+        "presolved_model": {
+          "fingerprint": "0x28474512fb613833",
+          "variables": 28600
+        },
+        "reached_search": true,
+        "used_complete_hint": 506,
+        "solver_invocations": 1,
+        "native_model_constraints": 133708,
+        "cycles": 506,
+        "bound": 316,
+        "open_cycles": 190,
+        "tape_sha256": "8848737d122ff4eef03fe7280a50347da60c82dc559ee3162497eafe72643bea",
+        "samples": [
+          {
+            "cycles": 506,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 506,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 506,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 506,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "stop": "deterministic budget",
+        "actual_deterministic_time": 4.00147637607673
+      }
+    ],
+    "log_sha256": "da907d62f3347846d2982bf6fab908ff4511df7232fd1e1a59d845b16ec0493f"
+  },
+  "full_wavefront": {
+    "shape": [
+      10,
+      256,
+      16
+    ],
+    "static_open_selection": [
+      "packed/mirrored",
+      "anchored/mirrored"
+    ],
+    "arms": [
+      {
+        "name": "native",
+        "native": {
+          "status": "FEASIBLE",
+          "objective": 1480,
+          "best_bound": 1185,
+          "branches": 17142,
+          "conflicts": 8,
+          "lp_iterations": 13250,
+          "deterministic_time": 4.00044
+        },
+        "initial_model": {
+          "fingerprint": "0xd55c96ac89b4f8c4",
+          "variables": 102336
+        },
+        "presolved_model": {
+          "fingerprint": "0xdbe552923d67b98f",
+          "variables": 101303
+        },
+        "reached_search": true,
+        "used_complete_hint": 1480,
+        "solver_invocations": 1,
+        "native_model_constraints": 492366,
+        "cycles": 1480,
+        "bound": 1185,
+        "open_cycles": 295,
+        "tape_sha256": "ffc18163209ad95d6a131aee7c786e3fd382e4c406db96cd86a2c691ebb9bba0",
+        "samples": [
+          {
+            "cycles": 1480,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1480,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 1480,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1480,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "stop": "deterministic budget",
+        "actual_deterministic_time": 4.0004395349694875
+      },
+      {
+        "name": "packed/mirrored",
+        "native": {
+          "status": "FEASIBLE",
+          "objective": 1211,
+          "best_bound": 1101,
+          "branches": 14860,
+          "conflicts": 22,
+          "lp_iterations": 13183,
+          "deterministic_time": 4.00033
+        },
+        "initial_model": {
+          "fingerprint": "0x2f83adcb1bb257e3",
+          "variables": 97462
+        },
+        "presolved_model": {
+          "fingerprint": "0x78eb09d14144c7ca",
+          "variables": 96782
+        },
+        "reached_search": true,
+        "used_complete_hint": 1211,
+        "solver_invocations": 1,
+        "native_model_constraints": 459999,
+        "cycles": 1211,
+        "bound": 1101,
+        "open_cycles": 110,
+        "tape_sha256": "9026dbb14825ae76a591398b341973c44d76800ac3d12486ee07b4dc88825af7",
+        "samples": [
+          {
+            "cycles": 1211,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1211,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 1211,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1211,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "stop": "deterministic budget",
+        "actual_deterministic_time": 4.000331716880438
+      },
+      {
+        "name": "relative/parent-cursor",
+        "native": {
+          "status": "FEASIBLE",
+          "objective": 1229,
+          "best_bound": 1105,
+          "branches": 15253,
+          "conflicts": 22,
+          "lp_iterations": 13080,
+          "deterministic_time": 4.00253
+        },
+        "initial_model": {
+          "fingerprint": "0x9abe0e5759f2b3d8",
+          "variables": 98029
+        },
+        "presolved_model": {
+          "fingerprint": "0x93b5f593e50d9398",
+          "variables": 97348
+        },
+        "reached_search": true,
+        "used_complete_hint": 1229,
+        "solver_invocations": 1,
+        "native_model_constraints": 463472,
+        "cycles": 1229,
+        "bound": 1105,
+        "open_cycles": 124,
+        "tape_sha256": "62a15cac122e4382611fcc2ea747d584b56bed7d74d86a60ef3efbddf214df4f",
+        "samples": [
+          {
+            "cycles": 1229,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1229,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 1229,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1229,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "stop": "deterministic budget",
+        "actual_deterministic_time": 4.00253246735894
+      },
+      {
+        "name": "signed-product/parent-cursor",
+        "native": {
+          "status": "FEASIBLE",
+          "objective": 1234,
+          "best_bound": 1115,
+          "branches": 15516,
+          "conflicts": 22,
+          "lp_iterations": 12880,
+          "deterministic_time": 4.00113
+        },
+        "initial_model": {
+          "fingerprint": "0xccb655a97e43d21",
+          "variables": 98980
+        },
+        "presolved_model": {
+          "fingerprint": "0xd0aa3899524d7c72",
+          "variables": 98300
+        },
+        "reached_search": true,
+        "used_complete_hint": 1234,
+        "solver_invocations": 1,
+        "native_model_constraints": 473179,
+        "cycles": 1234,
+        "bound": 1115,
+        "open_cycles": 119,
+        "tape_sha256": "ab2537a6e0afb2db884cc51e6852b2fee33bc2154c3e568c99f208311b10c99f",
+        "samples": [
+          {
+            "cycles": 1234,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1234,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 1234,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1234,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "stop": "deterministic budget",
+        "actual_deterministic_time": 4.001129759503244
+      },
+      {
+        "name": "open:packed/mirrored",
+        "native": {
+          "status": "FEASIBLE",
+          "objective": 1211,
+          "best_bound": 1101,
+          "branches": 14860,
+          "conflicts": 22,
+          "lp_iterations": 13183,
+          "deterministic_time": 4.00033
+        },
+        "initial_model": {
+          "fingerprint": "0x2f83adcb1bb257e3",
+          "variables": 97462
+        },
+        "presolved_model": {
+          "fingerprint": "0x78eb09d14144c7ca",
+          "variables": 96782
+        },
+        "reached_search": true,
+        "used_complete_hint": 1211,
+        "solver_invocations": 1,
+        "native_model_constraints": 459999,
+        "cycles": 1211,
+        "bound": 1101,
+        "open_cycles": 110,
+        "tape_sha256": "9026dbb14825ae76a591398b341973c44d76800ac3d12486ee07b4dc88825af7",
+        "samples": [
+          {
+            "cycles": 1211,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1211,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 1211,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1211,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "stop": "deterministic budget",
+        "actual_deterministic_time": 4.000331716880438
+      },
+      {
+        "name": "open:anchored/mirrored",
+        "native": {
+          "status": "FEASIBLE",
+          "objective": 1211,
+          "best_bound": 1101,
+          "branches": 14820,
+          "conflicts": 22,
+          "lp_iterations": 13004,
+          "deterministic_time": 4.00022
+        },
+        "initial_model": {
+          "fingerprint": "0x8cb2cd066b8afff6",
+          "variables": 97511
+        },
+        "presolved_model": {
+          "fingerprint": "0x17d0c51eb0c37607",
+          "variables": 96831
+        },
+        "reached_search": true,
+        "used_complete_hint": 1211,
+        "solver_invocations": 1,
+        "native_model_constraints": 460672,
+        "cycles": 1211,
+        "bound": 1101,
+        "open_cycles": 110,
+        "tape_sha256": "133af6114c1f7cd911ee98541b994f482a79e6db3b041222ecc8cce1aa5a6f83",
+        "samples": [
+          {
+            "cycles": 1211,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1211,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 1211,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 1211,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "stop": "deterministic budget",
+        "actual_deterministic_time": 4.000223647450496
+      }
+    ],
+    "log_sha256": "0b22ddfb6d54ecd07203a2ef05e671ad593d7141d8b73c290d67e11a7e442e35"
+  }
+}
