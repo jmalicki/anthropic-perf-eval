@@ -36,6 +36,9 @@ pub(super) struct PacketTable {
 pub struct SignedProductParent {
     pub pitch: usize,
     pub strides: [i64; 2],
+    /// Stage the first prefix tile in disposable Tree instead of Indices.
+    #[serde(default)]
+    pub tree_offset: Option<usize>,
 }
 
 impl SignedProductParent {
@@ -575,6 +578,20 @@ impl PacketTable {
         Some((0..self.parents()).map(|parent| placement.start(self.depth, parent)).collect())
     }
 
+    pub(super) fn signed_split(self) -> Option<(usize, usize)> {
+        let signed = self.signed_product.or_else(|| self.bilinear?.source_signed_product)?;
+        Some((signed.pitch, signed.tree_offset?))
+    }
+
+    /// Map an aligned block in the logical two-tile layout to its real storage.
+    fn scattered_storage(self, offset: usize) -> (MemRegion, usize) {
+        match self.signed_split() {
+            Some((pitch, tree_offset)) if offset < pitch => (MemRegion::Tree, tree_offset + offset),
+            Some((pitch, _)) => (MemRegion::Indices, offset - pitch),
+            None => (self.region, offset),
+        }
+    }
+
     pub(super) fn terminal_starts(self) -> impl Iterator<Item = i64> {
         (0..self.parents()).map(move |ordinal| {
             if self.two_hop_stored_prefix {
@@ -721,6 +738,26 @@ impl PacketTable {
             let hi = self.read_end() as i64 - VLEN as i64 + 1;
             return MemLocation { region: self.region, offset: MemOffset::Range { lo, hi }, width };
         }
+        if let Some((pitch, tree_offset)) = self.signed_split() {
+            let starts = self.scattered_starts().expect("split signed tables have scattered starts");
+            let to_range = |second: bool| {
+                let selected = starts.iter().filter(|&&start| (start >= pitch as i64) == second);
+                let shift = if second { -(pitch as i64) } else { tree_offset as i64 };
+                let lo = selected.clone().min().expect("validated prefix tile") + shift;
+                let hi = selected.max().expect("validated prefix tile") + shift + 1;
+                (lo, hi)
+            };
+            let (tree_start, tree_end) = to_range(false);
+            let (lo, hi) = to_range(true);
+            // The input range is wholly in Indices. The first tile's separate Tree
+            // range lets ordering retain each original reader before its block write.
+            let MemRegion::InputStorage { batch_size } = self.region else { unreachable!() };
+            return MemLocation {
+                region: MemRegion::SplitPacket { batch_size, tree_start, tree_end },
+                offset: MemOffset::Range { lo, hi },
+                width,
+            };
+        }
         if let Some(starts) = self.scattered_starts() {
             return MemLocation {
                 region: self.region,
@@ -829,6 +866,43 @@ impl SsaTickTockKernelBuilder {
                 }
             }
         }
+        let signed_tables: Vec<_> = self.config.spec.packet_records.iter()
+            .map(|record| self.config.spec.packet_table(record))
+            .filter(|table| table.signed_split().is_some())
+            .collect();
+        let packet_reads: Vec<_> = signed_tables.iter().map(|table| table.read_location()).collect();
+        for table in signed_tables {
+            let starts = table.scattered_starts().expect("validated split signed geometry");
+            let blocks: std::collections::BTreeSet<_> = starts.iter()
+                .flat_map(|&start| (0..table.stride()).map(move |field| (start as usize + field) / VLEN * VLEN))
+                .map(|block| table.scattered_storage(block))
+                .filter(|(region, _)| *region == MemRegion::Tree)
+                .collect();
+            for (_, offset) in blocks {
+                let block = MemLocation::block(MemRegion::Tree, offset as i64, VLEN as u32);
+                let covering: Vec<_> = memory_ops.iter().filter(|(op, loc)| {
+                    op.writes_memory() && loc.may_alias(&block)
+                }).collect();
+                let [(store, location)] = covering.as_slice() else {
+                    return Err(format!("split signed Tree block {offset} has competing stores"));
+                };
+                if *location != block || store.opcode != Opcode::Vstore {
+                    return Err(format!("split signed Tree block {offset} has no exact covering VSTORE"));
+                }
+                for &(op, location) in &memory_ops {
+                    if op.reads_memory() && location.may_alias(&block) {
+                        let packet_read = op.opcode == Opcode::Vload && packet_reads.contains(&location);
+                        if packet_read != (op.id > store.id) {
+                            let round = op.source_info.as_ref().and_then(|source| source.round);
+                            return Err(format!(
+                                "split signed Tree block {offset} overlaps observer {} ({}, round {round:?}, {location:?})",
+                                op.id, op.opcode.as_str(),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -864,7 +938,7 @@ impl SsaTickTockKernelBuilder {
         }
     }
 
-    fn packet_heap_words(&mut self, table: PacketTable) -> Vec<VReg> {
+    pub(super) fn packet_heap_words(&mut self, table: PacketTable) -> Vec<VReg> {
         let mut words = Vec::with_capacity(table.record_words() * table.parents());
         self.read_packet_heap(table, |builder, _, _, block| {
             words.extend(builder.emit.decompose_vector(block));
@@ -987,17 +1061,26 @@ impl SsaTickTockKernelBuilder {
     /// Emit after the input index loads. Fixed index-region stores acquire the
     /// necessary WAR/RAW/WAW edges against input reads, packet reads and final stores.
     pub(super) fn emit_packet_setup(&mut self, table: PacketTable) -> Vec<(usize, VReg, VReg)> {
-        self.emit_packet_blocks(table, None)
+        self.emit_packet_blocks(table, None, None)
     }
 
     /// The reread bank copies the fields already staged for the first visit.
     pub(super) fn emit_signed_revisit_setup(&mut self, table: PacketTable) -> Vec<(usize, VReg, VReg)> {
         let words = std::mem::take(&mut self.ctx.shallow_packet_words);
         debug_assert_eq!(words.len(), 24);
-        self.emit_packet_blocks(table, Some(&words))
+        self.emit_packet_blocks(table, Some(&words), None)
     }
 
-    fn emit_packet_blocks(&mut self, table: PacketTable, copied_fields: Option<&[VReg]>) -> Vec<(usize, VReg, VReg)> {
+    pub(super) fn emit_split_signed_setup(&mut self, table: PacketTable, captured_heap: &[VReg]) {
+        self.emit_packet_blocks(table, None, Some(captured_heap));
+    }
+
+    fn emit_packet_blocks(
+        &mut self,
+        table: PacketTable,
+        copied_fields: Option<&[VReg]>,
+        captured_heap: Option<&[VReg]>,
+    ) -> Vec<(usize, VReg, VReg)> {
         let forest = self.ctx.forest_p.unwrap();
         let mask = self.ctx.stage5_xor_s.unwrap();
         let target = table.anchor.filter(|anchor| !anchor.raw_tree).map(|anchor| {
@@ -1005,7 +1088,9 @@ impl SsaTickTockKernelBuilder {
         });
 
         let mut saved = Vec::with_capacity(table.tree_words() / VLEN);
-        let heap_words = if copied_fields.is_some() {
+        let heap_words = if let Some(captured) = captured_heap {
+            captured.to_vec()
+        } else if copied_fields.is_some() {
             Vec::new()
         } else if table.tree_resident_restore {
             let mut words = Vec::with_capacity(table.stored_words());
@@ -1105,7 +1190,7 @@ impl SsaTickTockKernelBuilder {
                 || self.config.spec.signed_revisit_table().is_some()) {
                 self.ctx.shallow_packet_words.extend(lanes);
             }
-            let (region, offset) = if table.is_scattered() { (table.region, offset) } else { table.storage_at(offset) };
+            let (region, offset) = if table.is_scattered() { table.scattered_storage(offset) } else { table.storage_at(offset) };
             let base = self.packet_storage_base(region);
             // A split tree block's scalar address also serves a late restore.
             // Keep that lifetime off a lane of the source payload vector.

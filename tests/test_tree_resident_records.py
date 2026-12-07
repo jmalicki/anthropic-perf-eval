@@ -263,3 +263,68 @@ def test_affine_carry_through_plain_tree_resident_records(resident_depth, tmp_pa
     protected = options | {"memory_contract": "frame-preserving"}
     with pytest.raises(ValueError, match="memory contract does not allow it"):
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**protected))
+
+
+def _split_signed_recipe(tree_offset):
+    signed = {"pitch": 88, "strides": [9, 6], "tree_offset": tree_offset}
+    return [
+        {"depth": 3, "offset": 51, "fields": [0, 1, 2], "signed_product": signed},
+        {
+            "depth": 5,
+            "offset": 0,
+            "fields": [0, 1, 2],
+            "bilinear": {
+                "strides": [16, -15],
+                "source_offset": 51,
+                "source_stride": 3,
+                "source_signed_product": signed,
+            },
+        },
+    ]
+
+
+def _split_signed_options(tree_offset=8):
+    return {
+        "forest_height": 6,
+        "batch_size": 88,
+        "rounds": 7,
+        "execution_contract": "graded",
+        "memory_contract": "frame-preserving,tree=may-overwrite",
+        "index_form": "mirrored",
+        "values_only": True,
+        "merge_hash_stages": True,
+        "cached_select": "bits-flow",
+        "greedy_priority": "wavefront",
+        "greedy_barriers": "none",
+        "greedy_groups_in_flight": 8,
+        "use_greedy": True,
+        "select_bit_source": "path",
+        "packet_records": _split_signed_recipe(tree_offset),
+    }
+
+
+def test_split_signed_tiles_replay(tmp_path):
+    import json
+
+    from verification.kernel_dataflow import check
+
+    options = _split_signed_options()
+    out = tmp_path / "schedule.json"
+    tape, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    assert check(tape, json.loads(out.read_bytes())).ok
+    _replay_values(tape, options)
+
+
+def test_split_signed_tiles_require_disposable_tree():
+    options = _split_signed_options() | {"memory_contract": "frame-preserving"}
+    with pytest.raises(ValueError, match="disposable Tree and Indices"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+
+
+def test_split_signed_tiles_refuse_late_raw_observer():
+    options = _split_signed_options(tree_offset=80) | {"forest_height": 8, "rounds": 9}
+    with pytest.raises((RuntimeError, ValueError), match=r"overlaps observer .*round Some\(7\)"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
