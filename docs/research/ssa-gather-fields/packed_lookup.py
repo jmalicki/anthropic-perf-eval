@@ -85,11 +85,13 @@ class Consumers:
         }
 
 
-class ObservedMemory(_TemporalMemory):
+class ObservedMemory:
     """Bind temporal SSA memory callbacks to source locations and fixed last writers."""
 
     def __init__(self, terms, ops, watched):
-        super().__init__(terms)
+        self.image = _TemporalMemory(terms)
+        self.watched_words = {word for words in watched.values() for word in words}
+        self.conditional_writes = 0
         self.events = deque()
         self.clock = {op["id"]: op["cycle"] for op in ops}
         self.watched = watched
@@ -109,11 +111,20 @@ class ObservedMemory(_TemporalMemory):
 
     def store(self, address, value):
         op_id, _ = self.event("write")
-        target = self.terms.const_value(address)
+        target = self.image.terms.const_value(address)
         if target is None:
-            raise Refused("cannot establish fixed write footprint")
-        self.writers[target].append(op_id)
-        super().store(address, value)
+            try:
+                possible = self.image.destinations(address)
+            except ValueError as error:
+                raise Refused("cannot establish conditional write footprint") from error
+            if any(word < self.image.terms.layout.indices_p or word in self.watched_words for word in possible):
+                raise Refused("conditional write may touch the input header, tree or a watched table")
+            self.conditional_writes += 1
+        else:
+            self.writers[target].append(op_id)
+        # Updating a conditional word reads its previous value internally. Only
+        # callbacks from the SSA interpreter consume the source event stream.
+        self.image.store(address, value)
 
     def load(self, address):
         op_id, lane = self.event("read")
@@ -121,10 +132,10 @@ class ObservedMemory(_TemporalMemory):
             words = self.watched[op_id]
             self.reads[op_id] = (
                 address,
-                self.immutable_sources(words),
+                self.image.immutable_sources(words),
                 tuple(self.writers[word][-1] if self.writers[word] else None for word in words),
             )
-        return super().load(address)
+        return self.image.load(address)
 
 
 def last_writer_visible(memory, loc, writer, load):
@@ -289,6 +300,7 @@ def discover(source, layout):
         "gather_groups": len(index.gathers),
         "finite_shape_candidates": len(candidates),
         "fixed_store_word_events": sum(map(len, memory.writers.values())),
+        **({"disjoint_conditional_store_word_events": memory.conditional_writes} if memory.conditional_writes else {}),
         "rejected": dict(sorted(rejected.items())),
         "records": records,
     }
