@@ -972,8 +972,22 @@ mod tests {
                     menu.truncate(2);
                 }
                 if !scalar_tag && op.opcode == Opcode::ConstChoice && op.produces_constant == Some(4) {
+                    op.opcode = Opcode::Const;
                     op.produces_constant = None;
+                    op.const_alternatives = None;
                 }
+            }
+            if scalar_tag {
+                let derived = ctx
+                    .ops
+                    .iter_mut()
+                    .find(|op| op.opcode == Opcode::ConstChoice && op.srcs == [Operand::Imm(8)])
+                    .unwrap();
+                derived
+                    .const_alternatives
+                    .as_mut()
+                    .unwrap()
+                    .push(crate::types::ConstEncoding::Add { a_value: 4, b_value: 4 });
             }
             let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
             assert!(authentic_constant_words(&graph, ctx.zero_vreg));
@@ -988,14 +1002,16 @@ mod tests {
         };
 
         let (mut good, scalar, broadcast) = fixture_with_tag(true);
-        assert_eq!(offer_full_bias(&mut good, 0, &[]).unwrap(), 1);
+        assert_eq!(offer_full_bias(&mut good, 0, &[], false).unwrap(), 1);
         let root = |op: &SsaOp| op.engine == Engine::Store;
         let exp = Expansion::build(&good.ops, &good.alt_groups, &root, Some(&good.vector_group_lanes)).unwrap();
         assert!(exp.optional[scalar].is_none());
         assert!(exp.optional[broadcast].is_some());
 
         let (mut first_is_vector, _, _) = fixture_with_tag(false);
-        assert!(offer_full_bias(&mut first_is_vector, 0, &[]).unwrap_err().contains("with an effect or shifted hint"));
+        assert!(offer_full_bias(&mut first_is_vector, 0, &[], false)
+            .unwrap_err()
+            .contains("with an effect or shifted hint"));
         assert!(first_is_vector.alt_groups.is_empty());
     }
 
