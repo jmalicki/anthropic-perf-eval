@@ -1,0 +1,2089 @@
+{
+  "kernel_sha256": "a08ce810a8276121cd1202431daeed5b26aaf3f54e8aa7b0d9f8c93b5ec6d5e8",
+  "shallow_sites": 64,
+  "groups_per_round": {
+    "5": 32,
+    "9": 32
+  },
+  "capacity": 51600,
+  "rows": [
+    {
+      "interface": "supplied",
+      "retained_lanes": 50972,
+      "mandatory_window": {
+        "head": 1,
+        "tail": 0,
+        "work": 50964,
+        "capacity_per_tick": 60,
+        "lower_bound": 851
+      },
+      "connected_window": {
+        "head": 1,
+        "tail": 1,
+        "work": 50964,
+        "capacity_per_tick": 60,
+        "lower_bound": 852
+      },
+      "additional_ops": {},
+      "thresholds": [
+        {
+          "minimum_groups": 15,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "deterministic": 0.00041454656273811756,
+          "price": 0
+        },
+        {
+          "minimum_groups": 20,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              29
+            ],
+            [
+              5,
+              30
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "deterministic": 0.0004089340627381168,
+          "price": 8
+        },
+        {
+          "minimum_groups": 30,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              28
+            ],
+            [
+              5,
+              29
+            ]
+          ],
+          "deterministic": 0.0005192434699561827,
+          "price": 16
+        }
+      ]
+    },
+    {
+      "interface": "upper-bit",
+      "retained_lanes": 50972,
+      "mandatory_window": {
+        "head": 1,
+        "tail": 0,
+        "work": 50964,
+        "capacity_per_tick": 60,
+        "lower_bound": 851
+      },
+      "connected_window": {
+        "head": 1,
+        "tail": 1,
+        "work": 50964,
+        "capacity_per_tick": 60,
+        "lower_bound": 852
+      },
+      "additional_ops": {},
+      "thresholds": [
+        {
+          "minimum_groups": 15,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "deterministic": 0.00041454656273811756,
+          "price": 0
+        },
+        {
+          "minimum_groups": 20,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              29
+            ],
+            [
+              5,
+              30
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "deterministic": 0.0004089340627381168,
+          "price": 8
+        },
+        {
+          "minimum_groups": 30,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              28
+            ],
+            [
+              5,
+              29
+            ]
+          ],
+          "deterministic": 0.0005192434699561827,
+          "price": 16
+        }
+      ]
+    },
+    {
+      "interface": "lower-bit",
+      "retained_lanes": 51228,
+      "mandatory_window": {
+        "head": 1,
+        "tail": 0,
+        "work": 51220,
+        "capacity_per_tick": 60,
+        "lower_bound": 855
+      },
+      "connected_window": {
+        "head": 1,
+        "tail": 1,
+        "work": 51220,
+        "capacity_per_tick": 60,
+        "lower_bound": 856
+      },
+      "additional_ops": {
+        "alu.&": 40,
+        "valu.&": 27
+      },
+      "thresholds": [
+        {
+          "minimum_groups": 20,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              29
+            ],
+            [
+              5,
+              30
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "deterministic": 0.0004089340627381168,
+          "price": 0
+        },
+        {
+          "minimum_groups": 30,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              28
+            ],
+            [
+              5,
+              29
+            ]
+          ],
+          "deterministic": 0.0005192434699561827,
+          "price": 8
+        },
+        {
+          "minimum_groups": null,
+          "status": "INFEASIBLE",
+          "witness_total_work": null,
+          "witness": null,
+          "deterministic": 0.0,
+          "price": 16
+        }
+      ]
+    },
+    {
+      "interface": "both-bits",
+      "retained_lanes": 51228,
+      "mandatory_window": {
+        "head": 1,
+        "tail": 0,
+        "work": 51220,
+        "capacity_per_tick": 60,
+        "lower_bound": 855
+      },
+      "connected_window": {
+        "head": 1,
+        "tail": 1,
+        "work": 51220,
+        "capacity_per_tick": 60,
+        "lower_bound": 856
+      },
+      "additional_ops": {
+        "alu.&": 40,
+        "valu.&": 27
+      },
+      "thresholds": [
+        {
+          "minimum_groups": 20,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              29
+            ],
+            [
+              5,
+              30
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "deterministic": 0.0004089340627381168,
+          "price": 0
+        },
+        {
+          "minimum_groups": 30,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              28
+            ],
+            [
+              5,
+              29
+            ]
+          ],
+          "deterministic": 0.0005192434699561827,
+          "price": 8
+        },
+        {
+          "minimum_groups": null,
+          "status": "INFEASIBLE",
+          "witness_total_work": null,
+          "witness": null,
+          "deterministic": 0.0,
+          "price": 16
+        }
+      ]
+    },
+    {
+      "interface": "bits-and-row",
+      "retained_lanes": 51544,
+      "mandatory_window": {
+        "head": 1,
+        "tail": 0,
+        "work": 51536,
+        "capacity_per_tick": 60,
+        "lower_bound": 860
+      },
+      "connected_window": {
+        "head": 1,
+        "tail": 1,
+        "work": 51536,
+        "capacity_per_tick": 60,
+        "lower_bound": 861
+      },
+      "additional_ops": {
+        "alu.&": 40,
+        "alu.+": 1,
+        "alu.-": 3,
+        "flow.add_imm": 3,
+        "flow.vselect": 94,
+        "valu.&": 27,
+        "valu.-": 1,
+        "valu.multiply_add": 34,
+        "valu.vbroadcast": 4
+      },
+      "thresholds": [
+        {
+          "minimum_groups": 31,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              28
+            ],
+            [
+              5,
+              29
+            ],
+            [
+              5,
+              30
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "deterministic": 1.9024000000000003e-05,
+          "price": 0
+        },
+        {
+          "minimum_groups": null,
+          "status": "INFEASIBLE",
+          "witness_total_work": null,
+          "witness": null,
+          "deterministic": 0.0,
+          "price": 8
+        },
+        {
+          "minimum_groups": null,
+          "status": "INFEASIBLE",
+          "witness_total_work": null,
+          "witness": null,
+          "deterministic": 0.0,
+          "price": 16
+        }
+      ]
+    },
+    {
+      "interface": "R9-both-bits",
+      "retained_lanes": 51835,
+      "mandatory_window": {
+        "head": 1,
+        "tail": 0,
+        "work": 51827,
+        "capacity_per_tick": 60,
+        "lower_bound": 865
+      },
+      "connected_window": {
+        "head": 1,
+        "tail": 1,
+        "work": 51827,
+        "capacity_per_tick": 60,
+        "lower_bound": 866
+      },
+      "additional_ops": {
+        "alu.&": 48,
+        "valu.&": 26
+      },
+      "thresholds": [
+        {
+          "minimum_groups": null,
+          "status": "INFEASIBLE",
+          "witness_total_work": null,
+          "witness": null,
+          "deterministic": 0.0,
+          "price": 0
+        },
+        {
+          "minimum_groups": null,
+          "status": "INFEASIBLE",
+          "witness_total_work": null,
+          "witness": null,
+          "deterministic": 0.0,
+          "price": 8
+        },
+        {
+          "minimum_groups": null,
+          "status": "INFEASIBLE",
+          "witness_total_work": null,
+          "witness": null,
+          "deterministic": 0.0,
+          "price": 16
+        }
+      ]
+    },
+    {
+      "interface": "joint-both-bits",
+      "retained_lanes": 50972,
+      "mandatory_window": {
+        "head": 1,
+        "tail": 0,
+        "work": 50964,
+        "capacity_per_tick": 60,
+        "lower_bound": 851
+      },
+      "connected_window": {
+        "head": 1,
+        "tail": 1,
+        "work": 50964,
+        "capacity_per_tick": 60,
+        "lower_bound": 852
+      },
+      "additional_ops": {
+        "alu.&": 88,
+        "valu.&": 53
+      },
+      "thresholds": [
+        {
+          "minimum_groups": 20,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              28
+            ],
+            [
+              5,
+              29
+            ],
+            [
+              5,
+              30
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "deterministic": 0.0006932952627381151,
+          "price": 0
+        },
+        {
+          "minimum_groups": 30,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              28
+            ],
+            [
+              5,
+              29
+            ]
+          ],
+          "deterministic": 0.0005243884699561827,
+          "price": 8
+        },
+        {
+          "minimum_groups": null,
+          "status": "INFEASIBLE",
+          "witness_total_work": null,
+          "witness": null,
+          "deterministic": 0.0,
+          "price": 16
+        }
+      ]
+    },
+    {
+      "interface": "joint-bits-and-R3-row",
+      "retained_lanes": 51288,
+      "mandatory_window": {
+        "head": 1,
+        "tail": 0,
+        "work": 51280,
+        "capacity_per_tick": 60,
+        "lower_bound": 856
+      },
+      "connected_window": {
+        "head": 1,
+        "tail": 1,
+        "work": 51280,
+        "capacity_per_tick": 60,
+        "lower_bound": 857
+      },
+      "additional_ops": {
+        "alu.&": 88,
+        "alu.+": 1,
+        "alu.-": 3,
+        "flow.add_imm": 3,
+        "flow.vselect": 94,
+        "valu.&": 53,
+        "valu.-": 1,
+        "valu.multiply_add": 34,
+        "valu.vbroadcast": 4
+      },
+      "thresholds": [
+        {
+          "minimum_groups": 31,
+          "status": "OPTIMAL",
+          "witness_total_work": 51595,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              28
+            ],
+            [
+              5,
+              29
+            ],
+            [
+              5,
+              30
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "deterministic": 0.0005625300277600254,
+          "price": 0
+        },
+        {
+          "minimum_groups": null,
+          "status": "INFEASIBLE",
+          "witness_total_work": null,
+          "witness": null,
+          "deterministic": 0.0,
+          "price": 8
+        },
+        {
+          "minimum_groups": null,
+          "status": "INFEASIBLE",
+          "witness_total_work": null,
+          "witness": null,
+          "deterministic": 0.0,
+          "price": 16
+        }
+      ],
+      "interior_frontiers": {
+        "5": {
+          "status": "OPTIMAL",
+          "minimum_groups": 22,
+          "capacity": 51480,
+          "witness": [
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              28
+            ],
+            [
+              5,
+              29
+            ],
+            [
+              5,
+              30
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "witness_certificate_lanes": 51475,
+          "witness_actual_interior_lanes": 51475,
+          "deterministic": 6.160399999999999e-05
+        },
+        "9": {
+          "status": "OPTIMAL",
+          "minimum_groups": 7,
+          "capacity": 51480,
+          "witness": [
+            [
+              9,
+              0
+            ],
+            [
+              9,
+              1
+            ],
+            [
+              9,
+              2
+            ],
+            [
+              9,
+              3
+            ],
+            [
+              9,
+              4
+            ],
+            [
+              9,
+              5
+            ],
+            [
+              9,
+              6
+            ]
+          ],
+          "witness_certificate_lanes": 51480,
+          "witness_actual_interior_lanes": 51480,
+          "deterministic": 1e-08
+        },
+        "either": {
+          "status": "OPTIMAL",
+          "minimum_groups": 39,
+          "capacity": 51480,
+          "witness": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              28
+            ],
+            [
+              5,
+              29
+            ],
+            [
+              5,
+              30
+            ],
+            [
+              5,
+              31
+            ],
+            [
+              9,
+              0
+            ],
+            [
+              9,
+              1
+            ],
+            [
+              9,
+              2
+            ],
+            [
+              9,
+              3
+            ],
+            [
+              9,
+              4
+            ],
+            [
+              9,
+              5
+            ],
+            [
+              9,
+              6
+            ]
+          ],
+          "witness_certificate_lanes": 51480,
+          "witness_actual_interior_lanes": 51480,
+          "deterministic": 0.0003961126
+        }
+      }
+    }
+  ]
+}

@@ -33,6 +33,8 @@ Charging a separate arithmetic cost to each replaced group makes the difference 
 
 The R5 witnesses at both positive prices leave five spare lanes after charging for replacement. An R9-only design paying one vector operation per group exceeds capacity even under the free shallow assumption. Sharing a producer across groups changes that price and calls for a separate calculation. These are cost sensitivities for prospective rewrites. Physical schedules still need a concrete lowering. [Priced group certificates](frontier.json)
 
+The [follow-up on pointer inputs](pointer-inputs.md) keeps the existing branch bits, connects their actual per-lane ready times, and distinguishes a stored successor using the existing packet address from a route that can bypass it. Under the former interface a round-five-only transformation has a 861-cycle floor even when its own instructions are free.
+
 ## Reproduce
 
 Generate the `combined` directory and matched native model with the [pinned ordinary compiler driver](https://github.com/jmalicki/anthropic-perf-eval/blob/93e3d709b23a7aa7f423f392d7a322cd56096d5a/docs/research/parallel-mux/README.md#reproduce). Use the [banked calendar transfer driver](https://github.com/jmalicki/anthropic-perf-eval/blob/911e8a54d91cf2e066addbe5782b129f98a07077/docs/research/native-banked-incumbent/compare.py) under its original checkout and the same Python OR-Tools version (9.15.6755). Pass `--budget 2` and save the full assignment into `$OUT/matched/solution.json`; the source model SHA-256 begins `d98c71a9`. Replay it with the compiler driver and its `--matched` mode. Keep native and Python OR-Tools imports in separate processes.
