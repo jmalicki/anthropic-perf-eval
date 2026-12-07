@@ -19,7 +19,10 @@ construction they already use. A linear carry uses the physical pitch
 when constructing its coefficient, and the native Tree-target carry uses
 the Tree header pointer for the destination bias.
 
-## Full native compiler controls
+## Original full native compiler controls
+
+These measurements use the original compiler at
+`75405380706769df6ea417e4f09838821a29575b`.
 
 The controls use height 10, batch 256 and 16 rounds, including another D3
 lookup at R14. The sparse arm places D3 at `Indices + 240 + 20*j` and D5 at
@@ -80,12 +83,48 @@ Tree writes and excludes the Indices workspace. Structural normalization
 completed all four Greedy checks without SMT queries. The matched CP-SAT
 exports also proved equality of 640 observed words on each header.
 
+## Reconciled compiler controls
+
+The reconciliation at `dc90e5a891ae92840f412ac9454504313ba01f2e` uses the
+same physical pitch in the existing signed-stride carry. It preserves the
+current Tree-target carry and the shared initializer for signed-product and
+bilinear records. Sparse pitch applies to forward mirrored input records.
+The compiler rejects sparse reversed rows and combinations with scattered
+signed-product placement.
+
+| Arm | Greedy cycles | ALU | VALU | LOAD | FLOW | STORE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Compact frame-preserving | 1,105 | 9,849 | 6,423 | 1,876 | 321 | 55 |
+| Sparse frame-preserving | 1,104 | 9,899 | 6,421 | 1,878 | 323 | 60 |
+| Sparse graded, reconstructed rank | 1,088 | 10,409 | 6,321 | 1,724 | 443 | 108 |
+| Sparse graded, carried pointer | 1,091 | 10,485 | 6,346 | 1,721 | 481 | 108 |
+
+All four Greedy arms passed native dataflow and physical replay. Temporal
+SSA equivalence again proved 256 frame-preserving and 640 graded words on
+each header with zero SMT queries. A separate frame-preserving sparse arm
+with the certified four-immediate Values pointer policy and retained Index
+header lane also passed dataflow and both physical replay profiles at 1,112
+cycles. That arm exercises composition with #349.
+
+With the historical settings and a one-unit deterministic budget, current
+CP-SAT reported `UNKNOWN` for both graded arms. The rank arm consumed
+1.068410 deterministic units and the carry arm consumed 1.074760. Both
+complete native hints passed the solver's feasibility check. Neither
+solver response reported an incumbent or an informative bound. With a matched
+two-unit deterministic budget and the other settings held fixed, both native
+CP-SAT arms produced replayed schedules.
+
+| Graded arm | Incumbent / model bound | Deterministic units consumed | R5 pointer word-cycles / peak words |
+| --- | ---: | ---: | ---: |
+| Reconstructed rank | 1,089 / 1,017 | 2.160564 | 6,704 / 40 |
+| Carried pointer | 1,095 / 1,021 | 2.184520 | 13,112 / 56 |
+
 ## Reproduction
 
 ```sh
 PYTHONPATH=. python docs/research/native-sparse-packet-pitch/compare.py <new-greedy-output>
 # Run the CP-SAT comparison under the solver slot.
-PYTHONPATH=. python docs/research/native-sparse-packet-pitch/compare.py <new-cpsat-output> --graded-only --deterministic-time 1
+PYTHONPATH=. python docs/research/native-sparse-packet-pitch/compare.py <new-cpsat-output> --graded-only --deterministic-time 2
 python -m verification.ssa_equivalence <new-greedy-output>/sparse-rank.json <new-greedy-output>/sparse-carry.json --temporal-memory --values-only --shape 16 256 10 --samples 4 --node-budget 0
 pytest -q tests/test_sparse_packet_pitch.py
 ```

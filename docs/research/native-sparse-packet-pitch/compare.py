@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -92,7 +93,21 @@ def run(output, name, *, tree_target, pitch, carry, budget):
         )
     archive = output / f"{name}.json"
     kwargs = args_to_build_kwargs(**options, output_json=str(archive))
-    instructions, stats = build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False}))
+    try:
+        instructions, stats = build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False, "export_error_json": False}))
+    except RuntimeError as error:
+        if budget is None:
+            raise
+        timeout = re.search(r"\(Unknown, deterministic budget, ([0-9.e+-]+) deterministic time consumed\)", str(error))
+        if timeout is None:
+            raise
+        return {
+            "arm": name,
+            "cycles": None,
+            "lb_cycles": None,
+            "deterministic_time": float(timeout[1]),
+            "stop": "unknown at deterministic budget",
+        }
     assert not stats["budget_exceeded"]
     schedule = json.loads(archive.read_bytes())
     report = check(instructions, schedule)
