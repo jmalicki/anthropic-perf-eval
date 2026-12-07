@@ -1,13 +1,13 @@
 """Prove one end-clock floor across programs selected by an exactly-one row."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from graphlib import TopologicalSorter
 from hashlib import sha256
 
 from ._model import load_model, snapshot
 from .choice_windows import _arcs
 from .issue_bounds import issue_windows
-from .resource_lags import _resource
+from .resource_lags import ZERO, _known_values, _paths, _replay_steps, _resource, _strongest_window_step, _valid_pair
 
 
 def _presence_facts(clauses, choices):
@@ -21,6 +21,29 @@ def _presence_facts(clauses, choices):
                     facts.add(unresolved[0])
         if len(facts) == before:
             return facts
+
+
+def _choice_literals(model, exactly_one):
+    if type(exactly_one) is not int or not 0 <= exactly_one < len(model.constraints):
+        raise ValueError("invalid exactly-one row")
+    row = model.constraints[exactly_one]
+    if row.enforcement_literal or not row.HasField("exactly_one") or not row.exactly_one.literals:
+        raise ValueError("expected a nonempty unconditional exactly-one row")
+    literals = list(row.exactly_one.literals)
+    if len({lit if lit >= 0 else ~lit for lit in literals}) != len(literals):
+        raise ValueError("choice arms must use distinct Boolean variables")
+    return literals
+
+
+def _clauses(model):
+    clauses = []
+    for row in model.constraints:
+        guard = frozenset(row.enforcement_literal)
+        if row.HasField("bool_or"):
+            clauses.append((guard, tuple(row.bool_or.literals)))
+        elif row.HasField("bool_and"):
+            clauses.extend((guard, (lit,)) for lit in row.bool_and.literals)
+    return clauses
 
 
 def _finish_clocks(arcs, end, transitive):
@@ -98,24 +121,10 @@ def case_issue_floor(source, *, end, exactly_one, cumulatives, implied_clocks=Fa
     objective = model.objective
     if (list(objective.vars), list(objective.coeffs), objective.offset, objective.scaling_factor) != ([end], [1], 0, 1):
         raise ValueError("expected direct minimization of end")
-    if type(exactly_one) is not int or not 0 <= exactly_one < len(model.constraints):
-        raise ValueError("invalid exactly-one row")
-    row = model.constraints[exactly_one]
-    if row.enforcement_literal or not row.HasField("exactly_one") or not row.exactly_one.literals:
-        raise ValueError("expected a nonempty unconditional exactly-one row")
-    literals = list(row.exactly_one.literals)
-    if len({lit if lit >= 0 else ~lit for lit in literals}) != len(literals):
-        raise ValueError("choice arms must use distinct Boolean variables")
+    literals = _choice_literals(model, exactly_one)
     if type(implied_clocks) is not bool:
         raise ValueError("implied_clocks must be a boolean")
-    clauses = []
-    if implied_clocks:
-        for row in model.constraints:
-            guards = frozenset(row.enforcement_literal)
-            if row.HasField("bool_or"):
-                clauses.append((guards, tuple(row.bool_or.literals)))
-            elif row.HasField("bool_and"):
-                clauses.extend((guards, (literal,)) for literal in row.bool_and.literals)
+    clauses = _clauses(model) if implied_clocks else []
     arcs = _arcs(model)
     arms = []
     for selected in literals:
@@ -151,5 +160,94 @@ def apply_case_issue_floor(source, certificate):
     row.vars.append(verified["end"])
     row.coeffs.append(1)
     row.domain.extend([verified["floor"], (1 << 63) - 1])
+    load_model(model)
+    return model.SerializeToString(deterministic=True)
+
+
+def choice_resource_span(source, *, before, after, exactly_one, cumulatives):
+    """Prove a lower bound on after - before separately in every arm of one choice.
+
+    Anchors are integer variable indices, or -1 for zero. Each case uses unit
+    propagation on source clauses and the best single unit-resource window on
+    the supplied cumulatives. Its bound can also follow from a difference path.
+    No assumption about the objective or the names of variables is needed.
+    """
+    from ortools.sat import cp_model_pb2
+
+    data = snapshot(source)
+    model = cp_model_pb2.CpModelProto.FromString(data)
+    load_model(model)
+    if not _valid_pair(before, after, model):
+        raise ValueError("expected distinct source and target clock indices")
+    literals = _choice_literals(model, exactly_one)
+    resources = list(cumulatives)
+    if any(type(index) is not int for index in resources):
+        raise ValueError("expected cumulative row indices")
+    resources = sorted(set(resources))
+    clauses = _clauses(model)
+    arms = []
+    for literal in literals:
+        selected = {lit if lit == literal else ~lit for lit in literals}
+        guards = sorted(_presence_facts(clauses, selected))
+        fixed = _known_values(model, guards)
+        paths = _paths(model, fixed)
+        step = _strongest_window_step(paths, before, after, ((i, _resource(model, i, fixed)) for i in resources))
+        witnesses = _replay_steps(model, fixed, paths, [step]) if step is not None else ()
+        lag = paths.distances(before, reverse=False)[after]
+        windows = [
+            {
+                "cumulative": w.step.resource_row,
+                "capacity": w.capacity,
+                "release": w.release,
+                "tail": w.tail,
+                "intervals": list(w.jobs),
+            }
+            for w in witnesses
+        ]
+        arms.append({"literal": literal, "implied_literals": guards, "lag": lag, "windows": windows})
+    return {
+        "source_sha256": sha256(data).hexdigest(),
+        "before": before,
+        "after": after,
+        "exactly_one": exactly_one,
+        "cumulatives": resources,
+        "arms": arms,
+        "minimum_lag": min(a["lag"] for a in arms),
+    }
+
+
+def apply_choice_resource_span(source, certificate):
+    """Recheck a choice-span certificate and append its selector-dependent linear row."""
+    from ortools.sat import cp_model_pb2
+
+    data = snapshot(source)
+    params = {key: certificate[key] for key in ("before", "after", "exactly_one", "cumulatives")}
+    proof = choice_resource_span(data, **params)
+    if proof != certificate:
+        raise ValueError("choice span certificate does not reproduce on this source")
+    terms = Counter()
+    if proof["after"] != ZERO:
+        terms[proof["after"]] += 1
+    if proof["before"] != ZERO:
+        terms[proof["before"]] -= 1
+    minimum = proof["minimum_lag"]
+    lower = minimum
+    for arm in proof["arms"]:
+        lit = arm["literal"]
+        extra = arm["lag"] - minimum
+        if lit >= 0:
+            terms[lit] -= extra
+        else:
+            # The charge for this arm is extra * (1 - variable).
+            lower += extra
+            terms[~lit] += extra
+
+    model = cp_model_pb2.CpModelProto.FromString(data)
+    row = model.constraints.add().linear
+    for var, coeff in sorted(terms.items()):
+        if coeff:
+            row.vars.append(var)
+            row.coeffs.append(coeff)
+    row.domain.extend([lower, (1 << 63) - 1])
     load_model(model)
     return model.SerializeToString(deterministic=True)

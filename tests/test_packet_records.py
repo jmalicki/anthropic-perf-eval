@@ -457,6 +457,11 @@ def test_joint_digit_feeds_four_level_tree_pointer(displacement, tmp_path):
             )
             with pytest.raises(ValueError, match="packet_address_reuse_prefix"):
                 build_tick_tock_kernel_ssa(**args_to_build_kwargs(**capped))
+    if displacement == 3:
+        shared["signed_digit_bias"] = True
+        with pytest.raises(ValueError, match="invalid shared record geometry"):
+            build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+        shared.pop("signed_digit_bias")
     graph = tmp_path / "joint.json"
     tape, stats = build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options, output_json=str(graph)))
     assert not stats["budget_exceeded"]
@@ -465,8 +470,59 @@ def test_joint_digit_feeds_four_level_tree_pointer(displacement, tmp_path):
     _replay(tape, options)
 
 
+@pytest.mark.parametrize("digit_offset", [-4, -2])
+def test_signed_digit_drives_both_packet_and_later_address(digit_offset, tmp_path):
+    from verification.kernel_dataflow import check
+
+    if digit_offset == -4:
+        pitch, window, stride, starts, parent, roles = 15, 0, -3, [3, 6, 9, 12], [2, 0, 1], [2, 0, 1]
+    else:
+        pitch, window, stride, starts, parent, roles = 19, 5, -5, [0, 5, 10, 15], [5, 9, 10], [3, 1, 2]
+    shared = dict(
+        row_words=pitch,
+        legacy_start=window,
+        joint_digit_stride=stride,
+        starts=starts,
+        signed_digit_bias=True,
+        parent_fields=parent,
+        descendant_fields=[[a + r for r in roles] for a in starts],
+    )
+    record = dict(depth=3, offset=0, fields=parent, shared=shared, lease_values=True)
+    options = _options(3, 128) | dict(
+        forest_height=8,
+        rounds=9,
+        deep_pointer_mode="window-flow",
+        deep_pointer_prefix=[0] * 7 + [16, 0],
+        packet_address_reuse_prefix=[0] * 7 + [16, 0],
+        packet_address_full_bias_sites=[[7, 1]],
+        packet_records=[record],
+    )
+    graph = tmp_path / "signed.json"
+    tape, stats = build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options, output_json=str(graph)))
+    assert not stats["budget_exceeded"]
+    proof = check(tape, json.loads(graph.read_bytes()))
+    assert proof.ok, proof.findings[:1]
+    _replay(tape, options)
+    if digit_offset == -4:
+        # The same folded digit can feed a compact record four levels later.
+        options.update(
+            batch_size=256,
+            rounds=9,
+            greedy_barriers="none",
+            greedy_stagger_cycles=9,
+            greedy_groups_in_flight=8,
+            deep_pointer_mode="off",
+            deep_pointer_prefix=None,
+            packet_address_reuse_prefix=[0] * 7 + [32, 0],
+            packet_records=[record, dict(depth=7, offset=120, fields=[2, 0, 1], lease_values=True)],
+        )
+        tape, _ = build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+        _replay(tape, options)
+
+
 @pytest.mark.parametrize("reverse_rows", [False, True])
-def test_terminal_scratch_uses_the_selected_standalone_record(reverse_rows, tmp_path):
+@pytest.mark.parametrize(("polynomial_bits", "oldest_first"), [(0, True), (2, True), (3, True), (2, False), (3, False)])
+def test_terminal_scratch_uses_the_selected_standalone_record(tmp_path, polynomial_bits, oldest_first, reverse_rows):
     options = {
         "forest_height": 4,
         "batch_size": 32,
@@ -481,7 +537,11 @@ def test_terminal_scratch_uses_the_selected_standalone_record(reverse_rows, tmp_
     path = tmp_path / "schedule.json"
     kwargs = args_to_build_kwargs(**options, output_json=str(path), use_git_sha=False)
     instructions, _ = build_tick_tock_kernel_ssa(
-        **(kwargs | {"verbose": False}), _shallow_scratch_groups=[0], _shallow_scratch_fma_leaves=2
+        **(kwargs | {"verbose": False}),
+        _shallow_scratch_groups=[0],
+        _shallow_scratch_fma_leaves=0 if polynomial_bits else 2,
+        _shallow_scratch_polynomial_bits=polynomial_bits,
+        _shallow_scratch_polynomial_early=oldest_first,
     )
     ops = json.loads(path.read_text())["ssa_ops"]
     visits = [
@@ -559,3 +619,18 @@ def test_signed_stride_packet_carry_preserves_full_frame(reverse_rows, unit_carr
     addresses = [op for op in schedule["ssa_ops"] if op["id"] in address_producers]
     chosen = "-" if reverse_rows and unit_carry else "+" if unit_carry else "multiply_add"
     assert len([op for op in addresses if op["opcode"] == chosen]) == groups
+
+
+def test_leased_packet_scratch_routing_keeps_bank_routes_exclusive(tmp_path):
+    options = _options(3, 32)
+    record = {"depth": 3, "offset": 16, "fields": [2, 0, 1], "lease_values": True}
+    for transform in ("route-lanes-bank-one", "route-lanes-bank-sites"):
+        kwargs = args_to_build_kwargs(**options, packet_records=[record], transform=[transform])
+        with pytest.raises(ValueError, match="exclusive native memory effects"):
+            build_tick_tock_kernel_ssa(**kwargs)
+    kwargs = args_to_build_kwargs(
+        **options, packet_records=[record], transform=["route-lanes-scratch-one"], route_lane_sites=[]
+    )
+    kwargs["output_json"] = str(tmp_path / "schedule.json")
+    instructions, _ = build_tick_tock_kernel_ssa(**kwargs)
+    _replay(instructions, options)
