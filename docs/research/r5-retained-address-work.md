@@ -14,19 +14,19 @@ For the ordinary header, the native bias changes by −8 with the early digit an
 
 The existing affine-bit-join matcher uses `select(early, C1, C0)`, then `m*a+bias`, then `w*late+partial`. For Boolean `late`, it can replace the partial FMA with a selection of `C1+w` and `C0+w` and a selection between that shifted bias and the original one. The final FMA consumes the chosen bias. It trades one VALU for two FLOW issues and reuses the existing vector biases. No packet data, addressing convention, or memory version changes. The same shape can also occur in other rounds. [Identity and earlier open-model study](affine-bit-join-861.md)
 
-Use `--transform affine-bit-join` to apply the matcher after deferred packet addresses are installed and before scheduling, or `--cpsat-affine-bit-join` to offer both implementations. Omit both flags to compile the original. The eager and open modes use the same matcher and operation templates.
+Use `--transform affine-bit-join` to apply the matcher after deferred packet addresses are installed and before scheduling, or `--cpsat-affine-bit-join` to offer both implementations. Omit both flags to compile the original. The eager and open modes use the same matcher and operation templates. They certify every available constant encoding before treating an operand as a uniform word. The eager pass leaves a miss or an already ordered graph intact. Scheduling certificates and forced shift IDs from the original graph cannot be reused with eager substitution.
 
 ## Matched native packet build
 
-The height-7, batch-64, seven-round reduced plan admits seven affine joins. Every arm used the same plan, forced constant LOAD and VSELECT encodings, one worker, seed zero, and a configured budget of three deterministic units. CP-SAT exceeded the configured limit by different amounts. The comparisons record feasible incumbents and bounds at the actual stopping points. [Native build, replay and solver output](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47580136432)
+The height-7, batch-64, seven-round reduced plan admits seven affine joins on the reconciled native compiler at `a05e50a78`. Every arm used the same plan, forced constant LOAD and VSELECT encodings, one worker, seed zero, and a configured budget of three deterministic units. CP-SAT exceeded the configured limit by different amounts. The comparisons record feasible incumbents and bounds at the actual stopping points.
 
 | Implementation | Physical cycles | Solver bound | Joins taken | Deterministic time consumed | VALU | FLOW |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Original | 134 | 117 | 0 | 4.954398874 | 700 | 92 |
-| Eager | 131 | 116 | 7 | 5.587834238 | 693 | 106 |
-| Open | 134 | 116 | 0 of 7 | 3.114106639 | 700 | 92 |
+| Original | 134 | 117 | 0 | 5.076527087 | 700 | 92 |
+| Eager | 131 | 116 | 7 | 5.576549400 | 693 | 106 |
+| Open | 134 | 116 | 0 of 7 | 3.706742690 | 700 | 92 |
 
-All three lowered tapes passed the symbolic stored-values proof and both header layouts on seeds 123 and 9241. The eager tape replaces seven VALU issues with fourteen FLOW issues. ALU, LOAD, and STORE counts agree across the three builds. The 131-cycle tape is a feasible result of the eager compiler path. The consumed deterministic work differs across arms.
+All three lowered tapes passed the symbolic stored-values proof and both header layouts on seeds 123 and 9241. The eager tape replaces seven VALU issues with fourteen FLOW issues. All three builds issue 422 ALU, 175 LOAD, and 23 STORE operations. The 131-cycle tape is a feasible result of the eager compiler path. The consumed deterministic work differs across arms. The historical compiler produced the same incumbent and bound pairs with different consumed times. [Historical native build, replay and solver output](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47580136432)
 
 ```sh
 python -S -m scripts.research.r5_retained_address_work "$ORDINARY" "$PUBLIC_861" "$SLIM"
