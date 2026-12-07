@@ -200,6 +200,7 @@ pub fn apply_transform_with(
                 program, nodes, batch, t == TransformKind::MemoryBankSelectForceOne,
             );
         }
+        TransformKind::SnapshotTable => return Err("snapshot-table requires the pipeline's memory contract".into()),
         TransformKind::FusedLoadWindow => rule_outcome(apply_fused_load_window(program, layout()?)?),
         TransformKind::TwoBitPath => {
             let (program, report, _) = apply_two_bit_path(program, layout()?, None)?;
@@ -282,13 +283,14 @@ impl Pass for TransformPass {
                 t,
                 TransformKind::MemoryBankSelect
                     | TransformKind::MemoryBankSelectForceOne
+                    | TransformKind::SnapshotTable
                     | TransformKind::RouteLanesScratchOne
                     | TransformKind::RouteLanesBankOne
                     | TransformKind::RouteLanesBankSites
                     | TransformKind::SharedRoute
             )
         }) {
-            return Err("a memory bank select or lane routing transform must run once, after all other transforms".into());
+            return Err("a memory bank select, snapshot table, or lane routing transform must run once, after all other transforms".into());
         }
         let batch_size = ctx.config.compiler.transform_batch_size;
         let n_nodes = ctx.config.compiler.transform_n_nodes;
@@ -375,6 +377,15 @@ impl Pass for TransformPass {
                     apply_two_bit_path(program, layout, ctx.config.compiler.two_bit_path_prefix.as_deref())?;
                 ctx.two_bit_path_candidates = candidates;
                 rule_outcome((program, report))
+            } else if t == TransformKind::SnapshotTable {
+                let contract = ctx.memory_contract.as_ref().ok_or("snapshot-table requires a memory contract")?;
+                crate::kernel_builder::transform::snapshot_table::apply(
+                    program,
+                    n_nodes.ok_or("snapshot-table needs the tree size")?,
+                    batch_size.ok_or("snapshot-table needs the batch size")?,
+                    &contract.contract,
+                    contract.regions.as_ref(),
+                )?
             } else if t == TransformKind::SharedRoute {
                 let nodes = n_nodes.ok_or("shared-route needs the tree size")?;
                 let batch = batch_size.ok_or("shared-route needs the batch size")?;
@@ -452,6 +463,7 @@ impl Pass for TransformPass {
                             None,
                             TransformKind::MemoryBankSelect
                             | TransformKind::MemoryBankSelectForceOne
+                            | TransformKind::SnapshotTable
                             | TransformKind::RouteLanesScratchOne
                             | TransformKind::RouteLanesBankOne
                             | TransformKind::RouteLanesBankSites,
