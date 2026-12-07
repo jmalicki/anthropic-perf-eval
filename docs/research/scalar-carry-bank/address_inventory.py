@@ -87,11 +87,38 @@ def inventory(ssa):
     }
 
 
+def compare_final_images(reference, candidate):
+    from scripts.memory_contract_report import load
+    from solver.memory_contract.benchmark import BENCHMARK, shape
+
+    before, baseline = load(reference)
+    after, changed = load(candidate)
+    fields = ("forest_height", "batch_size", "rounds")
+    dims = tuple(baseline[field] for field in fields)
+    if dims != tuple(changed[field] for field in fields):
+        raise ValueError("comparing different full benchmark shapes")
+    case = shape(*dims)
+    matched = []
+    for abi in BENCHMARK.layouts:
+        for seed in (123, 9241):
+            entry = BENCHMARK.entry(abi, seed, case)
+            expected, _ = BENCHMARK.execute(abi, list(entry), before)
+            actual, _ = BENCHMARK.execute(abi, list(entry), after)
+            if expected != actual:
+                raise ValueError(f"different final memory for {abi}, seed {seed}")
+            matched.append({"abi": abi, "seed": seed, "memory_words": len(actual)})
+    return matched
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
+    parser.add_argument("--reference", type=Path, help="compare the entire final image to this kernel")
     args = parser.parse_args()
-    print(json.dumps(inventory(json.loads(args.source.read_bytes())), indent=2))
+    result = inventory(json.loads(args.source.read_bytes()))
+    if args.reference:
+        result["equal_final_images"] = compare_final_images(args.reference, args.source.with_name("kernel.json"))
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

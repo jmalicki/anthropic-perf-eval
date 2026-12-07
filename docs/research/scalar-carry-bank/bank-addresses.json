@@ -1,0 +1,1391 @@
+{
+  "native_source": "5612e8e92d9969729e31e405b8b315ffb8cd6df1",
+  "full_input": "docs/studies/stage1-graded-883-plan.json with the four-field options in full.py",
+  "greedy": {
+    "lane-zero-four": {
+      "tape": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "lane-zero",
+        "force": true,
+        "sites": 4,
+        "cycles": 953,
+        "peak": 1429,
+        "slots": {
+          "load": 1756,
+          "store": 243,
+          "flow": 815,
+          "alu": 10044,
+          "valu": 5488
+        },
+        "digest": "d7bd716e76f0e54993437d57bcb2b412d361d05453f47777f120d3c772418af3",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 4
+      },
+      "address_setup": {
+        "store_sites": 4,
+        "scalar_stores": 128,
+        "distinct_fixed_vectors": 8,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {},
+        "vector_producers": {
+          "alu:+": 64
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "lane-zero-off": {
+      "tape": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "lane-zero",
+        "force": true,
+        "sites": 1,
+        "cycles": 911,
+        "peak": 1404,
+        "slots": {
+          "load": 1750,
+          "store": 147,
+          "flow": 816,
+          "alu": 10620,
+          "valu": 5413
+        },
+        "digest": "337c4c578524a2d0d9ec9b2008fc2eb2f73cba0a4846571a1877dadc85ed11ad",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 1,
+        "reload_banks": 1
+      },
+      "address_setup": {
+        "store_sites": 1,
+        "scalar_stores": 32,
+        "distinct_fixed_vectors": 2,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {},
+        "vector_producers": {
+          "alu:+": 16
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "lane-zero-on": {
+      "tape": {
+        "four": true,
+        "address_cse": true,
+        "address_form": "lane-zero",
+        "force": true,
+        "sites": 1,
+        "cycles": 941,
+        "peak": 1370,
+        "slots": {
+          "load": 1735,
+          "store": 147,
+          "flow": 816,
+          "alu": 10298,
+          "valu": 5451
+        },
+        "digest": "c00ca8015e644eb7cc34bddc7d2a01324887e9a535ba19dae492dbabfb8b55e2",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 1,
+        "reload_banks": 1
+      },
+      "address_setup": {
+        "store_sites": 1,
+        "scalar_stores": 32,
+        "distinct_fixed_vectors": 2,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {},
+        "vector_producers": {
+          "alu:+": 16
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "reuse-four": {
+      "tape": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "reuse",
+        "force": true,
+        "sites": 4,
+        "cycles": 956,
+        "peak": 1429,
+        "slots": {
+          "load": 1755,
+          "store": 243,
+          "flow": 814,
+          "alu": 10021,
+          "valu": 5490
+        },
+        "digest": "268dd283d6fc07bcd47d337de47956009af299f8fb1a093c4d322ab768694579",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 4
+      },
+      "address_setup": {
+        "store_sites": 4,
+        "scalar_stores": 128,
+        "distinct_fixed_vectors": 8,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {
+          "load_data": 7
+        },
+        "vector_producers": {
+          "alu:+": 64
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "reuse-four-on": {
+      "tape": {
+        "four": true,
+        "address_cse": true,
+        "address_form": "reuse",
+        "force": true,
+        "sites": 4,
+        "cycles": 973,
+        "peak": 1457,
+        "slots": {
+          "load": 1740,
+          "store": 243,
+          "flow": 814,
+          "alu": 9723,
+          "valu": 5525
+        },
+        "digest": "ced059fde8f1d324405f151dc1085f903e5fe0a3b7fc3c2268c20ea43c9b151b",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 4
+      },
+      "address_setup": {
+        "store_sites": 4,
+        "scalar_stores": 128,
+        "distinct_fixed_vectors": 8,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {
+          "load_data": 7
+        },
+        "vector_producers": {
+          "alu:+": 64
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "reuse-off": {
+      "tape": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "reuse",
+        "force": true,
+        "sites": 1,
+        "cycles": 944,
+        "peak": 1381,
+        "slots": {
+          "load": 1750,
+          "store": 147,
+          "flow": 816,
+          "alu": 10203,
+          "valu": 5465
+        },
+        "digest": "6954ea94192f51fc9e50c8ba7f4b58c2b2c95e871122d5003aafe6116fc9b194",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 1,
+        "reload_banks": 1
+      },
+      "address_setup": {
+        "store_sites": 1,
+        "scalar_stores": 32,
+        "distinct_fixed_vectors": 2,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {
+          "load_data": 1
+        },
+        "vector_producers": {
+          "alu:+": 16
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "reuse-on": {
+      "tape": {
+        "four": true,
+        "address_cse": true,
+        "address_form": "reuse",
+        "force": true,
+        "sites": 1,
+        "cycles": 941,
+        "peak": 1377,
+        "slots": {
+          "load": 1735,
+          "store": 147,
+          "flow": 816,
+          "alu": 10297,
+          "valu": 5451
+        },
+        "digest": "f50cdd7af9f0c5468de3bd61bd689929d28af7a4343915884a952fcc6bc62c3b",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 1,
+        "reload_banks": 1
+      },
+      "address_setup": {
+        "store_sites": 1,
+        "scalar_stores": 32,
+        "distinct_fixed_vectors": 2,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {
+          "load_data": 1
+        },
+        "vector_producers": {
+          "alu:+": 16
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "scalar-four": {
+      "tape": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "scalar",
+        "force": true,
+        "sites": 4,
+        "cycles": 950,
+        "peak": 1425,
+        "slots": {
+          "load": 1755,
+          "store": 243,
+          "flow": 816,
+          "alu": 10137,
+          "valu": 5477
+        },
+        "digest": "1d1f8aa91fcb26bd69c3b929ecccb93578a846b028b876806361fa4c3ffb8627",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 4
+      },
+      "address_setup": {
+        "store_sites": 4,
+        "scalar_stores": 128,
+        "distinct_fixed_vectors": 8,
+        "reload_base_only": 2,
+        "earlier_phase_inputs": {},
+        "vector_producers": {
+          "alu:+": 64
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "scalar-four-on": {
+      "tape": {
+        "four": true,
+        "address_cse": true,
+        "address_form": "scalar",
+        "force": true,
+        "sites": 4,
+        "cycles": 969,
+        "peak": 1454,
+        "slots": {
+          "load": 1739,
+          "store": 243,
+          "flow": 815,
+          "alu": 9898,
+          "valu": 5504
+        },
+        "digest": "d35c2814019505ba1496e0caa7bd006b9f9ddc613efd9f15326c9615efcf67a9",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 4
+      },
+      "address_setup": {
+        "store_sites": 4,
+        "scalar_stores": 128,
+        "distinct_fixed_vectors": 8,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {},
+        "vector_producers": {
+          "alu:+": 64
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "scalar-off": {
+      "tape": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "scalar",
+        "force": true,
+        "sites": 1,
+        "cycles": 911,
+        "peak": 1404,
+        "slots": {
+          "load": 1750,
+          "store": 147,
+          "flow": 816,
+          "alu": 10620,
+          "valu": 5413
+        },
+        "digest": "e6c87f8bd335d2cfbce4213016718efc99b49860af6ae9b99d5e07620ce7c53d",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 1,
+        "reload_banks": 1
+      },
+      "address_setup": {
+        "store_sites": 1,
+        "scalar_stores": 32,
+        "distinct_fixed_vectors": 2,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {},
+        "vector_producers": {
+          "alu:+": 16
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "scalar-on": {
+      "tape": {
+        "four": true,
+        "address_cse": true,
+        "address_form": "scalar",
+        "force": true,
+        "sites": 1,
+        "cycles": 941,
+        "peak": 1370,
+        "slots": {
+          "load": 1735,
+          "store": 147,
+          "flow": 816,
+          "alu": 10298,
+          "valu": 5451
+        },
+        "digest": "2d1c1b4e320f9e67c92bdbc80c67c140c8782af8f079a62b1a1fdb3ea1558391",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 1,
+        "reload_banks": 1
+      },
+      "address_setup": {
+        "store_sites": 1,
+        "scalar_stores": 32,
+        "distinct_fixed_vectors": 2,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {},
+        "vector_producers": {
+          "alu:+": 16
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "translated-sink-four": {
+      "tape": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "translated-sink",
+        "force": true,
+        "sites": 4,
+        "cycles": 954,
+        "peak": 1425,
+        "slots": {
+          "load": 1753,
+          "store": 243,
+          "flow": 816,
+          "alu": 10100,
+          "valu": 5482
+        },
+        "digest": "ef42481f4c8ab48c59023e69c4c57f0641d08af2a213a18e889facd2945fe687",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 4
+      },
+      "address_setup": {
+        "store_sites": 4,
+        "scalar_stores": 128,
+        "distinct_fixed_vectors": 8,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {
+          "load_data": 1
+        },
+        "vector_producers": {
+          "alu:+": 32,
+          "load:const_choice": 1,
+          "valu:+": 4,
+          "valu:vbroadcast": 1
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "translated-sink-off": {
+      "tape": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "translated-sink",
+        "force": true,
+        "sites": 1,
+        "cycles": 911,
+        "peak": 1404,
+        "slots": {
+          "load": 1750,
+          "store": 147,
+          "flow": 816,
+          "alu": 10612,
+          "valu": 5415
+        },
+        "digest": "b4bcf89018e543594b785522844d35232a1918ce7e41a2adf124b2bbc01c2f1f",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 1,
+        "reload_banks": 1
+      },
+      "address_setup": {
+        "store_sites": 1,
+        "scalar_stores": 32,
+        "distinct_fixed_vectors": 2,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {
+          "load_data": 1
+        },
+        "vector_producers": {
+          "alu:+": 8,
+          "load:const_choice": 1,
+          "valu:+": 1,
+          "valu:vbroadcast": 1
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "translated-sink-on": {
+      "tape": {
+        "four": true,
+        "address_cse": true,
+        "address_form": "translated-sink",
+        "force": true,
+        "sites": 1,
+        "cycles": 941,
+        "peak": 1370,
+        "slots": {
+          "load": 1735,
+          "store": 147,
+          "flow": 816,
+          "alu": 10290,
+          "valu": 5453
+        },
+        "digest": "91bddbc9a5d43f761b91de3fd2574e51364ae339ade0db0808fcb099b08b4468",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 1,
+        "reload_banks": 1
+      },
+      "address_setup": {
+        "store_sites": 1,
+        "scalar_stores": 32,
+        "distinct_fixed_vectors": 2,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {
+          "load_data": 1
+        },
+        "vector_producers": {
+          "alu:+": 8,
+          "load:const_choice": 1,
+          "valu:+": 1,
+          "valu:vbroadcast": 1
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "zero-off": {
+      "tape": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "scalar",
+        "force": false,
+        "sites": 0,
+        "cycles": 910,
+        "peak": 1343,
+        "slots": {
+          "load": 1746,
+          "store": 115,
+          "flow": 814,
+          "alu": 10564,
+          "valu": 5419
+        },
+        "digest": "f6a0ae8fad919d7d522e188367278c8e92e79c14485abe705ce46f49f4a9dd92",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 0
+      },
+      "address_setup": {
+        "store_sites": 0,
+        "scalar_stores": 0,
+        "distinct_fixed_vectors": 0,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {},
+        "vector_producers": {},
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "zero-on": {
+      "tape": {
+        "four": true,
+        "address_cse": true,
+        "address_form": "scalar",
+        "force": false,
+        "sites": 0,
+        "cycles": 906,
+        "peak": 1407,
+        "slots": {
+          "load": 1731,
+          "store": 115,
+          "flow": 814,
+          "alu": 10626,
+          "valu": 5409
+        },
+        "digest": "9d1a457997157cb6b9083c67baa75aa41efe7ec2df339b9b1b0c9a555c3effdd",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 0
+      },
+      "address_setup": {
+        "store_sites": 0,
+        "scalar_stores": 0,
+        "distinct_fixed_vectors": 0,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {},
+        "vector_producers": {},
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    }
+  },
+  "native_cp_sat": {
+    "scalar": {
+      "solve": {
+        "source_sha256": "eae138e41b8019b88831531e36499cd231ea18b211bf00f13fbe89dab2ff8635",
+        "budget": 2,
+        "status": "FEASIBLE",
+        "cycles": 911,
+        "bound": 899,
+        "deterministic_time": 2.099667532378052,
+        "branches": 8894,
+        "assignment_sha256": "4b49743f1b9ee64c94409b002d45b9e95e6b333cbc4c9231c70487f207d175a7"
+      },
+      "replay": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "scalar",
+        "force": true,
+        "sites": 1,
+        "cycles": 911,
+        "peak": 1404,
+        "slots": {
+          "load": 1750,
+          "store": 147,
+          "flow": 816,
+          "alu": 10620,
+          "valu": 5413
+        },
+        "digest": "e6c87f8bd335d2cfbce4213016718efc99b49860af6ae9b99d5e07620ce7c53d",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 1,
+        "reload_banks": 1
+      },
+      "address_setup": {
+        "store_sites": 1,
+        "scalar_stores": 32,
+        "distinct_fixed_vectors": 2,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {},
+        "vector_producers": {
+          "alu:+": 16
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      },
+      "case_floor": {
+        "source_sha256": "eae138e41b8019b88831531e36499cd231ea18b211bf00f13fbe89dab2ff8635",
+        "decision": "select_choice_4095",
+        "screen": {
+          "candidate_guards": 32,
+          "minimum_shared_uses": 32,
+          "producers": [
+            "c4093",
+            "completion_c4094"
+          ]
+        },
+        "base": {
+          "source": "relative stored pointer",
+          "sha256": "eae138e41b8019b88831531e36499cd231ea18b211bf00f13fbe89dab2ff8635",
+          "source_domain_floor": 899,
+          "horizon_cap": 13342,
+          "switches": 3849,
+          "balanced_intervals": 41421,
+          "core_mass": 53924,
+          "lag_rows": {
+            "guarded": 190,
+            "unconditional": 1621
+          },
+          "launch": [
+            {
+              "source_sha256": "eae138e41b8019b88831531e36499cd231ea18b211bf00f13fbe89dab2ff8635",
+              "horizon": 13342,
+              "width": 1,
+              "constraint_counts": {
+                "linear": 677,
+                "bool_or": 349
+              },
+              "lag_counts": {
+                "guarded": 190,
+                "unconditional": 1621
+              },
+              "upper": 16,
+              "minimum_idle": 44,
+              "feasible": 16,
+              "status": "OPTIMAL",
+              "deterministic_budget": 0.2,
+              "deterministic_time": 0.00051867,
+              "branches": 0,
+              "conflicts": 0
+            },
+            {
+              "source_sha256": "eae138e41b8019b88831531e36499cd231ea18b211bf00f13fbe89dab2ff8635",
+              "horizon": 13342,
+              "width": 2,
+              "constraint_counts": {
+                "linear": 677,
+                "bool_or": 349
+              },
+              "lag_counts": {
+                "guarded": 190,
+                "unconditional": 1621
+              },
+              "upper": 48,
+              "minimum_idle": 72,
+              "feasible": 48,
+              "status": "OPTIMAL",
+              "deterministic_budget": 0.2,
+              "deterministic_time": 0.006786329420236453,
+              "branches": 546,
+              "conflicts": 2
+            },
+            {
+              "source_sha256": "eae138e41b8019b88831531e36499cd231ea18b211bf00f13fbe89dab2ff8635",
+              "horizon": 13342,
+              "width": 3,
+              "constraint_counts": {
+                "linear": 677,
+                "bool_or": 349
+              },
+              "lag_counts": {
+                "guarded": 190,
+                "unconditional": 1621
+              },
+              "upper": 88,
+              "minimum_idle": 92,
+              "feasible": 88,
+              "status": "OPTIMAL",
+              "deterministic_budget": 0.2,
+              "deterministic_time": 0.19254973797882263,
+              "branches": 21740,
+              "conflicts": 59
+            }
+          ],
+          "late_intervals": 874,
+          "excluded_by_choice": 0,
+          "unowned_intervals": 10,
+          "unowned_credit": 16,
+          "per_choice_improved_clocks": {},
+          "owned_intervals": 864,
+          "drain_upper_by_store_tick": [
+            16,
+            48
+          ],
+          "capacity_rhs": 54116,
+          "unconditional_floor": 902
+        },
+        "cases": [
+          {
+            "value": 1,
+            "activated_linear_rows": [
+              19778,
+              245284,
+              292767,
+              292836
+            ],
+            "endpoint": {
+              "source": "shared consumer",
+              "sha256": "3cc4891f4881414702d1073225d6d49f1eab8eea38f69ded3e809e878c265602",
+              "source_domain_floor": 899,
+              "horizon_cap": 13342,
+              "switches": 3849,
+              "balanced_intervals": 41421,
+              "core_mass": 53924,
+              "lag_rows": {
+                "guarded": 190,
+                "unconditional": 1621
+              },
+              "launch": [
+                {
+                  "source_sha256": "3cc4891f4881414702d1073225d6d49f1eab8eea38f69ded3e809e878c265602",
+                  "horizon": 13342,
+                  "width": 1,
+                  "constraint_counts": {
+                    "linear": 677,
+                    "bool_or": 349
+                  },
+                  "lag_counts": {
+                    "guarded": 190,
+                    "unconditional": 1621
+                  },
+                  "upper": 16,
+                  "minimum_idle": 44,
+                  "feasible": 16,
+                  "status": "OPTIMAL",
+                  "deterministic_budget": 0.2,
+                  "deterministic_time": 0.00051867,
+                  "branches": 0,
+                  "conflicts": 0
+                },
+                {
+                  "source_sha256": "3cc4891f4881414702d1073225d6d49f1eab8eea38f69ded3e809e878c265602",
+                  "horizon": 13342,
+                  "width": 2,
+                  "constraint_counts": {
+                    "linear": 677,
+                    "bool_or": 349
+                  },
+                  "lag_counts": {
+                    "guarded": 190,
+                    "unconditional": 1621
+                  },
+                  "upper": 48,
+                  "minimum_idle": 72,
+                  "feasible": 48,
+                  "status": "OPTIMAL",
+                  "deterministic_budget": 0.2,
+                  "deterministic_time": 0.006786329420236453,
+                  "branches": 546,
+                  "conflicts": 2
+                },
+                {
+                  "source_sha256": "3cc4891f4881414702d1073225d6d49f1eab8eea38f69ded3e809e878c265602",
+                  "horizon": 13342,
+                  "width": 3,
+                  "constraint_counts": {
+                    "linear": 677,
+                    "bool_or": 349
+                  },
+                  "lag_counts": {
+                    "guarded": 190,
+                    "unconditional": 1621
+                  },
+                  "upper": 88,
+                  "minimum_idle": 92,
+                  "feasible": 88,
+                  "status": "OPTIMAL",
+                  "deterministic_budget": 0.2,
+                  "deterministic_time": 0.19254973797882263,
+                  "branches": 21740,
+                  "conflicts": 59
+                }
+              ],
+              "late_intervals": 873,
+              "excluded_by_choice": 0,
+              "unowned_intervals": 9,
+              "unowned_credit": 8,
+              "per_choice_improved_clocks": {},
+              "owned_intervals": 864,
+              "drain_upper_by_store_tick": [
+                16,
+                48
+              ],
+              "capacity_rhs": 54124,
+              "unconditional_floor": 903
+            },
+            "interior_lanes": 8,
+            "required_lane_slots": 54132,
+            "cycle_floor": 903
+          },
+          {
+            "value": 0,
+            "activated_linear_rows": [
+              236938,
+              245282,
+              292768,
+              292835
+            ],
+            "endpoint": {
+              "source": "shared consumer",
+              "sha256": "97355a482caa7b4af9aa4d47d2efa5fa7906f79061a805e67fdb644286709903",
+              "source_domain_floor": 899,
+              "horizon_cap": 13342,
+              "switches": 3849,
+              "balanced_intervals": 41421,
+              "core_mass": 53924,
+              "lag_rows": {
+                "guarded": 190,
+                "unconditional": 1621
+              },
+              "launch": [
+                {
+                  "source_sha256": "97355a482caa7b4af9aa4d47d2efa5fa7906f79061a805e67fdb644286709903",
+                  "horizon": 13342,
+                  "width": 1,
+                  "constraint_counts": {
+                    "linear": 677,
+                    "bool_or": 349
+                  },
+                  "lag_counts": {
+                    "guarded": 190,
+                    "unconditional": 1621
+                  },
+                  "upper": 16,
+                  "minimum_idle": 44,
+                  "feasible": 16,
+                  "status": "OPTIMAL",
+                  "deterministic_budget": 0.2,
+                  "deterministic_time": 0.00051867,
+                  "branches": 0,
+                  "conflicts": 0
+                },
+                {
+                  "source_sha256": "97355a482caa7b4af9aa4d47d2efa5fa7906f79061a805e67fdb644286709903",
+                  "horizon": 13342,
+                  "width": 2,
+                  "constraint_counts": {
+                    "linear": 677,
+                    "bool_or": 349
+                  },
+                  "lag_counts": {
+                    "guarded": 190,
+                    "unconditional": 1621
+                  },
+                  "upper": 48,
+                  "minimum_idle": 72,
+                  "feasible": 48,
+                  "status": "OPTIMAL",
+                  "deterministic_budget": 0.2,
+                  "deterministic_time": 0.006786329420236453,
+                  "branches": 546,
+                  "conflicts": 2
+                },
+                {
+                  "source_sha256": "97355a482caa7b4af9aa4d47d2efa5fa7906f79061a805e67fdb644286709903",
+                  "horizon": 13342,
+                  "width": 3,
+                  "constraint_counts": {
+                    "linear": 677,
+                    "bool_or": 349
+                  },
+                  "lag_counts": {
+                    "guarded": 190,
+                    "unconditional": 1621
+                  },
+                  "upper": 88,
+                  "minimum_idle": 92,
+                  "feasible": 88,
+                  "status": "OPTIMAL",
+                  "deterministic_budget": 0.2,
+                  "deterministic_time": 0.19254973797882263,
+                  "branches": 21740,
+                  "conflicts": 59
+                }
+              ],
+              "late_intervals": 864,
+              "excluded_by_choice": 0,
+              "unowned_intervals": 0,
+              "unowned_credit": 0,
+              "per_choice_improved_clocks": {},
+              "owned_intervals": 864,
+              "drain_upper_by_store_tick": [
+                16,
+                48
+              ],
+              "capacity_rhs": 54132,
+              "unconditional_floor": 903
+            },
+            "interior_lanes": 0,
+            "required_lane_slots": 54132,
+            "cycle_floor": 903
+          }
+        ],
+        "makespan_floor": 903
+      }
+    },
+    "reuse": {
+      "solve": {
+        "source_sha256": "a779db5ffb6d373cb88d7f20ba3a8fa99b2898f8d3fa8deea12369378a327a07",
+        "budget": 2,
+        "status": "FEASIBLE",
+        "cycles": 944,
+        "bound": 899,
+        "deterministic_time": 2.0917693453780406,
+        "branches": 8894,
+        "assignment_sha256": "8fc1c86bd6078b1fbc39d6016d41c8433b9e814d72ef6eb0cfffdccc27a1ebff"
+      },
+      "replay": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "reuse",
+        "force": true,
+        "sites": 1,
+        "cycles": 944,
+        "peak": 1381,
+        "slots": {
+          "load": 1750,
+          "store": 147,
+          "flow": 816,
+          "alu": 10203,
+          "valu": 5465
+        },
+        "digest": "6954ea94192f51fc9e50c8ba7f4b58c2b2c95e871122d5003aafe6116fc9b194",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 1,
+        "reload_banks": 1
+      },
+      "address_setup": {
+        "store_sites": 1,
+        "scalar_stores": 32,
+        "distinct_fixed_vectors": 2,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {
+          "load_data": 1
+        },
+        "vector_producers": {
+          "alu:+": 16
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    },
+    "translated-sink": {
+      "solve": {
+        "source_sha256": "7adbf449938332fa954f6f7ac3a7b7564a74d9a52855f627921eea3a6ae51b98",
+        "budget": 2,
+        "status": "FEASIBLE",
+        "cycles": 911,
+        "bound": 899,
+        "deterministic_time": 2.1009587333780577,
+        "branches": 8896,
+        "assignment_sha256": "463097f164c009f236e2deda99148566a2642897484a3cf3d14902104b061a25"
+      },
+      "replay": {
+        "four": true,
+        "address_cse": false,
+        "address_form": "translated-sink",
+        "force": true,
+        "sites": 1,
+        "cycles": 911,
+        "peak": 1404,
+        "slots": {
+          "load": 1750,
+          "store": 147,
+          "flow": 816,
+          "alu": 10612,
+          "valu": 5415
+        },
+        "digest": "b4bcf89018e543594b785522844d35232a1918ce7e41a2adf124b2bbc01c2f1f",
+        "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+        "limit": 1,
+        "reload_banks": 1
+      },
+      "address_setup": {
+        "store_sites": 1,
+        "scalar_stores": 32,
+        "distinct_fixed_vectors": 2,
+        "reload_base_only": 0,
+        "earlier_phase_inputs": {
+          "load_data": 1
+        },
+        "vector_producers": {
+          "alu:+": 8,
+          "load:const_choice": 1,
+          "valu:+": 1,
+          "valu:vbroadcast": 1
+        },
+        "equal_final_images": [
+          {
+            "abi": "frozen7",
+            "seed": 123,
+            "memory_words": 2566
+          },
+          {
+            "abi": "frozen7",
+            "seed": 9241,
+            "memory_words": 2566
+          },
+          {
+            "abi": "local8",
+            "seed": 123,
+            "memory_words": 5174
+          },
+          {
+            "abi": "local8",
+            "seed": 9241,
+            "memory_words": 5174
+          }
+        ]
+      }
+    }
+  }
+}
