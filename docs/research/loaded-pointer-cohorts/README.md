@@ -30,11 +30,15 @@ When the two seeds change the descendant, all 101 changed odd items change their
 | Round-7 reaching STORE slots | 256 |
 | All round-7 pointer-bearing STORE slots | 896 |
 | Round-6 reaching STORE slots | 256 |
-| VSTORE slots in both of those paid cohorts | 128 |
+| R6 reaching VSTORE slots that also write an R7 candidate | 128 |
+| Issued slots supplying a reaching word to both the R6 and R7 reloads | 0 |
+| R7 candidate slots supplying a reaching word to neither reload | 512 |
 | Union of round-7 pointer-bearing and round-6 reaching STORE slots | 1,024 |
 | Bank VLOADs across both rounds | 64 |
 
 The 896 pointer-bearing slots are 512 scalar STOREs and 384 VSTOREs. Of the VSTOREs, 307 carry pointer words from one item, and 77 carry pointer words from two items. They also carry child words and collateral values. The reaching graph distinguishes a real child/pointer use from a word written only incidentally. All candidate destinations stay within the Indices/Values slab on the two executions. Values-hosted records and collateral writes depend on the later output stores. The sampled raw reference changes 518 protected words. The separately certified frozen-frame repair pays 51 cycles and reaches 912. Its proof permits arbitrary initial Indices and is scoped to the seven-word ABI. Both compiler tapes preserve the sampled protected frame. [Certified frozen-frame repair](../public-861-frozen-frame.md)
+
+On both traces, the writes that actually delivered the round-6 children and the writes that actually delivered the round-7 pointers were disjoint at the instruction-issue level. Although 128 child-delivering VSTOREs also carried candidate pointers, later writes or different destinations determined the pointers actually reloaded. Of the 896 pointer-bearing instructions, 512 (384 scalar and 128 vector) supplied neither final bank read. Eliminating such a store would require checking the other inputs, intermediate memory readers and final memory contract. A compiler can price a wide store as both a child delivery and a speculative pointer write without assuming its pointer survives. The two traced executions support that distinction.
 
 ## Compiler candidate
 

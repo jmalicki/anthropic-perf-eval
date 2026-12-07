@@ -1,0 +1,416 @@
+{
+  "load_relaxation": {
+    "full_route_issues": 1856,
+    "full_route_raw_capacity_floor": 928,
+    "full_route_value_tail_floor": 947,
+    "full_route_selector_tail_floor": 949,
+    "full_route_excess_with_selector_at_860": 178,
+    "max_partial_unchanged_fallback": 12,
+    "max_partial_with_free_register_fallback": 14
+  },
+  "fast": {
+    "887": {
+      "kernel_sha256": "772aca7cc1426869aa4c49f37277aeca5dcbe6d212abb94c0d0c5dcce2ee589a",
+      "ssa_sha256": "570fc444bdcb4525f70d55f2a1eeab62ce66e75ceae71f0536091045a1afe93a",
+      "route": {
+        "R6_issues": {
+          "store": 192,
+          "vload": 12
+        },
+        "R7_issues": {
+          "store": 1024,
+          "vload": 32
+        },
+        "R6_and_R7_flow": {
+          "6": 32,
+          "7": 96
+        },
+        "R6_node_mix_XOR": {
+          "alu": 320,
+          "valu": 12
+        },
+        "R7_node_mix_XOR": {
+          "valu": 32
+        },
+        "local_minimum_lag_from_R6_bit": [
+          [
+            4,
+            0,
+            32
+          ]
+        ]
+      },
+      "D5": {
+        "7": {
+          "D5_vstores": 28,
+          "R7_field_makers": {
+            "alu ^": 128
+          },
+          "R7_raw_static_VLOADs": 16,
+          "direct_pointer_displacement_literal_LOADs": 0
+        },
+        "8": {
+          "D5_vstores": 28,
+          "R7_field_makers": {
+            "alu ^": 128
+          },
+          "R7_raw_static_VLOADs": 16,
+          "direct_pointer_displacement_literal_LOADs": 0
+        }
+      },
+      "retained_paths": [
+        {
+          "abi": 7,
+          "seed": 123,
+          "local_gathers": {
+            "3": 256,
+            "5": 256,
+            "8": 256,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "value_tail": 19,
+          "selector_tail": 21,
+          "R9_vload_demanded_lanes": [
+            7
+          ],
+          "Values_distinct_initial_VLOADs": 32,
+          "physical_issues": {
+            "load": 1671,
+            "flow": 844,
+            "valu": 5293,
+            "alu": 10515,
+            "store": 1279
+          }
+        },
+        {
+          "abi": 7,
+          "seed": 9241,
+          "local_gathers": {
+            "3": 256,
+            "5": 256,
+            "8": 256,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "value_tail": 19,
+          "selector_tail": 21,
+          "R9_vload_demanded_lanes": [
+            7
+          ],
+          "Values_distinct_initial_VLOADs": 32,
+          "physical_issues": {
+            "load": 1671,
+            "flow": 844,
+            "valu": 5293,
+            "alu": 10515,
+            "store": 1279
+          }
+        },
+        {
+          "abi": 8,
+          "seed": 123,
+          "local_gathers": {
+            "3": 256,
+            "5": 256,
+            "8": 256,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "value_tail": 19,
+          "selector_tail": 21,
+          "R9_vload_demanded_lanes": [
+            7
+          ],
+          "Values_distinct_initial_VLOADs": 32,
+          "physical_issues": {
+            "load": 1671,
+            "flow": 844,
+            "valu": 5293,
+            "alu": 10515,
+            "store": 1279
+          }
+        },
+        {
+          "abi": 8,
+          "seed": 9241,
+          "local_gathers": {
+            "3": 256,
+            "5": 256,
+            "8": 256,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "value_tail": 19,
+          "selector_tail": 21,
+          "R9_vload_demanded_lanes": [
+            7
+          ],
+          "Values_distinct_initial_VLOADs": 32,
+          "physical_issues": {
+            "load": 1671,
+            "flow": 844,
+            "valu": 5293,
+            "alu": 10515,
+            "store": 1279
+          }
+        }
+      ],
+      "D8_exit": {
+        "groups": 32,
+        "raw_R8_address_and_raw_R9_address_issues": {
+          "VALU": 128,
+          "FLOW": 64
+        },
+        "exclusive_raw_R8_XOR_normalizations": 32,
+        "D7_payload_words": 384,
+        "D7_record_prefix_words": 511,
+        "ideal_R9_replica_per_group": {
+          "VALU": 2,
+          "FLOW": 1
+        },
+        "steady_load_delta_per_group": {
+          "already_R6_bank": 0,
+          "formerly_register_R6": 1
+        },
+        "full_retained_load_cohort_with_D8_eliminated": 1600,
+        "full_retained_cohort_plus_32_Values_and_48_D7_D8_setup_before_use": 1680,
+        "setup_load_minimum_including_existing_R7_providers": 48,
+        "setup_load_delta_after_credit_for_existing_R7_providers": 32,
+        "retained_tail_load_floor_with_complete_staging": 861,
+        "retained_tail_load_floor_without_setup_fence": 821
+      }
+    },
+    "886": {
+      "kernel_sha256": "de3c98880720f31de60a3457affb16b4d2e3efcfa38d977d4dc3d6aec0951b80",
+      "ssa_sha256": "0f5fc70426b2880b0385e1ef33e1eadfd146e5437dd9f88726fe7e58220df3cf",
+      "route": {
+        "R6_issues": {
+          "store": 192,
+          "vload": 12
+        },
+        "R7_issues": {
+          "store": 1024,
+          "vload": 32
+        },
+        "R6_and_R7_flow": {
+          "6": 39,
+          "7": 96
+        },
+        "R6_node_mix_XOR": {
+          "alu": 304,
+          "valu": 13
+        },
+        "R7_node_mix_XOR": {
+          "valu": 32
+        },
+        "local_minimum_lag_from_R6_bit": [
+          [
+            4,
+            0,
+            32
+          ]
+        ]
+      },
+      "D5": {
+        "7": {
+          "D5_vstores": 28,
+          "R7_field_makers": {
+            "alu ^": 128
+          },
+          "R7_raw_static_VLOADs": 16,
+          "direct_pointer_displacement_literal_LOADs": 0
+        },
+        "8": {
+          "D5_vstores": 28,
+          "R7_field_makers": {
+            "alu ^": 128
+          },
+          "R7_raw_static_VLOADs": 16,
+          "direct_pointer_displacement_literal_LOADs": 0
+        }
+      },
+      "retained_paths": [
+        {
+          "abi": 7,
+          "seed": 123,
+          "local_gathers": {
+            "3": 256,
+            "5": 256,
+            "8": 256,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "value_tail": 19,
+          "selector_tail": 21,
+          "R9_vload_demanded_lanes": [
+            7
+          ],
+          "Values_distinct_initial_VLOADs": 32,
+          "physical_issues": {
+            "load": 1671,
+            "flow": 851,
+            "valu": 5292,
+            "alu": 10515,
+            "store": 1279
+          }
+        },
+        {
+          "abi": 7,
+          "seed": 9241,
+          "local_gathers": {
+            "3": 256,
+            "5": 256,
+            "8": 256,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "value_tail": 19,
+          "selector_tail": 21,
+          "R9_vload_demanded_lanes": [
+            7
+          ],
+          "Values_distinct_initial_VLOADs": 32,
+          "physical_issues": {
+            "load": 1671,
+            "flow": 851,
+            "valu": 5292,
+            "alu": 10515,
+            "store": 1279
+          }
+        },
+        {
+          "abi": 8,
+          "seed": 123,
+          "local_gathers": {
+            "3": 256,
+            "5": 256,
+            "8": 256,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "value_tail": 19,
+          "selector_tail": 21,
+          "R9_vload_demanded_lanes": [
+            7
+          ],
+          "Values_distinct_initial_VLOADs": 32,
+          "physical_issues": {
+            "load": 1671,
+            "flow": 851,
+            "valu": 5292,
+            "alu": 10515,
+            "store": 1279
+          }
+        },
+        {
+          "abi": 8,
+          "seed": 9241,
+          "local_gathers": {
+            "3": 256,
+            "5": 256,
+            "8": 256,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          },
+          "value_tail": 19,
+          "selector_tail": 21,
+          "R9_vload_demanded_lanes": [
+            7
+          ],
+          "Values_distinct_initial_VLOADs": 32,
+          "physical_issues": {
+            "load": 1671,
+            "flow": 851,
+            "valu": 5292,
+            "alu": 10515,
+            "store": 1279
+          }
+        }
+      ],
+      "D8_exit": {
+        "groups": 32,
+        "raw_R8_address_and_raw_R9_address_issues": {
+          "VALU": 128,
+          "FLOW": 64
+        },
+        "exclusive_raw_R8_XOR_normalizations": 32,
+        "D7_payload_words": 384,
+        "D7_record_prefix_words": 511,
+        "ideal_R9_replica_per_group": {
+          "VALU": 2,
+          "FLOW": 1
+        },
+        "steady_load_delta_per_group": {
+          "already_R6_bank": 0,
+          "formerly_register_R6": 1
+        },
+        "full_retained_load_cohort_with_D8_eliminated": 1600,
+        "full_retained_cohort_plus_32_Values_and_48_D7_D8_setup_before_use": 1680,
+        "setup_load_minimum_including_existing_R7_providers": 48,
+        "setup_load_delta_after_credit_for_existing_R7_providers": 32,
+        "retained_tail_load_floor_with_complete_staging": 861,
+        "retained_tail_load_floor_without_setup_fence": 821
+      }
+    }
+  },
+  "paired_view": {
+    "ssa_sha256": "bba2a0e8021c20823c267ad3ae0172b9a299e089d0f139b005ee528f9aeecd36",
+    "route": {
+      "R6_issues": {
+        "vstore": 128,
+        "store": 256,
+        "vload": 32
+      },
+      "R7_issues": {
+        "vstore": 256,
+        "store": 512,
+        "vload": 32,
+        "load": 256
+      },
+      "R6_and_R7_flow": {
+        "6": 32,
+        "7": 69
+      },
+      "R6_node_mix_XOR": {
+        "valu": 32
+      },
+      "R7_node_mix_XOR": {
+        "valu": 64
+      },
+      "local_minimum_lag_from_R6_bit": [
+        [
+          24,
+          25,
+          32
+        ]
+      ]
+    },
+    "D5": {
+      "7": {
+        "D5_vstores": 28,
+        "R7_field_makers": {
+          "alu +": 128
+        },
+        "R7_raw_static_VLOADs": 0,
+        "direct_pointer_displacement_literal_LOADs": 83
+      },
+      "8": {
+        "D5_vstores": 28,
+        "R7_field_makers": {
+          "alu +": 128
+        },
+        "R7_raw_static_VLOADs": 0,
+        "direct_pointer_displacement_literal_LOADs": 83
+      }
+    }
+  }
+}
