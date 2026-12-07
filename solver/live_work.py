@@ -1,7 +1,10 @@
 """Bounds for replacing groups of results in a weighted dependency graph."""
 
 from collections import Counter, defaultdict
+from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
 from math import isfinite
+from typing import Mapping
 
 
 def reach(starts, parents, stops):
@@ -174,3 +177,192 @@ def project_word_dependencies(order, inputs, outputs, replacements, *, check_pat
     if replacements.keys() - visited:
         raise ValueError("replacement names an unknown operation")
     return projected
+
+
+@dataclass(frozen=True)
+class WorkChoice:
+    """Dependencies at the group's ports and unconditional costs of this arm."""
+
+    dependencies: Mapping
+    work: Mapping
+
+
+def minimum_resource_choices(parents, roots, weights, groups, capacities, budget, *, fixed_choices=None):
+    """Minimize changed groups under simultaneous resource capacity limits.
+
+    Each arm supplies all of its group's ports by choosing their incoming
+    edges. The first arm must reproduce the source dependencies. Distinct
+    groups own distinct ports and may depend on one another. The union of all
+    possible edges must be acyclic. An issue incurs its vector of weights once
+    if it is reachable from any root under the selected edges. Each selected
+    arm's explicit work is charged in addition to those reaching issues.
+
+    Dictionary insertion order determines model order. A witness describes a
+    live-work relaxation with no issue calendar, scratch binding or memory
+    proof beyond the dependency edges supplied by the caller.
+    """
+    from ortools.sat.python import cp_model
+
+    keys = parents.keys()
+    roots = set(roots)
+    if not isfinite(budget) or budget <= 0 or not capacities:
+        raise ValueError("expected resource limits and a positive deterministic budget")
+    if weights.keys() != keys or not roots <= keys:
+        raise ValueError("roots and weights must belong to the graph")
+
+    def checked_work(work):
+        if work.keys() - capacities.keys() or any(type(w) is not int or w < 0 for w in work.values()):
+            raise ValueError("expected nonnegative integer work for a known resource")
+
+    checked_work(capacities)
+    for work in weights.values():
+        checked_work(work)
+
+    parents = {node: frozenset(deps) for node, deps in parents.items()}
+    union = parents.copy()
+    common = parents.copy()
+    owners = {}
+    alternatives = {}
+    fixed_choices = fixed_choices or {}
+    if fixed_choices.keys() - groups.keys():
+        raise ValueError("unknown pinned choice group")
+    for group, arms in groups.items():
+        if not arms:
+            raise ValueError("expected an original arm")
+        names = tuple(arms)
+        ports = arms[names[0]].dependencies.keys()
+        if not ports or ports - keys or ports & owners.keys():
+            raise ValueError("expected nonempty exclusive sets of known ports")
+        if group in fixed_choices and fixed_choices[group] not in arms:
+            raise ValueError("unknown pinned choice arm")
+        for arm in arms.values():
+            checked_work(arm.work)
+            if arm.dependencies.keys() != ports:
+                raise ValueError("every arm must supply the same ports")
+        for port in ports:
+            deps = tuple(frozenset(arm.dependencies[port]) for arm in arms.values())
+            if deps[0] != parents[port]:
+                raise ValueError("the first arm must use the original dependencies")
+            union[port] = frozenset.union(*deps)
+            common[port] = frozenset.intersection(*deps)
+            owners[port] = group
+            alternatives[port] = deps
+    if any(deps - keys for deps in union.values()):
+        raise ValueError("dependency is absent from the graph")
+    try:
+        TopologicalSorter(union).prepare()
+    except CycleError as exc:
+        raise ValueError("all possible dependencies must form a DAG") from exc
+
+    model = cp_model.CpModel()
+    selected = {}
+    for group_index, (group, arms) in enumerate(groups.items()):
+        flags = {arm: model.new_bool_var(f"arm_{group_index}_{i}") for i, arm in enumerate(arms)}
+        model.add_exactly_one(flags.values())
+        if group in fixed_choices:
+            model.add(flags[fixed_choices[group]] == 1)
+        selected[group] = flags
+
+    possible = reach(roots, union, set())
+    mandatory = reach(roots, common, set())
+    ordinal = {node: i for i, node in enumerate(parents)}
+    live = {
+        node: 1 if node in mandatory else model.new_bool_var(f"live_{ordinal[node]}")
+        for node in parents
+        if node in possible
+    }
+    requirements = defaultdict(list)
+    for child in live:
+        for parent in sorted(common[child] - mandatory, key=ordinal.__getitem__):
+            requirements[parent].append(live[child])
+        if child not in owners:
+            continue
+        flags = tuple(selected[owners[child]].values())
+        gated = {}
+        for parent in sorted(union[child] - common[child] - mandatory, key=ordinal.__getitem__):
+            mask = tuple(i for i, deps in enumerate(alternatives[child]) if parent in deps)
+            if mask not in gated:
+                active = flags[mask[0]]
+                if len(mask) > 1:
+                    active = model.new_bool_var(f"arm_subset_{ordinal[child]}_{len(gated)}")
+                    model.add_max_equality(active, [flags[i] for i in mask])
+                if child in mandatory:
+                    gated[mask] = active
+                else:
+                    needed = model.new_bool_var(f"edge_{ordinal[child]}_{len(gated)}")
+                    model.add(needed <= live[child])
+                    model.add(needed <= active)
+                    model.add(needed >= live[child] + active - 1)
+                    gated[mask] = needed
+            requirements[parent].append(gated[mask])
+    for node in live:
+        if node not in mandatory:
+            model.add_max_equality(live[node], requirements[node])
+
+    resource_work = {resource: [] for resource in capacities}
+    for node, flag in live.items():
+        for resource, cost in weights[node].items():
+            if cost:
+                resource_work[resource].append(cost * flag)
+    for group, arms in groups.items():
+        for arm, choice in arms.items():
+            for resource, cost in choice.work.items():
+                if cost:
+                    resource_work[resource].append(cost * selected[group][arm])
+    for resource, capacity in capacities.items():
+        model.add(sum(resource_work[resource]) <= capacity)
+    changed = sum(1 - next(iter(flags.values())) for flags in selected.values())
+    model.minimize(changed)
+
+    solver = cp_model.CpSolver()
+    solver.parameters.num_search_workers = 1
+    solver.parameters.random_seed = 0
+    solver.parameters.max_deterministic_time = budget
+    status = solver.solve(model)
+    if status == cp_model.MODEL_INVALID:
+        raise ValueError(solver.response_proto.solution_info)
+    result = {
+        "status": solver.status_name(status),
+        "deterministic": solver.response_proto.deterministic_time,
+        "minimum_changes": None,
+        "change_bound": None,
+        "witness": None,
+    }
+    if status == cp_model.UNKNOWN:
+        result["change_bound"] = int(solver.best_objective_bound)
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return result
+
+    arms = {g: next(a for a, flag in opts.items() if solver.boolean_value(flag)) for g, opts in selected.items()}
+    witness_graph = parents.copy()
+    arm_work = Counter()
+    for group, arm in arms.items():
+        choice = groups[group][arm]
+        index = tuple(groups[group]).index(arm)
+        for port in choice.dependencies:
+            witness_graph[port] = alternatives[port][index]
+        arm_work.update(choice.work)
+    reached = reach(roots, witness_graph, set())
+    actual = Counter()
+    for node in reached:
+        actual.update(weights[node])
+    total = {resource: actual[resource] + arm_work[resource] for resource in capacities}
+    difference = {g: arm for g, arm in arms.items() if arm != next(iter(groups[g]))}
+    if (
+        reached != {node for node, flag in live.items() if solver.value(flag)}
+        or any(count > capacities[resource] for resource, count in total.items())
+        or solver.value(changed) != len(difference)
+    ):
+        raise ValueError("resource witness does not match the source graph")
+    result.update(
+        minimum_changes=len(difference) if status == cp_model.OPTIMAL else None,
+        change_bound=int(solver.best_objective_bound),
+        witness={
+            "changes": difference,
+            "issued": {resource: actual[resource] for resource in capacities},
+            "replacement": {resource: arm_work[resource] for resource in capacities},
+            "total": total,
+            "live_issues": len(reached),
+        },
+    )
+    return result
