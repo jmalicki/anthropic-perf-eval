@@ -9,8 +9,9 @@ use super::memory_bank_select::{checked_windows, fixed_address, select_site, Sit
 use super::route_produced_lanes::unpack;
 use super::surgery::{Finished, Stamp, Surgery};
 use super::temporary_memory::TemporaryMemory;
-use super::values::{MemoryLayout, ValueFacts};
-use crate::types::{Engine, MemLocation, MemOffset, Opcode, Operand, SsaOp, VReg, VLEN};
+use super::values::{Address, MemoryLayout, ValueFacts};
+use crate::kernel_builder::config::PacketBankAddressForm;
+use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
 fn plain_select(graph: &SsaGraph, facts: &ValueFacts, index: usize) -> Option<Site> {
     let op: &SsaOp = &graph.ops[index];
@@ -206,13 +207,49 @@ struct Addresses {
     sink_lanes: VReg,
 }
 
-fn addresses(edit: &mut Surgery, window: Window, at: usize, stamp: &Stamp) -> (VReg, VReg) {
+type AddressSuppliers = HashMap<(MemRegion, i64), Vec<(usize, VReg)>>;
+
+fn addresses(
+    edit: &mut Surgery,
+    window: Window,
+    at: usize,
+    stamp: &Stamp,
+    form: PacketBankAddressForm,
+    suppliers: &AddressSuppliers,
+    claimed: &mut HashSet<VReg>,
+) -> (VReg, VReg) {
     let start = window.location.word_range().0;
-    let (vector, lanes) = edit.fresh_decomposed_vector();
-    let first = fixed_address(edit, at, window.base, start, stamp);
-    let zero = edit.constant(0, at - 1, stamp);
-    for (lane, dest) in lanes.into_iter().enumerate() {
-        let offset = if lane == 0 { zero } else { edit.constant(lane as i64, at - 1, stamp) };
+    let resident = std::array::from_fn(|lane| {
+        let choices = suppliers.get(&(window.location.region, start + lane as i64))?;
+        let end = choices.partition_point(|&(issue, _)| issue < at);
+        choices[..end].iter().rev().find_map(|&(_, value)| claimed.insert(value).then_some(value))
+    });
+    let (vector, lanes) = edit.fresh_address_assembly(resident);
+    let bind_base = start != 0 && form != PacketBankAddressForm::Scalar;
+    let first = if let Some(value) = resident[0] {
+        value
+    } else if bind_base {
+        let offset = edit.constant(start, at - 1, stamp);
+        edit.insert_before(
+            at,
+            SsaOp::new(
+                0,
+                Engine::Alu,
+                Opcode::Add,
+                Some(lanes[0]),
+                vec![Operand::VReg(window.base), Operand::VReg(offset)],
+            ),
+            stamp,
+        );
+        lanes[0]
+    } else {
+        fixed_address(edit, at, window.base, start, stamp)
+    };
+    for (lane, dest) in lanes.into_iter().enumerate().skip(usize::from(bind_base)) {
+        if resident[lane].is_some() {
+            continue;
+        }
+        let offset = edit.constant(lane as i64, at - 1, stamp);
         edit.insert_before(
             at,
             SsaOp::new(0, Engine::Alu, Opcode::Add, Some(dest), vec![Operand::VReg(first), Operand::VReg(offset)]),
@@ -478,6 +515,32 @@ pub(crate) fn apply(
     child_sites: &[(usize, usize)],
     dedicated: bool,
 ) -> Result<(SsaProgram, TransformOutcome), String> {
+    apply_with_address_form(
+        program,
+        n_nodes,
+        batch_size,
+        limit,
+        explicit,
+        share_sink,
+        reload_banks,
+        child_sites,
+        dedicated,
+        PacketBankAddressForm::Scalar,
+    )
+}
+
+pub(crate) fn apply_with_address_form(
+    program: SsaProgram,
+    n_nodes: usize,
+    batch_size: usize,
+    limit: Option<usize>,
+    explicit: Option<&[(usize, usize)]>,
+    share_sink: bool,
+    reload_banks: Option<usize>,
+    child_sites: &[(usize, usize)],
+    dedicated: bool,
+    address_form: PacketBankAddressForm,
+) -> Result<(SsaProgram, TransformOutcome), String> {
     let requested: HashSet<_> = explicit.into_iter().flatten().copied().collect();
     let unchanged = |program, summary: String, refused| {
         if !requested.is_empty() || !child_sites.is_empty() {
@@ -701,6 +764,27 @@ pub(crate) fn apply(
         missing.sort_unstable();
         return Err(format!("no matching banked packet children at {missing:?}"));
     }
+    let mut suppliers = AddressSuppliers::new();
+    if address_form == PacketBankAddressForm::Reuse {
+        let grouped: HashSet<_> = program.vector_group_lanes.values().flatten().copied().collect();
+        for (index, op) in graph.ops.iter().enumerate() {
+            let Some(value) = op.dest.filter(|v| v.is_scalar() && !grouped.contains(v)) else {
+                continue;
+            };
+            let Some(Address { word, offset }) = facts.address(&graph, value) else {
+                continue;
+            };
+            let region = if word == layout.indices_word {
+                MemRegion::Indices
+            } else if word == layout.values_word {
+                MemRegion::Values
+            } else {
+                continue;
+            };
+            suppliers.entry((region, offset)).or_default().push((index, value));
+        }
+    }
+    let mut claimed = HashSet::new();
     let mut captures = PacketCaptures::new(&graph, zero)?;
     let original_count = program.vreg_count;
     let mut edit = Surgery::new(program)?;
@@ -716,12 +800,33 @@ pub(crate) fn apply(
         let pointers = shared.entry(i).or_insert_with(|| {
             let at = bank_earliest[&i];
             let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
-            let (bank, bank_lanes) = addresses(&mut edit, pair.bank, at, &stamp);
+            let (bank, bank_lanes) =
+                addresses(&mut edit, pair.bank, at, &stamp, address_form, &suppliers, &mut claimed);
             let key = (pair.sink.base, pair.sink.location.word_range().0);
             let sink_lanes = *sinks.entry(key).or_insert_with(|| {
                 let at = sink_earliest[&key];
                 let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
-                addresses(&mut edit, pair.sink, at, &stamp).1
+                if address_form == PacketBankAddressForm::TranslatedSink && bank_earliest[&i] <= at {
+                    // Both windows are certified offsets from this same base.
+                    // Translation reproduces every physical sink word modulo 2^32.
+                    let delta = pair.sink.location.word_range().0 - pair.bank.location.word_range().0;
+                    let offset = edit.vector_constant(i64::from(delta as u32), at - 1, &stamp, &stamp);
+                    let dest = edit.fresh(true);
+                    edit.insert_before(
+                        at,
+                        SsaOp::new(
+                            0,
+                            Engine::Valu,
+                            Opcode::Add,
+                            Some(dest),
+                            vec![Operand::VReg(bank_lanes), Operand::VReg(offset)],
+                        ),
+                        &stamp,
+                    );
+                    dest
+                } else {
+                    addresses(&mut edit, pair.sink, at, &stamp, address_form, &suppliers, &mut claimed).1
+                }
             });
             Addresses { bank, bank_lanes, sink_lanes }
         });
@@ -729,7 +834,7 @@ pub(crate) fn apply(
             (Some(c), Some(bank)) => {
                 let (bank_pointer, bank_lanes) = *private_addresses.get_or_insert_with(|| {
                     let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[private_first]) };
-                    addresses(&mut edit, bank, private_first, &stamp)
+                    addresses(&mut edit, bank, private_first, &stamp, address_form, &suppliers, &mut claimed)
                 });
                 let addresses = Addresses { bank: bank_pointer, bank_lanes, sink_lanes: pointers.sink_lanes };
                 lower_child(&mut edit, c, BankPair { bank, sink: pair.sink }, &addresses);
@@ -827,10 +932,26 @@ mod tests {
             ..Default::default()
         };
         let original = raw_program(&spec);
-        for (cap, expected_banks) in [(None, 4), (Some(1), 1)] {
-            let (edited, report) =
-                apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(4), None, true, cap, &[], false)
-                    .unwrap();
+        for (form, cap, expected_banks) in [
+            (PacketBankAddressForm::Scalar, None, 4),
+            (PacketBankAddressForm::Scalar, Some(1), 1),
+            (PacketBankAddressForm::LaneZero, None, 4),
+            (PacketBankAddressForm::Reuse, Some(1), 1),
+            (PacketBankAddressForm::TranslatedSink, Some(1), 1),
+        ] {
+            let (edited, report) = apply_with_address_form(
+                clone_program(&original),
+                spec.n_nodes,
+                spec.batch_size,
+                Some(4),
+                None,
+                true,
+                cap,
+                &[],
+                false,
+                form,
+            )
+            .unwrap();
             assert_eq!(report.sites, 4, "{}", report.summary);
             let mut banks = HashSet::new();
             let mut sinks = HashSet::new();
@@ -848,7 +969,7 @@ mod tests {
                 let mut got = expected.clone();
                 run(&original, &mut expected);
                 run(&edited, &mut got);
-                assert_eq!(got, expected, "seed {seed}");
+                assert_eq!(got, expected, "{form:?}, seed {seed}");
             }
         }
     }

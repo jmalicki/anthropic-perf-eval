@@ -2150,6 +2150,16 @@ impl PressureThresholds {
     }
 }
 
+/// Materialization choices for a provably fixed packet bank address vector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PacketBankAddressForm {
+    #[default]
+    Scalar,
+    LaneZero,
+    TranslatedSink,
+    Reuse,
+}
+
 /// Compilation concern: how to optimize and schedule.
 ///
 /// Controls scheduling and optimization passes — these don't affect
@@ -2290,6 +2300,8 @@ pub struct CompilerConfig {
     pub packet_grandchild_shared_sink: bool,
     /// Maximum distinct leased reload banks. None uses the transform's usual four.
     pub packet_grandchild_reload_banks: Option<usize>,
+    /// How to materialize the leased bank and sink addresses.
+    pub packet_bank_address_form: PacketBankAddressForm,
     /// Route selected children through a distinct reload bank.
     pub packet_child_dedicated_bank: bool,
     /// Omit sink-only WAW edges with an unobserved interval and guaranteed restore.
@@ -2598,6 +2610,7 @@ impl Default for CompilerConfig {
             packet_grandchild_bank_limit: None,
             packet_grandchild_shared_sink: false,
             packet_grandchild_reload_banks: None,
+            packet_bank_address_form: PacketBankAddressForm::Scalar,
             packet_child_dedicated_bank: false,
             relax_dead_sink_waw: false,
             allow_ordered_store_ties: false,
@@ -2880,6 +2893,11 @@ impl KernelConfig {
         }
         if self.compiler.packet_grandchild_shared_sink && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
             return Err("packet_grandchild_shared_sink requires packet-grandchild-bank".into());
+        }
+        if self.compiler.packet_bank_address_form != PacketBankAddressForm::Scalar
+            && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
+        {
+            return Err("packet_bank_address_form requires packet-grandchild-bank".into());
         }
         if let Some(count) = self.compiler.packet_grandchild_reload_banks {
             if count == 0 || !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {

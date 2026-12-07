@@ -456,6 +456,15 @@ impl Surgery {
         (vector, self.vector_lanes(vector))
     }
 
+    /// Make a scalar-assembled vector. Listed lanes must have dominating
+    /// scalar definitions and may not belong to another scratch group.
+    pub(super) fn fresh_address_assembly(&mut self, resident: [Option<VReg>; crate::types::VLEN]) -> (VReg, Vec<VReg>) {
+        let vector = self.fresh(true);
+        let lanes: Vec<_> = resident.into_iter().map(|lane| lane.unwrap_or_else(|| self.fresh(false))).collect();
+        self.new_decompositions.insert(vector, lanes.clone());
+        (vector, lanes)
+    }
+
     pub fn lanes_of(&mut self, vector: VReg) -> Vec<VReg> {
         self.vector_lanes(vector)
     }

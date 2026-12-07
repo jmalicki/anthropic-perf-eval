@@ -50,12 +50,16 @@ def options(plan, four):
     return opts
 
 
-def run(out, four, force, limit=None, stage="greedy", reload_banks=None):
+def run(out, four, force, limit=None, stage="greedy", reload_banks=None, *, address_form=None, address_cse=False):
     plan = json.loads(Path("docs/studies/stage1-graded-883-plan.json").read_bytes())
     rows = expand_plan(plan, 16, 32, 10)
     opts = options(plan, four)
     # Keep the same configured pass chain. A zero limit is the fixed control.
     opts["transform"].append(RULE)
+    if address_cse and "address-cse" not in opts["transform"]:
+        opts["transform"].append("address-cse")
+    if address_form is not None:
+        opts["packet_bank_address_form"] = address_form
     opts["packet_grandchild_bank_limit"] = int(force) if limit is None else limit
     if reload_banks is not None:
         opts["packet_grandchild_reload_banks"] = reload_banks
@@ -113,6 +117,8 @@ def run(out, four, force, limit=None, stage="greedy", reload_banks=None):
         raise ValueError((checked.findings[:3], measured["violations"]))
     result = {
         "four": four,
+        "address_cse": "address-cse" in opts["transform"],
+        "address_form": opts.get("packet_bank_address_form", "scalar"),
         "force": force,
         "sites": dict(stats["transform_sites"]).get(RULE, 0),
         "cycles": len(tape),
@@ -139,5 +145,16 @@ if __name__ == "__main__":
     arms.add_argument("--limit", type=int, choices=range(33), help="maximum number of bank rewrites")
     p.add_argument("--stage", choices=("greedy", "export", "replay"), default="greedy")
     p.add_argument("--reload-banks", type=int, help="maximum distinct reload windows")
+    p.add_argument("--bank-address-form", choices=("scalar", "lane-zero", "translated-sink", "reuse"))
+    p.add_argument("--address-cse", action="store_true")
     args = p.parse_args()
-    run(args.out, args.four, args.force or bool(args.limit), args.limit, args.stage, args.reload_banks)
+    run(
+        args.out,
+        args.four,
+        args.force or bool(args.limit),
+        args.limit,
+        args.stage,
+        args.reload_banks,
+        address_form=args.bank_address_form,
+        address_cse=args.address_cse,
+    )

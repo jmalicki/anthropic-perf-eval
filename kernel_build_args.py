@@ -333,6 +333,7 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_bank_sites": None,
     "packet_grandchild_shared_sink": False,
     "packet_grandchild_reload_banks": None,
+    "packet_bank_address_form": "scalar",
     "packet_child_shared_bank_sites": None,
     "packet_child_dedicated_bank": False,
     "relax_dead_sink_waw": False,
@@ -603,6 +604,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Share a leased discard window across grandchild banks.")
     group.add_argument("--packet-grandchild-reload-banks", type=_positive_int, metavar="COUNT",
                        help="Maximum distinct reload banks for packet-grandchild-bank (four by default)")
+    group.add_argument("--packet-bank-address-form", choices=["scalar", "lane-zero", "translated-sink", "reuse"],
+                       help="How packet-grandchild-bank constructs fixed address vectors.")
     group.add_argument("--packet-grandchild-bank-sites", type=json.loads, metavar="JSON",
                        help="Explicit grandchild bank sites as an array of [round, group] pairs")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
@@ -796,6 +799,14 @@ def emission_options(get) -> dict:
         if "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_grandchild_reload_banks requires packet-grandchild-bank")
     options["packet_grandchild_reload_banks"] = reload_banks
+    bank_address_form = options["packet_bank_address_form"]
+    if bank_address_form is None:
+        bank_address_form = "scalar"
+    if bank_address_form not in ("scalar", "lane-zero", "translated-sink", "reuse"):
+        raise ValueError("unknown packet_bank_address_form")
+    if bank_address_form != "scalar" and "packet-grandchild-bank" not in (options["transform"] or []):
+        raise ValueError("packet_bank_address_form requires packet-grandchild-bank")
+    options["packet_bank_address_form"] = bank_address_form
     bank_limit = options["packet_grandchild_bank_limit"]
     if bank_limit is None and isinstance(plan, dict):
         bank_limit = plan.get("packet_grandchild_bank_limit")
