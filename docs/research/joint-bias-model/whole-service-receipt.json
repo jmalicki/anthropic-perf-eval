@@ -340,5 +340,67 @@
   "independent_H875_cutoff": {
     "status": "INFEASIBLE",
     "deterministic_time": 0.000875933
+  },
+  "raw_weighted_work": {
+    "coverage": {
+      "covered-open": {
+        "status": "OPTIMAL",
+        "dt": 0.002386040899999999,
+        "budget": 0.25,
+        "bound": 56041.0,
+        "branches": 390,
+        "wall_backstop_uncertain": false,
+        "min_weighted_work": 56041,
+        "resource_capacity": 64,
+        "above_860": 1001,
+        "above_public_861_work": 1146,
+        "source_intervals_unpriced": {},
+        "selected_nonoriginal": 118,
+        "weighted_constant": 53500,
+        "signed_coefficients": 762,
+        "full_issue_intervals_priced": 43394,
+        "minimum_minus_1_feasibility": {
+          "status": "INFEASIBLE",
+          "dt": 0.0007234799999999986,
+          "budget": 0.25,
+          "bound": 0.0,
+          "branches": 0,
+          "wall_backstop_uncertain": false
+        }
+      },
+      "covered-fixed": {
+        "status": "OPTIMAL",
+        "dt": 0.0021907669,
+        "budget": 0.25,
+        "bound": 56041.0,
+        "branches": 390,
+        "wall_backstop_uncertain": false,
+        "min_weighted_work": 56041,
+        "resource_capacity": 64,
+        "above_860": 1001,
+        "above_public_861_work": 1146,
+        "source_intervals_unpriced": {},
+        "selected_nonoriginal": 62,
+        "weighted_constant": 53500,
+        "signed_coefficients": 762,
+        "full_issue_intervals_priced": 43394,
+        "minimum_minus_1_feasibility": {
+          "status": "INFEASIBLE",
+          "dt": 0.0,
+          "budget": 0.25,
+          "bound": 0.0,
+          "branches": 0,
+          "wall_backstop_uncertain": false
+        }
+      }
+    },
+    "capacity_at_860": 55040,
+    "shortfall_at_860": 1001,
+    "measured_public_861": {
+      "arithmetic_lanes": 51499,
+      "flow": 849,
+      "weighted_work": 54895,
+      "evidence": "docs/studies/public-861-endpoint-bound.md"
+    }
   }
 }

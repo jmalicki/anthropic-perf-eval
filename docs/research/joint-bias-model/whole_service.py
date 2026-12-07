@@ -192,14 +192,48 @@ def solve(model, budget):
     return result, assignment
 
 
+def ownership_projection(source, fixed):
+    model, _, literal = boolean_projection(source)
+    for guard in fixed:
+        model.add(literal(guard) == 1)
+    return model, literal
+
+
+def raw_minimum(source, pooled_row, fixed, budget):
+    model, literal = ownership_projection(source, fixed)
+    _, capacity, _, _, base, terms = pooled_row
+    work = base + sum(amount * literal(guard) for guard, amount in terms)
+    model.minimize(work)
+    result, _ = solve(model, budget)
+    if result["status"] != "OPTIMAL":
+        raise ValueError(f"raw work optimum not certified: {result}")
+    minimum = int(result.pop("cycles"))
+    if minimum != result["bound"]:
+        raise ValueError(f"raw work bound differs from integer optimum: {result}")
+    model.add(work <= minimum - 1)
+    model.clear_objective()
+    cutoff, _ = solve(model, budget)
+    if cutoff["status"] != "INFEASIBLE":
+        raise ValueError(f"raw work cutoff not certified: {cutoff}")
+    return result | {
+        "min_weighted_work": minimum,
+        "resource_capacity": capacity,
+        "weighted_constant": base,
+        "signed_coefficients": len(terms),
+        "minimum_minus_1_feasibility": cutoff,
+    }
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--expected-sha", required=True)
     p.add_argument("--old-count", type=int, required=True)
-    p.add_argument("--full", action="store_true")
-    p.add_argument("--check-only", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--full", action="store_true")
+    mode.add_argument("--check-only", action="store_true")
+    mode.add_argument("--raw-work", action="store_true")
     p.add_argument("--cover-consumers", action="store_true")
     p.add_argument("--budget", type=float, default=4)
     if not __debug__:
@@ -249,22 +283,24 @@ def main():
                 (a.out / f"{name}.solution.json").write_text(json.dumps(assigned) + "\n")
             report[name] = row
             print(name, row, flush=True)
+    elif a.raw_work:
+        (pooled_row,) = (row for row in all_rows if row[0] == "1alu+8valu+4flow")
+        report["raw-open"] = raw_minimum(source, pooled_row, (), a.budget)
+        if fixed:
+            report["raw-fixed"] = raw_minimum(source, pooled_row, fixed, a.budget)
     else:
         for price_label, prices in (
             ("weighted-whole", [row for row in all_rows if row[0] == "1alu+8valu+4flow"]),
             ("joint-whole", all_rows),
         ):
             for freeze in (False, True) if fixed else (False,):
-                proj, _, lit = boolean_projection(source)
+                proj, lit = ownership_projection(source, fixed if freeze else ())
                 m = proj.new_int_var(source.variables[makespan].domain[0], witness[makespan], "makespan")
 
                 def var(i):
                     return m if i == makespan else lit(i)
 
                 append(proj, prices, makespan, witness, var)
-                if freeze:
-                    for g in fixed:
-                        proj.add(lit(g) == 1)
                 proj.minimize(m)
                 row, _ = solve(proj, a.budget)
                 report[f"{price_label}-{'fixed' if freeze else 'open'}"] = row

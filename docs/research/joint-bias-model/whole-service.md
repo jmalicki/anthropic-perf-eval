@@ -21,6 +21,12 @@ On each resource, the sum of the charged issue indicators is at most C times M. 
 
 The separate Boolean relaxation copies the source Boolean constraints and discards clocks except for M. It certifies 876 with the single pooled row. With all five rows it certifies 876 for open and 878 for the 88-original slice. The relaxation caps M at the verified incumbent 883, which still contains every candidate that could beat these floors. The five rows in the actual 4-DT experiment conservatively omit 67 optional CSE suppliers. Authenticating each supplier's selected-consumer cover prices all 67 in the separate relaxation and gives the same two floors. None of those suppliers issues in the checked 883 tape. This certificate is scoped to the exact native protobuf. For example, it does not establish that 876 is feasible or that the reported 883 incumbent is optimal in the expanded family.
 
+## Raw work across the full choice set
+
+With the native Boolean ownership constraints retained, minimizing ALU + 8 × VALU + 4 × FLOW directly gives **56,041** charged units across all 150 menus. The complete-coverage projection prices all 43,394 native unit intervals. It reaches an optimum in 0.002386 deterministic units, and a separate feasibility solve at or below 56,040 is infeasible in 0.000723 units. The slice fixing the 88 newer choices to their original arms has the same raw floor. This projection omits timeline constraints and separate resource budgets, so its minimizing selection does not establish a realizable schedule.
+
+The stock machine supplies at most 64 of these units per tick, or **55,040** at horizon 860. This native family needs to retire at least **1,001 charged units** to fit that pooled service limit. For comparison, the [measured public 861 tape](../../studies/public-861-endpoint-bound.md) spends 51,499 arithmetic lanes and 849 FLOW issues, or **54,895** units under the same price. Its observed work provides a separate comparison and does not change the native-family certificate.
+
 The independent two-menu control enumerates exact horizons 4, 3, 3 and 5. Its source and projected solves match all four. Removing its shared setup charge weakens the open relaxation from 3 to 2. The reduced fixture uses only unit issues, resource caps and actual alternative and shared-setup clauses.
 
 ## Reproduce
@@ -34,6 +40,8 @@ python "$study/whole_service_control.py"
 python "$study/whole_service.py" "$OUT/expanded/model.pb" "$OUT/projection" --old-count 62 --budget .25 \
   --expected-sha d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713
 python "$study/whole_service.py" "$OUT/expanded/model.pb" "$OUT/covered" --old-count 62 --budget .25 --cover-consumers \
+  --expected-sha d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713
+python "$study/whole_service.py" "$OUT/expanded/model.pb" "$OUT/raw-work" --old-count 62 --budget .25 --cover-consumers --raw-work \
   --expected-sha d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713
 python "$study/whole_service.py" "$OUT/expanded/model.pb" "$OUT/enhanced-expanded" --old-count 62 --budget 4 --full \
   --expected-sha d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713
