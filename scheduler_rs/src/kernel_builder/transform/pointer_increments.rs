@@ -153,7 +153,7 @@ pub(crate) fn apply_pointer_increments(
             let prev = offs[&(k - p)];
             if prev < i
                 && !direct.contains_key(&i)
-                && certified_steps.as_ref().is_none_or(|steps| steps.get(&p).is_some_and(|&(at, _)| at <= prev))
+                && certified_steps.as_ref().is_none_or(|steps| steps.get(&p).is_some_and(|&(at, _)| at < i))
             {
                 plan.push((i, prev, p));
             }
@@ -271,6 +271,27 @@ mod tests {
             interp::run(&after, &mut actual).unwrap();
             assert_eq!(actual, expected);
         }
+    }
+
+    #[test]
+    fn a_certified_step_can_follow_the_earlier_address() {
+        let before = fixture(6);
+        let literal = |word| before.ops.iter().find(|op| op.produces_constant == Some(word)).unwrap().dest.unwrap();
+        let step = literal(32);
+        let address_using = |offset| {
+            before
+                .ops
+                .iter()
+                .find(|op| op.opcode == Opcode::Add && op.reads().any(|v| v == offset))
+                .unwrap()
+                .dest
+                .unwrap()
+        };
+        let earlier = address_using(literal(8));
+        let target = address_using(literal(40));
+        let (after, _) = apply_pointer_increments(before, MemoryLayout::problem(48), 1).unwrap();
+        let rewritten = after.ops.iter().find(|op| op.dest == Some(target)).unwrap();
+        assert_eq!(rewritten.srcs, [Operand::VReg(earlier), Operand::VReg(step)]);
     }
 
     #[test]
