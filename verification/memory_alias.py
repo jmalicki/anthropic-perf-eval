@@ -154,6 +154,17 @@ class MemLayout:
 class AliasTerms(Terms):
     """`Terms` whose multiply_add only becomes a select when the condition is provably 0/1."""
 
+    def binop(self, op: str, a: int, b: int) -> int:
+        # Keep a translated finite set of destinations visible to the
+        # ordered-store verifier. Addition wraps on each arm, just as on
+        # the original word selected at run time.
+        if op == "+":
+            for value, delta in ((a, b), (b, a)):
+                arm = self.defs[value]
+                if arm[0] == "sel" and self.const_value(delta) is not None:
+                    return self.select(arm[1], self.binop(op, arm[2], delta), self.binop(op, arm[3], delta))
+        return super().binop(op, a, b)
+
     def fma(self, a: int, b: int, c: int) -> int:
         ca, cb, cc = self.const_value(a), self.const_value(b), self.const_value(c)
         if ca is not None and cb is not None and cc is not None:

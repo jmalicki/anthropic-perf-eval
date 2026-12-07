@@ -1,0 +1,216 @@
+[
+  {
+    "source": "full",
+    "sha256": "31d55cb5e1e93962619d362388b06ce5494fbdfe749898d190a3d3ca7f910b41",
+    "source_domain_floor": 878,
+    "horizon_cap": 883,
+    "switches": 3816,
+    "balanced_intervals": 39944,
+    "core_mass": 52655,
+    "lag_rows": {
+      "guarded": 128,
+      "unconditional": 1280
+    },
+    "launch": [
+      {
+        "source_sha256": "31d55cb5e1e93962619d362388b06ce5494fbdfe749898d190a3d3ca7f910b41",
+        "horizon": 883,
+        "width": 1,
+        "constraint_counts": {
+          "bool_or": 258,
+          "linear": 395
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 8,
+        "minimum_idle": 52,
+        "feasible": 8,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.00025106200000000003,
+        "branches": 0,
+        "conflicts": 0
+      },
+      {
+        "source_sha256": "31d55cb5e1e93962619d362388b06ce5494fbdfe749898d190a3d3ca7f910b41",
+        "horizon": 883,
+        "width": 2,
+        "constraint_counts": {
+          "bool_or": 258,
+          "linear": 395
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 40,
+        "minimum_idle": 80,
+        "feasible": 40,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.0028046737108038938,
+        "branches": 744,
+        "conflicts": 3
+      },
+      {
+        "source_sha256": "31d55cb5e1e93962619d362388b06ce5494fbdfe749898d190a3d3ca7f910b41",
+        "horizon": 883,
+        "width": 3,
+        "constraint_counts": {
+          "bool_or": 258,
+          "linear": 395
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 74,
+        "minimum_idle": 106,
+        "feasible": 74,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.07911576067148088,
+        "branches": 9758,
+        "conflicts": 114
+      }
+    ],
+    "late_intervals": 864,
+    "excluded_by_choice": 0,
+    "per_choice_improved_clocks": {
+      "alt_one_0": 0,
+      "alt_one_1": 0
+    },
+    "owned_intervals": 864,
+    "drain_upper_by_store_tick": [
+      16,
+      48
+    ],
+    "capacity_rhs": 52877,
+    "unconditional_floor": 882
+  },
+  {
+    "source": "protected",
+    "sha256": "375a8b6e6e14f0e826d360d674b79fb39b6b52b0167701930b66f11937a73d7d",
+    "source_domain_floor": 879,
+    "horizon_cap": 883,
+    "switches": 3816,
+    "balanced_intervals": 40209,
+    "core_mass": 52703,
+    "lag_rows": {
+      "guarded": 128,
+      "unconditional": 1280
+    },
+    "launch": [
+      {
+        "source_sha256": "375a8b6e6e14f0e826d360d674b79fb39b6b52b0167701930b66f11937a73d7d",
+        "horizon": 883,
+        "width": 1,
+        "constraint_counts": {
+          "bool_or": 258,
+          "linear": 398
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 8,
+        "minimum_idle": 52,
+        "feasible": 8,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.000337921,
+        "branches": 0,
+        "conflicts": 0
+      },
+      {
+        "source_sha256": "375a8b6e6e14f0e826d360d674b79fb39b6b52b0167701930b66f11937a73d7d",
+        "horizon": 883,
+        "width": 2,
+        "constraint_counts": {
+          "bool_or": 258,
+          "linear": 398
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 40,
+        "minimum_idle": 80,
+        "feasible": 40,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.002601618453437006,
+        "branches": 368,
+        "conflicts": 2
+      },
+      {
+        "source_sha256": "375a8b6e6e14f0e826d360d674b79fb39b6b52b0167701930b66f11937a73d7d",
+        "horizon": 883,
+        "width": 3,
+        "constraint_counts": {
+          "bool_or": 258,
+          "linear": 398
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 74,
+        "minimum_idle": 106,
+        "feasible": 74,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.09592420764154205,
+        "branches": 13733,
+        "conflicts": 51
+      }
+    ],
+    "late_intervals": 1152,
+    "excluded_by_choice": 288,
+    "per_choice_improved_clocks": {
+      "alt_one_0": 9,
+      "alt_one_1": 9,
+      "alt_one_2": 9,
+      "alt_one_3": 9,
+      "alt_one_4": 9,
+      "alt_one_5": 9,
+      "alt_one_6": 9,
+      "alt_one_7": 9,
+      "alt_one_8": 9,
+      "alt_one_9": 9,
+      "alt_one_10": 9,
+      "alt_one_11": 9,
+      "alt_one_12": 9,
+      "alt_one_13": 9,
+      "alt_one_14": 9,
+      "alt_one_15": 9,
+      "alt_one_16": 9,
+      "alt_one_17": 9,
+      "alt_one_18": 9,
+      "alt_one_19": 9,
+      "alt_one_20": 9,
+      "alt_one_21": 9,
+      "alt_one_22": 9,
+      "alt_one_23": 9,
+      "alt_one_24": 9,
+      "alt_one_25": 9,
+      "alt_one_26": 9,
+      "alt_one_27": 9,
+      "alt_one_28": 9,
+      "alt_one_29": 9,
+      "alt_one_30": 9,
+      "alt_one_31": 9,
+      "alt_one_32": 0,
+      "alt_one_33": 0
+    },
+    "owned_intervals": 864,
+    "drain_upper_by_store_tick": [
+      16,
+      48
+    ],
+    "capacity_rhs": 52925,
+    "unconditional_floor": 883
+  }
+]

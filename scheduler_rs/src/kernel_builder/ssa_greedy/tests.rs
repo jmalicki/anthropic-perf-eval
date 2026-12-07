@@ -4522,6 +4522,25 @@ fn test_greedy_respects_memory_edges() {
     );
 }
 
+#[test]
+fn ordered_store_slots_greedy_keeps_intermediate_reads() {
+    use crate::kernel_builder::memory_deps::{
+        compute_memory_dependencies, order_tied_stores, test_programs::overlapping_stores,
+    };
+    for intermediate in [false, true] {
+        for ties in [false, true] {
+            let (mut ops, [first, second, read]) = overlapping_stores(intermediate);
+            compute_memory_dependencies(&mut ops).unwrap();
+            if ties {
+                assert_eq!(order_tied_stores(&mut ops, Some((255, 16))), 1);
+            }
+            schedule_ssa_greedy_with_shift_budget(&mut ops, false, &mut HashSet::new(), 1536).unwrap();
+            assert_eq!(ops[first].cycle == ops[second].cycle, ties && !intermediate);
+            assert!(ops[read].cycle > ops[second].cycle);
+        }
+    }
+}
+
 /// The first chain by emission order feeds the last store, which must wait for the
 /// store in the other chain. Both stores need to be reachable with a one-chain window.
 #[test]

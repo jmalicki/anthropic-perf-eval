@@ -1,9 +1,9 @@
 //! Replace a live two-bit path update by two vector selects on the flow engine.
 //! The original destination retains its exact value and all of its readers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
-use crate::types::{Engine, Opcode, Operand, RegionKind, SsaOp, VReg};
+use crate::types::{Engine, Opcode, Operand, RegionKind, SsaOp, VReg, VecConstEncoding};
 
 use super::super::SsaProgram;
 use super::affine_packet_address::check_path_facts;
@@ -11,7 +11,7 @@ use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, sub, RuleReport};
 use super::select_bits::{BitForm, BitPaths};
 use super::surgery::{Finished, Stamp, Surgery};
-use super::values::{MemoryLayout, ValueFacts};
+use super::values::{safe_literals, MemoryLayout, ValueFacts};
 
 const RULE: &str = "two-bit-path";
 const SITE_KIND: &str = "two-bit path update";
@@ -74,13 +74,31 @@ pub(crate) fn apply_two_bit_path(
     prefix: Option<&[usize]>,
 ) -> Result<(SsaProgram, RuleReport, Vec<(u32, usize)>), String> {
     let mut report = RuleReport { rule: RULE, ..Default::default() };
-    if let Err(why) = check_path_facts(&program) {
+    if let Err(why) = check_path_facts(&program, true) {
         report.refused = Some(why);
         return Ok((program, report, Vec::new()));
     }
     let (sites, candidates) = {
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-        let values = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+        let zero = program.zero_vreg;
+        let (literals, _) = safe_literals(&graph, zero.is_some(), &HashSet::new());
+        let words = ValueFacts::uniform_words(&graph, zero);
+        if graph.ops.iter().any(|op| {
+            op.vector_const_alternatives
+                .as_ref()
+                .is_some_and(|menu| menu.iter().any(|encoding| *encoding != VecConstEncoding::Broadcast))
+                || (matches!(op.opcode, Opcode::Const | Opcode::ConstChoice)
+                    && op.dest.is_none_or(|dest| !literals.contains_key(&dest)))
+                // A rewrite may remove the first supplier of a numeric tag.
+                // Every later definition of that tag must supply the same word.
+                || op.produces_constant.is_some_and(|tag| {
+                    op.dest.and_then(|dest| words.value(&graph, dest)).map(|value| value as u32) != Some(tag as u32)
+                })
+        }) {
+            report.refused = Some("two-bit path requires proved constant encodings".into());
+            return Ok((program, report, Vec::new()));
+        }
+        let values = ValueFacts::compute(&graph, zero, &layout, &[]);
         let paths = BitPaths::compute(&graph, &values, &layout, &[]);
         let live = graph.live();
         let mut candidates = BTreeMap::new();
@@ -130,6 +148,70 @@ pub(crate) fn apply_two_bit_path(
         Finished::Refused(program, why) => {
             report.refused = Some(why);
             Ok((program, report, candidates))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kernel_builder::config::{CachedSelect, IndexForm, ProblemSpec, SelectBitSource};
+    use crate::kernel_builder::transform::tests::{canonical_ops, clone_program, raw_program};
+    use crate::types::ConstEncoding;
+
+    fn fixture() -> SsaProgram {
+        let mut program = raw_program(&ProblemSpec {
+            forest_height: 5,
+            n_nodes: 63,
+            rounds: 5,
+            batch_size: 32,
+            index_form: IndexForm::Mirrored,
+            cached_select: CachedSelect::BitsFlow,
+            select_bit_source: SelectBitSource::Path,
+            shallow_packet_groups: vec![2],
+            values_only: true,
+            ..Default::default()
+        });
+        let zero = program.zero_vreg.unwrap();
+        let fresh = VReg::vector(program.vreg_count);
+        program.vreg_count += 1;
+        program.ops.insert(0, SsaOp::new(0, Engine::Valu, Opcode::Eq, Some(fresh), vec![Operand::VReg(zero); 2]));
+        for (index, op) in program.ops.iter_mut().enumerate() {
+            op.id = index;
+        }
+        program
+    }
+
+    #[test]
+    fn canonical_zero_equality_preserves_two_bit_discovery() {
+        let program = fixture();
+        let (_, report, sites) = apply_two_bit_path(program, MemoryLayout::problem_with_tree(63, 32), None).unwrap();
+        assert!(report.refused.is_none(), "{report:?}");
+        assert_eq!(sites, [(1, 4)]);
+        assert_eq!(report.n_sites(), 4);
+    }
+
+    #[test]
+    fn rejects_a_written_zero_and_an_incorrect_constant_menu() {
+        let canonical = fixture();
+        let zero = canonical.zero_vreg.unwrap();
+        let mut written_zero = clone_program(&canonical);
+        written_zero.ops.insert(0, SsaOp::new(0, Engine::Load, Opcode::Const, Some(zero), vec![Operand::Imm(7)]));
+        for (index, op) in written_zero.ops.iter_mut().enumerate() {
+            op.id = index;
+        }
+        let mut bad_menu = canonical;
+        let literal = bad_menu.ops.iter_mut().find(|op| op.opcode == Opcode::ConstChoice).unwrap();
+        let [Operand::Imm(word)] = literal.srcs[..] else { panic!("nonliteral const choice") };
+        literal.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::AddImm { value: word ^ 1 }]);
+
+        for (program, reason) in [(written_zero, "reserved zero"), (bad_menu, "proved constant encodings")] {
+            let before = canonical_ops(&program);
+            let (returned, report, sites) =
+                apply_two_bit_path(program, MemoryLayout::problem_with_tree(63, 32), None).unwrap();
+            assert!(sites.is_empty());
+            assert!(report.refused.as_deref().is_some_and(|why| why.contains(reason)), "{report:?}");
+            assert_eq!(canonical_ops(&returned), before);
         }
     }
 }

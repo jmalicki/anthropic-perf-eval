@@ -1,0 +1,241 @@
+{
+  "parent": "abded76149654630a9c9e1129fb8603f6102b2e6",
+  "first_use": {
+    "source_sha256": "52d69679aa1f8a8880f5a3314e2653810ba214aa5b16ecfc29ad46617d9cd732",
+    "digest": "940c4e25bd1067d309db05dbae9609d7e787277df8cbec1542c85863c75fe3b6",
+    "cycles": 886,
+    "audits": [
+      {
+        "overlap_pairs": 23908,
+        "same_tick_pairs": 0
+      },
+      {
+        "overlap_pairs": 23651,
+        "same_tick_pairs": 0
+      }
+    ],
+    "arm": "backward-1",
+    "peak": 1140,
+    "components": 9772,
+    "checked_word_reads": 145237
+  },
+  "fixed_cp_sat": {
+    "status": "FEASIBLE",
+    "objective": 886.0,
+    "bound": 884.0,
+    "stop": "dtime",
+    "deterministic_time": 3.066940490966266,
+    "branches": 14679,
+    "first_incumbent": {
+      "objective": 886,
+      "deterministic_time": 0.016741125999965224
+    },
+    "critical_path": 828,
+    "mode": "original",
+    "source_sha256": "940c4e25bd1067d309db05dbae9609d7e787277df8cbec1542c85863c75fe3b6",
+    "hint_cycles": 886,
+    "budget": 2.0,
+    "optional_candidates": 0,
+    "forced_groups": null,
+    "overlap_audits": [
+      {
+        "overlap_pairs": 23908,
+        "same_tick_pairs": 1
+      },
+      {
+        "overlap_pairs": 23651,
+        "same_tick_pairs": 1
+      }
+    ],
+    "fused": 0,
+    "cycles": 886,
+    "symbolic": true,
+    "candidate_sha256": "940c4e25bd1067d309db05dbae9609d7e787277df8cbec1542c85863c75fe3b6"
+  },
+  "signed_control": {
+    "source_sha256": "59e093fae38a7acbeb8535497e8595daa09eb6da4a320705744c7d8df39aa0fd",
+    "digest": "0791da917788dfb38ff60bcd8cd22e3ea58a9381b2806f764c12106d017794fe",
+    "cycles": 893,
+    "source_cycles": 1251,
+    "audits": [
+      {
+        "overlap_pairs": 55396,
+        "same_tick_pairs": 0
+      },
+      {
+        "overlap_pairs": 55395,
+        "same_tick_pairs": 0
+      }
+    ],
+    "unallocated_floor": {
+      "bound": 888,
+      "side": "head",
+      "threshold": 1,
+      "engine": "alu",
+      "work": 10633,
+      "capacity": 12
+    },
+    "arm": "forward-1",
+    "peak": 1099,
+    "components": 9946,
+    "checked_word_reads": 146089
+  },
+  "fixed_encoding_free_scratch_floor": {
+    "bound": 878,
+    "engine": "alu",
+    "earliest_tick": 2,
+    "work": 10507,
+    "capacity": 12
+  },
+  "census": [
+    {
+      "program_sha256": "52d69679aa1f8a8880f5a3314e2653810ba214aa5b16ecfc29ad46617d9cd732",
+      "seeds": [
+        {
+          "seed": 123,
+          "cycles": 1080,
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 1984,
+            "tree preprocessing": 511,
+            "broadcast": 290,
+            "constant/setup": 235,
+            "dead": 14
+          },
+          "address_by_round": {
+            "3": 256,
+            "5": 512,
+            "7": 448,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          }
+        },
+        {
+          "seed": 9241,
+          "cycles": 1080,
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 1984,
+            "tree preprocessing": 511,
+            "broadcast": 290,
+            "constant/setup": 235,
+            "dead": 14
+          },
+          "address_by_round": {
+            "3": 256,
+            "5": 512,
+            "7": 448,
+            "9": 256,
+            "10": 256,
+            "14": 256
+          }
+        }
+      ]
+    },
+    {
+      "program_sha256": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
+      "seeds": [
+        {
+          "seed": 123,
+          "cycles": 861,
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3580,
+            "select/route": 12,
+            "index/address": 1248,
+            "dispatch key": 16,
+            "tree preprocessing": 512,
+            "broadcast": 48,
+            "constant/setup": 244,
+            "dead": 15
+          },
+          "address_by_round": {
+            "3": 256,
+            "5": 256,
+            "9": 256,
+            "10": 256,
+            "14": 224
+          }
+        },
+        {
+          "seed": 9241,
+          "cycles": 861,
+          "roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3580,
+            "select/route": 12,
+            "index/address": 1248,
+            "dispatch key": 16,
+            "tree preprocessing": 511,
+            "broadcast": 48,
+            "constant/setup": 241,
+            "dead": 19
+          },
+          "address_by_round": {
+            "3": 256,
+            "5": 256,
+            "9": 256,
+            "10": 256,
+            "14": 224
+          }
+        }
+      ]
+    }
+  ],
+  "physical_replay": {
+    "abis": [
+      7,
+      8
+    ],
+    "seeds": [
+      1,
+      67,
+      123,
+      9241
+    ],
+    "cycles": 886,
+    "incorrect_values": 0,
+    "vendored_tests_passed": 9
+  },
+  "fixed_window": {
+    "bound": 884,
+    "target": 883,
+    "engine": "alu",
+    "first_tick": 171,
+    "last_tick": 873,
+    "capacity": 12,
+    "available_slots": 8436,
+    "required_issues": 8437
+  },
+  "matched_original_priority": {
+    "priority": "original",
+    "source_sha256": "52d69679aa1f8a8880f5a3314e2653810ba214aa5b16ecfc29ad46617d9cd732",
+    "digest": "cf7dc95dd9ff5e2da1032dab84147adf6250d504bda4b3c370f01f8160e2fc67",
+    "cycles": 895,
+    "audits": [
+      {
+        "overlap_pairs": 23908,
+        "same_tick_pairs": 0
+      },
+      {
+        "overlap_pairs": 23651,
+        "same_tick_pairs": 0
+      }
+    ],
+    "arm": "backward-1",
+    "peak": 1092,
+    "components": 9772,
+    "checked_word_reads": 145237
+  }
+}

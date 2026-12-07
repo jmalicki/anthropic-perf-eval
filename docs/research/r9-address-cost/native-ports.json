@@ -1,0 +1,1254 @@
+{
+  "native_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+  "geometry_cases": 2048,
+  "groups": [
+    {
+      "group": 0,
+      "round": 9,
+      "original_lane_addresses": [
+        824,
+        752,
+        816,
+        760,
+        72,
+        200,
+        72,
+        200
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 0,
+      "round": 10,
+      "original_lane_addresses": [
+        216,
+        312,
+        848,
+        808,
+        208,
+        216,
+        608,
+        712
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 1,
+      "round": 9,
+      "original_lane_addresses": [
+        424,
+        464,
+        744,
+        760,
+        312,
+        376,
+        840,
+        424
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 1,
+      "round": 10,
+      "original_lane_addresses": [
+        896,
+        344,
+        344,
+        664,
+        312,
+        344,
+        440,
+        464
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 2,
+      "round": 9,
+      "original_lane_addresses": [
+        600,
+        840,
+        608,
+        816,
+        200,
+        208,
+        280,
+        304
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 2,
+      "round": 10,
+      "original_lane_addresses": [
+        216,
+        272,
+        904,
+        296,
+        640,
+        560,
+        72,
+        200
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 3,
+      "round": 9,
+      "original_lane_addresses": [
+        528,
+        816,
+        216,
+        312,
+        272,
+        280,
+        288,
+        296
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 3,
+      "round": 10,
+      "original_lane_addresses": [
+        208,
+        216,
+        664,
+        808,
+        464,
+        488,
+        376,
+        720
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 4,
+      "round": 9,
+      "original_lane_addresses": [
+        376,
+        560,
+        848,
+        904,
+        464,
+        488,
+        64,
+        72
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 4,
+      "round": 10,
+      "original_lane_addresses": [
+        712,
+        848,
+        200,
+        216,
+        432,
+        664,
+        712,
+        848
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 5,
+      "round": 9,
+      "original_lane_addresses": [
+        464,
+        488,
+        360,
+        600,
+        672,
+        608,
+        752,
+        864
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 5,
+      "round": 10,
+      "original_lane_addresses": [
+        904,
+        544,
+        280,
+        296,
+        840,
+        944,
+        208,
+        216
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 6,
+      "round": 9,
+      "original_lane_addresses": [
+        424,
+        480,
+        344,
+        360,
+        848,
+        856,
+        944,
+        952
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 6,
+      "round": 10,
+      "original_lane_addresses": [
+        848,
+        480,
+        216,
+        280,
+        848,
+        352,
+        32,
+        64
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 7,
+      "round": 9,
+      "original_lane_addresses": [
+        384,
+        408,
+        424,
+        768,
+        216,
+        296,
+        560,
+        896
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 7,
+      "round": 10,
+      "original_lane_addresses": [
+        32,
+        64,
+        352,
+        360,
+        24,
+        32,
+        64,
+        72
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 8,
+      "round": 9,
+      "original_lane_addresses": [
+        888,
+        600,
+        288,
+        296,
+        280,
+        336,
+        296,
+        768
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 8,
+      "round": 10,
+      "original_lane_addresses": [
+        368,
+        384,
+        200,
+        208,
+        64,
+        72,
+        72,
+        200
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 9,
+      "round": 9,
+      "original_lane_addresses": [
+        352,
+        384,
+        208,
+        288,
+        352,
+        384,
+        920,
+        888
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 9,
+      "round": 10,
+      "original_lane_addresses": [
+        296,
+        560,
+        72,
+        200,
+        64,
+        72,
+        64,
+        72
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 10,
+      "round": 9,
+      "original_lane_addresses": [
+        896,
+        584,
+        640,
+        816,
+        280,
+        368,
+        608,
+        840
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 10,
+      "round": 10,
+      "original_lane_addresses": [
+        32,
+        64,
+        360,
+        384,
+        32,
+        64,
+        64,
+        72
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 11,
+      "round": 9,
+      "original_lane_addresses": [
+        24,
+        32,
+        488,
+        504,
+        760,
+        808,
+        760,
+        808
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 11,
+      "round": 10,
+      "original_lane_addresses": [
+        32,
+        352,
+        32,
+        208,
+        24,
+        32,
+        72,
+        200
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 12,
+      "round": 9,
+      "original_lane_addresses": [
+        400,
+        424,
+        272,
+        360,
+        72,
+        200,
+        72,
+        200
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 12,
+      "round": 10,
+      "original_lane_addresses": [
+        32,
+        64,
+        736,
+        896,
+        200,
+        736,
+        64,
+        72
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 13,
+      "round": 9,
+      "original_lane_addresses": [
+        64,
+        72,
+        488,
+        608,
+        440,
+        456,
+        208,
+        272
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 13,
+      "round": 10,
+      "original_lane_addresses": [
+        72,
+        400,
+        200,
+        400,
+        72,
+        200,
+        72,
+        200
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 14,
+      "round": 9,
+      "original_lane_addresses": [
+        864,
+        888,
+        384,
+        520,
+        936,
+        640,
+        216,
+        304
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 14,
+      "round": 10,
+      "original_lane_addresses": [
+        64,
+        72,
+        72,
+        200,
+        200,
+        296,
+        72,
+        200
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 15,
+      "round": 9,
+      "original_lane_addresses": [
+        72,
+        200,
+        64,
+        72,
+        32,
+        64,
+        32,
+        64
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 15,
+      "round": 10,
+      "original_lane_addresses": [
+        216,
+        368,
+        72,
+        200,
+        32,
+        64,
+        32,
+        64
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 16,
+      "round": 9,
+      "original_lane_addresses": [
+        208,
+        296,
+        344,
+        544,
+        864,
+        744,
+        360,
+        368
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 16,
+      "round": 10,
+      "original_lane_addresses": [
+        808,
+        872,
+        64,
+        72,
+        32,
+        64,
+        72,
+        200
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 17,
+      "round": 9,
+      "original_lane_addresses": [
+        200,
+        208,
+        952,
+        912,
+        880,
+        944,
+        24,
+        32
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 17,
+      "round": 10,
+      "original_lane_addresses": [
+        64,
+        72,
+        32,
+        64,
+        72,
+        200,
+        32,
+        64
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 18,
+      "round": 9,
+      "original_lane_addresses": [
+        208,
+        696,
+        72,
+        200,
+        64,
+        72,
+        640,
+        744
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 18,
+      "round": 10,
+      "original_lane_addresses": [
+        456,
+        768,
+        424,
+        712,
+        208,
+        296,
+        440,
+        544
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 19,
+      "round": 9,
+      "original_lane_addresses": [
+        32,
+        272,
+        200,
+        304,
+        32,
+        464,
+        24,
+        32
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 19,
+      "round": 10,
+      "original_lane_addresses": [
+        928,
+        960,
+        360,
+        528,
+        216,
+        272,
+        912,
+        936
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 20,
+      "round": 9,
+      "original_lane_addresses": [
+        424,
+        440,
+        72,
+        200,
+        208,
+        272,
+        32,
+        64
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 20,
+      "round": 10,
+      "original_lane_addresses": [
+        576,
+        688,
+        520,
+        952,
+        272,
+        384,
+        848,
+        928
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 21,
+      "round": 9,
+      "original_lane_addresses": [
+        616,
+        648,
+        888,
+        912,
+        952,
+        344,
+        72,
+        200
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 21,
+      "round": 10,
+      "original_lane_addresses": [
+        424,
+        448,
+        872,
+        888,
+        640,
+        712,
+        752,
+        808
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 22,
+      "round": 9,
+      "original_lane_addresses": [
+        952,
+        840,
+        216,
+        272,
+        464,
+        488,
+        848,
+        872
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 22,
+      "round": 10,
+      "original_lane_addresses": [
+        456,
+        560,
+        400,
+        424,
+        872,
+        672,
+        752,
+        968
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 23,
+      "round": 9,
+      "original_lane_addresses": [
+        536,
+        672,
+        944,
+        952,
+        648,
+        672,
+        888,
+        960
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 23,
+      "round": 10,
+      "original_lane_addresses": [
+        944,
+        568,
+        848,
+        544,
+        360,
+        424,
+        576,
+        648
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 24,
+      "round": 9,
+      "original_lane_addresses": [
+        944,
+        952,
+        536,
+        560,
+        464,
+        568,
+        200,
+        216
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 24,
+      "round": 10,
+      "original_lane_addresses": [
+        600,
+        648,
+        640,
+        456,
+        360,
+        424,
+        568,
+        616
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 25,
+      "round": 9,
+      "original_lane_addresses": [
+        568,
+        640,
+        440,
+        544,
+        208,
+        216,
+        360,
+        424
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 25,
+      "round": 10,
+      "original_lane_addresses": [
+        272,
+        296,
+        440,
+        536,
+        616,
+        648,
+        304,
+        360
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 26,
+      "round": 9,
+      "original_lane_addresses": [
+        648,
+        848,
+        296,
+        440,
+        456,
+        600,
+        648,
+        848
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 26,
+      "round": 10,
+      "original_lane_addresses": [
+        320,
+        360,
+        200,
+        216,
+        320,
+        416,
+        64,
+        72
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 27,
+      "round": 9,
+      "original_lane_addresses": [
+        712,
+        752,
+        296,
+        528,
+        440,
+        520,
+        512,
+        600
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 27,
+      "round": 10,
+      "original_lane_addresses": [
+        216,
+        272,
+        824,
+        320,
+        888,
+        440,
+        24,
+        32
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 28,
+      "round": 9,
+      "original_lane_addresses": [
+        208,
+        320,
+        272,
+        600,
+        32,
+        64,
+        200,
+        208
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 28,
+      "round": 10,
+      "original_lane_addresses": [
+        32,
+        64,
+        24,
+        32,
+        64,
+        72,
+        24,
+        32
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 29,
+      "round": 9,
+      "original_lane_addresses": [
+        32,
+        64,
+        624,
+        776,
+        24,
+        32,
+        64,
+        72
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 29,
+      "round": 10,
+      "original_lane_addresses": [
+        64,
+        72,
+        32,
+        64,
+        8,
+        24,
+        24,
+        32
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 30,
+      "round": 9,
+      "original_lane_addresses": [
+        440,
+        512,
+        24,
+        32,
+        8,
+        24,
+        24,
+        32
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 30,
+      "round": 10,
+      "original_lane_addresses": [
+        8,
+        24,
+        24,
+        32,
+        24,
+        32,
+        8,
+        24
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 31,
+      "round": 9,
+      "original_lane_addresses": [
+        8,
+        24,
+        8,
+        24,
+        8,
+        24,
+        8,
+        24
+      ],
+      "original_lane_row_contiguous": false
+    },
+    {
+      "group": 31,
+      "round": 10,
+      "original_lane_addresses": [
+        8,
+        24,
+        8,
+        24,
+        8,
+        24,
+        8,
+        24
+      ],
+      "original_lane_row_contiguous": false
+    }
+  ],
+  "d7_loads_with_live_columns_0_1_2": 256,
+  "raw_windows_after_all_d7_loads": 78,
+  "replay": [
+    {
+      "model": "upstream.tests.frozen_problem",
+      "seed": 123,
+      "checked_loads": 512,
+      "columns": {
+        "R9.lane6": 110,
+        "R9.lane7": 146,
+        "R10.lane5": 110,
+        "R10.lane7": 146
+      },
+      "bank_touches": [
+        [
+          103,
+          "load",
+          0,
+          8,
+          "live"
+        ],
+        [
+          318,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          375,
+          "load",
+          -6,
+          8,
+          "padding"
+        ],
+        [
+          450,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          758,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          769,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          882,
+          "store",
+          0,
+          8,
+          "live"
+        ]
+      ],
+      "banked_windows": {
+        "groups": 32,
+        "issues_for_one_group_with_setup": {
+          "load": 26,
+          "alu": 7,
+          "store": 17,
+          "flow": 2
+        }
+      }
+    },
+    {
+      "model": "upstream.tests.frozen_problem",
+      "seed": 9241,
+      "checked_loads": 512,
+      "columns": {
+        "R9.lane6": 139,
+        "R9.lane7": 117,
+        "R10.lane5": 139,
+        "R10.lane7": 117
+      },
+      "bank_touches": [
+        [
+          103,
+          "load",
+          0,
+          8,
+          "live"
+        ],
+        [
+          144,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          262,
+          "load",
+          -6,
+          8,
+          "padding"
+        ],
+        [
+          507,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          711,
+          "load",
+          -6,
+          8,
+          "padding"
+        ],
+        [
+          758,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          882,
+          "store",
+          0,
+          8,
+          "live"
+        ]
+      ],
+      "banked_windows": {
+        "groups": 32,
+        "issues_for_one_group_with_setup": {
+          "load": 26,
+          "alu": 7,
+          "store": 17,
+          "flow": 2
+        }
+      }
+    },
+    {
+      "model": "problem",
+      "seed": 123,
+      "checked_loads": 512,
+      "columns": {
+        "R9.lane6": 110,
+        "R9.lane7": 146,
+        "R10.lane5": 110,
+        "R10.lane7": 146
+      },
+      "bank_touches": [
+        [
+          103,
+          "load",
+          0,
+          8,
+          "live"
+        ],
+        [
+          318,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          375,
+          "load",
+          -6,
+          8,
+          "padding"
+        ],
+        [
+          450,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          758,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          769,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          882,
+          "store",
+          0,
+          8,
+          "live"
+        ]
+      ],
+      "banked_windows": {
+        "groups": 32,
+        "issues_for_one_group_with_setup": {
+          "load": 26,
+          "alu": 7,
+          "store": 17,
+          "flow": 2
+        }
+      }
+    },
+    {
+      "model": "problem",
+      "seed": 9241,
+      "checked_loads": 512,
+      "columns": {
+        "R9.lane6": 139,
+        "R9.lane7": 117,
+        "R10.lane5": 139,
+        "R10.lane7": 117
+      },
+      "bank_touches": [
+        [
+          103,
+          "load",
+          0,
+          8,
+          "live"
+        ],
+        [
+          144,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          262,
+          "load",
+          -6,
+          8,
+          "padding"
+        ],
+        [
+          507,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          711,
+          "load",
+          -6,
+          8,
+          "padding"
+        ],
+        [
+          758,
+          "load",
+          -3,
+          8,
+          "padding"
+        ],
+        [
+          882,
+          "store",
+          0,
+          8,
+          "live"
+        ]
+      ],
+      "banked_windows": {
+        "groups": 32,
+        "issues_for_one_group_with_setup": {
+          "load": 26,
+          "alu": 7,
+          "store": 17,
+          "flow": 2
+        }
+      }
+    }
+  ]
+}

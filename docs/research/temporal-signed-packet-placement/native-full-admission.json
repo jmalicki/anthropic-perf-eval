@@ -1,0 +1,74 @@
+{
+  "baseline_address_lineage": {
+    "r3_to_r5": {
+      "paths_from_consumer": {
+        "multiply_add then multiply_add": 32
+      },
+      "affine_coefficient_mod_2_32_fixed_other_operands": {
+        "2863311540": 32
+      }
+    },
+    "r5_to_r8": {
+      "paths_from_consumer": {
+        "- then multiply_add": 32
+      },
+      "affine_coefficient_mod_2_32_fixed_other_operands": {
+        "3067833784": 32
+      }
+    },
+    "r8_to_r9": {
+      "paths_from_consumer": {
+        "multiply_add": 32
+      },
+      "affine_coefficient_mod_2_32_fixed_other_operands": {
+        "2": 32
+      }
+    },
+    "r9_to_r10": {
+      "paths_from_consumer": {
+        "multiply_add": 32
+      },
+      "affine_coefficient_mod_2_32_fixed_other_operands": {
+        "2": 32
+      }
+    }
+  },
+  "protected_baseline": {
+    "pre_retime_sha256": "d4c562eb840537d2235c2cfec3c4b2341be4674b603e9550b5a90b2ee1d80775",
+    "matches_pinned_929_native_parent": true,
+    "budget_exceeded": false,
+    "bundle_positions": 932,
+    "issues": {
+      "load": 1660,
+      "flow": 845,
+      "valu": 5420,
+      "alu": 9617,
+      "store": 1087
+    }
+  },
+  "overwrite_baseline": {
+    "pre_retime_sha256": "d4c562eb840537d2235c2cfec3c4b2341be4674b603e9550b5a90b2ee1d80775",
+    "matches_pinned_929_native_parent": true,
+    "budget_exceeded": false,
+    "bundle_positions": 932,
+    "issues": {
+      "load": 1660,
+      "flow": 845,
+      "valu": 5420,
+      "alu": 9617,
+      "store": 1087
+    }
+  },
+  "protected_forced": {
+    "first_refusal": "signed-product records require standalone index storage"
+  },
+  "overwrite_forced": {
+    "first_refusal": "signed-product records require standalone index storage"
+  },
+  "overwrite_no_old_family": {
+    "first_refusal": "signed-product parent at depth 3 needs a plain relative child and disjoint index storage"
+  },
+  "overwrite_without_deep_routes": {
+    "first_refusal": "SSA build failed: split signed Tree block 88 overlaps observer 5998 (load, round Some(7), MemLocation { region: Tree, offset: Range { lo: 0, hi: 2047 }, width: 1 })"
+  }
+}
