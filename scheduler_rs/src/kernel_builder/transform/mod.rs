@@ -144,6 +144,9 @@ pub use values_only::{apply_values_only, IndexStoreSite, ValuesOnlyRule};
 mod address_bounds;
 mod constant_proofs;
 mod cursor_mask;
+pub mod origin_delta;
+pub(crate) mod origin_apply;
+mod origin_metadata;
 pub mod shared_route;
 
 #[cfg(test)]
