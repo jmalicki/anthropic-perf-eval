@@ -86,9 +86,25 @@ def emit(out, direct, plan, options):
     (out / "receipt.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
+def build(out, direct, r9_full_bias=0, preserve_bias_selects=False):
+    plan, options = compact_options(direct)
+    if preserve_bias_selects:
+        options["transform"].remove("parallel-mux-fma")
+    if r9_full_bias:
+        if not direct or not 0 < r9_full_bias <= 32:
+            raise ValueError("R9 full bias requires direct mode and a group count from 1 to 32")
+        options["packet_address_full_bias_sites"] = [
+            *options["packet_address_full_bias_sites"],
+            *((9, group) for group in range(r9_full_bias)),
+        ]
+    return emit(out, direct, plan, options)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--direct", action="store_true")
+    parser.add_argument("--r9-full-bias", type=int, default=0)
+    parser.add_argument("--preserve-bias-selects", action="store_true")
     args = parser.parse_args()
-    emit(args.output, args.direct, *compact_options(args.direct))
+    build(args.output, args.direct, args.r9_full_bias, args.preserve_bias_selects)
