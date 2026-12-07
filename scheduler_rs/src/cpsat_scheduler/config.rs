@@ -433,6 +433,8 @@ pub struct CpsatTuning {
     pub affine_bit_join: bool,
     /// Offer arithmetic implementations for proven common-base select trees.
     pub affine_select: bool,
+    /// Include proved field pairs of a staged row in the affine select matcher.
+    pub affine_select_loaded: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
     /// Let whole-kernel scheduling replace vector multiply-add by one or minus one with addition or subtraction.
@@ -621,6 +623,7 @@ impl Default for CpsatTuning {
             compact_child_staging: false,
             affine_bit_join: false,
             affine_select: false,
+            affine_select_loaded: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
             gather_pack_choice: false,
