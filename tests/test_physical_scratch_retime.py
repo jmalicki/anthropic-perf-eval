@@ -63,3 +63,36 @@ def test_public_stage_preserves_pauses_and_configured_scratch():
     fallback, stage = retime_physical_scratch(body, limited)
     assert fallback == body
     assert stage is None
+
+
+def test_overlapping_stores_and_old_memory_load(tmp_path):
+    from problem import DebugInfo, Machine
+
+    source = [
+        {"load": [["const", 0, 11], ["const", 1, 10]]},
+        {"load": [["const", 2, 42], ["const", 3, 99]]},
+        {"store": [["store", 1, 2], ["store", 1, 3]], "load": [["load_offset", 7, 0, 1]]},
+        {},
+        {"alu": [["+", 20, 8, 2]]},
+        {},
+        {"load": [["load", 9, 1]], "store": [["store", 0, 20]]},
+        {},
+        {"alu": [["+", 21, 9, 2]]},
+        {"store": [["store", 1, 21]]},
+    ]
+    result, receipt = run_stage(tmp_path, source, "memory-order")
+    assert len(result) == 6
+    assert receipt["proof"]["memory_order_edges"] == 9
+    for size in (7, 8):
+        indices, values = size + 7, size + 15
+        header = [1, 7, 8, 2, size, indices, values]
+        if size == 8:
+            header.append(values + 8)
+        memory = header + list(range(size, values + 8))
+        images = []
+        for tape in (source, result):
+            machine = Machine(memory.copy(), tape, DebugInfo(scratch_map={}), n_cores=1)
+            machine.run()
+            images.append(machine.mem)
+        assert images[0] == images[1]
+        assert images[1][10:12] == [141, 52]
