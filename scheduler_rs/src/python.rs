@@ -448,8 +448,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
                 "b" => 'b',
                 "c" => 'c',
                 "d" => 'd',
+                "e" => 'e',
                 _ => return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "address_forms[{key}] = {form:?}: expected 'a', 'b', 'c' or 'd'"
+                    "address_forms[{key}] = {form:?}: expected 'a', 'b', 'c', 'd' or 'e'"
                 ))),
             };
             if address_forms_map.insert(key, value).is_some() {
