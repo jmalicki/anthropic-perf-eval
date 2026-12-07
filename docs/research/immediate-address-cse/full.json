@@ -1,0 +1,190 @@
+{
+  "compiler_source": "00bc2604fa083d2e82edbc659684d50b77394915",
+  "arms": {
+    "protected_compact": {
+      "removed_pointer_definitions": 30,
+      "original": {
+        "kernel_sha256": "cb397d1f149313ec4d13ac9afc0515e680edbe91f8919c035963e5a8f04a56b9",
+        "cycles": 885,
+        "issued": {
+          "load": 1656,
+          "flow": 850,
+          "valu": 5282,
+          "alu": 10481,
+          "store": 95
+        },
+        "peak_live": 1221,
+        "arithmetic_lanes": 52737,
+        "visit_vloads": {
+          "3": 256,
+          "5": 256,
+          "6": 0,
+          "7": 256,
+          "8": 0,
+          "9": 256,
+          "10": 256
+        },
+        "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+      },
+      "reuse": {
+        "kernel_sha256": "7bf70ebbfc2eac88999829127bb41732eb360714fcb60a474c3e9607bd3f495c",
+        "cycles": 885,
+        "issued": {
+          "load": 1656,
+          "flow": 850,
+          "valu": 5284,
+          "alu": 10435,
+          "store": 95
+        },
+        "peak_live": 1243,
+        "arithmetic_lanes": 52707,
+        "visit_vloads": {
+          "3": 256,
+          "5": 256,
+          "6": 0,
+          "7": 256,
+          "8": 0,
+          "9": 256,
+          "10": 256
+        },
+        "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+      },
+      "tree_words_changed": 0
+    },
+    "relocated_compact": {
+      "removed_pointer_definitions": 48,
+      "original": {
+        "kernel_sha256": "3508b7e66786af2051a77a79ef25610eb584951717bde290454bc82678122731",
+        "cycles": 887,
+        "issued": {
+          "load": 1707,
+          "flow": 850,
+          "valu": 5296,
+          "alu": 10371,
+          "store": 95
+        },
+        "peak_live": 1217,
+        "arithmetic_lanes": 52739,
+        "visit_vloads": {
+          "6": 0,
+          "7": 256,
+          "8": 0,
+          "9": 256
+        }
+      },
+      "reuse": {
+        "kernel_sha256": "d5990f182cc4693de3a6549d128f1dece986493862d9b2fd29940952985ed475",
+        "cycles": 884,
+        "issued": {
+          "load": 1658,
+          "flow": 850,
+          "valu": 5278,
+          "alu": 10467,
+          "store": 95
+        },
+        "peak_live": 1243,
+        "arithmetic_lanes": 52691,
+        "visit_vloads": {
+          "6": 0,
+          "7": 256,
+          "8": 0,
+          "9": 256
+        }
+      },
+      "tree_words_changed": 384
+    },
+    "four_start_register_eight": {
+      "removed_pointer_definitions": 48,
+      "original": {
+        "kernel_sha256": "61c8eef930dbec44415a8372e9c0a7a66f6c5a0d6980dfa8397cf9d4b84dea03",
+        "cycles": 892,
+        "issued": {
+          "load": 1702,
+          "flow": 859,
+          "valu": 5323,
+          "alu": 10441,
+          "store": 111
+        },
+        "peak_live": 1309,
+        "arithmetic_lanes": 53025,
+        "visit_vloads": {
+          "6": 0,
+          "7": 256,
+          "8": 0,
+          "9": 256
+        }
+      },
+      "reuse": {
+        "kernel_sha256": "dc07405f7b99790af306d3e47d0aff9949703d093953fd052411d2b621bca9f2",
+        "cycles": 890,
+        "issued": {
+          "load": 1667,
+          "flow": 859,
+          "valu": 5315,
+          "alu": 10458,
+          "store": 111
+        },
+        "peak_live": 1299,
+        "arithmetic_lanes": 52978,
+        "visit_vloads": {
+          "6": 0,
+          "7": 256,
+          "8": 0,
+          "9": 256
+        }
+      },
+      "tree_words_changed": 384
+    },
+    "four_start_bank_eight": {
+      "removed_pointer_definitions": 56,
+      "original": {
+        "kernel_sha256": "10ae3002a4e65513c784e9545166714fe240cb299267f552eea9adf3d6216355",
+        "cycles": 1051,
+        "issued": {
+          "load": 1726,
+          "flow": 858,
+          "valu": 5583,
+          "alu": 8289,
+          "store": 399
+        },
+        "peak_live": 1310,
+        "arithmetic_lanes": 52953,
+        "visit_vloads": {
+          "6": 8,
+          "7": 264,
+          "8": 0,
+          "9": 256
+        }
+      },
+      "reuse": {
+        "kernel_sha256": "0a32a23910d7633e423a29b7fbc05321c27586cb90b0f686d8bb03ff6e7c2971",
+        "cycles": 1051,
+        "issued": {
+          "load": 1698,
+          "flow": 844,
+          "valu": 5553,
+          "alu": 8482,
+          "store": 399
+        },
+        "peak_live": 1307,
+        "arithmetic_lanes": 52906,
+        "visit_vloads": {
+          "6": 8,
+          "7": 264,
+          "8": 0,
+          "9": 256
+        }
+      },
+      "tree_words_changed": 384
+    }
+  },
+  "compiler_patch": "338427efb93c17fdc033442e36ef83234dfcc4b2",
+  "replayed_header_widths": [
+    7,
+    8
+  ],
+  "replayed_seeds": [
+    123,
+    9241
+  ]
+}

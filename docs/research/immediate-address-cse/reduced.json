@@ -1,0 +1,87 @@
+{
+  "direct": {
+    "original": {
+      "cycles": 3,
+      "bound": 3,
+      "chosen": "original",
+      "issues": {
+        "alu": 1,
+        "flow": 1,
+        "load": 2,
+        "store": 2
+      },
+      "branches": 0,
+      "deterministic_time": 1e-08,
+      "budget": 0.25
+    },
+    "reuse": {
+      "cycles": 3,
+      "bound": 3,
+      "chosen": "reuse",
+      "issues": {
+        "alu": 1,
+        "load": 2,
+        "store": 2
+      },
+      "branches": 0,
+      "deterministic_time": 1e-08,
+      "budget": 0.25
+    },
+    "open": {
+      "cycles": 3,
+      "bound": 3,
+      "chosen": "original",
+      "issues": {
+        "alu": 1,
+        "flow": 1,
+        "load": 2,
+        "store": 2
+      },
+      "branches": 14,
+      "deterministic_time": 1.0971599999999998e-05,
+      "budget": 0.25
+    }
+  },
+  "chained": {
+    "original": {
+      "cycles": 5,
+      "bound": 5,
+      "chosen": "original",
+      "issues": {
+        "alu": 1,
+        "flow": 3,
+        "load": 2,
+        "store": 2
+      },
+      "branches": 45,
+      "deterministic_time": 0.00023593439999999995,
+      "budget": 0.25
+    },
+    "reuse": {
+      "cycles": 3,
+      "bound": 3,
+      "chosen": "reuse",
+      "issues": {
+        "alu": 1,
+        "load": 2,
+        "store": 2
+      },
+      "branches": 0,
+      "deterministic_time": 1e-08,
+      "budget": 0.25
+    },
+    "open": {
+      "cycles": 3,
+      "bound": 3,
+      "chosen": "reuse",
+      "issues": {
+        "alu": 1,
+        "load": 2,
+        "store": 2
+      },
+      "branches": 31,
+      "deterministic_time": 2.6904600000000007e-05,
+      "budget": 0.25
+    }
+  }
+}
