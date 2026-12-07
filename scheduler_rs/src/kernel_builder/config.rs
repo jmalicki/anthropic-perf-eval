@@ -425,6 +425,10 @@ pub struct ProblemSpec {
     pub shallow_scratch_groups: Vec<usize>,
     /// Number of the twelve leaf muxes per user lowered to shared-delta FMAs.
     pub shallow_scratch_fma_leaves: usize,
+    /// Low path bits evaluated with a shared multilinear packet polynomial.
+    pub shallow_scratch_polynomial_bits: usize,
+    /// Evaluate leaves from the oldest path bit and finish with the latest bit.
+    pub shallow_scratch_polynomial_early: bool,
     /// Research, off by default: emit affine-packet-address's two inner selects and the
     /// window-flow pointer addend as shared-delta SelectChoices (flow or one multiply_add)
     /// instead of VSELECTs. Changes emission; they return under the alternative-group design.
@@ -500,6 +504,8 @@ impl Default for ProblemSpec {
             packet_family_exclude: Vec::new(),
             shallow_scratch_groups: Vec::new(),
             shallow_scratch_fma_leaves: 0,
+            shallow_scratch_polynomial_bits: 0,
+            shallow_scratch_polynomial_early: true,
             select_choice_forms: false,
             packet_address_reuse_prefix: None,
             packet_address_flow_bias: false,
@@ -1210,6 +1216,12 @@ impl ProblemSpec {
         }
         if let Some(g) = self.shallow_scratch_groups.iter().find(|&&g| !self.in_family(g)) {
             return Err(format!("shallow_scratch_groups names group {g}, which packet_family_exclude removes from the family"));
+        }
+        if !matches!(self.shallow_scratch_polynomial_bits, 0 | 2 | 3)
+            || (self.shallow_scratch_polynomial_bits != 0
+                && (self.shallow_scratch_groups.is_empty() || self.shallow_scratch_fma_leaves != 0))
+        {
+            return Err("terminal scratch polynomial needs two or three path bits, selected groups, and no leaf override".into());
         }
         if !self.shallow_scratch_groups.is_empty() {
             let last_visit = self.rounds.saturating_sub(1) / self.tree_height();
