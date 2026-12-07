@@ -91,9 +91,10 @@ checks. Its fixed settings reproduced its instruction tape byte-for-byte.
 
 The portfolio uses the fixed emitter for each palette, including mixed
 register and memory payload routes and scalar-assembled pointer packs. Lease
-validation starts at the first actual parent reader. A raw child retires its
-private scalar ADD copies. A child with XOR arms also pays the selected
-vector XOR. Only the four-store-per-lane parent reuses the child's address
+validation starts at the first actual parent reader. The projection credits the raw child’s private scalar ADD copies.
+When a later packet LOAD overwrites a source, the emitter can retain an ADD
+or create a capture, reducing the projected saving. The measured trials
+include these costs. A child with XOR arms also pays the selected vector XOR. Only the four-store-per-lane parent reuses the child's address
 select. The other parents consume the route in the child itself, so the
 source-order overlap projection charges one local issue position.
 
