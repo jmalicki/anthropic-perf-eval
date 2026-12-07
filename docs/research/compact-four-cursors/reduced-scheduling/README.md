@@ -25,17 +25,27 @@ The startup rows refer to the exact four native protos. They count paired shift 
 
 ## Reproduction
 
-Use the native compiler at `00bc2604fa083d2e82edbc659684d50b77394915` and the normal project Python environment. Run the following from the repository root with the compiler's native module on `PYTHONPATH`.
+The evidence branch carries the driver and receipts. The native producer and fixture are on the separate compiler branch. Start from this evidence checkout, then build and run in the exact producer worktree. The project build script uses the local C++ OR-Tools installation, with the prefix detected by the script or supplied through `ORTOOLS_PREFIX`.
 
 ```sh
-driver=docs/research/compact-four-cursors/reduced-scheduling/measure.py
-tuned=$(cat docs/research/compact-four-cursors/reduced-scheduling/tuned.json)
-python "$driver" reduced-greedy --options "$tuned"
+study_root=$(git rev-parse --show-toplevel)
+git fetch origin research/compact-four-r7
+reduced_tmp=$(mktemp -d)
+git worktree add --detach "$reduced_tmp/compiler" 00bc2604fa083d2e82edbc659684d50b77394915
+cd "$reduced_tmp/compiler"
+uv sync --locked
+./scripts/build_scheduler_rs.sh --features cpsat
+
+driver="$study_root/docs/research/compact-four-cursors/reduced-scheduling/measure.py"
+tuned=$(cat "$study_root/docs/research/compact-four-cursors/reduced-scheduling/tuned.json")
+PYTHONPATH=. uv run python "$driver" "$reduced_tmp/greedy-register" --mode greedy --mask 0 --options "$tuned"
 for mask in 0 1 2 3; do
-    python "$driver" "reduced-original-$mask" --mode cpsat --mask "$mask" --budget 0.25
-    python "$driver" "reduced-overlap-$mask" --mode cpsat --mask "$mask" --budget 0.25 --options "$tuned"
+    PYTHONPATH=. uv run python "$driver" "$reduced_tmp/original-$mask" --mode cpsat --mask "$mask" --budget 0.25
+    PYTHONPATH=. uv run python "$driver" "$reduced_tmp/overlap-$mask" --mode cpsat --mask "$mask" --budget 0.25 --options "$tuned"
 done
 ```
+
+The standalone command emits the verified **380-cycle** register tape. The `overlap-0` command runs native CP-SAT and emits the verified **381-cycle** register tape. The checked physical tape digests are `8e63609319a17f51204385a09617a1d170f176e3adb7585c3447d72385e83500` and `cd8323098d95d9420c52226ac38584e909357a5a7762c652f4b5b11d77cf1432`, respectively. The driver prints the digests only after the typed dataflow and dual-ABI leaf-cover checks pass. The `original-*` and `overlap-*` folders also contain the native model exports.
 
 The exact native exports can also be passed to the endpoint proof driver from [#898](https://github.com/jmalicki/anthropic-perf-eval/pull/898). For the tighter register certificate, use `--window 368 5 2 --budget 2`. The matched register formulation check applied the earlier `--window 366 3 2 --window 367 4 2 --window 368 5 2 --budget 0.5` batch.
 
