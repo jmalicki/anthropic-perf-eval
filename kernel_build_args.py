@@ -157,6 +157,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_linearization_level", "linearization_level"),
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
+    ("cpsat_vector_literal_splats", "vector_literal_splats"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
     ("cpsat_factored_shallow_addresses", "factored_shallow_addresses"),
     ("cpsat_cursor_mask_choice", "cursor_mask_choice"),
@@ -1118,6 +1119,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "LP relaxations and cuts of cumulatives; see docs/CPSAT_CONFIG_ABLATION.md.")
     group.add_argument("--cpsat-probing-level", type=int, choices=[0, 1, 2, 3], default=None,
                        help="CP-SAT cp_model_probing_level (default: 2)")
+    group.add_argument("--cpsat-vector-literal-splats", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer CP-SAT per-lane LOAD or FLOW materialization of proven constant vectors")
     group.add_argument("--cpsat-select-precedence-pairs", action=argparse.BooleanOptionalAction, default=None,
                        help="Add implied guarded pairwise precedence rows for select latency (default: off).")
     group.add_argument("--cpsat-issue-hint-target", type=_issue_hint_target, default=None,

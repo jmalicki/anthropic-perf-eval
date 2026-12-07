@@ -693,6 +693,9 @@ impl<'a> ScheduledTimes<'a> {
 
     /// First write of the result: earliest lane when shifted, else the cycle.
     pub(crate) fn first_write(&self, idx: usize) -> i32 {
+        if let Some(splat) = &self.ops[idx].vector_literal_splat {
+            return splat.lanes.iter().map(|&(_, cycle)| cycle).min().unwrap_or(self.cycle(idx));
+        }
         self.lanes(idx).and_then(|l| l.iter().min().copied()).unwrap_or(self.cycle(idx))
     }
 

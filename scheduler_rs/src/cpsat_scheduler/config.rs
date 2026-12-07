@@ -343,6 +343,8 @@ pub enum IssueHintTarget {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CpsatTuning {
+    /// Let proven scalar literals materialize directly into their vector lanes.
+    pub vector_literal_splats: bool,
     /// `num_workers` (default 8). Ignored (forced to 1) when the solve stops at the first solution.
     pub workers: i32,
     /// `interleave_search` (default true): deterministic round-robin of subsolvers. OR-Tools
@@ -571,6 +573,7 @@ impl ChoiceRestrictions {
 impl Default for CpsatTuning {
     fn default() -> Self {
         Self {
+            vector_literal_splats: false,
             workers: 8,
             interleave_search: true,
             subsolvers: Vec::new(),
