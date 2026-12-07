@@ -12,6 +12,7 @@ use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 use super::constant_proofs::authentic_constant_words;
 use super::graph::SsaGraph;
 use super::report::{dce_counts, RuleReport};
+use super::supplied_affine_select::constant_producers;
 use super::surgery::Surgery;
 use super::values::ValueFacts;
 
@@ -444,6 +445,26 @@ fn offer_joins(
     {
         return Err("affine bit join would remove original VALU shift choices".into());
     }
+    let named_sources = constant_producers(&graph);
+    // ConstChoice alternatives bind each exact tag to the first op in the
+    // original prefix. A later broadcast's duplicate tag is dead metadata
+    // if that same scalar supplier remains present in every implementation.
+    // Model extraction and physical lowering keep the supplier's original ID.
+    let can_remove_tag = |op: &SsaOp, tag| {
+        late_first
+            && op.engine == Engine::Valu
+            && op.opcode == Opcode::Vbroadcast
+            && op.dest.is_some_and(|dest| dest.is_vector())
+            && matches!(op.srcs.as_slice(), [Operand::VReg(source)] if source.is_scalar())
+            && named_sources.get(&tag).is_some_and(|source| {
+                source.id != op.id
+                    && source
+                        .dest
+                        .filter(VReg::is_scalar)
+                        .and_then(|v| graph.def_index(v))
+                        .is_some_and(|i| expansion.ops[i].id == source.id && expansion.optional[i].is_none())
+            })
+    };
     if let Some((_, op)) = expansion.optional.iter().zip(&expansion.ops).find(|(presence, op)| {
         presence.is_some()
             && !previously_optional.contains(&op.id)
@@ -458,7 +479,7 @@ fn offer_joins(
                 || op.sub_temp_vreg.is_some()
                 || op.select_choice_parent.is_some()
                 || op.vector_const_alternatives.is_some()
-                || op.produces_constant.is_some()
+                || op.produces_constant.is_some_and(|tag| !can_remove_tag(op, tag))
                 || op.packet_address_alternative
                 || !op.mem_deps.is_empty()
                 || !op.vselect_only_deps.is_empty()
@@ -938,6 +959,44 @@ mod tests {
         let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
         assert!(ancestors(&ctx.ops, &graph, &by_id, root, false).contains(&by_id[&id]));
         assert!(!ancestors(&ctx.ops, &graph, &by_id, root, true).contains(&by_id[&id]));
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn full_bias_can_retire_only_a_non_authoritative_broadcast_tag() {
+        let fixture_with_tag = |scalar_tag: bool| {
+            let mut ctx = fixture(1, true, false, true);
+            // This control isolates first-tag identity from named ALU menus.
+            for op in &mut ctx.ops {
+                if let Some(menu) = &mut op.const_alternatives {
+                    menu.truncate(2);
+                }
+                if !scalar_tag && op.opcode == Opcode::ConstChoice && op.produces_constant == Some(4) {
+                    op.produces_constant = None;
+                }
+            }
+            let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
+            assert!(authentic_constant_words(&graph, ctx.zero_vreg));
+            let scalar =
+                ctx.ops.iter().position(|op| op.opcode == Opcode::ConstChoice && op.srcs == [Operand::Imm(4)]).unwrap();
+            let broadcast = ctx
+                .ops
+                .iter()
+                .position(|op| op.opcode == Opcode::Vbroadcast && op.produces_constant == Some(4))
+                .unwrap();
+            (ctx, scalar, broadcast)
+        };
+
+        let (mut good, scalar, broadcast) = fixture_with_tag(true);
+        assert_eq!(offer_full_bias(&mut good, 0, &[]).unwrap(), 1);
+        let root = |op: &SsaOp| op.engine == Engine::Store;
+        let exp = Expansion::build(&good.ops, &good.alt_groups, &root, Some(&good.vector_group_lanes)).unwrap();
+        assert!(exp.optional[scalar].is_none());
+        assert!(exp.optional[broadcast].is_some());
+
+        let (mut first_is_vector, _, _) = fixture_with_tag(false);
+        assert!(offer_full_bias(&mut first_is_vector, 0, &[]).unwrap_err().contains("with an effect or shifted hint"));
+        assert!(first_is_vector.alt_groups.is_empty());
     }
 
     #[test]
