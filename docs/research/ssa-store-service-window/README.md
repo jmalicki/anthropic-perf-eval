@@ -9,6 +9,8 @@ The ordinary layout chooser's soft-window finalist scores 877 and emits a 983-cy
 | Fixed finalist, selected mux cohort | 942 | 620 | 707 | 713 | 708 |
 | Typed control, selected mux cohort | 886 | 684 | 771 | 777 | 772 |
 
+The latest two-bit path reranking scores its finalists 881 and 878, and emits 942 and 988 cycles. Independent extraction on those exact new graphs again gives STORE floors 713 and 897, at the same release and drain. The two hashes and component counts are in `path-measured.jsonl`.
+
 The third column drops all memory dependencies. The fourth retains an edge from a store to its reload and the downstream consumers. The last two columns also retain applicable memory write hazards. The region-local column discards every edge incident on a global operation or a different group. Each entry is a lower bound for the same STORE port. The 939-cycle tape in the companion study physically retimes the 942-cycle native program. It is a different scheduling family.
 
 ## Conditional price
