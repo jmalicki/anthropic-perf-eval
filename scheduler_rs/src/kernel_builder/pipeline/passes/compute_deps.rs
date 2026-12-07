@@ -6,7 +6,7 @@
 use crate::kernel_builder::barrier_elision::{count_barriers, elide_barriers};
 use crate::kernel_builder::config::GreedyBarrierMode;
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
-use crate::kernel_builder::memory_contract::check_store_legality;
+use crate::kernel_builder::memory_contract::check_store_legality_with_groups;
 use crate::kernel_builder::memory_deps::{
     add_barrier_dependencies, compute_memory_dependencies_with_sinks, order_tied_stores,
 };
@@ -45,7 +45,7 @@ impl Pass for ComputeDependenciesPass {
         };
         compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, vgl);
         if let Some(c) = &ctx.memory_contract {
-            check_store_legality(&ctx.ops, &c.contract, c.regions.as_ref())?;
+            check_store_legality_with_groups(&ctx.ops, &c.contract, c.regions.as_ref(), &ctx.vector_group_lanes)?;
         }
         // Memory edges are filtered against data paths only, before the barrier edges are
         // added: barriers are elided before CP-SAT, so they cannot be what implies an edge.

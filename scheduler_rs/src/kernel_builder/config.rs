@@ -1773,6 +1773,13 @@ impl ProblemSpec {
             {
                 return Err("reverse_rows needs a linear record band without shared, outward anchor fields, or restored setup".into());
             }
+            if record.restore_from_fields && (!record.restore_after_lookup || record.fields.len() != 3
+                || record.reverse_rows || record.shared.is_some() || record.anchor.is_some() || record.stride.is_some()) {
+                return Err("inverse restore requires an early restored dense three-field packet".into());
+            }
+            if record.restore_after_lookup && !record.tree_resident_restore {
+                return Err("restore_after_lookup requires a restored tree-resident packet".into());
+            }
             if record.tree_resident_restore && record.tree_resident.is_none() {
                 return Err("tree_resident_restore needs a tree_resident packet".into());
             }
@@ -1898,7 +1905,7 @@ impl ProblemSpec {
                     }
                     if anchor.coupled_child {
                         let strided = (0..self.rounds).any(|round| self.round_depth(round) == record.depth
-                            && (0..self.n_groups()).any(|g| record.uses_group(g)
+                            && (0..self.n_groups()).any(|g| record.anchor_banks.iter().any(|bank| bank.users.contains(&g))
                                 && self.packet_strided_parity(round + 1, g).is_some()));
                         if !anchor.per_descendant || record.fields != [6, 0, 1] || anchor.field != 2
                             || record.lookbehind || strided || anchor.scalar_descendant_select
@@ -1970,7 +1977,7 @@ impl ProblemSpec {
                 return Err(format!("packet anchor bank at depth {} needs leading half or descendant anchors", record.depth));
             };
             if anchor.per_descendant {
-                let table = record.table(self.batch_size);
+                let table = self.packet_table(record);
                 let shift = if record.anchor_banks.iter().all(|bank| bank.demanded_views) {
                     0
                 } else if anchor.coupled_child { 4 } else { 2 };
@@ -1998,7 +2005,7 @@ impl ProblemSpec {
                 for offset in std::iter::once(bank.offset).chain(child) {
                     let backing = MemLocation::block(MemRegion::Values, offset as i64, width as u32);
                     let packet_observer = self.packet_records.iter().any(|reader| {
-                        let table = reader.table(self.batch_size);
+                        let table = self.packet_table(reader);
                         let input = MemLocation::block(table.region, table.offset as i64, table.input_words() as u32);
                         input.may_alias(&backing) || table.read_location().may_alias(&backing)
                             || table.shared.is_some_and(|layout| table.shared_read_location(layout).may_alias(&backing))

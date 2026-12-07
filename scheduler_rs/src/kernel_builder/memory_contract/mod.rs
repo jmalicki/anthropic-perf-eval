@@ -182,6 +182,7 @@ struct WordHistory<'a> {
     ops: &'a [SsaOp],
     definitions: &'a Definitions,
     stores: &'a [usize],
+    aliases: &'a HashMap<(VReg, u32), Option<(VReg, u32)>>,
 }
 
 impl WordHistory<'_> {
@@ -195,6 +196,7 @@ impl WordHistory<'_> {
                 continue;
             }
             let lane = fixed_lane(access, word)?;
+            if op.vstore_view.is_some() || op.vstore_padding != 0 { return None; }
             let value = op.srcs.get(1)?.as_vreg()?;
             if access_width(op.opcode, value) != Some(access.width) {
                 return None;
@@ -211,6 +213,10 @@ impl WordHistory<'_> {
     fn value(&self, value: VReg, lane: u32, before: usize, depth: usize) -> Option<Content> {
         if depth > 64 {
             return None;
+        }
+        if let Some(target) = self.aliases.get(&(value, lane)) {
+            let (reg, pos) = (*target)?;
+            return self.value(reg, pos, before, depth + 1);
         }
         let opaque = || Some(BTreeSet::from([Atom::Value(value, lane)]));
         let Some(definition) = self.definitions.get(&value) else {
@@ -263,6 +269,12 @@ impl WordHistory<'_> {
 /// Reject a store that can leave a preserved region changed (or touch one that allows no
 /// borrow). Run on the finished program (after transforms), in program order.
 pub fn check_store_legality(ops: &[SsaOp], contract: &MemoryContract, map: &dyn RegionMap) -> Result<(), String> {
+    check_store_legality_with_groups(ops, contract, map, &HashMap::new())
+}
+
+pub(crate) fn check_store_legality_with_groups(
+    ops: &[SsaOp], contract: &MemoryContract, map: &dyn RegionMap, groups: &HashMap<VReg, Vec<VReg>>,
+) -> Result<(), String> {
     if contract.problem != map.problem() {
         return Err(format!("memory contract is for problem '{}', the program's regions are '{}'",
                            contract.problem, map.problem()));
@@ -285,6 +297,7 @@ pub fn check_store_legality(ops: &[SsaOp], contract: &MemoryContract, map: &dyn 
     let mut definitions = None;
     let mut stores = None;
     let mut restored = HashMap::new();
+    let mut aliases = None;
     for op in ops.iter() {
         if !op.writes_memory() {
             continue;
@@ -314,7 +327,26 @@ pub fn check_store_legality(ops: &[SsaOp], contract: &MemoryContract, map: &dyn 
             let stores = stores.get_or_insert_with(|| {
                 ops.iter().enumerate().filter_map(|(index, op)| op.writes_memory().then_some(index)).collect::<Vec<_>>()
             });
-            let history = WordHistory { ops, definitions, stores };
+            let aliases = aliases.get_or_insert_with(|| {
+                let mut result = HashMap::new();
+                for (&group, lanes) in groups {
+                    if !group.is_vector() || lanes.len() != VLEN || lanes.iter().any(|lane| !lane.is_scalar()) {
+                        continue;
+                    }
+                    for (pos, &lane) in lanes.iter().enumerate() {
+                        let vector = (group, pos as u32);
+                        let scalar = (lane, 0);
+                        let (from, to) = if definitions.contains_key(&group) {
+                            (scalar, (!definitions.contains_key(&lane)).then_some(vector))
+                        } else {
+                            (vector, Some(scalar))
+                        };
+                        result.entry(from).and_modify(|prior| *prior = None).or_insert(to);
+                    }
+                }
+                result
+            });
+            let history = WordHistory { ops, definitions, stores, aliases };
             if *restored.entry(loc).or_insert_with(|| history.restores_entry(loc)) {
                 continue;
             }

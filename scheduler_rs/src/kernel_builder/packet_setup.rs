@@ -379,6 +379,13 @@ pub struct PacketRecord {
     /// Restore the original contiguous source blocks after the final packet visit.
     #[serde(default)]
     pub tree_resident_restore: bool,
+    /// Restore a borrowed contiguous table immediately after its last parent lookup.
+    #[serde(default)]
+    pub restore_after_lookup: bool,
+    /// Invert a dense three-field packet from its current contents instead of keeping setup snapshots.
+    #[serde(default)]
+    pub restore_from_fields: bool,
+
     /// Users of this table continue two levels down with a pointer computed from the record's
     /// address instead of the index: `forest_p + node` from `p - 2 b_d - b_{d+1} + K`. Needs a
     /// 4-word stride (heap-ordered records make the offset independent of the node) and a raw
@@ -778,6 +785,9 @@ impl SsaTickTockKernelBuilder {
         }
         let memory_ops: Vec<_> = ops.iter().filter_map(|op| op.mem_loc.map(|loc| (op, loc))).collect();
         for (readers, begin, end) in borrows {
+            let inverse = self.config.spec.packet_records.iter().any(|record| record.restore_from_fields
+                && self.config.spec.packet_table(record).offset == begin);
+
             for offset in (begin..end).step_by(VLEN) {
                 let block = MemLocation::block(MemRegion::Tree, offset as i64, VLEN as u32);
                 let accesses: Vec<_> = memory_ops.iter().filter(|(_, loc)| loc.may_alias(&block)).collect();
@@ -790,20 +800,26 @@ impl SsaTickTockKernelBuilder {
                 let [Operand::VReg(address), Operand::VReg(saved)] = restore.0.srcs.as_slice() else {
                     return Err(format!("tree packet restore {} has invalid operands", restore.0.id));
                 };
-                let Some((save, _)) = accesses.iter().find(|(op, loc)| {
-                    *loc == block && op.opcode == Opcode::Vload && op.dest == Some(*saved)
-                        && op.srcs.as_slice() == [Operand::VReg(*address)]
-                }) else {
-                    return Err(format!("tree packet restore {} has no matching save", restore.0.id));
+                let save = if inverse {
+                    let readbacks: Vec<_> = accesses.iter().filter(|(op, loc)| {
+                        *loc == block && op.opcode == Opcode::Vload && write.0.id < op.id && op.id < restore.0.id
+                            && op.srcs.as_slice() == [Operand::VReg(*address)]
+                    }).collect();
+                    if readbacks.len() != 1 {
+                        return Err(format!("tree packet block {offset} needs exactly one inverse readback"));
+                    }
+                    accesses.iter().find(|(op, loc)| *loc == block && op.opcode == Opcode::Vload && op.id < write.0.id)
+                } else {
+                    accesses.iter().find(|(op, loc)| *loc == block && op.opcode == Opcode::Vload
+                        && op.dest == Some(*saved) && op.srcs.as_slice() == [Operand::VReg(*address)])
                 };
-                if save.id >= write.0.id {
-                    return Err(format!("tree packet save {} must precede staging", save.id));
-                }
+                let Some((save, _)) = save else { return Err(format!("tree packet restore {} has no matching save", restore.0.id)); };
+                if save.id >= write.0.id { return Err(format!("tree packet save {} must precede staging", save.id)); }
                 for &(op, loc) in &accesses {
                     let in_metadata = write.0.id < op.id && op.id < restore.0.id;
                     let metadata_reader = readers.contains(loc) && op.opcode == Opcode::Vload;
                     if (metadata_reader && !in_metadata)
-                        || (in_metadata && !metadata_reader)
+                        || (in_metadata && !metadata_reader && !(inverse && *loc == block && op.opcode == Opcode::Vload))
                         || (save.id < op.id && op.id < write.0.id && op.writes_memory())
                     {
                         return Err(format!("tree packet block {offset} overlaps observer {} ({})",
@@ -1115,6 +1131,30 @@ impl SsaTickTockKernelBuilder {
             self.emit.emit_vstore(address, packet_block);
         }
         saved
+    }
+
+    pub(super) fn restore_packet_fields(&mut self, table: PacketTable) {
+        let mut addresses = Vec::new();
+        let mut packet_words = Vec::new();
+        self.read_packet_heap(table, |builder, offset, address, block| {
+            addresses.push((offset, address));
+            packet_words.extend(builder.emit.decompose_vector(block));
+        });
+        let mut heap = vec![self.zero_vreg.unwrap(); packet_words.len()];
+        for row in 0..table.parents() {
+            for role in 0..3 {
+                heap[table.heap_offset(row, role)] = packet_words[row * 3 + table.field(role)];
+            }
+        }
+        let tag = self.ctx.stage5_xor_s.unwrap();
+        for ((offset, address), words) in addresses.into_iter().zip(heap.chunks_exact(VLEN)) {
+            let (payload, lanes) = self.emit.fresh_vector_group();
+            for (&word, lane) in words.iter().zip(lanes) {
+                self.emit.emit_alu_into(Opcode::Xor, word, tag, lane);
+            }
+            self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Tree, offset as i64, VLEN as u32));
+            self.emit.emit_vstore(address, payload);
+        }
     }
 
     pub(super) fn emit_tree_packet_restore(&mut self, saved: Vec<(usize, VReg, VReg)>) {

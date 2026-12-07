@@ -85,6 +85,7 @@ impl SsaTickTockKernelBuilder {
         let record_tables: Vec<_> = self.config.spec.packet_records.iter()
             .map(|record| self.config.spec.packet_table(record)).collect();
         let mut tree_restores = std::collections::BTreeMap::<usize, Vec<_>>::new();
+        let mut inverse_restores = std::collections::BTreeMap::<usize, Vec<_>>::new();
         let mut final_tree_restores = Vec::new();
         if self.config.spec.two_hop_stored_prefix() {
             let saved = self.emit_stored_prefix_setup(&record_tables);
@@ -95,7 +96,17 @@ impl SsaTickTockKernelBuilder {
             for table in record_tables {
                 let saved = self.emit_packet_setup(table);
                 if table.tree_resident_restore {
-                    final_tree_restores.extend(saved);
+                    let record = self.config.spec.packet_records.iter().find(|r| r.depth == table.depth).expect("restored record");
+                    let early = record.restore_after_lookup.then(|| {
+                        (0..self.config.spec.rounds).rfind(|&r| self.config.spec.round_depth(r) == table.depth)
+                    }).flatten().map(|last| last + 1).filter(|&r| r < self.config.spec.rounds);
+                    if record.restore_from_fields {
+                        inverse_restores.entry(early.unwrap_or(self.config.spec.rounds)).or_default().push(table);
+                    } else if let Some(round) = early {
+                        tree_restores.entry(round).or_default().extend(saved);
+                    } else {
+                        final_tree_restores.extend(saved);
+                    }
                 } else if let Some(round) = table.restore_round() {
                     tree_restores.entry(round).or_default().extend(saved);
                 }
@@ -113,6 +124,10 @@ impl SsaTickTockKernelBuilder {
         for rnd in 0..self.config.spec.rounds {
             let is_last_round = rnd == self.config.spec.rounds - 1;
             self.emit.set_round_context(rnd, tree_depth);
+            if let Some(tables) = inverse_restores.remove(&rnd) {
+                self.emit.set_phase(EmissionPhase::LoadData);
+                for table in tables { self.restore_packet_fields(table); }
+            }
             if let Some(saved) = tree_restores.remove(&rnd) {
                 self.emit.set_phase(EmissionPhase::LoadData);
                 self.emit_tree_packet_restore(saved);
@@ -141,6 +156,10 @@ impl SsaTickTockKernelBuilder {
             }
         }
 
+        for tables in inverse_restores.into_values() {
+            self.emit.set_phase(EmissionPhase::LoadData);
+            for table in tables { self.restore_packet_fields(table); }
+        }
         if self.config.spec.encoded_gather_in_place {
             self.emit.clear_round_context();
             // Restore the protected tree, reloading the encoded blocks so no
