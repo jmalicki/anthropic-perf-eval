@@ -1,0 +1,179 @@
+{
+  "compiler_commit": "1db82057a536e74584c40e87c2f48a0612342207",
+  "emission_plan_sha256": "1427d4601aa2dcbdc7402e5b2015b4fa6ae981a1bbec1887511d9a3f65f2a191",
+  "fixed": {
+    "baseline": {
+      "cycles": 888,
+      "first": 181,
+      "floor": 888,
+      "instruction_sha256": "afe2e6cf873d1492aef727473702b166443977d365d5a4031a7cba89f31b2554",
+      "issues": 2779,
+      "last": 643,
+      "members_still_inside": 0,
+      "opcodes": {
+        "&": 184,
+        "-": 19,
+        ">>": 395,
+        "^": 957,
+        "multiply_add": 1224
+      },
+      "pooled_arithmetic_lanes": 52999,
+      "ports": {
+        "alu": 10575,
+        "flow": 860,
+        "load": 1672,
+        "store": 1279,
+        "valu": 5303
+      },
+      "relaxed_fixed_floor": 886,
+      "removed_scratch_ordering_edges": 77338,
+      "slots": 2778,
+      "target": 887
+    },
+    "terminal": {
+      "cycles": 952,
+      "first": 417,
+      "floor": 952,
+      "instruction_sha256": "f87d6bda6bb1f9d5ff347a890c53a213ca669e6a34e26e98aacff718316df299",
+      "issues": 2821,
+      "last": 886,
+      "members_still_inside": 0,
+      "opcodes": {
+        "&": 146,
+        "-": 16,
+        ">>": 398,
+        "^": 1032,
+        "multiply_add": 1205,
+        "vbroadcast": 24
+      },
+      "pooled_arithmetic_lanes": 53555,
+      "ports": {
+        "alu": 9371,
+        "flow": 880,
+        "load": 1640,
+        "store": 1279,
+        "valu": 5523
+      },
+      "relaxed_fixed_floor": 923,
+      "removed_scratch_ordering_edges": 62801,
+      "slots": 2820,
+      "target": 951
+    }
+  },
+  "native": {
+    "baseline": {
+      "capacity_floor": 884,
+      "constraints": 409470,
+      "native_arithmetic_window": {
+        "capacity_per_tick": 60,
+        "common_work": 52991,
+        "conditional_price_counts": {},
+        "finish_lag": 2,
+        "release": 1
+      },
+      "projected_floor": 886,
+      "raw_fixed_window_arithmetic": {
+        "capacity_per_tick": 60,
+        "common_work": 0,
+        "conditional_price_counts": {},
+        "finish_lag": 244,
+        "release": 181
+      },
+      "raw_fixed_window_valu": {
+        "capacity_per_tick": 6,
+        "common_work": 0,
+        "conditional_price_counts": {},
+        "finish_lag": 244,
+        "release": 181
+      },
+      "sha256": "dd1bc42eec73d567ebc97eb1f2e2894837d37ab58fb8fa59cc66a51b7068ed4a",
+      "variables": 74751,
+      "verified_native_hint": 907
+    },
+    "terminal": {
+      "capacity_floor": 893,
+      "constraints": 410050,
+      "native_arithmetic_window": {
+        "capacity_per_tick": 60,
+        "common_work": 53547,
+        "conditional_price_counts": {},
+        "finish_lag": 2,
+        "release": 1
+      },
+      "projected_floor": 895,
+      "raw_fixed_window_arithmetic": {
+        "capacity_per_tick": 60,
+        "common_work": 0,
+        "conditional_price_counts": {},
+        "finish_lag": 65,
+        "release": 417
+      },
+      "raw_fixed_window_valu": {
+        "capacity_per_tick": 6,
+        "common_work": 0,
+        "conditional_price_counts": {},
+        "finish_lag": 65,
+        "release": 417
+      },
+      "sha256": "5b609ccc59b611950c3500a1e575831adbac0e040bc1648ce6e822c13141757d",
+      "variables": 74907,
+      "verified_native_hint": 921
+    }
+  },
+  "reduced": {
+    "fixed-valu": {
+      "bound": 4,
+      "cycles": 4,
+      "deterministic_time": 5.305e-06,
+      "scalar": false
+    },
+    "open": {
+      "bound": 3,
+      "cycles": 3,
+      "deterministic_time": 5.82e-07,
+      "scalar": true
+    },
+    "open-priced": {
+      "bound": 3,
+      "cycles": 3,
+      "deterministic_time": 5.8892e-06,
+      "scalar": true
+    }
+  },
+  "terminal_native_replay": {
+    "cycles": 921,
+    "instruction_sha256": "89cba0b2936e6ca81db87d229d3caee4a068dc1225e96cba74edf582b5d96bac",
+    "max_addr": 1515,
+    "peak_live": 1472,
+    "pooled_arithmetic_lanes": 53555,
+    "ports": {
+      "alu": 9635,
+      "flow": 880,
+      "load": 1640,
+      "store": 1279,
+      "valu": 5490
+    },
+    "samples": [
+      {
+        "cycles": 921,
+        "layout": "problem",
+        "seed": 123
+      },
+      {
+        "cycles": 921,
+        "layout": "problem",
+        "seed": 9241
+      },
+      {
+        "cycles": 921,
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123
+      },
+      {
+        "cycles": 921,
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241
+      }
+    ]
+  }
+}

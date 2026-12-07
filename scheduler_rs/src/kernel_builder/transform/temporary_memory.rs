@@ -167,6 +167,50 @@ impl TemporaryMemory {
         Ok(Self { layout, accesses, op_count: program.ops.len(), infer_bounds })
     }
 
+    /// Verify that a fixed packet may be saved and overwritten between two original ops.
+    /// The caller must emit the save and matching restore around every temporary access.
+    /// The address supplier, if present, is an original read that every inserted store
+    /// already depends on by a mandatory data edge.
+    pub(super) fn check_snapshot(
+        &self,
+        backing: MemLocation,
+        address_supplier: Option<usize>,
+    ) -> Result<(), Rejection> {
+        let MemOffset::Const(offset) = backing.offset else {
+            return Err(Rejection("snapshot requires a fixed packet".into()));
+        };
+        let address = Address { word: self.layout.tree_word, offset };
+        let width = i64::from(backing.width);
+        if backing.region != MemRegion::Tree || width != VLEN as i64 || !self.layout.located(address, width) {
+            return Err(Rejection("snapshot packet exceeds the tree".into()));
+        }
+        let start =
+            self.layout.relative_to_indices(address).ok_or_else(|| Rejection("unbounded tree packet".into()))?;
+        let bank = start..start + width;
+        let tree_start = -self.layout.n_nodes.unwrap();
+        for access in &self.accesses {
+            // A possible trap can expose the Tree while staged data is resident.
+            let Some(physical) = access.physical.as_ref() else {
+                return Err(Rejection(format!("op {} has a possible out-of-bounds memory access", access.index)));
+            };
+            // A store to any header word can invalidate another proven array address.
+            if access.writes && physical.start < tree_start {
+                return Err(Rejection(format!("op {} may write outside the problem arrays", access.index)));
+            }
+            if !access.writes && address_supplier == Some(access.index) {
+                continue;
+            }
+            if !self.checked_footprint(access, backing, &bank) {
+                return Err(Rejection(format!(
+                    "op {} ({}) has no proven footprint for an access that could overlap the snapshot",
+                    access.index,
+                    access.opcode.as_str()
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn has_checked_addresses(&self) -> bool {
         self.infer_bounds
     }

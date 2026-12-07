@@ -1,0 +1,245 @@
+{
+  "ssa_sha256": "223cdc2f2ba31b22ae06508f7117579a18b08062ff258d45afabf5d746bb4e10",
+  "kernel_sha256": "60f8f2cc2f33750e479681a719ea42aba96dbcf7424dbde320a8732b5b2782de",
+  "target": 860,
+  "arithmetic_lanes_per_tick": 60,
+  "solver_budget": 2,
+  "discovered_by_round": {
+    "3": 8,
+    "14": 8
+  },
+  "address_groups_by_round": {
+    "5": 32,
+    "7": 0,
+    "9": 32
+  },
+  "memory": [
+    {
+      "header_pointers": [
+        8,
+        2055,
+        2311
+      ],
+      "fixed_store_word_events": 856,
+      "disjoint_conditional_store_word_events": 864,
+      "rejected": {
+        "address does not depend on three direct Boolean keys": 128,
+        "child fields do not share one demanded packet port": 48
+      }
+    },
+    {
+      "header_pointers": [
+        7,
+        2054,
+        2310
+      ],
+      "fixed_store_word_events": 856,
+      "disjoint_conditional_store_word_events": 864,
+      "rejected": {
+        "address does not depend on three direct Boolean keys": 128,
+        "child fields do not share one demanded packet port": 48
+      }
+    }
+  ],
+  "scopes": [
+    {
+      "free_shallow": false,
+      "free_address_rounds": [],
+      "lanes": 52999,
+      "floor": 884,
+      "replacement_lane_budget": -1399,
+      "live_issues": {
+        "alu": 10575,
+        "flow": 860,
+        "load": 1672,
+        "store": 1279,
+        "valu": 5303
+      }
+    },
+    {
+      "free_shallow": false,
+      "free_address_rounds": [
+        5
+      ],
+      "lanes": 52196,
+      "floor": 870,
+      "replacement_lane_budget": -596,
+      "live_issues": {
+        "alu": 10524,
+        "flow": 827,
+        "load": 1669,
+        "store": 1279,
+        "valu": 5209
+      }
+    },
+    {
+      "free_shallow": false,
+      "free_address_rounds": [
+        9
+      ],
+      "lanes": 52487,
+      "floor": 875,
+      "replacement_lane_budget": -887,
+      "live_issues": {
+        "alu": 10559,
+        "flow": 828,
+        "load": 1672,
+        "store": 1279,
+        "valu": 5241
+      }
+    },
+    {
+      "free_shallow": false,
+      "free_address_rounds": [
+        5,
+        9
+      ],
+      "lanes": 51684,
+      "floor": 862,
+      "replacement_lane_budget": -84,
+      "live_issues": {
+        "alu": 10508,
+        "flow": 795,
+        "load": 1669,
+        "store": 1279,
+        "valu": 5147
+      }
+    },
+    {
+      "free_shallow": true,
+      "free_address_rounds": [],
+      "lanes": 52807,
+      "floor": 881,
+      "replacement_lane_budget": -1207,
+      "live_issues": {
+        "alu": 10447,
+        "flow": 804,
+        "load": 1544,
+        "store": 1279,
+        "valu": 5295
+      }
+    },
+    {
+      "free_shallow": true,
+      "free_address_rounds": [
+        5
+      ],
+      "lanes": 51932,
+      "floor": 866,
+      "replacement_lane_budget": -332,
+      "live_issues": {
+        "alu": 10396,
+        "flow": 748,
+        "load": 1541,
+        "store": 1279,
+        "valu": 5192
+      }
+    },
+    {
+      "free_shallow": true,
+      "free_address_rounds": [
+        9
+      ],
+      "lanes": 52295,
+      "floor": 872,
+      "replacement_lane_budget": -695,
+      "live_issues": {
+        "alu": 10431,
+        "flow": 772,
+        "load": 1544,
+        "store": 1279,
+        "valu": 5233
+      }
+    },
+    {
+      "free_shallow": true,
+      "free_address_rounds": [
+        5,
+        9
+      ],
+      "lanes": 51420,
+      "floor": 857,
+      "replacement_lane_budget": 180,
+      "live_issues": {
+        "alu": 10380,
+        "flow": 716,
+        "load": 1541,
+        "store": 1279,
+        "valu": 5130
+      }
+    }
+  ],
+  "frontiers": [
+    {
+      "other_free_rounds": [
+        9
+      ],
+      "round": 5,
+      "status": "OPTIMAL",
+      "minimum_groups": 26,
+      "witness": [
+        0,
+        4,
+        5,
+        6,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        29,
+        30,
+        31
+      ],
+      "remaining_lanes": 51599,
+      "deterministic_time": 0.00023408662776002546
+    },
+    {
+      "other_free_rounds": [
+        5
+      ],
+      "round": 9,
+      "status": "OPTIMAL",
+      "minimum_groups": 21,
+      "witness": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "remaining_lanes": 51596,
+      "deterministic_time": 1e-08
+    }
+  ]
+}

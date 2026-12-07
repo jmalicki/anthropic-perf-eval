@@ -119,6 +119,24 @@ impl Bound {
         Self::with_offsets(base, first.min(last), first.max(last), step.abs())
     }
 
+    /// Scale by each possible word of a small strided factor. Restricting
+    /// enumeration limits analysis work; unknown products stay unproved.
+    fn product(self, rhs: Self) -> Option<Self> {
+        if let Some(factor) = self.point() {
+            return rhs.scale(factor);
+        }
+        if let Some(factor) = rhs.point() {
+            return self.scale(factor);
+        }
+        if self.base != [0; 3] || rhs.base != [0; 3] {
+            return None;
+        }
+        let (factors, other) = self.words(0, 8).map(|v| (v, rhs)).or_else(|| rhs.words(0, 8).map(|v| (v, self)))?;
+        let mut iter = factors.into_iter();
+        let first = other.scale(iter.next()?)?;
+        iter.try_fold(first, |hull, factor| hull.union(other.scale(factor)?))
+    }
+
     fn point(self) -> Option<i64> {
         (self.base == [0; 3] && self.lo == self.hi).then_some(self.lo)
     }
@@ -207,8 +225,13 @@ impl Bound {
         if step == 0 {
             return Some(vec![self.lo.checked_add(lane)?]);
         }
-        let count = usize::try_from((self.hi - self.lo) / step).ok()? + 1;
-        (count <= limit).then(|| (0..count as i64).map(|t| self.lo + lane + t * step).collect())
+        let first = i128::from(self.lo);
+        let step = i128::from(step);
+        let count = (i128::from(self.hi) - first) / step + 1;
+        if count > limit as i128 {
+            return None;
+        }
+        (0..count).map(|t| i64::try_from(first + i128::from(lane) + t * step).ok()).collect()
     }
 }
 
@@ -672,13 +695,17 @@ impl<'a> AddressBounds<'a> {
         match (op.engine, op.opcode, op.srcs.as_slice()) {
             (Engine::Flow, Opcode::AddImm, [base, Operand::Imm(step)]) => operand(base)?.add(Bound::integer(*step)),
             (Engine::Valu, Opcode::Vbroadcast, [src]) => operand(src),
-            (Engine::Valu, Opcode::MultiplyAdd, [a, b, c]) => {
-                let a = operand(a)?;
-                let b = operand(b)?;
-                let scaled = if let Some(factor) = a.point() { b.scale(factor)? } else { a.scale(b.point()?)? };
-                scaled.add(operand(c)?)
-            }
+            (Engine::Valu, Opcode::MultiplyAdd, [a, b, c]) => operand(a)?.product(operand(b)?)?.add(operand(c)?),
             (Engine::Flow, Opcode::Select | Opcode::Vselect, [_, a, b]) => operand(a)?.union(operand(b)?),
+            (Engine::Flow, Opcode::SelectChoice, [pred, yes, no]) if valid_operand_kinds(op) => {
+                // Price the actual VSELECT and the precomputed-delta FMA.
+                // No equality between the nominal true arm and base + delta
+                // or Boolean range on the condition is assumed here.
+                let delta = op.delta_vreg.filter(|v| v.is_vector())?;
+                let no = operand(no)?;
+                let fma = operand(pred)?.product(self.reg(delta)?)?.add(no)?;
+                no.union(operand(yes)?)?.union(fma)
+            }
             (Engine::Alu | Engine::Valu, code, [a, b]) => match code {
                 Opcode::Eq | Opcode::Lt => Some(Bound { base: [0; 3], lo: 0, hi: 1, step: 1 }),
                 Opcode::And => {
@@ -686,17 +713,15 @@ impl<'a> AddressBounds<'a> {
                         [a, b].iter().filter_map(|src| operand(src)?.point()).filter(|&value| value >= 0).min()?;
                     Some(Bound { base: [0; 3], lo: 0, hi: mask, step: 1 })
                 }
+                Opcode::Or => {
+                    // With the sign bit set, OR can only increase the signed
+                    // word, up to -1, regardless of the other operand.
+                    let mask = [a, b].iter().filter_map(|src| operand(src)?.point()).filter(|&m| m < 0).max()?;
+                    Some(Bound { base: [0; 3], lo: mask, hi: -1, step: 1 })
+                }
                 Opcode::Add => operand(a)?.add(operand(b)?),
                 Opcode::Sub => operand(a)?.add(operand(b)?.scale(-1)?),
-                Opcode::Mul => {
-                    let a = operand(a)?;
-                    let b = operand(b)?;
-                    if let Some(factor) = a.point() {
-                        b.scale(factor)
-                    } else {
-                        a.scale(b.point()?)
-                    }
-                }
+                Opcode::Mul => operand(a)?.product(operand(b)?),
                 _ => None,
             },
             _ => None,
@@ -707,6 +732,72 @@ impl<'a> AddressBounds<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_integer_hulls_cannot_overflow_finite_word_enumeration() {
+        let bit = Bound { base: [0; 3], lo: 0, hi: 1, step: 1 };
+        let mut hull = bit;
+        for _ in 0..62 {
+            hull = hull.add(hull).unwrap().add(bit).unwrap();
+        }
+        hull = hull.union(Bound::integer(-1)).unwrap();
+        assert_eq!((hull.lo, hull.hi), (-1, i64::MAX));
+        assert!(hull.words(0, 8).is_none());
+        assert!(hull.product(bit).is_none());
+        let end = Bound { lo: i64::MAX - 1, hi: i64::MAX, ..bit };
+        assert_eq!(end.words(0, 2).unwrap(), [i64::MAX - 1, i64::MAX]);
+        assert!(end.words(1, 2).is_none());
+    }
+
+    #[test]
+    fn select_range_covers_both_encodings_and_a_masked_multiplier() {
+        let layout = MemoryLayout::problem_with_tree(31, 8);
+        let mut ops = Vec::new();
+        for (id, value) in [(1, -2), (2, 1), (3, -56), (4, 56), (5, 112)] {
+            let mut op =
+                SsaOp::new(ops.len(), Engine::Load, Opcode::Const, Some(VReg::scalar(id)), vec![Operand::Imm(value)]);
+            op.produces_constant = Some(value);
+            ops.push(op);
+            ops.push(SsaOp::new(
+                ops.len(),
+                Engine::Valu,
+                Opcode::Vbroadcast,
+                Some(VReg::vector(id + 10)),
+                vec![Operand::VReg(VReg::scalar(id))],
+            ));
+        }
+        let op = |id, engine, code, args: &[u32]| {
+            SsaOp::new(
+                id as usize,
+                engine,
+                code,
+                Some(VReg::vector(id)),
+                args.iter().map(|&v| Operand::VReg(VReg::vector(v))).collect(),
+            )
+        };
+        ops.push(op(20, Engine::Valu, Opcode::Or, &[11, 90]));
+        ops.push(op(21, Engine::Valu, Opcode::And, &[12, 91]));
+        let mut select = op(22, Engine::Flow, Opcode::SelectChoice, &[21, 14, 13]);
+        select.delta_vreg = Some(VReg::vector(15));
+        ops.push(select);
+        ops.push(op(23, Engine::Valu, Opcode::Mul, &[20, 22]));
+        let groups = HashMap::new();
+        let inspect = |ops: &[SsaOp], dest| {
+            let graph = SsaGraph::new(ops, &groups);
+            let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+            let b = AddressBounds::compute(&graph, &facts, &layout).reg(VReg::vector(dest)).unwrap();
+            (b.lo, b.hi, b.stride())
+        };
+        assert_eq!(inspect(&ops, 20), (-2, -1, 1));
+        assert_eq!(inspect(&ops, 22), (-56, 56, 112));
+        assert_eq!(inspect(&ops, 23), (-112, 112, 56));
+        // A non-Boolean predicate and an inconsistent precomputed delta must
+        // widen the bound to cover the actual FMA, even if FLOW ignores both.
+        let select = ops.iter_mut().find(|o| o.opcode == Opcode::SelectChoice).unwrap();
+        select.srcs[0] = Operand::VReg(VReg::vector(14));
+        select.delta_vreg = Some(VReg::vector(14));
+        assert_eq!(inspect(&ops, 22), (-56, 3080, 112));
+    }
 
     #[test]
     #[ignore = "requires a scheduled SSA JSON export in NATIVE_VLOAD_FIELD_PAIR_SSA"]

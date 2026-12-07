@@ -74,7 +74,8 @@ def test_shared_sink_survives_seed_and_run_options(nested):
     assert override[key] is False
 
 
-def test_child_and_grandchild_bank_choice_is_structural(tmp_path):
+@pytest.mark.parametrize("preparation", [[], ["pack-xor"]], ids=["canonical", "distributed-xor"])
+def test_child_and_grandchild_bank_choice_is_structural(tmp_path, preparation):
     options = dict(
         forest_height=7,
         batch_size=256,
@@ -85,7 +86,7 @@ def test_child_and_grandchild_bank_choice_is_structural(tmp_path):
         values_only=True,
         packet_groups=4,
         packet_levels=3,
-        transform=["pack-xor", "packet-grandchild-bank"],
+        transform=[*preparation, "packet-grandchild-bank"],
         packet_grandchild_shared_sink=True,
         packet_child_shared_bank_sites=[[6, 1], [6, 2]],
         use_git_sha=False,
