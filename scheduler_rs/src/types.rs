@@ -1456,6 +1456,10 @@ pub struct SsaOp {
     /// op. A memory op without a location is an error in `compute_memory_dependencies`: memory
     /// edges are exact, never conservative. See [`MemLocation`].
     pub mem_loc: Option<MemLocation>,
+    /// VSTORE source view starting at this lane of its loaded source vector.
+    /// Only the first two view words are observed. The instruction still reads
+    /// and writes eight words; the emitter proves the other writes dead.
+    pub(crate) vstore_view: Option<u8>,
 
     /// VSTORE-only read-lane mask whose values were proved unobservable. The full physical
     /// store and contiguous eight-word scratch source remain required.
@@ -1824,6 +1828,7 @@ impl SsaOp {
             packet_address_alternative: false,
             vstore_padding: 0,
             mem_loc: None,
+            vstore_view: None,
             mem_deps: Vec::new(),
             region: None,
             earliest_issue: None,

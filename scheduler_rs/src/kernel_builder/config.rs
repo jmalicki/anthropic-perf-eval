@@ -648,6 +648,30 @@ impl ProblemSpec {
             .anchor_banks.iter().find(|bank| bank.users.contains(&group)).map(|bank| bank.offset)
     }
 
+    pub(super) fn packet_coupled_child(&self, depth: usize) -> bool {
+        self.packet_records.iter().find(|record| record.depth == depth)
+            .and_then(|record| record.anchor).is_some_and(|anchor| anchor.coupled_child)
+    }
+
+    pub(super) fn packet_coupled_child_offset(&self, depth: usize, group: usize) -> Option<usize> {
+        let record = self.packet_records.iter().find(|record| record.depth == depth)?;
+        record.anchor.filter(|anchor| anchor.coupled_child)?;
+        let bank = record.anchor_banks.iter().find(|bank| bank.users.contains(&group))?;
+        Some(bank.child_offset.unwrap_or(bank.offset))
+    }
+
+    pub(super) fn packet_demanded_views(&self, depth: usize, group: usize) -> bool {
+        self.packet_records.iter().find(|record| record.depth == depth)
+            .and_then(|record| record.anchor_banks.iter().find(|bank| bank.users.contains(&group)))
+            .is_some_and(|bank| bank.demanded_views)
+    }
+
+    pub(super) fn packet_paired_anchor_bank(&self, depth: usize, group: usize) -> Option<usize> {
+        let record = self.packet_records.iter().find(|record| record.depth == depth)?;
+        record.anchor.filter(|anchor| anchor.per_descendant)?;
+        record.anchor_banks.iter().find(|bank| bank.users.contains(&group)).map(|bank| bank.offset)
+    }
+
     pub(super) fn shared_record_user(&self, depth: usize, group: usize) -> bool {
         self.packet_records.iter().find(|r| r.depth == depth)
             .and_then(|r| r.shared_users.as_ref())
@@ -1851,13 +1875,36 @@ impl ProblemSpec {
                     {
                         return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
                     }
+                    if anchor.scalar_descendant_select {
+                        let strided = (0..self.rounds).any(|round| {
+                            self.round_depth(round) == record.depth
+                                && (0..self.n_groups()).any(|g| {
+                                    record.uses_group(g) && self.packet_strided_parity(round + 1, g).is_some()
+                                })
+                        });
+                        if !anchor.per_descendant || anchor.direct_words || record.anchor_bank_count.is_some()
+                            || !record.anchor_banks.is_empty() || strided
+                        {
+                            return Err("scalar descendant select needs four unbanked fields and nonoverlapping reads".into());
+                        }
+                    }
                     if anchor.direct_words && (!anchor.raw_tree || anchor.width() != 1 || record.anchor_bank_count.is_some()) {
                         return Err("direct anchor words require one unbanked raw tree pointer".into());
                     }
                     if anchor.raw_tree && (anchor.target_depth > self.forest_height
                         || self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
-                        || !record.anchor_banks.is_empty()) {
+                        || (!anchor.per_descendant && !record.anchor_banks.is_empty())) {
                         return Err("raw tree anchors require reachable grandchildren and a direct record readout".into());
+                    }
+                    if anchor.coupled_child {
+                        let strided = (0..self.rounds).any(|round| self.round_depth(round) == record.depth
+                            && (0..self.n_groups()).any(|g| record.uses_group(g)
+                                && self.packet_strided_parity(round + 1, g).is_some()));
+                        if !anchor.per_descendant || record.fields != [6, 0, 1] || anchor.field != 2
+                            || record.lookbehind || strided || anchor.scalar_descendant_select
+                        {
+                            return Err("coupled child needs nonoverlapping child fields 0/1 and four anchors from field 2".into());
+                        }
                     }
                     if anchor.per_descendant && anchor.half_anchors {
                         return Err(format!("packet record at depth {} mixes two anchor layouts", record.depth));
@@ -1917,33 +1964,52 @@ impl ProblemSpec {
 
         let mut occupied = Vec::<MemLocation>::new();
         for record in self.packet_records.iter().filter(|r| !r.anchor_banks.is_empty()) {
-            let Some(anchor) = record.anchor.filter(|a| a.half_anchors && a.field == 0 && !record.lookbehind) else {
-                return Err(format!("packet anchor bank at depth {} needs two leading half-anchors", record.depth));
+            let Some(anchor) = record.anchor.filter(|a| {
+                (a.half_anchors || a.per_descendant) && (a.field == 0 || a.coupled_child) && !record.lookbehind
+            }) else {
+                return Err(format!("packet anchor bank at depth {} needs leading half or descendant anchors", record.depth));
             };
+            if anchor.per_descendant {
+                let table = record.table(self.batch_size);
+                let shift = if record.anchor_banks.iter().all(|bank| bank.demanded_views) {
+                    0
+                } else if anchor.coupled_child { 4 } else { 2 };
+                if table.region != MemRegion::Indices || record.shared.is_some() || record.bilinear.is_some()
+                    || record.terminal_two_hop || table.read_end().checked_add(shift).is_none_or(|end| end > self.batch_size)
+                {
+                    return Err(format!("paired anchor bank at depth {} needs both packet read windows in Indices", record.depth));
+                }
+            }
             let mut users = std::collections::BTreeSet::new();
             for bank in &record.anchor_banks {
                 let width = VLEN * 3;
-                if bank.offset % VLEN != 0
-                    || bank.offset.checked_add(width).is_none_or(|end| end > self.batch_size)
+                let child = bank.child_offset.filter(|&offset| offset != bank.offset);
+                if ((bank.child_offset.is_some() || bank.demanded_views) && !anchor.coupled_child)
+                    || std::iter::once(bank.offset).chain(child).any(|offset| {
+                        offset % VLEN != 0 || offset.checked_add(width).is_none_or(|end| end > self.batch_size)
+                    })
                     || bank.users.is_empty()
                     || bank.users.iter().any(|&g| g >= self.n_groups() || !users.insert(g)
-                        || !record.uses_group(g) || !self.packet_record_uses_anchor(anchor.target_depth, g))
+                        || !record.uses_group(g)
+                        || (!anchor.raw_tree && !self.packet_record_uses_anchor(anchor.target_depth, g)))
                 {
                     return Err(format!("invalid packet anchor bank or users at depth {}", record.depth));
                 }
-                let backing = MemLocation::block(MemRegion::Values, bank.offset as i64, width as u32);
-                let packet_observer = self.packet_records.iter().any(|reader| {
-                    let table = self.packet_table(reader);
-                    let input = MemLocation::block(table.region, table.offset as i64, table.input_words() as u32);
-                    input.may_alias(&backing) || table.read_location().may_alias(&backing)
-                        || table.shared.is_some_and(|layout| table.shared_read_location(layout).may_alias(&backing))
-                });
-                let encoded = !self.encoded_gather_in_place && self.encoded_gather_depth
-                    .is_some_and(|depth| bank.offset < (1 << depth));
-                if packet_observer || encoded || occupied.iter().any(|other| other.may_alias(&backing)) {
-                    return Err(format!("packet anchor bank at depth {} overlaps another memory observer", record.depth));
+                for offset in std::iter::once(bank.offset).chain(child) {
+                    let backing = MemLocation::block(MemRegion::Values, offset as i64, width as u32);
+                    let packet_observer = self.packet_records.iter().any(|reader| {
+                        let table = reader.table(self.batch_size);
+                        let input = MemLocation::block(table.region, table.offset as i64, table.input_words() as u32);
+                        input.may_alias(&backing) || table.read_location().may_alias(&backing)
+                            || table.shared.is_some_and(|layout| table.shared_read_location(layout).may_alias(&backing))
+                    });
+                    let encoded = !self.encoded_gather_in_place && self.encoded_gather_depth
+                        .is_some_and(|depth| offset < (1 << depth));
+                    if packet_observer || encoded || occupied.iter().any(|other| other.may_alias(&backing)) {
+                        return Err(format!("packet anchor bank at depth {} overlaps another memory observer", record.depth));
+                    }
+                    occupied.push(backing);
                 }
-                occupied.push(backing);
             }
         }
         Ok(())
