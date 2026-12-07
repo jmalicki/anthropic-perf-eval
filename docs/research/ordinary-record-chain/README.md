@@ -93,6 +93,20 @@ witness. All listed incumbents pass symbolic and physical replay on
 both headers. The larger case retains a 26-cycle open gap with separate
 blocks.
 
+The CP-SAT Lab builder accepts these same fixed-binding graphs and validates each witness against its own lags and per-engine capacity. It builds both the guarded interval model and the separate blocks from the same inputs. Each model uses a shared witness horizon of 219 and a proved path floor of 174 for the open choice. Only the chosen block must fit the optimized end. In the separate form every other block can use its validated witness.
+
+The matched open ablation below keeps presolve on, complete hints, seed 0 and one worker. Removing precomputed start domains changes only the start-variable domains. It retains the guarded heads, transitive end lags, resource rows and objective. The last row also drops the explicit common path floor from the objective domain. It retains every other model coordinate.
+
+| Formulation | Precedence domains | Objective domain starts at | Incumbent / bound |
+| --- | --- | ---: | ---: |
+| Guarded intervals | Yes | 174 | 201 / 174 |
+| Guarded intervals | No | 174 | 201 / 174 |
+| Separate blocks | Yes | 174 | 201 / 175 |
+| Separate blocks | No | 174 | 201 / 175 |
+| Guarded intervals | No | 1 | 201 / 174 |
+
+All five runs reproduce the same record tape on both ABIs. In this matched experiment, independent resource calendars improve the lower bound by one cycle. The initial UNKNOWN differs from this model in further guarded precedence rows and remains unexplained by either static domain change alone. The machine-readable receipt records deterministic work and branch counts. [Ablation receipt](unit-alternative-receipt.json)
+
 ## Charged physical work
 
 | Issue owner | Change in ALU-equivalent lanes | LOAD | STORE | FLOW |
@@ -174,17 +188,19 @@ cycles and the selected 3/5 root-first chain is 201. Pass both physical
 kernels to the joint solver, with the old one first.
 
 ```sh
-PYTHONPATH=. python docs/research/ordinary-record-chain/open_fixed_layout.py \
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/open_fixed_layout.py \
   short-original.kernel.json short-chain.kernel.json --out open --budget 2 --separate-blocks
 for tape in open/*.json; do
   python generate_ssa_kernel.py --validate-only "$tape" --execution-contract graded
 done
 PYTHONPATH=. python docs/research/ordinary-record-chain/compile_one_edge.py one-edge
-PYTHONPATH=. python docs/research/ordinary-record-chain/open_fixed_layout.py \
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/open_fixed_layout.py \
   one-edge/original/kernel.json one-edge/stored/kernel.json --out one-edge-open --budget 2
 PYTHONPATH=. python docs/research/ordinary-record-chain/census.py \
   full-greedy.kernel.json full-greedy.ssa.json
 ```
+
+For the open ablation use those same two height-6 input tapes and `--open-only --budget 2`. Run once with the default guarded encoding and once with `--separate-blocks`, each with default precedence domains and with `--no-precedence-domains`. The final control uses `--no-precedence-domains --weak-floor` with guarded intervals. Give each invocation a fresh output directory. The archived runs use OR-Tools 9.15.6755 and `PYTHONHASHSEED=17`.
 
 The census takes the native kernel and corresponding native SSA at the
 same clocks. When physical retiming changes clocks, omit
