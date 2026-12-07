@@ -3,7 +3,7 @@
 use super::graph::SsaGraph;
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
-use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
+use crate::kernel_builder::memory_deps::surviving_bank_edges;
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::types::{Engine, MemLocation, MemOffset, Opcode, Operand, SsaOp, VReg, VLEN};
 use std::collections::{BTreeSet, HashMap};
@@ -131,7 +131,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) ->
             _ => Err("invalid bank payload"),
         })
         .collect::<Result<_, _>>()?;
-    let inline_ops = stores.iter().map(|op| op.id).chain([load.id]).collect();
+    let inline_ops: Vec<_> = stores.iter().map(|op| op.id).chain([load.id]).collect();
     let mut next = ctx.vreg_count.max(reserved);
     let mut fresh = |vector: bool| {
         let id = next;
@@ -210,7 +210,9 @@ pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) ->
     ctx.vreg_count = next;
     // Rebuild every potentially aliasing pair before making the interval optional.
     // No mandatory observer may depend on a path through a now-absent bank.
-    materialize_memory_dependencies(&mut ctx.ops)?;
+    let compiler = &ctx.config.compiler;
+    let shape = compiler.transform_n_nodes.zip(compiler.transform_batch_size).filter(|_| compiler.relax_dead_sink_waw);
+    surviving_bank_edges(&mut ctx.ops, &inline_ops.iter().copied().collect(), shape, compiler.allow_ordered_store_ties)?;
     ctx.alt_groups.push(AltGroup { inline_ops, outputs: vec![output], implementations, address_bindings: vec![] });
     Ok(())
 }

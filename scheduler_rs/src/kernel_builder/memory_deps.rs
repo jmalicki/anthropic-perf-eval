@@ -327,6 +327,23 @@ pub(crate) fn materialize_memory_dependencies(ops: &mut [SsaOp]) -> Result<(), S
     Ok(())
 }
 
+/// Recompute surviving memory pairs after the optional writes and reload disappear.
+/// A sink exemption must still have a covering overwrite on this surviving graph.
+pub(crate) fn surviving_bank_edges(ops: &mut [SsaOp], removed: &std::collections::BTreeSet<usize>, shape: Option<(usize, usize)>, ordered: bool) -> Result<(), String> {
+    let mut kept: Vec<_> = ops.iter().filter(|op| !removed.contains(&op.id)).cloned().collect();
+    compute_memory_edges(&mut kept, shape, false)?;
+    if ordered { order_tied_stores(&mut kept, shape); }
+    let mut edges: HashMap<_,_> = kept.into_iter().map(|op| (op.id, op.mem_deps)).collect();
+    for op in ops {
+        if let Some(extra) = edges.remove(&op.id) {
+            op.mem_deps.extend(extra);
+            op.mem_deps.sort_unstable();
+            op.mem_deps.dedup();
+        }
+    }
+    Ok(())
+}
+
 fn compute_memory_edges(
     ops: &mut [SsaOp],
     shape: Option<(usize, usize)>,
