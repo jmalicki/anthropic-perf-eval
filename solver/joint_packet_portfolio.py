@@ -42,6 +42,11 @@ def place(options, folder, *, emit_only=False):
         emit_only=emit_only,
         verbose=False,
     )
+    if options.get("broadcast_reload_limit") and options.get("run_options_json"):
+        metadata = json.loads(options["run_options_json"])
+        metadata.pop("broadcast_reload_limit", None)
+        metadata.pop("force_broadcast_reload", None)
+        trial["run_options_json"] = json.dumps(metadata)
     tape, stats = scheduler_rs.build_tick_tock_kernel_ssa(**trial)
     source = json.loads(output.read_bytes())
     return {"instrs": tape}, source, stats

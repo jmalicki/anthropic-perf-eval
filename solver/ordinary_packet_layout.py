@@ -144,6 +144,9 @@ def _screen(options, candidates, metadata, receipt_key, fields, *, score=None):
         variant = dict(options, **updates)
         variant_metadata = dict(metadata, **updates)
         trial = dict(variant, use_cpsat=False, broadcast_reload_limit=0, force_broadcast_reload=False)
+        trial_metadata = {
+            k: v for k, v in variant_metadata.items() if k not in ("broadcast_reload_limit", "force_broadcast_reload")
+        }
         if options["use_cpsat"]:
             trial["greedy_const_policy"] = "default"
             if not options["cpsat_split_shift_hint"]:
@@ -158,7 +161,7 @@ def _screen(options, candidates, metadata, receipt_key, fields, *, score=None):
                     output_json=None,
                     export_error_json=False,
                     speculative_build=True,
-                    run_options_json=json.dumps(variant_metadata),
+                    run_options_json=json.dumps(trial_metadata),
                     verbose=False,
                 )
             )
