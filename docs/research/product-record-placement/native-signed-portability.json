@@ -1,0 +1,253 @@
+{
+  "plan_sha256": "30914845e152f874f55d454bf974112f1e80560e8cc150da380a12fd24a03bca",
+  "compiled_original": {
+    "cycles": 883,
+    "issues": {
+      "load": 1655,
+      "flow": 861,
+      "valu": 5273,
+      "alu": 10471,
+      "store": 95
+    },
+    "digest": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+    "target_digest": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+    "samples": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 883
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 883
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 883
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 883
+      }
+    ],
+    "ordinary_complete_visits": [
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        2
+      ],
+      [
+        3,
+        3
+      ],
+      [
+        4,
+        4
+      ],
+      [
+        5,
+        5
+      ],
+      [
+        6,
+        6
+      ],
+      [
+        7,
+        7
+      ],
+      [
+        8,
+        8
+      ],
+      [
+        9,
+        9
+      ],
+      [
+        10,
+        10
+      ],
+      [
+        12,
+        1
+      ],
+      [
+        13,
+        2
+      ],
+      [
+        14,
+        3
+      ],
+      [
+        15,
+        4
+      ]
+    ]
+  },
+  "normal_provider_discovery": {
+    "status": "offered",
+    "names": [
+      "existing",
+      "relative/reindexed"
+    ],
+    "scope": {
+      "owned_store_packs": 15,
+      "gather_cursors": 192
+    },
+    "native_linear_reindexed": {
+      "cycles": 901,
+      "issues": {
+        "load": 1654,
+        "flow": 779,
+        "valu": 5379,
+        "alu": 10707,
+        "store": 95
+      },
+      "digest": "c562dab27b70e681067539589f95d9981947d7cc24662d2707a29ae12b47f9d9",
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 901
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 901
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 901
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 901
+        }
+      ]
+    }
+  },
+  "candidate_admission": [
+    {
+      "arm": "signed with original settings",
+      "rejected": "signed-product parent at depth 3 needs a plain relative child and disjoint index storage"
+    },
+    {
+      "arm": "signed after removing only affected carries and old D3 address forms",
+      "rejected": "signed-product parent at depth 3 needs a plain relative child and disjoint index storage"
+    },
+    {
+      "arm": "signed with carry options disabled and D7 at original offset",
+      "rejected": "signed-product packet record at depth 3: a stored block would overwrite another record table"
+    },
+    {
+      "arm": "signed with carry options disabled and D7 moved after signed STORE packs",
+      "rejected": "full vector read for packet record at depth 7 escapes its 512-word input lease"
+    }
+  ],
+  "geometry": {
+    "signed_parent_start": [
+      35,
+      32,
+      41,
+      44,
+      115,
+      112,
+      121,
+      124
+    ],
+    "signed_child_start": [
+      67,
+      51,
+      3,
+      19,
+      64,
+      48,
+      0,
+      16,
+      73,
+      57,
+      9,
+      25,
+      76,
+      60,
+      12,
+      28,
+      147,
+      131,
+      83,
+      99,
+      144,
+      128,
+      80,
+      96,
+      153,
+      137,
+      89,
+      105,
+      156,
+      140,
+      92,
+      108
+    ],
+    "signed_store_words": 160,
+    "full_signed_read_extent": 164,
+    "d7_store_full_words": 384,
+    "shared_index_and_values_capacity": 512,
+    "overlapping_d7_source_words": [
+      120,
+      121,
+      122,
+      123,
+      124,
+      125,
+      126,
+      127,
+      128,
+      129,
+      130,
+      131,
+      132,
+      133,
+      134,
+      135,
+      136,
+      137,
+      138,
+      139,
+      140,
+      141,
+      142,
+      143,
+      144,
+      145,
+      146,
+      147,
+      148,
+      149,
+      150,
+      151,
+      152,
+      153,
+      154,
+      155,
+      156,
+      157,
+      158,
+      159
+    ]
+  },
+  "unchanged_affine_d7_rebase_from_signed_d5": {
+    "status": "unsat",
+    "rlimit": 100000
+  }
+}

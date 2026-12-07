@@ -1,0 +1,152 @@
+[
+  {
+    "flow": 2,
+    "broadcast": [
+      1,
+      "valu",
+      0
+    ],
+    "copy_dates": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "rebind": [
+      [
+        3,
+        "alu",
+        0,
+        3,
+        1
+      ],
+      [
+        3,
+        "alu",
+        1,
+        3,
+        1
+      ],
+      [
+        4,
+        "alu",
+        0,
+        3,
+        1
+      ],
+      [
+        6,
+        "alu",
+        0,
+        3,
+        1
+      ],
+      [
+        6,
+        "alu",
+        4,
+        3,
+        1
+      ],
+      [
+        7,
+        "alu",
+        3,
+        3,
+        1
+      ],
+      [
+        8,
+        "alu",
+        0,
+        3,
+        1
+      ],
+      [
+        30,
+        "alu",
+        8,
+        3,
+        1
+      ],
+      [
+        30,
+        "alu",
+        11,
+        3,
+        1
+      ]
+    ],
+    "rematerialize": null
+  },
+  {
+    "flow": 10,
+    "broadcast": [
+      5,
+      "valu",
+      2
+    ],
+    "copy_dates": [
+      7,
+      7,
+      7,
+      7
+    ],
+    "rebind": [
+      [
+        12,
+        "alu",
+        10,
+        2,
+        1267
+      ]
+    ],
+    "rematerialize": null
+  },
+  {
+    "flow": 12,
+    "broadcast": [
+      7,
+      "valu",
+      5
+    ],
+    "copy_dates": [
+      7,
+      7,
+      8,
+      8
+    ],
+    "rebind": [],
+    "rematerialize": [
+      12,
+      "+",
+      370,
+      105,
+      643
+    ]
+  },
+  {
+    "flow": 15,
+    "broadcast": [
+      8,
+      "valu",
+      4
+    ],
+    "copy_dates": [
+      8,
+      8,
+      8,
+      8
+    ],
+    "rebind": [
+      [
+        17,
+        "alu",
+        11,
+        2,
+        89
+      ]
+    ],
+    "rematerialize": null
+  }
+]

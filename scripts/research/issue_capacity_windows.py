@@ -2,44 +2,10 @@
 
 import argparse
 from collections import Counter, defaultdict
-from heapq import heappop, heappush
 import json
 from pathlib import Path
 
-
-def _overload(jobs, capacity):
-    """Each (earliest, latest, reference) job needs one slot at an integer tick."""
-    if not jobs:
-        return None
-    if capacity < 0:
-        raise ValueError("capacity must be nonnegative")
-    if capacity == 0:
-        first, last, ref = jobs[0]
-        return first, last, [ref]
-    jobs = sorted(jobs)
-    available = []
-    i = 0
-    tick = jobs[0][0]
-    while i < len(jobs) or available:
-        if not available:
-            tick = max(tick, jobs[i][0])
-        while i < len(jobs) and jobs[i][0] <= tick:
-            heappush(available, jobs[i][1])
-            i += 1
-        deadline = available[0]
-        if deadline < tick:
-            # Earliest-deadline scheduling has missed this deadline. Recover
-            # the actual demand certificate from the input domains.
-            due = sorted((job for job in jobs if job[1] <= deadline), reverse=True)
-            for count, (release, _, _) in enumerate(due, start=1):
-                if count > capacity * (deadline - release + 1):
-                    members = sorted(j[2] for j in due if j[0] >= release)
-                    return release, deadline, members
-            raise AssertionError("missed deadline without a capacity-window witness")
-        for _ in range(min(capacity, len(available))):
-            heappop(available)
-        tick += 1
-    return None
+from packages.cpsat_lab.cpsat_lab.issue_bounds import _overload as _overload
 
 
 def saturated_windows(jobs, capacity):
