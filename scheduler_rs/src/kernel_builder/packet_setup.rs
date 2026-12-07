@@ -425,9 +425,9 @@ pub struct PacketRecord {
     /// record loads, then one vload, instead of an 8-lane ALU transpose (the 864 form). The
     /// output stores rewrite the value blocks afterwards.
     pub anchor_bank_count: Option<usize>,
-    /// With an anchor lookup from a single anchor: form the digit 2b + b' as
-    /// `select(b, select(b', 3, 2), b')` (the 864 form) instead of a multiply_add. Both selects
-    /// are SelectChoices (flow VSELECT or the multiply_add form), so the scheduler places them.
+    /// Use SelectChoices for digit production. A single-anchor lookup forms 2b + b' as
+    /// `select(b, select(b', 3, 2), b')`. A bilinear lookup forms b' - 2 from its Boolean
+    /// path bit with `select(b', -1, -2)`. The scheduler can use FLOW or VALU.
     #[serde(default)]
     pub digit_flow: bool,
     /// Pack D3, D5 and D7 together, using their two FMA address hops.

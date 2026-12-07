@@ -883,6 +883,14 @@ impl SsaTickTockKernelBuilder {
     }
 
     pub(crate) fn build_checked(&mut self) -> Result<SsaProgram, KernelBuilderError> {
+        #[cfg(feature = "cpsat")]
+        if !self.config.compiler.packet_child_exchanged_bank_sites.is_empty()
+            && self.cpsat_tuning.packet_payload_choice.is_some()
+        {
+            return Err(KernelBuilderError::Other(
+                "exchanged child banks cannot compose with cpsat packet payload choices".into(),
+            ));
+        }
         let program = self.build();
         self.check_tree_packet_observers(&program).map_err(KernelBuilderError::Other)?;
         Ok(program)
@@ -2021,6 +2029,15 @@ impl SsaTickTockKernelBuilder {
             let count = crate::kernel_builder::transform::affine_bit_join::offer(&mut ctx, first_vreg)
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("affine-bit-join".into(), count));
+        }
+        if cpsat_config.tuning.affine_select {
+            if window_probe_spec.is_some() {
+                return Err(KernelBuilderError::Other("affine select requires a whole-kernel solve".into()));
+            }
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = crate::kernel_builder::transform::affine_select::offer_with_cse(&mut ctx, first_vreg, &cse_groups)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("affine-select".into(), count));
         }
         if cpsat_config.tuning.carrier_rebias && window_probe_spec.is_none() {
             let count = crate::kernel_builder::transform::carrier_rebias::offer(&mut ctx, &cse_groups, shift_hints)

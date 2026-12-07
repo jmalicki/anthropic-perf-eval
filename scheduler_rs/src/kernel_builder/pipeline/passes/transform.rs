@@ -414,6 +414,7 @@ impl Pass for TransformPass {
                     ctx.config.compiler.packet_grandchild_reload_banks,
                     &ctx.config.compiler.packet_child_shared_bank_sites,
                     ctx.config.compiler.packet_child_dedicated_bank,
+                    &ctx.config.compiler.packet_child_exchanged_bank_sites,
                     &ctx.config.compiler.packet_bank_payload_select_groups,
                     &ctx.config.compiler.packet_bank_register_select_groups,
                     ctx.config.compiler.packet_grandchild_cpsat_choice,

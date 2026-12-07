@@ -876,7 +876,9 @@ impl ProblemSpec {
                     && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
                         table.depth == source.depth + 2
                             || (table.depth == source.depth + 4
-                                && source.shared.is_some_and(|layout| layout.joint_digit_stride.is_some()))
+                                && (source.shared.is_some_and(|layout| layout.joint_digit_stride.is_some())
+                                    || (source.shared.is_none() && self.packet_visit_for(round - 2, group)
+                                        .is_some_and(|(middle, count, _)| group < count && middle.bilinear.is_some()))))
                     })
             }) || (self.carry_visit(round).is_none()
                 && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
@@ -894,7 +896,7 @@ impl ProblemSpec {
                 })))
     }
 
-    /// Match consecutive packet producers within a single tree traversal.
+    /// Match a linear packet coordinate within a single tree traversal.
     pub(super) fn packet_address_reuse_source(&self, round: usize) -> Option<(usize, PacketTable)> {
         let prefix = *self.packet_address_reuse_prefix.as_ref()?.get(round)?;
         let depth = self.round_depth(round);
@@ -932,8 +934,24 @@ impl ProblemSpec {
                             && self.shared_record_user(t.depth, g)
                     })
                 });
-            (self.round_depth(prior) == old.depth && prior + levels == round
-                && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.signed_stride()), levels).is_some()
+            // A signed descendant pointer is not a linear coordinate. Its
+            // unchanged parent pointer can reach the next linear record.
+            let through_bilinear = levels == 2 && prior + 4 == round && !self.family_active()
+                && old.shared.is_none() && next.is_some_and(|(target, _, _)| {
+                    (0..prefix).all(|g| self.packet_visit_for(round, g).is_some_and(|(table, count, _)| {
+                        g < count && table.depth == target.depth && table.offset == target.offset && table.region == target.region
+                            && self.packet_group_reads(table, table.depth, g)
+                            && !self.packet_record_uses_anchor(table.depth, g)
+                    }))
+                })
+                && (0..prefix).all(|g| self.packet_visit_for(prior + 2, g).is_some_and(|(table, count, _)| {
+                    g < count && table.depth == old.depth + 2 && self.packet_group_reads(table, table.depth, g)
+                        && table.bilinear.is_some_and(|layout| {
+                            layout.source_offset == old.offset && layout.source_stride == old.stride()
+                        })
+                }));
+            (self.round_depth(prior) == old.depth && (prior + levels == round || through_bilinear)
+                && old.carry_scale_terms(next.map_or(1, |(table, _, _)| table.signed_stride()), round - prior).is_some()
                 && prefix <= eligible && read_old && joint_digit_available
                 && old.tree_lease.is_none_or(|lease| lease.tree_first)
                 && (!old.is_tree_resident() || old.tree_resident_restore || old.is_linear_tree_carry())
@@ -1925,8 +1943,8 @@ impl ProblemSpec {
                         value-block tenant, at depth {}", record.depth));
                 }
             }
-            if record.digit_flow && record.lookup != RecordLookup::Anchor {
-                return Err(format!("digit_flow needs an anchor lookup at depth {}", record.depth));
+            if record.digit_flow && record.lookup != RecordLookup::Anchor && record.bilinear.is_none() {
+                return Err(format!("digit_flow needs an anchor or bilinear lookup at depth {}", record.depth));
             }
             if record.continue_pointer_flow && !record.continue_pointer {
                 return Err(format!("continue_pointer_flow needs continue_pointer at depth {}", record.depth));
@@ -2507,6 +2525,8 @@ pub struct CompilerConfig {
     pub packet_grandchild_cpsat_seed_bounded: bool,
     /// Route selected children through a distinct reload bank.
     pub packet_child_dedicated_bank: bool,
+    /// Exchange the two leased windows between child and descendant writes.
+    pub packet_child_exchanged_bank_sites: Vec<(usize, usize)>,
     /// Omit sink-only WAW edges with an unobserved interval and guaranteed restore.
     pub relax_dead_sink_waw: bool,
     /// Permit tied, program-ordered real STORE slots in straight-line SSA.
@@ -2857,6 +2877,7 @@ impl Default for CompilerConfig {
             packet_grandchild_cpsat_choice: false,
             packet_grandchild_cpsat_seed_bounded: false,
             packet_child_dedicated_bank: false,
+            packet_child_exchanged_bank_sites: Vec::new(),
             relax_dead_sink_waw: false,
             allow_ordered_store_ties: false,
             packet_child_shared_bank_sites: Vec::new(),
@@ -3126,6 +3147,19 @@ impl KernelConfig {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
                     self.spec.rounds, self.spec.n_groups()));
             }
+        }
+        let mut exchanged = std::collections::HashSet::new();
+        if self.compiler.packet_child_exchanged_bank_sites.iter().any(|site| {
+            !self.compiler.packet_child_shared_bank_sites.contains(site) || !exchanged.insert(site)
+        }) {
+            return Err("exchanged child banks require distinct selected child sites".into());
+        }
+        if !exchanged.is_empty()
+            && (self.compiler.packet_grandchild_cpsat_choice
+                || !self.compiler.packet_bank_payload_select_groups.is_empty()
+                || !self.compiler.packet_bank_register_select_groups.is_empty())
+        {
+            return Err("exchanged child banks require fixed ordinary store routing".into());
         }
         if self.compiler.packet_child_dedicated_bank && self.compiler.packet_child_shared_bank_sites.is_empty() {
             return Err("packet_child_dedicated_bank requires selected child sites".into());

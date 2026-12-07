@@ -167,6 +167,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_carrier_rebias", "carrier_rebias"),
     ("cpsat_compact_child_staging", "compact_child_staging"),
     ("cpsat_affine_bit_join", "affine_bit_join"),
+    ("cpsat_affine_select", "affine_select"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
     ("cpsat_unit_fma_choice", "unit_fma_choice"),
     ("cpsat_packed_xor_choice", "packed_xor_choice"),
@@ -352,6 +353,7 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_cpsat_seed_bounded": False,
     "packet_child_shared_bank_sites": None,
     "packet_child_dedicated_bank": False,
+    "packet_child_exchanged_bank_sites": None,
     "relax_dead_sink_waw": False,
     "allow_ordered_store_ties": False,
     "shared_route": None,
@@ -621,6 +623,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Number of eligible groups to begin a pointer chain per round")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
+    group.add_argument("--packet-child-exchanged-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
+                       help="Exchange the leased windows between these child and grandchild routes.")
     group.add_argument("--packet-child-dedicated-bank", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Give selected packet children a reload bank separate from the grandchild banks.")
     group.add_argument("--allow-ordered-store-ties", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
@@ -791,18 +795,24 @@ def emission_options(get) -> dict:
         raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):
         options["pack_xor_prefix"] = plan.get("pack_xor_prefix")
-    child_sites = options["packet_child_shared_bank_sites"]
-    if child_sites is None and isinstance(plan, dict):
-        child_sites = plan.get("packet_child_shared_bank_sites", plan.get("build_options", {}).get("packet_child_shared_bank_sites"))
-    if child_sites is not None:
-        if not isinstance(child_sites, (list, tuple)) or any(
+    for key in ("packet_child_shared_bank_sites", "packet_child_exchanged_bank_sites"):
+        entries = options[key]
+        if entries is None and isinstance(plan, dict):
+            entries = plan.get(key, plan.get("build_options", {}).get(key))
+        if entries is None:
+            continue
+        if not isinstance(entries, (list, tuple)) or any(
             not isinstance(row, (list, tuple)) or len(row) != 2 or any(type(x) is not int or x < 0 for x in row)
-            for row in child_sites
-        ) or len(set(map(tuple, child_sites))) != len(child_sites):
-            raise ValueError("packet_child_shared_bank_sites requires distinct nonnegative [round, group] pairs")
-        if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
-            raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
-        options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
+            for row in entries
+        ) or len(set(map(tuple, entries))) != len(entries):
+            raise ValueError(f"{key} requires distinct nonnegative [round, group] pairs")
+        if entries and "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError(f"{key} requires packet-grandchild-bank")
+        options[key] = sorted(map(tuple, entries))
+    child_sites = options["packet_child_shared_bank_sites"] or []
+    exchanged = options["packet_child_exchanged_bank_sites"] or []
+    if not set(exchanged) <= set(child_sites):
+        raise ValueError("exchanged child banks require selected child sites")
     choose_banks = get("packet_grandchild_cpsat_choice", None)
     if choose_banks is None and isinstance(plan, dict):
         choose_banks = plan.get("packet_grandchild_cpsat_choice", plan.get("build_options", {}).get(
@@ -830,7 +840,7 @@ def emission_options(get) -> dict:
         options[name] = bool(value)
     if options["packet_child_dedicated_bank"] and not child_sites:
         raise ValueError("packet_child_dedicated_bank requires selected child sites")
-    if choose_banks and options["packet_child_dedicated_bank"]:
+    if choose_banks and (options["packet_child_dedicated_bank"] or exchanged):
         raise ValueError("packet_grandchild_cpsat_choice models shared child routing")
     share_sink = get("packet_grandchild_shared_sink", None)
     if share_sink is None and isinstance(plan, dict):
@@ -1155,6 +1165,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Offer compact child-only staging and keep the original memory arm in joint CP-SAT.")
     group.add_argument("--cpsat-affine-bit-join", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer Boolean affine address joins as whole-kernel CP-SAT alternatives.")
+    group.add_argument("--cpsat-affine-select", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer two-FMA alternatives for proved Boolean affine select trees.")
     group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
     group.add_argument("--cpsat-resident-scalar-const", action=argparse.BooleanOptionalAction, default=None,
