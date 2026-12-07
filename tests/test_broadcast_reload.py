@@ -151,3 +151,37 @@ def test_saved_plan_reload_flags_do_not_reach_greedy_address_prebuild(tmp_path, 
     monkeypatch.setattr(native_broadcast_reload, "materialise", lambda *_: {})
     options = native_broadcast_reload.plan_options(path, tmp_path)
     assert options["broadcast_reload_limit"] == 2 and options["force_broadcast_reload"]
+
+
+def test_public_restrictions_file_preserves_manual_boundary(tmp_path, capsys):
+    import argparse
+
+    from kernel_build_args import add_kernel_build_args
+    from solver.count_bounds.producers import force_vector, to_scheduler
+
+    parser = argparse.ArgumentParser()
+    add_kernel_build_args(parser)
+    path = tmp_path / "choice.json"
+    kinds = {"7": "select_choice"}
+    manual = force_vector(kinds, {"7": "vselect"})
+    path.write_text(json.dumps(manual))
+    parsed = parser.parse_args(["--choice-restrictions", str(path)]).choice_restrictions
+    assert parsed["fix_not"] == manual["fix_not"]
+    assert parsed["scope"] == "manual forcing (not certified)"
+
+    certified = to_scheduler(
+        {
+            "program": {"kinds": kinds},
+            "scope": "FULL PROGRAM",
+            "instance_sha256": "a" * 64,
+            "U": 50,
+            "U_source": "validated incumbent",
+            "restrictions": {"fix_not": manual["fix_not"]},
+        }
+    )
+    legacy = {key: value for key, value in certified.items() if key != "certified"}
+    for payload in (certified, legacy):
+        path.write_text(json.dumps(payload))
+        with pytest.raises(SystemExit):
+            parser.parse_args(["--choice-restrictions", str(path)])
+        assert "use --count-bounds to derive a fresh certificate" in capsys.readouterr().err

@@ -205,7 +205,9 @@ def _choice_restrictions_file(path: str) -> dict:
         raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
     if not isinstance(data, dict):
         raise argparse.ArgumentTypeError(f"{path}: expected a JSON object")
-    if {"instance_sha256", "refused", "restrictions"} & data.keys():
+    scope = data.get("scope")
+    legacy_proof = isinstance(scope, str) and "; U=" in scope.partition("; instance sha256 ")[2]
+    if {"instance_sha256", "refused", "restrictions", "certified"} & data.keys() or legacy_proof:
         raise argparse.ArgumentTypeError(
             f"{path}: saved count-bounds certificates cannot be verified against this emission; "
             "use --count-bounds to derive a fresh certificate")
