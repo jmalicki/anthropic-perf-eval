@@ -544,74 +544,83 @@ fn packet_payload_route_refuses_unavailable_and_overlapping_ordinals() {
 #[cfg(feature = "cpsat")]
 #[test]
 #[ignore = "matched native packed XOR choice controls"]
-fn matched_packed_xor_register_choice() {
+fn matched_packed_xor_register_choice_late_common() {
+    check_packed_xor_register_choice(false);
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+#[ignore = "matched native packed XOR choice controls"]
+fn matched_packed_xor_register_choice_late_predicate() {
+    check_packed_xor_register_choice(true);
+}
+
+#[cfg(feature = "cpsat")]
+fn check_packed_xor_register_choice(late_predicate: bool) {
     use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, MakespanRows};
     use crate::kernel_builder::pipeline::CpSatPipelineConfig;
-    for late_predicate in [false, true] {
-        let mut e = SsaEmitContext::new();
-        e.reserve_zero_vreg();
-        let input = header(&mut e, 4);
-        let output = header(&mut e, 6);
-        let a = load(&mut e, input, MemRegion::Tree, 0);
-        let b = load(&mut e, output, MemRegion::Values, 0);
-        let one = e.emit_const_choice(1);
-        let one = e.emit_vbroadcast(one);
-        let mut chain = b;
-        for _ in 0..16 {
-            chain = e.emit_valu(Opcode::Add, chain, a);
-        }
-        let predicate = e.emit_valu(Opcode::And, if late_predicate { chain } else { b }, one);
-        let common = if late_predicate { b } else { chain };
-        let common = e.decompose_vector(common);
-        let a_lanes = e.decompose_vector(a);
-        let b_lanes = e.decompose_vector(b);
-        let mut arms = Vec::new();
-        for fields in [&a_lanes, &b_lanes] {
-            let (pack, lanes) = e.fresh_vector_group();
-            for i in 0..VLEN {
-                e.emit_alu_into(Opcode::Xor, common[i], fields[(i + 1) % VLEN], lanes[i]);
-            }
-            arms.push(pack);
-        }
-        let result = e.emit_select_choice(predicate, arms[0], arms[1]);
-        e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
-        e.emit_vstore(output, result);
-        let mut ctx = context(e);
-        let mut cfg = CpSatPipelineConfig {
-            deterministic_time_limit: Some(2.0),
-            force_zero_gap: true,
-            const_choice_mode: ConstChoiceMode::ForceLoad,
-            ..Default::default()
-        };
-        cfg.tuning.workers = 1;
-        cfg.tuning.random_seed = Some(0);
-        cfg.tuning.greedy_alap_slack = None;
-        cfg.tuning.objective = CpsatObjective::Makespan;
-        cfg.tuning.makespan_rows = MakespanRows::Floor;
-        cfg.tuning.packed_xor_choice = Some(0);
-        ctx.config.cpsat = Some(cfg);
-        ctx.run_cpsat_pipeline(true).unwrap();
-        for tree in [7usize, 8] {
-            for salt in [17u32, 0x9000_0052] {
-                let mut memory: Vec<_> = (0..96u32).map(|x| x.wrapping_mul(0x9e3779b1).wrapping_add(salt)).collect();
-                memory[4] = tree as u32;
-                memory[5] = 40;
-                memory[6] = 64;
-                let mut expected = memory.clone();
-                for i in 0..VLEN {
-                    let chain = memory[64 + i].wrapping_add(memory[tree + i].wrapping_mul(16));
-                    let pred = if late_predicate { chain } else { memory[64 + i] };
-                    let common = if late_predicate { memory[64 + i] } else { chain };
-                    expected[64 + i] = common ^ memory[(if pred & 1 != 0 { tree } else { 64 }) + (i + 1) % VLEN];
-                }
-                replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut memory);
-                assert_eq!(memory, expected);
-            }
-        }
-        eprintln!(
-            "late_predicate={late_predicate} {} bound={:?}",
-            metrics(&ctx),
-            ctx.cpsat_extra.as_ref().unwrap().lb_cycles
-        );
+    let mut e = SsaEmitContext::new();
+    e.reserve_zero_vreg();
+    let input = header(&mut e, 4);
+    let output = header(&mut e, 6);
+    let a = load(&mut e, input, MemRegion::Tree, 0);
+    let b = load(&mut e, output, MemRegion::Values, 0);
+    let one = e.emit_const_choice(1);
+    let one = e.emit_vbroadcast(one);
+    let mut chain = b;
+    for _ in 0..16 {
+        chain = e.emit_valu(Opcode::Add, chain, a);
     }
+    let predicate = e.emit_valu(Opcode::And, if late_predicate { chain } else { b }, one);
+    let a_lanes = e.decompose_vector(a);
+    let b_lanes = e.decompose_vector(b);
+    let common = if late_predicate { b_lanes.clone() } else { e.decompose_vector(chain) };
+    let mut arms = Vec::new();
+    for fields in [&a_lanes, &b_lanes] {
+        let (pack, lanes) = e.fresh_vector_group();
+        for i in 0..VLEN {
+            e.emit_alu_into(Opcode::Xor, common[i], fields[(i + 1) % VLEN], lanes[i]);
+        }
+        arms.push(pack);
+    }
+    let result = e.emit_select_choice(predicate, arms[0], arms[1]);
+    e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
+    e.emit_vstore(output, result);
+    let mut ctx = context(e);
+    let mut cfg = CpSatPipelineConfig {
+        deterministic_time_limit: Some(2.0),
+        force_zero_gap: true,
+        const_choice_mode: ConstChoiceMode::ForceLoad,
+        ..Default::default()
+    };
+    cfg.tuning.workers = 1;
+    cfg.tuning.random_seed = Some(0);
+    cfg.tuning.greedy_alap_slack = None;
+    cfg.tuning.objective = CpsatObjective::Makespan;
+    cfg.tuning.makespan_rows = MakespanRows::Floor;
+    cfg.tuning.packed_xor_choice = Some(0);
+    ctx.config.cpsat = Some(cfg);
+    ctx.run_cpsat_pipeline(true).unwrap();
+    for tree in [7usize, 8] {
+        for salt in [17u32, 0x9000_0052] {
+            let mut memory: Vec<_> = (0..96u32).map(|x| x.wrapping_mul(0x9e3779b1).wrapping_add(salt)).collect();
+            memory[4] = tree as u32;
+            memory[5] = 40;
+            memory[6] = 64;
+            let mut expected = memory.clone();
+            for i in 0..VLEN {
+                let chain = memory[64 + i].wrapping_add(memory[tree + i].wrapping_mul(16));
+                let pred = if late_predicate { chain } else { memory[64 + i] };
+                let common = if late_predicate { memory[64 + i] } else { chain };
+                expected[64 + i] = common ^ memory[(if pred & 1 != 0 { tree } else { 64 }) + (i + 1) % VLEN];
+            }
+            replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut memory);
+            assert_eq!(memory, expected);
+        }
+    }
+    eprintln!(
+        "late_predicate={late_predicate} {} bound={:?}",
+        metrics(&ctx),
+        ctx.cpsat_extra.as_ref().unwrap().lb_cycles
+    );
 }

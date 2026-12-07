@@ -11,7 +11,7 @@ from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
 
-def compare(path, budget):
+def compare(path, budget, *, arms=("bank", "direct", "copies"), verify=("copies",), replay_directory=None):
     raw = path.read_bytes()
     if path.suffix == ".gz":
         raw = gzip.decompress(raw)
@@ -19,7 +19,7 @@ def compare(path, budget):
     names = [variable.name for variable in original.variables]
     keys = [names.index(f"alt_0_{i}") for i in range(3)]
     results = []
-    for label, index in [("bank", 0), ("direct", 1), ("copies", 2), ("open", None)]:
+    for label, index in [*((name, i) for i, name in enumerate(arms)), ("open", None)]:
         model = load_model(original)
         if index is not None:
             model.add(model.get_bool_var_from_proto_index(keys[index]) == 1)
@@ -39,7 +39,7 @@ def compare(path, budget):
         )
         if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             values = solver.response_proto.solution
-            if label == "copies":
+            if label in verify:
                 # Check the entire transferred vector on the byte-exact unrestricted source.
                 replay = load_model(original)
                 replay.clear_hints()
@@ -51,9 +51,14 @@ def compare(path, budget):
                 checker.parameters.fix_variables_to_their_hinted_value = True
                 replay_status = checker.solve(replay)
                 if replay_status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-                    raise ValueError("copied implementation failed unrestricted assignment replay")
+                    raise ValueError("fixed implementation failed unrestricted assignment replay")
                 if list(checker.response_proto.solution) != list(values):
                     raise ValueError("replay changed the transferred assignment")
+                if replay_directory is not None:
+                    target = replay_directory / label
+                    target.mkdir(parents=True, exist_ok=True)
+                    (target / "model.pb").write_bytes(raw)
+                    (target / "solution.json").write_text(json.dumps(list(values)))
                 row["verified_open_coordinates"] = len(values)
                 row["verified_open_cycles"] = checker.objective_value
             row.update(
