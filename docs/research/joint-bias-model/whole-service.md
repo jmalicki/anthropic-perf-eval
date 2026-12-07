@@ -71,3 +71,47 @@ python "$study/whole_service.py" "$INPUT/model.pb" "$OUT/transfer" \
   --expected-witness-sha a61b65c86bea06a3ab7897a0646c6ffafb67ca467a3cb060a45599fc78a59da3 \
   --compare-pooled --cover-consumers --old-count 95 --budget 2
 ```
+
+## Disjoint endpoint service on the expanded source
+
+The Boolean projection can meet all five aggregate port capacities at 876. An
+assignment in that relaxation uses 10,509 ALU, 5,256 VALU, 875 FLOW, 1,668 LOAD
+and 95 STORE issues. Proving a higher floor needs information about when those
+issues can run.
+
+At any makespan at most 876, the first two ticks can use at most **107 of 128**
+weighted units, and tick 875 can use at most **59 of 64**. The checked
+projections use the actual signed interval presences, native Boolean rows
+including shared suppliers, start domains, source precedence implications
+and all five unit port capacities in the window. For the drain, substitute
+\(y=875-x\) into the same signed clock bounds and precedences. The drain
+window stays fixed at tick 875, even for a shorter schedule. The authenticated
+tail bound places every selected issue before its actual makespan, so shorter
+schedules also project into this same fixed calendar.
+
+| Projection | Maximization result | Deterministic time | Infeasible cutoff | Deterministic time |
+| --- | ---: | ---: | ---: | ---: |
+| Startup ticks 0–1 | 107 | 0.048298066 | 108 or more | 0.006715528 |
+| Drain tick 875 | 59 | 0.002750906 | 60 or more | 0.001432316 |
+
+Their issue windows are disjoint. Giving the intervening 873 ticks full capacity
+allows at most \(107+873\cdot64+59=56{,}038\) units, three fewer than the raw
+minimum of 56,041. The expanded source therefore has a **makespan lower bound
+of 877** with all 150 menus open. The proof applies to the exact expanded export. The checked native
+incumbent remains 883. The source feasibility check, raw minimization, endpoint
+maximizations and infeasibility cutoffs are separate from native search.
+
+At horizons 877 and 880, a small additional diagnostic used four- and eight-tick
+windows and the same 0.25-unit cap per projection. The four-tick startup bound
+was 239 out of 256 at each horizon. Both four-tick drain solves and all
+eight-tick solves returned UNKNOWN without a search branch, so they contribute
+only the physical port capacity. These trials leave the 877 floor unchanged.
+
+Reproduce the endpoint proof with the same pinned export and Python path.
+The JSON records the two projected Boolean witnesses, packed least-significant
+bit first in Base64. The runner checks every projected row and recomputes the
+all-choice raw minimum and both maximum-plus-one cutoffs.
+
+```sh
+python "$study/endpoint_service.py" "$OUT/expanded/model.pb" "$OUT/endpoint-service-receipt.json"
+```
