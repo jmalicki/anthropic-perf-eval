@@ -632,8 +632,8 @@ impl AltVars {
         model: &mut cp_sat::builder::CpModelBuilder,
         exp: &Expansion,
         fixed: Option<&[usize]>,
+        joint: bool,
     ) -> AltVars {
-        use cp_sat::builder::LinearExpr;
         let u: Vec<Vec<_>> = exp
             .groups
             .iter()
@@ -681,22 +681,45 @@ impl AltVars {
                 break;
             }
         }
+        let vars = AltVars { u, presence, hinted };
+        if !joint {
+            vars.add_producer_constraints(model, exp, None);
+        }
+        vars
+    }
+
+    pub(crate) fn add_producer_constraints(
+        &self,
+        model: &mut cp_sat::builder::CpModelBuilder,
+        exp: &Expansion,
+        joint: Option<&super::vector_const_choice::GroupOperands>,
+    ) {
+        use cp_sat::builder::LinearExpr;
         for (i, o) in exp.optional.iter().enumerate() {
             if let Some(Optional::Producer { readers }) = o {
-                let p = presence[i].expect("producer literal");
+                let p = self.presence[i].expect("producer literal");
                 let mut sum = LinearExpr::default();
                 for &r in readers {
-                    let pr = presence[r].expect("a producer's readers are optional");
+                    if joint.is_some_and(|j| j.replaced.contains(&(i, r))) {
+                        continue;
+                    }
+                    let pr = self.presence[r].expect("a producer's ordinary readers are optional");
                     let c = model.add_implication(pr, p);
                     model.set_constraint_name(c, &format!("alt_needed_{}_{}", i, r));
                     sum = sum + LinearExpr::from(pr);
                 }
+                if let Some(joint) = joint {
+                    for (_, uses) in joint.reads.range((i, 0)..=(i, usize::MAX)) {
+                        for &(read, _) in uses {
+                            sum = sum + LinearExpr::from(read);
+                        }
+                    }
+                }
                 let c = model.add_le(LinearExpr::from(p), sum);
                 model.set_constraint_name(c, &format!("alt_unneeded_{}", i));
-                model.add_hint(p, i64::from(hinted[i]));
+                model.add_hint(p, i64::from(self.hinted[i]));
             }
         }
-        AltVars { u, presence, hinted }
     }
 
     /// Enforce constraint `c` only when every optional op among `idxs` is present.
@@ -913,7 +936,19 @@ pub fn apply_resolution(
         res.absent_producers.len()
     );
     let resolved = resolve(&exp, cycles, res)?;
-    let constraints = remap_resolved_constraints(schedule_constraints, &exp.ops, &resolved)?;
+    install_resolved(ops, vreg_def, vector_group_lanes, &exp.ops, resolved, schedule_constraints, cse_groups)
+}
+
+pub(crate) fn install_resolved(
+    ops: &mut Vec<SsaOp>,
+    vreg_def: &mut HashMap<VReg, usize>,
+    vector_group_lanes: Option<&HashMap<VReg, Vec<VReg>>>,
+    expanded: &[SsaOp],
+    resolved: Vec<SsaOp>,
+    schedule_constraints: &mut Vec<ScheduleConstraint>,
+    cse_groups: &mut Vec<super::cse_groups::CseGroup>,
+) -> Result<(), String> {
+    let constraints = remap_resolved_constraints(schedule_constraints, expanded, &resolved)?;
     if !cse_groups.is_empty() {
         let positions: HashMap<_, _> = resolved.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
         let old_to_new: Vec<_> = ops.iter().map(|op| positions.get(&op.id).copied()).collect();

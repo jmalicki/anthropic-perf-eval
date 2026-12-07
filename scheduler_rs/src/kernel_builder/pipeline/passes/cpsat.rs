@@ -241,28 +241,15 @@ impl Pass for CpSatSchedulePass {
                 op.cycle = cpsat_result.cycle_assignments[idx];
             }
         }
-        // Alternative groups: splice in the chosen implementations.
-        crate::cpsat_scheduler::alt_groups::apply_resolution(
+        // Resolve the choice families against the same expanded operation list.
+        crate::cpsat_scheduler::vector_const_choice::apply_solver_result(
             &mut ctx.ops,
             &mut ctx.vreg_def,
             &ctx.alt_groups,
-            Some(&ctx.vector_group_lanes),
-            &cpsat_result.cycle_assignments,
-            cpsat_result.alt_resolution.as_ref(),
-            &mut cpsat_result.schedule_constraints,
-            &mut cse_groups,
-        )?;
-
-        // Vector-constant choice: rewrite the sites that took their alternative and drop the
-        // absent roots, so everything after the solve sees an ordinary program.
-        crate::cpsat_scheduler::vector_const_choice::apply_resolution(
-            &mut ctx.ops,
-            &mut ctx.vreg_def,
-            &cpsat_result.vector_const_resolution,
+            &ctx.vector_group_lanes,
             ctx.zero_vreg,
-            Some(&ctx.vector_group_lanes),
             &mut cse_groups,
-            &mut cpsat_result.schedule_constraints,
+            &mut cpsat_result,
         )?;
         // The offers describe pre-resolution operation IDs. A later pass
         // must discover its alternatives against the resolved SSA.

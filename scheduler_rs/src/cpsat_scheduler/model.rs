@@ -705,25 +705,31 @@ pub fn schedule_ssa_cpsat(
     // roots that may be absent. Domains (sections 0 to 2) come from `bounds_ops`, the ops with
     // the sites' edges removed, so they contain the schedules of every alternative; the
     // precedences of the chosen alternative are added in section 5.
-    let vc_plan = super::vector_const_choice::Plan::find(
+    let mut vc_plan = super::vector_const_choice::Plan::find_with_groups(
         ops,
         hints.vector_group_lanes,
         initial_live.is_none() && live_out_vregs.is_none() && window.is_none() && hints.zero_reserved,
         const_choice_mode == ConstChoiceMode::Optimize,
+        alt_exp.as_ref(),
     )?;
     if !vc_plan.sites.is_empty() {
-        if alt_exp.is_some() {
-            return Err("vector-constant alternatives cannot be combined with alternative groups".into());
-        }
         if tuning.makespan_lower_bound.is_some() {
             return Err("a certified makespan lower bound cannot be used with vector-constant alternatives".into());
         }
+    }
+    let joint = alt_exp.is_some() && !vc_plan.sites.is_empty();
+    if let Some(exp) = &alt_exp {
+        vc_plan.include_group_readers(
+            exp,
+            hints.vector_group_lanes,
+            const_choice_mode == ConstChoiceMode::Optimize,
+        );
     }
     let vc_relaxed: Vec<SsaOp>;
     let bounds_ops: &[SsaOp] = if vc_plan.sites.is_empty() {
         bounds_ops
     } else {
-        vc_relaxed = vc_plan.relaxed_ops(ops);
+        vc_relaxed = vc_plan.relaxed_ops(bounds_ops);
         &vc_relaxed
     };
 
@@ -1265,7 +1271,7 @@ pub fn schedule_ssa_cpsat(
     let cse_subs = &op_vars.cse_subs;
     // Alternative-group literals and presence (created after every other per-op variable)
     let alt_vars: Option<super::alt_groups::AltVars> =
-        alt_exp.as_ref().map(|e| super::alt_groups::AltVars::create(&mut model, e, hints.fixed_alt_choices));
+        alt_exp.as_ref().map(|e| super::alt_groups::AltVars::create(&mut model, e, hints.fixed_alt_choices, joint));
     if let (Some(exp), Some(vars)) = (&alt_exp, &alt_vars) {
         let mode = match select_choice_mode {
             SelectChoiceMode::ForceVselect => Some(0),
@@ -1290,7 +1296,6 @@ pub fn schedule_ssa_cpsat(
             model.set_constraint_name(row, &format!("fix_alt_{g}_{k}"));
         }
     }
-    let present_in_hint = |idx: usize| alt_vars.as_ref().is_none_or(|v| v.hinted[idx]);
     let alt_enforce = |model: &mut CpModelBuilder, c: cp_sat::builder::Constraint, idxs: &[usize]| {
         if let Some(v) = &alt_vars {
             v.enforce(model, c, idxs);
@@ -1298,7 +1303,23 @@ pub fn schedule_ssa_cpsat(
     };
     // Vector-constant choice literals, created after every other variable (none without sites)
     let vc_vars = vc_plan.create_vars(&mut model);
-    vc_plan.add_hints(&mut model, &vc_vars);
+    let vc_group_operands = if joint {
+        let exp = alt_exp.as_ref().expect("group expansion");
+        let vars = alt_vars.as_ref().expect("group variables");
+        let reads = super::vector_const_choice::GroupOperands::build(&mut model, &vc_plan, &vc_vars, exp, vars, times, hints.vector_group_lanes);
+        vars.add_producer_constraints(&mut model, exp, Some(&reads));
+        Some(reads)
+    } else {
+        None
+    };
+    vc_plan.add_hints(&mut model, &vc_vars, vc_group_operands.as_ref());
+    let present_in_hint = |idx| {
+        alt_vars.as_ref().is_none_or(|v| v.hinted[idx])
+            && (vc_vars.presence(idx).is_none() || vc_group_operands.as_ref().is_none_or(|j| j.root_hinted(idx)))
+    };
+    let objective_presence = |idx| {
+        vc_vars.presence(idx).or_else(|| alt_vars.as_ref().filter(|_| joint).and_then(|v| v.presence[idx]))
+    };
     // Releases are semantic even when the fixed reference widens the ASAP domain.
     for (idx, op) in ops.iter().enumerate() {
         let Some(release) = op.earliest_issue else { continue };
@@ -1353,7 +1374,10 @@ pub fn schedule_ssa_cpsat(
                     continue;
                 }
                 // A vector-constant site reads its root only on `Broadcast` (added below)
-                if vc_plan.is_root_edge(idx, dep_idx) {
+                if vc_group_operands.as_ref().map_or_else(|| vc_plan.is_root_edge(idx, dep_idx), |j| {
+                    j.replaced.contains(&(dep_idx, idx))
+                    && vc_plan.sites.iter().any(|site| site.idx == idx)
+                }) {
                     continue;
                 }
                 // cycle[idx] >= cycle[dep_idx] + 1
@@ -1369,7 +1393,9 @@ pub fn schedule_ssa_cpsat(
     }
 
     // Precedences of the vector-constant alternatives, each under its literal
-    vc_plan.add_precedences(&mut model, times, &vc_vars);
+    if !joint {
+        vc_plan.add_precedences(&mut model, times, &vc_vars);
+    }
     if let (Some(expansion), Some(vars)) = (&alt_exp, &alt_vars) {
         for binding in expansion.address_bindings.values() {
             let c = model.add_ge(times[binding.reader].issue(), times[binding.producer].visible());
@@ -1670,14 +1696,17 @@ pub fn schedule_ssa_cpsat(
             vars.insert(vb_idx, eliminate_var);
             // Elimination requires all ordinary readers to shift, and the vector must not be
             // computed or read by a chosen vector-constant alternative.
-            let blockers: Vec<_> = vc_plan.sites.iter().zip(&vc_vars.alt).filter_map(|(site, &alt)| {
-                let reads_broadcast = matches!(
+            let mut blockers: Vec<_> = vc_plan.sites.iter().zip(&vc_vars.alt).filter_map(|(site, &alt)| {
+                let reads_broadcast = !joint && matches!(
                     &site.alt,
                     super::vector_const_choice::AltOperands::Derive { operands, .. }
                         if operands.contains(&vb_idx)
                 );
                 (site.idx == vb_idx || reads_broadcast).then_some(alt)
             }).collect();
+            if let Some(joint) = &vc_group_operands {
+                blockers.extend(joint.derivation_readers(vb_idx));
+            }
             for (i, &blocker) in blockers.iter().enumerate() {
                 let c = model.add_implication(blocker, !eliminate_var);
                 model.set_constraint_name(c, &format!("vb_elim_{}_vc_blocker_{}", vb_idx, i));
@@ -1935,8 +1964,9 @@ pub fn schedule_ssa_cpsat(
                             .map_or(hint_idx, |k| k + 2),
                         _ => hint_idx,
                     };
+                    let present = present_in_hint(idx);
                     for (i, &var) in use_vars.iter().enumerate() {
-                        model.add_hint(var, if i == hint_idx { 1 } else { 0 });
+                        model.add_hint(var, i64::from(present && i == hint_idx));
                     }
                     const_choice_encoding_vars.insert(idx, use_vars);
                     const_choice_alu_encoding_info.insert(idx, alu_info);
@@ -1946,7 +1976,7 @@ pub fn schedule_ssa_cpsat(
     }
 
     // Presence of the vector-constant roots that may be absent
-    vc_plan.add_presence(&mut model, &vc_vars, &vc_root_alu_reads);
+    vc_plan.add_presence(&mut model, &vc_vars, &vc_root_alu_reads, vc_group_operands.as_ref());
 
     // 6c. SelectChoice optional intervals (decision literals and multiply_add cycles were
     // created in section 4)
@@ -2814,6 +2844,16 @@ pub fn schedule_ssa_cpsat(
                 }
             }
         }
+        if let Some(joint) = &vc_group_operands {
+            for &(producer, reader) in joint.reads.keys() {
+                if let Some(vreg) = ops[producer].dest {
+                    let readers = scratch_readers.entry(vreg).or_default();
+                    if let Err(at) = readers.binary_search(&reader) {
+                        readers.insert(at, reader);
+                    }
+                }
+            }
+        }
         let address_read_choices: HashMap<(VReg, usize), usize> = alt_exp.as_ref().into_iter()
             .flat_map(|e| e.address_bindings.values())
             .map(|b| ((b.owner, b.reader), b.group))
@@ -2840,8 +2880,9 @@ pub fn schedule_ssa_cpsat(
             }
         }
         let always_reads = |vreg, reader: usize| {
-            !address_read_choices.contains_key(&(vreg, reader))
-                && alt_vars.as_ref().is_none_or(|v| v.presence[reader].is_none())
+            !address_read_choices.contains_key(&(vreg, reader)) && !vreg_def_op.get(&vreg).is_some_and(|&def| {
+                vc_group_operands.as_ref().is_some_and(|j| j.reads.contains_key(&(def, reader)))
+            }) && alt_vars.as_ref().is_none_or(|v| v.presence[reader].is_none())
                 && match one_form.get(&(vreg, reader)) {
                     None => true,
                     Some(&on_fma) => match times[reader].fma_path() {
@@ -2901,6 +2942,12 @@ pub fn schedule_ssa_cpsat(
                     .iter()
                     .filter(|&&r| !address_read_choices.contains_key(&(vreg, r)))
                     .filter(|&&r| one_form.get(&(vreg, r)).map_or(true, |&on_fma| hinted_fma(r) == on_fma))
+                    .filter(|&&r| {
+                        vc_group_operands.as_ref().is_none_or(|j| {
+                            vreg_def_op.get(&vreg).and_then(|&producer| j.reads.get(&(producer, r)))
+                                .is_none_or(|uses| uses.iter().any(|&(_, h)| h))
+                        })
+                    })
                     .filter_map(|&r| hinted_read_end(r))
                     .chain(dead_end)
                     .max()
@@ -3070,7 +3117,7 @@ pub fn schedule_ssa_cpsat(
 
             // Reads of the vector-constant alternatives: a site reads its root only on
             // `Broadcast`, a Derive site reads its operand vectors only on its alternative.
-            let vc_reads = vc_plan.conditional_reads(ops, &vc_vars);
+            let vc_reads = if joint { Default::default() } else { vc_plan.conditional_reads(ops, &vc_vars) };
             for vreg in &live_vregs {
                 let def_idx = vreg_def_op[vreg];
                 let last_use_idx = vreg_last_use[vreg];
@@ -3098,6 +3145,8 @@ pub fn schedule_ssa_cpsat(
                 // conditional, including scalar ALU derivations of other constants.
                 let vc_presence = vc_vars.presence(def_idx);
                 let scalar_reads = vc_root_alu_reads.get(&def_idx).map_or(&[][..], Vec::as_slice);
+                let combined_reads = vc_group_operands.as_ref().map(|j| &j.reads);
+                let has_joint_reads = combined_reads.is_some_and(|j| j.range((def_idx, 0)..=(def_idx, usize::MAX)).next().is_some());
                 // Alternative groups: a value whose definer may be absent has an optional
                 // interval; a reader that may be absent reads only when present.
                 let alt_def_presence = alt_vars.as_ref().and_then(|v| v.presence[def_idx]);
@@ -3129,6 +3178,7 @@ pub fn schedule_ssa_cpsat(
                     (e.clone(), e)
                 } else if readers.len() > 1 || !one_form_here.is_empty()
                     || !vc_here.is_empty() || !scalar_reads.is_empty() || !alt_cond_readers.is_empty()
+                    || has_joint_reads
                 {
                     // Several readers: the value is live until the last of them has read it.
                     // A shifted reader reads at its lane cycles, so use its completion cycle.
@@ -3153,6 +3203,22 @@ pub fn schedule_ssa_cpsat(
                         read_ends.push(LinearExpr::from(end));
                     }
                     for &r in readers {
+                        if let Some(uses) = combined_reads.and_then(|j| j.get(&(def_idx, r))) {
+                            for (k, &(read, hinted)) in uses.iter().enumerate() {
+                                let t = model.new_int_var_with_name(
+                                    [(0, horizon + 2)], format!("vc_joint_read_end_{}_{}_{}", vreg.id, r, k),
+                                );
+                                let on = model.add_eq(LinearExpr::from(t), times[r].last_read_end());
+                                model.only_enforce_if(on, [read]);
+                                let off = model.add_eq(LinearExpr::from(t), 0);
+                                model.only_enforce_if(off, [!read]);
+                                if let Some(end) = if hinted { hinted_read_end(r) } else { greedy_hints.map(|_| 0) } {
+                                    model.add_hint(t, i64::from(end));
+                                }
+                                read_ends.push(LinearExpr::from(t));
+                            }
+                            continue;
+                        }
                         if let Some(&(_, p)) = alt_cond_readers.iter().find(|(x, _)| *x == r) {
                             // Read only when the reader is present; 0 otherwise.
                             // SelectChoice readers are mandatory, so form guards are handled below.
@@ -4359,7 +4425,7 @@ pub fn schedule_ssa_cpsat(
     model.set_constraint_name(c, "makespan_eq_max_cycle");
     for (cv_idx, t) in times.iter().enumerate() {
         let c = model.add_ge(max_cycle, LinearExpr::from(t.issue()));
-        if let Some(present) = vc_vars.presence(cv_idx) {
+        if let Some(present) = objective_presence(cv_idx) {
             model.only_enforce_if(c, [present]);
         }
         model.set_constraint_name(c, &format!("max_cycle_ge_c_{}", cv_idx));
@@ -4612,7 +4678,7 @@ pub fn schedule_ssa_cpsat(
             if let Some(when) = alternative.when {
                 model.only_enforce_if(c, [when]);
             }
-            if let Some(present) = vc_vars.presence(idx) {
+            if let Some(present) = objective_presence(idx) {
                 model.only_enforce_if(c, [present]);
             }
             model.set_constraint_name(c, &format!("makespan_ge_{}_{}", alternative.label, idx));
@@ -5599,7 +5665,7 @@ pub fn schedule_ssa_cpsat(
             // Extract cycle assignments for all ops: the completion cycle of a shifted op, the
             // issue cycle otherwise (ForceAlu fixes every shift literal to 1, ForceValu to 0).
             let cycle_assignments: Vec<i32> = times.iter().enumerate().map(|(idx, t)| {
-                if vc_vars.presence(idx).is_some_and(|present| !present.solution_value(&response)) {
+                if objective_presence(idx).is_some_and(|present| !present.solution_value(&response)) {
                     -1
                 } else {
                     t.reported_cycle(&response)
@@ -5769,6 +5835,7 @@ pub fn schedule_ssa_cpsat(
                     .filter(|(_, b)| b.solution_value(&response))
                     .map(|(s, _)| ops[s.idx].id)
                     .collect(),
+                derive_inputs: vc_group_operands.as_ref().map_or_else(Default::default, |j| j.chosen_inputs(ops, &response)),
                 absent_roots: vc_vars
                     .present
                     .iter()
@@ -5863,10 +5930,16 @@ pub fn schedule_ssa_cpsat(
             let (check_ops, check_cycles): (&[SsaOp], &[i32]) = if !alt_present.is_empty() {
                 let absent_ids: HashSet<usize> =
                     ops.iter().zip(&alt_present).filter(|(_, p)| !**p).map(|(o, _)| o.id).collect();
-                resolved_ops = ops
-                    .iter().enumerate()
-                    .map(|(index, o)| {
-                        let mut o = o.clone();
+                let views = if joint {
+                    super::vector_const_choice::resolve_in_place_with_absent(
+                        ops, &vector_const_resolution, None, hints.vector_group_lanes, &absent_ids, alt_exp.as_ref(),
+                    )?
+                } else {
+                    ops.to_vec()
+                };
+                resolved_ops = views
+                    .into_iter()
+                    .enumerate().map(|(index, mut o)| {
                         if absent_ids.contains(&o.id) {
                             o.dep_ids.clear();
                             o.vselect_only_deps.clear();
@@ -5896,7 +5969,7 @@ pub fn schedule_ssa_cpsat(
             } else {
                 (ops, &cycle_assignments)
             };
-            let (diagnostic_ops, diagnostic_cycles) = if alt_present.is_empty() {
+            let (diagnostic_ops, diagnostic_cycles) = if alt_present.is_empty() || joint {
                 (check_ops, check_cycles)
             } else {
                 (ops, cycle_assignments.as_slice())
@@ -6250,7 +6323,26 @@ pub fn schedule_ssa_cpsat(
             };
             let gap = (actual_makespan as usize).saturating_sub(lb_cycles) as f64 / f64::from(actual_makespan.max(1));
 
-            let check_scratch_values: Vec<(VReg, usize, Vec<usize>, Vec<(usize, bool)>)> = if alt_present.is_empty() {
+            let check_scratch_values: Vec<(VReg, usize, Vec<usize>, Vec<(usize, bool)>)> =
+                if let Some(j) = &vc_group_operands {
+                    scratch_values.iter().filter(|(_, d, _, _)| check_cycles[*d] >= 0).map(|(v, d, rs, dl)| {
+                        let mut readers: Vec<_> = rs.iter().copied().filter(|&r| {
+                            check_cycles[r] >= 0 && alt_exp.as_ref().and_then(|e| e.address_bindings.get(&r))
+                                .filter(|binding| binding.owner == *v)
+                                .is_none_or(|binding| alt_resolution.as_ref().is_some_and(|res| res.chosen[binding.group] == 1)) && j.reads.get(&(*d, r)).is_none_or(|uses| {
+                                uses.iter().any(|(read, _)| read.solution_value(&response))
+                            })
+                        }).collect();
+                        if vc_plan.optional_roots.contains_key(d) {
+                            readers.extend(vc_root_alu_reads.get(d).into_iter().flatten().filter_map(|&(r, read)| {
+                                read.solution_value(&response).then_some(r)
+                            }));
+                            readers.sort_unstable();
+                            readers.dedup();
+                        }
+                        (*v, *d, readers, dl.clone())
+                    }).collect()
+                } else if alt_present.is_empty() {
                 vc_plan.resolve_scratch_values(ops, &scratch_values, &vector_const_resolution, &const_choice_encoding)
             } else {
                 scratch_values
