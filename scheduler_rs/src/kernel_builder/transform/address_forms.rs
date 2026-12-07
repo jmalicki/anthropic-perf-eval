@@ -540,10 +540,8 @@ pub(crate) fn apply_automatic_mixed(
     if choices.is_empty() {
         return Ok(unchanged(program, "no exclusive path with a live high-bit bias".into()));
     }
-    match apply_forms(program.clone(), layout, &choices, true) {
-        Ok((program, summary, sites)) => Ok((program, TransformOutcome { sites, summary, refused: None })),
-        Err(reason) => Ok(unchanged(program, reason)),
-    }
+    let (program, summary, sites) = apply_forms(program, layout, &choices, true)?;
+    Ok((program, TransformOutcome { sites, summary, refused: None }))
 }
 
 pub(crate) fn apply_address_forms(
@@ -551,14 +549,14 @@ pub(crate) fn apply_address_forms(
     layout: MemoryLayout,
     choices: &BTreeMap<AddressFormKey, char>,
 ) -> Result<(SsaProgram, String, usize), String> {
-    apply_forms(program, layout, choices, choices.values().any(|&form| form == 'e'))
+    apply_forms(program, layout, choices, false)
 }
 
 fn apply_forms(
     program: SsaProgram,
     layout: MemoryLayout,
     choices: &BTreeMap<AddressFormKey, char>,
-    preserve_faults: bool,
+    automatic: bool,
 ) -> Result<(SsaProgram, String, usize), String> {
     if let Some((k, c)) = choices.iter().find(|(_, c)| !"abcde".contains(**c)) {
         return Err(format!("address_forms: site {k}: unknown form {c:?} (expected a, b, c, d or e)"));
@@ -755,7 +753,7 @@ fn apply_forms(
         counts,
         created_offsets
     );
-    let result = if preserve_faults {
+    let result = if automatic || choices.values().any(|&form| form == 'e') {
         surgery.finish_preserving_faults()
     } else {
         surgery.finish_or_refuse()
@@ -765,6 +763,7 @@ fn apply_forms(
             let applied = counts.iter().filter(|(&form, _)| form != 'a').map(|(_, &n)| n).sum();
             Ok((program, summary, applied))
         }
+        Finished::Refused(original, why) if automatic => Ok((original, format!("packet-address-mixed: {why}"), 0)),
         Finished::Refused(_, why) => Err(format!("joint packet address refused: {why}")),
     }
 }
