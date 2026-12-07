@@ -171,3 +171,30 @@ def test_terminal_scratch_rejects_scattered_signed_product_rows():
     _replay_values(instructions, trial)
     with pytest.raises(ValueError, match="shallow scratch selection needs a terminal packed"):
         build_tick_tock_kernel_ssa(**kwargs, emit_only=True, _shallow_scratch_groups=[0])
+
+
+def test_bilinear_selects_the_low_signed_digit(tmp_path):
+    """The signed digit can reuse the low bit while strided readers still need it."""
+    import json
+
+    from verification.kernel_dataflow import check, format_report
+
+    records = _records()
+    records[1]["digit_flow"] = True
+    options = _options(packet_records=records, packet_strided_selects=[[r, g, 2] for r in (4, 6) for g in range(32)])
+    out = tmp_path / "schedule.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    schedule = json.loads(out.read_text())
+    digit_choices = [
+        op
+        for op in schedule["ssa_ops"]
+        if op["opcode"] == "select_choice" and (op.get("region") or {}).get("round") == 5
+    ]
+    # Each group offers a step select and a signed low-digit select.
+    assert len(digit_choices) == 2 * options["batch_size"] // 8
+    report = check(instructions, schedule)
+    assert report.ok, format_report(report)
+    _replay_values(instructions, options)
