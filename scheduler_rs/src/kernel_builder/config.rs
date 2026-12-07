@@ -2385,6 +2385,11 @@ pub struct CompilerConfig {
     /// work (default: false). When CP-SAT follows it applies only with
     /// `cpsat_split_shift_hint`.
     pub greedy_split_shift: bool,
+    /// Defer split shifts to justification while keeping the initial schedule whole.
+    pub greedy_split_justify_only: bool,
+    /// Restrict the parallel mux FMA transform to matched displacements.
+    /// An empty selection reports its matches without changing the source.
+    pub parallel_mux_displacements: Option<Vec<i32>>,
     /// Most forward/backward justification iterations applied to the greedy schedule
     /// (default: 0 = off). See `ssa_greedy::justify`.
     pub greedy_justify_iterations: usize,
@@ -2793,6 +2798,8 @@ impl Default for CompilerConfig {
             greedy_stagger_cycles: DEFAULT_GREEDY_STAGGER_CYCLES,
             greedy_groups_in_flight: DEFAULT_GREEDY_GROUPS_IN_FLIGHT,
             greedy_split_shift: false,
+            greedy_split_justify_only: false,
+            parallel_mux_displacements: None,
             greedy_justify_iterations: 0,
             cpsat_split_shift_hint: false,
             cpsat_greedy_policy_bounds: false,

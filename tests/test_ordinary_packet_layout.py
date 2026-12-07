@@ -106,7 +106,9 @@ def test_unplaceable_packet_window_keeps_original(options, monkeypatch):
     assert selected["packet_groups"] == base["packet_groups"]
 
 
-@pytest.mark.parametrize("policy", ["auto_packet_band", "auto_xor_masks", "auto_cached_pair_high"])
+@pytest.mark.parametrize(
+    "policy", ["auto_packet_band", "auto_xor_masks", "auto_cached_pair_high", "auto_joint_packet_portfolio"]
+)
 def test_automatic_layout_rejects_external_bound(options, policy):
     with pytest.raises(ValueError, match="makespan certificate from another emission"):
         args_to_build_kwargs(
@@ -230,3 +232,61 @@ def test_cached_high_physical_score_uses_occupied_bundles(monkeypatch):
     monkeypatch.setattr(compiler, "retime_physical_scratch", retime)
     assert compiler.cached_pair_high_physical_score(original, None) == 8
     assert compiler.cached_pair_high_physical_score(alternate, None) == 6
+
+
+def test_joint_packets_retains_ordinary_without_a_linked_three_level_band(options, tmp_path):
+    settings = dict(
+        options,
+        forest_height=6,
+        batch_size=104,
+        rounds=7,
+        greedy_priority="wavefront",
+        greedy_barriers="none",
+        greedy_groups_in_flight=32,
+        greedy_stagger_cycles=9,
+        greedy_load_priority="final-last",
+        pressure_inflation_threshold=0.95,
+        greedy_split_shift=True,
+    )
+    original, _ = build_kernel_with_args(
+        **settings, auto_packet_band=True, auto_cached_pair_high=True, verbose=False, use_git_sha=False
+    )
+    path = tmp_path / "joint.json"
+    selected, _ = build_kernel_with_args(
+        **settings, auto_joint_packet_portfolio=True, verbose=False, use_git_sha=False, output_json=str(path)
+    )
+    metadata = json.loads(path.read_text())["run_options"]
+    assert metadata["auto_joint_packet_portfolio"]["selected"] == "ordinary"
+    assert selected == original
+
+
+def test_joint_packets_derive_its_own_address_choices(options):
+    with pytest.raises(ValueError, match="independent discovery"):
+        args_to_build_kwargs(**options, auto_joint_packet_portfolio=True, address_forms={"r3.g0": "b"})
+
+
+def test_joint_packets_keeps_valid_ordinary_when_the_calibration_does_not_allocate(monkeypatch):
+    import scheduler_rs
+    import solver.joint_packet_portfolio as portfolio
+
+    options = {
+        "packet_levels": 3,
+        "packet_address_reuse_prefix": [1],
+        "shallow_packet_groups": [1],
+        "cached_pair_high": "sum",
+        "transform": [],
+        "run_options_json": "{}",
+    }
+    fallback = options | {"cached_pair_high": "broadcast"}
+
+    def place(config, folder):
+        if config["cached_pair_high"] == "sum":
+            raise scheduler_rs.ScratchAllocationFailed("no contiguous packet window")
+        return {"instrs": []}, {}, {"cycles": 9}
+
+    monkeypatch.setattr(portfolio, "place", place)
+    selected, report = portfolio.choose_joint(options, fallback)
+    assert selected["cached_pair_high"] == fallback["cached_pair_high"]
+    assert report["selected"] == "ordinary"
+    assert report["ordinary"] == 9
+    assert "no contiguous packet window" in report["refused"][0]["reason"]

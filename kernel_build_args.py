@@ -510,6 +510,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Place legal native sibling and descendant packet layouts, keeping the fastest ordinary or packet arm")
     group.add_argument("--auto-cached-pair-high", action="store_true",
                        help="Compare both cached-pair high recipes on the selected layout and keep the faster placement")
+    group.add_argument("--auto-joint-packet-portfolio", action="store_true",
+                       help="Discover and compare joint packet covers, mux cohorts and native child routing")
     group.add_argument("--packet-groups", type=int, default=None, metavar="N",
                        help="fetch a consecutive band starting at tree depth 5 with subtree packets for the first N vector groups "
                             "(overrides packet_groups in the emission plan; default 0)")
@@ -1637,8 +1639,16 @@ def args_to_build_kwargs(
     enable_cse = False if get("no_cse_groups", False) else None
     if get("auto_packet_band") and get("auto_xor_masks"):
         raise ValueError("select one automatic emission policy")
-    auto_pair_high = get("auto_cached_pair_high")
+    joint_portfolio = get("auto_joint_packet_portfolio")
+    auto_pair_high = get("auto_cached_pair_high") or joint_portfolio
     auto_emission = get("auto_packet_band") or get("auto_xor_masks") or auto_pair_high
+    if joint_portfolio and (
+        emission["address_forms"]
+        or emission["packet_child_shared_bank_sites"]
+        or emission["packet_grandchild_cpsat_choice"]
+        or get("auto_xor_masks")
+    ):
+        raise ValueError("automatic joint packets require independent discovery of packet choices")
     if auto_pair_high and (get("enable_trace_ids") or per_section_optimize):
         raise ValueError("automatic cached-pair choice requires an untraced whole-program build")
     if auto_pair_high and any(isinstance(key, int) for key in (emission["address_forms"] or ())):
@@ -1744,7 +1754,8 @@ def build_kernel_with_args(
 
     kwargs = args_to_build_kwargs(args, output_json=output_json, use_git_sha=use_git_sha, **overrides)
     kwargs["verbose"] = verbose
-    if overrides.get("auto_packet_band", getattr(args, "auto_packet_band", False)):
+    joint_portfolio = overrides.get("auto_joint_packet_portfolio", getattr(args, "auto_joint_packet_portfolio", False))
+    if joint_portfolio or overrides.get("auto_packet_band", getattr(args, "auto_packet_band", False)):
         from solver.ordinary_packet_layout import choose
 
         kwargs, receipt = choose(kwargs)
@@ -1757,13 +1768,20 @@ def build_kernel_with_args(
         if verbose:
             print(f"XOR mask choice: {receipt['selected']}", flush=True)
     deferred_bank_portfolio = kwargs["packet_grandchild_cpsat_choice"] and not kwargs["packet_grandchild_cpsat_seed_bounded"]
-    if overrides.get("auto_cached_pair_high", getattr(args, "auto_cached_pair_high", False)):
+    ordinary_layout = kwargs
+    if joint_portfolio or overrides.get("auto_cached_pair_high", getattr(args, "auto_cached_pair_high", False)):
         from solver.ordinary_packet_layout import choose_cached_pair_high
 
         score = None if deferred_bank_portfolio else cached_pair_high_score
         kwargs, receipt = choose_cached_pair_high(kwargs, score=score)
         if verbose:
             print(f"Cached-pair high choice: {receipt['selected']}", flush=True)
+    if joint_portfolio:
+        from solver.joint_packet_portfolio import choose_joint
+
+        kwargs, receipt = choose_joint(ordinary_layout, kwargs, score=cached_pair_high_score)
+        if verbose:
+            print(f"Joint packet choice: {receipt['selected']}", flush=True)
     if deferred_bank_portfolio:
         from solver.packet_bank_portfolio import build_packet_bank_portfolio
 
