@@ -47,20 +47,25 @@ def _clauses(model):
 
 
 def _finish_clocks(arcs, end, transitive):
-    completed = {u for u, v, lag in arcs if v == end and lag >= 1 and u != end}
-    if transitive:
-        # A >= B and end >= A+1 imply end >= B+1. Keeping only
-        # nonnegative arcs preserves this implication over a whole path.
-        predecessors = defaultdict(set)
-        for u, v, lag in arcs:
-            if lag >= 0 and u != end:
-                predecessors[v].add(u)
-        pending = list(completed)
-        while pending:
-            previous = predecessors[pending.pop()] - completed
-            completed.update(previous)
-            pending.extend(previous)
-    return completed
+    if not transitive:
+        return {u for u, v, lag in arcs if v == end and lag >= 1 and u != end}
+    # A whole path of nonnegative lags proves completion when at least
+    # one edge is strict. The strict edge may precede a zero-lag link
+    # from a private arm's end clock to the objective.
+    predecessors = defaultdict(list)
+    for u, v, lag in arcs:
+        if lag >= 0 and u != end:
+            predecessors[v].append((u, lag >= 1))
+    seen = {(end, False)}
+    pending = [(end, False)]
+    while pending:
+        clock, strict = pending.pop()
+        for before, edge_strict in predecessors[clock]:
+            state = (before, strict or edge_strict)
+            if state not in seen:
+                seen.add(state)
+                pending.append(state)
+    return {clock for clock, strict in seen if strict}
 
 
 def _arm(model, end, resources, arcs, literal, facts, implied_clocks):

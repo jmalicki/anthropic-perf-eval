@@ -128,6 +128,46 @@ class CaseFloorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "distinct"):
             choice_resource_span(source, **(args | {"after": start.index}))
 
+    def test_private_end_links_are_proved_per_arm(self):
+        def project(swapped_guard=False, missing_link=False):
+            model = cp_model.CpModel()
+            a, b = [model.new_bool_var(name) for name in ("a", "b")]
+            route = model.add_exactly_one(~a, b)
+            end = model.new_int_var(0, 6, "global_end")
+            resources = []
+            for arm, (guard, jobs) in enumerate(((~a, 3), (b, 2))):
+                local_end = model.new_int_var(1, 6, f"local_end_{arm}")
+                through = model.new_int_var(0, 6, f"handoff_{arm}")
+                if arm != 0 or not missing_link:
+                    model.add(end >= through).only_enforce_if(b if arm == 0 and swapped_guard else guard)
+                model.add(through >= local_end)
+                ticks = [model.new_int_var(0, 5, f"start_{arm}_{j}") for j in range(jobs)]
+                intervals = [model.new_fixed_size_interval_var(tick, 1, "") for tick in ticks]
+                for tick in ticks:
+                    model.add(local_end >= tick + 1)
+                resources.append(model.add_cumulative(intervals, [1] * jobs, 1).index)
+            model.minimize(end)
+            args = {"end": end.index, "exactly_one": route.index, "cumulatives": resources}
+            self.assertEqual(case_issue_floor(model, **args)["floor"], 0)
+            proof = case_issue_floor(model, **args, implied_clocks=True)
+            apply_case_issue_floor(model, proof)
+            actual = []
+            for chosen in (~a, b):
+                trial = model.clone()
+                trial.add_bool_or([chosen])
+                solver = cp_model.CpSolver()
+                solver.parameters.num_workers = 1
+                solver.parameters.max_deterministic_time = 1.0
+                self.assertEqual(solver.solve(trial), cp_model.OPTIMAL)
+                actual.append(solver.value(end))
+            floors = [arm["floor"] for arm in proof["arms"]]
+            self.assertEqual(floors, actual)
+            return floors
+
+        self.assertEqual(project(), [3, 2])
+        self.assertEqual(project(swapped_guard=True), [0, 3])
+        self.assertEqual(project(missing_link=True), [0, 2])
+
     def test_implied_presence_and_transitive_completion(self):
         def project(link, lag, endpoint_lag, guarded):
             model = cp_model.CpModel()
@@ -157,6 +197,7 @@ class CaseFloorTests(unittest.TestCase):
         self.assertEqual(project(False, 0, 1, False), [0, 0])
         self.assertEqual(project(True, -1, 1, False), [0, 0])
         self.assertEqual(project(True, 0, 0, False), [0, 0])
+        self.assertEqual(project(True, 1, 0, False), [3, 0])
         self.assertEqual(project(True, 0, 1, True), [0, 0])
 
 
