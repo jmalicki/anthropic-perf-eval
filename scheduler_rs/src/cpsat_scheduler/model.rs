@@ -1158,6 +1158,17 @@ pub fn schedule_ssa_cpsat(
     };
 
 
+    let hinted_shift = |op_id| {
+        required_shift(valu_shift_mode, forced_shifts, op_id)
+            .unwrap_or_else(|| shift_hints.is_some_and(|ids| ids.contains(&op_id)))
+    };
+    // A repaired section reports the model's completion clock, which may be
+    // later than its last scalar lane. The full model preserves that clock
+    // in the issue hint and requires completion to be at least both.
+    let hinted_completion = |op_id, issue: i32| {
+        hinted_lanes(op_id).into_iter().flatten().copied().fold(issue, i32::max)
+    };
+
     // 3. Build the CP model
     let mut model = CpModelBuilder::default();
     if let Some(name) = &model_name {
@@ -2807,7 +2818,7 @@ pub fn schedule_ssa_cpsat(
         };
         let hinted_exec_end = |idx: usize| -> Option<i32> {
             let cycle = hinted_issue(idx)?;
-            Some(hinted_lanes(ops[idx].id).and_then(|lanes| lanes.iter().copied().max()).unwrap_or(cycle))
+            Some(hinted_completion(ops[idx].id, cycle))
         };
         let hinted_read_end = |idx: usize| -> Option<i32> {
             if !present_in_hint(idx) {
@@ -4717,9 +4728,7 @@ pub fn schedule_ssa_cpsat(
                 .get(&idx)
                 .expect("shift_var should exist for all shiftable ops");
             let op_id = ops[idx].id;
-            let should_shift = required_shift(valu_shift_mode, forced_shifts, op_id)
-                .or_else(|| shift_hints.map(|h| h.contains(&op_id)))
-                .unwrap_or(false);
+            let should_shift = hinted_shift(op_id);
             if should_shift {
                 hinted_true += 1;
             }
@@ -4738,9 +4747,9 @@ pub fn schedule_ssa_cpsat(
         }
     }
 
-    // Hint completion_cycle and alu_cycle for shiftable ops so CP-SAT gets a full solution hint.
-    // Greedy gives one cycle per op; we use that for completion_cycle and all 8 alu_cycles
-    // (valid when shifted: all 8 ALU ops at same cycle -> completion_cycle = that cycle).
+    // Hint the completion and lane cycles for shiftable ops. A whole shift
+    // places every lane on the reported cycle. A split shift keeps its lane
+    // cycles and the reported completion floor.
     // If the greedy scheduled these with encodings the forced modes exclude (e.g. as VALU under
     // ForceAlu), hinting all 8 ALU ops at its cycle would exceed ALU capacity (12/cycle). Skip
     // these hints then so the solver can find a feasible assignment.
@@ -4770,8 +4779,8 @@ pub fn schedule_ssa_cpsat(
             }
             let lanes = hinted_lanes(ops[idx].id);
             if let Some(completion_var) = times[idx].completion() {
-                let done = lanes.map_or(clamped, |lanes| lanes.iter().copied().max().unwrap_or(0) as i64);
-                model.add_hint(completion_var, done);
+                let done = hinted_completion(ops[idx].id, clamped as i32);
+                model.add_hint(completion_var, i64::from(done));
             }
             for (lane, &alu_var) in times[idx].lanes().iter().enumerate() {
                 // Match the lane cycles used in the capacity check. A whole shift
@@ -4784,7 +4793,7 @@ pub fn schedule_ssa_cpsat(
 
     // Hint shiftable_chosen_cycle and select_chosen_cycle so "solution hint is complete" (no unhinted vars).
     // These tie-breaker vars are equal to the effective cycle (completion_cycle when shifted, cycle when not;
-    // fma_last when FMA, cycle when vselect). Greedy gives one cycle per op -> use that for chosen.
+    // fma_last when FMA, cycle when vselect).
     // When ForceAlu and the greedy did not shift every shiftable op, skip shiftable_chosen_cycle
     // hints (same reason as completion/alu_cycle above).
     if let Some(hints) = greedy_hints {
@@ -4803,7 +4812,12 @@ pub fn schedule_ssa_cpsat(
                 let lb = *final_asap.get(&ops[idx].id).unwrap_or(&0) as i64;
                 let ub = *final_alap.get(&ops[idx].id).unwrap_or(&((horizon - 1) as i32)) as i64;
                 let clamped = (hint_cycle as i64).max(lb).min(ub);
-                model.add_hint(chosen, clamped);
+                let chosen_cycle = if hinted_shift(ops[idx].id) {
+                    i64::from(hinted_completion(ops[idx].id, clamped as i32))
+                } else {
+                    clamped
+                };
+                model.add_hint(chosen, chosen_cycle);
             }
         }
         for &idx in &select_choice_ops {

@@ -938,27 +938,27 @@ impl SsaEmitContext {
     // Flow Operations
     // ========================================================================
 
-    /// Emit select: result = cond ? true_val : false_val
+    /// Emit select: result = cond ? true_val : false_val.
     #[track_caller]
     pub fn emit_select(&mut self, cond: VReg, true_val: VReg, false_val: VReg) -> VReg {
+        let dest = self.fresh_scalar();
+        self.emit_select_into(cond, true_val, false_val, dest);
+        dest
+    }
+
+    #[track_caller]
+    pub(super) fn emit_select_into(&mut self, cond: VReg, true_val: VReg, false_val: VReg, dest: VReg) {
         assert!(cond.is_scalar(), "select cond must be scalar");
         assert!(true_val.is_scalar(), "select true_val must be scalar");
         assert!(false_val.is_scalar(), "select false_val must be scalar");
-
-        let dest = self.fresh_scalar();
-        let op = SsaOp::new(
+        assert!(dest.is_scalar(), "select destination must be scalar");
+        self.emit(SsaOp::new(
             0,
             Engine::Flow,
             Opcode::Select,
             Some(dest),
-            vec![
-                Operand::VReg(cond),
-                Operand::VReg(true_val),
-                Operand::VReg(false_val),
-            ],
-        );
-        self.emit(op);
-        dest
+            vec![Operand::VReg(cond), Operand::VReg(true_val), Operand::VReg(false_val)],
+        ));
     }
 
     #[track_caller]
