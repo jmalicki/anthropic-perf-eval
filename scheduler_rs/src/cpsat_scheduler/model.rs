@@ -5280,6 +5280,36 @@ pub fn schedule_ssa_cpsat(
     }
     model.proto_mut().constraints.extend(fork_join_rows);
 
+    if tuning.guarded_flow_service && window.is_none() && initial_live.is_none() {
+        if let Some(vars) = &alt_vars {
+            let groups: Vec<_> = vars.u.iter().map(|lits| lits.iter().map(|v| v.index()).collect()).collect();
+            let analysis = super::guarded_flow_service::discover(model.proto(), makespan.index(), &groups);
+            if verbose {
+                eprintln!("  Guarded FLOW service work: {:?}; exhausted={}", analysis.work, analysis.exhausted);
+            }
+            for (g, (literals, arms)) in vars.u.iter().zip(analysis.arms).enumerate() {
+                let common = arms.iter().map(|arm| arm.as_ref().map(|b| b.lower)).collect::<Option<Vec<_>>>();
+                for (k, (&literal, arm)) in literals.iter().zip(arms).enumerate() {
+                    if let Some(bound) = arm {
+                        let row = model.add_ge(makespan, bound.lower);
+                        model.only_enforce_if(row, [literal]);
+                        model.set_constraint_name(row, &format!("guarded_flow_service_{g}_{k}"));
+                        if verbose {
+                            eprintln!(
+                                "  Guarded FLOW service {g}/{k}: makespan >= {} ({} jobs, release {}, tail {})",
+                                bound.lower, bound.jobs, bound.release, bound.tail,
+                            );
+                        }
+                    }
+                }
+                if let Some(lower) = common.and_then(|bounds| bounds.into_iter().min()) {
+                    let row = model.add_ge(makespan, lower);
+                    model.set_constraint_name(row, &format!("guarded_flow_service_floor_{g}"));
+                }
+            }
+        }
+    }
+
     // Export-only is an explicit diagnostic path: build the normal model but do not start a solve.
     if std::env::var_os("CPSAT_EXPORT_ONLY").is_some() {
         let path = std::env::var("CPSAT_EXPORT_MODEL")
