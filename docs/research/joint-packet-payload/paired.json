@@ -30,6 +30,8 @@
         "status": "OPTIMAL",
         "bound": 36.0,
         "deterministic_time": 0.4102292470388714,
+        "verified_open_coordinates": 747,
+        "verified_open_cycles": 36.0,
         "cycles": 36.0,
         "selected": [
           2
@@ -80,6 +82,8 @@
         "status": "OPTIMAL",
         "bound": 58.0,
         "deterministic_time": 1.064311809135511,
+        "verified_open_coordinates": 1418,
+        "verified_open_cycles": 58.0,
         "cycles": 58.0,
         "selected": [
           2

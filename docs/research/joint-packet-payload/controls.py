@@ -39,6 +39,23 @@ def compare(path, budget):
         )
         if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             values = solver.response_proto.solution
+            if label == "copies":
+                # Check the entire transferred vector on the byte-exact unrestricted source.
+                replay = load_model(original)
+                replay.clear_hints()
+                for variable, value in enumerate(values):
+                    replay.add_hint(replay.get_int_var_from_proto_index(variable), value)
+                checker = cp_model.CpSolver()
+                checker.parameters.num_workers = 1
+                checker.parameters.max_deterministic_time = budget
+                checker.parameters.fix_variables_to_their_hinted_value = True
+                replay_status = checker.solve(replay)
+                if replay_status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                    raise ValueError("copied implementation failed unrestricted assignment replay")
+                if list(checker.response_proto.solution) != list(values):
+                    raise ValueError("replay changed the transferred assignment")
+                row["verified_open_coordinates"] = len(values)
+                row["verified_open_cycles"] = checker.objective_value
             row.update(
                 cycles=solver.objective_value,
                 selected=[i for i, k in enumerate(keys) if values[k]],
