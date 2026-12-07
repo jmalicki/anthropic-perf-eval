@@ -222,6 +222,77 @@ fn addresses(edit: &mut Surgery, window: Window, at: usize, stamp: &Stamp) -> (V
     (first, vector)
 }
 
+/// A scalar field can share scratch with a later packet load. A new
+/// consumer after that load needs a private value captured beforehand.
+struct PacketCaptures {
+    overwrites: HashMap<VReg, usize>,
+    saved: HashMap<VReg, VReg>,
+    zero: VReg,
+}
+
+impl PacketCaptures {
+    fn new(graph: &SsaGraph, zero: VReg) -> Result<Self, String> {
+        use super::super::packet_select::{selections, PacketSelect};
+        let mut overwrites = HashMap::new();
+        for op in selections(graph.ops) {
+            let select = PacketSelect::parse(op)?;
+            for (i, &packet) in select.packets.iter().enumerate() {
+                let lanes = graph.group_lanes(packet).ok_or("packet without lane aliases")?;
+                for (j, &field) in lanes.iter().enumerate() {
+                    if let Some(next) = select.overwriter(i, j) {
+                        let kill = graph.def_index(select.packets[next]).ok_or("missing packet load")?;
+                        overwrites.insert(field, kill);
+                    }
+                }
+            }
+        }
+        let mut saved = HashMap::new();
+        for (i, op) in graph.ops.iter().enumerate() {
+            if let (Engine::Alu, Opcode::Add, Some(dest), [Operand::VReg(a), Operand::VReg(b)]) =
+                (op.engine, op.opcode, op.dest, op.srcs.as_slice())
+            {
+                let field = if *a == zero {
+                    *b
+                } else if *b == zero {
+                    *a
+                } else {
+                    continue;
+                };
+                if dest.is_scalar() && !graph.is_redefined(dest) && overwrites.get(&field).is_some_and(|&kill| i < kill)
+                {
+                    saved.entry(field).or_insert(dest);
+                }
+            }
+        }
+        Ok(Self { overwrites, saved, zero })
+    }
+
+    fn preserve<const N: usize>(&mut self, edit: &mut Surgery, at: usize, payloads: &mut [Vec<VReg>; N]) {
+        for value in payloads.iter_mut().flatten() {
+            let Some(&kill) = self.overwrites.get(value) else { continue };
+            if at <= kill {
+                continue;
+            }
+            *value = *self.saved.entry(*value).or_insert_with(|| {
+                let dest = edit.fresh(false);
+                let stamp = Stamp::of(&edit.ops()[kill]);
+                edit.insert_before(
+                    kill,
+                    SsaOp::new(
+                        0,
+                        Engine::Alu,
+                        Opcode::Add,
+                        Some(dest),
+                        vec![Operand::VReg(*value), Operand::VReg(self.zero)],
+                    ),
+                    &stamp,
+                );
+                dest
+            });
+        }
+    }
+}
+
 fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addresses, child_route: Option<VReg>) {
     let at = site.at;
     let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
@@ -671,12 +742,17 @@ pub(crate) fn apply(
         missing.sort_unstable();
         return Err(format!("no matching banked packet children at {missing:?}"));
     }
+    let mut captures = PacketCaptures::new(&graph, zero)?;
     let original_count = program.vreg_count;
     let mut edit = Surgery::new(program)?;
     let mut shared = BTreeMap::new();
     let mut sinks = BTreeMap::new();
     let mut private_addresses = None;
-    for (site, i, child) in joint {
+    for (mut site, i, mut child) in joint {
+        captures.preserve(&mut edit, site.at, &mut site.payloads);
+        if let Some(c) = &mut child {
+            captures.preserve(&mut edit, c.select.index, &mut c.payloads);
+        }
         let pair = pairs[i];
         let pointers = shared.entry(i).or_insert_with(|| {
             let at = bank_earliest[&i];
@@ -731,6 +807,53 @@ mod tests {
     use super::super::tests::{clone_program, raw_program};
     use super::super::tests_interp::{memory, run};
     use super::*;
+
+    #[test]
+    fn bank_reads_save_only_fields_overwritten_before_the_new_use() {
+        use crate::kernel_builder::SsaEmitContext;
+        for tail in [false, true] {
+            let mut e = SsaEmitContext::new();
+            let zero = e.reserve_zero_vreg();
+            let address = e.emit_const_choice(64);
+            let predicate = e.emit_vbroadcast(zero);
+            let first = e.emit_vload(address);
+            let fields = e.decompose_vector(first);
+            let vulnerable = if tail { 0 } else { 6 };
+            let survivor = if tail { 7 } else { 0 };
+            let existing = e.emit_alu(Opcode::Add, fields[vulnerable], zero);
+            let mut packets = [first, e.emit_vload(address), e.emit_vload(address), e.emit_vload(address)];
+            for &packet in &packets[1..] {
+                e.decompose_vector(packet);
+            }
+            let kill = e.vreg_def[&packets[1]];
+            if tail {
+                packets.reverse();
+            }
+            e.emit_demanded_packet_select(predicate, packets, 0, tail);
+            let program = SsaProgram {
+                ops: e.ops,
+                vreg_def: e.vreg_def,
+                vreg_count: e.next_vreg_id,
+                const_alternatives: e.const_alternatives,
+                zero_vreg: e.zero_vreg,
+                vector_group_lanes: e.vector_group_lanes,
+            };
+            let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+            let mut captures = PacketCaptures::new(&graph, zero).unwrap();
+            let mut edit = Surgery::new(program).unwrap();
+            let field = fields[vulnerable];
+            let other = fields[vulnerable + 1];
+            let live = fields[survivor];
+            let mut payloads = [vec![field, other, live, other]];
+            captures.preserve(&mut edit, kill, &mut payloads);
+            assert_eq!(payloads[0], [field, other, live, other]);
+            captures.preserve(&mut edit, kill + 1, &mut payloads);
+            assert_eq!(payloads[0][0], existing);
+            assert_eq!(payloads[0][2], live);
+            assert_ne!(payloads[0][1], other);
+            assert_eq!(payloads[0][1], payloads[0][3]);
+        }
+    }
 
     #[test]
     fn shared_sink_preserves_every_bank_and_the_restored_frame() {

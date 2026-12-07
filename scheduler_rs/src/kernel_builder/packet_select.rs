@@ -24,6 +24,15 @@ pub(crate) struct PacketSelect {
 }
 
 impl PacketSelect {
+    /// Which subsequent packet load first overwrites this scratch word.
+    pub(crate) fn overwriter(&self, packet: usize, field: usize) -> Option<usize> {
+        if self.tail {
+            (field < VLEN - STRIDE && packet > 0).then(|| packet - 1)
+        } else {
+            (field >= STRIDE && packet + 1 < PACKETS).then(|| packet + 1)
+        }
+    }
+
     pub fn parse(op: &SsaOp) -> Result<Self, String> {
         let [Operand::VReg(predicate), Operand::VReg(a), Operand::VReg(b), Operand::VReg(c), Operand::VReg(d), Operand::Imm(parity)] =
             op.srcs.as_slice()
@@ -152,11 +161,7 @@ pub(crate) fn scratch_edges(
                 .filter(|fields| fields.len() == VLEN)
                 .ok_or_else(|| format!("missing field aliases for packet {:?}", packet))?;
             for (field, &reg) in fields.iter().enumerate() {
-                let clobber = if select.tail {
-                    (field < VLEN - STRIDE && i > 0).then(|| loads[i - 1])
-                } else {
-                    (field >= STRIDE && i + 1 < PACKETS).then(|| loads[i + 1])
-                };
+                let clobber = select.overwriter(i, field).map(|next| loads[next]);
                 packet_fields.insert(reg, (loads[i], clobber));
             }
         }
