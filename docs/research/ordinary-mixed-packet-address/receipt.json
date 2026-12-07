@@ -1,0 +1,294 @@
+{
+  "independent_negative": {
+    "both_abis_two_seeds": true,
+    "cycles": [
+      673,
+      673
+    ],
+    "new_sites": 0,
+    "reason": "no exclusive path with a live high-bit bias",
+    "same_instruction_tape": true,
+    "shape": {
+      "batch_size": 256,
+      "height": 10,
+      "rounds": 10
+    }
+  },
+  "ordinary": {
+    "cycles": 936,
+    "instruction_digest": "4ce2f44a1aff18f08066cfbe6ef69c754838769dfdebf706d50301c970652e0f",
+    "issued": {
+      "alu": 9705,
+      "arithmetic": 53225,
+      "fixed_issue_floor": 907,
+      "flow": 814,
+      "load": 1659,
+      "store": 1087,
+      "valu": 5440
+    },
+    "ordered_ssa_digest": "c155fcc9de082d0df24de33986c0d63749c88fafab64367f804c2ecfaf85b074"
+  },
+  "physical": {
+    "form_c": {
+      "after": 929,
+      "before": 932,
+      "calendars": 24,
+      "original": "d4c562eb840537d2235c2cfec3c4b2341be4674b603e9550b5a90b2ee1d80775",
+      "proof": {
+        "memory_order_edges": 8241,
+        "scratch_word_reads": 148174
+      },
+      "result": "b4009ae5726b7e1060a4020b08978bbd8963be09b5521d0ee04fbb8564406f54",
+      "vector_shifts": 91
+    },
+    "form_e": {
+      "after": 932,
+      "before": 937,
+      "original": "03b4ae25c5b43bf8f8cfe5fc7f8c57ff6c3e13a740ff9c36efeccf133e71e616",
+      "proof": {
+        "memory_order_edges": 8394,
+        "scratch_word_reads": 148172
+      },
+      "result": "e2cbece3672077ef4dc6f06036cff4968f082ba10c3d81e5e54b3b2e65b0e440",
+      "vector_shifts": 95
+    },
+    "replay": {
+      "form-c": {
+        "arithmetic_lanes": 52977,
+        "cycles": 929,
+        "fixed_issue_floor": 889,
+        "issues": {
+          "alu": 10345,
+          "flow": 845,
+          "load": 1660,
+          "store": 1087,
+          "valu": 5329
+        },
+        "receipt": {
+          "cycles": 929,
+          "samples": [
+            {
+              "cycles": 929,
+              "layout": "problem",
+              "seed": 123
+            },
+            {
+              "cycles": 929,
+              "layout": "problem",
+              "seed": 9241
+            },
+            {
+              "cycles": 929,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123
+            },
+            {
+              "cycles": 929,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst",
+          "values_only": true
+        }
+      },
+      "form-e": {
+        "arithmetic_lanes": 53224,
+        "cycles": 932,
+        "fixed_issue_floor": 892,
+        "issues": {
+          "alu": 10432,
+          "flow": 814,
+          "load": 1658,
+          "store": 1087,
+          "valu": 5349
+        },
+        "receipt": {
+          "cycles": 932,
+          "samples": [
+            {
+              "cycles": 932,
+              "layout": "problem",
+              "seed": 123
+            },
+            {
+              "cycles": 932,
+              "layout": "problem",
+              "seed": 9241
+            },
+            {
+              "cycles": 932,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123
+            },
+            {
+              "cycles": 932,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst",
+          "values_only": true
+        }
+      }
+    }
+  },
+  "public_composition": {
+    "band": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-fused-shared-cancel",
+    "base_commit": "15a99779d74a39c639dbbe9c535eae0ab851bfce",
+    "confirmed_main_base": "dcb41b453ebc610f1b1d962f3f0641cb059fbe17",
+    "confirmed_native_commit": "11c0342812a6e4d1ab06f6b9860182ed499ed904",
+    "cover": {
+      "selected": "mixed",
+      "trials": [
+        {
+          "arithmetic_lanes": 53225,
+          "budget_exceeded": false,
+          "cycles": 936,
+          "fixed_issue_floor": 907,
+          "issues": {
+            "alu": 9705,
+            "flow": 814,
+            "load": 1659,
+            "store": 1087,
+            "valu": 5440
+          },
+          "name": "original",
+          "peak_live_words": 1378,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "cancel-xor-masks": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "pack-xor": 32,
+            "pack-xor-strided": 64,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 52977,
+          "budget_exceeded": false,
+          "cycles": 932,
+          "fixed_issue_floor": 904,
+          "issues": {
+            "alu": 9617,
+            "flow": 845,
+            "load": 1660,
+            "store": 1087,
+            "valu": 5420
+          },
+          "name": "mixed",
+          "peak_live_words": 1402,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "cancel-xor-masks": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "pack-xor": 32,
+            "pack-xor-strided": 64,
+            "packet-address-mixed": 32,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        }
+      ]
+    },
+    "legal_layouts": 13,
+    "retimer_commit": "1743e7ad613b3f9c11c642a6ccdc772d1eb4a91a",
+    "retimer_pr": 912,
+    "retiming": {
+      "after": 929,
+      "before": 932,
+      "calendars": 24,
+      "kind": "physical scratch retiming",
+      "parent_instruction_sha256": "d4c562eb840537d2235c2cfec3c4b2341be4674b603e9550b5a90b2ee1d80775",
+      "proof": {
+        "memory_order_edges": 8241,
+        "scratch_word_reads": 148174
+      },
+      "result_instruction_sha256": "b4009ae5726b7e1060a4020b08978bbd8963be09b5521d0ee04fbb8564406f54",
+      "schedule_role": "native pre-retiming scheduler mapping",
+      "vector_shifts": 91
+    },
+    "same_kernel_json_on_confirmation": true,
+    "symbolic": {
+      "7": {
+        "loads": 13065,
+        "stores": 1528,
+        "words": 504
+      },
+      "8": {
+        "loads": 13065,
+        "stores": 1528,
+        "words": 504
+      }
+    }
+  },
+  "semantic": {
+    "form-c": {
+      "cycles": 932,
+      "instruction_digest": "5c8d446da23666ca2d424dec58dacf99ba392595b8a79adcd10dabcf83c87297",
+      "issued": {
+        "alu": 9617,
+        "arithmetic": 52977,
+        "fixed_issue_floor": 904,
+        "flow": 845,
+        "load": 1660,
+        "store": 1087,
+        "valu": 5420
+      },
+      "ordered_ssa_digest": "a712b0b4552944032af669b1dc6d610c5bdcaf438ae01c81a44a3f5d9c59ae1e"
+    },
+    "form-c-early-index": {
+      "cycles": 932,
+      "instruction_digest": "5c8d446da23666ca2d424dec58dacf99ba392595b8a79adcd10dabcf83c87297",
+      "issued": {
+        "alu": 9617,
+        "arithmetic": 52977,
+        "fixed_issue_floor": 904,
+        "flow": 845,
+        "load": 1660,
+        "store": 1087,
+        "valu": 5420
+      },
+      "ordered_ssa_digest": "a712b0b4552944032af669b1dc6d610c5bdcaf438ae01c81a44a3f5d9c59ae1e"
+    },
+    "form-e": {
+      "cycles": 937,
+      "instruction_digest": "df652ed3199354c53517165db550ea2bb8b1fec3feb2e68f78a84b38aae1eb8e",
+      "issued": {
+        "alu": 9672,
+        "arithmetic": 53224,
+        "fixed_issue_floor": 908,
+        "flow": 814,
+        "load": 1658,
+        "store": 1087,
+        "valu": 5444
+      },
+      "ordered_ssa_digest": "a3408df528d1b515033e670b3114f33475e7124fb7714d15ef822223ff6f8549"
+    }
+  },
+  "typed": {
+    "cycles": 886,
+    "instruction_digest": "426105be4705ddc3b7eb3a0de7efc56191f010d99cdb926d12c9151b7cdf2823",
+    "issued": {
+      "alu": 10531,
+      "arithmetic": 52859,
+      "fixed_issue_floor": 882,
+      "flow": 844,
+      "load": 1671,
+      "store": 1279,
+      "valu": 5291
+    },
+    "ordered_ssa_digest": "177e97ad9b8ae43d527d5658e943fa8abea4e879b9d60fb422cd1c2603cd8e3a"
+  }
+}

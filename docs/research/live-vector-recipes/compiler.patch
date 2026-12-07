@@ -1,0 +1,258 @@
+diff --git a/scheduler_rs/src/kernel_builder/pipeline/passes/transform.rs b/scheduler_rs/src/kernel_builder/pipeline/passes/transform.rs
+index 3eb68c2c..d2a95c51 100644
+--- a/scheduler_rs/src/kernel_builder/pipeline/passes/transform.rs
++++ b/scheduler_rs/src/kernel_builder/pipeline/passes/transform.rs
+@@ -561,4 +561,22 @@ impl Pass for TransformPass {
+             summaries.push(outcome.summary);
+         }
++        if let Ok(mode) = std::env::var("APE_EXPERIMENT_VECTOR_RECIPES") {
++            let program = SsaProgram {
++                ops: std::mem::take(&mut ctx.ops),
++                vreg_def: std::mem::take(&mut ctx.vreg_def),
++                vreg_count: ctx.vreg_count,
++                const_alternatives: std::mem::take(&mut ctx.const_alternatives),
++                zero_vreg: ctx.zero_vreg,
++                vector_group_lanes: std::mem::take(&mut ctx.vector_group_lanes),
++            };
++            let (p, count) = crate::kernel_builder::transform::vector_recipe::apply_vector_recipes(program, &mode)?;
++            ctx.ops = p.ops;
++            ctx.vreg_def = p.vreg_def;
++            ctx.vreg_count = p.vreg_count;
++            ctx.const_alternatives = p.const_alternatives;
++            ctx.vector_group_lanes = p.vector_group_lanes;
++            ctx.transform_sites.push(("vector-recipes".into(), count));
++            summaries.push(format!("vector-recipes: {count} matches"));
++        }
+         Ok(summaries.join("; "))
+     }
+diff --git a/scheduler_rs/src/kernel_builder/transform/mod.rs b/scheduler_rs/src/kernel_builder/transform/mod.rs
+index c08facb3..0be03405 100644
+--- a/scheduler_rs/src/kernel_builder/transform/mod.rs
++++ b/scheduler_rs/src/kernel_builder/transform/mod.rs
+@@ -110,2 +110,4 @@ pub use values_only::{apply_values_only, IndexStoreSite, ValuesOnlyRule};
+ mod address_bounds;
+ pub mod shared_route;
++
++pub(crate) mod vector_recipe;
+diff --git a/scheduler_rs/src/kernel_builder/transform/vector_recipe.rs b/scheduler_rs/src/kernel_builder/transform/vector_recipe.rs
+new file mode 100644
+index 00000000..b58e9415
+--- /dev/null
++++ b/scheduler_rs/src/kernel_builder/transform/vector_recipe.rs
+@@ -0,0 +1,216 @@
++//! Reuse already-present vector values to replace an exclusive scalar operation and broadcast.
++
++use std::collections::{BTreeMap, HashMap};
++
++use crate::kernel_builder::SsaProgram;
++use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
++
++use super::graph::SsaGraph;
++use super::pure_cse::supported;
++use super::surgery::{Finished, Stamp, Surgery};
++use super::values::{MemoryLayout, ValueFacts};
++
++#[derive(Clone, Default)]
++struct Affine {
++    basis: Vec<(VReg, u32)>,
++    extra: u32,
++}
++
++impl Affine {
++    fn atom(v: VReg) -> Self {
++        Self { basis: vec![(v, 1)], extra: 0 }
++    }
++
++    fn add(&self, other: &Self, factor: u32) -> Self {
++        let mut basis: BTreeMap<_, _> = self.basis.iter().copied().collect();
++        for &(v, scale) in &other.basis {
++            let coefficient = basis.entry(v).or_insert(0u32);
++            *coefficient = coefficient.wrapping_add(scale.wrapping_mul(factor));
++        }
++        Self {
++            basis: basis.into_iter().filter(|&(_, coefficient)| coefficient != 0).collect(),
++            extra: self.extra.wrapping_add(other.extra.wrapping_mul(factor)),
++        }
++    }
++
++    fn scale(&self, factor: u32) -> Self {
++        Self::default().add(self, factor)
++    }
++}
++
++fn affine(op: &SsaOp, input: impl Fn(&Operand) -> Affine) -> Option<Affine> {
++    match (op.engine, op.opcode, op.srcs.as_slice()) {
++        (Engine::Alu, Opcode::Add, [a, b]) | (Engine::Flow, Opcode::AddImm, [a, b]) => {
++            Some(input(a).add(&input(b), 1))
++        }
++        (Engine::Alu, Opcode::Sub, [a, b]) => Some(input(a).add(&input(b), u32::MAX)),
++        (Engine::Alu, Opcode::Mul, [a, b]) => {
++            let (a, b) = (input(a), input(b));
++            if a.basis.is_empty() {
++                Some(b.scale(a.extra))
++            } else if b.basis.is_empty() {
++                Some(a.scale(b.extra))
++            } else {
++                None
++            }
++        }
++        (Engine::Alu, Opcode::Shl, [a, b]) => {
++            let shift = input(b);
++            shift.basis.is_empty().then(|| input(a).scale(1u32.checked_shl(shift.extra).unwrap_or(0)))
++        }
++        _ => None,
++    }
++}
++
++type Recipe = (Opcode, Vec<VReg>);
++
++fn binary_reuse(
++    source: &SsaOp,
++    broadcasts: &HashMap<VReg, Vec<(usize, VReg)>>,
++    live_after: impl Fn(usize) -> bool,
++) -> Option<Recipe> {
++    let [Operand::VReg(a), Operand::VReg(b)] = source.srcs.as_slice() else {
++        return None;
++    };
++    let find = |reg| {
++        broadcasts.get(reg)?.iter().find(|&&(i, _)| live_after(i)).map(|&(_, v)| v)
++    };
++    Some((source.opcode, vec![find(a)?, find(b)?]))
++}
++
++/// Use only earlier vector definitions with independent downstream readers.
++/// The affine identities use actual scalar SSA inputs, not a memory theorem.
++pub(crate) fn apply_vector_recipes(
++    program: SsaProgram,
++    mode: &str,
++) -> Result<(SsaProgram, usize), String> {
++    if let Err(reason) = Surgery::check(&program) {
++        return Err(format!("vector-recipes requires straight-line emitter SSA: {reason}"));
++    }
++    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
++    let facts = ValueFacts::compute(&graph, program.zero_vreg, &MemoryLayout::problem(0), &[]);
++    let live = graph.live();
++    let mut known = HashMap::new();
++    let mut constants: BTreeMap<u32, Vec<(usize, VReg)>> = BTreeMap::new();
++    let mut broadcasts = HashMap::new();
++    let mut families: HashMap<Vec<(VReg, u32)>, Vec<(usize, VReg, u32)>> = HashMap::new();
++    let mut edits = Vec::new();
++
++    for (index, op) in program.ops.iter().enumerate() {
++        let Some(dest) = op.dest else { continue };
++        if graph.is_redefined(dest) || !live[index] {
++            continue;
++        }
++        let input = |operand: &Operand| match operand {
++            Operand::Imm(value) => Affine { extra: *value as u32, ..Default::default() },
++            Operand::VReg(v) => {
++                if let Some(value) = facts.value(&graph, *v) {
++                    Affine { extra: value as u32, ..Default::default() }
++                } else {
++                    known.get(v).cloned().unwrap_or_else(|| Affine::atom(*v))
++                }
++            }
++        };
++        if dest.is_scalar() {
++            if let Some(key) = affine(op, input) {
++                known.insert(dest, key);
++            }
++            continue;
++        }
++        if let Some(value) = facts.value(&graph, dest) {
++            constants.entry(value as u32).or_default().push((index, dest));
++        }
++        let [Operand::VReg(source)] = op.srcs.as_slice() else { continue };
++        if op.opcode != Opcode::Vbroadcast || !supported(op, dest) {
++            continue;
++        }
++        let live_after = |producer| graph.readers(producer).iter().any(|&user| user > index && live[user]);
++        let exclusive = graph.def_index(*source).is_some_and(|i| {
++            supported(&program.ops[i], *source)
++                && !graph.is_kept_live(*source)
++                && graph.readers(i).iter().filter(|&&user| live[user]).copied().eq([index])
++        });
++        let key = input(&Operand::VReg(*source));
++        if exclusive && (mode != "multi-scalar" || graph.producers(graph.def_index(*source).unwrap()).iter().any(|&parent| {
++            let op = &graph.ops[parent];
++            op.engine == Engine::Alu
++                && op.dest.is_some_and(|v| v.is_scalar() && !graph.is_kept_live(v) && supported(op, v))
++                && graph.readers(parent).iter().filter(|&&user| live[user]).copied().eq([graph.def_index(*source).unwrap()])
++        })) {
++            let literal = |value| {
++                constants.get(&value)?.iter().find(|&&(i, _)| live_after(i)).map(|&(_, v)| v)
++            };
++            let affine_reuse = || {
++                if key.basis.is_empty() {
++                    return None;
++                }
++                let family = families.get(&key.basis)?;
++                let available = || family.iter().filter(|&&(i, _, _)| live_after(i));
++                if mode != "fma-only" {
++                    for &(_, base, offset) in available() {
++                        let delta = key.extra.wrapping_sub(offset);
++                        if delta == 0 {
++                            continue;
++                        }
++                        if let Some(step) = literal(delta) {
++                            return Some((Opcode::Add, vec![base, step]));
++                        }
++                        if let Some(step) = literal(delta.wrapping_neg()) {
++                            return Some((Opcode::Sub, vec![base, step]));
++                        }
++                    }
++                }
++                if mode == "binary-only" {
++                    return None;
++                }
++                for &(_, base, offset) in available() {
++                    let delta = key.extra.wrapping_sub(offset);
++                    if delta == 0 {
++                        continue;
++                    }
++                    for (a, _) in constants.iter() {
++                        if matches!(*a, 0 | 1 | u32::MAX) {
++                            continue;
++                        }
++                        for b in constants.keys() {
++                            if !matches!(*b, 0 | 1 | u32::MAX) && a.wrapping_mul(*b) == delta {
++                                if let (Some(a), Some(b)) = (literal(*a), literal(*b)) {
++                                    return Some((Opcode::MultiplyAdd, vec![a, b, base]));
++                                }
++                            }
++                        }
++                    }
++                }
++                None
++            };
++            if let Some((opcode, operands)) = (mode != "fma-only")
++                .then(|| binary_reuse(graph.def_op(*source).unwrap(), &broadcasts, live_after))
++                .flatten()
++                .or_else(affine_reuse)
++            {
++                edits.push((index, dest, opcode, operands));
++            }
++        }
++        broadcasts.entry(*source).or_insert_with(Vec::new).push((index, dest));
++        families.entry(key.basis).or_default().push((index, dest, key.extra));
++    }
++    if edits.is_empty() {
++        return Ok((program, 0));
++    }
++    let count = edits.len();
++    let mut surgery = Surgery::new(program)?;
++    for (index, dest, opcode, operands) in edits {
++        eprintln!("vector-recipes replacing {:?} at {index} with {opcode:?} {operands:?}", dest);
++        let stamp = Stamp::of(&surgery.ops()[index]);
++        surgery.insert_before(
++            index,
++            SsaOp::new(0, Engine::Valu, opcode, Some(dest), operands.into_iter().map(Operand::VReg).collect()),
++            &stamp,
++        );
++        surgery.remove(index);
++    }
++    match surgery.finish_or_refuse()? {
++        Finished::Done(program, _) => Ok((program, count)),
++        Finished::Refused(_, why) => Err(format!("vector-recipes refused: {why}")),
++    }
++}

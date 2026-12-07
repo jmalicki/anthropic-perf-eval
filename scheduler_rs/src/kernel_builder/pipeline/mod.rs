@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use crate::address_assign::{build_vreg_metadata, AddressAssignmentResult, VRegMeta};
 use crate::schedule_constraints::ScheduleConstraint;
-use crate::types::{Op, SsaOp, UsageAccounting, VReg};
+use crate::types::{MemLocation, Op, SsaOp, UsageAccounting, VReg};
 
 use super::emit_ssa::ConstAlternative;
 use super::ssa_program::SsaProgram;
@@ -88,8 +88,12 @@ pub struct CpSatExtra {
     pub ssa_ops_bulk_move: Vec<(usize, Vec<usize>)>,
     /// Proven lower bound on cycles.
     pub lb_cycles: Option<usize>,
+    /// Scope of the CP-SAT bound.
+    pub lb_scope: Option<&'static str>,
     /// Scratch budget the full-kernel CP-SAT model was given (0 = no scratch constraint).
     pub cpsat_scratch_budget: Option<usize>,
+    /// Status and timing of the schedule’s native CP-SAT solve, when there was one.
+    pub solve: Option<(crate::cpsat_scheduler::window::WindowSolveStats, crate::cpsat_scheduler::CpsatStatus)>,
 }
 
 // ============================================================================
@@ -124,6 +128,7 @@ pub struct PipelineContext {
     pub early_branch_bit_sites: Vec<(u32, u32)>,
     pub shared_route_report: Option<crate::kernel_builder::transform::shared_route::SharedRouteReport>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
+    pub packet_bank_selection: Option<crate::kernel_builder::transform::packet_grandchild_bank::BankSelectionReport>,
     pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
     /// Input of the `tree-access` transform: the emission options of the program and the
     /// record of the alternatives the emitter built next to each choice site. Set by the
@@ -132,6 +137,9 @@ pub struct PipelineContext {
         crate::kernel_builder::config::ProblemSpec,
         crate::kernel_builder::transform::TreeAccessInstantiation,
     )>,
+
+    /// Exact footprint of the restored D3 table, when emitted.
+    pub(crate) restored_affine_tree: Option<MemLocation>,
 
     // --- Scheduling state ---
     /// ASAP/ALAP bounds (populated by ComputeBoundsPass, consumed by greedy + CP-SAT).
@@ -171,6 +179,11 @@ pub struct PipelineContext {
     /// `ComputeDependenciesPass` on the finished program: the contract and the problem's region
     /// map. Set by the kernel builder; None skips the check.
     pub memory_contract: Option<StoreContract>,
+    /// Set when `ops` is a cut of a program (`kernel_builder::subprogram`): its live-ins and
+    /// live-outs. The CP-SAT pass then solves in segment mode (the live-ins occupy scratch
+    /// until their last read, the live-outs to the end) and address assignment places them.
+    /// None for a whole kernel.
+    pub subprogram: Option<super::subprogram::SubprogramBoundary>,
 }
 
 /// What `ComputeDependenciesPass` checks stores against: a memory contract and the problem
@@ -212,8 +225,10 @@ impl PipelineContext {
             early_branch_bit_sites: Vec::new(),
             shared_route_report: None,
             route_lane_report: Default::default(),
+            packet_bank_selection: None,
             pure_cse: None,
             tree_access: None,
+            restored_affine_tree: None,
             bounds: None,
             greedy_decisions: SchedulingDecisions::default(),
             final_decisions: SchedulingDecisions::default(),
@@ -228,6 +243,7 @@ impl PipelineContext {
             reports: Vec::new(),
             section_check_peak: None,
             memory_contract: None,
+            subprogram: None,
         }
     }
 
@@ -302,13 +318,19 @@ impl PipelineContext {
         self.config.compiler.cpsat_scratch_budget(self.zero_vreg.is_some())
     }
 
-    /// Scratch budget the greedy schedules against: the configured budget less the greedy
-    /// headroom. With the scratch model `pools` the base is capped at the assignable words
-    /// (`effective_scratch_budget`, which excludes the reserved zero word), since the pool
-    /// condition is checked against exactly those words at address assignment; `words` keeps
-    /// the configured budget so default schedules do not change.
+    /// Scratch budget used by the greedy scheduler and justification, after headroom.
+    ///
+    /// Pool accounting and CP-SAT's policy-only warm start use assignable words,
+    /// as the standalone greedy path does. The latter must see the same pressure
+    /// budget to reproduce the same calendar when its other settings agree.
     pub fn greedy_budget(&self) -> usize {
-        let base = if self.config.compiler.scratch_model.is_pools() {
+        let use_assignable_words = self.config.compiler.scratch_model.is_pools();
+        #[cfg(feature = "cpsat")]
+        let use_assignable_words = use_assignable_words
+            || (self.config.cpsat.is_some()
+                && self.config.compiler.cpsat_greedy_policy_bounds
+                && !self.config.bounds.greedy_use_full_bounds);
+        let base = if use_assignable_words {
             self.config.scratch_budget.min(self.effective_scratch_budget())
         } else {
             self.config.scratch_budget
@@ -333,6 +355,84 @@ impl PipelineContext {
         Ok(())
     }
 
+    /// Apply a whole-program origin witness after `run_unplaced_pipeline`.
+    /// The original context is unchanged on refusal. Dependencies are checked
+    /// against a fresh reconstruction and rebuilt for the selected candidate.
+    pub fn apply_origin_certificate(
+        &mut self,
+        certificate: &crate::kernel_builder::transform::origin_delta::Certificate,
+    ) -> Result<(), String> {
+        if !self.alt_groups.is_empty()
+            || self.subprogram.is_some()
+            || self.bounds.is_some()
+            || self.address_result.is_some()
+            || self.lowered_ops.is_some()
+            || self.ops.iter().any(|op| op.cycle >= 0)
+        {
+            return Err("origin certificate requires an unplaced whole program without alternative groups".into());
+        }
+        #[cfg(feature = "cpsat")]
+        if self.config.cpsat.as_ref().is_some_and(|config| config.tuning.makespan_lower_bound.is_some() || !config.tuning.choice_restrictions.is_empty()) {
+            return Err("origin rewrite cannot use external bounds or choice restrictions for a different model".into());
+        }
+        let shape = self
+            .config
+            .compiler
+            .transform_n_nodes
+            .zip(self.config.compiler.transform_batch_size)
+            .ok_or_else(|| "origin certificate requires the compiler's concrete program shape".to_string())?;
+        let mut ops = self.ops.clone();
+        for op in &mut ops {
+            op.dep_ids.clear();
+            op.mem_deps.clear();
+            op.vselect_only_deps.clear();
+            op.fma_only_deps.clear();
+        }
+        let source = SsaProgram {
+            ops,
+            vreg_def: self.vreg_def.clone(),
+            vreg_count: self.vreg_count,
+            const_alternatives: self.const_alternatives.clone(),
+            zero_vreg: self.zero_vreg,
+            vector_group_lanes: self.vector_group_lanes.clone(),
+        };
+        // A caller may supply explicit edges not derivable from IR metadata.
+        // Refuse rather than silently lose any such ordering constraint.
+        let baseline = SsaProgram {
+            ops: source.ops.clone(),
+            vreg_def: source.vreg_def.clone(),
+            vreg_count: source.vreg_count,
+            const_alternatives: source.const_alternatives.clone(),
+            zero_vreg: source.zero_vreg,
+            vector_group_lanes: source.vector_group_lanes.clone(),
+        };
+        let mut rebuilt = PipelineContext::new(baseline, self.config.clone());
+        rebuilt.memory_contract = self.memory_contract.clone();
+        rebuilt.run_pass(&ComputeDependenciesPass)?;
+        if self.ops.len() != rebuilt.ops.len()
+            || self.ops.iter().zip(&rebuilt.ops).any(|(a, b)| {
+                a.id != b.id
+                    || a.dep_ids != b.dep_ids
+                    || a.mem_deps != b.mem_deps
+                    || a.vselect_only_deps != b.vselect_only_deps
+                    || a.fma_only_deps != b.fma_only_deps
+            })
+        {
+            return Err("source dependencies do not match a fresh reconstruction".into());
+        }
+        let candidate = crate::kernel_builder::transform::origin_apply::propose(&source, shape, certificate)?;
+        let mut rebuilt = PipelineContext::new(candidate, self.config.clone());
+        rebuilt.memory_contract = self.memory_contract.clone();
+        rebuilt.run_pass(&ComputeDependenciesPass)?;
+        self.ops = rebuilt.ops;
+        self.vreg_def = rebuilt.vreg_def;
+        self.vreg_count = rebuilt.vreg_count;
+        self.const_alternatives = rebuilt.const_alternatives;
+        self.zero_vreg = rebuilt.zero_vreg;
+        self.vector_group_lanes = rebuilt.vector_group_lanes;
+        Ok(())
+    }
+
     /// Run the greedy-only scheduling pipeline.
     ///
     /// Pipeline: [Transforms] → Dependencies → [DCE → Dependencies] → Bounds → Greedy(PolicyOnly) → Barriers → Filter → Addresses → Lower
@@ -343,6 +443,11 @@ impl PipelineContext {
     /// clamping (core loop mechanics).
     pub fn run_greedy_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
         self.run_unplaced_pipeline(enable_dce)?;
+        self.run_greedy_after_unplaced()
+    }
+
+    /// Continue ordinary greedy scheduling after a validated unplaced rewrite.
+    pub fn run_greedy_after_unplaced(&mut self) -> Result<(), String> {
         self.run_pass(&ComputeBoundsPass)?;
         self.run_pass(&GreedySchedulePass)?;
 
@@ -404,14 +509,43 @@ impl PipelineContext {
     ///   → [Per-section feasibility] → Barriers → CP-SAT → Filter → Addresses → Lower
     #[cfg(feature = "cpsat")]
     pub fn run_cpsat_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
-        if self.config.compiler.has_transforms() {
-            self.run_pass(&TransformPass)?;
+        self.run_unplaced_pipeline(enable_dce)?;
+        self.run_cpsat_after_unplaced()
+    }
+
+    /// Attach gather alternatives after ordinary hint preparation and barrier elision.
+    #[cfg(feature = "cpsat")]
+    pub(crate) fn offer_gather_pack_choices(&mut self, first_free_vreg: u32) -> Result<usize, String> {
+        if self.subprogram.is_some() || self.ops.iter().any(|op| op.cycle >= 0) || !self.alt_groups.is_empty() {
+            return Ok(0);
         }
-        self.run_pass(&ComputeDependenciesPass)?;
-        if enable_dce {
-            self.run_pass(&DcePass)?;
-            self.run_pass(&ComputeDependenciesPass)?;
+        let source = SsaProgram {
+            ops: self.ops.clone(),
+            vreg_def: self.vreg_def.clone(),
+            vreg_count: self.vreg_count.max(first_free_vreg),
+            const_alternatives: self.const_alternatives.clone(),
+            zero_vreg: self.zero_vreg,
+            vector_group_lanes: self.vector_group_lanes.clone(),
+        };
+        let offers = crate::kernel_builder::transform::gather_pack::discover(&source)?;
+        for offer in offers {
+            self.vreg_count = offer.next_vreg_id;
+            self.vector_group_lanes.extend(offer.aliases);
+            self.alt_groups.push(offer.group);
         }
+        Ok(self.alt_groups.len())
+    }
+
+    #[cfg(feature = "cpsat")]
+    pub(crate) fn discard_unused_gather_pack_inputs(&mut self) {
+        crate::kernel_builder::transform::gather_pack::prune_unused_inputs(
+            &self.ops, &self.alt_groups, &mut self.vector_group_lanes,
+        );
+    }
+
+    /// Continue ordinary CP-SAT scheduling after a checked unplaced rewrite.
+    #[cfg(feature = "cpsat")]
+    pub fn run_cpsat_after_unplaced(&mut self) -> Result<(), String> {
         self.run_pass(&ComputeBoundsPass)?;
         self.run_pass(&GreedySchedulePass)?;
 
@@ -536,7 +670,9 @@ impl PipelineContext {
                 .into_iter()
                 .collect(),
             lb_cycles: self.cpsat_extra.as_ref().and_then(|e| e.lb_cycles),
+            lb_scope: self.cpsat_extra.as_ref().and_then(|e| e.lb_scope),
             cpsat_scratch_budget: self.cpsat_extra.as_ref().and_then(|e| e.cpsat_scratch_budget),
+            cpsat_solve: self.cpsat_extra.as_ref().and_then(|e| e.solve.clone()),
             scratch_relaxed: self.config.compiler.is_relaxed_scratch(),
             greedy_justify_summary: self
                 .reports
@@ -551,7 +687,9 @@ impl PipelineContext {
             early_branch_bit_sites: self.early_branch_bit_sites,
             shared_route_report: self.shared_route_report,
             route_lane_report: self.route_lane_report,
+            packet_bank_selection: self.packet_bank_selection,
             pure_cse: self.pure_cse,
+            subprogram: self.subprogram,
         })
     }
 }

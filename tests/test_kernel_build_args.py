@@ -29,6 +29,32 @@ def test_cli_kwargs_default_n_nodes_is_2047():
     assert args_to_build_kwargs(None, n_nodes=31, use_git_sha=False)["n_nodes"] == 31
 
 
+def test_native_address_options_require_their_transforms_and_record_explicit_choices():
+    import argparse
+
+    from kernel_build_args import add_emission_args, emission_options
+
+    parser = argparse.ArgumentParser()
+    add_emission_args(parser)
+    args = parser.parse_args([
+        "--transform", "header-read", "--transform", "pointer-increments",
+        "--pointer-immediate-limit", "4", "--retain-index-header-lane",
+    ])
+    kwargs = args_to_build_kwargs(args, use_greedy=True, use_git_sha=False)
+    recorded = json.loads(kwargs["run_options_json"])
+    assert kwargs["pointer_immediate_limit"] == recorded["pointer_immediate_limit"] == 4
+    assert kwargs["retain_index_header_lane"] is recorded["retain_index_header_lane"] is True
+    for options in (
+        {"pointer_immediate_limit": 4},
+        {"retain_index_header_lane": True},
+        {"pointer_immediate_limit": -1, "transform": ["pointer-increments"]},
+        {"retain_index_header_lane": 1, "transform": ["header-read"]},
+        {"retain_index_header_lane": True, "transform": ["header-read", "header-read"]},
+    ):
+        with pytest.raises(ValueError, match=r"pointer_immediate_limit|retain_index_header_lane"):
+            emission_options(options.get)
+
+
 def test_explicit_values_only_rule_removes_emitted_stores(tmp_path):
     import argparse
 
@@ -597,7 +623,7 @@ def test_saved_contract_replay_uses_metadata_or_explicit_override(tmp_path, monk
 def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(monkeypatch, tmp_path):
     import generate_ssa_kernel
 
-    def export(name, mode, ordinal=None, ordinals=None):
+    def export(name, mode, ordinal=None, ordinals=None, late_cse=False):
         output = tmp_path / f"{name}.json"
         argv = [
             "generate_ssa_kernel.py", "--use-greedy", "-q",
@@ -607,6 +633,8 @@ def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(mo
         ]
         if mode:
             argv.extend(["--transform", mode])
+        if late_cse:
+            argv.extend(["--transform", "late-pure-cse"])
         if ordinal is not None:
             argv.extend(["--route-lane-site", str(ordinal)])
         if ordinals is not None:
@@ -653,6 +681,11 @@ def test_cli_schedule_reports_discovered_selected_and_unavailable_lane_routes(mo
     assert applied["selected_sites"] == [0, 2]
     assert applied["selected_sources"] == [catalog["candidates"][i] for i in (0, 2)]
     assert applied["refused"] is None
+
+    late_single = export("late_single", "route-lanes-bank-one", 2, late_cse=True)
+    assert late_single["route_lane_report"] == selected
+    late_subset = export("late_subset", "route-lanes-scratch-one", ordinals=[2, 0], late_cse=True)
+    assert late_subset["route_lane_report"] == applied
 
     invalid = export("scratch_invalid", "route-lanes-scratch-one", ordinals=[0, 8])
     assert invalid["route_lane_report"]["refused"] == "site 8 is unavailable"
@@ -888,3 +921,34 @@ def test_memory_contract_is_recorded_in_run_options():
     plan = {"memory_contract": "frame-preserving,tree=may-overwrite"}
     assert resolve_memory_contract(None, plan).rule("tree").final == "may-overwrite"
     assert resolve_memory_contract("graded", plan) == MemoryContract.preset("graded")
+
+
+@pytest.mark.parametrize(
+    "rule,prefix,sites",
+    [
+        ("early-branch-bit", None, []),
+        ("early-select-bit", None, [(0, 0), (1, 0)]),
+        ("early-select-bit", [0, 1, 0], [(1, 0)]),
+        ("early-select-bit", [0, 0, 0], []),
+    ],
+)
+def test_early_select_bit_pipeline_for_cached_prefix(rule, prefix, sites):
+    from kernel_build_args import build_kernel_with_args
+    from solver.count_bounds.replay import simulate_samples
+
+    shape = {"forest_height": 10, "batch_size": 8, "rounds": 3, "values_only": True}
+    tape, stats = build_kernel_with_args(
+        **shape,
+        merge_hash_stages=True,
+        index_form="mirrored",
+        cached_select="bits-flow",
+        select_bit_source="path",
+        transform=[rule],
+        early_branch_bit_groups=prefix,
+        use_greedy=True,
+        use_git_sha=False,
+        verbose=False,
+    )
+    assert dict(stats["transform_sites"])[rule] == len(sites)
+    assert stats["early_branch_bit_sites"] == sites
+    simulate_samples({**shape, "instrs": tape}, index_store_words=0)

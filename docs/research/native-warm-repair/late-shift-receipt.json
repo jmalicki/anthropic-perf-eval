@@ -1,0 +1,36 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "op_index": 11929,
+  "makespan": 883,
+  "verified_original": true,
+  "original": {
+    "w7": {
+      "cumul_valu": 27,
+      "cumul_alu": 19,
+      "cumul_load": 14,
+      "cumul_store": 0,
+      "cumul_flow": 7,
+      "lanes": 235
+    },
+    "tail": {
+      "cumul_valu": 8,
+      "cumul_alu": 0
+    },
+    "shifts": 904
+  },
+  "shifted": {
+    "w7": {
+      "cumul_valu": 27,
+      "cumul_alu": 19,
+      "cumul_load": 14,
+      "cumul_store": 0,
+      "cumul_flow": 7,
+      "lanes": 235
+    },
+    "tail": {
+      "cumul_valu": 7,
+      "cumul_alu": 8
+    },
+    "shifts": 905
+  }
+}

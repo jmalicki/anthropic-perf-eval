@@ -1,6 +1,7 @@
 """Build and replay a native broadcast reload control under one deterministic budget."""
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -55,6 +56,7 @@ def main():
         cpsat_deterministic_time=args.deterministic_time,
         cpsat_time_limit=240,
         cpsat_workers=1,
+        cpsat_random_seed=0,
         broadcast_reload_limit=args.limit if args.mode in ("choose", "force") else 0,
         force_broadcast_reload=args.mode == "force",
         use_git_sha=False,
@@ -67,12 +69,24 @@ def main():
     proof = check(tape, graph)
     if not proof.ok:
         raise RuntimeError(proof.findings[:5])
+    ports = Counter()
+    for bundle in tape:
+        for engine, slots in bundle.items():
+            ports[engine] += len(slots)
     print(
         json.dumps(
             {
                 "mode": args.mode,
                 "cycles": result["cycles"],
+                "bound": stats.get("lb_cycles"),
+                "status": stats.get("cpsat_status"),
+                "deterministic_time": stats.get("cpsat_deterministic_time"),
+                "configured_deterministic_time": args.deterministic_time,
+                "peak_scratch_words": stats.get("peak_live"),
+                "ports": dict(ports),
                 "proof": proof.ok,
+                "replay": result,
+                "offered_reload_sites": dict(stats.get("transform_sites") or {}).get("broadcast-reload-offers", 0),
                 "sha256": hashlib.sha256(json.dumps(tape, separators=(",", ":")).encode()).hexdigest(),
                 "chosen_reload_sites": dict(stats.get("transform_sites") or {}).get("broadcast-reload", 0),
             }

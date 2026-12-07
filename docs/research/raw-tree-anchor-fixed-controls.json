@@ -1,0 +1,65 @@
+{
+  "height": 10,
+  "batch": 256,
+  "rounds": 8,
+  "overlap": [
+    4,
+    6
+  ],
+  "arms": {
+    "control": {
+      "original_sha256": "e874f3a15743b0941e3e9994b2ff5258d7fcf71565a0c6caea14cdf5eb5a67d1",
+      "original_cycles": 481,
+      "greedy_cycles": 497,
+      "issues": {
+        "alu": 5594,
+        "valu": 2843,
+        "load": 869,
+        "flow": 307,
+        "store": 49
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 481.0,
+        "bound": 481.0,
+        "deterministic_time": 0.023718011000001954,
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 481,
+        "replay_checked": true,
+        "critical_path": 481
+      }
+    },
+    "direct": {
+      "original_sha256": "c2cc11c3d42dcfbdabb53b549656c841d1ee0aaa65d22ce9c76ccac49609de10",
+      "original_cycles": 468,
+      "greedy_cycles": 483,
+      "issues": {
+        "alu": 5469,
+        "valu": 2767,
+        "load": 888,
+        "flow": 383,
+        "store": 53
+      },
+      "fixed": {
+        "status": "OPTIMAL",
+        "objective": 468.0,
+        "bound": 468.0,
+        "deterministic_time": 0.050109695999990135,
+        "budget": 2.0,
+        "workers": 1,
+        "seed": 0,
+        "valu_shift": false,
+        "instruction_identity": true,
+        "graph_checked": true,
+        "cycles": 468,
+        "replay_checked": true,
+        "critical_path": 468
+      }
+    }
+  }
+}

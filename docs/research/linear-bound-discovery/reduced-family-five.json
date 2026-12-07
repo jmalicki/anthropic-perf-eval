@@ -1,0 +1,36 @@
+{
+  "source_sha256": "07320090c8269c9d5a1b89649884fe595b0504b86085cf335039c89181c479ed",
+  "row_pattern": "select_.*|makespan_.*|prec_.*|completion_.*",
+  "target": 2744,
+  "name": "makespan",
+  "source_lower": 33,
+  "bound": 53,
+  "input_sides": 1452,
+  "max_pairs": 2000,
+  "pairs_tried": 2000,
+  "pair_budget_reached": true,
+  "guards": [],
+  "rhs": 162,
+  "target_coefficient": 3,
+  "residual_variables": 4,
+  "sides": [
+    {
+      "row": 10969,
+      "name": "select_pair_tail_234_236",
+      "side": "lower",
+      "weight": 1
+    },
+    {
+      "row": 10970,
+      "name": "select_pair_tail_242_244",
+      "side": "lower",
+      "weight": 1
+    },
+    {
+      "row": 10973,
+      "name": "select_flow_before_drain",
+      "side": "lower",
+      "weight": 1
+    }
+  ]
+}

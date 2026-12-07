@@ -10,14 +10,14 @@
 
 use std::collections::BTreeMap;
 
-use crate::types::{Engine, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
-use super::super::SsaProgram;
+use super::super::{SsaProgram, packet_setup::TerminalTwoHop};
 use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, sub, RuleReport};
 use super::select_bits::{BitForm, BitPaths};
 use super::surgery::{Finished, Stamp, Surgery};
-use super::values::{MemoryLayout, ValueFacts};
+use super::values::{reserved_zero_vector_equality, MemoryLayout, ValueFacts};
 
 const RULE: &str = "affine-packet-address";
 const SITE_KIND: &str = "exclusive three-bit packet address";
@@ -136,9 +136,16 @@ fn match_site(
     paths: &BitPaths,
     live: &[bool],
     address: usize,
+    restored_tree: Option<MemLocation>,
 ) -> Option<Site> {
     let instruction = &graph.ops[address];
     let [path, stride, base] = fma(instruction)?;
+    let stride_value = values.value(graph, stride)? as u32;
+    // The height-ten two-hop layout keeps explicit address forms at R3.
+    // At R14 its identical field ports use the ordinary affine selector,
+    // now with an InputStorage footprint spanning both input arrays.
+    let terminal_second_visit = instruction.region.and_then(|r| r.round) == Some(14)
+        && stride_value == (-(TerminalTwoHop::PITCH as i64)) as u32;
     let dest = instruction.dest.filter(|v| v.is_vector())?;
     let lanes = graph.group_lanes(dest)?;
     let readers = graph.readers(address);
@@ -163,7 +170,8 @@ fn match_site(
         if reader.engine != Engine::Load
             || reader.opcode != Opcode::Vload
             || !reader.mem_loc.is_some_and(|mem| {
-                mem.region == MemRegion::Indices
+                (mem.region == MemRegion::Indices || restored_tree == Some(mem)
+                    || terminal_second_visit && matches!(mem.region, MemRegion::InputStorage { .. }))
                     && mem.width == VLEN as u32
                     && matches!(mem.offset, MemOffset::Range { .. })
             })
@@ -174,7 +182,6 @@ fn match_site(
         remaining_lanes.swap_remove(position);
     }
 
-    let stride_value = values.value(graph, stride)? as u32;
     let base_op = graph.def_index(base)?;
     let broadcast = &graph.ops[base_op];
     let [Operand::VReg(base_scalar)] = broadcast.srcs.as_slice() else {
@@ -274,7 +281,7 @@ fn offsets(surgery: &mut Surgery, site: &Site) -> [VReg; 4] {
 }
 
 /// Check the straight-line and typed-operand assumptions of ValueFacts and BitPaths.
-pub(super) fn check_path_facts(program: &SsaProgram) -> Result<(), String> {
+pub(super) fn check_path_facts(program: &SsaProgram, allow_zero_equality: bool) -> Result<(), String> {
     Surgery::check(program)?;
     // In a graph with control flow, emission order does not prove dominance.
     if let Some(op) = program
@@ -287,7 +294,13 @@ pub(super) fn check_path_facts(program: &SsaProgram) -> Result<(), String> {
             op.id
         ));
     }
-    if let Some(op) = program.ops.iter().find(|op| !logical_operands(op)) {
+    if let Some(op) = program
+        .ops
+        .iter()
+        .find(|op| {
+            !logical_operands(op) && !(allow_zero_equality && reserved_zero_vector_equality(op, program.zero_vreg))
+        })
+    {
         return Err(format!(
             "op {} has unsupported logical operand roles",
             op.id
@@ -311,6 +324,7 @@ pub(crate) fn apply_affine_packet_address(
     layout: MemoryLayout,
     limit: Option<usize>,
     select_choices: bool,
+    restored_tree: Option<MemLocation>,
 ) -> Result<(SsaProgram, RuleReport), String> {
     let mut report = RuleReport {
         rule: RULE,
@@ -319,7 +333,7 @@ pub(crate) fn apply_affine_packet_address(
     if limit == Some(0) {
         return Ok((program, report));
     }
-    if let Err(why) = check_path_facts(&program) {
+    if let Err(why) = check_path_facts(&program, false) {
         report.refused = Some(why);
         return Ok((program, report));
     }
@@ -329,7 +343,7 @@ pub(crate) fn apply_affine_packet_address(
         let paths = BitPaths::compute(&graph, &values, &layout, &[]);
         let live = graph.live();
         (0..graph.ops.len())
-            .filter_map(|i| match_site(&graph, &values, &paths, &live, i))
+            .filter_map(|i| match_site(&graph, &values, &paths, &live, i, restored_tree))
             .take(limit.unwrap_or(usize::MAX))
             .collect::<Vec<_>>()
     };
@@ -445,13 +459,13 @@ mod tests {
         let paths = BitPaths::compute(&graph, &values, &layout(), &[]);
         let live = graph.live();
         (0..graph.ops.len())
-            .filter_map(|i| match_site(&graph, &values, &paths, &live, i))
+            .filter_map(|i| match_site(&graph, &values, &paths, &live, i, None))
             .collect()
     }
 
     fn assert_refused(program: SsaProgram, message: &str) {
         let before = canonical_ops(&program);
-        let (after, report) = apply_affine_packet_address(program, layout(), None, false).unwrap();
+        let (after, report) = apply_affine_packet_address(program, layout(), None, false, None).unwrap();
         assert_eq!(report.n_sites(), 0);
         assert!(
             report
@@ -530,7 +544,7 @@ mod tests {
         };
         edited.ops[load].mem_loc.as_mut().unwrap().region = MemRegion::Tree;
         let before = canonical_ops(&edited);
-        let (after, report) = apply_affine_packet_address(edited, layout(), None, false).unwrap();
+        let (after, report) = apply_affine_packet_address(edited, layout(), None, false, None).unwrap();
         assert_eq!(report.n_sites(), 0);
         assert!(report.refused.is_none(), "{report:?}");
         assert_eq!(canonical_ops(&after), before);

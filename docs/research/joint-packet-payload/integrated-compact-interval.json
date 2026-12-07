@@ -1,0 +1,215 @@
+{
+  "compiler": "2d520c29623608095adccb5cc2003b463a7bf550",
+  "physical": {
+    "cycles": 894,
+    "issued": {
+      "load": 1655,
+      "flow": 726,
+      "valu": 5333,
+      "alu": 10559,
+      "store": 95
+    },
+    "arithmetic_lanes": 53223,
+    "peak_live": 1197,
+    "selected": [
+      [
+        5300,
+        6,
+        31
+      ]
+    ],
+    "frame": true,
+    "replay": {
+      "cycles": 894,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 894
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 894
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 894
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 894
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+    },
+    "visit_vloads": {
+      "3": 256,
+      "5": 256,
+      "6": 0,
+      "7": 256,
+      "8": 0,
+      "9": 256,
+      "10": 256
+    },
+    "ssa_sha256": "e89f0d228bd0eb045695b7b45af9fb115f725246b5062f9a1c4328207fdba94e",
+    "kernel_sha256": "e904998a547658637248b08c80a74f883b54a6ae1ae3d03aec603eef3d982c38"
+  },
+  "induction": {
+    "ssa_sha256": "e89f0d228bd0eb045695b7b45af9fb115f725246b5062f9a1c4328207fdba94e",
+    "checks": [
+      {
+        "header_words": 8,
+        "lane_rounds": 4096,
+        "path_cases": 531968,
+        "outputs": 256,
+        "checked_d7_payloads": 384,
+        "checked_frame": true
+      },
+      {
+        "header_words": 7,
+        "lane_rounds": 4096,
+        "path_cases": 531968,
+        "outputs": 256,
+        "checked_d7_payloads": 384,
+        "checked_frame": true
+      }
+    ]
+  },
+  "proofs": [
+    {
+      "capacity": 53190,
+      "compulsory": 53223,
+      "excludes": true,
+      "first_middle_tick": 3,
+      "horizon": 890,
+      "last_middle_tick": 887,
+      "source_sha256": "458e51111dbe00cf1751ac26a7248f409024e911afcae7ed31b21d858f0ea8eb",
+      "startup": [
+        {
+          "deterministic_units": 0.00023970100000000001,
+          "status": "OPTIMAL",
+          "upper": 8,
+          "width": 1
+        },
+        {
+          "deterministic_units": 0.0020366637042891008,
+          "status": "OPTIMAL",
+          "upper": 40,
+          "width": 2
+        },
+        {
+          "deterministic_units": 0.07820552239061787,
+          "status": "OPTIMAL",
+          "upper": 74,
+          "width": 3
+        }
+      ],
+      "terminal": [
+        {
+          "deterministic_units": 0.00024129,
+          "status": "OPTIMAL",
+          "upper": 0,
+          "width": 1
+        },
+        {
+          "deterministic_units": 0.013199963084234653,
+          "status": "OPTIMAL",
+          "upper": 16,
+          "width": 2
+        }
+      ],
+      "optional_price_counts": {
+        "8": 323
+      }
+    },
+    {
+      "capacity": 53250,
+      "compulsory": 53223,
+      "excludes": false,
+      "first_middle_tick": 3,
+      "horizon": 891,
+      "last_middle_tick": 888,
+      "source_sha256": "458e51111dbe00cf1751ac26a7248f409024e911afcae7ed31b21d858f0ea8eb",
+      "startup": [
+        {
+          "deterministic_units": 0.00023970100000000001,
+          "status": "OPTIMAL",
+          "upper": 8,
+          "width": 1
+        },
+        {
+          "deterministic_units": 0.0020366637042891008,
+          "status": "OPTIMAL",
+          "upper": 40,
+          "width": 2
+        },
+        {
+          "deterministic_units": 0.07820552239061787,
+          "status": "OPTIMAL",
+          "upper": 74,
+          "width": 3
+        }
+      ],
+      "terminal": [
+        {
+          "deterministic_units": 0.00024129,
+          "status": "OPTIMAL",
+          "upper": 0,
+          "width": 1
+        },
+        {
+          "deterministic_units": 0.013199963084234653,
+          "status": "OPTIMAL",
+          "upper": 16,
+          "width": 2
+        }
+      ],
+      "optional_price_counts": {
+        "8": 323
+      }
+    }
+  ],
+  "matched": [
+    {
+      "sha256": "458e51111dbe00cf1751ac26a7248f409024e911afcae7ed31b21d858f0ea8eb",
+      "witness": 70992,
+      "original_rows": 344699,
+      "requested_dtime": 2
+    },
+    {
+      "arm": "source",
+      "status": "FEASIBLE",
+      "objective": 894.0,
+      "bound": 888.0,
+      "deterministic_time": 2.081053291522068,
+      "reuses_checked_source_assignment": true,
+      "variables": 70992,
+      "rows": 344699
+    },
+    {
+      "arm": "floor",
+      "status": "FEASIBLE",
+      "objective": 894.0,
+      "bound": 891.0,
+      "deterministic_time": 2.0809919625220346,
+      "reuses_checked_source_assignment": true,
+      "variables": 70992,
+      "rows": 344700
+    },
+    {
+      "arm": "floor_and_windows",
+      "status": "FEASIBLE",
+      "objective": 894.0,
+      "bound": 891.0,
+      "deterministic_time": 2.0086217113609157,
+      "reuses_checked_source_assignment": true,
+      "variables": 70993,
+      "rows": 344703
+    }
+  ]
+}

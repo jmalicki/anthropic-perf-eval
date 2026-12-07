@@ -1,0 +1,677 @@
+{
+  "cold_open": {
+    "bound": 70.0,
+    "consumed_dtime": 0.4000002579417147,
+    "issued_path_sha256": "07e9db956b1eb897eb3e3d20cd336053aadf4acb7cdc357e037b0a5cfa28139e",
+    "issues": {
+      "alu": 122,
+      "flow": 24,
+      "load": 51,
+      "store": 10,
+      "valu": 87
+    },
+    "objective": 99,
+    "replays": [
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 1
+      },
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 67
+      },
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 123
+      },
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 9241
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 1
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 67
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 123
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 9241
+      }
+    ],
+    "requested_dtime": 0.4,
+    "selected": "ancestor",
+    "status": "FEASIBLE"
+  },
+  "common_floor_open": {
+    "bound": 97.0,
+    "consumed_dtime": 0.40002579874162286,
+    "issued_path_sha256": "07e9db956b1eb897eb3e3d20cd336053aadf4acb7cdc357e037b0a5cfa28139e",
+    "issues": {
+      "alu": 122,
+      "flow": 24,
+      "load": 51,
+      "store": 10,
+      "valu": 87
+    },
+    "objective": 99,
+    "replays": [
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 1
+      },
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 67
+      },
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 123
+      },
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 9241
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 1
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 67
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 123
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 9241
+      }
+    ],
+    "requested_dtime": 0.4,
+    "selected": "ancestor",
+    "status": "FEASIBLE"
+  },
+  "endpoint_only_open": {
+    "bound": 79.0,
+    "consumed_dtime": 0.40001923814168194,
+    "issued_path_sha256": "07e9db956b1eb897eb3e3d20cd336053aadf4acb7cdc357e037b0a5cfa28139e",
+    "issues": {
+      "alu": 122,
+      "flow": 24,
+      "load": 51,
+      "store": 10,
+      "valu": 87
+    },
+    "objective": 99,
+    "replays": [
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 1
+      },
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 67
+      },
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 123
+      },
+      {
+        "abi": "problem",
+        "cycles": 99,
+        "seed": 9241
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 1
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 67
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 123
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 99,
+        "seed": 9241
+      }
+    ],
+    "requested_dtime": 0.4,
+    "selected": "ancestor",
+    "status": "FEASIBLE"
+  },
+  "fixture": "one eight-lane R5-R10 group with two complete implementations",
+  "ortools": "9.15.6755",
+  "proof": {
+    "address": {
+      "endpoint_only": {
+        "anchors": 1,
+        "converged": true,
+        "dependency_bound": 70,
+        "floor": 77,
+        "passes": 2,
+        "resource_checks": 10,
+        "witnesses": [
+          {
+            "capacity": 1,
+            "engine": "flow",
+            "interval_rows": [
+              768,
+              778,
+              788,
+              798,
+              808,
+              818,
+              828,
+              838
+            ],
+            "minimum_lag": 77,
+            "release": 37,
+            "resource_row": 2127,
+            "source": -1,
+            "tail": 33,
+            "target": 445
+          }
+        ]
+      },
+      "intermediate_joins": {
+        "anchors": 17,
+        "converged": true,
+        "dependency_bound": 70,
+        "floor": 97,
+        "passes": 2,
+        "resource_checks": 170,
+        "witnesses": [
+          {
+            "capacity": 2,
+            "engine": "load",
+            "interval_rows": [
+              172,
+              183,
+              194,
+              205,
+              216,
+              227,
+              238,
+              249,
+              266,
+              271
+            ],
+            "minimum_lag": 6,
+            "release": 0,
+            "resource_row": 2124,
+            "source": -1,
+            "tail": 2,
+            "target": 118
+          },
+          {
+            "capacity": 1,
+            "engine": "flow",
+            "interval_rows": [
+              438,
+              448,
+              458,
+              468,
+              478,
+              488,
+              498,
+              508
+            ],
+            "minimum_lag": 25,
+            "release": 16,
+            "resource_row": 2127,
+            "source": -1,
+            "tail": 2,
+            "target": 147
+          },
+          {
+            "capacity": 2,
+            "engine": "load",
+            "interval_rows": [
+              594,
+              602,
+              610,
+              618,
+              626,
+              634,
+              642,
+              650
+            ],
+            "minimum_lag": 41,
+            "release": 36,
+            "resource_row": 2124,
+            "source": -1,
+            "tail": 2,
+            "target": 176
+          },
+          {
+            "capacity": 1,
+            "engine": "flow",
+            "interval_rows": [
+              768,
+              778,
+              788,
+              798,
+              808,
+              818,
+              828,
+              838
+            ],
+            "minimum_lag": 60,
+            "release": 51,
+            "resource_row": 2127,
+            "source": -1,
+            "tail": 2,
+            "target": 204
+          },
+          {
+            "capacity": 2,
+            "engine": "load",
+            "interval_rows": [
+              951,
+              960,
+              969,
+              978,
+              987,
+              996,
+              1005,
+              1014
+            ],
+            "minimum_lag": 78,
+            "release": 73,
+            "resource_row": 2124,
+            "source": -1,
+            "tail": 2,
+            "target": 238
+          },
+          {
+            "capacity": 2,
+            "engine": "load",
+            "interval_rows": [
+              172,
+              183,
+              194,
+              205,
+              216,
+              227,
+              238,
+              249
+            ],
+            "minimum_lag": 5,
+            "release": 0,
+            "resource_row": 2124,
+            "source": -1,
+            "tail": 2,
+            "target": 270
+          },
+          {
+            "capacity": 2,
+            "engine": "load",
+            "interval_rows": [
+              1115,
+              1124,
+              1133,
+              1142,
+              1151,
+              1160,
+              1169,
+              1178
+            ],
+            "minimum_lag": 96,
+            "release": 91,
+            "resource_row": 2124,
+            "source": -1,
+            "tail": 2,
+            "target": 275
+          }
+        ]
+      }
+    },
+    "ancestor": {
+      "endpoint_only": {
+        "anchors": 1,
+        "converged": true,
+        "dependency_bound": 72,
+        "floor": 79,
+        "passes": 2,
+        "resource_checks": 10,
+        "witnesses": [
+          {
+            "capacity": 1,
+            "engine": "flow",
+            "interval_rows": [
+              1661,
+              1671,
+              1681,
+              1691,
+              1701,
+              1711,
+              1721,
+              1731
+            ],
+            "minimum_lag": 79,
+            "release": 38,
+            "resource_row": 2127,
+            "source": -1,
+            "tail": 34,
+            "target": 445
+          }
+        ]
+      },
+      "intermediate_joins": {
+        "anchors": 29,
+        "converged": true,
+        "dependency_bound": 72,
+        "floor": 99,
+        "passes": 2,
+        "resource_checks": 290,
+        "witnesses": [
+          {
+            "capacity": 2,
+            "engine": "load",
+            "interval_rows": [
+              172,
+              183,
+              194,
+              205,
+              216,
+              227,
+              238,
+              249,
+              266,
+              271
+            ],
+            "minimum_lag": 6,
+            "release": 0,
+            "resource_row": 2124,
+            "source": -1,
+            "tail": 2,
+            "target": 118
+          },
+          {
+            "capacity": 2,
+            "engine": "load",
+            "interval_rows": [
+              1225,
+              1238,
+              1251,
+              1264,
+              1277,
+              1290,
+              1303,
+              1316
+            ],
+            "minimum_lag": 22,
+            "release": 17,
+            "resource_row": 2124,
+            "source": -1,
+            "tail": 2,
+            "target": 292
+          },
+          {
+            "capacity": 1,
+            "engine": "flow",
+            "interval_rows": [
+              1411,
+              1435,
+              1459,
+              1483,
+              1507,
+              1531,
+              1555,
+              1579
+            ],
+            "minimum_lag": 42,
+            "release": 33,
+            "resource_row": 2127,
+            "source": -1,
+            "tail": 2,
+            "target": 344
+          },
+          {
+            "capacity": 1,
+            "engine": "flow",
+            "interval_rows": [
+              1661,
+              1671,
+              1681,
+              1691,
+              1701,
+              1711,
+              1721,
+              1731
+            ],
+            "minimum_lag": 61,
+            "release": 52,
+            "resource_row": 2127,
+            "source": -1,
+            "tail": 2,
+            "target": 372
+          },
+          {
+            "capacity": 2,
+            "engine": "load",
+            "interval_rows": [
+              1850,
+              1859,
+              1868,
+              1877,
+              1886,
+              1895,
+              1904,
+              1913
+            ],
+            "minimum_lag": 80,
+            "release": 75,
+            "resource_row": 2124,
+            "source": -1,
+            "tail": 2,
+            "target": 407
+          },
+          {
+            "capacity": 2,
+            "engine": "load",
+            "interval_rows": [
+              172,
+              183,
+              194,
+              205,
+              216,
+              227,
+              238,
+              249
+            ],
+            "minimum_lag": 5,
+            "release": 0,
+            "resource_row": 2124,
+            "source": -1,
+            "tail": 2,
+            "target": 439
+          },
+          {
+            "capacity": 2,
+            "engine": "load",
+            "interval_rows": [
+              2014,
+              2023,
+              2032,
+              2041,
+              2050,
+              2059,
+              2068,
+              2077
+            ],
+            "minimum_lag": 98,
+            "release": 93,
+            "resource_row": 2124,
+            "source": -1,
+            "tail": 2,
+            "target": 444
+          }
+        ]
+      }
+    }
+  },
+  "random_seed": 0,
+  "source_sha256": "8ba50f954b5e9a384568285de24574fad4601a3256cc09bc87e82b3fabd2aac4",
+  "split": {
+    "address": {
+      "bound": 97.0,
+      "consumed_dtime": 0.16162524919331328,
+      "issued_path_sha256": "46c7453b5895974cf6797197526da5fdc289e3cf708e07e00b19e2b9123db6d7",
+      "issues": {
+        "alu": 66,
+        "flow": 24,
+        "load": 51,
+        "store": 10,
+        "valu": 87
+      },
+      "objective": 97,
+      "replays": [
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 1
+        },
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 67
+        },
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 123
+        },
+        {
+          "abi": "problem",
+          "cycles": 97,
+          "seed": 9241
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 1
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 67
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 123
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 97,
+          "seed": 9241
+        }
+      ],
+      "requested_dtime": 0.2,
+      "selected": "address",
+      "status": "OPTIMAL"
+    },
+    "ancestor": {
+      "bound": 84.0,
+      "consumed_dtime": 0.24049672518991796,
+      "requested_dtime": 0.23837475080668674,
+      "status": "UNKNOWN"
+    },
+    "ancestor_strictly_below": 97,
+    "consumed_dtime": 0.4021219743832313
+  },
+  "strengthened_open": {
+    "bound": 97.0,
+    "consumed_dtime": 0.08985372359973107,
+    "issued_path_sha256": "749f8afa0cde9fe2fe512d47eb1302aafe7e8f57aa994c2bdf1f05757d9f68cc",
+    "issues": {
+      "alu": 66,
+      "flow": 24,
+      "load": 51,
+      "store": 10,
+      "valu": 87
+    },
+    "objective": 97,
+    "replays": [
+      {
+        "abi": "problem",
+        "cycles": 97,
+        "seed": 1
+      },
+      {
+        "abi": "problem",
+        "cycles": 97,
+        "seed": 67
+      },
+      {
+        "abi": "problem",
+        "cycles": 97,
+        "seed": 123
+      },
+      {
+        "abi": "problem",
+        "cycles": 97,
+        "seed": 9241
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 97,
+        "seed": 1
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 97,
+        "seed": 67
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 97,
+        "seed": 123
+      },
+      {
+        "abi": "upstream.tests.frozen_problem",
+        "cycles": 97,
+        "seed": 9241
+      }
+    ],
+    "requested_dtime": 0.4,
+    "selected": "address",
+    "status": "OPTIMAL"
+  },
+  "workers": 1
+}

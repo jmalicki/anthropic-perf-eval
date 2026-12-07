@@ -1,0 +1,211 @@
+{
+  "construction": {
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "prefix_expression": {
+      "width": 3,
+      "clock_events": 96,
+      "issue_terms": 96,
+      "guarded_issues": 27,
+      "potential_lanes": 215,
+      "hinted_lanes": 48,
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+    },
+    "base_cuts": [
+      {
+        "horizon": 881,
+        "core_lanes": 52655,
+        "prefix_upper": 84,
+        "prefix_proof_deterministic_time": 0.07121686061013621,
+        "middle_capacity": 52500,
+        "max_credit": 64,
+        "optional_literals": 128,
+        "optional_weight": 1024,
+        "credit_unit": 1,
+        "core_shortfall_before_credit": 71
+      },
+      {
+        "horizon": 882,
+        "core_lanes": 52655,
+        "prefix_upper": 84,
+        "prefix_proof_deterministic_time": 0.07121686061013621,
+        "middle_capacity": 52560,
+        "max_credit": 64,
+        "optional_literals": 128,
+        "optional_weight": 1024,
+        "credit_unit": 1,
+        "core_shortfall_before_credit": 11
+      }
+    ],
+    "choice_cuts": [
+      {
+        "certificate": {
+          "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+          "horizon": 881,
+          "projected_lag_rows": {
+            "guarded": 128,
+            "unconditional": 1280
+          },
+          "original_charged_literals": 128,
+          "strengthened_charged_literals": 323,
+          "charged_literal_weights": {
+            "8": 323
+          },
+          "charged_families": {
+            "cse_sub_active": 67,
+            "select_choice": 256
+          },
+          "charged_literals_sha256": "f889be141d34eda2807df2c772f61697bc7537a87d236c4855f704f61f7f73cc",
+          "middle_optional_lane_budget": -7,
+          "prefix_solver_deterministic_time": 0.07121686061013621
+        },
+        "cut": {
+          "horizon": 881,
+          "core_lanes": 52655,
+          "prefix_upper": 84,
+          "prefix_proof_deterministic_time": 0.07121686061013621,
+          "middle_capacity": 52500,
+          "max_credit": 64,
+          "optional_literals": 323,
+          "optional_weight": 2584,
+          "credit_unit": 1,
+          "core_shortfall_before_credit": 71,
+          "optional_unit": 8,
+          "optional_budget_in_units": -1
+        }
+      },
+      {
+        "certificate": {
+          "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+          "horizon": 882,
+          "projected_lag_rows": {
+            "guarded": 128,
+            "unconditional": 1280
+          },
+          "original_charged_literals": 128,
+          "strengthened_charged_literals": 323,
+          "charged_literal_weights": {
+            "8": 323
+          },
+          "charged_families": {
+            "cse_sub_active": 67,
+            "select_choice": 256
+          },
+          "charged_literals_sha256": "f889be141d34eda2807df2c772f61697bc7537a87d236c4855f704f61f7f73cc",
+          "middle_optional_lane_budget": 53,
+          "prefix_solver_deterministic_time": 0.07121686061013621
+        },
+        "cut": {
+          "horizon": 882,
+          "core_lanes": 52655,
+          "prefix_upper": 84,
+          "prefix_proof_deterministic_time": 0.07121686061013621,
+          "middle_capacity": 52560,
+          "max_credit": 64,
+          "optional_literals": 323,
+          "optional_weight": 2584,
+          "credit_unit": 1,
+          "core_shortfall_before_credit": 11,
+          "optional_unit": 8,
+          "optional_budget_in_units": 6
+        }
+      }
+    ],
+    "appended_projections": {
+      "guarded": 128,
+      "unconditional": 1280
+    },
+    "baseline_rows": 345607,
+    "candidate_rows": 349577,
+    "baseline_variables": 71357,
+    "candidate_variables": 71357,
+    "hint_check": {
+      "baseline": {
+        "status": "OPTIMAL",
+        "makespan": 883.0,
+        "deterministic_time": 1e-08,
+        "hint_variables": 71350
+      },
+      "candidate": {
+        "status": "OPTIMAL",
+        "makespan": 883.0,
+        "deterministic_time": 1e-08,
+        "hint_variables": 71350
+      }
+    }
+  },
+  "unrestricted": {
+    "schema_version": 1,
+    "ortools_version": "9.15.6755",
+    "objective_sense": "minimize",
+    "deterministic_budget_per_arm": 4.0,
+    "parameters": {
+      "num_workers": 1,
+      "random_seed": 0,
+      "max_deterministic_time": 4.0,
+      "absolute_gap_limit": 0,
+      "relative_gap_limit": 0,
+      "mip_compute_true_objective_bound": true
+    },
+    "baseline": {
+      "sha256": "d006f3152e3d3f7ef2758d63122f0a06160a13f4a7ea6350f07a1fd5d81d008a",
+      "status": "FEASIBLE",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "incumbent": 883.0,
+      "best_objective_bound": 882.0,
+      "deterministic_time": 4.003341031886948,
+      "branches": 8506,
+      "conflicts": 0
+    },
+    "candidate": {
+      "sha256": "8862ee2a2dac169e2ab96ae35cdb85a3436e1ba2297218c25af657af36ad286c",
+      "status": "FEASIBLE",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "incumbent": 883.0,
+      "best_objective_bound": 882.0,
+      "deterministic_time": 4.004369109889957,
+      "branches": 8506,
+      "conflicts": 0
+    }
+  },
+  "h882_split": {
+    "cutoff": 882,
+    "compared": {
+      "schema_version": 1,
+      "ortools_version": "9.15.6755",
+      "objective_sense": "minimize",
+      "deterministic_budget_per_arm": 4.0,
+      "parameters": {
+        "num_workers": 1,
+        "random_seed": 0,
+        "max_deterministic_time": 4.0,
+        "absolute_gap_limit": 0,
+        "relative_gap_limit": 0,
+        "mip_compute_true_objective_bound": true
+      },
+      "k_zero": {
+        "sha256": "1b06831384d0335bddee44f407072f2657a83e974ee525e9b487848e1287ccfd",
+        "status": "UNKNOWN",
+        "objective_kind": "integer",
+        "objective_scaling_exact": null,
+        "incumbent": null,
+        "best_objective_bound": 882.0,
+        "deterministic_time": 4.000161448995735,
+        "branches": 8704,
+        "conflicts": 0
+      },
+      "k_positive": {
+        "sha256": "87fa34f0d513461bbb854afe5e9ed6459b7b389d5601367a8234320f4dfc2ace",
+        "status": "UNKNOWN",
+        "objective_kind": "integer",
+        "objective_scaling_exact": null,
+        "incumbent": null,
+        "best_objective_bound": 882.0,
+        "deterministic_time": 4.000131575147591,
+        "branches": 9107,
+        "conflicts": 3
+      }
+    }
+  }
+}

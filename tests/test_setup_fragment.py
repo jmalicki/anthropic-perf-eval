@@ -42,3 +42,20 @@ def test_use_class_priority():
     assert use_class("node+store-addr") == "node/select table"
     assert use_class("cond+store-addr") == "gather/packet address"
     assert use_class("store-addr") == "store address"
+
+
+def test_census_keeps_repeated_issued_slots_on_separate_cycles(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from scripts import broadcast_constant_census as census
+
+    tape = tmp_path / "kernel.json"
+    tape.write_text(json.dumps({"instrs": [{}, {}, {"alu": [["+", 1, 0, 0]]}]}))
+    nodes = [(2, "alu", 0, None, "+", (t, 0)) for t in range(2)]
+    machine = SimpleNamespace(cycle=2, g=SimpleNamespace(info=nodes))
+    monkeypatch.setattr(census.lra, "run", lambda program, seed: (machine, None, None))
+    roles = {t: ("constant/setup", None, "+", "alu", 0, "hash") for t in range(2)}
+    monkeypatch.setattr(census.lra, "classify", lambda *args: (roles, {}))
+    result = census.census(tape)
+    assert result["cycles"] == 2
+    assert [(r["cycle"], r["pc"], r["lanes"]) for r in result["rows"]] == [(0, 2, 1), (1, 2, 1)]

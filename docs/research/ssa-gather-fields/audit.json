@@ -1,0 +1,50 @@
+[
+  {
+    "arm": "original",
+    "source_sha256": "cfb6c2e08b918c64122935d0be3497cf0120ec9c7c4595d99d5c83ffa3a8dac5",
+    "operations": 18355,
+    "memory_edges": 25950,
+    "audit": [
+      {
+        "overlap_pairs": 25950,
+        "same_tick_pairs": 0
+      },
+      {
+        "overlap_pairs": 25950,
+        "same_tick_pairs": 0
+      }
+    ]
+  },
+  {
+    "arm": "direct",
+    "source_sha256": "e992d36fc57c482c732f443eed05d863a30698f4dceaf8573222c8c817dffcd7",
+    "operations": 18642,
+    "memory_edges": 28267,
+    "audit": [
+      {
+        "overlap_pairs": 28267,
+        "same_tick_pairs": 5
+      },
+      {
+        "overlap_pairs": 28267,
+        "same_tick_pairs": 5
+      }
+    ]
+  },
+  {
+    "arm": "banked",
+    "source_sha256": "ad32ce7de7e9f32927211533c36913f89ff0e6891b377f3961412e78916fe949",
+    "operations": 18696,
+    "memory_edges": 40487,
+    "audit": [
+      {
+        "overlap_pairs": 40487,
+        "same_tick_pairs": 5
+      },
+      {
+        "overlap_pairs": 40487,
+        "same_tick_pairs": 5
+      }
+    ]
+  }
+]

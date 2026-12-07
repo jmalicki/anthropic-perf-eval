@@ -12,10 +12,19 @@ block: the PREDICTED joint and rows bounds (additive calibration), the restricti
 result depends on, and the table it came from. Access encodings come from the base plan
 (they become literals in step e).
 
+Calibrated bank changes write an explicit native R7 site mask. Record coefficients need
+matching native descriptors under the table's `record_templates` key, for example
+`{"record:d3": {"depth": 3, "offset": ..., "fields": [...]}}`. The descriptor gives the
+calibrated physical placement and the selected literals supply its user mask. The base must
+keep other layout settings required by that calibration. If a record probe replaced a group's
+packet-family visits, its descriptor must list them in `replace_family_rounds`. The writer
+checks the full set of displaced visits and emits the native per-group family exclusion.
+
 Both judges are reported. `--measure` builds the plan at its own greedy settings (needs a
 build slot), proves and validates it, and reports the greedy cycles and the MEASURED joint
 bound of the built graph next to the prediction. Without --measure the greedy judge is
-reported as "not run".
+reported as "not run". An explicit `--address-encoding` override applies to measurements
+and LP ranking and is recorded in the report.
 """
 
 from __future__ import annotations
@@ -40,10 +49,12 @@ JUDGE_RESTRICTIONS = [
 ]
 
 
-def stage1_results(table: str, top: int, memory_contract: str, offers: list[str]) -> list[dict]:
+def stage1_results(
+    table: str, top: int, memory_contract: str, offers: list[str], deterministic_time: float = 10.0
+) -> list[dict]:
     """Stage 1 solve in a child process; its result lines."""
     cmd = [sys.executable, "-m", "scripts.research.stage1_features", "solve", table, "--top", str(top)]
-    cmd += ["--memory-contract", memory_contract]
+    cmd += ["--memory-contract", memory_contract, "--deterministic-time", str(deterministic_time)]
     for o in offers:
         cmd += ["--offer", o]
     r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
@@ -53,14 +64,18 @@ def stage1_results(table: str, top: int, memory_contract: str, offers: list[str]
     return [row for row in rows if "globals" in row]
 
 
-def literals_of(result: dict, execution_contract: str | None) -> dict:
+def literals_of(result: dict, execution_contract: str | None, record_templates=None) -> dict:
     """Stage 1 result -> solver.stage1_plan literals."""
     from scripts.research.stage1_features import GLOBALS
 
     return {
         "globals": {g: g in result["globals"] for g in GLOBALS},
         "sites": [[r, g, 2] for r, g in result["sites"]],
+        "banks_off": result["banks_off"],
+        "records": result["records"],
+        "record_templates": {} if record_templates is None else record_templates,
         "execution_contract": execution_contract,
+        "memory_contract": result["memory_contract"],
         "offers": sorted(set(result["globals"]) - set(GLOBALS)),
     }
 
@@ -95,10 +110,15 @@ def lp_bound(ssa_path: str, fine: int, start: int) -> dict:
         return json.loads(r.stdout.strip().splitlines()[-1])
 
 
-def build_candidate(plan: dict, workdir: Path, tag: str, encoding: str) -> dict:
+def build_candidate(plan: dict, workdir: Path, tag: str, encoding: str | None) -> dict:
+    from kernel_build_args import EMISSION_DEFAULTS
     from scripts.research.greedy_neighbourhood import build_one
 
-    row = build_one(plan, dict(plan["build_options"]), 16, workdir, tag, encoding)
+    options = {"use_greedy": True} | (plan.get("build_options") or {})
+    replay_keys = EMISSION_DEFAULTS.keys() | {"execution_contract", "memory_contract", "use_greedy"}
+    options.update({key: plan[key] for key in replay_keys if key in plan})
+    options.pop("emission_plan", None)  # build_one reads access rows from plan
+    row = build_one(plan, options, plan.get("rounds", options.get("rounds", 16)), workdir, tag, encoding)
     ok = bool(row.get("proved") and row.get("passed") and not row.get("invalid"))
     out = {"cycles": row.get("cycles"), "proved_and_passed": ok, "error": row.get("error")}
     if row.get("scheduler_json"):
@@ -129,8 +149,9 @@ def main(argv=None) -> int:
     ap.add_argument("--execution-contract", default="graded", help="written to the plan's build options")
     ap.add_argument("--offer", action="append", default=[], help="NAME,SSA[,KERNEL] (stage1_features --offer)")
     ap.add_argument("--top", type=int, default=1, help="Stage 1 candidates to list (the first is written)")
+    ap.add_argument("--deterministic-time", type=float, default=10.0, help="Stage 1 deterministic work per solve")
     ap.add_argument("--measure", action="store_true", help="build the plan (greedy judge; needs a build slot)")
-    ap.add_argument("--address-encoding", default="aa" + "b" * 30, help="address forms for --measure")
+    ap.add_argument("--address-encoding", help="diagnostic measurement override for the plan's saved address forms")
     ap.add_argument(
         "--lp-filter",
         type=int,
@@ -148,7 +169,22 @@ def main(argv=None) -> int:
     unregistered = sorted({o.split(",", 1)[0] for o in args.offer} - set(PLAN_OFFERS))
     if unregistered:
         ap.error(f"--offer {unregistered}: no plan registration in solver.stage1_plan.OFFERS")
-    results = stage1_results(args.stage1_table, max(args.top, args.lp_filter), args.memory_contract, args.offer)
+    base = json.loads(Path(args.base_plan).read_text())
+    table_bytes = Path(args.stage1_table).read_bytes()
+    record_templates = json.loads(table_bytes).get("record_templates")
+
+    def candidate_plan(result):
+        try:
+            return plan_from_literals(base, literals_of(result, args.execution_contract, record_templates))
+        except ValueError as err:
+            ap.error(f"cannot materialize the Stage 1 assignment: {err}")
+
+    with tempfile.TemporaryDirectory(prefix="ape-stage1-calibration-") as snapshot_dir:
+        snapshot = Path(snapshot_dir) / "table.json"
+        snapshot.write_bytes(table_bytes)
+        results = stage1_results(
+            str(snapshot), max(args.top, args.lp_filter), args.memory_contract, args.offer, args.deterministic_time
+        )
     if not results:
         print("stage1: no feasible assignment", file=sys.stderr)
         return 1
@@ -156,14 +192,13 @@ def main(argv=None) -> int:
         print(
             json.dumps({"candidate": i, **{k: v for k, v in res.items() if k != "sites"}, "n_sites": len(res["sites"])})
         )
-    base = json.loads(Path(args.base_plan).read_text())
     keep = tempfile.TemporaryDirectory()
     ranked = None
     if args.lp_filter:
         cands = []
         for i, res in enumerate(results[: args.lp_filter]):
-            cplan = plan_from_literals(base, literals_of(res, args.execution_contract))
-            built = build_candidate(cplan, Path(keep.name), f"cand{i}", args.address_encoding)
+            cplan = candidate_plan(res)
+            built = build_candidate(cplan, Path(keep.name), f"cand{i}", args.address_encoding or None)
             if built["proved_and_passed"] and "measured_joint" in built:
                 cands.append({"index": i, **built})
         if not cands:
@@ -173,8 +208,8 @@ def main(argv=None) -> int:
         for c in ranked:
             print(json.dumps({"lp_ranked": {k: v for k, v in c.items() if k != "scheduler_json"}}))
     best = results[ranked[0]["index"]] if ranked else results[0]
-    plan = plan_from_literals(base, literals_of(best, args.execution_contract))
-    table_sha = hashlib.sha256(Path(args.stage1_table).read_bytes()).hexdigest()
+    plan = candidate_plan(best)
+    table_sha = hashlib.sha256(table_bytes).hexdigest()
     plan["stage1"] = {
         "judge": "valid",
         "table_sha256": table_sha,
@@ -185,16 +220,21 @@ def main(argv=None) -> int:
         "predicted_rows_bound": best["predicted_rows_bound"],
         "predicted_valu_form_selects": best["predicted_valu_form_selects"],
         "optimal_for_restricted_model": best["optimal_for_restricted_model"],
+        "solver_cost": best["solver_cost"],
         "restrictions": best["uncalibrated_fixed"] + JUDGE_RESTRICTIONS,
     }
+    if "enumeration_stop" in results[-1]:
+        plan["stage1"]["enumeration_stop"] = results[-1]["enumeration_stop"]
     report = {"valid_judge": {"predicted_joint_bound": best["predicted_joint_bound"]}, "greedy_judge": "not run"}
+    if args.measure and args.address_encoding:
+        report["address_encoding_override"] = args.address_encoding
     if ranked:
         top = ranked[0]
         report["greedy_judge"] = {k: top[k] for k in ("cycles", "proved_and_passed", "error")}
         report["valid_judge"]["measured"] = top["measured_joint"]
         report["lp_judge"] = {k: top[k] for k in ("lp12", "lp24") if k in top}
     elif args.measure:
-        built = build_candidate(plan, Path(keep.name), "judge", args.address_encoding)
+        built = build_candidate(plan, Path(keep.name), "judge", args.address_encoding or None)
         report["greedy_judge"] = {k: built[k] for k in ("cycles", "proved_and_passed", "error")}
         if "measured_joint" in built:
             report["valid_judge"]["measured"] = built["measured_joint"]

@@ -1,0 +1,108 @@
+{
+  "charged_literals": 323,
+  "charged_literals_sha256": "f889be141d34eda2807df2c772f61697bc7537a87d236c4855f704f61f7f73cc",
+  "core_lanes": 52655,
+  "drain_credit_upper": 64,
+  "fixed_original_hint": {
+    "deterministic_time": 1e-08,
+    "hint_variables": 71316,
+    "makespan": 883.0,
+    "status": "OPTIMAL"
+  },
+  "groups": {
+    "active_consumer_upper": 4,
+    "active_group_upper": 2,
+    "group_size_histogram": {
+      "1": 64,
+      "64": 3
+    },
+    "shared_group_owners": [
+      {
+        "id": 50738,
+        "members": 64,
+        "name": "cse_sub_active_0"
+      },
+      {
+        "id": 50740,
+        "members": 64,
+        "name": "cse_sub_active_1"
+      },
+      {
+        "id": 50742,
+        "members": 64,
+        "name": "cse_sub_active_2"
+      }
+    ]
+  },
+  "horizon": 882,
+  "middle_capacity": 52560,
+  "optional_count_upper": 5,
+  "optional_lane_budget": 43,
+  "previous_optional_lane_budget": 53,
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "startup": [
+    {
+      "branches": 0,
+      "conflicts": 0,
+      "constraint_counts": {
+        "bool_or": 256,
+        "linear": 393
+      },
+      "deterministic_budget": 3.0,
+      "deterministic_time": 0.000246842,
+      "feasible": 8,
+      "horizon": 882,
+      "lag_counts": {
+        "guarded": 128,
+        "unconditional": 1280
+      },
+      "minimum_idle": 52,
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "status": "OPTIMAL",
+      "upper": 8,
+      "width": 1
+    },
+    {
+      "branches": 186,
+      "conflicts": 1,
+      "constraint_counts": {
+        "bool_or": 256,
+        "linear": 393
+      },
+      "deterministic_budget": 3.0,
+      "deterministic_time": 0.0016046830953488373,
+      "feasible": 40,
+      "horizon": 882,
+      "lag_counts": {
+        "guarded": 128,
+        "unconditional": 1280
+      },
+      "minimum_idle": 80,
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "status": "OPTIMAL",
+      "upper": 40,
+      "width": 2
+    },
+    {
+      "branches": 9675,
+      "conflicts": 65,
+      "constraint_counts": {
+        "bool_or": 256,
+        "linear": 393
+      },
+      "deterministic_budget": 3.0,
+      "deterministic_time": 0.06901689636172961,
+      "feasible": 74,
+      "horizon": 882,
+      "lag_counts": {
+        "guarded": 128,
+        "unconditional": 1280
+      },
+      "minimum_idle": 106,
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "status": "OPTIMAL",
+      "upper": 74,
+      "width": 3
+    }
+  ]
+}

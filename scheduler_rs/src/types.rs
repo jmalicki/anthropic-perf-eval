@@ -352,6 +352,14 @@ pub enum VecConstEncoding {
     Derive { opcode: Opcode, operands: Vec<i64> },
 }
 
+/// Native schedule for a vector literal materialized into its contiguous lanes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VectorLiteralSplat {
+    pub value: i64,
+    /// Physical lane order, each with its actual LOAD or FLOW issue cycle.
+    pub lanes: Vec<(Engine, i32)>,
+}
+
 // ============================================================================
 // AluDeriveInfo
 // ============================================================================
@@ -1391,6 +1399,8 @@ pub struct SsaOp {
     /// other op and on broadcasts nothing is offered for (then the broadcast lowers as today).
     /// The scheduler picks one per op (CP-SAT); until that model exists, `Broadcast` is used.
     pub vector_const_alternatives: Option<Vec<VecConstEncoding>>,
+    /// Selected by CP-SAT. Its logical SSA issue cycle is the last lane write.
+    pub vector_literal_splat: Option<VectorLiteralSplat>,
 
     /// Source location for debugging (file:line where this op was emitted)
     pub source: Option<&'static std::panic::Location<'static>>,
@@ -1426,6 +1436,8 @@ pub struct SsaOp {
     /// Points to the original SelectChoice op's ID.
     /// None for regular ops or the SelectChoice op itself.
     pub select_choice_parent: Option<usize>,
+    /// Direct delta SelectChoice proved by the parallel mux pass.
+    pub parallel_mux_choice: bool,
 
     /// For SelectChoice ops WITHOUT delta: VReg to hold the sub temp result.
     /// When FMA path is chosen without a precomputed delta, we emit:
@@ -1448,12 +1460,22 @@ pub struct SsaOp {
     /// Internally emitted equal packet address pending late substitution.
     /// Its defining VReg is the sole keep_live entry on this address op.
     pub(crate) packet_address_alternative: bool,
+    /// Authenticated predicates of an emitted four-field bank reload.
+    pub(crate) packet_bank_predicates: Option<(VReg, VReg)>,
 
     /// Main-memory words this op reads or writes, set by the emitter on every op that touches
     /// main memory (`load`, `vload`, `load_offset`, `store`, `vstore`). `None` on every other
     /// op. A memory op without a location is an error in `compute_memory_dependencies`: memory
     /// edges are exact, never conservative. See [`MemLocation`].
     pub mem_loc: Option<MemLocation>,
+    /// VSTORE source view starting at this lane of its loaded source vector.
+    /// Only the first two view words are observed. The instruction still reads
+    /// and writes eight words; the emitter proves the other writes dead.
+    pub(crate) vstore_view: Option<u8>,
+
+    /// VSTORE-only read-lane mask whose values were proved unobservable. The full physical
+    /// store and contiguous eight-word scratch source remain required.
+    pub(crate) vstore_padding: u8,
 
     /// Main-memory and bound scratch ordering edges into this op, sorted by (source id, kind).
     ///
@@ -1469,6 +1491,19 @@ pub struct SsaOp {
     /// and never its ownership (a transform must verify a site from the ops' definitions).
     /// See `RegionTag` for exactly what a tag records.
     pub region: Option<RegionTag>,
+
+    /// Earliest cycle this op may issue, from outside its dependencies: set only on a cut
+    /// sub-program (`kernel_builder::subprogram`), on readers of a live-in value that becomes
+    /// readable at that cycle. `None` (every op the emitter builds) adds nothing. ASAP
+    /// (`compute_ssa_asap`, and so every CP-SAT domain, the lanes of a shifted op included) and
+    /// the greedy's readiness both start from it.
+    pub earliest_issue: Option<i32>,
+
+    /// The destination is read after this program ends: set only on a cut sub-program, on
+    /// producers of its live-outs (values the rest of the program reads). Such an op is not a
+    /// dead store even when no op of the cut reads its destination. `false` for every op the
+    /// emitter builds.
+    pub live_out: bool,
 
     /// SelectChoice with a precomputed delta only: the subset of `dep_ids` whose values this
     /// op reads only on its vselect form (the producers of its true arm). The multiply-add form,
@@ -1724,6 +1759,8 @@ pub enum MemEdgeKind {
     War,
     /// Write before an aliasing write that supplies the later value.
     Waw,
+    /// Two real stores ordered by their slot positions if they issue together.
+    OrderedWaw,
 }
 
 impl MemEdgeKind {
@@ -1734,11 +1771,11 @@ impl MemEdgeKind {
     /// start of the cycle, collecting memory writes in `mem_write`, and applies them after all
     /// slots ran. So a load in the same cycle as a store reads the old word: RAW needs 1, WAR
     /// needs 0 (same cycle is allowed). Two stores to one word in one cycle would leave
-    /// whichever slot ran last, so WAW needs 1.
+    /// whichever STORE slot ran last. Only explicitly ordered STORE pairs may tie.
     pub fn latency(self) -> i32 {
         match self {
             MemEdgeKind::Raw => 1,
-            MemEdgeKind::War => 0,
+            MemEdgeKind::War | MemEdgeKind::OrderedWaw => 0,
             MemEdgeKind::Waw => 1,
         }
     }
@@ -1747,7 +1784,7 @@ impl MemEdgeKind {
         match self {
             MemEdgeKind::Raw => "raw",
             MemEdgeKind::War => "war",
-            MemEdgeKind::Waw => "waw",
+            MemEdgeKind::Waw | MemEdgeKind::OrderedWaw => "waw",
         }
     }
 }
@@ -1788,6 +1825,7 @@ impl SsaOp {
             cycle: -1,
             produces_constant: None,
             vector_const_alternatives: None,
+            vector_literal_splat: None,
             source: None,
             var_type: None,
             source_info: None,
@@ -1795,14 +1833,21 @@ impl SsaOp {
             const_alternatives: None,
             needs_subtraction: true, // Default: subtraction needed (false_val != 0)
             delta_vreg: None,        // Default: no precomputed delta
+            parallel_mux_choice: false,
             select_choice_parent: None, // Default: not part of SelectChoice expansion
             sub_temp_vreg: None, // Default: no sub temp needed (set for SelectChoice without delta)
             trace_id: None,
             keep_live: None,
             packet_address_alternative: false,
+            packet_bank_predicates: None,
+            vstore_padding: 0,
             mem_loc: None,
+            vstore_view: None,
             mem_deps: Vec::new(),
             region: None,
+            earliest_issue: None,
+            live_out: false,
+
             vselect_only_deps: std::collections::BTreeSet::new(),
             fma_only_deps: std::collections::BTreeSet::new(),
         }

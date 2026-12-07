@@ -1,0 +1,214 @@
+{
+  "constant": {
+    "branches": 26613,
+    "candidate": "19c7371485bcc900a1a4798039dc512128a8260deab6f00a2f158805b76aafb3",
+    "candidate_fixed": 35050,
+    "conflicts": 582,
+    "dt": 12.001950901394489,
+    "excluded_by_prefix": [],
+    "flips": [
+      50187,
+      50189,
+      50191,
+      50193,
+      50194,
+      50197,
+      50207,
+      50208,
+      50213,
+      50218,
+      50221
+    ],
+    "frame_from": 151,
+    "source": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "st": "UNKNOWN",
+    "variables": 71133
+  },
+  "donor905_sha256": "176c2acc802369222a73c66c611b72a63f19e958bee7281c74bb723811093e47",
+  "fma": {
+    "branches": 42239,
+    "budget": 12.0,
+    "conflicts": 879,
+    "dtime": 12.001204527974185,
+    "earlier_arithmetic": 2641,
+    "frozen_arithmetic": 13124,
+    "lp_iterations": 31370,
+    "query_sha256": "dfc32586f0a8e97aa7880781be412378683d7bd75fef71019e8eb90c2757ced6",
+    "status": "UNKNOWN"
+  },
+  "ortools": "9.15.6755",
+  "parameters": {
+    "deterministic_budget": 12,
+    "linearization_level": 2,
+    "seed": 0,
+    "workers": 1
+  },
+  "prefix_screens": [
+    [
+      50187,
+      {
+        "4": {
+          "dt": 0.004308732090853635,
+          "model": "0b44cc6f4eed3bb67a43460647bf01d3555c6a249aedc4edf0d472888845fbf0",
+          "status": "OPTIMAL"
+        },
+        "5": {
+          "dt": 0.02314972705774053,
+          "model": "8fdf76096d2fbca2a7abc9a026c8f65d8a535fa106c8c4eff89ce2447a59b756",
+          "status": "OPTIMAL"
+        }
+      }
+    ],
+    [
+      50189,
+      {
+        "4": {
+          "dt": 0.004293851218789842,
+          "model": "ac8f74b071e685e55494853bc5ff8874cdbfd57d61dcf523560dc2c4a248dc8c",
+          "status": "OPTIMAL"
+        },
+        "5": {
+          "dt": 0.024766595194350285,
+          "model": "cc789250fb3f45dc0832713214e1bfa90590bdf1bd0df24c38e9c0117d7ea21c",
+          "status": "OPTIMAL"
+        }
+      }
+    ],
+    [
+      50191,
+      {
+        "4": {
+          "dt": 0.004418424388689501,
+          "model": "561955a0f08f8f548a2a919372f4af54619efa1157b8fd0801993a95961eb951",
+          "status": "OPTIMAL"
+        },
+        "5": {
+          "dt": 0.026154428948422407,
+          "model": "d25e0215408e9b0417b068d9ef5584925e93527e3b024074552afe4cc71cdd06",
+          "status": "OPTIMAL"
+        }
+      }
+    ],
+    [
+      50193,
+      {
+        "4": {
+          "dt": 0.004262030978036163,
+          "model": "6da8a477082314b76bd797e3d65e2d3dc2ba333fb8ba4a70c78c9d138026a0dd",
+          "status": "OPTIMAL"
+        },
+        "5": {
+          "dt": 0.022617215710398503,
+          "model": "2ad0fa8b33976466ad9692c378485f3fd489eec35ce7c0b28efdadd5a8bddd40",
+          "status": "OPTIMAL"
+        }
+      }
+    ],
+    [
+      50194,
+      {
+        "4": {
+          "dt": 0.004417450744453828,
+          "model": "cf2598d847dd85a34fe3cd850c21fa7762c3d30560da331e233268c66dd7ea4f",
+          "status": "OPTIMAL"
+        },
+        "5": {
+          "dt": 0.025326570375318536,
+          "model": "0b2a6f7d78c0d1a2486d0a83c5f288928578cc72a644d1efcdf0bb44a174af9b",
+          "status": "OPTIMAL"
+        }
+      }
+    ],
+    [
+      50197,
+      {
+        "4": {
+          "dt": 0.004613103427425264,
+          "model": "ac210f54b732a8f51fceb9e34e27018bb4df80344db63c154547f525def042ec",
+          "status": "OPTIMAL"
+        },
+        "5": {
+          "dt": 0.02638848825018891,
+          "model": "594d7abae38ad6ddc03e9d60526ac79cef80c1554bbb5fde5da9190321e703ff",
+          "status": "OPTIMAL"
+        }
+      }
+    ],
+    [
+      50207,
+      {
+        "4": {
+          "dt": 0.004283092628879812,
+          "model": "3e72c86c2c503e52abf96f0cbd4b3f1683b7c1849c5feb7e78fa4c2b2c39c246",
+          "status": "OPTIMAL"
+        },
+        "5": {
+          "dt": 0.022055552863957967,
+          "model": "ccbacf13e6b72ccf70af553a0a32abd4286569d8f0bd96c5d4e01ab1d45ee264",
+          "status": "OPTIMAL"
+        }
+      }
+    ],
+    [
+      50208,
+      {
+        "4": {
+          "dt": 0.004288492628879812,
+          "model": "6eb1864bb0e816a483b3a63e488a2add8f44ba7dae6799ad9811253c9d232036",
+          "status": "OPTIMAL"
+        },
+        "5": {
+          "dt": 0.021747573019144924,
+          "model": "6c4b3f0bf17960c7610b05f8cebe27cd9cb4843217eabde570176f085228fc91",
+          "status": "OPTIMAL"
+        }
+      }
+    ],
+    [
+      50213,
+      {
+        "4": {
+          "dt": 0.004431007763633827,
+          "model": "a13cc26d70977ee17893ca18fc4ec2b738d68345ef6160cafbb1c4fd4b3e60d7",
+          "status": "OPTIMAL"
+        },
+        "5": {
+          "dt": 0.022483144620694555,
+          "model": "fb908c1fb4ee83e9aa262383d76e308c570671e0ee383bb754b292b01e23241a",
+          "status": "OPTIMAL"
+        }
+      }
+    ],
+    [
+      50218,
+      {
+        "4": {
+          "dt": 0.004541328803072443,
+          "model": "a78cfc93a3cf492007e597f5c2fa3302c180a4966237840ed2af84e5edcedcb4",
+          "status": "OPTIMAL"
+        },
+        "5": {
+          "dt": 0.023467599300095343,
+          "model": "cf5d9bebf4989b1516349ff00ba197e78fd91d4cdbf55f5f4608e267494a5848",
+          "status": "OPTIMAL"
+        }
+      }
+    ],
+    [
+      50221,
+      {
+        "4": {
+          "dt": 0.004585960854592605,
+          "model": "8269896d1c5854fb46650099e92605d343584e0bb994978c315deabbe76d89e5",
+          "status": "OPTIMAL"
+        },
+        "5": {
+          "dt": 0.023115667503956588,
+          "model": "71f7adc9c57f454103ab87ceda3ce08334a71dd9446c8344a4b46693da0ebfae",
+          "status": "OPTIMAL"
+        }
+      }
+    ]
+  ],
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+}

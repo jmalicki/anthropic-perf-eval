@@ -355,7 +355,46 @@ def check_vbroadcast_latency_one_unsound(ctx=None):
     return _check("MR3-vbroadcast-latency-1", range(100, 200), with_vb=True, vb_latency=1)
 
 
+def check_choice_join_lag(ctx=None, *, use_dearer_arm=False):
+    """One induction step for arbitrary accumulated lags and optional edges in each arm.
+
+    The same inequality applies to issue time from the origin and time remaining
+    to the makespan. Binary min and max compose for any finite number of arms/edges.
+    """
+    name = "MR4-dearer-arm" if use_dearer_arm else "MR4-choice-join"
+    started = time.monotonic()
+    solver = Solver()
+    clock, first_arm = Int("join_distance"), Bool("first_arm")
+    solver.add(clock >= 0)
+    arms = []
+    for arm in range(2):
+        distance = 0
+        for edge in range(2):
+            lag = Int(f"lag_{arm}_{edge}")
+            present = Bool(f"edge_{arm}_{edge}")
+            solver.add(lag >= 0)
+            solver.add(Implies(And(first_arm == (arm == 0), present), clock >= lag))
+            distance = If(And(present, lag > distance), lag, distance)
+        arms.append(distance)
+    low, high = arms
+    inferred = If(low > high, low, high) if use_dearer_arm else If(low < high, low, high)
+    solver.add(clock < inferred)
+    result = solver.check()
+    return (
+        name,
+        str(result),
+        time.monotonic() - started,
+        {"counterexample": str(solver.model()) if result == sat else None},
+    )
+
+
 MAKESPAN_ROW_CHECKS = [
+    ("MR4-choice-join", "Every active choice guarantees the cheapest arm lag", check_choice_join_lag),
+    (
+        "MR4-dearer-arm",
+        "Selecting the dearer arm unconditionally can exclude a feasible clock (SAT)",
+        lambda ctx=None: check_choice_join_lag(ctx, use_dearer_arm=True),
+    ),
     ("MR1-rows-sound", "Makespan rows (constant, literal, bucketed) hold in every schedule", check_rows_sound),
     ("MR2-rows-sound-bucket-1", "Makespan rows hold with one-cycle buckets", check_rows_sound_bucket_1),
     (
@@ -375,7 +414,7 @@ MAKESPAN_ROW_CHECKS = [
     ),
 ]
 
-EXPECT_SAT = {"MR1-old-tail-definition", "MR3-vbroadcast-latency-1"}
+EXPECT_SAT = {"MR1-old-tail-definition", "MR3-vbroadcast-latency-1", "MR4-dearer-arm"}
 
 
 if __name__ == "__main__":

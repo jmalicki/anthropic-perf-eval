@@ -122,6 +122,8 @@ class Terms:
             return True
         if term[0] == "&":
             return self.const_value(term[1]) == 1 or self.const_value(term[2]) == 1
+        if term[0] == "%" and self.const_value(term[2]) == 2:
+            return True
         if term[0] == "sel":
             return self.is_bool(term[2]) and self.is_bool(term[3])
         return False
@@ -149,10 +151,16 @@ class Terms:
             return self.const(ca * cb + cc)
         for cond, delta in ((a, b), (b, a)):
             dterm = self.defs[delta]
-            if dterm[0] == "-" and dterm[2] == c:
-                if not self.is_bool(cond):
-                    self.unproven_bool_conds.add(cond)
+            if dterm[0] == "-" and dterm[2] == c and self.is_bool(cond):
                 return self.select(cond, dterm[1], c)
+            # A constant delta gives a Boolean select with true arm base + delta modulo 2**32.
+            if dterm[0] == "const" and self.is_bool(cond):
+                return self.select(cond, self.binop("+", c, delta), c)
+        # A shared symbolic delta has the same interpretation with a proven Boolean
+        # condition. Leave ordinary multipliers untouched.
+        for cond, delta in ((a, b), (b, a)):
+            if self.is_bool(cond) and self.const_value(cond) is None:
+                return self.select(cond, self.binop("+", c, delta), c)
         if b < a:
             a, b = b, a
         return self._intern(("fma", a, b, c))
@@ -160,10 +168,16 @@ class Terms:
     def mem(self, addr: int) -> int:
         return self._intern(("mem", addr))
 
+    def live_in(self, vid: int, lane: int) -> int:
+        """Lane `lane` of live-in value `vid` of a cut sub-program: an unknown input word."""
+        return self._intern(("live_in", f"v{vid}[{lane}]"))
+
     def show(self, tid: int, depth: int = 3) -> str:
         term = self.defs[tid]
         if term[0] == "const":
             return f"{term[1]:#x}" if term[1] > 9 else str(term[1])
+        if term[0] == "live_in":
+            return f"live_in({term[1]})"
         if depth == 0:
             return "…"
         return f"{term[0]}(" + ", ".join(self.show(t, depth - 1) for t in term[1:]) + ")"
@@ -174,6 +188,10 @@ class Terms:
 # =============================================================================
 
 
+class InvalidStorePadding(ValueError):
+    """A padding declaration attempts to hide a defined SSA value."""
+
+
 @dataclass
 class SsaValues:
     """Terms the SSA program computes, and the memory writes it performs."""
@@ -181,7 +199,25 @@ class SsaValues:
     names: dict[int, str] = field(default_factory=dict)  # term id -> "v123[lane] (where)"
     stores: dict[int, tuple[int, str]] = field(default_factory=dict)  # addr term -> (value term, where)
     undefined_vregs: list[int] = field(default_factory=list)
+    padding_stores: dict[int, dict[int, int]] = field(default_factory=dict)
+    source_view_padding: set[int] = field(default_factory=set)
     demanded_selects: dict[int, tuple[int, list[int]]] = field(default_factory=dict)
+    # Term of each value computed (vid -> lanes): a cut's live-ins are seeded from it.
+    values: dict[int, list[int]] = field(default_factory=dict)
+    # Cut sub-program: scratch word -> (value term, name) each live-out must hold at the end.
+    live_outs: dict[int, tuple[int, str]] = field(default_factory=dict)
+
+
+def _vreg_id_width(name: str) -> tuple[int, int]:
+    """`v12_v` -> (12, 8); `v7_s` -> (7, 1)."""
+    return int(name[1:].split("_")[0]), (VLEN if name.endswith("_v") else 1)
+
+
+def subprogram_boundary(sched: dict) -> tuple[dict, dict]:
+    """Live-ins (`name -> {ready, addr}`) and live-outs (`name -> addr`) of a cut sub-program's
+    scheduler JSON; both empty for a whole kernel."""
+    sub = sched.get("subprogram") or {}
+    return sub.get("live_ins", {}), sub.get("live_outs", {})
 
 
 def _where(op: dict) -> str:
@@ -193,8 +229,33 @@ def _where(op: dict) -> str:
     return " ".join(parts)
 
 
-def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) -> SsaValues:
-    """Build the term of every SSA value, lane by lane."""
+def normalize_ssa_placement(sched: dict) -> dict:
+    """Resolve native emit-only cycle sentinels before filtering dead scheduled operations."""
+    ops = sched["ssa_ops"]
+    placement = sched.get("ssa_placement")
+    if placement == "unplaced":
+        if any(op.get("cycle") not in (-1, None) for op in ops):
+            raise ValueError("unplaced SSA contains an operation with an assigned or invalid cycle")
+        if any(op.get("cycle") == -1 or "cycle" not in op for op in ops):
+            return {**sched, "ssa_ops": [{**op, "cycle": None} for op in ops]}
+    elif placement is not None:
+        raise ValueError(f"unknown SSA placement {placement!r}")
+    elif any(op.get("cycle") is not None and op["cycle"] < 0 for op in ops) and not any(
+        op.get("cycle") is not None and op["cycle"] >= 0 for op in ops
+    ):
+        raise ValueError("SSA has negative cycles without any assigned cycle and placement is ambiguous. Re-export the source or schedule")
+    return sched
+
+
+def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
+               context: dict | None = None) -> SsaValues:
+    """Build the term of every SSA value, lane by lane.
+
+    `context`: for a cut sub-program, the whole program's scheduler JSON. A live-in it defines
+    gets the term of that definition (built from the whole program's values, memory as opaque
+    words) instead of an unknown word, so relations such as a select delta being t - f hold.
+    """
+    sched = normalize_ssa_placement(sched)
     read_word = memory.load if memory is not None else terms.mem
     ops = sched["ssa_ops"]
     out = SsaValues()
@@ -205,13 +266,28 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
             # ConstChoice may list an AddImm alternative with the same dest; first wins.
             def_op.setdefault(vid, op)
 
+    live_in_names, live_out_names = subprogram_boundary(sched)
+    live_in_width = dict(_vreg_id_width(name) for name in live_in_names)
+    # Definitions outside the cut, from the whole program (first definition wins, as above).
+    own_ids = {op["id"] for op in sched["ssa_ops"]}
+    outer_def: dict[int, dict] = {}
+    for op in (context or {}).get("ssa_ops", ()):
+        if op.get("dest"):
+            outer_def.setdefault(int(op["dest"][1:].split("_")[0]), op)
+
     if "vector_group_lanes" not in sched or "ssa_ops" not in sched:
         raise ValueError("scheduler JSON lacks ssa_ops/vector_group_lanes; regenerate it with the "
                          "current scheduler_rs (--output-json)")
     groups = {int(k): v for k, v in sched["vector_group_lanes"].items()}
+    assembled_live_ins = {
+        group
+        for group, lanes in groups.items()
+        if group in live_in_width and group not in outer_def and all(lane in outer_def for lane in lanes)
+    }
     lane_of: dict[int, tuple[int, int]] = {}
     for group, lanes in groups.items():
-        if group in def_op:  # read group: lanes are slices of a defined vector
+        if group not in assembled_live_ins and (group in def_op or group in live_in_width or group in outer_def):
+            # Read group: each lane is a slice of an input or a vector definition.
             for k, lane in enumerate(lanes):
                 lane_of[lane] = (group, k)
 
@@ -239,12 +315,24 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
             where = _where(def_op[vid])
             for k, tid in enumerate(result):
                 out.names.setdefault(tid, f"v{vid}[{k}] ({where})" if len(result) > 1 else f"v{vid} ({where})")
+        elif vid in outer_def and vid not in def_op:
+            # A live-in of a cut, or a value it is built from: the whole program's definition.
+            result = compute(outer_def[vid])
+            for k, tid in enumerate(result):
+                out.names.setdefault(tid, f"v{vid}[{k}] (outside the cut)" if len(result) > 1 else f"v{vid} (outside)")
+        elif vid in assembled_live_ins:
+            result = [value(lane)[0] for lane in groups[vid]]
+        elif vid in live_in_width:  # cut sub-program: an input in scratch at the start
+            result = [terms.live_in(vid, k) for k in range(live_in_width[vid])]
+            for k, tid in enumerate(result):
+                out.names.setdefault(tid, f"live-in v{vid}[{k}]")
         elif vid in groups:  # write group: assembled from scalar lanes
             result = [value(lane)[0] for lane in groups[vid]]
         else:  # reserved zero VReg: scratch[0], never written
             out.undefined_vregs.append(vid)
             result = [terms.const(0)]
         cache[vid] = result
+        out.values[vid] = result
         return result
 
     def compute(op: dict) -> list[int]:
@@ -252,6 +340,8 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
         width = VLEN if op["dest"].endswith("_v") else 1
         if opcode in ("const_choice", "const"):
             return [terms.const(srcs[0]["Imm"])]
+        if opcode == "vector_literal_splat":
+            return [terms.const(srcs[0]["Imm"])] * VLEN
         if opcode == "vbroadcast":
             return operand(srcs[0]) * VLEN
         if opcode == "load":
@@ -266,15 +356,18 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
             return [terms.fma(a[k], b[k], c[k]) for k in range(width)]
         if opcode == "demanded_packet_select":
             cond = operand(srcs[0])
-            parity = srcs[-1]["Imm"]
+            encoded = srcs[-1]["Imm"]
+            parity = encoded % 2
+            offset = 6 if encoded >= 2 else 0
             packets = [operand(src) for src in srcs[1:-1]]
-            if parity not in (0, 1) or len(packets) != VLEN // 2:
+            if encoded not in (0, 1, 2, 3) or len(packets) != VLEN // 2:
                 raise ValueError(f"invalid demanded packet select at op {op['id']}")
             # SSA has no value on the other parity. The compiler checks that
             # those lanes have no users, and the physical replay checks stores.
-            results = [terms.select(cond[k], *packets[k // 2][:2]) if k % 2 == parity
+            results = [terms.select(cond[k], *packets[k // 2][offset:offset+2]) if k % 2 == parity
                        else terms.const(0) for k in range(VLEN)]
-            out.demanded_selects[op["id"]] = (parity, results)
+            if op["id"] in own_ids:  # a select of the whole program outside a cut is not this kernel's
+                out.demanded_selects[op["id"]] = (parity, results)
             return results
         if opcode in ("select_choice", "vselect", "select"):
             c, t, f = (lanes_of(s, width) for s in srcs)
@@ -286,11 +379,61 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
 
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 100_000))
     for op in ops:
+        view = op.get("vstore_view")
+        padding = op.get("vstore_padding")
+        if "vstore_view" in op and (
+            op["opcode"] != "vstore" or type(view) is not int or not 0 <= view <= VLEN - 2
+            or padding is not None or len(op["srcs"]) != 2
+            or op["srcs"][1].get("VReg", {}).get("width") != "vector"
+        ):
+            raise InvalidStorePadding(f"invalid demanded VSTORE view at op {op['id']}")
+        if "vstore_padding" in op and (
+            op["opcode"] != "vstore" or type(padding) is not int or not 0 < padding < 1 << VLEN
+        ):
+            raise InvalidStorePadding(f"invalid VSTORE padding declaration at op {op['id']}")
         if op["cycle"] is not None and op["cycle"] < 0:
             continue  # dead op, never emitted
         if op["opcode"] == "vstore":
             base = operand(op["srcs"][0])[0]
-            vals = operand(op["srcs"][1])
+            if view is not None:
+                demanded = operand(op["srcs"][1])
+                if len(demanded) != VLEN:
+                    raise InvalidStorePadding(f"invalid demanded VSTORE source at op {op['id']}")
+                arbitrary = {k: terms.live_in(-1 - op["id"], k) for k in range(2, VLEN)}
+                out.padding_stores[op["id"]] = arbitrary
+                out.source_view_padding.update(arbitrary.values())
+                vals = demanded[view:view + 2] + list(arbitrary.values())
+            elif padding is not None:
+                source = op["srcs"][1].get("VReg", {})
+                vector = source.get("id")
+                if (
+                    source.get("width") != "vector"
+                    or vector not in groups
+                    or vector in def_op
+                    or vector in live_in_width
+                    or vector in outer_def
+                ):
+                    raise InvalidStorePadding(f"invalid padded VSTORE source at op {op['id']}")
+                lanes = groups[vector]
+                if len(lanes) != VLEN or len(set(lanes)) != VLEN:
+                    raise InvalidStorePadding(f"invalid padded VSTORE source lanes at op {op['id']}")
+                ignored = [k for k in range(VLEN) if padding & (1 << k)]
+                for k in ignored:
+                    lane = lanes[k]
+                    if (
+                        lane == 0
+                        or lane in def_op
+                        or lane in lane_of
+                        or lane in groups
+                        or lane in live_in_width
+                        or lane in outer_def
+                    ):
+                        raise InvalidStorePadding(f"padded VSTORE op {op['id']} masks defined lane {k}")
+                arbitrary = {k: terms.live_in(-1 - op["id"], k) for k in ignored}
+                out.padding_stores[op["id"]] = arbitrary
+                vals = [arbitrary[k] if k in arbitrary else value(lane)[0] for k, lane in enumerate(lanes)]
+            else:
+                vals = operand(op["srcs"][1])
             for k in range(VLEN):
                 target = terms.store_lane_address(base, k)
                 out.stores[target] = (vals[k], _where(op))
@@ -303,6 +446,15 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None) 
                 memory.store(target, val)
         elif op.get("dest"):
             value(int(op["dest"][1:].split("_")[0]))
+    for name, addr in live_out_names.items():
+        if addr is None:
+            raise ValueError(f"live-out {name} has no scratch address")
+        vid, width = _vreg_id_width(name)
+        for k, tid in enumerate(value(vid)[:width]):
+            out.live_outs[addr + k] = (tid, f"{name}[{k}]")
+    # Seed the whole boundary block even when only one scalar lane is read.
+    for vid in sorted(assembled_live_ins):
+        value(vid)
     # Only the reserved zero VReg may be read without a definition.
     if len(set(out.undefined_vregs)) > 1:
         raise ValueError(f"SSA program reads {len(set(out.undefined_vregs))} undefined VRegs "
@@ -560,7 +712,7 @@ def _has_scalar_store(sched, instrs):
             or any(slot[0] == "store" for bundle in instrs for slot in bundle.get("store", [])))
 
 
-def check(kernel: dict | list, sched: dict) -> Report:
+def check(kernel: dict | list, sched: dict, context: dict | None = None) -> Report:
     """Replay the kernel symbolically and compare with the SSA program.
 
     # Arguments
@@ -571,22 +723,40 @@ def check(kernel: dict | list, sched: dict) -> Report:
     A Report whose findings are ordered by cycle; the first is the earliest point at which
     the kernel departs from the SSA program.
     """
+    sched = normalize_ssa_placement(sched)
     instrs = kernel["instrs"] if isinstance(kernel, dict) else kernel
+    if sched.get("subprogram"):
+        # A cut's store addresses derive from live-in pointers, which the memory model cannot
+        # bound. Memory is opaque words: each load and store is matched by its address term,
+        # but the order of a store and a later load of the same word is not replayed (the
+        # schedule's memory edges are the model's to keep).
+        report = _check(instrs, sched, Terms(), context=context)
+        report.memory_assumptions = ("cut sub-program: memory as opaque words; loads and stores matched by "
+                                     "address term, store-to-load order not replayed")
+        return report
     if _reads_written_memory(sched, instrs) or _has_scalar_store(sched, instrs):
+        from solver.memory_contract.benchmark import HEADER_SHAPE_FIELDS, perfect_tree_shape, require_matching_shape
         from verification.memory_alias import AliasTerms
 
         opts = sched.get("run_options") or {}
         headers = [()]
         if all(opts.get(k) is not None for k in ("forest_height", "batch_size", "rounds")):
-            n_nodes = (1 << (opts["forest_height"] + 1)) - 1
-            batch_size = opts["batch_size"]
-            shape = (opts["rounds"], n_nodes, batch_size, opts["forest_height"])
+            shape = perfect_tree_shape(opts["forest_height"], opts["batch_size"], opts["rounds"])
+            try:
+                require_matching_shape(shape, opts, "scheduler run_options")
+                require_matching_shape(shape, sched, "scheduler")
+                if isinstance(kernel, dict):
+                    require_matching_shape(shape, kernel, "kernel")
+            except ValueError as exc:
+                return Report([Finding("benchmark-shape", 0, str(exc))], len(instrs), 0, 0, [])
+            n_nodes, batch_size = shape["n_nodes"], shape["batch_size"]
+            prefix = tuple(shape[k] for k in HEADER_SHAPE_FIELDS)
             upstream_indices = 7 + n_nodes
             local_indices = 8 + n_nodes
             local_values = local_indices + batch_size
             headers = [
-                shape + (7, upstream_indices, upstream_indices + batch_size),
-                shape + (8, local_indices, local_values, local_values + batch_size),
+                prefix + (7, upstream_indices, upstream_indices + batch_size),
+                prefix + (8, local_indices, local_values, local_values + batch_size),
             ]
         for header in headers:
             try:
@@ -602,9 +772,20 @@ def check(kernel: dict | list, sched: dict) -> Report:
     return _check(instrs, sched, Terms())
 
 
-def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
-    ssa = ssa_values(sched, terms, ssa_memory)
+def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=None):
+    try:
+        ssa = ssa_values(sched, terms, ssa_memory, context)
+    except InvalidStorePadding as exc:
+        return Report([Finding("invalid-store-padding", 0, str(exc))], len(instrs), 0, 0, [])
     state = _Replay(terms, ssa)
+    # A cut sub-program starts with its live-ins in scratch at their addresses.
+    for name, spec in subprogram_boundary(sched)[0].items():
+        if spec.get("addr") is None:
+            raise ValueError(f"live-in {name} has no scratch address")
+        vid, width = _vreg_id_width(name)
+        held = ssa.values.get(vid) or [terms.live_in(vid, k) for k in range(width)]
+        for k in range(width):
+            state.scratch[spec["addr"] + k] = held[k]
 
     # Non-SSA terms computed by the kernel and not yet shown to be lowering temporaries
     # (a temporary is consumed by an op that produces an SSA value).
@@ -623,6 +804,33 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
         if len(demands) != len(ssa.demanded_selects):
             findings.append(Finding("missing-select", 0, "missing demanded packet select binding"))
 
+    padding = {}
+    if ssa.padding_stores:
+        for physical in sched.get("ops", ()):
+            arbitrary = ssa.padding_stores.get(physical["id"])
+            if arbitrary is not None and physical["opcode"] == "vstore":
+                opcode, *args = physical["slot"]
+                key = (physical["cycle"], (opcode, *map(int, args)))
+                padding[key] = arbitrary
+        if len(padding) != len(ssa.padding_stores):
+            findings.append(Finding("missing-store", 0, "missing padded VSTORE binding"))
+
+    if ssa.source_view_padding and kernel_memory is None:
+        findings.append(Finding("view-padding", 0, "VSTORE source view needs a closed main-memory proof"))
+
+    @cache
+    def is_view_padding(tid):
+        term = terms.defs[tid]
+        if term[0] in ("const", "mem", "live_in"):
+            return tid in ssa.source_view_padding
+        return any(is_view_padding(child) for child in term[1:])
+
+    def read_memory(address):
+        word = kernel_memory.load(address)
+        if ssa.source_view_padding and is_view_padding(word):
+            findings.append(Finding("view-padding", cycle, "LOAD can observe VSTORE source-view padding"))
+        return word
+
     for cycle, bundle in enumerate(instrs):
         memory_writes = []
         written_in_bundle = set()
@@ -636,9 +844,13 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
                     _, addr, src = slot
                     base = state.read(addr)
                     slot_words = set()
+                    arbitrary = padding.pop((cycle, tuple(slot)), {}) if padding else {}
+                    scratch_size = (sched.get("run_options") or {}).get("scratch_size", 1536)
+                    if arbitrary and not 0 <= src <= scratch_size - VLEN:
+                        findings.append(Finding("scratch-bounds", cycle, "padded VSTORE source is outside scratch"))
                     for k in range(VLEN if slot[0] == "vstore" else 1):
                         target = terms.store_lane_address(base, k)
-                        val = state.read(src + k)
+                        val = arbitrary[k] if k in arbitrary else state.read(src + k)
                         kernel_stores[target] = (val, cycle, slot)
                         if kernel_memory is not None:
                             slot_words.update(kernel_memory.destinations(target))
@@ -650,7 +862,7 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
                                                 "two store slots may write the same word"))
                     written_in_bundle.update(slot_words)
                     continue
-                effect = _execute(terms, state.read, engine, slot, kernel_memory.load if kernel_memory else None)
+                effect = _execute(terms, state.read, engine, slot, read_memory if kernel_memory else None)
                 if effect is None:
                     continue
                 dests, results, operands = effect
@@ -675,6 +887,8 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
                 kernel_memory.store(target, val)
         findings += state.commit(cycle, writes)
 
+    for cycle, slot in padding:
+        findings.append(Finding("missing-store", cycle, f"padded VSTORE {slot} did not issue"))
     for cycle, slot in demands:
         findings.append(Finding("missing-select", cycle, f"demanded select {slot} did not issue"))
     for tid, (cycle, engine, slot, where, held) in foreign.items():
@@ -699,10 +913,20 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None):
             findings.append(Finding("extra-store", cycle,
                                     f"cycle {cycle}: {slot} stores to mem[{terms.show(target)}]; no SSA op does"))
 
+    for addr, (want, name) in sorted(ssa.live_outs.items()):
+        got = state.read(addr)
+        if got != want:
+            findings.append(Finding(
+                "wrong-live-out", len(instrs),
+                f"live-out {name} at scratch {addr} holds {state.name(got)} at the end; SSA computes {state.name(want)}"))
+
     if kernel_memory is not None:
         for word in sorted(ssa_memory.written | kernel_memory.written):
             addr = terms.const(word)
-            if ssa_memory.load(addr) != kernel_memory.load(addr):
+            value = kernel_memory.load(addr)
+            if ssa.source_view_padding and is_view_padding(value):
+                findings.append(Finding("view-padding", len(instrs), f"VSTORE source-view padding survives at word {word}"))
+            if ssa_memory.load(addr) != value:
                 findings.append(Finding("wrong-final-memory", len(instrs),
                                         f"final value at physical word {word} differs from SSA"))
 

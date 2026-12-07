@@ -6,16 +6,20 @@ use super::graph::SsaGraph;
 use super::memory_bank_select::Window;
 use super::temporary_memory::TemporaryMemory;
 use super::values::{Address, MemoryLayout, ValueFacts};
-use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
+use crate::cpsat_scheduler::CseGroup;
 use crate::kernel_builder::memory_contract::FinalRule;
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::kernel_builder::SsaProgram;
 use crate::types::{Engine, MemEdgeKind, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
-pub(crate) fn offer(ctx: &mut PipelineContext) -> Result<usize, String> {
+pub(crate) fn offer(ctx: &mut PipelineContext, cse_groups: &[CseGroup]) -> Result<usize, String> {
     let limit = ctx.config.compiler.broadcast_reload_limit;
     if limit == 0 {
         return Ok(0);
+    }
+    if !ctx.alt_groups.is_empty() {
+        return Err("broadcast reload requires its own alternative groups".into());
     }
     let n_nodes = ctx.config.compiler.transform_n_nodes.ok_or("broadcast reload requires a tree shape")?;
     let batch = ctx.config.compiler.transform_batch_size.ok_or("broadcast reload requires a batch shape")?;
@@ -31,7 +35,13 @@ pub(crate) fn offer(ctx: &mut PipelineContext) -> Result<usize, String> {
     if program.ops.iter().any(|op| op.opcode == Opcode::DebugPrint) {
         return Ok(0);
     }
-    let memory = match TemporaryMemory::analyze_broadcast_windows(&program, n_nodes, batch) {
+    let memory = match TemporaryMemory::check_totality(
+        &program.ops,
+        &program.vector_group_lanes,
+        program.zero_vreg,
+        n_nodes,
+        batch,
+    ) {
         Ok(memory) => memory,
         Err(reason) => {
             eprintln!("  Broadcast reload: {}", reason.0);
@@ -48,7 +58,19 @@ pub(crate) fn offer(ctx: &mut PipelineContext) -> Result<usize, String> {
         .filter_map(|(i, op)| {
             let dest = op.dest?;
             let [Operand::VReg(source)] = op.srcs.as_slice() else { return None };
-            if op.opcode != Opcode::Vbroadcast
+            if op.engine != Engine::Valu
+                || op.opcode != Opcode::Vbroadcast
+                || op.live_out
+                || op.earliest_issue.is_some()
+                || op.vector_literal_splat.is_some()
+                || op.vector_const_alternatives.is_some()
+                || op.produces_constant.is_some()
+                || op.symmetry_hint.is_some()
+                || op.select_choice_parent.is_some()
+                || !op.mem_deps.is_empty()
+                || !op.vselect_only_deps.is_empty()
+                || !op.fma_only_deps.is_empty()
+                || graph.element_of(dest).is_some()
                 || source.is_vector()
                 || !dest.is_vector()
                 || graph.group_lanes(dest).is_some()
@@ -124,7 +146,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext) -> Result<usize, String> {
         .collect();
 
     let mut next_id = graph.ops.iter().map(|op| op.id).max().unwrap_or(0) + 1;
-    let mut next_vreg = ctx.vreg_count;
+    let mut next_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0).max(ctx.vreg_count);
     let mut fresh = |vector| {
         let v = if vector { VReg::vector(next_vreg) } else { VReg::scalar(next_vreg) };
         next_vreg += 1;
@@ -132,6 +154,8 @@ pub(crate) fn offer(ctx: &mut PipelineContext) -> Result<usize, String> {
     };
     let mut setup = Vec::new();
     let addresses = address_ops(&graph, &facts, &layout, first, window, &mut next_id, &mut fresh, &mut setup);
+    let mut ops = program.ops.clone();
+    let mut groups = Vec::with_capacity(selected.len());
     let mut earlier_staged_loads = Vec::new();
     for (at, source, dest) in selected.iter().copied() {
         let original = &graph.ops[at];
@@ -159,7 +183,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext) -> Result<usize, String> {
             }
             store.mem_deps.extend(earlier_staged_loads.iter().map(|&id| (id, MemEdgeKind::War)));
             if let Some(restore) = restore {
-                ctx.ops[restore].mem_deps.push((store.id, MemEdgeKind::Waw));
+                ops[restore].mem_deps.push((store.id, MemEdgeKind::Waw));
             }
             staged.push(store);
         }
@@ -176,23 +200,42 @@ pub(crate) fn offer(ctx: &mut PipelineContext) -> Result<usize, String> {
         load.mem_loc = Some(window.location);
         load.mem_deps.extend(staged.iter().map(|op| (op.id, MemEdgeKind::Raw)));
         if let Some(restore) = restore {
-            ctx.ops[restore].mem_deps.push((load.id, MemEdgeKind::War));
+            ops[restore].mem_deps.push((load.id, MemEdgeKind::War));
         }
         earlier_staged_loads.push(load.id);
         staged.push(load);
-        ctx.alt_groups.push(AltGroup {
+        groups.push(AltGroup {
             inline_ops: vec![original.id],
             outputs: vec![dest],
+            conditional_scratch_input: None,
+            address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "vbroadcast".into(), ops: vec![], outputs: vec![dest] },
                 AltImpl { name: "store-reload".into(), ops: staged, outputs: vec![output] },
             ],
         });
     }
-    for op in &setup {
+    // Appending pure setup preserves every pre-existing operation index.
+    // Resolution moves the chosen setup before its first staged reader.
+    ops.extend(setup);
+    let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
+    let expansion = Expansion::build(&ops, &groups, &roots, Some(&program.vector_group_lanes))?;
+    let mut original_broadcasts = selected.iter().map(|&(at, _, _)| at).peekable();
+    for (index, presence) in expansion.optional.iter().take(program.ops.len()).enumerate() {
+        if original_broadcasts.peek().copied() == Some(index) {
+            original_broadcasts.next();
+        } else if presence.is_some() {
+            return Ok(0);
+        }
+    }
+    if expansion.check_shared_subtractions(cse_groups, Some(&program.vector_group_lanes)).is_err() {
+        return Ok(0);
+    }
+    for op in &ops[program.ops.len()..] {
         ctx.vreg_def.insert(op.dest.expect("address output"), op.id);
     }
-    ctx.ops.splice(first..first, setup);
+    ctx.ops = ops;
+    ctx.alt_groups = groups;
     ctx.vreg_count = next_vreg;
     eprintln!(
         "  Broadcast reload: {} offers on {} +{}, restore op {:?}",
@@ -220,8 +263,6 @@ fn new_op(
     *id += 1;
     op.source_info = original.source_info.clone();
     op.region = original.region;
-    // Setup producers are absent from every inline hint.
-    op.cycle = 0;
     op
 }
 
@@ -337,16 +378,73 @@ mod tests {
     }
 
     #[test]
+    fn rejects_observed_window_without_mutating_source() {
+        let mut ctx = test_program();
+        let restore = ctx.ops.len() - 1;
+        let mut observer =
+            SsaOp::new(8, Engine::Load, Opcode::Vload, Some(VReg::vector(8)), vec![Operand::VReg(VReg::scalar(1))]);
+        observer.mem_loc = Some(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        ctx.ops.insert(restore, observer);
+        ctx.ops.insert(
+            restore + 1,
+            SsaOp::new(
+                9,
+                Engine::Valu,
+                Opcode::Xor,
+                Some(VReg::vector(9)),
+                vec![Operand::VReg(VReg::vector(6)), Operand::VReg(VReg::vector(8))],
+            ),
+        );
+        ctx.ops.last_mut().unwrap().srcs[1] = Operand::VReg(VReg::vector(9));
+        ctx.vreg_def.extend([(VReg::vector(8), 8), (VReg::vector(9), 9)]);
+        ctx.vreg_count = 10;
+        let before = format!("{:?}", ctx.ops);
+        assert_eq!(offer(&mut ctx, &[]).unwrap(), 0);
+        assert_eq!(format!("{:?}", ctx.ops), before);
+        assert!(ctx.alt_groups.is_empty());
+    }
+
+    #[test]
+    fn rejects_a_possible_fault_before_restore() {
+        let mut ctx = test_program();
+        ctx.ops.insert(
+            6,
+            SsaOp::new(
+                8,
+                Engine::Alu,
+                Opcode::Div,
+                Some(VReg::scalar(8)),
+                vec![Operand::VReg(VReg::scalar(2)), Operand::VReg(VReg::scalar(1))],
+            ),
+        );
+        ctx.vreg_def.insert(VReg::scalar(8), 8);
+        ctx.vreg_count = 9;
+        assert_eq!(offer(&mut ctx, &[]).unwrap(), 0);
+        assert!(ctx.alt_groups.is_empty());
+    }
+
+    #[test]
     fn staged_broadcasts_share_setup_and_restore_after_both_reloads() {
         for encoding in [0, 1] {
             let mut ctx = test_program();
-            assert_eq!(offer(&mut ctx).unwrap(), 2);
+            assert_eq!(offer(&mut ctx, &[]).unwrap(), 2);
+            let fixed = [encoding; 2];
             let mut result = schedule_ssa_cpsat(
                 &ctx.ops,
-                SsaCpsatConfig { deterministic_time_limit: Some(2.0), verbose: false, ..Default::default() },
+                SsaCpsatConfig {
+                    deterministic_time_limit: Some(2.0),
+                    time_limit_secs: 300.0,
+                    verbose: false,
+                    tuning: crate::cpsat_scheduler::CpsatTuning {
+                        workers: 1,
+                        random_seed: Some(0),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
                 SsaCpsatHints {
                     alt_groups: Some(&ctx.alt_groups),
-                    force_alt_implementation: Some(encoding),
+                    fixed_alt_choices: Some(&fixed),
                     ..Default::default()
                 },
                 None,
@@ -361,6 +459,7 @@ mod tests {
                 &result.cycle_assignments,
                 result.alt_resolution.as_ref(),
                 &mut result.schedule_constraints,
+                &mut Vec::new(),
             )
             .unwrap();
             let count = |opcode| ctx.ops.iter().filter(|op| op.opcode == opcode).count();

@@ -1,0 +1,25 @@
+{
+  "horizon": 882,
+  "earlier": 883,
+  "later": 883,
+  "prices": [
+    {
+      "resource": "load",
+      "start": 0,
+      "stop": 2,
+      "weight": 1
+    },
+    {
+      "resource": "valu",
+      "start": 3,
+      "stop": 880,
+      "weight": 1
+    },
+    {
+      "resource": "store",
+      "start": 881,
+      "stop": 882,
+      "weight": 1
+    }
+  ]
+}
