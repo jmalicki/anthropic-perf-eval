@@ -420,12 +420,17 @@ pub struct CpsatTuning {
     pub cursor_mask_choice: bool,
     /// Offer an affine carrier with its gather displacement folded into shared select palettes.
     pub carrier_rebias: bool,
+    /// Offer compact storage of a proved child-only spill.
+    #[serde(default)]
+    pub compact_child_staging: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
     /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
     pub unit_fma_choice: bool,
+    /// Offer a four-field bank and packed scalar alternatives at the selected reload ordinal.
+    pub packet_payload_choice: Option<usize>,
     /// Offer SSA constant materialization through absolute FLOW, LOAD, or a live header lane.
     pub constant_materialization: bool,
     /// Offer existing typed scalar words as explicit additive constant operands.
@@ -585,9 +590,11 @@ impl Default for CpsatTuning {
             supplied_affine_select: false,
             cursor_mask_choice: false,
             carrier_rebias: false,
+            compact_child_staging: false,
             affine_bit_join: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
+            packet_payload_choice: None,
             constant_materialization: false,
             resident_scalar_const: false,
             symmetry_rows: SymmetryRows::None,

@@ -2407,6 +2407,8 @@ pub enum TransformKind {
     PointerIncrements,
     /// Elide scalar sources of VSTORE words that no observer can read.
     DeadVstorePadding,
+    /// Compact an exclusive three-field spill whose root is already consumed.
+    CompactChildStaging,
     /// Consider a vector select backed by restored output memory under the conservative cost policy.
     MemoryBankSelect,
     /// Materialize one legal vector select regardless of cost, for experiments.
@@ -2455,7 +2457,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 44] = [
+    pub const ALL: [TransformKind; 45] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2497,6 +2499,7 @@ impl TransformKind {
         TransformKind::HeaderLoadForward,
         TransformKind::PointerIncrements,
         TransformKind::DeadVstorePadding,
+        TransformKind::CompactChildStaging,
         TransformKind::VectorConstants,
         TransformKind::VectorConstantsChoice,
         TransformKind::HashTailFold,
@@ -2561,6 +2564,7 @@ impl TransformKind {
             TransformKind::HeaderLoadForward => "header-load-forward",
             TransformKind::PointerIncrements => "pointer-increments",
             TransformKind::DeadVstorePadding => "dead-vstore-padding",
+            TransformKind::CompactChildStaging => "compact-child-staging",
             TransformKind::VectorConstants => "vector-constants",
             TransformKind::VectorConstantsChoice => "vector-constants-choice",
             TransformKind::HashTailFold => "hash-tail-fold",
@@ -2864,12 +2868,14 @@ impl KernelConfig {
         // Coalescing checks the whole load footprint and intervening writes.
         // RouteLanesScratchOne routes through scalar selects without allocating a memory bank.
         // PackXor is scratch-only when no child-arm bank is requested.
+        // Child staging proves disjointness from all other original effects and stays in Indices.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
                 TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::RouteLanesScratchOne | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::HeaderLoadForward | TransformKind::PointerIncrements
-                    | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
+                    | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit
+                    | TransformKind::CompactChildStaging));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }

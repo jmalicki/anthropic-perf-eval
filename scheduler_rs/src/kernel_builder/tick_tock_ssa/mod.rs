@@ -1947,6 +1947,14 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if let Some(ordinal) = cpsat_config.tuning.packet_payload_choice {
+            if window_probe_spec.is_none() {
+                let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+                crate::kernel_builder::transform::packet_payload_choice::offer(&mut ctx, ordinal, first_vreg)
+                    .map_err(KernelBuilderError::Other)?;
+                ctx.transform_sites.push(("packet-payload-choice".into(), 1));
+            }
+        }
         if cpsat_config.tuning.unit_fma_choice && window_probe_spec.is_none() {
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(&mut ctx, first_vreg)
@@ -1977,6 +1985,10 @@ impl SsaTickTockKernelBuilder {
             let count = crate::kernel_builder::transform::supplied_affine_select::offer_cursor_masks(&mut ctx, &cse_groups, shift_hints)
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("cursor-mask-choice".into(), count));
+        }
+        if cpsat_config.tuning.compact_child_staging && window_probe_spec.is_none() && cse_groups.is_empty() {
+            let count = crate::kernel_builder::transform::child_staging::offer(&mut ctx);
+            ctx.transform_sites.push(("compact-child-staging-choice".into(), count));
         }
         if cpsat_config.tuning.resident_scalar_const
             && window_probe_spec.is_none()
