@@ -33,21 +33,21 @@ CP-SAT retained the 923-cycle hint and raised the lower bound to **910 cycles** 
 
 ## Reproduce
 
-Use the [tagged producer](../signed-parent.md) to generate the 1,180-bundle unstripped source and its matching audit. Set `retimer` to the verified checkout of `a57a8662`. Below, use the project Python on `PATH` and set `out` to an absolute directory with the two source files and fresh output paths. Run the final CP-SAT command under the repository solver slot.
+Use the [tagged producer](../signed-parent.md) to generate the 1,180-bundle unstripped source and its matching audit. The historical run used retiming and fixed-graph solver helpers from `a57a8662`. Starting with the two producer files in an absolute `out` directory, the bank construction, retiming, verification and solve below run from this checkout with the project Python on `PATH` and fresh output paths. On integration with `349dbb50`, the updated helpers reproduced the historical tape, slot map and checked provenance byte for byte, including the 923/910 fixed-graph result and its 3.130573 deterministic units. Run the final CP-SAT command under the repository solver slot.
 
 ```sh
 study="$PWD/docs/research/graded-tree-d7"
 s="$study/product-lease"
 PYTHONPATH=. python "$s/base_bank.py" "$out/source.json" "$out/audit.json" "$out/bank.json" \
   --provenance "$out/bank-provenance.json"
-(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python \
-  "$study/first_use_retime.py" "$out/bank.json" "$out/bank-retimed.json" --slot-map "$out/slot-map.json")
+PYTHONPATH=.:docs/research/vectorize-scalar-users python \
+  "$study/first_use_retime.py" "$out/bank.json" "$out/bank-retimed.json" --slot-map "$out/slot-map.json"
 PYTHONPATH=. python "$s/base_bank.py" "$out/source.json" "$out/audit.json" "$out/bank-retimed.json" \
   --provenance "$out/bank-provenance.json" --bank-source "$out/bank.json" --check-slot-map "$out/slot-map.json" \
   --retimed-provenance "$out/bank-retimed-provenance.json"
 PYTHONPATH=. python "$study/pure_replay.py" "$out/bank-retimed.json" --grader
-(cd "$retimer" && PYTHONPATH=. python docs/research/vectorize-scalar-users/full.py \
-  "$out/bank-retimed.json" "$out/bank-fixedcp" --arms original --budget 2)
+PYTHONPATH=. python docs/research/vectorize-scalar-users/full.py \
+  "$out/bank-retimed.json" "$out/bank-fixedcp" --arms original --budget 2
 ```
 
 The adjacent-packed tape's instruction digest is `89a5e01fc9da8df1eaf2affdb603052d5c59e2b3de1a793b3fef2b4326070796`. The first-use retimed tape's digest is `17499abe53be8bc51de1a6b6618be7cdd424e76294cc187b6e87b45a93356d08`.
