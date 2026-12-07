@@ -661,6 +661,10 @@ pub fn schedule_ssa_cpsat(
         None => greedy_hints,
     };
     let ops: &[SsaOp] = alt_exp.as_ref().map_or(ops, |e| e.ops.as_slice());
+    let splat_windows = crate::kernel_builder::alternating_splat::windows(ops)?;
+    if !splat_windows.is_empty() && (initial_live.is_some() || window.is_some()) {
+        return Err("alternating splats require a whole-kernel solve".into());
+    }
     let alt_optional = |idx: usize| alt_exp.as_ref().is_some_and(|e| e.optional[idx].is_some());
     let alt_relaxed: Vec<SsaOp>;
     let bounds_ops: &[SsaOp] = match &alt_exp {
@@ -3131,6 +3135,36 @@ pub fn schedule_ssa_cpsat(
                     }
                 }
             }
+            let mut splat_group_modes = HashMap::new();
+            for window in &splat_windows {
+                let key = window.members[0].0;
+                let hinted = window.readers.iter().any(|&index| present_in_hint(index));
+                let guards: Option<Vec<_>> = window.readers.iter()
+                    .map(|&index| alt_vars.as_ref().and_then(|v| v.presence[index]))
+                    .collect();
+                let presence = guards.map(|guards| match guards.as_slice() {
+                    &[only] => only,
+                    _ => {
+                        let present = model.new_bool_var_with_name(format!("splat_window_{}", key.id));
+                        for &reader in &guards {
+                            model.add_implication(reader, present);
+                        }
+                        let row = model.add_or(guards);
+                        model.only_enforce_if(row, [present]);
+                        if greedy_hints.is_some() {
+                            model.add_hint(present, i64::from(hinted));
+                        }
+                        present
+                    }
+                });
+                splat_group_modes.insert(key, (presence, hinted, window.width));
+                for &(member, _) in &window.members {
+                    if pool_group_of_lane.insert(member, key).is_some() {
+                        return Err(format!("splat window member {member:?} already belongs to a scratch group"));
+                    }
+                }
+            }
+            let mut splat_scratch_intervals = HashSet::new();
             let mut pool_group_lanes: std::collections::BTreeMap<VReg, Vec<(IntVar, LinearExpr, usize, Option<i32>)>> =
                 std::collections::BTreeMap::new();
 
@@ -3468,8 +3502,9 @@ pub fn schedule_ssa_cpsat(
                         (end_for_interval.clone(), hinted_live_end.get(vreg).copied())
                     };
                     pool_group_lanes.entry(*group).or_default().push((start, group_end, def_idx, end_hint));
-                    match conditional_groups.get(group) {
-                        Some(&(present, _, false)) => scalar_presence = Some(!present),
+                    match (conditional_groups.get(group), splat_group_modes.get(group)) {
+                        (Some(&(present, _, false)), None) => scalar_presence = Some(!present),
+                        (None, Some(&(Some(present), _, _))) if alt_def_presence.is_none() => scalar_presence = Some(!present),
                         _ => continue,
                     }
                 }
@@ -3551,8 +3586,13 @@ pub fn schedule_ssa_cpsat(
 
             // Pools: one vector interval per write group, [min lane start, max lane end).
             // (group, start hint, end hint) for the pool-peak hints below.
-            let mut pool_group_hints: Vec<(i32, i32)> = Vec::new();
+            let mut pool_group_hints = Vec::new();
             for (group, lanes) in &pool_group_lanes {
+                let splat = splat_group_modes.get(group);
+                let group_mode = conditional_groups.get(group);
+                let (presence, hinted, width) = splat.copied().unwrap_or_else(|| {
+                    group_mode.map_or((None, true, VLEN), |&(present, selected, _)| (Some(present), selected, VLEN))
+                });
                 let g_start = model.new_int_var_with_name(
                     [(0, horizon)],
                     format!("pool_group_start_{}", group.id),
@@ -3573,8 +3613,7 @@ pub fn schedule_ssa_cpsat(
                     LinearExpr::from(g_start) + LinearExpr::from(g_size),
                     LinearExpr::from(g_end),
                 );
-                let group_mode = conditional_groups.get(group);
-                if let Some(&(present, _, _)) = group_mode {
+                if let Some(present) = presence {
                     model.only_enforce_if(c, [present]);
                     let absent = model.add_eq(g_size, 1);
                     model.only_enforce_if(absent, [!present]);
@@ -3588,10 +3627,13 @@ pub fn schedule_ssa_cpsat(
                     LinearExpr::from(g_end),
                     ScratchFrom::Write,
                     ScratchTo::LastRead,
-                    group_mode.map(|&(present, _, _)| present),
+                    presence,
                 );
+                if splat.is_some() {
+                    splat_scratch_intervals.insert(scratch_intervals.len());
+                }
                 scratch_intervals.push(interval);
-                scratch_demands.push(VLEN as i64);
+                scratch_demands.push(width as i64);
                 if greedy_hints.is_some() {
                     let start_hint = lanes
                         .iter()
@@ -3602,15 +3644,20 @@ pub fn schedule_ssa_cpsat(
                         .iter()
                         .filter_map(|(_, _, _, e)| *e)
                         .max()
-                        .unwrap_or(start_hint + 1)
-                        .max(start_hint + 1);
-                    model.add_hint(g_start, start_hint as i64);
-                    model.add_hint(g_end, end_hint as i64);
-                    let selected = group_mode.is_none_or(|&(_, selected, _)| selected);
-                    model.add_hint(g_size, if selected { i64::from(end_hint - start_hint) } else { 1 });
-                    if selected {
-                        pool_group_hints.push((start_hint, end_hint));
+                        .unwrap_or(start_hint + 1);
+                    if hinted {
+                        let end_hint = end_hint.max(start_hint + 1);
+                        model.add_hint(g_end, i64::from(end_hint));
+                        model.add_hint(g_size, i64::from(end_hint - start_hint));
+                        pool_group_hints.push((start_hint, end_hint, width, splat.is_some(), group_mode.is_some()));
+                    } else {
+                        // The min/max still see all upstream hints, even when
+                        // the optional scratch interval does not participate.
+                        // Completing these hints preserves the inline incumbent.
+                        model.add_hint(g_end, i64::from(end_hint));
+                        model.add_hint(g_size, 1);
                     }
+                    model.add_hint(g_start, i64::from(start_hint));
                 }
             }
 
@@ -3858,22 +3905,22 @@ pub fn schedule_ssa_cpsat(
                 // 8 * (most live vectors) + (most live scalars) words.
                 let mut vec_intervals: Vec<IntervalVar> = Vec::new();
                 let mut scalar_intervals: Vec<IntervalVar> = Vec::new();
-                for (iv, d) in scratch_intervals.iter().zip(scratch_demands.iter()) {
-                    if *d == VLEN as i64 {
+                let mut scalar_demands = Vec::new();
+                for (i, (iv, d)) in scratch_intervals.iter().zip(&scratch_demands).enumerate() {
+                    if !splat_scratch_intervals.contains(&i) && *d == VLEN as i64 {
                         vec_intervals.push(*iv);
                     } else {
-                        debug_assert_eq!(*d, 1, "pools: demand {} is neither 1 nor {}", d, VLEN);
                         scalar_intervals.push(*iv);
+                        scalar_demands.push(*d);
                     }
                 }
                 let budget = scratch_budget as i64;
                 let n_v = model.new_int_var_with_name([(0, budget / VLEN as i64)], "scratch_pool_vectors");
                 let n_s = model.new_int_var_with_name([(0, budget)], "scratch_pool_scalars");
                 let ones_v = vec![1i64; vec_intervals.len()];
-                let ones_s = vec![1i64; scalar_intervals.len()];
                 let c = model.add_cumulative(vec_intervals, ones_v, n_v);
                 model.set_constraint_name(c, "cumul_scratch_vectors");
-                let c = model.add_cumulative(scalar_intervals, ones_s, n_s);
+                let c = model.add_cumulative(scalar_intervals, scalar_demands, n_s);
                 model.set_constraint_name(c, "cumul_scratch_scalars");
                 let c = model.add_le(
                     LinearExpr::from(n_v) * VLEN as i64 + LinearExpr::from(n_s),
@@ -3989,16 +4036,22 @@ pub fn schedule_ssa_cpsat(
                         events.push((after_seg(max_hint + 1), -size));
                     }
                 }
-                if !conditional_groups.is_empty() {
-                    for &(start, end) in &pool_group_hints {
-                        events.push((at_write(start), VLEN as i64));
-                        events.push((after_read(end), -(VLEN as i64)));
+                let splat_group_active = |value: &VReg| pool_group_of_lane.get(value)
+                    .and_then(|group| splat_group_modes.get(group))
+                    .is_some_and(|&(_, selected, _)| selected);
+                for &(start, end, width, is_splat, is_conditional) in &pool_group_hints {
+                    if is_splat || is_conditional {
+                        events.push((at_write(start), width as i64));
+                        events.push((after_read(end), -(width as i64)));
                     }
                 }
                 for vreg in &live_vregs {
+                    if splat_group_active(vreg) {
+                        continue;
+                    }
                     let def_idx = vreg_def_op[vreg];
                     let grouped = !conditional_groups.is_empty() && pool_group_of_lane.get(vreg).is_some_and(|alias|
-                        conditional_groups.get(alias).is_none_or(|&(_, selected, _)| selected));
+                        !splat_group_modes.contains_key(alias) && conditional_groups.get(alias).is_none_or(|&(_, selected, _)| selected));
                     if grouped || !present_in_hint(def_idx) {
                         continue;
                     }
@@ -4059,21 +4112,23 @@ pub fn schedule_ssa_cpsat(
                     // Hint N_v, N_s with the hint schedule's pool maxima: the same intervals,
                     // write-group lanes replaced by their group.
                     let mut pool_events: Vec<(i32, i64, i64)> = Vec::new(); // (cycle, dv, ds)
-                    let mut push = |start: i32, end: i32, vector: bool| {
-                        let (dv, ds) = if vector { (1, 0) } else { (0, 1) };
+                    let mut push = |start: i32, end: i32, vector: bool, width: i64| {
+                        let (dv, ds) = if vector { (1, 0) } else { (0, width) };
                         pool_events.push((start, dv, ds));
                         pool_events.push((end, -dv, -ds));
                     };
                     for &(vreg, end) in &incoming_hinted_ends {
-                        push(at_seg_start(0), after_read(end), vreg.is_vector());
+                        push(at_seg_start(0), after_read(end), vreg.is_vector(), 1);
                     }
                     if let Some(lt) = live_through_vregs {
                         for vreg in lt {
-                            push(at_seg_start(0), after_seg(max_hint + 1), vreg.is_vector());
+                            push(at_seg_start(0), after_seg(max_hint + 1), vreg.is_vector(), 1);
                         }
                     }
                     for vreg in &live_vregs {
-                        if pool_group_of_lane.contains_key(vreg) {
+                        if pool_group_of_lane.get(vreg).is_some_and(|group| {
+                            splat_group_modes.get(group).is_none_or(|&(_, selected, _)| selected)
+                        }) {
                             continue;
                         }
                         let def_idx = vreg_def_op[vreg];
@@ -4092,7 +4147,7 @@ pub fn schedule_ssa_cpsat(
                                     .unwrap_or(hints.get(last_use_idx).copied().unwrap_or(def_cycle) + 1),
                             )
                         };
-                        push(at_write(def_cycle), live_end, vreg.is_vector());
+                        push(at_write(def_cycle), live_end, vreg.is_vector(), 1);
                     }
                     if let Some(lo) = live_out_vregs {
                         for vreg in lo {
@@ -4102,13 +4157,14 @@ pub fn schedule_ssa_cpsat(
                                         at_write(hinted_first_write(def_idx).unwrap_or(0)),
                                         after_seg(max_hint + 1),
                                         vreg.is_vector(),
+                                        1,
                                     );
                                 }
                             }
                         }
                     }
-                    for &(s, e) in &pool_group_hints {
-                        push(at_write(s), after_read(e), true);
+                    for &(s, e, width, is_splat, _) in &pool_group_hints {
+                        push(at_write(s), after_read(e), !is_splat, width as i64);
                     }
                     if let Some(fma_ids) = select_choice_hints {
                         for (op_idx, op) in ops.iter().enumerate() {
@@ -4117,7 +4173,7 @@ pub fn schedule_ssa_cpsat(
                                 && op.sub_temp_vreg.is_some()
                                 && op_idx < hints.len()
                             {
-                                push(at_write(hints[op_idx]), after_read(hints[op_idx] + 2), true);
+                                push(at_write(hints[op_idx]), after_read(hints[op_idx] + 2), true, 1);
                             }
                         }
                     }
