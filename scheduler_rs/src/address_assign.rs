@@ -155,6 +155,13 @@ pub struct AddressAssignConfig {
     /// even if this allocation happened to fit, so a scheduler/allocator disagreement is never
     /// silent.
     pub scratch_pools: bool,
+    /// Cut sub-program (`kernel_builder::subprogram`): values the program reads but no op of
+    /// it writes. They are in scratch when the program starts: live from cycle 0 to their last
+    /// read (a live-in with a declared address is also in `fixed_vregs`). Empty for a kernel.
+    pub live_in_vregs: HashSet<VReg>,
+    /// Cut sub-program: values written here that the rest of the program reads; they stay
+    /// live after the last cycle (end = last cycle + 1). Empty for a kernel.
+    pub live_out_vregs: HashSet<VReg>,
 }
 
 impl Default for AddressAssignConfig {
@@ -172,6 +179,8 @@ impl Default for AddressAssignConfig {
             cse_consumer_op_ids: HashSet::new(),
             cse_shared_sub_temp_intervals: Vec::new(),
             scratch_pools: false,
+            live_in_vregs: HashSet::new(),
+            live_out_vregs: HashSet::new(),
         }
     }
 }
@@ -229,9 +238,10 @@ impl LivenessDef for OpLiveness<'_> {
     fn dest_write_interval(&self, op: &SsaOp, ctx: &LivenessContext<'_>) -> Option<(i32, i32)> {
         op.dest?; // only called when dest is some; return type allows None for consistency
                   // SelectChoice FMA (no delta): FMA writes at cycle+1
-        let (first, last) = if op.opcode == Opcode::SelectChoice
-            && ctx.select_fma_ops.contains(&op.id)
-            && op.sub_temp_vreg.is_some()
+        let (first, last) = if let Some(splat) = &op.vector_literal_splat {
+            let first = splat.lanes.iter().map(|&(_, cycle)| cycle).min().unwrap_or(op.cycle);
+            (first, op.cycle)
+        } else if op.opcode == Opcode::SelectChoice && ctx.select_fma_ops.contains(&op.id) && op.sub_temp_vreg.is_some()
         {
             (op.cycle + 1, op.cycle + 1)
         } else if let Some(cycles) = ctx.shifted_alu_cycles.get(&op.id) {
@@ -270,9 +280,14 @@ impl LivenessUse for OpLiveness<'_> {
         // covered by true_val's interval (e.g. interval [8,8] vs read at cycle 20).
         if op.opcode == Opcode::SelectChoice && ctx.select_fma_ops.contains(&op.id) && op.srcs.len() >= 3 {
             let read_at = op.cycle + 1;
+            // With a precomputed delta the multiply_add reads (cond, delta, false), never the
+            // true arm (`SsaOp::true_arm_read_only_by_vselect`).
+            let unread = op.true_arm_read_only_by_vselect();
             for src in &op.srcs {
                 if let Operand::VReg(v) = src {
-                    out.push((*v, read_at));
+                    if Some(*v) != unread {
+                        out.push((*v, read_at));
+                    }
                 }
             }
             if let Some(delta_vreg) = op.delta_vreg {
@@ -381,6 +396,14 @@ pub fn compute_live_intervals(
             intervals.insert(vreg, LiveInterval::new(s, e));
         }
     }
+    // Live-ins of a cut sub-program: in scratch from cycle 0; the second pass extends them to
+    // their last read.
+    for vreg in &config.live_in_vregs {
+        if intervals.contains_key(vreg) {
+            return Err(format!("live-in {:?} is also written by an op of the sub-program", vreg));
+        }
+        intervals.insert(*vreg, LiveInterval::new(0, 0));
+    }
 
     // Second pass: extend end to last READ cycle (LivenessUse).
     for op in ops {
@@ -469,7 +492,17 @@ pub fn compute_live_intervals(
     // Only extend when the VReg is never read: if it is read at the same cycle as def ([C, C]),
     // we must not extend, so that two such VRegs (e.g. two vstore value sources at cycle C)
     // remain distinct for allocation and get different addresses.
-    let used_vregs: HashSet<VReg> = ops.iter().flat_map(|op| op.srcs.iter().filter_map(|s| s.as_vreg())).collect();
+    // An operand the op does not read on its chosen form is no use: a delta select on the
+    // multiply-add form does not read its true arm (`SsaOp::true_arm_read_only_by_vselect`).
+    let used_vregs: HashSet<VReg> = ops
+        .iter()
+        .flat_map(|op| {
+            let unread = (op.opcode == Opcode::SelectChoice && config.select_fma_ops.contains(&op.id))
+                .then(|| op.true_arm_read_only_by_vselect())
+                .flatten();
+            op.srcs.iter().filter_map(|s| s.as_vreg()).filter(move |v| Some(*v) != unread)
+        })
+        .collect();
     for (vreg, interval) in intervals.iter_mut() {
         if interval.start == interval.end && !used_vregs.contains(vreg) {
             // Dead VReg: written but never read. Extend by 1 to prevent
@@ -572,6 +605,24 @@ pub fn compute_live_intervals(
     if let Some(zero) = config.zero_vreg {
         let max_cycle = ops.iter().filter(|op| op.cycle >= 0).map(|op| op.cycle).max().unwrap_or(0);
         intervals.insert(zero, LiveInterval::new(0, max_cycle));
+    }
+
+    // Live-outs of a cut sub-program stay in scratch after its last cycle, where the rest of
+    // the program reads them: no value written in any cycle of this program may reuse them.
+    if !config.live_out_vregs.is_empty() {
+        let max_cycle = ops.iter().filter(|op| op.cycle >= 0).map(|op| op.cycle).max().unwrap_or(0);
+        let last_lane = config.shifted_alu_cycles.values().flatten().copied().max().unwrap_or(0);
+        let end = max_cycle.max(last_lane) + 2;
+        for vreg in &config.live_out_vregs {
+            // A lane of a vector group lives in its group's block (the group loop above folded
+            // the lane's interval into the key's).
+            let vreg =
+                config.vector_group_lanes.iter().find(|(_, lanes)| lanes.contains(vreg)).map_or(vreg, |(key, _)| key);
+            let Some(interval) = intervals.get_mut(vreg) else {
+                return Err(format!("live-out {:?} is not written by any op of the sub-program", vreg));
+            };
+            interval.end = interval.end.max(end);
+        }
     }
 
     // Debug: print all intervals for VRegs used by vstores
@@ -1505,6 +1556,20 @@ pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result
         }
     }
 
+    if let Some(offset) = ssa_op.vstore_view {
+        let [_, Operand::VReg(source)] = ssa_op.srcs.as_slice() else {
+            return Err("demanded VSTORE needs one vector source".into());
+        };
+        if ssa_op.opcode != Opcode::Vstore || !source.is_vector() || usize::from(offset) + 2 > VLEN {
+            return Err("invalid demanded VSTORE source view".into());
+        }
+        let shifted = vreg_to_addr[source] + i64::from(offset);
+        if !(0..=crate::architecture::anthropic_perf_eval::SCRATCH_SIZE as i64 - VLEN as i64).contains(&shifted) {
+            return Err(format!("demanded VSTORE source at {shifted} needs eight in-range scratch words"));
+        }
+        slot[2] = SlotVal::Int(shifted);
+    }
+
     // Debug: print resulting slot for vstore
     if debug && ssa_op.opcode == Opcode::Vstore {
         let slot_vals: Vec<String> = slot
@@ -1519,12 +1584,13 @@ pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result
 
     // Build reads set
     let mut reads: HashSet<i64> = HashSet::new();
-    for src in &ssa_op.srcs {
+    for (source_index, src) in ssa_op.srcs.iter().enumerate() {
         if let Operand::VReg(vreg) = src {
             if let Some(&addr) = vreg_to_addr.get(vreg) {
                 if vreg.is_vector() {
+                    let first = if source_index == 1 { ssa_op.vstore_view.unwrap_or(0) } else { 0 };
                     for i in 0..VLEN as i64 {
-                        reads.insert(addr + i);
+                        reads.insert(addr + i64::from(first) + i);
                     }
                 } else {
                     reads.insert(addr);
@@ -2289,6 +2355,22 @@ mod tests {
         if let SlotVal::Int(dest) = &lowered.slot[1] {
             assert_eq!(*dest, 102);
         }
+    }
+
+    #[test]
+    fn test_lower_ssa_op_checks_entire_vstore_view() {
+        let address = VReg::scalar(1);
+        let packet = VReg::vector(2);
+        let mut view =
+            SsaOp::new(0, Engine::Store, Opcode::Vstore, None, vec![Operand::VReg(address), Operand::VReg(packet)]);
+        view.vstore_view = Some(4);
+        let end = crate::architecture::anthropic_perf_eval::SCRATCH_SIZE as i64;
+        let mut scratch = HashMap::from([(address, 1), (packet, end - 12)]);
+        let lowered = lower_ssa_op(&view, &scratch).unwrap();
+        assert!(matches!(lowered.slot[2], SlotVal::Int(word) if word == end - 8));
+        assert_eq!(lowered.reads, [1].into_iter().chain(end - 8..end).collect());
+        scratch.insert(packet, end - 11);
+        assert!(lower_ssa_op(&view, &scratch).unwrap_err().contains("eight in-range"));
     }
 
     #[test]

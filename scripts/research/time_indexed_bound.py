@@ -119,7 +119,13 @@ def ops_with_alternatives(d, fma_latency=False, legacy_fma_field=False):
     encoding. Prefer the scheduler's explicit edge sets in either latency mode; for older exports
     with unconditional true-arm edges, fma_latency also enables the delta-edge relaxation."""
     ssa = {o["id"]: o for o in d.get("ssa_ops") or [] if o["engine"] != "barrier"}
+    if any(op.get("vector_const_alternatives") for op in ssa.values()):
+        raise ValueError("the time-indexed model does not represent vector-constant alternatives")
     opts = d.get("run_options") or {}
+    if (opts.get("cpsat_tuning") or {}).get("vector_literal_splats") or any(
+        op.get("literal_splat_lanes") for op in ssa.values()
+    ):
+        raise ValueError("the time-indexed model does not represent per-lane vector literal splats")
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
     shiftable = {i for i, o in ssa.items() if shift_on and o["engine"] == "valu" and o["opcode"] in SHIFTABLE_OPCODES}
     elim_on = shift_on and opts.get("enable_vbroadcast_elimination", True)
@@ -563,7 +569,7 @@ def farkas_certificate(lp, scale=10**6):
     return {"valid": False, "elastic_objective": round(obj.Value(), 6)}
 
 
-def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb=0, log=False):
+def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb=0, log=False, *, wall=7200.0):
     """The relaxation as an integer program (CP-SAT): lanes in eighths, x integral.
 
     n[o,a,t]: lanes of op o issued at t in encoding a. The split-shift encoding ({alu: 8} of a
@@ -575,6 +581,8 @@ def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb
     """
     from ortools.sat.python import cp_model
 
+    from scripts.research.solver_budget import budget_stop
+
     m = cp_model.CpModel()
     usage = collections.defaultdict(list)
     issue = collections.defaultdict(list)  # op -> [(t, alt index, lanes expr)]
@@ -584,7 +592,13 @@ def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb
     for i, deps, alts in ops:
         lo, hi = head[i], horizon - 1 - tail[i]
         if hi < lo:
-            return {"status": "INFEASIBLE"}
+            return {
+                "status": "INFEASIBLE",
+                "dtime_budget": dtime,
+                "dtime_used": 0.0,
+                "stopped_on": "proof",
+                "complete": True,
+            }
         run = []
         sink = minimize and succ[i] == 0
         for t in range(lo, hi + 1):
@@ -659,15 +673,20 @@ def ip_solve(ops, head, tail, horizon, dtime=20.0, workers=4, minimize=False, lb
         m.Minimize(M)
     s = cp_model.CpSolver()
     s.parameters.max_deterministic_time = dtime
-    s.parameters.max_time_in_seconds = 7200
+    s.parameters.max_time_in_seconds = wall
     s.parameters.num_workers = workers
     s.parameters.interleave_search = workers > 1
     s.parameters.log_search_progress = log
     st = s.Solve(m)
+    response = s.ResponseProto()
+    status = s.StatusName(st)
+    stopped_on = budget_stop(status, response.deterministic_time, dtime, response.wall_time, wall)
     out = {
-        "status": s.StatusName(st),
-        "wall": round(s.WallTime(), 1),
-        "dtime_used": round(s.ResponseProto().deterministic_time, 3),
+        "status": status,
+        "dtime_budget": dtime,
+        "dtime_used": response.deterministic_time,
+        "stopped_on": stopped_on,
+        "complete": stopped_on in ("proof", "dtime"),
         "variables": len(m.Proto().variables),
         "constraints": len(m.Proto().constraints),
     }

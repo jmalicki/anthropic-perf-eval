@@ -110,8 +110,8 @@ def main(argv=None):
         parser.error("--budget must be nonnegative")
     if args.max_changed_rounds < 1:
         parser.error("--max-changed-rounds must be positive")
-    if args.batch_size < 8 or args.batch_size % 8:
-        parser.error("--batch-size must be a positive multiple of 8")
+    if args.batch_size < es.VLEN or args.batch_size % es.VLEN:
+        parser.error(f"--batch-size must be a positive multiple of {es.VLEN}")
     ctx = es.Context(select_bit_source="path", values_only=args.values_only, batch_size=args.batch_size)
     replay_only = (args.seed_plan and not any((args.budget, args.place, args.rewrites, args.packet_budget,
                     args.tree_prefix_budget, args.memory_budget, args.bank_pointer_budget,

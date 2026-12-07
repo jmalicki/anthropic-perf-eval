@@ -1,0 +1,206 @@
+{
+  "ortools": "9.15.6755",
+  "workers": 1,
+  "seed": 0,
+  "linearization_level": 2,
+  "control_sha256": "c104aaa33fa66373f9ab62b7ff8f4d2c478826de131e8f3464f3928b02c83600",
+  "candidate_sha256": "e79943424ec8a6cd2d8262bf17e08509b12b0c099cb3f0aabcee4004c4d1b969",
+  "probes": {
+    "control_free": {
+      "query_sha256": "cd5cafd4596036ac24445b1e5372fd9cc97acdfaa6b5b68d7514bc275d523a37",
+      "status": "UNKNOWN",
+      "budget": 4,
+      "deterministic_time": 2.3224724804311454,
+      "branches": 8434,
+      "domains": {
+        "makespan": [
+          882,
+          882
+        ],
+        "shifts": [
+          905,
+          918
+        ],
+        "optional": [
+          0,
+          5
+        ],
+        "outside_launch": [
+          905,
+          918
+        ],
+        "outside_short": [
+          873,
+          918
+        ],
+        "outside_terminal": [
+          809,
+          918
+        ],
+        "long_pair_vector": [
+          0,
+          32
+        ],
+        "all_scalar": [
+          0,
+          32
+        ],
+        "all_vector": [
+          0,
+          32
+        ],
+        "short_vector": [
+          0,
+          32
+        ]
+      }
+    },
+    "candidate_free": {
+      "query_sha256": "7bb9e9a64faff653abcf32ea939dbfdfa5fae6411d4dccf8fa928160f0d7bb02",
+      "status": "UNKNOWN",
+      "budget": 4,
+      "deterministic_time": 2.3220674275314668,
+      "branches": 8434,
+      "domains": {
+        "makespan": [
+          882,
+          882
+        ],
+        "shifts": [
+          905,
+          918
+        ],
+        "optional": [
+          0,
+          5
+        ],
+        "outside_launch": [
+          905,
+          918
+        ],
+        "outside_short": [
+          877,
+          918
+        ],
+        "outside_terminal": [
+          817,
+          918
+        ],
+        "long_pair_vector": [
+          0,
+          32
+        ],
+        "all_scalar": [
+          0,
+          32
+        ],
+        "all_vector": [
+          0,
+          32
+        ],
+        "short_vector": [
+          0,
+          32
+        ]
+      }
+    },
+    "control_s905k0": {
+      "query_sha256": "797a71a691c6edb2c8cdf30f07fdda7cec66a625544d58f98f3870946017ad5e",
+      "status": "UNKNOWN",
+      "budget": 4,
+      "deterministic_time": 1.0359718232206185,
+      "branches": 7896,
+      "domains": {
+        "makespan": [
+          882,
+          882
+        ],
+        "shifts": [
+          905,
+          905
+        ],
+        "optional": [
+          0,
+          0
+        ],
+        "outside_launch": [
+          905,
+          905
+        ],
+        "outside_short": [
+          873,
+          905
+        ],
+        "outside_terminal": [
+          809,
+          905
+        ],
+        "long_pair_vector": [
+          0,
+          32
+        ],
+        "all_scalar": [
+          0,
+          32
+        ],
+        "all_vector": [
+          0,
+          32
+        ],
+        "short_vector": [
+          0,
+          32
+        ]
+      }
+    },
+    "candidate_s905k0": {
+      "query_sha256": "975fed475f2cad8a35a9094772384ac6138a09cc92c9d7466a938a3853d08d97",
+      "status": "UNKNOWN",
+      "budget": 4,
+      "deterministic_time": 1.0357887260206182,
+      "branches": 7896,
+      "domains": {
+        "makespan": [
+          882,
+          882
+        ],
+        "shifts": [
+          905,
+          905
+        ],
+        "optional": [
+          0,
+          0
+        ],
+        "outside_launch": [
+          905,
+          905
+        ],
+        "outside_short": [
+          877,
+          905
+        ],
+        "outside_terminal": [
+          817,
+          905
+        ],
+        "long_pair_vector": [
+          0,
+          32
+        ],
+        "all_scalar": [
+          0,
+          32
+        ],
+        "all_vector": [
+          2,
+          32
+        ],
+        "short_vector": [
+          4,
+          32
+        ]
+      }
+    }
+  }
+}

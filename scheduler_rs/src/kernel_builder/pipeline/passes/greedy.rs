@@ -167,7 +167,9 @@ impl Pass for GreedySchedulePass {
         shape.forced_shift_ops = ctx.config.forced_shift_ids();
         // A split shift reaches CP-SAT only as per-lane hints (cpsat_split_shift_hint);
         // without them the hint has one cycle per op and cannot describe it.
-        if is_cpsat_pipeline && !ctx.config.compiler.cpsat_split_shift_hint {
+        if ctx.config.compiler.greedy_split_justify_only
+            || (is_cpsat_pipeline && !ctx.config.compiler.cpsat_split_shift_hint)
+        {
             shape.split_shift = false;
         }
         // ALU-derived constants are not hinted to CP-SAT (its hint names Load or AddImm).
@@ -365,6 +367,16 @@ impl Pass for GreedyJustifyPass {
         if let Some(zero) = ctx.zero_vreg {
             allocator.fixed_vregs.insert(zero, 0);
             allocator.zero_vreg = Some(zero);
+        }
+        // A cut sub-program's boundary, as `AssignAddressesPass` places it.
+        if let Some(boundary) = &ctx.subprogram {
+            for (vreg, live_in) in &boundary.live_ins {
+                allocator.live_in_vregs.insert(*vreg);
+                if let Some(addr) = live_in.addr {
+                    allocator.fixed_vregs.insert(*vreg, addr);
+                }
+            }
+            allocator.live_out_vregs = boundary.live_outs.iter().copied().collect();
         }
         let config = JustifyConfig {
             max_iterations: compiler.greedy_justify_iterations,

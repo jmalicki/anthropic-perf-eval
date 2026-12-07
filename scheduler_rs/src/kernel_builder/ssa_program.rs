@@ -15,6 +15,7 @@ use super::emit_ssa::ConstAlternative;
 ///
 /// Bundles all artifacts needed to schedule and lower an SSA program.
 /// Created by `SsaTickTockKernelBuilder::build()`.
+#[derive(Clone)]
 pub struct SsaProgram {
     /// SSA operations in emission order (unscheduled).
     pub ops: Vec<SsaOp>,

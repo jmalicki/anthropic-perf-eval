@@ -2438,6 +2438,45 @@ fn test_greedy_budget_pools_excludes_reserved_zero_word() {
     assert_eq!(make(ScratchModel::Pools, 35).greedy_budget(), 1500);
 }
 
+/// Policy-only CP-SAT hints use the same pressure denominator as standalone greedy.
+#[cfg(feature = "cpsat")]
+#[test]
+fn test_greedy_budget_policy_only_matches_standalone() {
+    use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
+    use crate::kernel_builder::ssa_program::SsaProgram;
+
+    let mut config = PipelineConfig::default();
+    config.compiler.scratch_size = 257;
+    config.compiler.greedy_budget_headroom = 5;
+    config.compiler.cpsat_greedy_policy_bounds = true;
+    config.scratch_budget = 256;
+    let program = SsaProgram {
+        ops: vec![],
+        vreg_def: HashMap::new(),
+        vreg_count: 1,
+        const_alternatives: vec![],
+        zero_vreg: Some(VReg::scalar(0)),
+        vector_group_lanes: HashMap::new(),
+    };
+    let mut ctx = PipelineContext::new(program, config);
+    let standalone = ctx.greedy_budget();
+    assert_eq!(standalone, 251);
+
+    ctx.config.scratch_budget = 257;
+    ctx.config.cpsat = Some(CpSatPipelineConfig::default());
+    assert_eq!(ctx.greedy_budget(), standalone);
+    assert_eq!(ctx.cpsat_scratch_budget(), 256);
+
+    ctx.config.bounds.greedy_use_full_bounds = true;
+    assert_eq!(ctx.greedy_budget(), 252);
+    ctx.config.bounds.greedy_use_full_bounds = false;
+    ctx.config.compiler.cpsat_greedy_policy_bounds = false;
+    assert_eq!(ctx.greedy_budget(), 252);
+    ctx.config.compiler.cpsat_greedy_policy_bounds = true;
+    ctx.zero_vreg = None;
+    assert_eq!(ctx.greedy_budget(), 252);
+}
+
 /// Headroom lowers the budget the greedy schedules against, and with it the peak.
 #[test]
 fn test_greedy_budget_headroom_lowers_peak() {
@@ -2679,7 +2718,7 @@ fn test_const_choice_hint_pass_flips_to_add_imm() {
     );
 }
 
-/// With SelectChoice hint pass enabled, encoding can flip to FMA when VALU saturated.
+/// With SelectChoice hint pass enabled, encoding can flip to FMA when VALU has room.
 #[test]
 fn test_select_choice_hint_pass_runs() {
     let mut config = KernelConfig::new(4, 15, 8, 2);
@@ -4511,14 +4550,25 @@ fn test_translate_section_cycles_moves_split_shift_lanes() {
     let mut lanes: HashMap<usize, Vec<i32>> =
         [(1, vec![10, 10, 10, 10, 11, 11, 11, 11]), (9, vec![5; 8])].into_iter().collect();
     lanes.insert(1, vec![9, 9, 9, 9, 11, 11, 11, 11]);
-    assert_eq!(section_cycle_range(&ops, &lanes), (9, 11), "earlier lanes extend the section");
+    let fma = HashSet::new();
+    assert_eq!(section_cycle_range(&ops, &lanes, &fma), (9, 11), "earlier lanes extend the section");
     lanes.insert(1, vec![10, 10, 10, 10, 11, 11, 11, 11]);
-    assert_eq!(section_cycle_range(&ops, &lanes), (10, 11));
-    assert_eq!(section_cycle_range(&ops[3..], &lanes), (i32::MAX, i32::MIN), "nothing scheduled");
+    assert_eq!(section_cycle_range(&ops, &lanes, &fma), (10, 11));
+    assert_eq!(section_cycle_range(&ops[3..], &lanes, &fma), (i32::MAX, i32::MIN), "nothing scheduled");
     translate_section_cycles(&mut ops, &mut lanes, -7);
     assert_eq!(ops.iter().map(|o| o.cycle).collect::<Vec<_>>(), vec![3, 4, 11, -1]);
     assert_eq!(lanes[&1], vec![3, 3, 3, 3, 4, 4, 4, 4]);
     assert_eq!(lanes[&9], vec![5; 8], "lanes of ops outside the section do not move");
+}
+
+#[test]
+fn test_section_cycle_range_includes_terminal_two_op_select() {
+    let mut select = make_test_ssa_op(0, Engine::Flow, Opcode::SelectChoice, Some(VReg::vector(0)), vec![], vec![]);
+    select.cycle = 11;
+    select.sub_temp_vreg = Some(VReg::vector(1));
+    let lanes = HashMap::new();
+    assert_eq!(section_cycle_range(&[select.clone()], &lanes, &HashSet::new()), (11, 11));
+    assert_eq!(section_cycle_range(&[select], &lanes, &HashSet::from([0])), (11, 12));
 }
 
 /// Every emission the generator offers today implies all of its main-memory edges through

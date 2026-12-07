@@ -50,13 +50,14 @@ class Problem:
 
 @dataclass(frozen=True)
 class SelectionBound:
-    """A linear limit on adapter-supplied units (for example, words at a phase cut)."""
+    """A linear limit on adapter-supplied units, optionally guarded by selected providers."""
 
     id: str
     weights: tuple[tuple[str, int], ...]
     minimum: int = 0
     maximum: int | None = None
     excluded: tuple[int, ...] = ()
+    when: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -292,13 +293,16 @@ def solve(
             or any(type(n) is not int or n < 0 for n in limit.excluded)
         ):
             raise ValueError(f"invalid selection bound {limit.id!r}")
+        if len(set(limit.when)) != len(limit.when) or set(limit.when) - selected.keys():
+            raise ValueError(f"invalid selection guard {limit.id!r}")
+        guards = [selected[name] for name in limit.when]
         demand = sum(n * selected[name] for name, n in weights.items())
         if limit.minimum:
-            model.Add(demand >= limit.minimum)
+            model.Add(demand >= limit.minimum).OnlyEnforceIf(guards)
         if limit.maximum is not None:
-            model.Add(demand <= limit.maximum)
+            model.Add(demand <= limit.maximum).OnlyEnforceIf(guards)
         for amount in limit.excluded:
-            model.Add(demand != amount)
+            model.Add(demand != amount).OnlyEnforceIf(guards)
 
     capacity = (
         8 * SLOT_LIMITS["valu"] + SLOT_LIMITS["alu"],
@@ -350,6 +354,7 @@ def solve(
         "tie_status": "UNRESOLVED",
         "baseline": problem.baseline,
         "higher_count_covers_unresolved": True,
+        "deterministic_time": 0.0,
     }
     if paths is not None:
         result.update(
@@ -372,6 +377,7 @@ def solve(
         audit.ClearObjective()
         audit.AddBoolAnd([present.Not() for _, _, present in rows])
         coverage_status = solver.Solve(audit)
+        result["deterministic_time"] += solver.response_proto.deterministic_time
         if coverage_status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             raise ValueError("complete path envelope leaves a provider cover without a scenario")
         if coverage_status != cp_model.INFEASIBLE:
@@ -379,6 +385,7 @@ def solve(
                 path_coverage_complete=False, unresolved_paths=("compile-time path-guard coverage is unresolved",)
             )
     status = solver.Solve(model)
+    result["deterministic_time"] += solver.response_proto.deterministic_time
     result["status"] = solver.StatusName(status)
     model_proto = model.Proto()
     result["model_sizes"] = {
@@ -394,6 +401,8 @@ def solve(
         validate_cover(problem, cover)
         active_ids = set(cover)
         for limit in selection_bounds:
+            if not set(limit.when) <= active_ids:
+                continue
             demand = sum(n for name, n in limit.weights if name in active_ids)
             if (
                 demand < limit.minimum
@@ -433,6 +442,7 @@ def solve(
     result["tie_status"] = "LIMIT"
     while len(result["covers"]) < tie_limit:
         status = solver.Solve(model)
+        result["deterministic_time"] += solver.response_proto.deterministic_time
         if status == cp_model.INFEASIBLE:
             result.update(ties_complete=True, tie_status="EXHAUSTED")
             break

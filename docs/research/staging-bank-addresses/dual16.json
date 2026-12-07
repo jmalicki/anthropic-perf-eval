@@ -1,0 +1,15 @@
+{
+  "original_base": 54,
+  "relocated_base": 72,
+  "retired_flow_ticks": [
+    88,
+    91
+  ],
+  "eligible_banks": 1,
+  "candidates_checked": 15,
+  "input_cycles": 887,
+  "cycles": 887,
+  "calendar_positions": 887,
+  "input": "8ba50f954b5e9a384568285de24574fad4601a3256cc09bc87e82b3fabd2aac4",
+  "output": "ed46e44a2b50f43d51636f6e1d4c4a616bf7e81222ed4971623ae315004d6723"
+}

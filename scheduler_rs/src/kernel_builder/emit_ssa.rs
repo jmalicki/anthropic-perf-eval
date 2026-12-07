@@ -906,16 +906,22 @@ impl SsaEmitContext {
     /// The addr VReg is a scalar holding the base address.
     #[track_caller]
     pub fn emit_vstore(&mut self, addr: VReg, src: VReg) {
+        self.emit_vstore_source(addr, src, None);
+    }
+
+    pub(super) fn emit_vstore_source(&mut self, addr: VReg, src: VReg, view: Option<u8>) {
         assert!(addr.is_scalar(), "vstore addr must be scalar");
         assert!(src.is_vector(), "vstore src must be vector");
+        assert!(view.is_none_or(|offset| usize::from(offset) + 2 <= VLEN));
 
-        let op = SsaOp::new(
+        let mut op = SsaOp::new(
             0,
             Engine::Store,
             Opcode::Vstore,
             None,
             vec![Operand::VReg(addr), Operand::VReg(src)],
         );
+        op.vstore_view = view;
         self.emit(op);
     }
 
@@ -938,37 +944,37 @@ impl SsaEmitContext {
     // Flow Operations
     // ========================================================================
 
-    /// Emit select: result = cond ? true_val : false_val
+    /// Emit select: result = cond ? true_val : false_val.
     #[track_caller]
     pub fn emit_select(&mut self, cond: VReg, true_val: VReg, false_val: VReg) -> VReg {
-        assert!(cond.is_scalar(), "select cond must be scalar");
-        assert!(true_val.is_scalar(), "select true_val must be scalar");
-        assert!(false_val.is_scalar(), "select false_val must be scalar");
-
         let dest = self.fresh_scalar();
-        let op = SsaOp::new(
-            0,
-            Engine::Flow,
-            Opcode::Select,
-            Some(dest),
-            vec![
-                Operand::VReg(cond),
-                Operand::VReg(true_val),
-                Operand::VReg(false_val),
-            ],
-        );
-        self.emit(op);
+        self.emit_select_into(cond, true_val, false_val, dest);
         dest
     }
 
     #[track_caller]
+    pub(super) fn emit_select_into(&mut self, cond: VReg, true_val: VReg, false_val: VReg, dest: VReg) {
+        assert!(cond.is_scalar(), "select cond must be scalar");
+        assert!(true_val.is_scalar(), "select true_val must be scalar");
+        assert!(false_val.is_scalar(), "select false_val must be scalar");
+        assert!(dest.is_scalar(), "select destination must be scalar");
+        self.emit(SsaOp::new(
+            0,
+            Engine::Flow,
+            Opcode::Select,
+            Some(dest),
+            vec![Operand::VReg(cond), Operand::VReg(true_val), Operand::VReg(false_val)],
+        ));
+    }
+
+    #[track_caller]
     pub fn emit_demanded_packet_select(
-        &mut self, cond: VReg, packets: [VReg; VLEN / 2], parity: usize,
+        &mut self, cond: VReg, packets: [VReg; VLEN / 2], parity: usize, tail: bool,
     ) -> VReg {
         let dest = self.fresh_vector();
         let mut srcs = vec![Operand::VReg(cond)];
         srcs.extend(packets.map(Operand::VReg));
-        srcs.push(Operand::Imm(parity as i64));
+        srcs.push(Operand::Imm((parity + 2 * usize::from(tail)) as i64));
         self.emit(SsaOp::new(0, Engine::Flow, Opcode::DemandedPacketSelect, Some(dest), srcs));
         dest
     }
@@ -1072,9 +1078,9 @@ impl SsaEmitContext {
     /// (e.g. two tree-node constants selected by every group).
     /// FMA path: `cond * delta + base` (1 VALU op). vselect path: `vselect(cond, true_val, base)`.
     ///
-    /// `true_val` must be defined as `base + delta`: dependencies are computed from the
-    /// operands only, so the delta's producer is ordered before this op through `true_val`,
-    /// and the FMA lowering equals the select only for that delta.
+    /// `true_val` must be defined as `base + delta` for the FMA lowering to equal the vselect.
+    /// CP-SAT orders each form after the inputs that it reads. The greedy scheduler orders
+    /// the delta through its use in the true arm.
     ///
     /// # Arguments
     /// * `cond` - 0/1 condition vector.
@@ -1175,6 +1181,13 @@ impl SsaEmitContext {
     /// A Vec of 8 scalar VRegs, one per SIMD lane.
     pub fn decompose_vector(&mut self, v: VReg) -> Vec<VReg> {
         assert!(v.is_vector(), "decompose_vector requires a vector VReg");
+        // A scalar-assembled vector is an alias, with no vector-wide definer.
+        // Its original lane definitions are the only valid scalar producers.
+        if !self.vreg_def.contains_key(&v) {
+            if let Some(lanes) = self.vector_group_lanes.get(&v) {
+                return lanes.clone();
+            }
+        }
         let elements: Vec<VReg> = (0..crate::types::VLEN)
             .map(|_| self.fresh_scalar())
             .collect();
@@ -1288,8 +1301,41 @@ pub fn compute_ssa_dependencies(
         vreg_def
     };
 
+    // Producers of one read value: a group alias's lane producers, else its definer.
+    let producers = |vreg: &VReg| -> std::collections::BTreeSet<usize> {
+        if Some(*vreg) == zero_vreg {
+            return Default::default();
+        }
+        match vector_group_lanes.and_then(|m| m.get(vreg)) {
+            Some(lanes) => lanes.iter().filter_map(|l| effective_vreg_def.get(l).copied()).collect(),
+            None => effective_vreg_def.get(vreg).copied().into_iter().collect(),
+        }
+    };
+
     for op in ops.iter_mut() {
         op.dep_ids.clear();
+        op.vselect_only_deps.clear();
+        op.fma_only_deps.clear();
+
+        // A SelectChoice with a precomputed delta reads (cond, true, false) as a vselect and
+        // (cond, delta, false) as a multiply-add: the true arm's producers are vselect-only
+        // edges, the delta's producers multiply-add-only edges (minus anything the op reads on
+        // both forms).
+        if op.opcode == Opcode::SelectChoice && op.srcs.len() == 3 {
+            if let (Some(delta), Operand::VReg(true_val)) = (op.delta_vreg, &op.srcs[1]) {
+                let vselect = producers(true_val);
+                let fma = producers(&delta);
+                // keep_live extends scratch liveness but does not impose RAW precedence.
+                let both: std::collections::BTreeSet<usize> = [&op.srcs[0], &op.srcs[2]]
+                    .into_iter()
+                    .filter_map(|s| s.as_vreg())
+                    .flat_map(|v| producers(&v))
+                    .chain(vselect.intersection(&fma).copied())
+                    .collect();
+                op.vselect_only_deps = vselect.difference(&both).copied().collect();
+                op.fma_only_deps = fma.difference(&both).copied().collect();
+            }
+        }
 
         // RAW: depend on producers of values we read
         for src in &op.srcs {
@@ -1507,7 +1553,9 @@ pub fn eliminate_ssa_dead_code(
     // ConstChoice and SelectChoice are atomic: we keep/remove encodings as a unit (ConstChoice pair
     // via const_choice_partner; SelectChoice is a single op so no extra handling).
     while let Some(idx) = worklist.pop() {
-        for vreg in ops[idx].reads() {
+        // Before encoding selection, both alternatives' producers must
+        // survive, including a delta that no ordinary operand reads.
+        for vreg in ops[idx].reads().chain(ops[idx].delta_vreg) {
             if Some(vreg) == zero_vreg {
                 continue;
             }

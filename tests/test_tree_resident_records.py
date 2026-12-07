@@ -163,3 +163,168 @@ def test_r4_overlap_on_anchored_shallow_records():
     instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
     assert not stats["budget_exceeded"]
     _replay_values(instructions, options)
+
+
+def test_digit_flow_form_replays():
+    options = _chain_options(False)
+    options["packet_records"][1] = options["packet_records"][1] | {"digit_flow": True}
+    instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
+    assert not stats["budget_exceeded"]
+    _replay_values(instructions, options)
+
+
+@pytest.mark.parametrize("overlap", [False, True])
+def test_single_anchor_bank_replays(overlap):
+    """The D3 -> D5 anchor goes through two shared 8-word banks (scalar stores right after
+    each record load, one vload) instead of the ALU transpose; with the R4 overlap the
+    stores are field readers ordered before the next overlapping load."""
+    options = _chain_options(False)
+    options["packet_records"][0] = options["packet_records"][0] | {"anchor_bank_count": 2, "fields": [2, 0, 1]}
+    if overlap:
+        options["packet_strided_selects"] = [[4, g, 2] for g in range(BATCH // 8)]
+    instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
+    assert not stats["budget_exceeded"]
+    _replay_values(instructions, options)
+
+
+@pytest.mark.parametrize("anchored", [False, True])
+def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tmp_path):
+    import json
+
+    from tests.test_packet_records import _replay
+    from verification.kernel_dataflow import check, format_report
+
+    d3 = {
+        "depth": 3,
+        "offset": 0,
+        "fields": [2, 0, 1],
+        "tree_resident": 7,
+        "tree_resident_restore": True,
+    }
+    d5 = {
+        "depth": 5,
+        "offset": 384,
+        "fields": [0, 2, 3],
+        "lease_values": True,
+        "lookbehind": True,
+        "anchor": {"field": 1, "target_depth": 7},
+    }
+    d7 = {"depth": 7, "offset": 0, "fields": [2, 0, 1], "lease_values": True}
+    if anchored:
+        d7["lookup"] = "anchor"
+    options = _graded_options() | {
+        "memory_contract": "frame-preserving",
+        "forest_height": 9,
+        "batch_size": 256,
+        "rounds": 9,
+        "packet_records": [d3, d5, d7],
+        "packet_address_reuse_prefix": [32 if r == 5 or r == 7 and not anchored else 0 for r in range(9)],
+        "packet_strided_selects": [[r, g, 2] for r in (4, 6, 8) for g in range(32)],
+    }
+    out = tmp_path / "sched.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    report = check(instructions, json.loads(out.read_bytes()))
+    assert report.ok, format_report(report)
+    _replay(instructions, options, path_depth=8)
+
+
+@pytest.mark.parametrize("resident_depth", [3, 5])
+def test_affine_carry_through_plain_tree_resident_records(resident_depth, tmp_path):
+    """Exercise both directions across Tree and Indices, then carry on to a raw window."""
+    import json
+
+    from verification.kernel_dataflow import check, format_report
+
+    options = _graded_options() | {"forest_height": 8, "rounds": 9}
+    groups = options["batch_size"] // 8
+    options["packet_records"] = [
+        {"depth": 3, "offset": 0, "fields": [2, 0, 1]},
+        {"depth": 5, "offset": 24, "fields": [2, 0, 1]},
+    ]
+    resident = next(record for record in options["packet_records"] if record["depth"] == resident_depth)
+    resident.update(offset=0, tree_resident=0 if resident_depth == 3 else 23)
+    if resident_depth == 3:
+        resident["stride"] = 4  # Cancel the even stride before taking its modular inverse.
+    options["packet_address_reuse_prefix"] = [groups if r in (5, 7) else 0 for r in range(options["rounds"])]
+    options["deep_pointer_mode"] = "window-flow"
+    options["deep_pointer_prefix"] = [groups if r >= 7 else 0 for r in range(options["rounds"])]
+    out = tmp_path / "schedule.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    checked = check(instructions, json.loads(out.read_bytes()))
+    assert checked.ok, format_report(checked)
+    _replay_values(instructions, options)
+
+    protected = options | {"memory_contract": "frame-preserving"}
+    with pytest.raises(ValueError, match="memory contract does not allow it"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**protected))
+
+
+def _split_signed_recipe(tree_offset):
+    signed = {"pitch": 88, "strides": [9, 6], "tree_offset": tree_offset}
+    return [
+        {"depth": 3, "offset": 51, "fields": [0, 1, 2], "signed_product": signed},
+        {
+            "depth": 5,
+            "offset": 0,
+            "fields": [0, 1, 2],
+            "bilinear": {
+                "strides": [16, -15],
+                "source_offset": 51,
+                "source_stride": 3,
+                "source_signed_product": signed,
+            },
+        },
+    ]
+
+
+def _split_signed_options(tree_offset=8):
+    return {
+        "forest_height": 6,
+        "batch_size": 88,
+        "rounds": 7,
+        "execution_contract": "graded",
+        "memory_contract": "frame-preserving,tree=may-overwrite",
+        "index_form": "mirrored",
+        "values_only": True,
+        "merge_hash_stages": True,
+        "cached_select": "bits-flow",
+        "greedy_priority": "wavefront",
+        "greedy_barriers": "none",
+        "greedy_groups_in_flight": 8,
+        "use_greedy": True,
+        "select_bit_source": "path",
+        "packet_records": _split_signed_recipe(tree_offset),
+    }
+
+
+def test_split_signed_tiles_replay(tmp_path):
+    import json
+
+    from verification.kernel_dataflow import check
+
+    options = _split_signed_options()
+    out = tmp_path / "schedule.json"
+    tape, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    assert check(tape, json.loads(out.read_bytes())).ok
+    _replay_values(tape, options)
+
+
+def test_split_signed_tiles_require_disposable_tree():
+    options = _split_signed_options() | {"memory_contract": "frame-preserving"}
+    with pytest.raises(ValueError, match="disposable Tree and Indices"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+
+
+def test_split_signed_tiles_refuse_late_raw_observer():
+    options = _split_signed_options(tree_offset=80) | {"forest_height": 8, "rounds": 9}
+    with pytest.raises((RuntimeError, ValueError), match=r"overlaps observer .*round Some\(7\)"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))

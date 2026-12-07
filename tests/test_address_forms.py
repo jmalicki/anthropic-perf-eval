@@ -65,7 +65,7 @@ def test_forms_validate_and_are_recognised(baseline, tmp_path):
     afp = _mod("afp", "scripts/address_forms_producer.py")
     _, d, digest = baseline
     sites = sorted(afp.match_sites(d), key=lambda s: s["region"]["group"])
-    choice = dict(zip([str(s["address"]) for s in sites], "aabc" + "b" * 28))
+    choice = dict(zip([str(s["address"]) for s in sites], "aabcd" + "b" * 27))
     forms = afp.materialise(choice, d)["address_forms"]
     instrs, d2, digest2 = _build(tmp_path, "mixed", forms)
     assert digest2 != digest
@@ -83,7 +83,7 @@ def test_refusals(baseline, tmp_path):
     afp = _mod("afp", "scripts/address_forms_producer.py")
     sites = afp.match_sites(baseline[1])
     with pytest.raises(ValueError):
-        _build(tmp_path, "badform", {sites[0]["dest"]: "d"})
+        _build(tmp_path, "badform", {sites[0]["dest"]: "unknown"})
 
 
 def test_address_form_map_without_other_transforms():
@@ -183,3 +183,38 @@ def test_saved_recipes_are_site_keyed():
             if isinstance(forms, dict) and any(type(address_form_key(k)) is int for k in forms):
                 stale.append(f"{path.relative_to(ROOT)}:{where}")
     assert not stale, f"id-keyed address_forms (run scripts/migrate_address_forms.py): {stale}"
+
+
+def test_new_stride_biases_are_shared_across_address_sites(tmp_path):
+    from kernel_build_args import build_kernel_with_args
+    from solver.count_bounds.replay import simulate_samples
+
+    # These seven-word rows need offsets -14, -28 and -42 from the same scalar
+    # base. Form b consumes all three and form c consumes the middle offset.
+    output = tmp_path / "shared.ssa.json"
+    instructions, _ = build_kernel_with_args(
+        forest_height=5,
+        batch_size=64,
+        rounds=5,
+        use_greedy=True,
+        index_form="mirrored",
+        values_only=True,
+        execution_contract="graded",
+        merge_hash_stages=True,
+        index_early_terms="final",
+        select_bit_source="path",
+        emission_plan=[[kind] * 8 for kind in ("bits", "bits-flow", "bits-flow", "gather", "gather")],
+        transform=["pure-cse"],
+        packet_records=[{"depth": 3, "offset": 0, "fields": [2, 0, 1], "stride": 7}],
+        address_forms={f"r3.g{group}": "bc"[group % 2] for group in range(8)},
+        output_json=str(output),
+        verbose=False,
+    )
+    ops = [op for op in json.loads(output.read_text())["ssa_ops"] if (op.get("region") or {}).get("round") == 3]
+    offsets = [op for op in ops if (op["engine"], op["opcode"]) == ("alu", "-")]
+    assert len(offsets) == 3
+    assert len({op["srcs"][0]["VReg"]["id"] for op in offsets}) == 1
+    assert len({op["srcs"][1]["VReg"]["id"] for op in offsets}) == 3
+    ids = {int(op["dest"][1:].split("_")[0]) for op in offsets}
+    assert sum(op["opcode"] == "vbroadcast" and op["srcs"][0]["VReg"]["id"] in ids for op in ops) == 3
+    simulate_samples({"instrs": instructions, "forest_height": 5, "batch_size": 64, "rounds": 5, "values_only": True})

@@ -9,7 +9,14 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from problem import SLOT_LIMITS
-from scripts.address_forms_producer import _templates, address_forms_by_dest, implements, match_sites, materialise
+from scripts.address_forms_producer import (
+    _templates,
+    full_offset_template,
+    address_forms_by_dest,
+    implements,
+    match_sites,
+    materialise,
+)
 
 
 def project(schedule):
@@ -54,6 +61,9 @@ def project(schedule):
         for form, alt in zip(("b", "c"), _templates(refs), strict=True):
             if all(pred is not None for op in alt["ops"] for pred in op["preds"]):
                 alternatives[form] = alt["ops"], alt["out"]
+        if all(op_id in direct for op_id in (*site["offsets"].values(), *site["odd_offsets"].values())):
+            full = full_offset_template(site["bits"], site["offsets"], site["odd_offsets"])
+            alternatives["d"] = full["ops"], full["out"]
         if len(alternatives) == 1:
             continue
         if any(

@@ -1,0 +1,117 @@
+{
+  "model": {
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "conditioned_sha256": "7e431703ea7f84db68467dd9228c71439fdf7cf4888f86c514fdbe196d058144",
+    "original_variables": 71133,
+    "original_constraints": 345127,
+    "conditioned_constraints": 345131,
+    "source_makespan_domain": [
+      878,
+      12027
+    ],
+    "conditioned_makespan": 882,
+    "deterministic_budget_per_arm": 32,
+    "ortools_version": "9.15.6755"
+  },
+  "default": {
+    "linearization_level": 1,
+    "status": "UNKNOWN",
+    "parameters": "random_seed: 0\nlog_search_progress: true\nmax_deterministic_time: 32\nlog_to_stdout: false\nnum_workers: 1",
+    "deterministic_time": 32.00518071160037,
+    "branches": 10492,
+    "conflicts": 7,
+    "binary_propagations": 429,
+    "integer_propagations": 9066612,
+    "restarts": 0,
+    "lp_iterations": 70910,
+    "presolve_reported_stages_deterministic_time": 1.1961122299999998,
+    "presolve_reported_stage_count": 51,
+    "deterministic_time_outside_logged_presolve_stages": 30.809068481600367,
+    "initial_fingerprint": "0x8c9d2f9b36366412",
+    "presolved_fingerprint": "0xe3ee24e5084a3e19",
+    "lp_cuts": 148,
+    "hint_events": [
+      "The solution hint is complete, but it is infeasible! we will try to repair it."
+    ],
+    "main_task_reported_deterministic_time": 30.81,
+    "presolve_reported_symmetry_deterministic_time": [
+      0.390148,
+      0.389315
+    ],
+    "later_reported_symmetry_deterministic_time": [
+      0.38928
+    ],
+    "hint_conflict_limit": 10
+  },
+  "disabled_lp": {
+    "linearization_level": 0,
+    "status": "UNKNOWN",
+    "parameters": "random_seed: 0\nlog_search_progress: true\nmax_deterministic_time: 32\nlinearization_level: 0\nlog_to_stdout: false\nnum_workers: 1",
+    "deterministic_time": 32.00008768458689,
+    "branches": 609052,
+    "conflicts": 337,
+    "binary_propagations": 253674,
+    "integer_propagations": 87474187,
+    "restarts": 4,
+    "lp_iterations": 0,
+    "presolve_reported_stages_deterministic_time": 1.1961122299999998,
+    "presolve_reported_stage_count": 51,
+    "deterministic_time_outside_logged_presolve_stages": 30.803975454586887,
+    "initial_fingerprint": "0x8c9d2f9b36366412",
+    "presolved_fingerprint": "0xe3ee24e5084a3e19",
+    "lp_cuts": 0,
+    "hint_events": [
+      "The solution hint is complete, but it is infeasible! we will try to repair it."
+    ],
+    "main_task_reported_deterministic_time": 30.8,
+    "presolve_reported_symmetry_deterministic_time": [
+      0.390148,
+      0.389315
+    ],
+    "later_reported_symmetry_deterministic_time": [
+      0.38928
+    ],
+    "hint_conflict_limit": 10
+  },
+  "stack_observations": {
+    "disabled_lp_samples_in_regular_search": 80,
+    "default_samples_in_lp_model_construction": 80,
+    "default_samples_in_hint_search": 84,
+    "default_hint_search_samples_in_solve_lp": 60,
+    "hint_limit_zero_samples_in_regular_search": 80,
+    "hint_limit_zero_regular_search_samples_in_solve_lp": 78
+  },
+  "hint_limit_zero": {
+    "hint_conflict_limit": 0,
+    "status": "UNKNOWN",
+    "parameters": "random_seed: 0\nlog_search_progress: true\nmax_deterministic_time: 32\nhint_conflict_limit: 0\nlog_to_stdout: true\nnum_workers: 1",
+    "deterministic_time": 32.004188685039495,
+    "branches": 53315,
+    "conflicts": 158,
+    "binary_propagations": 2499,
+    "integer_propagations": 55193878,
+    "restarts": 1,
+    "lp_iterations": 61056,
+    "presolve_reported_symmetry_deterministic_time": [
+      0.390148,
+      0.389315
+    ],
+    "later_reported_symmetry_deterministic_time": [
+      0.38928
+    ],
+    "presolve_reported_stages_deterministic_time": 1.1961122299999998,
+    "presolve_reported_stage_count": 51,
+    "deterministic_time_outside_logged_presolve_stages": 30.808076455039494,
+    "initial_fingerprint": "0x8c9d2f9b36366412",
+    "presolved_fingerprint": "0xe3ee24e5084a3e19",
+    "lp_cuts": 212,
+    "hint_events": [
+      "The solution hint is complete, but it is infeasible! we will try to repair it.",
+      "Starting subsolver 'main' hint search",
+      "Starting subsolver 'main' search"
+    ],
+    "main_task_reported_deterministic_time": 30.81,
+    "worker_load_probing_deterministic_time": 1.11243,
+    "linearization_level": 1
+  }
+}

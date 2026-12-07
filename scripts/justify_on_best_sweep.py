@@ -117,7 +117,9 @@ def build(options: dict, *, save_kernel: str | None = None) -> dict:
         raise AssertionError(f"dataflow replay failed: {command(options)}")
     emitted = sched["run_options"]
     values_only = indices_unobserved_after_build(emitted["values_only"], emitted.get("transform"), stats)
-    height, batch, rounds = opts.get("forest_height", 10), opts.get("batch_size", 256), opts["rounds"]
+    height, batch, rounds = (emitted[name] for name in ("forest_height", "batch_size", "rounds"))
+    if (height, batch, rounds) != (opts.get("forest_height", 10), opts.get("batch_size", 256), opts["rounds"]):
+        raise AssertionError(f"emitted shape does not match requested build: {command(options)}")
     if not validate_kernel(instrs, height, batch, rounds, 123, values_only=values_only):
         raise AssertionError(f"validation failed: {command(options)}")
     if save_kernel:

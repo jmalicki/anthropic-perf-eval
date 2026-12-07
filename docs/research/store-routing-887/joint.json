@@ -1,0 +1,1592 @@
+[
+  {
+    "replaced_R7": 0,
+    "retired_stores": 0,
+    "retained_engines": {
+      "alu": 9992,
+      "flow": 555,
+      "load": 1156,
+      "store": 1279,
+      "valu": 5162
+    },
+    "retained_lanes": 51288,
+    "window": {
+      "head": 1,
+      "tail": 1,
+      "work": 51280,
+      "capacity_per_tick": 60,
+      "lower_bound": 857
+    },
+    "frontiers": {
+      "5": {
+        "status": "OPTIMAL",
+        "minimum_groups": 22,
+        "capacity": 51480,
+        "witness": [
+          [
+            5,
+            10
+          ],
+          [
+            5,
+            11
+          ],
+          [
+            5,
+            12
+          ],
+          [
+            5,
+            13
+          ],
+          [
+            5,
+            14
+          ],
+          [
+            5,
+            15
+          ],
+          [
+            5,
+            16
+          ],
+          [
+            5,
+            17
+          ],
+          [
+            5,
+            18
+          ],
+          [
+            5,
+            19
+          ],
+          [
+            5,
+            20
+          ],
+          [
+            5,
+            21
+          ],
+          [
+            5,
+            22
+          ],
+          [
+            5,
+            23
+          ],
+          [
+            5,
+            24
+          ],
+          [
+            5,
+            25
+          ],
+          [
+            5,
+            26
+          ],
+          [
+            5,
+            27
+          ],
+          [
+            5,
+            28
+          ],
+          [
+            5,
+            29
+          ],
+          [
+            5,
+            30
+          ],
+          [
+            5,
+            31
+          ]
+        ],
+        "witness_certificate_lanes": 51475,
+        "witness_actual_interior_lanes": 51475,
+        "deterministic": 6.160399999999999e-05
+      },
+      "9": {
+        "status": "OPTIMAL",
+        "minimum_groups": 7,
+        "capacity": 51480,
+        "witness": [
+          [
+            9,
+            0
+          ],
+          [
+            9,
+            1
+          ],
+          [
+            9,
+            2
+          ],
+          [
+            9,
+            3
+          ],
+          [
+            9,
+            4
+          ],
+          [
+            9,
+            5
+          ],
+          [
+            9,
+            6
+          ]
+        ],
+        "witness_certificate_lanes": 51480,
+        "witness_actual_interior_lanes": 51480,
+        "deterministic": 1e-08
+      },
+      "either": {
+        "status": "OPTIMAL",
+        "minimum_groups": 39,
+        "capacity": 51480,
+        "witness": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            1
+          ],
+          [
+            5,
+            2
+          ],
+          [
+            5,
+            3
+          ],
+          [
+            5,
+            4
+          ],
+          [
+            5,
+            5
+          ],
+          [
+            5,
+            6
+          ],
+          [
+            5,
+            7
+          ],
+          [
+            5,
+            8
+          ],
+          [
+            5,
+            9
+          ],
+          [
+            5,
+            10
+          ],
+          [
+            5,
+            11
+          ],
+          [
+            5,
+            12
+          ],
+          [
+            5,
+            13
+          ],
+          [
+            5,
+            14
+          ],
+          [
+            5,
+            15
+          ],
+          [
+            5,
+            16
+          ],
+          [
+            5,
+            17
+          ],
+          [
+            5,
+            18
+          ],
+          [
+            5,
+            19
+          ],
+          [
+            5,
+            20
+          ],
+          [
+            5,
+            21
+          ],
+          [
+            5,
+            22
+          ],
+          [
+            5,
+            23
+          ],
+          [
+            5,
+            24
+          ],
+          [
+            5,
+            25
+          ],
+          [
+            5,
+            26
+          ],
+          [
+            5,
+            27
+          ],
+          [
+            5,
+            28
+          ],
+          [
+            5,
+            29
+          ],
+          [
+            5,
+            30
+          ],
+          [
+            5,
+            31
+          ],
+          [
+            9,
+            0
+          ],
+          [
+            9,
+            1
+          ],
+          [
+            9,
+            2
+          ],
+          [
+            9,
+            3
+          ],
+          [
+            9,
+            4
+          ],
+          [
+            9,
+            5
+          ],
+          [
+            9,
+            6
+          ]
+        ],
+        "witness_certificate_lanes": 51480,
+        "witness_actual_interior_lanes": 51480,
+        "deterministic": 0.0003961126
+      }
+    },
+    "available_STORE": 441,
+    "available_STORE_after_24_per_R5": -87,
+    "available_STORE_after_32_per_R5": -263
+  },
+  {
+    "replaced_R7": 3,
+    "retired_stores": 96,
+    "retained_engines": {
+      "alu": 9992,
+      "flow": 546,
+      "load": 1153,
+      "store": 1183,
+      "valu": 5162
+    },
+    "retained_lanes": 51288,
+    "window": {
+      "head": 1,
+      "tail": 1,
+      "work": 51280,
+      "capacity_per_tick": 60,
+      "lower_bound": 857
+    },
+    "frontiers": {
+      "5": {
+        "status": "OPTIMAL",
+        "minimum_groups": 22,
+        "capacity": 51480,
+        "witness": [
+          [
+            5,
+            10
+          ],
+          [
+            5,
+            11
+          ],
+          [
+            5,
+            12
+          ],
+          [
+            5,
+            13
+          ],
+          [
+            5,
+            14
+          ],
+          [
+            5,
+            15
+          ],
+          [
+            5,
+            16
+          ],
+          [
+            5,
+            17
+          ],
+          [
+            5,
+            18
+          ],
+          [
+            5,
+            19
+          ],
+          [
+            5,
+            20
+          ],
+          [
+            5,
+            21
+          ],
+          [
+            5,
+            22
+          ],
+          [
+            5,
+            23
+          ],
+          [
+            5,
+            24
+          ],
+          [
+            5,
+            25
+          ],
+          [
+            5,
+            26
+          ],
+          [
+            5,
+            27
+          ],
+          [
+            5,
+            28
+          ],
+          [
+            5,
+            29
+          ],
+          [
+            5,
+            30
+          ],
+          [
+            5,
+            31
+          ]
+        ],
+        "witness_certificate_lanes": 51475,
+        "witness_actual_interior_lanes": 51475,
+        "deterministic": 6.160399999999999e-05
+      },
+      "9": {
+        "status": "OPTIMAL",
+        "minimum_groups": 7,
+        "capacity": 51480,
+        "witness": [
+          [
+            9,
+            0
+          ],
+          [
+            9,
+            1
+          ],
+          [
+            9,
+            2
+          ],
+          [
+            9,
+            3
+          ],
+          [
+            9,
+            4
+          ],
+          [
+            9,
+            5
+          ],
+          [
+            9,
+            6
+          ]
+        ],
+        "witness_certificate_lanes": 51480,
+        "witness_actual_interior_lanes": 51480,
+        "deterministic": 1e-08
+      },
+      "either": {
+        "status": "OPTIMAL",
+        "minimum_groups": 39,
+        "capacity": 51480,
+        "witness": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            1
+          ],
+          [
+            5,
+            2
+          ],
+          [
+            5,
+            3
+          ],
+          [
+            5,
+            4
+          ],
+          [
+            5,
+            5
+          ],
+          [
+            5,
+            6
+          ],
+          [
+            5,
+            7
+          ],
+          [
+            5,
+            8
+          ],
+          [
+            5,
+            9
+          ],
+          [
+            5,
+            10
+          ],
+          [
+            5,
+            11
+          ],
+          [
+            5,
+            12
+          ],
+          [
+            5,
+            13
+          ],
+          [
+            5,
+            14
+          ],
+          [
+            5,
+            15
+          ],
+          [
+            5,
+            16
+          ],
+          [
+            5,
+            17
+          ],
+          [
+            5,
+            18
+          ],
+          [
+            5,
+            19
+          ],
+          [
+            5,
+            20
+          ],
+          [
+            5,
+            21
+          ],
+          [
+            5,
+            22
+          ],
+          [
+            5,
+            23
+          ],
+          [
+            5,
+            24
+          ],
+          [
+            5,
+            25
+          ],
+          [
+            5,
+            26
+          ],
+          [
+            5,
+            27
+          ],
+          [
+            5,
+            28
+          ],
+          [
+            5,
+            29
+          ],
+          [
+            5,
+            30
+          ],
+          [
+            5,
+            31
+          ],
+          [
+            9,
+            0
+          ],
+          [
+            9,
+            1
+          ],
+          [
+            9,
+            2
+          ],
+          [
+            9,
+            3
+          ],
+          [
+            9,
+            4
+          ],
+          [
+            9,
+            5
+          ],
+          [
+            9,
+            6
+          ]
+        ],
+        "witness_certificate_lanes": 51480,
+        "witness_actual_interior_lanes": 51480,
+        "deterministic": 0.0003961126
+      }
+    },
+    "available_STORE": 537,
+    "available_STORE_after_24_per_R5": 9,
+    "available_STORE_after_32_per_R5": -167
+  },
+  {
+    "replaced_R7": 7,
+    "retired_stores": 224,
+    "retained_engines": {
+      "alu": 9992,
+      "flow": 534,
+      "load": 1149,
+      "store": 1055,
+      "valu": 5162
+    },
+    "retained_lanes": 51288,
+    "window": {
+      "head": 1,
+      "tail": 1,
+      "work": 51280,
+      "capacity_per_tick": 60,
+      "lower_bound": 857
+    },
+    "frontiers": {
+      "5": {
+        "status": "OPTIMAL",
+        "minimum_groups": 22,
+        "capacity": 51480,
+        "witness": [
+          [
+            5,
+            10
+          ],
+          [
+            5,
+            11
+          ],
+          [
+            5,
+            12
+          ],
+          [
+            5,
+            13
+          ],
+          [
+            5,
+            14
+          ],
+          [
+            5,
+            15
+          ],
+          [
+            5,
+            16
+          ],
+          [
+            5,
+            17
+          ],
+          [
+            5,
+            18
+          ],
+          [
+            5,
+            19
+          ],
+          [
+            5,
+            20
+          ],
+          [
+            5,
+            21
+          ],
+          [
+            5,
+            22
+          ],
+          [
+            5,
+            23
+          ],
+          [
+            5,
+            24
+          ],
+          [
+            5,
+            25
+          ],
+          [
+            5,
+            26
+          ],
+          [
+            5,
+            27
+          ],
+          [
+            5,
+            28
+          ],
+          [
+            5,
+            29
+          ],
+          [
+            5,
+            30
+          ],
+          [
+            5,
+            31
+          ]
+        ],
+        "witness_certificate_lanes": 51475,
+        "witness_actual_interior_lanes": 51475,
+        "deterministic": 6.160399999999999e-05
+      },
+      "9": {
+        "status": "OPTIMAL",
+        "minimum_groups": 7,
+        "capacity": 51480,
+        "witness": [
+          [
+            9,
+            0
+          ],
+          [
+            9,
+            1
+          ],
+          [
+            9,
+            2
+          ],
+          [
+            9,
+            3
+          ],
+          [
+            9,
+            4
+          ],
+          [
+            9,
+            5
+          ],
+          [
+            9,
+            6
+          ]
+        ],
+        "witness_certificate_lanes": 51480,
+        "witness_actual_interior_lanes": 51480,
+        "deterministic": 1e-08
+      },
+      "either": {
+        "status": "OPTIMAL",
+        "minimum_groups": 39,
+        "capacity": 51480,
+        "witness": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            1
+          ],
+          [
+            5,
+            2
+          ],
+          [
+            5,
+            3
+          ],
+          [
+            5,
+            4
+          ],
+          [
+            5,
+            5
+          ],
+          [
+            5,
+            6
+          ],
+          [
+            5,
+            7
+          ],
+          [
+            5,
+            8
+          ],
+          [
+            5,
+            9
+          ],
+          [
+            5,
+            10
+          ],
+          [
+            5,
+            11
+          ],
+          [
+            5,
+            12
+          ],
+          [
+            5,
+            13
+          ],
+          [
+            5,
+            14
+          ],
+          [
+            5,
+            15
+          ],
+          [
+            5,
+            16
+          ],
+          [
+            5,
+            17
+          ],
+          [
+            5,
+            18
+          ],
+          [
+            5,
+            19
+          ],
+          [
+            5,
+            20
+          ],
+          [
+            5,
+            21
+          ],
+          [
+            5,
+            22
+          ],
+          [
+            5,
+            23
+          ],
+          [
+            5,
+            24
+          ],
+          [
+            5,
+            25
+          ],
+          [
+            5,
+            26
+          ],
+          [
+            5,
+            27
+          ],
+          [
+            5,
+            28
+          ],
+          [
+            5,
+            29
+          ],
+          [
+            5,
+            30
+          ],
+          [
+            5,
+            31
+          ],
+          [
+            9,
+            0
+          ],
+          [
+            9,
+            1
+          ],
+          [
+            9,
+            2
+          ],
+          [
+            9,
+            3
+          ],
+          [
+            9,
+            4
+          ],
+          [
+            9,
+            5
+          ],
+          [
+            9,
+            6
+          ]
+        ],
+        "witness_certificate_lanes": 51480,
+        "witness_actual_interior_lanes": 51480,
+        "deterministic": 0.0003961126
+      }
+    },
+    "available_STORE": 665,
+    "available_STORE_after_24_per_R5": 137,
+    "available_STORE_after_32_per_R5": -39
+  },
+  {
+    "replaced_R7": 9,
+    "retired_stores": 288,
+    "retained_engines": {
+      "alu": 9992,
+      "flow": 528,
+      "load": 1147,
+      "store": 991,
+      "valu": 5162
+    },
+    "retained_lanes": 51288,
+    "window": {
+      "head": 1,
+      "tail": 1,
+      "work": 51280,
+      "capacity_per_tick": 60,
+      "lower_bound": 857
+    },
+    "frontiers": {
+      "5": {
+        "status": "OPTIMAL",
+        "minimum_groups": 22,
+        "capacity": 51480,
+        "witness": [
+          [
+            5,
+            10
+          ],
+          [
+            5,
+            11
+          ],
+          [
+            5,
+            12
+          ],
+          [
+            5,
+            13
+          ],
+          [
+            5,
+            14
+          ],
+          [
+            5,
+            15
+          ],
+          [
+            5,
+            16
+          ],
+          [
+            5,
+            17
+          ],
+          [
+            5,
+            18
+          ],
+          [
+            5,
+            19
+          ],
+          [
+            5,
+            20
+          ],
+          [
+            5,
+            21
+          ],
+          [
+            5,
+            22
+          ],
+          [
+            5,
+            23
+          ],
+          [
+            5,
+            24
+          ],
+          [
+            5,
+            25
+          ],
+          [
+            5,
+            26
+          ],
+          [
+            5,
+            27
+          ],
+          [
+            5,
+            28
+          ],
+          [
+            5,
+            29
+          ],
+          [
+            5,
+            30
+          ],
+          [
+            5,
+            31
+          ]
+        ],
+        "witness_certificate_lanes": 51475,
+        "witness_actual_interior_lanes": 51475,
+        "deterministic": 6.160399999999999e-05
+      },
+      "9": {
+        "status": "OPTIMAL",
+        "minimum_groups": 7,
+        "capacity": 51480,
+        "witness": [
+          [
+            9,
+            0
+          ],
+          [
+            9,
+            1
+          ],
+          [
+            9,
+            2
+          ],
+          [
+            9,
+            3
+          ],
+          [
+            9,
+            4
+          ],
+          [
+            9,
+            5
+          ],
+          [
+            9,
+            6
+          ]
+        ],
+        "witness_certificate_lanes": 51480,
+        "witness_actual_interior_lanes": 51480,
+        "deterministic": 1e-08
+      },
+      "either": {
+        "status": "OPTIMAL",
+        "minimum_groups": 39,
+        "capacity": 51480,
+        "witness": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            1
+          ],
+          [
+            5,
+            2
+          ],
+          [
+            5,
+            3
+          ],
+          [
+            5,
+            4
+          ],
+          [
+            5,
+            5
+          ],
+          [
+            5,
+            6
+          ],
+          [
+            5,
+            7
+          ],
+          [
+            5,
+            8
+          ],
+          [
+            5,
+            9
+          ],
+          [
+            5,
+            10
+          ],
+          [
+            5,
+            11
+          ],
+          [
+            5,
+            12
+          ],
+          [
+            5,
+            13
+          ],
+          [
+            5,
+            14
+          ],
+          [
+            5,
+            15
+          ],
+          [
+            5,
+            16
+          ],
+          [
+            5,
+            17
+          ],
+          [
+            5,
+            18
+          ],
+          [
+            5,
+            19
+          ],
+          [
+            5,
+            20
+          ],
+          [
+            5,
+            21
+          ],
+          [
+            5,
+            22
+          ],
+          [
+            5,
+            23
+          ],
+          [
+            5,
+            24
+          ],
+          [
+            5,
+            25
+          ],
+          [
+            5,
+            26
+          ],
+          [
+            5,
+            27
+          ],
+          [
+            5,
+            28
+          ],
+          [
+            5,
+            29
+          ],
+          [
+            5,
+            30
+          ],
+          [
+            5,
+            31
+          ],
+          [
+            9,
+            0
+          ],
+          [
+            9,
+            1
+          ],
+          [
+            9,
+            2
+          ],
+          [
+            9,
+            3
+          ],
+          [
+            9,
+            4
+          ],
+          [
+            9,
+            5
+          ],
+          [
+            9,
+            6
+          ]
+        ],
+        "witness_certificate_lanes": 51480,
+        "witness_actual_interior_lanes": 51480,
+        "deterministic": 0.0003961126
+      }
+    },
+    "available_STORE": 729,
+    "available_STORE_after_24_per_R5": 201,
+    "available_STORE_after_32_per_R5": 25
+  },
+  {
+    "replaced_R7": 32,
+    "retired_stores": 1024,
+    "retained_engines": {
+      "alu": 9957,
+      "flow": 459,
+      "load": 1123,
+      "store": 255,
+      "valu": 5162
+    },
+    "retained_lanes": 51253,
+    "window": {
+      "head": 1,
+      "tail": 1,
+      "work": 51245,
+      "capacity_per_tick": 60,
+      "lower_bound": 857
+    },
+    "frontiers": {
+      "5": {
+        "status": "OPTIMAL",
+        "minimum_groups": 20,
+        "capacity": 51480,
+        "witness": [
+          [
+            5,
+            12
+          ],
+          [
+            5,
+            13
+          ],
+          [
+            5,
+            14
+          ],
+          [
+            5,
+            15
+          ],
+          [
+            5,
+            16
+          ],
+          [
+            5,
+            17
+          ],
+          [
+            5,
+            18
+          ],
+          [
+            5,
+            19
+          ],
+          [
+            5,
+            20
+          ],
+          [
+            5,
+            21
+          ],
+          [
+            5,
+            22
+          ],
+          [
+            5,
+            23
+          ],
+          [
+            5,
+            24
+          ],
+          [
+            5,
+            25
+          ],
+          [
+            5,
+            26
+          ],
+          [
+            5,
+            27
+          ],
+          [
+            5,
+            28
+          ],
+          [
+            5,
+            29
+          ],
+          [
+            5,
+            30
+          ],
+          [
+            5,
+            31
+          ]
+        ],
+        "witness_certificate_lanes": 51472,
+        "witness_actual_interior_lanes": 51472,
+        "deterministic": 7.2494e-05
+      },
+      "9": {
+        "status": "OPTIMAL",
+        "minimum_groups": 3,
+        "capacity": 51480,
+        "witness": [
+          [
+            9,
+            0
+          ],
+          [
+            9,
+            1
+          ],
+          [
+            9,
+            2
+          ]
+        ],
+        "witness_certificate_lanes": 51477,
+        "witness_actual_interior_lanes": 51477,
+        "deterministic": 1e-08
+      },
+      "either": {
+        "status": "OPTIMAL",
+        "minimum_groups": 35,
+        "capacity": 51480,
+        "witness": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            1
+          ],
+          [
+            5,
+            2
+          ],
+          [
+            5,
+            3
+          ],
+          [
+            5,
+            4
+          ],
+          [
+            5,
+            5
+          ],
+          [
+            5,
+            6
+          ],
+          [
+            5,
+            7
+          ],
+          [
+            5,
+            8
+          ],
+          [
+            5,
+            9
+          ],
+          [
+            5,
+            10
+          ],
+          [
+            5,
+            11
+          ],
+          [
+            5,
+            12
+          ],
+          [
+            5,
+            13
+          ],
+          [
+            5,
+            14
+          ],
+          [
+            5,
+            15
+          ],
+          [
+            5,
+            16
+          ],
+          [
+            5,
+            17
+          ],
+          [
+            5,
+            18
+          ],
+          [
+            5,
+            19
+          ],
+          [
+            5,
+            20
+          ],
+          [
+            5,
+            21
+          ],
+          [
+            5,
+            22
+          ],
+          [
+            5,
+            23
+          ],
+          [
+            5,
+            24
+          ],
+          [
+            5,
+            25
+          ],
+          [
+            5,
+            26
+          ],
+          [
+            5,
+            27
+          ],
+          [
+            5,
+            28
+          ],
+          [
+            5,
+            29
+          ],
+          [
+            5,
+            30
+          ],
+          [
+            5,
+            31
+          ],
+          [
+            9,
+            0
+          ],
+          [
+            9,
+            1
+          ],
+          [
+            9,
+            2
+          ]
+        ],
+        "witness_certificate_lanes": 51477,
+        "witness_actual_interior_lanes": 51477,
+        "deterministic": 0.00043361139999999984
+      }
+    },
+    "available_STORE": 1465,
+    "available_STORE_after_24_per_R5": 985,
+    "available_STORE_after_32_per_R5": 825
+  }
+]

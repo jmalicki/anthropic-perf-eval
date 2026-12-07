@@ -25,19 +25,28 @@ SHAPED = dict(
 )
 MIRRORED = dict(merge_hash_stages=True, index_form="mirrored")
 
-# Fields outside the original emission fingerprint: region tags, scheduled
-# cycles, and exported solver metadata.
-NOT_EMISSION = {"region", "cycle", "const_encodings", "select_result_latency", "select_fma_slot_offset"}
+# Fields outside the original emission fingerprint: region tags, scheduled cycles,
+# and metadata for alternate select and constant encodings.
+NOT_EMISSION = {
+    "region",
+    "cycle",
+    "const_encodings",
+    "vselect_only_deps",
+    "fma_only_deps",
+    "select_result_latency",
+    "select_fma_slot_offset",
+}
 
 # name -> (build options, sha256 prefix of the ssa_ops without NOT_EMISSION)
+# The default R4 and flow90 pins include the Boolean top predicates added in #474.
 MATRIX = {
     "r2_default": (dict(rounds=2), "85822d1d80955e7e"),
-    "r4_default": (dict(rounds=4), "988343cd32747388"),
+    "r4_default": (dict(rounds=4), "97720ebe7e435e63"),
     "r16_plan_flow90": (
         dict(
             rounds=16, **MIRRORED, **SHAPED, emission_plan=os.path.join(ROOT, "docs", "emission_plans", "flow90.json")
         ),
-        "3e1b14d2726bcc96",
+        "c97f16973aeb7bd3",
     ),
     "r16_zero_mobius": (dict(rounds=16, cached_select="mobius", prune_dead_index=True, **SHAPED), "235da91a3694ed01"),
 }

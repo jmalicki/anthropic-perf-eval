@@ -22,14 +22,32 @@ impl Pass for CpSatSchedulePass {
     }
 
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
-        let cpsat_pipeline_config = ctx
-            .config
-            .cpsat
-            .as_ref()
-            .ok_or_else(|| "CpSatSchedulePass requires cpsat config".to_string())?;
+        let cpsat_pipeline_config =
+            ctx.config.cpsat.as_ref().ok_or_else(|| "CpSatSchedulePass requires cpsat config".to_string())?;
 
         let enable_valu_shift = ctx.config.compiler.enable_valu_shift;
-        let scratch_budget = ctx.cpsat_scratch_budget();
+        // A cut sub-program's live-ins at declared addresses hold those words throughout, as
+        // address assignment reserves them (`fixed_vregs`): they come off the budget instead of
+        // entering the scratch model. (0 = no scratch constraint stays 0.)
+        let scratch_budget = match (&ctx.subprogram, ctx.cpsat_scratch_budget()) {
+            (Some(boundary), budget) if budget > 0 => {
+                budget.checked_sub(boundary.fixed_words()).filter(|&b| b > 0).ok_or_else(|| {
+                    format!(
+                        "sub-program: live-ins at fixed addresses take {} words, the scratch budget is {}",
+                        boundary.fixed_words(),
+                        budget
+                    )
+                })?
+            }
+            (_, budget) => budget,
+        };
+        let segment =
+            ctx.subprogram.as_ref().map(|boundary| boundary.segment_inputs(&ctx.ops, &ctx.vector_group_lanes));
+
+        let live_in_ready = ctx
+            .subprogram
+            .as_ref()
+            .map(|boundary| boundary.live_ins.iter().map(|(&value, info)| (value, info.ready)).collect());
 
         // Build CP-SAT config
         let mut cpsat_config = cpsat_pipeline_config.to_full_kernel_config(scratch_budget);
@@ -57,16 +75,10 @@ impl Pass for CpSatSchedulePass {
             .map(|(id, _)| *id)
             .filter(|id| op_ids.contains(id))
             .collect();
-        let select_hints = if select_hints_set.is_empty() {
-            None
-        } else {
-            Some(&select_hints_set)
-        };
+        let select_hints = if select_hints_set.is_empty() { None } else { Some(&select_hints_set) };
 
-        // Forced shifts
-        let forced_shifts = cpsat_pipeline_config.forced_shifts.as_ref();
-
-        let greedy_budget_exceeded = ctx.greedy_metrics.budget_exceeded;
+        let greedy_budget_exceeded =
+            ctx.greedy_metrics.budget_exceeded || (scratch_budget > 0 && ctx.greedy_metrics.peak_live > scratch_budget);
 
         // Reset cycles before CP-SAT
         for op in &mut ctx.ops {
@@ -74,16 +86,84 @@ impl Pass for CpSatSchedulePass {
         }
 
         let enable_cse = cpsat_pipeline_config.enable_cse_groups;
-        let cse_groups = if enable_cse {
-            build_cse_groups(&ctx.ops)
-        } else {
-            vec![]
-        };
-        let cse_groups_ref = if cse_groups.is_empty() {
-            None
-        } else {
-            Some(cse_groups.as_slice())
-        };
+        let mut cse_groups = if enable_cse { build_cse_groups(&ctx.ops) } else { vec![] };
+        if ctx.subprogram.is_none() && ctx.ops.iter().any(|op| op.parallel_mux_choice) {
+            let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            crate::kernel_builder::transform::collected_field_select::offer_groups(ctx, reserved);
+        }
+        if cpsat_config.tuning.gather_pack_choice && !cpsat_config.scratch_pools && ctx.subprogram.is_none() {
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = ctx.offer_gather_pack_choices(first_vreg)?;
+            ctx.transform_sites.push(("gather-pack-choice".into(), count));
+        }
+        if ctx.subprogram.is_none() && cse_groups.is_empty() {
+            crate::kernel_builder::transform::rematerialize::offer(
+                &ctx.ops,
+                &ctx.vector_group_lanes,
+                &mut ctx.vreg_count,
+                &mut ctx.alt_groups,
+                &cpsat_config,
+                greedy_budget_exceeded,
+            );
+        }
+        if cpsat_config.tuning.loaded_address_field_choice && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(ctx)?;
+            ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
+        }
+        if let Some(ordinal) = cpsat_config.tuning.packed_xor_choice {
+            if ctx.subprogram.is_none() {
+                crate::kernel_builder::transform::packed_xor_choice::offer(
+                    ctx,
+                    ordinal,
+                    &mut cse_groups,
+                    cpsat_config.select_choice_mode,
+                )?;
+                ctx.transform_sites.push(("packed-xor-choice".into(), 1));
+            }
+        }
+        if let Some(ordinal) = cpsat_config.tuning.packet_payload_choice {
+            if ctx.subprogram.is_none() {
+                let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+                crate::kernel_builder::transform::packet_payload_choice::offer(ctx, ordinal, first_vreg)?;
+                ctx.transform_sites.push(("packet-payload-choice".into(), 1));
+            }
+        }
+        if cpsat_config.tuning.unit_fma_choice && ctx.subprogram.is_none() {
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(ctx, first_vreg)?;
+            ctx.transform_sites.push(("unit-fma-choice".into(), count));
+        }
+        if cpsat_config.tuning.carrier_rebias && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::carrier_rebias::offer(ctx, &cse_groups, shift_hints)?;
+            ctx.transform_sites.push(("carrier-rebias".into(), count));
+        }
+        if cpsat_config.tuning.supplied_affine_select && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer(ctx, &cse_groups, shift_hints)?;
+            ctx.transform_sites.push(("supplied-affine-select".into(), count));
+        }
+        if cpsat_config.tuning.cursor_mask_choice && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer_cursor_masks(
+                ctx,
+                &cse_groups,
+                shift_hints,
+            )?;
+            ctx.transform_sites.push(("cursor-mask-choice".into(), count));
+        }
+        if cpsat_config.tuning.compact_child_staging && ctx.subprogram.is_none() && cse_groups.is_empty() {
+            let count = crate::kernel_builder::transform::child_staging::offer(ctx);
+            ctx.transform_sites.push(("compact-child-staging-choice".into(), count));
+        }
+        if cpsat_config.tuning.resident_scalar_const
+            && ctx.subprogram.is_none()
+            && cse_groups.is_empty()
+            && cpsat_config.const_choice_mode == crate::cpsat_scheduler::ConstChoiceMode::Optimize
+        {
+            let count = crate::kernel_builder::transform::resident_scalar_const::offer(ctx, &greedy_hints)?;
+            ctx.transform_sites.push(("resident-scalar-const".into(), count));
+        }
+        let cpsat_pipeline_config = ctx.config.cpsat.as_ref().expect("CP-SAT config");
+        let forced_shifts = cpsat_pipeline_config.forced_shifts.as_ref();
+        let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
         let const_add_imm_hints: std::collections::HashSet<usize> = ctx
             .greedy_decisions
             .const_choice_encoding
@@ -91,20 +171,53 @@ impl Pass for CpSatSchedulePass {
             .filter(|(_, e)| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
             .map(|(id, _)| *id)
             .collect();
-        let cpsat_result = schedule_ssa_cpsat(
+        // A cut with a fixed reference (`SubprogramSpec::fixed`): the window probe's all-fixed
+        // check, every op and encoding pinned to it, hinted with it, nothing to search.
+        let fixed_window = ctx.subprogram.as_ref().and_then(|b| b.fixed.as_ref()).map(|reference| {
+            crate::cpsat_scheduler::window::CpsatWindow {
+                start: 0,
+                len: 0,
+                fix_window_encodings: true,
+                reference: reference.clone(),
+                prune: false,
+            }
+        });
+        let (fixed_cycles, fixed_add_imm) = match &fixed_window {
+            Some(w) => {
+                cpsat_config.tuning.workers = 1;
+                let add_imm: HashSet<usize> = w
+                    .reference
+                    .const_choice_encoding
+                    .iter()
+                    .filter(|(_, e)| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
+                    .map(|(&id, _)| id)
+                    .collect();
+                (w.hint_cycles(), add_imm)
+            }
+            None => (Vec::new(), HashSet::new()),
+        };
+        let reference = fixed_window.as_ref().map(|w| &w.reference);
+        if ctx.subprogram.is_some() {
+            crate::cpsat_scheduler::window::LAST_SOLVE.set(None);
+        }
+        let mut cpsat_result = schedule_ssa_cpsat(
             &ctx.ops,
             cpsat_config,
             SsaCpsatHints {
-                greedy_hints: Some(&greedy_hints),
-                shift_hints,
+                greedy_hints: Some(if reference.is_some() { &fixed_cycles } else { &greedy_hints }),
+                shift_hints: reference.map(|r| &r.shifted_ops).or(shift_hints),
                 shifted_lane_cycle_hints: Some(&ctx.greedy_decisions.shifted_alu_cycles)
-                    .filter(|lanes| !lanes.is_empty()),
+                    .filter(|lanes| !lanes.is_empty() && reference.is_none()),
+                alu_lane_hints: reference.map(|r| &r.shifted_alu_cycles),
+                window: fixed_window.as_ref(),
                 forced_shifts,
-                select_choice_hints: select_hints,
-                const_add_imm_hints: Some(&const_add_imm_hints),
+                select_choice_hints: reference.map(|r| &r.select_fma_ops).or(select_hints),
+                const_add_imm_hints: Some(if reference.is_some() { &fixed_add_imm } else { &const_add_imm_hints }),
                 eliminate_vbroadcast_hints: None,
-                initial_live: None,
-                live_out_vregs: None,
+                initial_live: segment.as_ref().map(|(initial_live, _)| initial_live.as_slice()),
+                live_in_ready: live_in_ready.as_ref(),
+                issue_calendar: ctx.subprogram.as_ref().and_then(|b| b.issue_calendar.as_ref()),
+                live_out_vregs: segment.as_ref().map(|(_, live_out)| live_out).filter(|s| !s.is_empty()),
                 live_through_vregs: None,
                 cse_groups: cse_groups_ref,
                 vector_group_lanes: Some(&ctx.vector_group_lanes),
@@ -112,9 +225,20 @@ impl Pass for CpSatSchedulePass {
                 alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
                 ..Default::default()
             },
-            Some(!greedy_budget_exceeded),
+            // The greedy counts neither a cut's live-ins nor its live-outs past their last
+            // read: its schedule is not known to fit then.
+            Some(!greedy_budget_exceeded && ctx.subprogram.is_none()),
         )
-        .and_then(|o| o.ok_or_else(|| "CP-SAT scheduling failed".to_string()))?;
+        .and_then(|o| {
+            o.ok_or_else(|| {
+                if ctx.subprogram.is_some() {
+                    if let Some((stats, status)) = crate::cpsat_scheduler::window::LAST_SOLVE.take() {
+                        return subprogram_failure(fixed_window.is_some(), &stats, status);
+                    }
+                }
+                "CP-SAT scheduling failed".to_string()
+            })
+        })?;
 
         // Apply cycle assignments
         for (idx, op) in ctx.ops.iter_mut().enumerate() {
@@ -122,15 +246,22 @@ impl Pass for CpSatSchedulePass {
                 op.cycle = cpsat_result.cycle_assignments[idx];
             }
         }
-        // Alternative groups: splice in the chosen implementations.
-        crate::cpsat_scheduler::alt_groups::apply_resolution(
+        // Resolve the choice families against the same expanded operation list.
+        crate::cpsat_scheduler::vector_const_choice::apply_solver_result(
             &mut ctx.ops,
             &mut ctx.vreg_def,
             &ctx.alt_groups,
-            Some(&ctx.vector_group_lanes),
-            &cpsat_result.cycle_assignments,
-            cpsat_result.alt_resolution.as_ref(),
+            &ctx.vector_group_lanes,
+            ctx.zero_vreg,
+            &mut cse_groups,
+            &mut cpsat_result,
         )?;
+        // The offers describe pre-resolution operation IDs. A later pass
+        // must discover its alternatives against the resolved SSA.
+        if cpsat_result.alt_resolution.is_some() {
+            ctx.discard_unused_gather_pack_inputs();
+            ctx.alt_groups.clear();
+        }
 
         let cycles = cpsat_result.makespan;
 
@@ -141,9 +272,7 @@ impl Pass for CpSatSchedulePass {
             const_choice_encoding: cpsat_result.const_choice_encoding,
             shifted_alu_cycles: cpsat_result.shifted_alu_cycles.clone(),
             eliminated_vbroadcast_ops: cpsat_result.eliminated_vbroadcast_ops.clone(),
-            eliminated_vb_to_scalar_producer: cpsat_result
-                .eliminated_vb_to_scalar_producer
-                .clone(),
+            eliminated_vb_to_scalar_producer: cpsat_result.eliminated_vb_to_scalar_producer.clone(),
             select_sub_cycles: Default::default(),
             select_fma_cycles: Default::default(),
             cse_groups,
@@ -159,16 +288,21 @@ impl Pass for CpSatSchedulePass {
         };
 
         // Capture CP-SAT-specific extra results
-        // Indexed like `ctx.ops` (the resolved program when groups were offered)
-        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some() {
-            ctx.ops.iter().map(|op| op.cycle).collect()
-        } else {
-            cpsat_result.cycle_assignments.clone()
-        };
+        // Reindex cycles when a choice changed the program's operation list.
+        let ssa_cycle_assignments: Vec<i32> =
+            if cpsat_result.alt_resolution.is_some() || !cpsat_result.vector_const_resolution.absent_roots.is_empty() {
+                ctx.ops.iter().map(|op| op.cycle).collect()
+            } else {
+                cpsat_result.cycle_assignments.clone()
+            };
         let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx
             .ops
             .iter()
-            .map(|o| (o.id, o.dep_ids.iter().copied().collect()))
+            .map(|o| {
+                let on_fma = ctx.final_decisions.select_choice_encoding.get(&o.id)
+                    == Some(&crate::types::SelectChoiceEncoding::Fma);
+                (o.id, o.deps_of_chosen_form(on_fma).collect())
+            })
             .collect();
 
         ctx.cpsat_extra = Some(CpSatExtra {
@@ -178,26 +312,20 @@ impl Pass for CpSatSchedulePass {
             ssa_cycle_assignments,
             ssa_ops_bulk_move,
             lb_cycles: cpsat_result.lb_cycles,
+            lb_scope: cpsat_result.lb_cycles.map(|_| cpsat_result.lb_scope),
             cpsat_scratch_budget: Some(scratch_budget),
+            solve: cpsat_result.solve_stats.clone().map(|stats| (stats, cpsat_result.status)),
         });
 
         // Report choices
-        let const_total = ctx
-            .ops
-            .iter()
-            .filter(|o| o.opcode == Opcode::ConstChoice)
-            .count();
+        let const_total = ctx.ops.iter().filter(|o| o.opcode == Opcode::ConstChoice).count();
         let const_add_imm = ctx
             .final_decisions
             .const_choice_encoding
             .values()
             .filter(|e| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
             .count();
-        let select_total = ctx
-            .ops
-            .iter()
-            .filter(|o| o.opcode == Opcode::SelectChoice)
-            .count();
+        let select_total = ctx.ops.iter().filter(|o| o.opcode == Opcode::SelectChoice).count();
         let select_fma = ctx
             .final_decisions
             .select_choice_encoding
@@ -215,5 +343,46 @@ impl Pass for CpSatSchedulePass {
             select_fma,
             select_total.saturating_sub(select_fma),
         ))
+    }
+}
+
+fn subprogram_failure(
+    fixed: bool,
+    stats: &crate::cpsat_scheduler::window::WindowSolveStats,
+    status: crate::cpsat_scheduler::CpsatStatus,
+) -> String {
+    use crate::cpsat_scheduler::CpsatStatus;
+
+    let outcome = match (fixed, status) {
+        (true, CpsatStatus::Infeasible) => "fixed reference: infeasible in this CP-SAT model",
+        (true, CpsatStatus::Unknown) => "fixed reference: validation incomplete",
+        (false, CpsatStatus::Unknown) => "subprogram: search incomplete",
+        _ => "subprogram: CP-SAT scheduling failed",
+    };
+    format!("{outcome} ({status:?}, {}, {} deterministic time consumed)", stats.stop, stats.deterministic_time)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cpsat_scheduler::{window::WindowSolveStats, CpsatStatus};
+
+    #[test]
+    fn fixed_reference_timeout_is_incomplete() {
+        let mut stats = WindowSolveStats {
+            num_variables: 0,
+            num_constraints: 0,
+            wall_secs: 1.0,
+            deterministic_time: 0.125,
+            stop: "wall-clock backstop".into(),
+            issue_hint: None,
+        };
+        let timeout = subprogram_failure(true, &stats, CpsatStatus::Unknown);
+        assert!(
+            timeout.contains("validation incomplete (Unknown, wall-clock backstop, 0.125 deterministic time consumed)")
+        );
+        assert!(!timeout.contains("infeasible"));
+        stats.stop = "proved".into();
+        assert!(subprogram_failure(true, &stats, CpsatStatus::Infeasible).contains("infeasible"));
     }
 }

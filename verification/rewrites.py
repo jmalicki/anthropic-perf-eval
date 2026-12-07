@@ -690,14 +690,17 @@ def check_mobius_select_needs_boolean(ctx=None) -> tuple[str, str, float, dict]:
     return ("R14-mobius-select-needs-boolean", str(solver.check()), 0.0, _stats(solver))
 
 
-def extract_bits(n, count: int):
-    """The `count` older bits from n = b_0 .. b_(count-1) in binary, as emit_select_bits does:
-    AND 1 and shift right for all but the top bit, which is what remains."""
+def _top_index_predicate(word):
+    return If(ULT(_const(1), word), _const(1), _const(0))
+
+
+def extract_bits(n, count: int, *, compare_top: bool):
+    """The older bits extracted by masking, shifting, and comparing the top fragment."""
     bits = [None] * count
     cur = n
     for k in range(count - 1, 0, -1):
         bits[k] = cur & _const(1)
-        cur = LShR(cur, 1)
+        cur = _top_index_predicate(cur) if k == 1 and compare_top else LShR(cur, 1)
     bits[0] = cur
     return bits
 
@@ -706,25 +709,29 @@ def check_bits_from_index(ctx=None) -> tuple[str, str, float, dict]:
     """R15: the older branch bits can be read back from the index (1 to 3 bits).
 
     With n = b_0 .. b_(k-1) in binary (the mirrored index after k rounds, R9), AND/shift
-    extraction returns exactly those bits; the top bit needs no AND because n < 2^k (R11).
-    A zero-based index is mirrored first: n = L - idx (R10).
+    extraction returns exactly those bits. A zero-based index is mirrored first (R10).
+    The comparison replacing the last shift also preserves the original nonzero test
+    for unrestricted words.
     """
-    violations = []
+    word = _bv("top_index_fragment")
+    shifted = LShR(word, 1)
+    violations = [_top_index_predicate(word) != If(shifted != 0, _const(1), _const(0))]
     for count in range(1, MAX_CACHED_DEPTH):
         bits, boolean = _bit_vars(count)
         n = _position(bits)
-        extracted = extract_bits(n, count)
-        violations.append(And(boolean, Or(*[e != b for e, b in zip(extracted, bits, strict=True)])))
         idx = _const(level_last_index(count)) - n
-        from_zero_based = extract_bits(_const(level_last_index(count)) - idx, count)
-        violations.append(And(boolean, Or(*[e != b for e, b in zip(from_zero_based, bits, strict=True)])))
+        for compare_top in (False, True):
+            extracted = extract_bits(n, count, compare_top=compare_top)
+            violations.append(And(boolean, Or(*[e != b for e, b in zip(extracted, bits, strict=True)])))
+            from_zero_based = extract_bits(_const(level_last_index(count)) - idx, count, compare_top=compare_top)
+            violations.append(And(boolean, Or(*[e != b for e, b in zip(from_zero_based, bits, strict=True)])))
     return _refute("R15-bits-from-index", *violations, ctx=ctx)
 
 
 def check_bits_from_index_needs_range(ctx=None) -> tuple[str, str, float, dict]:
     """R15-needs-range: for n >= 2^k the unmasked top "bit" is not 0 or 1 (SAT)."""
     n = _bv("n")
-    top = extract_bits(n, 2)[0]
+    top = LShR(n, 1)
     solver = _solver(ctx)
     solver.add(And(top != _const(0), top != _const(1)))
     return ("R15-bits-from-index-needs-range", str(solver.check()), 0.0, _stats(solver))
@@ -1193,7 +1200,7 @@ def check_select_forms(ctx=None) -> tuple[str, str, float, dict]:
     select(c, t, t) = t for every c; for cond in {0, 1}, multiply_add(cond, d, f) =
     select(cond, f + d, f) (R4 with t = f + d, R5) and cond * d = select(cond, d, 0).
     A select over constants is f + c * (t - f) when c is a bit.
-    For two bits c and f, the shifted path is select(c, select(f, 3, 2), f).
+    For Boolean c and f, c*d + f selects between f and one of the consecutive words d, d+1.
     """
     c, t, f, d = _bv("c"), _bv("t"), _bv("f"), _bv("d")
     tt, tf, ft, ff = map(_bv, ("tt", "tf", "ft", "ff"))
@@ -1211,7 +1218,7 @@ def check_select_forms(ctx=None) -> tuple[str, str, float, dict]:
         And(boolean, Or(d == _const(0), d == _const(1)), tt - tf == ft - ff,
             ff + c * (tf - ff) + d * (ft - ff) != sel(c, sel(d, tt, tf), sel(d, ft, ff))),
         And(boolean, Or(f == _const(0), f == _const(1)),
-            _const(2) * c + f != sel(c, sel(f, _const(3), _const(2)), f)),
+            d * c + f != sel(c, sel(f, d + _const(1), d), f)),
         ctx=ctx,
     )
 
@@ -1452,6 +1459,39 @@ def check_stored_pointer_bound_needs_covering_store(ctx=None) -> tuple[str, str,
 
 
 # =============================================================================
+# R38: bilinear record address (packet_setup.rs BilinearPlacement, chain part C). Setup places
+# the level-d record of node n at off + w (g - F) + s[left(c)] (left(n) - 2), with c = (n-1)/2
+# its parent, g = (c-1)/2 its grandparent, F the first index of level d-2 and left(x) = x odd.
+# The emitter computes FMA(select(b, s1, s0), lazy | !1, p) from the grandparent's record
+# address p = off + w (g - F), the branch bits b, b' (1 on the left) and b' = lazy & 1.
+# =============================================================================
+
+
+def check_bilinear_record_address(ctx=None) -> tuple[str, str, float, dict]:
+    """R38: recover the grandparent index and both branch bits from the heap addresses.
+
+    Setup and emission then apply the same address formula to these equal operands.
+    The signed lazy offset identity holds in the machine's 32-bit ring, so the
+    multiply-add equality also holds across wraparound.
+    """
+    g, b, b2 = (Int(name, ctx=ctx) for name in ("g", "b", "b2"))
+    c = 2 * g + 2 - b
+    n = 2 * c + 2 - b2
+    parent = (n - 1) / 2
+    grand = (parent - 1) / 2
+    pre = And(g >= 0, Or(b == 0, b == 1), Or(b2 == 0, b2 == 1))
+    # Prove equality of the operands before multiplying them by the symbolic
+    # stride. Index recovery and parity are linear integer arithmetic.
+    wrong_operands = Or(grand != g, parent % 2 != b, n % 2 != b2)
+    lazy = BitVec("lazy", WIDTH, ctx=ctx)
+    signed = lazy | BitVecVal(~1 & 0xFFFFFFFF, WIDTH, ctx=ctx)
+    return _refute("R38-bilinear-record-address",
+                   And(pre, wrong_operands),
+                   signed != (lazy & 1) - 2,
+                   ctx=ctx)
+
+
+# =============================================================================
 # R39: chained grandchild address (packet_setup.rs PacketRecord::continue_pointer, part B of
 # docs/research/chain-layout-plan.md). Heap-ordered 4-word records at heap offset h put level-d
 # node m (first index F = 2^d - 1) at p = fp + h + 4 (m - F). With path bits b (at m) and b'
@@ -1501,7 +1541,53 @@ def check_chain_grandchild_address_needs_stride_four(ctx=None) -> tuple[str, str
     return ("R39-chain-grandchild-address-needs-stride-four", str(solver.check()), 0.0, _stats(solver))
 
 
+# =============================================================================
+# R40: a delta SelectChoice's multiply-add form needs no read of its true arm
+# =============================================================================
+
+
+def check_delta_select_fma_form(ctx=None) -> tuple[str, str, float, dict]:
+    """R40 (class: every SelectChoice with a precomputed delta, all 32-bit words): the emitter
+    defines the true arm as t = f + delta (`emit_select_choice_shared_delta` asserts it), so for
+    a 0/1 condition c the multiply-add form c * delta + f equals select(c, t, f). The form's value
+    is a function of (c, delta, f) only: it never needs t, so its dependencies and reads are the
+    delta's and the false arm's, not the true arm's (the scheduler's per-form edges,
+    `SsaOp::vselect_only_deps` / `fma_only_deps`)."""
+    c, f, delta = _bv("c"), _bv("f"), _bv("delta")
+    t = f + delta
+    boolean = Or(c == _const(0), c == _const(1))
+    return _refute("R40-delta-select-fma-form", And(boolean, c * delta + f != If(c == _const(1), t, f)), ctx=ctx)
+
+
+def check_delta_select_fma_form_needs_boolean(ctx=None) -> tuple[str, str, float, dict]:
+    """Negative: with a condition that is not 0/1 the forms differ (SAT)."""
+    c, f, delta = _bv("c"), _bv("f"), _bv("delta")
+    solver = Solver(ctx=ctx)
+    solver.add(c * delta + f != If(c == _const(1), f + delta, f))
+    return ("R40-delta-select-fma-form-needs-boolean", str(solver.check()), 0.0, _stats(solver))
+
+
+def check_signed_mask_record_bounds(ctx=None) -> tuple[str, str, float, dict]:
+    """An arbitrary word OR a sign-set mask stays in its signed interval.
+
+    For the four-field record, the two finite signed factors produce four
+    possible displacements modulo the machine word. The R3 row varies
+    independently across its eight admitted values.
+    """
+    x, mask, pred, row = (_bv(name) for name in ("x", "mask", "pred", "row"))
+    masked = x | mask
+    bit = pred & _const(1)
+    multiplier = x | _const(-2)
+    bias = bit * _const(112) + _const(-56)
+    offset = _const(112) + _const(7) * row + bias * multiplier
+    return _refute("signed-mask-record-bounds",
+                   And(mask < 0, Or(masked < mask, masked >= 0)),
+                   And(ULT(row, _const(8)), Or(ULT(_const(273), offset), URem(offset, _const(7)) != 0)),
+                   ctx=ctx)
+
+
 REWRITE_CHECKS = [
+    ("signed-mask-record-bounds", "Signed mask range and relative record offsets", check_signed_mask_record_bounds),
     ("R1-hash-fma-fusion", "Hash stages 0/2/4 equal one multiply_add", check_hash_fma_fusion),
     ("R2-stage5-xor-deferral", "Stage-5 constant deferred into the next round's node XOR", check_stage5_xor_deferral),
     ("R3-branch-offset", "Branch on the optimised-form value picks the reference child", check_branch_offset_on_optimised_value),
@@ -1550,9 +1636,12 @@ REWRITE_CHECKS = [
     ("R29-bilinear-two-bit-step-needs-distinct-strides", "With s1 = 2*s0 two records collide (SAT)", check_bilinear_two_bit_step_needs_distinct_strides),
     ("R34-bilinear-table-non-overlap", "The 864 shared D3/D5 record table: 40 records pairwise disjoint", check_bilinear_table_non_overlap),
     ("R34-bilinear-table-needs-spacing", "With D5 strides (4, 8) records collide (SAT)", check_bilinear_table_needs_spacing),
+    ("R38-bilinear-record-address", "Bilinear record: FMA(select(b, s1, s0), lazy | !1, p) equals the setup placement", check_bilinear_record_address),
     ("R39-chain-grandchild-address", "Heap-ordered 4-word records: p - 2b - b' + (6 - h + 4F - lane) = forest_p + grandchild - lane", check_chain_grandchild_address),
     ("R39-chain-table-below-d9", "Tree-resident D7 records at heap 0 write below 511 except the written-back pad 511", check_chain_table_below_d9),
     ("R39-chain-grandchild-address-needs-stride-four", "At a 3-word stride the offset depends on the node (SAT)", check_chain_grandchild_address_needs_stride_four),
+    ("R40-delta-select-fma-form", "Delta select: c * delta + f = select(c, f + delta, f) for 0/1 c (the FMA form needs no true arm)", check_delta_select_fma_form),
+    ("R40-delta-select-fma-form-needs-boolean", "A condition that is not 0/1 separates the forms (SAT)", check_delta_select_fma_form_needs_boolean),
     ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
     ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
     ("R27-xor-pair-cancel", "(x ^ k) ^ (y ^ k) = x ^ y, also through a broadcast of a scalar XOR", check_xor_pair_cancel),
@@ -1597,6 +1686,7 @@ EXPECT_SAT = {
     "R33-precondition-satisfiable",
     "R37-stored-pointer-needs-covering-store",
     "R39-chain-grandchild-address-needs-stride-four",
+    "R40-delta-select-fma-form-needs-boolean",
 }
 
 

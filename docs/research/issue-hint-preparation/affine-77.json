@@ -1,0 +1,22 @@
+{
+  "model_sha256": "8a292626f36e3896141708672d5969f200f23549c2bb40b1cf3dddcaeeb31894",
+  "cutoff": 77,
+  "issue_clocks": 535,
+  "projection": "UNKNOWN",
+  "completion": null,
+  "preparation_dtime": 0.7500200994216017,
+  "direct": {
+    "status": "FEASIBLE",
+    "makespan": 109.0,
+    "bound": 70.0,
+    "dtime": 2.00003076332433,
+    "branches": 43366
+  },
+  "prepared": {
+    "status": "FEASIBLE",
+    "makespan": 109.0,
+    "bound": 70.0,
+    "dtime": 1.252257915684867,
+    "branches": 29797
+  }
+}

@@ -1,0 +1,1024 @@
+{
+  "greedy": {
+    "single": "36117aa9a73748cf9aa93ee5120ecf0f28a45e6c3647b71df8a6895b43147e8c",
+    "single-select": "f568cd29f9ae31dd05cf01ea6650ca133d221ceaabfba5ed43c2b2d5837e10ad",
+    "four": "ad4907da588b1eb39d4f0b0e222da273a324780a4ab6f5c69d7074d4f9d8477a",
+    "half": "43ff36d4c19ceadcd3676b2fc640170e94eea7137ea46e5ba3ea9441a89e4a68",
+    "bank": "5720d81345948e0906f9c2f2ac804b11c687cafcd906d7224e4579dc0b48514c",
+    "pitch-three-half-bias": "3cd0c2840af523593a0a3fb28dff38c346dfb96458d36ad0d9f44a19a1aba9a2",
+    "pitch-three-full-bias": "9b1187150f36177390ca58b281dc255bfb661d42f67086024414b23cb2a8bb17",
+    "pitch-four": "e2394cd3a061df8407a87e9487a8830bb2b3a2619b35cbefbd16b5960629bab7",
+    "pitch-four-half-bias": "58b9a2ea7bcb84a1494705d7418a38011a2439939d05f4512f69d7dd60fc2a32",
+    "pitch-four-full-bias": "da2c4d69cb13e2aeeae23e763435cd69de2467ff18be87acc30e08945565863c"
+  },
+  "digit_choice_endpoint": {
+    "source": "relative stored pointer",
+    "sha256": "e42be372725d61ad8cfcff7e16d6165c965e3061fbc4306cd7f82ecc2b722eb2",
+    "source_domain_floor": 876,
+    "horizon_cap": 12381,
+    "switches": 3817,
+    "balanced_intervals": 40190,
+    "core_mass": 52501,
+    "lag_rows": {
+      "guarded": 128,
+      "unconditional": 1280
+    },
+    "launch": [
+      {
+        "source_sha256": "e42be372725d61ad8cfcff7e16d6165c965e3061fbc4306cd7f82ecc2b722eb2",
+        "horizon": 12381,
+        "width": 1,
+        "constraint_counts": {
+          "bool_or": 258,
+          "linear": 397
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 8,
+        "minimum_idle": 52,
+        "feasible": 8,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.000379462,
+        "branches": 0,
+        "conflicts": 0
+      },
+      {
+        "source_sha256": "e42be372725d61ad8cfcff7e16d6165c965e3061fbc4306cd7f82ecc2b722eb2",
+        "horizon": 12381,
+        "width": 2,
+        "constraint_counts": {
+          "bool_or": 258,
+          "linear": 397
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 40,
+        "minimum_idle": 80,
+        "feasible": 40,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.0035538239610983847,
+        "branches": 357,
+        "conflicts": 3
+      },
+      {
+        "source_sha256": "e42be372725d61ad8cfcff7e16d6165c965e3061fbc4306cd7f82ecc2b722eb2",
+        "horizon": 12381,
+        "width": 3,
+        "constraint_counts": {
+          "bool_or": 258,
+          "linear": 397
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 80,
+        "minimum_idle": 100,
+        "feasible": 80,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.10998538143825867,
+        "branches": 15232,
+        "conflicts": 46
+      }
+    ],
+    "late_intervals": 1162,
+    "excluded_by_choice": 288,
+    "unowned_intervals": 10,
+    "unowned_credit": 16,
+    "per_choice_improved_clocks": {
+      "alt_one_0": 9,
+      "alt_one_1": 9,
+      "alt_one_2": 9,
+      "alt_one_3": 9,
+      "alt_one_4": 9,
+      "alt_one_5": 9,
+      "alt_one_6": 9,
+      "alt_one_7": 9,
+      "alt_one_8": 9,
+      "alt_one_9": 9,
+      "alt_one_10": 9,
+      "alt_one_11": 9,
+      "alt_one_12": 9,
+      "alt_one_13": 9,
+      "alt_one_14": 9,
+      "alt_one_15": 9,
+      "alt_one_16": 9,
+      "alt_one_17": 9,
+      "alt_one_18": 9,
+      "alt_one_19": 9,
+      "alt_one_20": 9,
+      "alt_one_21": 9,
+      "alt_one_22": 9,
+      "alt_one_23": 9,
+      "alt_one_24": 9,
+      "alt_one_25": 9,
+      "alt_one_26": 9,
+      "alt_one_27": 9,
+      "alt_one_28": 9,
+      "alt_one_29": 9,
+      "alt_one_30": 9,
+      "alt_one_31": 9,
+      "alt_one_32": 0,
+      "alt_one_33": 0
+    },
+    "owned_intervals": 864,
+    "drain_upper_by_store_tick": [
+      16,
+      48
+    ],
+    "capacity_rhs": 52701,
+    "unconditional_floor": 879
+  },
+  "digit_choice": {
+    "model_sha256": "e42be372725d61ad8cfcff7e16d6165c965e3061fbc4306cd7f82ecc2b722eb2",
+    "arms": {
+      "calendar": {
+        "cycles": 887,
+        "cap": 887,
+        "pins": 22530,
+        "candidates": 32,
+        "selected": [],
+        "upper_bound": -0.0,
+        "status": "OPTIMAL",
+        "budget": 2.0,
+        "deterministic_time": 0.003235698999999998,
+        "flow_changes": {
+          "retained": 814,
+          "retimed": 0,
+          "moved_over_one": 0,
+          "earliest_delta": 0,
+          "latest_delta": 0,
+          "added_ticks": [],
+          "removed_ticks": []
+        },
+        "assignment_sha256": "7f6a73cd26b520403d4da2fb6d51be6a7528f60a76dbe2f41adc82d10d0957d8"
+      },
+      "calendar-flow-1": {
+        "flow_slack": 1,
+        "mobile_flow": 812,
+        "cycles": 887,
+        "cap": 887,
+        "pins": 21718,
+        "candidates": 32,
+        "selected": [],
+        "upper_bound": -0.0,
+        "status": "OPTIMAL",
+        "budget": 2.0,
+        "deterministic_time": 0.0074581199999989856,
+        "flow_changes": {
+          "retained": 814,
+          "retimed": 0,
+          "moved_over_one": 0,
+          "earliest_delta": 0,
+          "latest_delta": 0,
+          "added_ticks": [],
+          "removed_ticks": []
+        },
+        "assignment_sha256": "39d08c7723b3b737346cd458b9aeed594f852422e060294362eb5d7b47494c5d"
+      },
+      "calendar-flow-887": {
+        "flow_slack": 887,
+        "mobile_flow": 812,
+        "cycles": 887,
+        "cap": 887,
+        "pins": 21718,
+        "candidates": 32,
+        "selected": [
+          25
+        ],
+        "upper_bound": 10.0,
+        "status": "FEASIBLE",
+        "budget": 2.0,
+        "deterministic_time": 2.000282255510224,
+        "flow_changes": {
+          "retained": 814,
+          "retimed": 1,
+          "moved_over_one": 1,
+          "earliest_delta": 0,
+          "latest_delta": 9,
+          "added_ticks": [
+            658,
+            659
+          ],
+          "removed_ticks": []
+        },
+        "assignment_sha256": "17e56162eee7db8ef74f669425d31cde258af4618f65d3d368be4010474a926a",
+        "physical_tape": "a7222827f64bbf34fca1e51db6fc9af707063f8d23f434921f1ccdb0d188ef3d"
+      },
+      "calendar-flow-887-mode-first": {
+        "flow_slack": 887,
+        "mode_first": true,
+        "mobile_flow": 812,
+        "cycles": 887,
+        "cap": 887,
+        "pins": 21718,
+        "candidates": 32,
+        "selected": [
+          10,
+          13,
+          17,
+          18,
+          19,
+          20,
+          24,
+          25,
+          27,
+          29
+        ],
+        "flow_changes": {
+          "retained": 814,
+          "retimed": 382,
+          "moved_over_one": 293,
+          "earliest_delta": -49,
+          "latest_delta": 21,
+          "added_ticks": [
+            207,
+            208,
+            359,
+            360,
+            433,
+            434,
+            453,
+            454,
+            478,
+            479,
+            497,
+            498,
+            622,
+            623,
+            658,
+            659,
+            704,
+            705,
+            746,
+            747
+          ],
+          "removed_ticks": []
+        },
+        "upper_bound": 10.0,
+        "status": "OPTIMAL",
+        "budget": 2.0,
+        "deterministic_time": 0.26122425574697583,
+        "assignment_sha256": "f0922deeb06ab12ad1a1be45b2f8d2ddb06e7ab1d9f2cdf38fe126f37e3c4b3a",
+        "physical_tape": "35681768aef6e0f9a51f4077210bf88b6fe0c88a2cd46acbfedbd6810afe39ab"
+      },
+      "calendar-flow-887-warm": {
+        "flow_slack": 887,
+        "mobile_flow": 812,
+        "cycles": 887,
+        "cap": 887,
+        "pins": 21718,
+        "candidates": 32,
+        "selected": [
+          17,
+          25
+        ],
+        "upper_bound": 10.0,
+        "status": "FEASIBLE",
+        "budget": 8.0,
+        "deterministic_time": 8.000441264609869,
+        "flow_changes": {
+          "retained": 814,
+          "retimed": 3,
+          "moved_over_one": 3,
+          "earliest_delta": 0,
+          "latest_delta": 9,
+          "added_ticks": [
+            433,
+            434,
+            658,
+            659
+          ],
+          "removed_ticks": []
+        },
+        "assignment_sha256": "7622e7648c2d82078aa6d8519c27a0c858ec152909cfee277b7f24ffb90cddf8"
+      },
+      "charged": {
+        "budget": 2,
+        "cycles": 887.0,
+        "bound": 879.0,
+        "status": "FEASIBLE",
+        "selected": [],
+        "deterministic_time": 2.0891382613641345,
+        "optional_lanes": 2576,
+        "optional_literals": 322,
+        "assignment_sha256": "5306fe399c4200565c976b8ada5025a04a4bc4b952dffe0b7f21cdfb0a39b424",
+        "physical_tape": "36117aa9a73748cf9aa93ee5120ecf0f28a45e6c3647b71df8a6895b43147e8c"
+      },
+      "endpoint": {
+        "budget": 2,
+        "cycles": 887.0,
+        "bound": 879.0,
+        "status": "FEASIBLE",
+        "selected": [],
+        "deterministic_time": 2.0843421643638176,
+        "optional_lanes": 2576,
+        "optional_literals": 322,
+        "assignment_sha256": "5306fe399c4200565c976b8ada5025a04a4bc4b952dffe0b7f21cdfb0a39b424",
+        "physical_tape": "36117aa9a73748cf9aa93ee5120ecf0f28a45e6c3647b71df8a6895b43147e8c"
+      },
+      "forced": {
+        "groups": 34,
+        "budget": 2.0,
+        "status": "UNKNOWN",
+        "cycles": null,
+        "bound": 876.0,
+        "branches": 8548,
+        "deterministic_time": 2.0010187314619867,
+        "selected": null
+      },
+      "full-mixed-automatic": {
+        "budget": 2.0,
+        "cycles": 887.0,
+        "bound": 876.0,
+        "status": "FEASIBLE",
+        "selected": [
+          10,
+          13,
+          17,
+          18,
+          19,
+          20,
+          24,
+          25,
+          27,
+          29
+        ],
+        "branches": 9228,
+        "deterministic_time": 2.0843416053638175,
+        "assignment_sha256": "f0922deeb06ab12ad1a1be45b2f8d2ddb06e7ab1d9f2cdf38fe126f37e3c4b3a",
+        "physical_tape": "35681768aef6e0f9a51f4077210bf88b6fe0c88a2cd46acbfedbd6810afe39ab"
+      },
+      "full-mixed-mode-first": {
+        "budget": 2.0,
+        "cycles": 887.0,
+        "bound": 876.0,
+        "status": "FEASIBLE",
+        "selected": [
+          10,
+          13,
+          17,
+          18,
+          19,
+          20,
+          24,
+          25,
+          27,
+          29
+        ],
+        "branches": 9228,
+        "deterministic_time": 2.509521071592723,
+        "assignment_sha256": "f0922deeb06ab12ad1a1be45b2f8d2ddb06e7ab1d9f2cdf38fe126f37e3c4b3a",
+        "physical_tape": "35681768aef6e0f9a51f4077210bf88b6fe0c88a2cd46acbfedbd6810afe39ab"
+      },
+      "full-original-mode-first": {
+        "budget": 2.0,
+        "cycles": 887.0,
+        "bound": 876.0,
+        "status": "FEASIBLE",
+        "selected": [],
+        "branches": 9228,
+        "deterministic_time": 2.509521071592723,
+        "assignment_sha256": "5306fe399c4200565c976b8ada5025a04a4bc4b952dffe0b7f21cdfb0a39b424",
+        "physical_tape": "36117aa9a73748cf9aa93ee5120ecf0f28a45e6c3647b71df8a6895b43147e8c"
+      },
+      "open": {
+        "groups": 34,
+        "budget": 2.0,
+        "status": "FEASIBLE",
+        "cycles": 887.0,
+        "bound": 876.0,
+        "branches": 9228,
+        "deterministic_time": 2.0843416053638175,
+        "selected": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "assignment_sha256": "5306fe399c4200565c976b8ada5025a04a4bc4b952dffe0b7f21cdfb0a39b424",
+        "physical_tape": "36117aa9a73748cf9aa93ee5120ecf0f28a45e6c3647b71df8a6895b43147e8c"
+      },
+      "original": {
+        "groups": 34,
+        "budget": 2.0,
+        "status": "FEASIBLE",
+        "cycles": 887.0,
+        "bound": 876.0,
+        "branches": 8550,
+        "deterministic_time": 2.1390480505350804,
+        "selected": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "assignment_sha256": "93c4d3eb3d1f5af66532b79caa79b0221860d96c44e363c72185f0c64ea1fc33",
+        "physical_tape": "36117aa9a73748cf9aa93ee5120ecf0f28a45e6c3647b71df8a6895b43147e8c"
+      },
+      "placed": {
+        "cases": 34,
+        "added_slots": 66,
+        "pins": 22628,
+        "cap": 954,
+        "status": "OPTIMAL",
+        "objective": 953,
+        "deterministic": 0.007215800900001667,
+        "branches": 3162,
+        "assignment_sha256": "516fad0cff8d87687e9770d84e4e38e349fea630a53976ee60602e372925f7bc",
+        "physical_tape": "460ec57d04abf403e79063f14f31f1c8156b26caf59a2c5b0223db9e6b295b9d"
+      }
+    }
+  },
+  "best_joint_endpoint": {
+    "source": "relative stored pointer",
+    "sha256": "2f3b05c8fd6f185166ad382b25abae5cbfe8bdac3bb9e7ee9b4e1981e2450f48",
+    "source_domain_floor": 880,
+    "horizon_cap": 12441,
+    "switches": 3816,
+    "balanced_intervals": 40342,
+    "core_mass": 52773,
+    "lag_rows": {
+      "guarded": 128,
+      "unconditional": 1280
+    },
+    "launch": [
+      {
+        "source_sha256": "2f3b05c8fd6f185166ad382b25abae5cbfe8bdac3bb9e7ee9b4e1981e2450f48",
+        "horizon": 12441,
+        "width": 1,
+        "constraint_counts": {
+          "linear": 395,
+          "bool_or": 256
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 8,
+        "minimum_idle": 52,
+        "feasible": 8,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.000257954,
+        "branches": 0,
+        "conflicts": 0
+      },
+      {
+        "source_sha256": "2f3b05c8fd6f185166ad382b25abae5cbfe8bdac3bb9e7ee9b4e1981e2450f48",
+        "horizon": 12441,
+        "width": 2,
+        "constraint_counts": {
+          "linear": 395,
+          "bool_or": 256
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 40,
+        "minimum_idle": 80,
+        "feasible": 40,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.0028939477993737725,
+        "branches": 587,
+        "conflicts": 2
+      },
+      {
+        "source_sha256": "2f3b05c8fd6f185166ad382b25abae5cbfe8bdac3bb9e7ee9b4e1981e2450f48",
+        "horizon": 12441,
+        "width": 3,
+        "constraint_counts": {
+          "linear": 395,
+          "bool_or": 256
+        },
+        "lag_counts": {
+          "guarded": 128,
+          "unconditional": 1280
+        },
+        "upper": 81,
+        "minimum_idle": 99,
+        "feasible": 81,
+        "status": "OPTIMAL",
+        "deterministic_budget": 0.2,
+        "deterministic_time": 0.09873857751807358,
+        "branches": 12769,
+        "conflicts": 68
+      }
+    ],
+    "late_intervals": 874,
+    "excluded_by_choice": 0,
+    "unowned_intervals": 10,
+    "unowned_credit": 16,
+    "per_choice_improved_clocks": {},
+    "owned_intervals": 864,
+    "drain_upper_by_store_tick": [
+      16,
+      48
+    ],
+    "capacity_rhs": 52972,
+    "unconditional_floor": 883
+  },
+  "best_joint": {
+    "model_sha256": "2f3b05c8fd6f185166ad382b25abae5cbfe8bdac3bb9e7ee9b4e1981e2450f48",
+    "arms": {
+      "baseline": {
+        "budget": 2,
+        "cycles": 885.0,
+        "bound": 880.0,
+        "status": "FEASIBLE",
+        "selected": [],
+        "deterministic_time": 2.105115629530351,
+        "optional_lanes": 2304,
+        "optional_literals": 288,
+        "assignment_sha256": "2c7375c3d89164082309a75585abaebc19828ee8eacff0bde7d84f156e7bfea6",
+        "physical_tape": "58b9a2ea7bcb84a1494705d7418a38011a2439939d05f4512f69d7dd60fc2a32"
+      },
+      "charged": {
+        "budget": 2,
+        "cycles": 885.0,
+        "bound": 883.0,
+        "status": "FEASIBLE",
+        "selected": [],
+        "deterministic_time": 2.1330631555479114,
+        "optional_lanes": 2304,
+        "optional_literals": 288,
+        "assignment_sha256": "2c7375c3d89164082309a75585abaebc19828ee8eacff0bde7d84f156e7bfea6",
+        "physical_tape": "58b9a2ea7bcb84a1494705d7418a38011a2439939d05f4512f69d7dd60fc2a32"
+      },
+      "endpoint": {
+        "budget": 2,
+        "cycles": 885.0,
+        "bound": 883.0,
+        "status": "FEASIBLE",
+        "selected": [],
+        "deterministic_time": 2.1051144875303516,
+        "optional_lanes": 2304,
+        "optional_literals": 288,
+        "assignment_sha256": "2c7375c3d89164082309a75585abaebc19828ee8eacff0bde7d84f156e7bfea6",
+        "physical_tape": "58b9a2ea7bcb84a1494705d7418a38011a2439939d05f4512f69d7dd60fc2a32"
+      }
+    }
+  },
+  "tapes": {
+    "36117aa9a73748cf9aa93ee5120ecf0f28a45e6c3647b71df8a6895b43147e8c": {
+      "cycles": 887,
+      "issued": {
+        "load": 1715,
+        "valu": 5290,
+        "flow": 814,
+        "alu": 10437,
+        "store": 100
+      },
+      "arithmetic": 52757,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 160 changed/160 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "36117aa9a73748cf9aa93ee5120ecf0f28a45e6c3647b71df8a6895b43147e8c",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "f568cd29f9ae31dd05cf01ea6650ca133d221ceaabfba5ed43c2b2d5837e10ad": {
+      "cycles": 889,
+      "issued": {
+        "load": 1715,
+        "flow": 878,
+        "valu": 5303,
+        "alu": 10077,
+        "store": 100
+      },
+      "arithmetic": 52501,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 160 changed/160 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "f568cd29f9ae31dd05cf01ea6650ca133d221ceaabfba5ed43c2b2d5837e10ad",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "ad4907da588b1eb39d4f0b0e222da273a324780a4ab6f5c69d7074d4f9d8477a": {
+      "cycles": 905,
+      "issued": {
+        "load": 1746,
+        "valu": 5395,
+        "flow": 814,
+        "alu": 10492,
+        "store": 115
+      },
+      "arithmetic": 53652,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "ad4907da588b1eb39d4f0b0e222da273a324780a4ab6f5c69d7074d4f9d8477a",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "43ff36d4c19ceadcd3676b2fc640170e94eea7137ea46e5ba3ea9441a89e4a68": {
+      "cycles": 893,
+      "issued": {
+        "load": 1730,
+        "valu": 5307,
+        "flow": 844,
+        "alu": 10346,
+        "store": 105
+      },
+      "arithmetic": 52802,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 200 changed/200 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "43ff36d4c19ceadcd3676b2fc640170e94eea7137ea46e5ba3ea9441a89e4a68",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "5720d81345948e0906f9c2f2ac804b11c687cafcd906d7224e4579dc0b48514c": {
+      "cycles": 977,
+      "issued": {
+        "load": 1751,
+        "flow": 816,
+        "valu": 5403,
+        "alu": 9284,
+        "store": 356
+      },
+      "arithmetic": 52508,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 160 changed/160 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "5720d81345948e0906f9c2f2ac804b11c687cafcd906d7224e4579dc0b48514c",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "bank": 256,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "3cd0c2840af523593a0a3fb28dff38c346dfb96458d36ad0d9f44a19a1aba9a2": {
+      "cycles": 887,
+      "issued": {
+        "load": 1717,
+        "valu": 5295,
+        "flow": 846,
+        "alu": 10287,
+        "store": 100
+      },
+      "arithmetic": 52647,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 160 changed/160 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "3cd0c2840af523593a0a3fb28dff38c346dfb96458d36ad0d9f44a19a1aba9a2",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "9b1187150f36177390ca58b281dc255bfb661d42f67086024414b23cb2a8bb17": {
+      "cycles": 888,
+      "issued": {
+        "load": 1716,
+        "flow": 878,
+        "valu": 5296,
+        "alu": 10143,
+        "store": 100
+      },
+      "arithmetic": 52511,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 160 changed/160 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "9b1187150f36177390ca58b281dc255bfb661d42f67086024414b23cb2a8bb17",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "e2394cd3a061df8407a87e9487a8830bb2b3a2619b35cbefbd16b5960629bab7": {
+      "cycles": 887,
+      "issued": {
+        "load": 1663,
+        "flow": 814,
+        "valu": 5295,
+        "alu": 10523,
+        "store": 116
+      },
+      "arithmetic": 52883,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 511 changed/512 written; indices 160 changed/160 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "e2394cd3a061df8407a87e9487a8830bb2b3a2619b35cbefbd16b5960629bab7",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "58b9a2ea7bcb84a1494705d7418a38011a2439939d05f4512f69d7dd60fc2a32": {
+      "cycles": 885,
+      "issued": {
+        "load": 1666,
+        "flow": 845,
+        "valu": 5284,
+        "alu": 10501,
+        "store": 116
+      },
+      "arithmetic": 52773,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 511 changed/512 written; indices 160 changed/160 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "58b9a2ea7bcb84a1494705d7418a38011a2439939d05f4512f69d7dd60fc2a32",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "da2c4d69cb13e2aeeae23e763435cd69de2467ff18be87acc30e08945565863c": {
+      "cycles": 887,
+      "issued": {
+        "load": 1665,
+        "flow": 877,
+        "valu": 5285,
+        "alu": 10357,
+        "store": 116
+      },
+      "arithmetic": 52637,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 511 changed/512 written; indices 160 changed/160 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "da2c4d69cb13e2aeeae23e763435cd69de2467ff18be87acc30e08945565863c",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "a7222827f64bbf34fca1e51db6fc9af707063f8d23f434921f1ccdb0d188ef3d": {
+      "cycles": 887,
+      "issued": {
+        "load": 1715,
+        "valu": 5289,
+        "flow": 816,
+        "alu": 10437,
+        "store": 100
+      },
+      "arithmetic": 52749,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 160 changed/160 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "a7222827f64bbf34fca1e51db6fc9af707063f8d23f434921f1ccdb0d188ef3d",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "35681768aef6e0f9a51f4077210bf88b6fe0c88a2cd46acbfedbd6810afe39ab": {
+      "cycles": 887,
+      "issued": {
+        "load": 1715,
+        "valu": 5280,
+        "flow": 834,
+        "alu": 10437,
+        "store": 100
+      },
+      "arithmetic": 52677,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 160 changed/160 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "35681768aef6e0f9a51f4077210bf88b6fe0c88a2cd46acbfedbd6810afe39ab",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    },
+    "460ec57d04abf403e79063f14f31f1c8156b26caf59a2c5b0223db9e6b295b9d": {
+      "cycles": 953,
+      "issued": {
+        "load": 1715,
+        "valu": 5260,
+        "flow": 874,
+        "alu": 10437,
+        "store": 100
+      },
+      "arithmetic": 52517,
+      "graded": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 160 changed/160 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "ordered_tape": "460ec57d04abf403e79063f14f31f1c8156b26caf59a2c5b0223db9e6b295b9d",
+      "address_checks": {
+        "layouts": [
+          "problem",
+          "upstream.tests.frozen_problem"
+        ],
+        "seeds": [
+          1,
+          67,
+          123,
+          9241
+        ],
+        "addresses": {
+          "5": 2048,
+          "7": 2048,
+          "9": 2048
+        }
+      }
+    }
+  }
+}

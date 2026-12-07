@@ -1,0 +1,185 @@
+[
+  {
+    "target": null,
+    "optimizer": {
+      "cpsat_status": "Optimal",
+      "lb_cycles": 55,
+      "cpsat_deterministic_time": 0.08320437865499877,
+      "cpsat_stop": "proved",
+      "cpsat_variables": 471,
+      "cpsat_constraints": 1580
+    },
+    "machine": {
+      "cycles": 55,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 55
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 55
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 55
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 55
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs"
+    }
+  },
+  {
+    "target": "auto",
+    "optimizer": {
+      "cpsat_status": "Optimal",
+      "lb_cycles": 55,
+      "cpsat_deterministic_time": 0.0003049524000000059,
+      "cpsat_stop": "proved",
+      "cpsat_variables": 471,
+      "cpsat_constraints": 1580,
+      "cpsat_issue_hint": {
+        "target": 55,
+        "projection": "Optimal",
+        "completion": "Optimal",
+        "projection_dtime": 0.00020014840000000548,
+        "completion_dtime": 5.399999999999914e-07,
+        "final_dtime": 0.00010426400000000046,
+        "final_started": true
+      }
+    },
+    "machine": {
+      "cycles": 55,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 55
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 55
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 55
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 55
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs"
+    }
+  },
+  {
+    "target": 55,
+    "optimizer": {
+      "cpsat_status": "Optimal",
+      "lb_cycles": 55,
+      "cpsat_deterministic_time": 0.004957827949396849,
+      "cpsat_stop": "proved",
+      "cpsat_variables": 471,
+      "cpsat_constraints": 1580,
+      "cpsat_issue_hint": {
+        "target": 55,
+        "projection": "Optimal",
+        "completion": "Optimal",
+        "projection_dtime": 0.004853023949396848,
+        "completion_dtime": 5.400000000002625e-07,
+        "final_dtime": 0.00010426400000000046,
+        "final_started": true
+      }
+    },
+    "machine": {
+      "cycles": 55,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 55
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 55
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 55
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 55
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs"
+    }
+  },
+  {
+    "target": 54,
+    "optimizer": {
+      "cpsat_status": "Optimal",
+      "lb_cycles": 55,
+      "cpsat_deterministic_time": 0.08366758365499877,
+      "cpsat_stop": "proved",
+      "cpsat_variables": 471,
+      "cpsat_constraints": 1580,
+      "cpsat_issue_hint": {
+        "target": 54,
+        "projection": "Infeasible",
+        "completion": null,
+        "projection_dtime": 0.0004632049999999928,
+        "completion_dtime": 0.0,
+        "final_dtime": 0.08320437865499877,
+        "final_started": true
+      }
+    },
+    "machine": {
+      "cycles": 55,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 55
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 55
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 55
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 55
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs"
+    }
+  }
+]

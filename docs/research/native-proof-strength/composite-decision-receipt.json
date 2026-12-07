@@ -1,0 +1,80 @@
+{
+  "model": {
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "two_row_sha256": "402f122fb34bb4265325059e72d8b5540af86cd4affa47e6def7d10c14e858d6",
+    "thirteen_row_sha256": "441af34937e323c82aaa837b73b71c5c0654f6e8b31aaff79017ea846713e0ac",
+    "donor_sha256": "176c2acc802369222a73c66c611b72a63f19e958bee7281c74bb723811093e47",
+    "donor_makespan": 883,
+    "donor_shift_count": 905,
+    "donor_exact_source_replay": true,
+    "original_variables": 71133,
+    "new_variables": 0,
+    "workers": 1,
+    "seed": 0,
+    "linearization_level": 1,
+    "hint_conflict_limit": 10,
+    "ortools_version": "9.15.6755",
+    "original_objective_with_donor": {
+      "two-row": "78d6ad22a723b356071d9761855e199659bee5845e683bcfe868d849596c2834",
+      "composite": "a06ab54b40c8a982cab9968ebdb873a89f4af5c1755d9f34263ef4e461818e3c"
+    }
+  },
+  "results": {
+    "two-row": {
+      "arm": "two-row",
+      "matched_makespan_cap": 882,
+      "original_makespan_variable_domain": [
+        878,
+        12027
+      ],
+      "conditioned_sha256": "c405c77e829c12a4cda95501cfff90356f8d21640959e436784da85dc0bc31b8",
+      "status": "UNKNOWN",
+      "deterministic_budget": 64.0,
+      "deterministic_time": 64.00360097838691,
+      "branches": 13512,
+      "conflicts": 7,
+      "restarts": 0,
+      "binary_propagations": 637,
+      "integer_propagations": 10326390,
+      "lp_iterations": 101846,
+      "hint_events": [
+        "Starting subsolver 'main' hint search",
+        "Starting subsolver 'main' search"
+      ],
+      "fingerprints": [
+        "0xfe5010ecd8faaaba",
+        "0xc46d840d254d7caa"
+      ],
+      "lp_cuts": 229,
+      "constraints": 345130
+    },
+    "composite": {
+      "arm": "composite",
+      "matched_makespan_cap": 882,
+      "original_makespan_variable_domain": [
+        878,
+        12027
+      ],
+      "conditioned_sha256": "1d02a65c6e929cbca10f183737d9f835ae048801fb8f18e120511fbeef437bb5",
+      "status": "UNKNOWN",
+      "deterministic_budget": 64.0,
+      "deterministic_time": 64.00599375779092,
+      "branches": 14993,
+      "conflicts": 7,
+      "restarts": 0,
+      "binary_propagations": 667,
+      "integer_propagations": 10781899,
+      "lp_iterations": 96150,
+      "hint_events": [
+        "Starting subsolver 'main' hint search",
+        "Starting subsolver 'main' search"
+      ],
+      "fingerprints": [
+        "0x1270b767e642241d",
+        "0x68eecfb76e2f7713"
+      ],
+      "lp_cuts": 309,
+      "constraints": 345141
+    }
+  }
+}

@@ -72,8 +72,10 @@ pub struct LoweringContext<'a> {
 /// Verifies that every VReg that lowering will look up in `vreg_to_addr` is present.
 /// Returns `Err(msg)` on first missing VReg so the pipeline can report a clear error.
 pub fn verify_vreg_mapping_complete(ctx: &LoweringContext<'_>) -> Result<(), String> {
-    use crate::types::{Operand, Opcode};
+    use crate::types::Opcode;
     for (idx, op) in ctx.ssa_ops.iter().enumerate() {
+        let select_fma = op.opcode == Opcode::SelectChoice
+            && matches!(ctx.select_choice_encoding.get(&op.id), Some(SelectChoiceEncoding::Fma));
         if let Some(dest) = op.dest {
             if !ctx.vreg_to_addr.contains_key(&dest) {
                 return Err(format!(
@@ -82,7 +84,10 @@ pub fn verify_vreg_mapping_complete(ctx: &LoweringContext<'_>) -> Result<(), Str
                 ));
             }
         }
-        for src in &op.srcs {
+        for (source, src) in op.srcs.iter().enumerate() {
+            if select_fma && op.delta_vreg.is_some() && source == 1 {
+                continue;
+            }
             if let Some(vreg) = src.as_vreg() {
                 if !ctx.vreg_to_addr.contains_key(&vreg) {
                     return Err(format!(
@@ -120,7 +125,7 @@ pub fn verify_vreg_mapping_complete(ctx: &LoweringContext<'_>) -> Result<(), Str
                 }
             }
         }
-        if op.opcode == Opcode::SelectChoice {
+        if select_fma {
             if let Some(delta_vreg) = op.delta_vreg {
                 if !ctx.vreg_to_addr.contains_key(&delta_vreg) {
                     return Err(format!(
@@ -129,9 +134,7 @@ pub fn verify_vreg_mapping_complete(ctx: &LoweringContext<'_>) -> Result<(), Str
                     ));
                 }
             }
-            if matches!(ctx.select_choice_encoding.get(&op.id), Some(SelectChoiceEncoding::Fma))
-                && op.delta_vreg.is_none()
-            {
+            if op.delta_vreg.is_none() {
                 let uses_shared_sub = match (ctx.cse_groups, ctx.cse_group_results) {
                     (Some(groups), Some(results)) if groups.len() == results.len() => groups
                         .iter()
@@ -288,7 +291,43 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
         if ctx.eliminated_vbroadcast_ops.contains(&ssa_op.id) {
             continue;
         }
-        if ctx.shifted_ops.contains(&ssa_op.id) {
+        if let Some(splat) = &ssa_op.vector_literal_splat {
+            let dest = ssa_op.dest.ok_or("literal splat has no destination")?;
+            let base = *ctx.vreg_to_addr.get(&dest).ok_or("literal splat has no scratch address")?;
+            for (lane, &(engine, cycle)) in splat.lanes.iter().enumerate() {
+                let addr = base + lane as i64;
+                let mut slot = ArrayVec::new();
+                let mut reads = HashSet::new();
+                match engine {
+                    Engine::Load => {
+                        slot.push(SlotVal::Str("const".into()));
+                        slot.push(SlotVal::Int(addr));
+                    }
+                    Engine::Flow => {
+                        slot.push(SlotVal::Str("add_imm".into()));
+                        slot.push(SlotVal::Int(addr));
+                        slot.push(SlotVal::Int(0));
+                        reads.insert(0);
+                    }
+                    _ => return Err("invalid literal splat engine".into()),
+                }
+                slot.push(SlotVal::Int(splat.value));
+                result.push(Op {
+                    id: SsaId::encode_with_sub_index(ssa_op.id, lane).as_usize(),
+                    engine,
+                    slot,
+                    cycle,
+                    dep_ids: HashSet::new(),
+                    reads,
+                    writes: [addr].into(),
+                    last_use_reads: HashSet::new(),
+                    produces_constant: Some(splat.value),
+                    trace_id: None,
+                    from_const_choice: None,
+                    from_select_choice: None,
+                });
+            }
+        } else if ctx.shifted_ops.contains(&ssa_op.id) {
             // Expand shifted VALU op to 8 ALU ops
             // Use individual cycles if available (from CP-SAT), otherwise use completion_cycle
             let alu_cycles = ctx.shifted_alu_cycles.get(&ssa_op.id);
@@ -446,9 +485,9 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
             let cond_addr = *ctx.vreg_to_addr
                 .get(&cond_vreg)
                 .expect("cond VReg not in mapping");
-            let true_val_addr = *ctx.vreg_to_addr
-                .get(&true_val_vreg)
-                .expect("true_val VReg not in mapping");
+            let true_val_address = || {
+                *ctx.vreg_to_addr.get(&true_val_vreg).expect("true_val VReg not in mapping")
+            };
             let false_val_addr = *ctx.vreg_to_addr
                 .get(&false_val_vreg)
                 .expect("false_val VReg not in mapping");
@@ -503,7 +542,7 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
                         engine: crate::types::Engine::Valu,
                         slot: fma_slot,
                         cycle: ssa_op.cycle,
-                        dep_ids: ssa_op.dep_ids.iter().copied().collect(),
+                        dep_ids: ssa_op.deps_of_chosen_form(true).collect(),
                         reads: fma_reads,
                         writes: fma_writes,
                         last_use_reads: HashSet::new(),
@@ -513,6 +552,7 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
                         from_select_choice: Some(ssa_op.id),
                     });
                 } else {
+                    let true_val_addr = true_val_address();
                     // No precomputed delta: emit sub + fma ops (both VALU, sequential)
                     // sub = true_val - false_val
                     // fma = cond * sub + false_val
@@ -627,6 +667,7 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
                     result.push(fma_op);
                 }
             } else {
+                let true_val_addr = true_val_address();
                 // vselect path: emit vselect op (Flow)
                 // If delta_vreg is set, true_val was already computed during emission
                 // (via emit_select_choice_with_delta), so we can use it directly
@@ -666,6 +707,7 @@ pub fn lower_ssa_ops_with_shift(ctx: &LoweringContext<'_>) -> Result<Vec<Op>, St
 
     // Post-pass: emit trace_input/trace_output debug ops for ops with trace_id
     emit_trace_debug_ops(&mut result, ctx);
+    super::memory_deps::check_ordered_store_slots(ctx.ssa_ops, &result)?;
 
     Ok(result)
 }
@@ -1211,6 +1253,9 @@ mod tests {
 
         let mut op = make_select_choice_op(42, cond, true_val, false_val, Some(delta), 10);
         op.dest = Some(dest);
+        op.dep_ids.extend([11, 12, 13]);
+        op.vselect_only_deps.insert(12);
+        op.fma_only_deps.insert(14);
 
         let ssa_ops = vec![op];
         let shifted_ops = HashSet::new();
@@ -1234,6 +1279,11 @@ mod tests {
         assert_eq!(result.len(), 1, "FMA with delta should produce 1 op");
         let op = &result[0];
         assert_eq!(op.slot[0], SlotVal::Str("multiply_add".to_string()));
+        assert_eq!(op.dep_ids, HashSet::from([11, 13, 14]));
+        // cond * delta + false: the true arm is never read (the CP-SAT model and address
+        // assignment rely on it: `SsaOp::true_arm_read_only_by_vselect`).
+        assert!(op.reads.iter().all(|a| !(200..208).contains(a)), "reads the true arm: {:?}", op.reads);
+        assert_eq!(op.slot[1..], [SlotVal::Int(400), SlotVal::Int(100), SlotVal::Int(500), SlotVal::Int(300)]);
 
         // Verify all addresses are valid (< scratch budget)
         for addr in &op.reads {

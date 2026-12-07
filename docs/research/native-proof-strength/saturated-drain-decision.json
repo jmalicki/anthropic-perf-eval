@@ -1,0 +1,31 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "settings": {
+    "makespan": 882,
+    "vector_service_slack": 0,
+    "num_workers": 1,
+    "random_seed": 0,
+    "solution_hint_removed": true,
+    "integer_objective_removed": true
+  },
+  "control": {
+    "sha256": "5362a6f5c327abde8429d5981ac5ddb1524cd6fb152d0ef0964122fb4abb89d9",
+    "ortools_version": "9.15.6755",
+    "status": "UNKNOWN",
+    "budget": 16.0,
+    "deterministic_time": 16.06805171066839,
+    "branches": 37857,
+    "conflicts": 119,
+    "lp_iterations": 45018
+  },
+  "coupled": {
+    "sha256": "59aa2f518e27748853660243bed78a0c152c8150d9df88c82dfe3ee57f71ed7c",
+    "ortools_version": "9.15.6755",
+    "status": "UNKNOWN",
+    "budget": 16.0,
+    "deterministic_time": 16.0180215709193,
+    "branches": 40052,
+    "conflicts": 134,
+    "lp_iterations": 39344
+  }
+}

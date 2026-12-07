@@ -1,0 +1,369 @@
+{
+  "proof": {
+    "source_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c",
+    "flow_capacity": 1,
+    "release": 13,
+    "finish_lag": 28,
+    "base_intervals": [
+      4161,
+      4163,
+      4165,
+      4167,
+      4169,
+      4171,
+      4173,
+      4175,
+      4177,
+      4179,
+      4181,
+      4183,
+      4185,
+      4187,
+      4189,
+      4191,
+      4193,
+      4195,
+      4197,
+      4199,
+      4201,
+      4203,
+      4205,
+      4207,
+      4209,
+      4211,
+      4213,
+      4215,
+      4217,
+      4219,
+      4221,
+      4223,
+      6932,
+      6934,
+      6936,
+      6938,
+      6940,
+      6942,
+      6944,
+      6946,
+      6948,
+      6950,
+      6952,
+      6954,
+      6956,
+      6958,
+      6960,
+      6962,
+      6964,
+      6966,
+      6968,
+      6970,
+      6972,
+      6974,
+      6976,
+      6978,
+      6980,
+      6982,
+      6984,
+      6986,
+      6988,
+      6990,
+      6992,
+      6994,
+      6996,
+      6998,
+      7000
+    ],
+    "mode_intervals": [
+      {
+        "alternate": 1456,
+        "common_interval": 7002,
+        "alternate_intervals": [
+          7048,
+          7050
+        ]
+      },
+      {
+        "alternate": 1458,
+        "common_interval": 7004,
+        "alternate_intervals": [
+          7052,
+          7054
+        ]
+      },
+      {
+        "alternate": 1460,
+        "common_interval": 7006,
+        "alternate_intervals": [
+          7056,
+          7058
+        ]
+      },
+      {
+        "alternate": 1462,
+        "common_interval": 7008,
+        "alternate_intervals": [
+          7060,
+          7062
+        ]
+      },
+      {
+        "alternate": 1464,
+        "common_interval": 7010,
+        "alternate_intervals": [
+          7064,
+          7066
+        ]
+      },
+      {
+        "alternate": 1466,
+        "common_interval": 7012,
+        "alternate_intervals": [
+          7068,
+          7070
+        ]
+      },
+      {
+        "alternate": 1468,
+        "common_interval": 7014,
+        "alternate_intervals": [
+          7072,
+          7074
+        ]
+      }
+    ],
+    "makespan_intercept": 114,
+    "alternate_cost": 2,
+    "all_alternate_bound": 128,
+    "terminal_groups_h123": [
+      {
+        "anchor": "c1228",
+        "flow": [
+          "c1236",
+          "c1241"
+        ],
+        "flow_intervals": [
+          7016,
+          7018
+        ],
+        "flow_distances": [
+          1,
+          1
+        ],
+        "flow_tails": [
+          11,
+          11
+        ],
+        "load_names": [
+          "c1011",
+          "c1013"
+        ],
+        "load_distances": [
+          10,
+          10
+        ]
+      },
+      {
+        "anchor": "c1229",
+        "flow": [
+          "c1246",
+          "c1251"
+        ],
+        "flow_intervals": [
+          7020,
+          7022
+        ],
+        "flow_distances": [
+          1,
+          1
+        ],
+        "flow_tails": [
+          11,
+          11
+        ],
+        "load_names": [
+          "c1030",
+          "c1032"
+        ],
+        "load_distances": [
+          10,
+          10
+        ]
+      },
+      {
+        "anchor": "c1230",
+        "flow": [
+          "c1256",
+          "c1261"
+        ],
+        "flow_intervals": [
+          7024,
+          7026
+        ],
+        "flow_distances": [
+          1,
+          1
+        ],
+        "flow_tails": [
+          11,
+          11
+        ],
+        "load_names": [
+          "c1049",
+          "c1051"
+        ],
+        "load_distances": [
+          10,
+          10
+        ]
+      },
+      {
+        "anchor": "c1231",
+        "flow": [
+          "c1266",
+          "c1271"
+        ],
+        "flow_intervals": [
+          7028,
+          7030
+        ],
+        "flow_distances": [
+          1,
+          1
+        ],
+        "flow_tails": [
+          11,
+          11
+        ],
+        "load_names": [
+          "c1068",
+          "c1070"
+        ],
+        "load_distances": [
+          10,
+          10
+        ]
+      },
+      {
+        "anchor": "c1232",
+        "flow": [
+          "c1276",
+          "c1281"
+        ],
+        "flow_intervals": [
+          7032,
+          7034
+        ],
+        "flow_distances": [
+          1,
+          1
+        ],
+        "flow_tails": [
+          11,
+          11
+        ],
+        "load_names": [
+          "c1087",
+          "c1089"
+        ],
+        "load_distances": [
+          10,
+          10
+        ]
+      },
+      {
+        "anchor": "c1233",
+        "flow": [
+          "c1286",
+          "c1291"
+        ],
+        "flow_intervals": [
+          7036,
+          7038
+        ],
+        "flow_distances": [
+          1,
+          1
+        ],
+        "flow_tails": [
+          11,
+          11
+        ],
+        "load_names": [
+          "c1106",
+          "c1108"
+        ],
+        "load_distances": [
+          10,
+          10
+        ]
+      },
+      {
+        "anchor": "c1234",
+        "flow": [
+          "c1296",
+          "c1301"
+        ],
+        "flow_intervals": [
+          7040,
+          7042
+        ],
+        "flow_distances": [
+          1,
+          1
+        ],
+        "flow_tails": [
+          11,
+          11
+        ],
+        "load_names": [
+          "c1125",
+          "c1127"
+        ],
+        "load_distances": [
+          10,
+          10
+        ]
+      },
+      {
+        "anchor": "c1235",
+        "flow": [
+          "c1306",
+          "c1311"
+        ],
+        "flow_intervals": [
+          7044,
+          7046
+        ],
+        "flow_distances": [
+          1,
+          1
+        ],
+        "flow_tails": [
+          11,
+          11
+        ],
+        "load_names": [
+          "c1144",
+          "c1146"
+        ],
+        "load_distances": [
+          10,
+          10
+        ]
+      }
+    ],
+    "terminal_projection_sha256": "6d29fa5807b6aa1f0053d42d806bc2ee4569db953020c29068e6a279c408ba6a"
+  },
+  "cutoff_run": {
+    "projection_sha": "6d29fa5807b6aa1f0053d42d806bc2ee4569db953020c29068e6a279c408ba6a",
+    "source_sha": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c",
+    "target": 123,
+    "resource_count": 2,
+    "num_variables": 3560,
+    "num_rows": 13404,
+    "status": "UNKNOWN",
+    "dtime": 1.5015323691701365,
+    "branches": 5506,
+    "conflicts": 425
+  }
+}

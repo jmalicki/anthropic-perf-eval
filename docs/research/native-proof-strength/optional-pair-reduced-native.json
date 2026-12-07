@@ -1,0 +1,69 @@
+{
+  "case": "native",
+  "audit": {
+    "source_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608",
+    "windows": 64,
+    "surviving_windows": 20,
+    "baseline_one_path": 20,
+    "baseline_one_domain_only": 0,
+    "baseline_one_unproved": 0,
+    "baseline_two_plain_path_or_domain": 20,
+    "baseline_one_complementary_guard": 0,
+    "complementary_guard_lags": [],
+    "source_arcs": 6890,
+    "source_negative_arcs": 17,
+    "candidate_rows": {
+      "affine": 20,
+      "guarded": 0
+    },
+    "candidate_sha256": "fa2668544588eb807ce9f72d890d75ecb3af8a61d3be084af0f93cd8544f3d36",
+    "row_keys_sha256": "9e2b11be3c3c5ee5ca45f560eafc90c4a4ba2db88942845708fac9d859da3135",
+    "hint_verified": true,
+    "source_variables": 3338,
+    "source_constraints": 14859
+  },
+  "comparison": {
+    "schema_version": 1,
+    "ortools_version": "9.15.6755",
+    "objective_sense": "minimize",
+    "deterministic_budget_per_arm": 8.0,
+    "parameters": {
+      "num_workers": 1,
+      "random_seed": 0,
+      "max_deterministic_time": 8.0,
+      "absolute_gap_limit": 0,
+      "relative_gap_limit": 0,
+      "mip_compute_true_objective_bound": true
+    },
+    "baseline": {
+      "sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608",
+      "status": "FEASIBLE",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "incumbent": 134.0,
+      "best_objective_bound": 67.0,
+      "deterministic_time": 8.00009484789353,
+      "branches": 136748,
+      "conflicts": 3846,
+      "binary_propagations": 1367459,
+      "integer_propagations": 19169138,
+      "lp_iterations": 31161,
+      "restarts": 32
+    },
+    "candidate": {
+      "sha256": "fa2668544588eb807ce9f72d890d75ecb3af8a61d3be084af0f93cd8544f3d36",
+      "status": "FEASIBLE",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "incumbent": 79.0,
+      "best_objective_bound": 67.0,
+      "deterministic_time": 8.000017121978377,
+      "branches": 113336,
+      "conflicts": 24341,
+      "binary_propagations": 879239,
+      "integer_propagations": 19244111,
+      "lp_iterations": 31630,
+      "restarts": 22
+    }
+  }
+}

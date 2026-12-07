@@ -71,16 +71,15 @@ struct SsaScheduleOutput {
     git_sha: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     comment: Option<String>,
-    /// Solver lower bound on cycles for THIS emission (CP-SAT only): the fewest cycles in which
-    /// the ops this build emitted, under the encoding choices the model offers, can be scheduled.
-    /// When optimal, equals total_cycles; when feasible, solver best_bound in cycles. It is not a
-    /// bound on the problem: an emission with fewer ops has a lower bound (see `lb_scope`).
+    /// Solver lower bound on cycles for the model used by this build (see `lb_scope`).
     #[serde(skip_serializing_if = "Option::is_none")]
     lb_cycles: Option<usize>,
-    /// What `lb_cycles` is a bound on. Always "emission" (written whenever `lb_cycles` is):
-    /// the emitted op set and its encoding choices, not the kernel problem itself.
+    /// What `lb_cycles` is a bound on: the emission or a restricted search inside it.
     #[serde(skip_serializing_if = "Option::is_none")]
     lb_scope: Option<&'static str>,
+    /// Distinguishes checked scope metadata from older unconditional emission labels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lb_scope_version: Option<u8>,
     /// Scratch words the allocator was allowed (1,536 on the machine). Larger only for the
     /// relaxed-scratch reference, whose kernel is not valid on the machine.
     scratch_size: usize,
@@ -95,10 +94,23 @@ struct SsaScheduleOutput {
     /// Vector group key/alias VReg id → lane VReg ids, in lane order. Always written (even
     /// when empty) so checkers can tell "no groups" from "JSON predates this field".
     vector_group_lanes: std::collections::BTreeMap<u32, Vec<u32>>,
+    /// A cut sub-program's boundary (`kernel_builder::subprogram`): live-ins with their ready
+    /// cycle and scratch address, live-outs with their address. Absent for a whole kernel, so
+    /// a kernel's JSON is unchanged. Replay tools seed the live-ins' words from it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subprogram: Option<SubprogramOut>,
+}
+
+#[derive(Serialize)]
+struct SubprogramOut {
+    /// Value name (`v12_v`) -> `{ready, addr}`.
+    live_ins: std::collections::BTreeMap<String, serde_json::Value>,
+    /// Value name -> scratch address after the last cycle.
+    live_outs: std::collections::BTreeMap<String, Option<i64>>,
 }
 
 pub(crate) fn unplaced_ssa_json(
-    ops: &[crate::types::SsaOp], forest_height: usize, batch_size: usize, rounds: usize,
+    ops: &[crate::types::SsaOp], forest_height: usize, n_nodes: usize, batch_size: usize, rounds: usize,
 ) -> serde_json::Value {
     let auxiliary_uses: Vec<_> = ops
         .iter()
@@ -118,14 +130,15 @@ pub(crate) fn unplaced_ssa_json(
         })
         .collect();
     serde_json::json!({
+        "ssa_placement": "unplaced",
         "ssa_ops": serialize_ssa_ops(ops),
         "auxiliary_uses": auxiliary_uses,
-        "run_options": {"forest_height": forest_height, "batch_size": batch_size, "rounds": rounds},
+        "run_options": {"forest_height": forest_height, "n_nodes": n_nodes, "batch_size": batch_size, "rounds": rounds},
     })
 }
 
 fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
-    use crate::types::{Operand, VRegWidth};
+    use crate::types::{Opcode, Operand, VRegWidth};
 
     // Values some op produces: what an ALU alternative's operands must be for the model.
     let produced: HashSet<i64> = ssa_ops.iter().filter_map(|op| op.produces_constant).collect();
@@ -161,11 +174,14 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
                 tree_depth: info.tree_depth,
                 iter: info.iter,
             });
+            let is_select = op.opcode == Opcode::SelectChoice;
 
             SsaOpDebugOut {
+                vstore_view: op.vstore_view,
                 id: op.id,
+                vstore_padding: (op.vstore_padding != 0).then_some(op.vstore_padding),
                 engine: op.engine.as_str().to_string(),
-                opcode: op.opcode.as_str().to_string(),
+                opcode: op.vector_literal_splat.as_ref().map_or(op.opcode.as_str(), |_| "vector_literal_splat").to_string(),
                 dest: op.dest.as_ref().map(|v| {
                     format!(
                         "v{}_{}",
@@ -178,6 +194,8 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
                 }),
                 srcs,
                 dep_ids: op.dep_ids.iter().copied().collect(),
+                vselect_only_deps: is_select.then(|| op.vselect_only_deps.iter().copied().collect()),
+                fma_only_deps: is_select.then(|| op.fma_only_deps.iter().copied().collect()),
                 mem_deps: op
                     .mem_deps
                     .iter()
@@ -186,7 +204,7 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
                 cycle: op.cycle,
                 var_type: op.var_type.as_ref().map(|vt| vt.as_str().to_string()),
                 source_info,
-                select_fma_vector_ops: (op.opcode == crate::types::Opcode::SelectChoice).then(|| {
+                select_fma_vector_ops: is_select.then(|| {
                     if op.delta_vreg.is_some() || !op.needs_subtraction {
                         1
                     } else {
@@ -206,6 +224,9 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
                     .then(|| const_alu_derivable(op, &produced)),
                 const_encodings: (op.opcode == crate::types::Opcode::ConstChoice)
                     .then(|| const_encodings_json(op, &produced, &producer)),
+                literal_splat_lanes: op.vector_literal_splat.as_ref().map(|splat| {
+                    splat.lanes.iter().map(|&(engine, cycle)| (engine.as_str(), cycle)).collect()
+                }),
                 vector_const_alternatives: op.vector_const_alternatives.as_ref().map(|alts| {
                     alts.iter()
                         .map(|a| match a {
@@ -287,12 +308,23 @@ struct SsaOpBulkMoveOut {
 
 #[derive(Serialize)]
 struct SsaOpDebugOut {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vstore_view: Option<u8>,
     id: usize,
+    /// Full-width VSTORE lanes with deliberately unspecified data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vstore_padding: Option<u8>,
     engine: String,
     opcode: String,
     dest: Option<String>, // VReg as string
     srcs: Vec<SsaOperandOut>,
     dep_ids: Vec<usize>,
+    /// SelectChoice only: the subset of `dep_ids` read only by vselect.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vselect_only_deps: Option<Vec<usize>>,
+    /// SelectChoice only: additional producers read only by the multiply-add form.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fma_only_deps: Option<Vec<usize>>,
     /// Memory ordering edges into this op (`SsaOp::mem_deps`). Written only when non-empty,
     /// so the JSON of a kernel without memory edges (every kernel emitted today) is unchanged.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -328,6 +360,8 @@ struct SsaOpDebugOut {
     /// `{"enc": "broadcast" | "ones" | "derive", "opcode"?: ..., "operands"?: [values]}`.
     #[serde(skip_serializing_if = "Option::is_none")]
     vector_const_alternatives: Option<Vec<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    literal_splat_lanes: Option<Vec<(&'static str, i32)>>,
     /// Emitter region tag (`SsaOp::region`): a hint about which region the op was emitted
     /// for, never its semantics. Written only for tagged ops.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -662,7 +696,8 @@ pub fn write_ssa_schedule_json(
         git_sha,
         comment,
         lb_cycles: result.lb_cycles,
-        lb_scope: result.lb_cycles.map(|_| "emission"),
+        lb_scope: result.lb_scope,
+        lb_scope_version: result.lb_scope.map(|_| 1),
         scratch_size: result.address_result.budget,
         scratch_relaxed: result.scratch_relaxed,
         pure_cse: result.pure_cse.clone(),
@@ -672,6 +707,18 @@ pub fn write_ssa_schedule_json(
             .iter()
             .map(|(group, lanes)| (group.id, lanes.iter().map(|lane| lane.id).collect()))
             .collect(),
+        subprogram: result.subprogram.as_ref().map(|boundary| {
+            use crate::kernel_builder::subprogram::vreg_name;
+            let addr = |v: &crate::types::VReg| result.address_result.vreg_to_addr.get(v).copied();
+            SubprogramOut {
+                live_ins: boundary
+                    .live_ins
+                    .iter()
+                    .map(|(v, l)| (vreg_name(*v), serde_json::json!({"ready": l.ready, "addr": addr(v)})))
+                    .collect(),
+                live_outs: boundary.live_outs.iter().map(|v| (vreg_name(*v), addr(v))).collect(),
+            }
+        }),
     };
 
     // Through `serde_json::Value`, whose maps are sorted by key: the output structs hold

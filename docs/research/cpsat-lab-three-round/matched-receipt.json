@@ -1,0 +1,57 @@
+{
+  "source_sha256": "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34",
+  "rows": {
+    "source_unguarded": 40,
+    "source_guarded": 4,
+    "added": 88
+  },
+  "h53_temporal": {
+    "before_edges": 4678,
+    "after_edges": 4702,
+    "tightened_domain_endpoints": 1336,
+    "before_makespan": [
+      52,
+      53
+    ],
+    "after_makespan": [
+      52,
+      53
+    ]
+  },
+  "comparison": {
+    "schema_version": 1,
+    "ortools_version": "9.15.6755",
+    "objective_sense": "minimize",
+    "deterministic_budget_per_arm": 4.0,
+    "parameters": {
+      "num_workers": 1,
+      "random_seed": 0,
+      "max_deterministic_time": 4.0,
+      "absolute_gap_limit": 0,
+      "relative_gap_limit": 0,
+      "mip_compute_true_objective_bound": true
+    },
+    "baseline": {
+      "sha256": "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34",
+      "status": "OPTIMAL",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "incumbent": 54.0,
+      "best_objective_bound": 54.0,
+      "deterministic_time": 1.5783328562901646,
+      "branches": 46363,
+      "conflicts": 928
+    },
+    "candidate": {
+      "sha256": "8a2c49319c3db42ad25402142d8c53972658799109b0fcc4ae03790d15a8c398",
+      "status": "OPTIMAL",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "incumbent": 54.0,
+      "best_objective_bound": 54.0,
+      "deterministic_time": 1.1911601766552546,
+      "branches": 40119,
+      "conflicts": 799
+    }
+  }
+}

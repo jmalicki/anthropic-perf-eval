@@ -1,0 +1,431 @@
+{
+  "construction": {
+    "proof": {
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "horizon": 882,
+      "startup": [
+        {
+          "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+          "horizon": 882,
+          "width": 1,
+          "constraint_counts": {
+            "linear": 393,
+            "bool_or": 256
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1280
+          },
+          "upper": 8,
+          "minimum_idle": 52,
+          "feasible": 8,
+          "status": "OPTIMAL",
+          "deterministic_budget": 3,
+          "deterministic_time": 0.000246842,
+          "branches": 0,
+          "conflicts": 0
+        },
+        {
+          "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+          "horizon": 882,
+          "width": 2,
+          "constraint_counts": {
+            "linear": 393,
+            "bool_or": 256
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1280
+          },
+          "upper": 40,
+          "minimum_idle": 80,
+          "feasible": 40,
+          "status": "OPTIMAL",
+          "deterministic_budget": 3,
+          "deterministic_time": 0.0016046830953488373,
+          "branches": 186,
+          "conflicts": 1
+        },
+        {
+          "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+          "horizon": 882,
+          "width": 3,
+          "constraint_counts": {
+            "linear": 393,
+            "bool_or": 256
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1280
+          },
+          "upper": 74,
+          "minimum_idle": 106,
+          "feasible": 74,
+          "status": "OPTIMAL",
+          "deterministic_budget": 3,
+          "deterministic_time": 0.06901689636172961,
+          "branches": 9675,
+          "conflicts": 65
+        }
+      ],
+      "core_lanes": 52655,
+      "middle_capacity": 52560,
+      "drain_credit_upper": 64,
+      "charged_literals": 323,
+      "charged_literals_sha256": "f889be141d34eda2807df2c772f61697bc7537a87d236c4855f704f61f7f73cc",
+      "previous_optional_lane_budget": 53,
+      "optional_lane_budget": 43,
+      "optional_count_upper": 5,
+      "groups": {
+        "group_size_histogram": {
+          "1": 64,
+          "64": 3
+        },
+        "shared_group_owners": [
+          {
+            "id": 50738,
+            "name": "cse_sub_active_0",
+            "members": 64
+          },
+          {
+            "id": 50740,
+            "name": "cse_sub_active_1",
+            "members": 64
+          },
+          {
+            "id": 50742,
+            "name": "cse_sub_active_2",
+            "members": 64
+          }
+        ],
+        "active_group_upper": 2,
+        "active_consumer_upper": 4
+      },
+      "fixed_original_hint": {
+        "status": "OPTIMAL",
+        "makespan": 883.0,
+        "deterministic_time": 1e-08,
+        "hint_variables": 71316
+      }
+    },
+    "variables": 75012,
+    "constraints": 358695,
+    "charged_choices_in_hint": 0,
+    "keep_memory": true
+  },
+  "completion_parameters": {
+    "num_workers": 1,
+    "random_seed": 0,
+    "max_deterministic_time": 4,
+    "cp_model_probing_level": 0,
+    "symmetry_level": 0,
+    "max_presolve_iterations": 1,
+    "linearization_level": 0
+  },
+  "runs": {
+    "advance-177": {
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "target": 882,
+      "idle_tick": null,
+      "mode": "calendar",
+      "fixed_variables": 22789,
+      "fixed_order_rows": 0,
+      "unit_advance_clocks": 0,
+      "status": "OPTIMAL",
+      "deterministic_budget": 4,
+      "deterministic_time": 5.468700000000031e-05,
+      "branches": 0,
+      "conflicts": 0,
+      "keep_memory": true,
+      "projection": {
+        "violations": {},
+        "resources": {
+          "cumul_load": {
+            "capacity": 2,
+            "peak": 2,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_store": {
+            "capacity": 2,
+            "peak": 2,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_flow": {
+            "capacity": 1,
+            "peak": 1,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "no_overlap_flow": {
+            "capacity": 1,
+            "peak": 1,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_scratch": {
+            "capacity": 1535,
+            "peak": 1469,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          }
+        }
+      },
+      "original": {
+        "violations": {
+          "cumul_valu": 1,
+          "cumul_alu": 1
+        },
+        "resources": {
+          "cumul_valu": {
+            "capacity": 6,
+            "peak": 8,
+            "overloaded_ticks": 13,
+            "total_excess": 17,
+            "worst": [
+              [
+                848,
+                2
+              ],
+              [
+                852,
+                2
+              ],
+              [
+                873,
+                2
+              ],
+              [
+                874,
+                2
+              ],
+              [
+                850,
+                1
+              ]
+            ]
+          },
+          "cumul_alu": {
+            "capacity": 12,
+            "peak": 18,
+            "overloaded_ticks": 7,
+            "total_excess": 24,
+            "worst": [
+              [
+                872,
+                6
+              ],
+              [
+                851,
+                4
+              ],
+              [
+                874,
+                4
+              ],
+              [
+                878,
+                4
+              ],
+              [
+                848,
+                2
+              ]
+            ]
+          },
+          "cumul_load": {
+            "capacity": 2,
+            "peak": 2,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_store": {
+            "capacity": 2,
+            "peak": 2,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_flow": {
+            "capacity": 1,
+            "peak": 1,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "no_overlap_flow": {
+            "capacity": 1,
+            "peak": 1,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_scratch": {
+            "capacity": 1535,
+            "peak": 1469,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          }
+        }
+      }
+    },
+    "advance-542": {
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "target": 882,
+      "idle_tick": null,
+      "mode": "calendar",
+      "fixed_variables": 22789,
+      "fixed_order_rows": 0,
+      "unit_advance_clocks": 0,
+      "status": "OPTIMAL",
+      "deterministic_budget": 4,
+      "deterministic_time": 0.00042002199999998855,
+      "branches": 2053,
+      "conflicts": 0,
+      "keep_memory": true,
+      "projection": {
+        "violations": {},
+        "resources": {
+          "cumul_load": {
+            "capacity": 2,
+            "peak": 2,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_store": {
+            "capacity": 2,
+            "peak": 2,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_flow": {
+            "capacity": 1,
+            "peak": 1,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "no_overlap_flow": {
+            "capacity": 1,
+            "peak": 1,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_scratch": {
+            "capacity": 1535,
+            "peak": 1469,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          }
+        }
+      },
+      "original": {
+        "violations": {
+          "cumul_valu": 1,
+          "cumul_alu": 1
+        },
+        "resources": {
+          "cumul_valu": {
+            "capacity": 6,
+            "peak": 9,
+            "overloaded_ticks": 4,
+            "total_excess": 6,
+            "worst": [
+              [
+                848,
+                3
+              ],
+              [
+                850,
+                1
+              ],
+              [
+                851,
+                1
+              ],
+              [
+                854,
+                1
+              ]
+            ]
+          },
+          "cumul_alu": {
+            "capacity": 12,
+            "peak": 16,
+            "overloaded_ticks": 5,
+            "total_excess": 14,
+            "worst": [
+              [
+                850,
+                4
+              ],
+              [
+                851,
+                4
+              ],
+              [
+                846,
+                2
+              ],
+              [
+                856,
+                2
+              ],
+              [
+                860,
+                2
+              ]
+            ]
+          },
+          "cumul_load": {
+            "capacity": 2,
+            "peak": 2,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_store": {
+            "capacity": 2,
+            "peak": 2,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_flow": {
+            "capacity": 1,
+            "peak": 1,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "no_overlap_flow": {
+            "capacity": 1,
+            "peak": 1,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          },
+          "cumul_scratch": {
+            "capacity": 1535,
+            "peak": 1469,
+            "overloaded_ticks": 0,
+            "total_excess": 0,
+            "worst": []
+          }
+        }
+      }
+    }
+  }
+}

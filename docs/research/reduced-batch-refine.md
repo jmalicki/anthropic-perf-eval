@@ -5,7 +5,8 @@ execution contract. Stage 1 calibrates the costs at that shape, searches for an
 emission plan, schedules it with the greedy and validates the winning kernel at the
 same shape.
 
-With four local proposals, the build reproduced **243 cycles**. All 148 calibration
+The historical result in PR #272 recorded **243 cycles** with four local
+proposals. All 148 calibration
 plans built. The global and four local candidates took 243, 243, 247, 243 and 243
 cycles respectively. The 14 solver phases all proved their restricted optimization
 models optimal, consuming 0.0845 deterministic time in total with the 2-unit

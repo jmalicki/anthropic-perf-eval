@@ -1,0 +1,130 @@
+{
+  "backing_read_starts": [
+    40,
+    48,
+    57,
+    66,
+    75,
+    84,
+    93,
+    102,
+    111,
+    120,
+    128,
+    136,
+    144,
+    152,
+    160,
+    168,
+    176,
+    184,
+    192,
+    200,
+    208,
+    216,
+    224,
+    232,
+    240,
+    248,
+    256,
+    264,
+    272,
+    280,
+    290
+  ],
+  "extra_scratch_highest_address": 1491,
+  "extra_scratch_words": 190,
+  "insert_after_original_bundles": [
+    70,
+    738
+  ],
+  "lease_words": 224,
+  "overwrite": {
+    "cycles": 211,
+    "slots": {
+      "alu": 96,
+      "flow": 168,
+      "load": 18,
+      "store": 28
+    }
+  },
+  "placement_read_starts": [
+    24,
+    32,
+    40,
+    48,
+    56,
+    64,
+    72,
+    80,
+    88,
+    96,
+    104,
+    112
+  ],
+  "replay": {
+    "local": [
+      {
+        "full_memory_at_resume_and_finish_equal": true,
+        "instrumented_cycles": 1212,
+        "original_cycles": 883,
+        "payload_fields_equal_at_both_boundaries": 224,
+        "reference_outputs_equal": true,
+        "seed": 123,
+        "slab_base": 2055,
+        "tree_base": 8
+      },
+      {
+        "full_memory_at_resume_and_finish_equal": true,
+        "instrumented_cycles": 1212,
+        "original_cycles": 883,
+        "payload_fields_equal_at_both_boundaries": 224,
+        "reference_outputs_equal": true,
+        "seed": 211,
+        "slab_base": 2055,
+        "tree_base": 8
+      }
+    ],
+    "upstream": [
+      {
+        "full_memory_at_resume_and_finish_equal": true,
+        "instrumented_cycles": 1212,
+        "original_cycles": 883,
+        "payload_fields_equal_at_both_boundaries": 224,
+        "reference_outputs_equal": true,
+        "seed": 123,
+        "slab_base": 2054,
+        "tree_base": 7
+      },
+      {
+        "full_memory_at_resume_and_finish_equal": true,
+        "instrumented_cycles": 1212,
+        "original_cycles": 883,
+        "payload_fields_equal_at_both_boundaries": 224,
+        "reference_outputs_equal": true,
+        "seed": 211,
+        "slab_base": 2054,
+        "tree_base": 7
+      }
+    ]
+  },
+  "restore": {
+    "cycles": 118,
+    "slots": {
+      "alu": 224,
+      "flow": 59,
+      "load": 31,
+      "store": 28
+    }
+  },
+  "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+  "total": {
+    "cycles": 329,
+    "slots": {
+      "alu": 320,
+      "flow": 227,
+      "load": 49,
+      "store": 56
+    }
+  }
+}

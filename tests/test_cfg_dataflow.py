@@ -493,3 +493,31 @@ def test_report_json_states_whether_cycles_are_exact():
     code, cases, reference = _correlated()
     report = verify(code, lambda m: spec_from_program(m, reference, [100]), live_ins=[1, 3, 100])
     assert report_json(report)["cycles"]["exact"] is True
+
+
+def test_unobserved_workspace_allows_only_unspecified_writes():
+    terms = Terms()
+    code = [{"store": [("store", 1, 2)]}]
+    address, value = 31, 17
+    constants = {1: address, 2: value}
+    workspace = frozenset({address})
+    assert verify(code, Spec({}, {}, unobserved=workspace), terms=terms, scratch_constants=constants).status == "PROVED"
+    assert verify(code, Spec({}, {}), terms=terms, scratch_constants=constants).status == "REFUTED"
+    wrong_value = {terms.const(address): terms.const(value + 1)}
+    report = verify(code, Spec({}, wrong_value, unobserved=workspace), terms=terms, scratch_constants=constants)
+    assert report.status == "REFUTED"
+
+
+def test_fma_select_equivalence_requires_boolean_predicate():
+    arithmetic = [{"valu": [["-", 40, 16, 24]]}, {"valu": [["multiply_add", 32, 8, 40, 24]]}]
+    reference = [{"flow": [["vselect", 32, 8, 16, 24]]}]
+
+    def check_under(premises):
+        return verify(
+            arithmetic, lambda m: spec_from_program(m, reference, [32]), live_ins=range(8, 32), premises=premises
+        )
+
+    assert check_under([]).status == "REFUTED"
+    # The CFG prover can discharge the equality when the caller really has
+    # a Boolean input contract, even though the live-in term is arbitrary.
+    assert check_under([z3.ULE(z3.BitVec("s8", 32), 1)]).status == "PROVED"

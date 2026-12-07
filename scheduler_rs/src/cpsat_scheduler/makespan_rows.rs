@@ -20,11 +20,16 @@
 //!
 //! # Rows
 //!
-//! * **Static constant row** (`Static`, `Bucketed`): `makespan >= max over engines and (t, q)
+//! * **Engine load** (`EngineLoad`): total work of the active unit issue intervals fits in
+//!   the elapsed cycles at the configured engine capacity. The interval guards supply the
+//!   coefficients directly, including choice literals and their complements.
+//! * **Static constant row** (`Floor`, `Static`, `FactoredStatic`, `Bucketed`): `makespan >= max over engines and (t, q)
 //!   of t + q + ceil(W_min / cap)`, where `W_min` takes the cheapest encoding of every op
 //!   (shiftable ops count 8 in the joint VALU+ALU row of capacity `8 * VALU + ALU`; selects
 //!   and constants count 0). This equals `scripts/static_bounds.py` with `encodings="any"`.
-//! * **Static literal rows** (`Static`, `Bucketed`): for VALU, ALU, Load and Flow, the work of
+//!   With optional implementations, `Floor` projects the paths and sums the mandatory work
+//!   and minimum workload over each group's implementations for every window.
+//! * **Static literal rows** (`Static`, `FactoredStatic`, `Bucketed`): for VALU, ALU, Load and Flow, the work of
 //!   a head window (`head >= t`) or a tail window (`tail >= q`) as a linear expression of the
 //!   shift, SelectChoice and ConstChoice literals, at up to [`LITERAL_ROWS_PER_SIDE`]
 //!   thresholds per side: those whose cheapest-encoding bound is highest.
@@ -42,13 +47,15 @@
 use std::collections::{BTreeMap, HashSet};
 
 #[cfg(feature = "cpsat")]
-use cp_sat::builder::{BoolVar, CpModelBuilder, IntVar, LinearExpr};
+use cp_sat::builder::{BoolVar, CpModelBuilder, IntVar, IntervalVar, LinearExpr};
 
 #[cfg(feature = "cpsat")]
-use super::config::ConstChoiceMode;
+use super::config::{ConstChoiceMode, MakespanRows};
 #[cfg(feature = "cpsat")]
 use super::op_times::{ConstChoiceVars, FmaPath, OpTimes};
 use crate::types::{Engine, Opcode, SsaOp, VLEN};
+
+use super::alt_groups::{Expansion, Optional};
 
 /// Static-head cycles per bucket in `Bucketed` mode.
 pub(crate) const BUCKET_CYCLES: i64 = 32;
@@ -132,6 +139,72 @@ pub(crate) struct StaticPaths {
 /// # Returns
 /// Heads and tails indexed like `ops`.
 pub(crate) fn static_paths(ops: &[SsaOp], zero_latency_out: &HashSet<usize>) -> StaticPaths {
+    dependency_paths(ops, zero_latency_out, None, |_, _| true).expect("dependency graph has a cycle")
+}
+
+/// Lower bounds on issue clocks and time remaining, conditional on each operation being present.
+pub(crate) fn projected_paths(
+    ops: &[SsaOp],
+    expansion: Option<&Expansion>,
+    omitted: &HashSet<usize>,
+    zero_latency_out: &HashSet<usize>,
+) -> Option<StaticPaths> {
+    if expansion.is_none() && omitted.is_empty() {
+        return dependency_paths(ops, zero_latency_out, None, |_, _| true);
+    }
+    let owner = |i: usize| expansion.and_then(|e| e.optional[i].as_ref());
+    let retained = |i| !omitted.contains(&i) && !matches!(owner(i), Some(Optional::Producer { .. }));
+    // An active predecessor in every implementation can constrain a common join,
+    // even when no individual predecessor is mandatory. The same rule in
+    // reverse applies to an output consumed in every implementation.
+    if let Some(e) = expansion.filter(|e| !e.groups.is_empty()) {
+        let compatible = |p: usize, s: usize| {
+            retained(p) && retained(s) && !matches!((owner(p), owner(s)),
+                (Some(Optional::Impl { g: a, k: x }), Some(Optional::Impl { g: b, k: y })) if a == b && x != y)
+        };
+        if let Some(paths) = dependency_paths(ops, zero_latency_out, Some(e), compatible) {
+            return Some(paths);
+        }
+    }
+    // Alternative dependency orders can make the union cyclic. Its simpler
+    // guarded projections still give independently valid distances.
+    let keep = |p, s, boundary| {
+        retained(p) && retained(s) && (owner(boundary).is_none() || owner(p) == owner(s))
+    };
+    let head = dependency_paths(ops, zero_latency_out, None, |p, s| keep(p, s, p))?.head;
+    let tail = dependency_paths(ops, zero_latency_out, None, |p, s| keep(p, s, s))?.tail;
+    Some(StaticPaths { head, tail })
+}
+
+/// For any active job, every mandatory neighbor and every neighbor in its own
+/// implementation is present. For another group, one implementation is present:
+/// within each arm take the largest known lag, then take the cheapest arm.
+/// An arm without an edge contributes zero. The argument works in either direction.
+fn adjacent_floor(values: &[i64], edges: &[(usize, i64)], node: usize, choices: Option<&Expansion>) -> i64 {
+    let Some(expansion) = choices else {
+        return edges.iter().map(|&(p, lag)| values[p] + lag).max().unwrap_or(0);
+    };
+    let mut floor = 0;
+    let mut alternatives: BTreeMap<usize, Vec<i64>> = BTreeMap::new();
+    for &(p, lag) in edges {
+        let distance = values[p] + lag;
+        let neighbor = expansion.optional[p].as_ref();
+        if neighbor.is_none() || neighbor == expansion.optional[node].as_ref() {
+            floor = floor.max(distance);
+        } else if let Some(&Optional::Impl { g, k }) = neighbor {
+            let arms = alternatives.entry(g).or_insert_with(|| vec![0; expansion.groups[g].implementations.len()]);
+            arms[k] = arms[k].max(distance);
+        }
+    }
+    alternatives.values().filter_map(|arms| arms.iter().min()).copied().fold(floor, i64::max)
+}
+
+fn dependency_paths(
+    ops: &[SsaOp],
+    zero_latency_out: &HashSet<usize>,
+    choices: Option<&Expansion>,
+    keep: impl Fn(usize, usize) -> bool,
+) -> Option<StaticPaths> {
     let n = ops.len();
     let id_to_idx: BTreeMap<usize, usize> = ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
     // Edges with their latency: data edges (`dep_ids`, 1, or 0 out of an eliminable
@@ -140,16 +213,17 @@ pub(crate) fn static_paths(ops: &[SsaOp], zero_latency_out: &HashSet<usize>) -> 
     let mut succs: Vec<Vec<(usize, i64)>> = vec![Vec::new(); n];
     let latency = |from: usize| -> i64 { if zero_latency_out.contains(&from) { 0 } else { 1 } };
     for (i, op) in ops.iter().enumerate() {
-        for dep in &op.dep_ids {
-            if let Some(&d) = id_to_idx.get(dep) {
-                if d != i {
+        // Hard edges only (`SsaOp::hard_deps`): a one-form edge bounds no path.
+        for dep in op.hard_deps() {
+            if let Some(&d) = id_to_idx.get(&dep) {
+                if d != i && keep(d, i) {
                     preds[i].push((d, latency(d)));
                     succs[d].push((i, latency(d)));
                 }
             }
         }
         for &(src, kind) in &op.mem_deps {
-            if let Some(&d) = id_to_idx.get(&src) {
+            if let Some(&d) = id_to_idx.get(&src).filter(|&&d| keep(d, i)) {
                 let l = i64::from(kind.latency());
                 preds[i].push((d, l));
                 succs[d].push((i, l));
@@ -169,20 +243,18 @@ pub(crate) fn static_paths(ops: &[SsaOp], zero_latency_out: &HashSet<usize>) -> 
             }
         }
     }
-    assert_eq!(order.len(), n, "dependency graph has a cycle");
+    if order.len() != n {
+        return None;
+    }
     let mut head = vec![0i64; n];
     for &i in &order {
-        for &(p, l) in &preds[i] {
-            head[i] = head[i].max(head[p] + l);
-        }
+        head[i] = adjacent_floor(&head, &preds[i], i, choices);
     }
     let mut tail = vec![0i64; n];
     for &i in order.iter().rev() {
-        for &(s, l) in &succs[i] {
-            tail[i] = tail[i].max(tail[s] + l);
-        }
+        tail[i] = adjacent_floor(&tail, &succs[i], i, choices);
     }
-    StaticPaths { head, tail }
+    Some(StaticPaths { head, tail })
 }
 
 /// Slots of `engine` op `idx` needs under its cheapest encoding.
@@ -212,6 +284,8 @@ pub(crate) fn min_work(ops: &[SsaOp], idx: usize, engine: RowEngine, classes: &O
 /// The strongest constant row: `makespan >= bound`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StaticBound {
+    pub(crate) work: i64,
+    pub(crate) capacity: i64,
     pub(crate) bound: i64,
     pub(crate) engine: RowEngine,
     pub(crate) t: i64,
@@ -226,6 +300,30 @@ pub(crate) fn static_bound(
     classes: &OpClasses<'_>,
     caps: &RowCaps,
 ) -> Option<StaticBound> {
+    projected_bound(ops, paths, classes, caps, None, &HashSet::new())
+}
+
+/// Work is mandatory demand plus the pointwise minimum demand over each group's forms.
+/// An omitted op contributes no work, even when it is a member of an implementation.
+pub(crate) fn projected_bound(
+    ops: &[SsaOp],
+    paths: &StaticPaths,
+    classes: &OpClasses<'_>,
+    caps: &RowCaps,
+    expansion: Option<&Expansion>,
+    omitted: &HashSet<usize>,
+) -> Option<StaticBound> {
+    let mut group_nodes = expansion.map_or_else(Vec::new, |e| {
+        e.groups.iter().map(|g| vec![Vec::new(); g.implementations.len()]).collect::<Vec<_>>()
+    });
+    let mut mandatory = Vec::new();
+    for idx in (0..ops.len()).filter(|idx| !omitted.contains(idx)) {
+        match expansion.and_then(|e| e.optional[idx].as_ref()) {
+            None => mandatory.push(idx),
+            Some(Optional::Impl { g, k }) => group_nodes[*g][*k].push(idx),
+            Some(Optional::Producer { .. }) => {}
+        }
+    }
     let max_head = paths.head.iter().copied().max()? as usize;
     let max_tail = paths.tail.iter().copied().max()? as usize;
     let mut best: Option<StaticBound> = None;
@@ -237,17 +335,17 @@ pub(crate) fn static_bound(
         // grid[t][q] = work with head == t and tail == q, then 2-D suffix sums.
         let (h, w) = (max_head + 2, max_tail + 2);
         let mut grid = vec![0i64; h * w];
-        for idx in 0..ops.len() {
-            let work = min_work(ops, idx, engine, classes);
-            if work > 0 {
-                grid[paths.head[idx] as usize * w + paths.tail[idx] as usize] += work;
-            }
+        let work = |idx| min_work(ops, idx, engine, classes);
+        for &idx in &mandatory {
+            grid[paths.head[idx] as usize * w + paths.tail[idx] as usize] += work(idx);
         }
-        for t in (0..h - 1).rev() {
-            for q in (0..w - 1).rev() {
-                grid[t * w + q] += grid[(t + 1) * w + q] + grid[t * w + q + 1] - grid[(t + 1) * w + q + 1];
-            }
+        // A group adds nonincreasing demand in each threshold. Convert its local
+        // step function into the same difference representation as mandatory work,
+        // so every group shares the one full-size suffix sum.
+        for implementations in &group_nodes {
+            add_group_work(implementations, paths, &work, &mut grid, w);
         }
+        suffix_sum(&mut grid, h, w);
         for t in 0..h - 1 {
             for q in 0..w - 1 {
                 let work = grid[t * w + q];
@@ -255,7 +353,7 @@ pub(crate) fn static_bound(
                     continue;
                 }
                 let bound = t as i64 + q as i64 + (work + cap - 1) / cap;
-                let candidate = StaticBound { bound, engine, t: t as i64, q: q as i64 };
+                let candidate = StaticBound { bound, engine, t: t as i64, q: q as i64, work, capacity: cap };
                 if best.map_or(true, |b| (bound, std::cmp::Reverse(candidate.engine)) > (b.bound, std::cmp::Reverse(b.engine))) {
                     best = Some(candidate);
                 }
@@ -263,6 +361,64 @@ pub(crate) fn static_bound(
         }
     }
     best
+}
+
+fn suffix_sum(grid: &mut [i64], h: usize, w: usize) {
+    for t in (0..h - 1).rev() {
+        for q in (0..w - 1).rev() {
+            grid[t * w + q] += grid[(t + 1) * w + q] + grid[t * w + q + 1] - grid[(t + 1) * w + q + 1];
+        }
+    }
+}
+
+fn add_group_work(
+    implementations: &[Vec<usize>],
+    paths: &StaticPaths,
+    work: &impl Fn(usize) -> i64,
+    grid: &mut [i64],
+    width: usize,
+) {
+    let charged: Vec<Vec<_>> = implementations
+        .iter()
+        .map(|nodes| nodes.iter().filter_map(|&idx| {
+            let slots = work(idx);
+            (slots > 0).then_some((paths.head[idx] as usize, paths.tail[idx] as usize, slots))
+        }).collect())
+        .collect();
+    // This implementation can meet the window without using this engine.
+    if charged.iter().any(Vec::is_empty) {
+        return;
+    }
+    let levels = |coordinate: fn(&(usize, usize, i64)) -> usize| {
+        let mut levels: Vec<_> = charged.iter().flatten().map(coordinate).collect();
+        levels.sort_unstable();
+        levels.dedup();
+        levels
+    };
+    let heads = levels(|&(head, _, _)| head);
+    let tails = levels(|&(_, tail, _)| tail);
+    let (h, w) = (heads.len() + 1, tails.len() + 1);
+    let mut minimum = vec![i64::MAX; h * w];
+    for implementation in charged {
+        let mut local = vec![0; h * w];
+        for (head, tail, slots) in implementation {
+            let t = heads.binary_search(&head).expect("recorded head level");
+            let q = tails.binary_search(&tail).expect("recorded tail level");
+            local[t * w + q] += slots;
+        }
+        suffix_sum(&mut local, h, w);
+        for (current, demand) in minimum.iter_mut().zip(local) {
+            *current = (*current).min(demand);
+        }
+    }
+    // Each local entry applies up to and including its head and tail levels.
+    // Taking two finite differences recovers the weighted corners of those rectangles.
+    for (t, &head) in heads.iter().enumerate() {
+        for (q, &tail) in tails.iter().enumerate() {
+            grid[head * width + tail] +=
+                minimum[t * w + q] - minimum[(t + 1) * w + q] - minimum[t * w + q + 1] + minimum[(t + 1) * w + q + 1];
+        }
+    }
 }
 
 // ============================================================================
@@ -370,13 +526,13 @@ pub(crate) fn op_work(ctx: &WorkContext<'_>, idx: usize, engine: RowEngine) -> L
 }
 
 /// One row added to the model, kept so it can be checked against the hint:
-/// `sum(coeff * var) >= rhs`, enforced by `enforce` when present.
+/// An interval for `sum(coeff * var)`, enforced by `enforce` when present.
 #[cfg(feature = "cpsat")]
 #[derive(Debug, Clone)]
 pub(crate) struct Row {
     pub(crate) name: String,
     pub(crate) terms: Vec<(i64, IntVar)>,
-    pub(crate) rhs: i64,
+    pub(crate) domain: (i64, i64),
     pub(crate) enforce: Option<BoolVar>,
 }
 
@@ -388,6 +544,7 @@ pub(crate) struct AddedRows {
     pub(crate) literal_rows: usize,
     pub(crate) buckets: usize,
     pub(crate) new_vars: usize,
+    pub(crate) factored_nonzeros_saved: usize,
     pub(crate) rows: Vec<Row>,
     /// Hints for the new variables, in creation order
     pub(crate) hints: Vec<(IntVar, i64)>,
@@ -396,16 +553,17 @@ pub(crate) struct AddedRows {
 #[cfg(feature = "cpsat")]
 impl AddedRows {
     fn ge(&mut self, model: &mut CpModelBuilder, name: String, terms: Vec<(i64, IntVar)>, rhs: i64, enforce: Option<BoolVar>) {
-        let mut lhs = LinearExpr::default();
-        for &(c, v) in &terms {
-            lhs = lhs + LinearExpr::from((c, v));
-        }
-        let ct = model.add_ge(lhs, rhs);
-        if let Some(lit) = enforce {
+        self.add(model, Row { name, terms, domain: (rhs, i64::MAX), enforce });
+    }
+
+    fn add(&mut self, model: &mut CpModelBuilder, row: Row) {
+        let lhs: LinearExpr = row.terms.iter().copied().collect();
+        let ct = model.add_linear_constraint(lhs, [row.domain]);
+        if let Some(lit) = row.enforce {
             model.only_enforce_if(ct, [lit]);
         }
-        model.set_constraint_name(ct, &name);
-        self.rows.push(Row { name, terms, rhs, enforce });
+        model.set_constraint_name(ct, &row.name);
+        self.rows.push(row);
     }
 
     /// Rows the hint (the model's hints plus [`Self::hints`]) violates. Rows whose
@@ -433,10 +591,162 @@ impl AddedRows {
                         None => return false,
                     }
                 }
-                lhs < row.rhs
+                !(row.domain.0..=row.domain.1).contains(&lhs)
             })
             .map(|row| row.name.clone())
             .collect()
+    }
+}
+
+/// Replace each profitable class of equal Boolean columns by one bounded count.
+/// Coefficients include their sign and the row index; equal support alone is insufficient.
+/// Substitution preserves every row under the unique extension to the count variables.
+#[cfg(feature = "cpsat")]
+fn factor_static_work(
+    model: &mut CpModelBuilder,
+    added: &mut AddedRows,
+    rows: &mut [Row],
+    makespan: IntVar,
+    hint: &dyn Fn(IntVar) -> Option<i64>,
+) -> Vec<Row> {
+    use std::collections::HashMap;
+
+    // Track first occurrence explicitly so neither the partition nor emitted PB order depends
+    // on HashMap iteration. Sum duplicate terms before comparing a variable's coefficients.
+    let mut columns = Vec::<(IntVar, Vec<(usize, i64)>)>::new();
+    let mut column_index = HashMap::new();
+    for (index, row) in rows.iter().enumerate() {
+        let mut coefficients = HashMap::<IntVar, i64>::new();
+        for &(coeff, var) in &row.terms {
+            if var != makespan && var.index() >= 0 && model.proto().variables[var.index() as usize].domain == [0, 1] {
+                *coefficients.entry(var).or_default() += coeff;
+            }
+        }
+        for &(_, var) in &row.terms {
+            let Some(coeff) = coefficients.remove(&var).filter(|&coeff| coeff != 0) else {
+                continue;
+            };
+            let column = *column_index.entry(var).or_insert_with(|| {
+                columns.push((var, Vec::new()));
+                columns.len() - 1
+            });
+            columns[column].1.push((index, coeff));
+        }
+    }
+
+    let mut groups = Vec::<(&[(usize, i64)], Vec<IntVar>)>::new();
+    let mut group_index = HashMap::new();
+    for (var, signature) in &columns {
+        let group = *group_index.entry(signature.as_slice()).or_insert_with(|| {
+            groups.push((signature, Vec::new()));
+            groups.len() - 1
+        });
+        groups[group].1.push(*var);
+    }
+
+    let original_terms: usize = rows.iter().map(|row| row.terms.len()).sum();
+    let mut definitions = Vec::new();
+    let mut replaced = HashSet::new();
+    let mut new_terms = vec![Vec::new(); rows.len()];
+    for (signature, members) in groups {
+        let width = members.len();
+        let references = signature.len();
+        // The definition costs width + 1 terms and each use costs 1 term.
+        let saved = (width * references).saturating_sub(width + 1 + references);
+        if saved == 0 {
+            continue;
+        }
+        let index = model.proto().variables.len();
+        let aux = model.new_int_var_with_name([(0, width as i64)], format!("static_work_sum_{index}"));
+        let terms = members.iter().map(|&var| (1, var)).chain([(-1, aux)]).collect();
+        definitions.push(Row { name: format!("static_work_definition_{index}"), terms, domain: (0, 0), enforce: None });
+        if let Some(value) = members.iter().map(|&var| hint(var)).sum::<Option<i64>>() {
+            added.hints.push((aux, value));
+        }
+        for &(row, coeff) in signature {
+            new_terms[row].push((coeff, aux));
+        }
+        replaced.extend(members);
+        added.new_vars += 1;
+    }
+    if !replaced.is_empty() {
+        for (row, extra) in rows.iter_mut().zip(new_terms) {
+            row.terms.retain(|&(_, var)| !replaced.contains(&var));
+            row.terms.extend(extra);
+        }
+    }
+    let factored_terms: usize = rows.iter().chain(&definitions).map(|row| row.terms.len()).sum();
+    added.factored_nonzeros_saved = original_terms - factored_terms;
+    definitions
+}
+
+/// Aggregate active unit issues on one engine. The caller supplies intervals that, when
+/// present, start at or after zero and end by makespan. Exterior reservations are excluded.
+#[cfg(feature = "cpsat")]
+pub(crate) struct EngineLoad {
+    engine: Engine,
+    capacity: i64,
+    required: i64,
+    coefficients: BTreeMap<i32, i64>,
+}
+
+#[cfg(feature = "cpsat")]
+impl EngineLoad {
+    pub(crate) fn collect(
+        model: &CpModelBuilder,
+        engine: Engine,
+        capacity: i64,
+        intervals: impl IntoIterator<Item = IntervalVar>,
+    ) -> Self {
+        use cp_sat::proto::constraint_proto::Constraint;
+
+        let mut load = Self { engine, capacity, required: 0, coefficients: BTreeMap::new() };
+        for interval in intervals {
+            let proto = &model.proto().constraints[interval.0 as usize];
+            let Some(Constraint::Interval(interval)) = &proto.constraint else {
+                continue;
+            };
+            if !interval.size.as_ref().is_some_and(|size| size.vars.is_empty() && size.offset == 1) {
+                continue;
+            }
+            match proto.enforcement_literal.as_slice() {
+                [] => load.required += 1,
+                [literal] if *literal >= 0 => *load.coefficients.entry(*literal).or_default() += 1,
+                [literal] => {
+                    // A negated reference -k-1 contributes 1 - x_k.
+                    load.required += 1;
+                    *load.coefficients.entry(!*literal).or_default() -= 1;
+                }
+                _ => {} // A conjunctive guard requires a separate presence indicator.
+            }
+        }
+        load
+    }
+
+    pub(crate) fn add_row(self, model: &mut CpModelBuilder, makespan: IntVar) -> bool {
+        use cp_sat::proto::{constraint_proto::Constraint, ConstraintProto, LinearConstraintProto};
+
+        let (mut vars, mut coeffs): (Vec<_>, Vec<_>) = self
+            .coefficients
+            .into_iter()
+            .filter(|&(_, coeff)| coeff != 0)
+            .map(|(var, coeff)| (var, -coeff))
+            .unzip();
+        if self.required == 0 && vars.is_empty() {
+            return false;
+        }
+        vars.push(makespan.index());
+        coeffs.push(self.capacity);
+        model.proto_mut().constraints.push(ConstraintProto {
+            name: format!("engine_load_{}", self.engine.as_str()),
+            constraint: Some(Constraint::Linear(LinearConstraintProto {
+                vars,
+                coeffs,
+                domain: vec![self.required, i64::MAX],
+            })),
+            ..Default::default()
+        });
+        true
     }
 }
 
@@ -474,7 +784,7 @@ fn top_thresholds(values: &[i64], work: &[i64], cap: i64, k: usize) -> Vec<i64> 
 /// * `caps` - Slots per cycle
 /// * `makespan` - The makespan variable
 /// * `horizon` - Upper bound of cycle domains
-/// * `bucketed` - Also add the bucketed prefix/suffix rows
+/// * `mode` - Which family of head/tail rows to add
 /// * `hint` - Hinted value of a model variable (to hint the new auxiliaries)
 ///
 /// # Returns
@@ -488,7 +798,7 @@ pub(crate) fn add_makespan_rows(
     caps: &RowCaps,
     makespan: IntVar,
     horizon: i64,
-    bucketed: bool,
+    mode: MakespanRows,
     hint: &dyn Fn(IntVar) -> Option<i64>,
 ) -> AddedRows {
     let mut added = AddedRows::default();
@@ -501,7 +811,12 @@ pub(crate) fn add_makespan_rows(
         added.ge(model, "makespan_ge_static_headtail".to_string(), vec![(1, m)], sb.bound, None);
     }
 
+    if mode == MakespanRows::Floor {
+        return added;
+    }
+
     // 2. Literal rows over head windows (head >= t) and tail windows (tail >= q).
+    let mut literal_rows = Vec::new();
     for engine in [RowEngine::Valu, RowEngine::Alu, RowEngine::Load, RowEngine::Flow] {
         let cap = caps.of(engine);
         let works: Vec<LinearWork> = (0..n).map(|i| op_work(ctx, i, engine)).collect();
@@ -531,13 +846,22 @@ pub(crate) fn add_makespan_rows(
                 let mut terms = vec![(cap, m)];
                 terms.extend(wt);
                 let name = format!("makespan_rows_{}_{}_{}", engine.name(), side, threshold);
-                added.ge(model, name, terms, cap * threshold - wc, None);
-                added.literal_rows += 1;
+                literal_rows.push(Row { name, terms, domain: (cap * threshold - wc, i64::MAX), enforce: None });
             }
         }
     }
 
-    if !bucketed {
+    added.literal_rows = literal_rows.len();
+    let definitions = if mode == MakespanRows::FactoredStatic {
+        factor_static_work(model, &mut added, &mut literal_rows, m, hint)
+    } else {
+        Vec::new()
+    };
+    for row in literal_rows.into_iter().chain(definitions) {
+        added.add(model, row);
+    }
+
+    if mode != MakespanRows::Bucketed {
         return added;
     }
 
@@ -714,6 +1038,171 @@ mod tests {
         o
     }
 
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn engine_load_preserves_presence_and_makespan_assignments() {
+        use cp_sat::proto::{constraint_proto::Constraint, CpSolverStatus, SatParameters};
+        use std::ops::Not;
+
+        let mut template = CpModelBuilder::default();
+        let shifted = template.new_bool_var();
+        let implementation = template.new_bool_var();
+        let makespan = template.new_int_var([(1, 3)]);
+        let intervals: Vec<_> = [
+            None, Some(shifted), Some(shifted.not()), Some(shifted), Some(implementation), Some(implementation),
+        ].into_iter().map(|guard| {
+            let cycle = template.new_int_var([(0, 2)]);
+            template.add_le(LinearExpr::from(cycle) + 1, makespan);
+            match guard {
+                Some(guard) => template.new_optional_fixed_size_interval_var(cycle, 1, guard),
+                None => template.new_fixed_size_interval_var(cycle, 1),
+            }
+        }).collect();
+        // A calendar reservation can outlive makespan. It remains in the cumulative only.
+        let exterior = template.new_fixed_size_interval_var(4, 1);
+        template.add_cumulative(intervals.iter().copied().chain([exterior]), [1; 7], 2);
+
+        let mut candidate = CpModelBuilder::default();
+        *candidate.proto_mut() = template.proto().clone();
+        let load = EngineLoad::collect(&candidate, Engine::Alu, 2, intervals);
+        assert!(load.add_row(&mut candidate, makespan));
+        let generated = candidate.proto().constraints.last().unwrap();
+        let Some(Constraint::Linear(generated)) = &generated.constraint else {
+            panic!("expected a workload inequality");
+        };
+        assert_eq!(generated.vars, [shifted.index(), implementation.index(), makespan.index()]);
+        assert_eq!(generated.coeffs, [-1, -2, 2]);
+        assert_eq!(generated.domain, [2, i64::MAX]);
+        assert_eq!(candidate.proto().variables.len(), template.proto().variables.len());
+
+        let parameters = SatParameters {
+            num_workers: Some(1),
+            max_deterministic_time: Some(1.0),
+            ..Default::default()
+        };
+        for shifted_value in 0..=1 {
+            for implementation_value in 0..=1 {
+                for span in 1..=3 {
+                    let expected = if 2 + shifted_value + 2 * implementation_value <= 2 * span {
+                        CpSolverStatus::Optimal
+                    } else {
+                        CpSolverStatus::Infeasible
+                    };
+                    for arm in [&template, &candidate] {
+                        let mut fixed = CpModelBuilder::default();
+                        *fixed.proto_mut() = arm.proto().clone();
+                        fixed.add_eq(shifted, shifted_value);
+                        fixed.add_eq(implementation, implementation_value);
+                        fixed.add_eq(makespan, span);
+                        assert_eq!(fixed.solve_with_parameters(&parameters).status(), expected);
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn factored_static_preserves_each_row_and_reduced_optimum() {
+        use cp_sat::proto::{CpSolverStatus, SatParameters};
+
+        let build = |factored| {
+            let mut model = CpModelBuilder::default();
+            let m = model.new_int_var([(0, 30)]);
+            let xs: Vec<IntVar> = (0..3).map(|_| model.new_bool_var().into()).collect();
+            let fixed = model.new_int_var([(1, 1)]);
+            let mut rows: Vec<_> = [(1, 1, 11), (-1, 1, 8), (2, -1, 13)]
+                .into_iter()
+                .enumerate()
+                .map(|(index, (coeff, fixed_coeff, rhs))| Row {
+                    name: format!("literal_{index}"),
+                    terms: [(1, m), (fixed_coeff, fixed)].into_iter().chain(xs.iter().map(|&x| (coeff, x))).collect(),
+                    domain: (rhs, i64::MAX),
+                    enforce: None,
+                })
+                .collect();
+            // Its coefficient in the first row is still 1 after combining duplicates.
+            rows[0].terms.extend([(2, xs[0]), (-2, xs[0])]);
+            model.add_ge(xs.iter().copied().collect::<LinearExpr>(), 1);
+            let hint = |var| {
+                if var == m {
+                    Some(10)
+                } else if var == xs[2] {
+                    Some(0)
+                } else {
+                    Some(1)
+                }
+            };
+            let mut added = AddedRows::default();
+            if factored {
+                let original = rows.clone();
+                let definitions = factor_static_work(&mut model, &mut added, &mut rows, m, &hint);
+                assert_eq!(definitions.len(), 1);
+                assert_eq!(added.factored_nonzeros_saved, 4);
+                let (aux, aux_hint) = added.hints[0];
+                assert_eq!(aux_hint, 2);
+                assert_eq!(model.proto().variables[aux.index() as usize].domain, [0, 3]);
+                assert_eq!(definitions[0].domain, (0, 0));
+                assert!(definitions[0].terms.iter().all(|&(_, var)| var != fixed));
+                for assignment in 0u8..8 {
+                    let value = |var| {
+                        if var == aux {
+                            i64::from(assignment.count_ones())
+                        } else if let Some(index) = xs.iter().position(|&x| x == var) {
+                            i64::from((assignment >> index) & 1)
+                        } else {
+                            hint(var).unwrap()
+                        }
+                    };
+                    let lhs = |row: &Row| row.terms.iter().map(|&(c, var)| c * value(var)).sum::<i64>();
+                    assert_eq!(lhs(&definitions[0]), 0);
+                    for (before, after) in original.iter().zip(&rows) {
+                        assert_eq!((&before.name, before.domain, lhs(before)), (&after.name, after.domain, lhs(after)));
+                    }
+                }
+                rows.extend(definitions);
+            }
+            for row in rows {
+                added.add(&mut model, row);
+            }
+            assert!(added.hint_violations(&hint).is_empty());
+            for var in xs.iter().copied().chain([m, fixed]) {
+                model.add_hint(var, hint(var).unwrap());
+            }
+            for (aux, hint_value) in added.hints {
+                model.add_hint(aux, hint_value);
+            }
+            model.minimize(m);
+            let solution = model.solve_with_parameters(&SatParameters {
+                num_workers: Some(1),
+                max_deterministic_time: Some(0.2),
+                ..Default::default()
+            });
+            assert_eq!(solution.status(), CpSolverStatus::Optimal);
+            m.solution_value(&solution)
+        };
+        assert_eq!(build(false), 10);
+        assert_eq!(build(true), 10);
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn factored_static_skips_equal_columns_without_savings() {
+        let mut model = CpModelBuilder::default();
+        let m = model.new_int_var([(0, 30)]);
+        let terms: Vec<_> = [(1, m)].into_iter().chain((0..3).map(|_| (1, model.new_bool_var().into()))).collect();
+        let mut rows = [
+            Row { name: "head".into(), terms: terms.clone(), domain: (1, i64::MAX), enforce: None },
+            Row { name: "tail".into(), terms: terms.clone(), domain: (2, i64::MAX), enforce: None },
+        ];
+        let mut added = AddedRows::default();
+        assert!(factor_static_work(&mut model, &mut added, &mut rows, m, &|_| None).is_empty());
+        assert!(rows.iter().all(|row| row.terms == terms));
+        assert_eq!(added.new_vars, 0);
+        assert_eq!(added.factored_nonzeros_saved, 0);
+        assert!(added.hints.is_empty());
+    }
+
     /// Heads count the longest path, tails exclude the op's own cycle, and an eliminable
     /// vbroadcast passes its head on with latency 0.
     #[test]
@@ -730,6 +1219,128 @@ mod tests {
         let p = static_paths(&ops, &[1].into_iter().collect());
         assert_eq!(p.head, vec![0, 1, 1, 2]);
         assert_eq!(p.tail, vec![2, 1, 1, 0]);
+    }
+
+    #[test]
+    fn projected_floor_agrees_with_the_existing_floor_without_choices() {
+        let empty = HashSet::new();
+        let ops = vec![
+            op(0, Engine::Load, Opcode::Load, &[]),
+            op(1, Engine::Valu, Opcode::Vbroadcast, &[0]),
+            op(2, Engine::Valu, Opcode::Add, &[1]),
+            op(3, Engine::Store, Opcode::Store, &[2]),
+        ];
+        let zero_latency = HashSet::from([1]);
+        let shiftable = HashSet::from([2]);
+        let classes = OpClasses { shiftable: &shiftable, eliminable_vbs: &zero_latency };
+        let caps = RowCaps { valu: 6, alu: 12, load: 2, store: 2, flow: 1 };
+        let paths = static_paths(&ops, &zero_latency);
+        let projected = projected_paths(&ops, Some(&Expansion {
+            optional: vec![None; ops.len()],
+            ..Default::default()
+        }), &empty, &zero_latency).unwrap();
+        assert_eq!(paths.head, projected.head);
+        assert_eq!(paths.tail, projected.tail);
+        assert_eq!(
+            static_bound(&ops, &paths, &classes, &caps),
+            projected_bound(&ops, &projected, &classes, &caps, None, &empty),
+        );
+    }
+
+    #[test]
+    fn projected_paths_stay_inside_one_form() {
+        let ops = vec![
+            op(0, Engine::Load, Opcode::Load, &[]),
+            op(1, Engine::Load, Opcode::Load, &[0]),
+            op(2, Engine::Load, Opcode::Load, &[1]),
+            op(3, Engine::Load, Opcode::Load, &[2, 4]),
+            op(4, Engine::Load, Opcode::Load, &[0]),
+            op(5, Engine::Load, Opcode::Load, &[3]),
+            op(6, Engine::Load, Opcode::Load, &[3]),
+            op(7, Engine::Load, Opcode::Load, &[6]),
+            op(8, Engine::Load, Opcode::Load, &[7]),
+        ];
+        let expansion = Expansion {
+            optional: vec![
+                None,
+                Some(Optional::Impl { g: 0, k: 0 }), Some(Optional::Impl { g: 0, k: 0 }),
+                None,
+                Some(Optional::Impl { g: 0, k: 1 }),
+                Some(Optional::Impl { g: 1, k: 0 }), Some(Optional::Impl { g: 1, k: 1 }),
+                Some(Optional::Producer { readers: vec![8] }),
+                None,
+            ],
+            ..Default::default()
+        };
+        let paths = projected_paths(&ops, Some(&expansion), &HashSet::from([8]), &HashSet::new()).unwrap();
+        assert_eq!(paths.head, [0, 1, 2, 0, 1, 1, 1, 0, 0]);
+        assert_eq!(paths.tail, [0, 2, 1, 0, 1, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn projected_joins_match_or_relax_every_selected_dag() {
+        use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+        let group = || AltGroup {
+            inline_ops: vec![], outputs: vec![], address_bindings: vec![],
+            conditional_scratch_input: None,
+            implementations: (0..2).map(|_| AltImpl { name: String::new(), ops: vec![], outputs: vec![] }).collect(),
+        };
+        let expansion = Expansion {
+            optional: vec![
+                None, Some(Optional::Impl { g: 0, k: 0 }), Some(Optional::Impl { g: 0, k: 1 }),
+                None, Some(Optional::Impl { g: 1, k: 0 }), Some(Optional::Impl { g: 1, k: 1 }), None,
+            ],
+            groups: vec![group(), group()], ..Default::default()
+        };
+        let edges = [(0,1), (0,2), (1,3), (2,3), (3,4), (3,5), (4,6), (5,6)];
+        let empty = HashSet::new();
+        for mask in 0..1 << edges.len() {
+            let mut ops: Vec<_> = (0..7).map(|id| op(id, Engine::Load, Opcode::Load, &[])).collect();
+            for (bit, &(source, target)) in edges.iter().enumerate() {
+                if mask & (1 << bit) != 0 { ops[target].dep_ids.insert(source); }
+            }
+            let inferred = projected_paths(&ops, Some(&expansion), &empty, &empty).unwrap();
+            for first in 0..2 {
+                for second in 0..2 {
+                    let active = [true, first == 0, first == 1, true, second == 0, second == 1, true];
+                    let exact = dependency_paths(&ops, &empty, None, |p, s| active[p] && active[s]).unwrap();
+                    for i in 0..7 {
+                        if active[i] {
+                            assert!(inferred.head[i] <= exact.head[i] && inferred.tail[i] <= exact.tail[i]);
+                        }
+                    }
+                }
+            }
+            if mask == (1 << edges.len()) - 1 {
+                assert_eq!((inferred.head[6], inferred.tail[0]), (4, 4));
+                let omitted = HashSet::from([1]);
+                let relaxed = projected_paths(&ops, Some(&expansion), &omitted, &empty).unwrap();
+                assert_eq!((relaxed.head[6], relaxed.tail[0]), (2, 0));
+            }
+        }
+    }
+
+    #[test]
+    fn projected_group_grid_matches_a_direct_sum_over_forms() {
+        // Different active forms can be the cheapest at different head/tail thresholds.
+        let paths = StaticPaths { head: vec![0, 2, 1, 3, 3], tail: vec![4, 0, 2, 1, 3] };
+        let work = |i: usize| [3, 2, 2, 4, 0][i];
+        let implementations = vec![vec![0, 1, 4], vec![2, 3]];
+        let (h, w) = (5, 6);
+        let mut grid = vec![0; h * w];
+        add_group_work(&implementations, &paths, &work, &mut grid, w);
+        // No engine work is compulsory for a group with an empty form.
+        add_group_work(&[vec![0, 1], vec![4]], &paths, &work, &mut grid, w);
+        suffix_sum(&mut grid, h, w);
+        for t in 0..h {
+            for q in 0..w {
+                let expected = implementations.iter().map(|nodes| {
+                    nodes.iter().copied().filter(|&i| paths.head[i] >= t as i64 && paths.tail[i] >= q as i64)
+                        .map(work).sum::<i64>()
+                }).min().unwrap();
+                assert_eq!(grid[t * w + q], expected, "thresholds {t}, {q}");
+            }
+        }
     }
 
     /// One op: makespan 1 (tail 0, head 0, one slot), not 2.
