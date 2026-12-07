@@ -468,8 +468,8 @@ fn selected_payload_bank_releases_scalar_stores() {
         for (groups, register) in [(0, 0), (1, 0), (0, 1)] {
             let mut ctx = fixture_with_spread(rows);
             ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
-            ctx.config.compiler.packet_bank_payload_select_groups = groups;
-            ctx.config.compiler.packet_bank_register_select_groups = register;
+            ctx.config.compiler.packet_bank_payload_select_groups = (0..groups).collect();
+            ctx.config.compiler.packet_bank_register_select_groups = (0..register).collect();
             ctx.run_greedy_pipeline(true).unwrap();
             if register == 0 {
                 verify_shared_reload(&ctx);
@@ -484,5 +484,41 @@ fn selected_payload_bank_releases_scalar_stores() {
         assert_eq!(counts[0].1, counts[1].1);
         assert_eq!(counts[0].2 + 14, counts[1].2);
         assert_eq!(counts[0].0, counts[2].0 + 32);
+    }
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+#[ignore = "matched deterministic source comparison"]
+fn matched_scalar_payload_bank_routes() {
+    use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, MakespanRows};
+    use crate::kernel_builder::config::TransformKind;
+    use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+
+    for rows in [0, SPREAD_ROWS] {
+        for (memory, register) in [(0, 0), (1, 0), (0, 1)] {
+            let mut ctx = fixture_with_spread(rows);
+            ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+            ctx.config.compiler.packet_bank_payload_select_groups = (0..memory).collect();
+            ctx.config.compiler.packet_bank_register_select_groups = (0..register).collect();
+            let mut config = CpSatPipelineConfig {
+                deterministic_time_limit: Some(2.0),
+                force_zero_gap: true,
+                const_choice_mode: ConstChoiceMode::ForceLoad,
+                ..Default::default()
+            };
+            config.tuning.workers = 1;
+            config.tuning.random_seed = Some(0);
+            config.tuning.objective = CpsatObjective::Makespan;
+            config.tuning.makespan_rows = MakespanRows::Static;
+            config.tuning.greedy_alap_slack = None;
+            ctx.config.cpsat = Some(config);
+            ctx.run_cpsat_pipeline(true).unwrap();
+            replay_spread(&ctx, rows);
+            let extra = ctx.cpsat_extra.as_ref().unwrap();
+            let (stats, status) = extra.solve.as_ref().unwrap();
+            eprintln!("arm memory={memory} register={register} spread={rows} {} bound={:?} {status:?} dtime={}",
+                      metrics(&ctx),extra.lb_cycles,stats.deterministic_time);
+        }
     }
 }

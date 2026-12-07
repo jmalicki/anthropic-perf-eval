@@ -332,8 +332,8 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_bank_limit": None,
     "packet_grandchild_bank_sites": None,
     "packet_grandchild_shared_sink": False,
-    "packet_bank_payload_select_groups": 0,
-    "packet_bank_register_select_groups": 0,
+    "packet_bank_payload_select_groups": None,
+    "packet_bank_register_select_groups": None,
     "packet_grandchild_reload_banks": None,
     "packet_child_shared_bank_sites": None,
     "packet_child_dedicated_bank": False,
@@ -792,11 +792,12 @@ def emission_options(get) -> dict:
         value = get(name, None)
         if value is None and isinstance(plan, dict):
             value = plan.get(name, plan.get("build_options", {}).get(name))
-        if value is not None and (type(value) is not int or value < 0):
-            raise ValueError(f"{name} must be a nonnegative integer")
+        if value is not None and (not isinstance(value, (list, tuple)) or
+                                  any(type(i) is not int or i < 0 for i in value) or len(set(value)) != len(value)):
+            raise ValueError(f"{name} must be a list of distinct nonnegative group ordinals")
         if value and "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError(f"{name} requires packet-grandchild-bank")
-        options[name] = value or 0
+        options[name] = list(value) if value else None
     reload_banks = options["packet_grandchild_reload_banks"]
     if reload_banks is None and isinstance(plan, dict):
         reload_banks = plan.get("packet_grandchild_reload_banks", plan.get("build_options", {}).get(

@@ -549,12 +549,16 @@ pub(crate) fn apply(
     reload_banks: Option<usize>,
     child_sites: &[(usize, usize)],
     dedicated: bool,
-    payload_select_groups: usize,
-    register_select_groups: usize,
+    payload_select_groups: &[usize],
+    register_select_groups: &[usize],
 ) -> Result<(SsaProgram, TransformOutcome), String> {
+    let routes: HashSet<_> = payload_select_groups.iter().chain(register_select_groups).copied().collect();
+    if routes.len() != payload_select_groups.len() + register_select_groups.len() {
+        return Err("packet payload routes must use distinct site ordinals".into());
+    }
     let requested: HashSet<_> = explicit.into_iter().flatten().copied().collect();
     let unchanged = |program, summary: String, refused| {
-        if !requested.is_empty() || !child_sites.is_empty() {
+        if !requested.is_empty() || !child_sites.is_empty() || !routes.is_empty() {
             return Err(format!("explicit grandchild bank sites were not applied: {summary}"));
         }
         Ok((program, TransformOutcome { sites: 0, summary, refused }))
@@ -688,6 +692,9 @@ pub(crate) fn apply(
         return Err(format!("no legal grandchild bank site for {missing:?}"));
     }
     let sites = selected.len();
+    if routes.iter().any(|&ordinal| ordinal >= sites) {
+        return Err(format!("payload route ordinal outside the {sites} selected packet bank sites"));
+    }
     let summary = format!("packet grandchild bank: {eligible} legal sites, applying {sites}");
     if sites == 0 {
         let summary = match first_refusal {
@@ -812,7 +819,7 @@ pub(crate) fn apply(
             (Some(c), None) => Some(lower_child(&mut edit, c, pair, pointers)),
             (None, _) => None,
         };
-        if ordinal < register_select_groups {
+        if register_select_groups.contains(&ordinal) {
             lower_register_select(&mut edit, site);
         } else {
             lower(
@@ -821,7 +828,7 @@ pub(crate) fn apply(
                 pair,
                 pointers,
                 child_route,
-                ordinal - register_select_groups < payload_select_groups,
+                payload_select_groups.contains(&ordinal),
             );
         }
     }
@@ -923,8 +930,8 @@ mod tests {
                 cap,
                 &[],
                 false,
-                0,
-                0,
+                &[],
+                &[],
             )
             .unwrap();
             assert_eq!(report.sites, 4, "{}", report.summary);
@@ -995,7 +1002,7 @@ mod tests {
         let site = plain_select(&graph, &facts, site.at).unwrap();
         pinned.ops.last_mut().unwrap().keep_live = Some(vec![site.when_true]);
         let (_, report) =
-            apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false, 0, 0).unwrap();
+            apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false, &[], &[]).unwrap();
         assert_eq!(report.sites, 1, "{}", report.summary);
     }
 }
