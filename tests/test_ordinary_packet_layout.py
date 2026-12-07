@@ -1,0 +1,117 @@
+"""Native packet bands retain the original and expose guarded carries."""
+
+import json
+
+import pytest
+
+from kernel_build_args import args_to_build_kwargs, build_kernel_with_args
+
+
+@pytest.fixture
+def options():
+    return {
+        "index_form": "mirrored",
+        "select_bit_source": "path",
+        "merge_hash_stages": True,
+        "cached_select": "bits-flow",
+        "execution_contract": "graded",
+        "memory_contract": "frame-preserving",
+        "use_greedy": True,
+    }
+
+
+def test_native_band_discovery_uses_shape_and_lease(options):
+    import scheduler_rs
+
+    base = args_to_build_kwargs(None, use_git_sha=False, **options)
+    shape = ("forest_height", "n_nodes", "batch_size", "rounds", "values_only", "memory_contract")
+    layouts = json.loads(scheduler_rs.ordinary_packet_layouts(*(base[k] for k in shape)))
+    assert any(
+        layout["packet_levels"] == 3
+        and layout["shallow_packet_groups"] == [32, 32]
+        and layout["packet_address_flow_bias"]
+        and [r for r, count in enumerate(layout["packet_address_reuse_prefix"]) if count] == [5, 8]
+        for layout in layouts
+    )
+    assert json.loads(scheduler_rs.ordinary_packet_layouts(10, 2047, 256, 16, False, base["memory_contract"])) == []
+    assert json.loads(scheduler_rs.ordinary_packet_layouts(4, 31, 16, 5, True, base["memory_contract"])) == []
+
+
+def test_indices_output_forces_the_original(options, tmp_path):
+    shape = dict(forest_height=4, batch_size=32, rounds=5, values_only=False)
+    original, _ = build_kernel_with_args(
+        **options, **shape, verbose=False, use_git_sha=False, output_json=str(tmp_path / "original.json")
+    )
+    selected_path = tmp_path / "selected.json"
+    selected, _ = build_kernel_with_args(
+        **options, **shape, verbose=False, use_git_sha=False, auto_packet_band=True, output_json=str(selected_path)
+    )
+    receipt = json.loads(selected_path.read_text())["run_options"]["auto_packet_band"]
+    assert receipt["selected"] == "original"
+    assert receipt["legal_layouts"] == 0
+    assert original == selected
+
+
+def test_rejected_greedy_trial_leaves_other_arms_and_no_error_export(options, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    out = tmp_path / "selected.json"
+    _, stats = build_kernel_with_args(
+        **options,
+        forest_height=6,
+        batch_size=104,
+        rounds=7,
+        auto_packet_band=True,
+        scratch_budget_override=630,
+        greedy_priority="wavefront",
+        greedy_barriers="none",
+        greedy_groups_in_flight=32,
+        greedy_stagger_cycles=9,
+        greedy_load_priority="final-last",
+        pressure_inflation_threshold=0.95,
+        greedy_split_shift=True,
+        verbose=False,
+        use_git_sha=False,
+        output_json=str(out),
+    )
+    receipt = json.loads(out.read_text())["run_options"]["auto_packet_band"]
+    assert receipt["trials"][0]["name"] == "original"
+    assert receipt["trials"][0]["budget_exceeded"]
+    assert receipt["selected"].startswith("sibling=True")
+    assert stats["cycles"] == 221
+    assert not (tmp_path / "scheduler_output_error.json").exists()
+
+
+def test_unplaceable_packet_window_keeps_original(options, monkeypatch):
+    import scheduler_rs
+
+    from solver.ordinary_packet_layout import choose
+
+    base = args_to_build_kwargs(None, use_git_sha=False, forest_height=6, batch_size=32, rounds=7, **options)
+    original = scheduler_rs.build_tick_tock_kernel_ssa
+    rejected = []
+
+    def build(**kwargs):
+        assert kwargs["speculative_build"] is True
+        assert kwargs["export_error_json"] is False
+        if kwargs["packet_groups"] or kwargs["shallow_packet_groups"]:
+            rejected.append(kwargs["packet_groups"])
+            raise scheduler_rs.ScratchAllocationFailed("no contiguous packet window")
+        return original(**kwargs)
+
+    monkeypatch.setattr(scheduler_rs, "build_tick_tock_kernel_ssa", build)
+    selected, receipt = choose(base)
+    assert rejected
+    assert receipt["selected"] == "original"
+    assert sum(t.get("allocation_failed", False) for t in receipt["trials"]) == len(rejected)
+    assert selected["packet_groups"] == base["packet_groups"]
+
+
+def test_automatic_layout_rejects_external_bound(options):
+    with pytest.raises(ValueError, match="makespan certificate from another emission"):
+        args_to_build_kwargs(
+            None,
+            use_git_sha=False,
+            auto_packet_band=True,
+            cpsat_makespan_lower_bound={"value": 1087, "certificate_sha256": "abc", "ssa_sha256": "def"},
+            **options,
+        )

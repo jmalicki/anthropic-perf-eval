@@ -625,6 +625,71 @@ impl ProblemSpec {
         PacketTable { depth: 3, levels: 2, offset, aligned: false, reverse_rows: false, unit_carry: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, signed_product: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
+    /// The ordinary sibling and descendant layouts that fit the actual input lease.
+    /// No group, visit, or address label is supplied by the caller.
+    pub(crate) fn ordinary_packet_layouts(&self) -> Vec<Self> {
+        use crate::kernel_builder::memory_contract::benchmark::INDICES;
+        if !self.values_only
+            || !self.memory_contract.may_write(INDICES)
+            || self.forest_height >= 31
+            || self.batch_size < VLEN
+            || self.batch_size % VLEN != 0
+        {
+            return Vec::new();
+        }
+        let visits =
+            if self.rounds >= 5 && self.forest_height >= 4 { 1 + (self.rounds - 5) / self.tree_height() } else { 0 };
+        let mut result = Vec::new();
+        for levels in [0, 2, 3] {
+            for shallow in [false, true] {
+                if (levels == 0 && !shallow) || (shallow && visits == 0) {
+                    continue;
+                }
+                let mut candidate = Self {
+                    packet_groups: if levels == 0 { 0 } else { self.n_groups() },
+                    packet_levels: levels.max(2),
+                    packet_child_first: true,
+                    shallow_packet_groups: if shallow { vec![self.n_groups(); visits] } else { Vec::new() },
+                    ..self.clone()
+                };
+                if candidate.check_access_plan().is_err() {
+                    continue;
+                }
+                result.push(candidate.clone());
+                if levels == 0 || self.n_nodes != (1usize << (self.forest_height + 1)) - 1 {
+                    continue;
+                }
+
+                candidate.deep_pointer_mode = DeepPointerMode::WindowFlow;
+                if candidate.check_critical_path_options().is_err()
+                    || !candidate.deep_pointer_plan().0.iter().flatten().any(|&active| active)
+                {
+                    continue;
+                }
+                result.push(candidate.clone());
+
+                let mut prefix = vec![0; self.rounds];
+                for round in 1..self.rounds {
+                    prefix[round] = self.n_groups();
+                    candidate.packet_address_reuse_prefix = Some(prefix.clone());
+                    if candidate.check_critical_path_options().is_err() {
+                        prefix[round] = 0;
+                    }
+                }
+                if prefix.iter().all(|&n| n == 0) {
+                    continue;
+                }
+                candidate.packet_address_reuse_prefix = Some(prefix);
+                candidate.packet_address_flow_bias = true;
+                if candidate.check_critical_path_options().is_err() {
+                    candidate.packet_address_flow_bias = false;
+                }
+                result.push(candidate);
+            }
+        }
+        result
+    }
+
     pub(super) fn packet_table(&self, record: &PacketRecord) -> PacketTable {
         let mut table = record.unlinked_table(self.batch_size);
         if let Some(placement) = table.bilinear.as_mut() {
@@ -2213,6 +2278,8 @@ pub struct CompilerConfig {
     /// After lowering, verify no two ops in the same cycle write overlapping scratch (return Err so
     /// export_partial_result_on_error can run). Default true. Disable via CLI --no-verify-scratch-conflict for debugging.
     pub verify_same_cycle_scratch: bool,
+    /// Export a partially scheduled program after an error in ordinary builds.
+    pub export_error_json: bool,
     /// When true with greedy-only, use Full bounds (ASAP deferral, clamping, capacity deferral).
     /// Used for comparing PolicyOnly vs Full greedy (feasibility investigation).
     pub greedy_use_full_bounds: bool,
@@ -2625,6 +2692,7 @@ impl Default for CompilerConfig {
             enable_ssa_dce: true,
             scheduling_pressure_policy: PressurePolicyKind::default(),
             verify_same_cycle_scratch: true,
+            export_error_json: true,
             greedy_use_full_bounds: false,
             enable_const_choice_hint_pass: false,
             enable_select_choice_hint_pass: false,
