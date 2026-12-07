@@ -83,6 +83,7 @@ pub(crate) mod tests_lowered_fixture;
 mod tests_packet_field_lease;
 pub(crate) mod pack_xor;
 pub(crate) mod packet_grandchild_bank;
+pub(crate) mod packet_payload_choice;
 pub mod report;
 pub mod rule;
 pub(crate) mod route_produced_lanes;

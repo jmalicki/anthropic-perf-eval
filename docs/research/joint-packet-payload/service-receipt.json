@@ -1,0 +1,270 @@
+{
+  "full_hint_gzip_sha256": "0171087ae6482415306faa1688aa99256f2d193c756d66986b9d24bf3eb3fdf6",
+  "arithmetic_census_at_886": {
+    "source_sha256": "e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5",
+    "requested_units": 2,
+    "counts": {
+      "bank": 52859,
+      "direct": 52859,
+      "copies": 52891,
+      "open": 52859
+    }
+  },
+  "reduced": {
+    "ordinary": {
+      "source_sha256": "aa5df655c23de127900d3489ac1b017595caa0d6cc57a58a736235b4cbf1ce40",
+      "without_presence_implications": [
+        23,
+        20,
+        20
+      ],
+      "with_presence_implications": [
+        44,
+        47,
+        36
+      ],
+      "open_floor": 36,
+      "known_incumbents": [
+        45,
+        47,
+        36
+      ]
+    },
+    "spread": {
+      "source_sha256": "d2cbce519af35b0bf2c1f5df28d754fe1e8609a63dd97e0b75428b170db6101e",
+      "without_presence_implications": [
+        71,
+        55,
+        55
+      ],
+      "with_presence_implications": [
+        74,
+        58,
+        58
+      ],
+      "open_floor": 58,
+      "known_incumbents": [
+        76,
+        60,
+        58
+      ]
+    }
+  },
+  "owner_cutoff_883": {
+    "source_sha256": "e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5",
+    "horizon": 883,
+    "head": 5,
+    "tail": 3,
+    "arm": null,
+    "total_work": 52859,
+    "middle_lower": 52523,
+    "middle_capacity": 52500,
+    "excludes": true,
+    "head_projection": {
+      "owners": 31,
+      "owned_issues": 406,
+      "paths": 894
+    },
+    "tail_projection": {
+      "owners": 32,
+      "owned_issues": 864,
+      "paths": 864
+    },
+    "status": "FEASIBLE",
+    "deterministic_budget": 2,
+    "deterministic_time": 2.0002360010230884,
+    "projection_witness": {
+      "head": 248,
+      "tail": 57,
+      "work": 52859,
+      "selected": 1
+    }
+  },
+  "owner_projection_limits": [
+    {
+      "source_sha256": "e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5",
+      "horizon": 886,
+      "head": 5,
+      "tail": 3,
+      "arm": null,
+      "total_work": 52859,
+      "middle_lower": 52523,
+      "middle_capacity": 52680,
+      "excludes": false,
+      "head_projection": {
+        "owners": 31,
+        "owned_issues": 406,
+        "paths": 894
+      },
+      "tail_projection": {
+        "owners": 32,
+        "owned_issues": 864,
+        "paths": 864
+      },
+      "status": "FEASIBLE",
+      "deterministic_budget": 2,
+      "deterministic_time": 2.000239152588191,
+      "projection_witness": {
+        "head": 248,
+        "tail": 64,
+        "work": 52859,
+        "selected": 1
+      }
+    },
+    {
+      "source_sha256": "e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5",
+      "horizon": 884,
+      "head": 5,
+      "tail": 3,
+      "arm": null,
+      "total_work": 52859,
+      "middle_lower": 52523,
+      "middle_capacity": 52560,
+      "excludes": false,
+      "head_projection": {
+        "owners": 31,
+        "owned_issues": 406,
+        "paths": 894
+      },
+      "tail_projection": {
+        "owners": 32,
+        "owned_issues": 864,
+        "paths": 864
+      },
+      "status": "FEASIBLE",
+      "deterministic_budget": 2,
+      "deterministic_time": 2.0001429008394274,
+      "projection_witness": {
+        "head": 248,
+        "tail": 64,
+        "work": 52859,
+        "selected": 1
+      }
+    }
+  ],
+  "full_comparison": {
+    "source_sha256": "e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5",
+    "service_proof": {
+      "source_sha256": "e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5",
+      "horizon": 884,
+      "core_startup": [
+        {
+          "source_sha256": "e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5",
+          "horizon": 884,
+          "width": 1,
+          "constraint_counts": {
+            "bool_or": 301,
+            "linear": 462
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1300
+          },
+          "upper": 8,
+          "minimum_idle": 52,
+          "feasible": 8,
+          "status": "OPTIMAL",
+          "deterministic_budget": 2.0,
+          "deterministic_time": 0.00036480999999999997,
+          "branches": 0,
+          "conflicts": 0
+        },
+        {
+          "source_sha256": "e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5",
+          "horizon": 884,
+          "width": 2,
+          "constraint_counts": {
+            "bool_or": 301,
+            "linear": 462
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1300
+          },
+          "upper": 40,
+          "minimum_idle": 80,
+          "feasible": 40,
+          "status": "OPTIMAL",
+          "deterministic_budget": 2.0,
+          "deterministic_time": 0.0031379814621635745,
+          "branches": 456,
+          "conflicts": 4
+        },
+        {
+          "source_sha256": "e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5",
+          "horizon": 884,
+          "width": 3,
+          "constraint_counts": {
+            "bool_or": 301,
+            "linear": 462
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1300
+          },
+          "upper": 75,
+          "minimum_idle": 105,
+          "feasible": 75,
+          "status": "OPTIMAL",
+          "deterministic_budget": 2.0,
+          "deterministic_time": 0.13239459645028834,
+          "branches": 16702,
+          "conflicts": 53
+        }
+      ],
+      "other_startup_credit": 16,
+      "other_startup_guards": 16,
+      "total_startup_credit": 91,
+      "after_drain": {
+        "source_sha256": "e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5",
+        "horizon": 884,
+        "head": 0,
+        "tail": 3,
+        "arm": null,
+        "total_work": 52859,
+        "middle_lower": 52783,
+        "middle_capacity": 52860,
+        "excludes": false,
+        "head_projection": {
+          "owners": 0,
+          "owned_issues": 0,
+          "paths": 0
+        },
+        "tail_projection": {
+          "owners": 32,
+          "owned_issues": 864,
+          "paths": 864
+        },
+        "status": "FEASIBLE",
+        "deterministic_budget": 2.0,
+        "deterministic_time": 2.000166156439114,
+        "projection_witness": {
+          "head": 0,
+          "tail": 64,
+          "work": 52859,
+          "selected": 1
+        }
+      },
+      "middle_lower": 52692,
+      "middle_capacity": 52680,
+      "excludes_horizon": true
+    },
+    "requested_units": 2.0,
+    "compared": {
+      "source": {
+        "status": "FEASIBLE",
+        "objective": 887.0,
+        "bound": 883.0,
+        "deterministic_time": 2.0010563923506393,
+        "identical_to_checked_hint": true
+      },
+      "strengthened": {
+        "status": "FEASIBLE",
+        "objective": 887.0,
+        "bound": 885.0,
+        "deterministic_time": 2.0010563923506393,
+        "identical_to_checked_hint": true
+      }
+    }
+  }
+}

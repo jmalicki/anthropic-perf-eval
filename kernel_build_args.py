@@ -163,6 +163,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_affine_bit_join", "affine_bit_join"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
     ("cpsat_unit_fma_choice", "unit_fma_choice"),
+    ("cpsat_packet_payload_choice", "packet_payload_choice"),
     ("cpsat_resident_scalar_const", "resident_scalar_const"),
     ("cpsat_constant_materialization", "constant_materialization"),
     ("cpsat_select_precedence_pairs", "select_precedence_pairs"),
@@ -1082,6 +1083,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
     group.add_argument("--cpsat-resident-scalar-const", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer scalar constant sums of existing typed words as CP-SAT alternatives.")
+    group.add_argument("--cpsat-packet-payload-choice", type=_non_negative_int, default=None, metavar="ORDINAL",
+                       help="Offer bank, direct-register and copied-vector implementations for this eligible packet bank.")
     group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-constant-materialization", action=argparse.BooleanOptionalAction, default=None,
