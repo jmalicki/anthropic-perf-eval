@@ -655,7 +655,7 @@ fn matched_packed_xor_register_choice_late_predicate() {
 }
 
 #[cfg(feature = "cpsat")]
-fn packed_xor_register_fixture(late_predicate: bool) -> PipelineContext {
+fn packed_xor_register_fixture(late_predicate: bool, packet_source: bool) -> PipelineContext {
     let mut e = SsaEmitContext::new();
     e.reserve_zero_vreg();
     let input = header(&mut e, 4);
@@ -670,6 +670,19 @@ fn packed_xor_register_fixture(late_predicate: bool) -> PipelineContext {
     }
     let predicate = e.emit_valu(Opcode::And, if late_predicate { chain } else { b }, one);
     let a_lanes = e.decompose_vector(a);
+    let a_lanes = if packet_source {
+        let packets = std::array::from_fn(|_| load(&mut e, input, MemRegion::Tree, 0));
+        let views = packets.map(|v| e.decompose_vector(v));
+        let observed = e.emit_demanded_packet_select(predicate, packets, 0, false);
+        let kept = e.decompose_vector(observed)[0];
+        e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 0));
+        e.emit_store(output, kept);
+        let mut fields = a_lanes;
+        fields[1] = views[0][0]; // A surviving field: scalar XOR can read it; scalar FLOW cannot.
+        fields
+    } else {
+        a_lanes
+    };
     let b_lanes = e.decompose_vector(b);
     let common = if late_predicate { b_lanes.clone() } else { e.decompose_vector(chain) };
     let mut arms = Vec::new();
@@ -692,13 +705,13 @@ fn packed_xor_choice_rejects_unaligned_lanes_or_an_unproved_fma_predicate() {
     use crate::cpsat_scheduler::SelectChoiceMode;
     let offer =
         |ctx: &mut PipelineContext| super::packed_xor_choice::offer(ctx, 0, &mut vec![], SelectChoiceMode::Optimize);
-    let mut control = packed_xor_register_fixture(false);
+    let mut control = packed_xor_register_fixture(false, false);
     offer(&mut control).unwrap();
-    let mut malformed = packed_xor_register_fixture(false);
+    let mut malformed = packed_xor_register_fixture(false, false);
     let predicate = malformed.ops.iter_mut().find(|op| op.opcode == Opcode::And).unwrap();
     predicate.opcode = Opcode::Or;
     assert!(offer(&mut malformed).unwrap_err().contains("proven bit"));
-    let mut misaligned = packed_xor_register_fixture(false);
+    let mut misaligned = packed_xor_register_fixture(false, false);
     let select = misaligned.ops.iter().find(|op| op.opcode == Opcode::SelectChoice).unwrap();
     let upper = select.srcs[1].as_vreg().unwrap();
     misaligned.vector_group_lanes.get_mut(&upper).unwrap().swap(0, 1);
@@ -706,10 +719,47 @@ fn packed_xor_choice_rejects_unaligned_lanes_or_an_unproved_fma_predicate() {
 }
 
 #[cfg(feature = "cpsat")]
+#[test]
+fn packed_xor_preserves_packet_ownership_and_conditional_order() {
+    use crate::cpsat_scheduler::SelectChoiceMode;
+    let offer =
+        |ctx: &mut PipelineContext| super::packed_xor_choice::offer(ctx, 0, &mut vec![], SelectChoiceMode::Optimize);
+    let mut packet = packed_xor_register_fixture(false, true);
+    crate::kernel_builder::packet_select::scratch_edges(&packet.ops, &packet.vector_group_lanes).unwrap();
+    assert!(offer(&mut packet).unwrap_err().contains("missing eligible"));
+
+    for fault in 0..4 {
+        let mut ctx = packed_xor_register_fixture(false, false);
+        let site = ctx.ops.iter().position(|op| op.opcode == Opcode::SelectChoice).unwrap();
+        let xor = ctx.ops.iter().position(|op| op.opcode == Opcode::Xor).unwrap();
+        let xor_id = ctx.ops[xor].id;
+        let upper = ctx.ops[site].srcs[1].as_vreg().unwrap();
+        match fault {
+            0 => ctx.ops[site].live_out = true,
+            1 => {
+                // Giving the assembled arm a vector definition changes the source of its words.
+                let mut def = ctx.ops.iter().find(|op| op.opcode == Opcode::Vbroadcast).unwrap().clone();
+                def.id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+                def.dest = Some(upper);
+                ctx.ops.insert(xor, def);
+            }
+            2 => {
+                ctx.ops.last_mut().unwrap().vselect_only_deps.insert(xor_id);
+            }
+            _ => {
+                ctx.ops[xor].fma_only_deps.insert(0);
+            }
+        }
+        assert!(offer(&mut ctx).is_err());
+        assert!(ctx.alt_groups.is_empty());
+    }
+}
+
+#[cfg(feature = "cpsat")]
 fn check_packed_xor_register_choice(late_predicate: bool) {
     use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, MakespanRows};
     use crate::kernel_builder::pipeline::CpSatPipelineConfig;
-    let mut ctx = packed_xor_register_fixture(late_predicate);
+    let mut ctx = packed_xor_register_fixture(late_predicate, false);
     let mut cfg = CpSatPipelineConfig {
         deterministic_time_limit: Some(2.0),
         force_zero_gap: true,

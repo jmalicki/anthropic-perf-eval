@@ -20,10 +20,11 @@ struct Site {
     fields: [Vec<VReg>; 2],
 }
 
-fn find(graph: &SsaGraph, index: usize, clobbers: &HashSet<VReg>) -> Option<Site> {
+fn find(graph: &SsaGraph, index: usize, packet_fields: &HashSet<VReg>) -> Option<Site> {
     let select = &graph.ops[index];
     if select.engine != Engine::Flow
         || !matches!(select.opcode, Opcode::Vselect | Opcode::SelectChoice)
+        || select.live_out
         || select.keep_live.is_some()
         || select.trace_id.is_some()
         || select.earliest_issue.is_some()
@@ -37,7 +38,9 @@ fn find(graph: &SsaGraph, index: usize, clobbers: &HashSet<VReg>) -> Option<Site
         return None;
     }
     let [Operand::VReg(p), Operand::VReg(a), Operand::VReg(b)] = select.srcs.as_slice() else { return None };
-    if !p.is_vector() {
+    // Explicit vector definitions own their lanes. Both arms must instead be
+    // assembled from independent scalar XOR writers.
+    if !p.is_vector() || graph.def_op(*a).is_some() || graph.def_op(*b).is_some() {
         return None;
     }
     let arms = [graph.group_lanes(*a)?, graph.group_lanes(*b)?];
@@ -45,6 +48,9 @@ fn find(graph: &SsaGraph, index: usize, clobbers: &HashSet<VReg>) -> Option<Site
         return None;
     }
     let args = |reg| {
+        if graph.element_of(reg).is_some() {
+            return None;
+        }
         let op = graph.def_op(reg)?;
         let [Operand::VReg(l), Operand::VReg(r)] = op.srcs.as_slice() else { return None };
         (op.opcode == Opcode::Xor
@@ -67,7 +73,8 @@ fn find(graph: &SsaGraph, index: usize, clobbers: &HashSet<VReg>) -> Option<Site
         let fields = |pack: &[VReg]| -> Option<Vec<VReg>> {
             pack.iter()
                 .zip(common_lanes)
-                .map(|(&row, &x)| {
+                .enumerate()
+                .map(|(row_index, (&row, &x))| {
                     let [l, r] = args(row)?;
                     let field = if l == x {
                         r
@@ -76,7 +83,11 @@ fn find(graph: &SsaGraph, index: usize, clobbers: &HashSet<VReg>) -> Option<Site
                     } else {
                         return None;
                     };
-                    (!clobbers.contains(&field) && !clobbers.contains(&x)).then_some(field)
+                    (!packet_fields.contains(&field)
+                        && !packet_fields.contains(&x)
+                        && graph.element_of(x) == Some((common, row_index))
+                        && graph.def_op(x).is_none())
+                    .then_some(field)
                 })
                 .collect()
         };
@@ -103,20 +114,17 @@ pub(crate) fn offer(
     if !graph.redefined().is_empty() {
         return Err("packed XOR choice requires SSA".into());
     }
-    let mut clobbers = HashSet::new();
+    // Overlapping packet fields admit scalar ALU/STORE consumers only, even
+    // when a particular field survives every write. The factored arm would
+    // read the field with FLOW or observe its complete vector with VALU.
+    let mut packet_fields = HashSet::new();
     for op in selections(&ctx.ops) {
-        let packet = PacketSelect::parse(op)?;
-        for (i, &v) in packet.packets.iter().enumerate() {
-            let lanes = graph.group_lanes(v).ok_or("missing packet field aliases")?;
-            for (j, &lane) in lanes.iter().enumerate() {
-                if packet.overwriter(i, j).is_some() {
-                    clobbers.insert(lane);
-                }
-            }
+        for v in PacketSelect::parse(op)?.packets {
+            packet_fields.extend(graph.group_lanes(v).ok_or("missing packet field aliases")?);
         }
     }
     let site = (0..ctx.ops.len())
-        .filter_map(|i| find(&graph, i, &clobbers))
+        .filter_map(|i| find(&graph, i, &packet_fields))
         .nth(ordinal)
         .ok_or("missing eligible packed XOR select")?;
     if cse.iter().any(|g| g.consumer_indices.len() > 1 && g.consumer_indices.contains(&site.index)) {
@@ -136,6 +144,11 @@ pub(crate) fn offer(
         let data: HashSet<_> =
             op.reads().flat_map(|v| aliases.resolve_owned(v)).filter_map(|v| graph.def_op(v).map(|p| p.id)).collect();
         if op.dep_ids.iter().any(|id| !data.contains(id) && (changed.contains(id) || changed.contains(&op.id)))
+            || op
+                .fma_only_deps
+                .iter()
+                .chain(&op.vselect_only_deps)
+                .any(|id| changed.contains(id) || changed.contains(&op.id))
             || op.mem_deps.iter().any(|(id, _)| changed.contains(id))
             || changed.contains(&op.id)
                 && (op.produces_constant.is_some() || op.trace_id.is_some() || op.keep_live.is_some())
