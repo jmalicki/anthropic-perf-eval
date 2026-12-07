@@ -159,3 +159,7 @@ mod tests_conditional_window;
 
 #[cfg(test)]
 mod tests_cross_round_bank;
+#[cfg(all(test, feature = "cpsat"))]
+mod tests_semantic_splat;
+#[cfg(feature = "cpsat")]
+pub(crate) mod semantic_splat;

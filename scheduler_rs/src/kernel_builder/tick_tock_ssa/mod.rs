@@ -2094,6 +2094,14 @@ impl SsaTickTockKernelBuilder {
             ctx.transform_sites.push(("constant-materialization".into(), count));
         }
 
+        if cpsat_config.tuning.alternating_splat {
+            if window_probe_spec.is_some() {
+                return Err(KernelBuilderError::Other("alternating splats require a whole-kernel solve".into()));
+            }
+            let count = crate::kernel_builder::transform::semantic_splat::offer(&mut ctx, &cse_groups)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("alternating-splat".into(), count));
+        }
         let broadcast_reload_offers = if ctx.config.compiler.broadcast_reload_limit == 0 {
             0
         } else {

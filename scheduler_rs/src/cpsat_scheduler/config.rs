@@ -429,6 +429,8 @@ pub struct CpsatTuning {
     /// Offer compact storage of a proved child-only spill.
     #[serde(default)]
     pub compact_child_staging: bool,
+    /// Offer alternating-lane VSELECT carriers for scalar broadcasts.
+    pub alternating_splat: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
     /// Offer arithmetic implementations for proven common-base select trees.
@@ -621,6 +623,7 @@ impl Default for CpsatTuning {
             cursor_mask_choice: false,
             carrier_rebias: false,
             compact_child_staging: false,
+            alternating_splat: false,
             affine_bit_join: false,
             affine_select: false,
             affine_select_loaded: false,
