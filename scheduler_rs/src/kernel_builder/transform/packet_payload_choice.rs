@@ -314,6 +314,12 @@ pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) ->
         shape,
         compiler.allow_ordered_store_ties,
     )?;
-    ctx.alt_groups.push(AltGroup { inline_ops, outputs: vec![output], implementations, address_bindings: vec![] });
+    ctx.alt_groups.push(AltGroup {
+        conditional_scratch_input: None,
+        inline_ops,
+        outputs: vec![output],
+        implementations,
+        address_bindings: vec![],
+    });
     Ok(())
 }

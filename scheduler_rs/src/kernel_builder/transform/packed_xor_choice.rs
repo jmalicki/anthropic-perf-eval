@@ -249,6 +249,7 @@ pub(crate) fn offer(
     cse.retain(|g| g.consumer_indices != [site.index]);
     ctx.vreg_count = next;
     ctx.alt_groups.push(AltGroup {
+        conditional_scratch_input: None,
         inline_ops: vec![select_id],
         outputs: vec![output],
         implementations,

@@ -323,6 +323,7 @@ pub(crate) fn offer_boolean_select_fma(
         groups.push(AltGroup {
             inline_ops,
             outputs: vec![dest],
+            conditional_scratch_input: None,
             address_bindings: Vec::new(),
             implementations: vec![
                 AltImpl { name: "vselect".into(), ops: Vec::new(), outputs: vec![dest] },
@@ -359,6 +360,7 @@ pub(crate) fn offer_boolean_select_fma(
     let start = ctx.ops.len();
     ctx.ops.extend(setup_ops);
     let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
+    let count = groups.len();
     let mut combined = ctx.alt_groups.clone();
     combined.extend_from_slice(&groups);
     let expansion = crate::cpsat_scheduler::alt_groups::Expansion::build(
@@ -390,8 +392,7 @@ pub(crate) fn offer_boolean_select_fma(
     }
     ctx.vreg_def = defs;
     ctx.vreg_count = next_reg;
-    let count = groups.len();
-    ctx.alt_groups.extend(groups);
+    ctx.alt_groups = combined;
     Ok(count)
 }
 

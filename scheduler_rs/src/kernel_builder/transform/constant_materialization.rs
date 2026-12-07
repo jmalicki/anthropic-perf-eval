@@ -379,7 +379,13 @@ fn offer_impl(
         if synthesize || !alternatives.is_empty() {
             let mut implementations = vec![AltImpl { name: "original".into(), ops: vec![], outputs: outputs.clone() }];
             implementations.extend(alternatives);
-            groups.push(AltGroup { inline_ops: inline, outputs, implementations, address_bindings: vec![] });
+            groups.push(AltGroup {
+                conditional_scratch_input: None,
+                inline_ops: inline,
+                outputs,
+                implementations,
+                address_bindings: vec![],
+            });
         }
     }
 
