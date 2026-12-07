@@ -45,7 +45,7 @@ Two direct runs also added separate `makespan ≤ 883` and `makespan ≤ 884` co
 
 ## Wider forced FMA on main
 
-At compiler commit `849e104c0` the same compact entry finds 70 parallel mux sites. Their FMA representation is already fixed when the scheduler receives the graph. Its native model now has 70,992 variables and 344,699 constraints. The scheduler retains the remaining scalar/vector issue choices, 32 constant choices, optional selects and scratch capacity.
+At compiler commit `849e104c0` the same compact entry finds 70 parallel mux sites. Their FMA representation is already fixed when the scheduler receives the graph. Its native model now has 70,992 variables and 344,699 constraints. The scheduler retains 3,817 scalar/vector issue choices, 30 constant choices, 256 optional selects and scratch capacity.
 
 The certificate independently excludes 890 cycles on this graph. The endpoint windows leave capacity for 53,190 lanes against 53,223 compulsory lanes. At 891, capacity rises to 53,250. Both source and strengthened solves retain the checked 894-cycle greedy assignment. The source returns a bound of 888 after 2.081053 deterministic units, the scalar floor returns 891 after 2.080992, and the floor plus conditional work row returns 891 after 2.008622. The request was two deterministic units in each case. Physical replay and the all-input induction pass on both headers. The original 885/883 result above concerns the separately hashed earlier model. [Integrated receipt](integrated-compact-interval.json)
 
