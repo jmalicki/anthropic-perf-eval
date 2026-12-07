@@ -1,0 +1,66 @@
+# Native pooled issue rows
+
+The whole-kernel option `--cpsat-pooled-issue-flow-weight` adds
+redundant makespan constraints from the existing exact engine-load
+maps. A value of zero asks for one row that pools ALU and VALU at the
+machine's vector width. A positive value also adds a row with that FLOW
+weight. Both use the configured engine capacities. Leaving the option
+unset preserves the model bytes.
+
+For each participating engine `e`, its active unit issue intervals
+give `W_e <= C_e M`, where `M` is the original makespan. The new row
+adds these inequalities with nonnegative weights. Signed presence is
+normalized before summing. A shifted vector contributes either one
+VALU issue or a full vector of ALU issues, so the shift literals cancel
+from the pooled arithmetic rows. The exact maps charge shared operations
+once and leave exterior reservations to their original cumulatives.
+
+## Matched full open model
+
+The [graded 883 source](../r5-joint-bias.md) offers all 150 original and
+added groups throughout. Both new arms preserve the existing floor
+formulation and the complete 883 hint. Each uses native OR-Tools
+9.15.9999, one worker, seed zero, and four deterministic units.
+
+| Mode | Incumbent / bound | Variables | Rows | Consumed deterministic time |
+|---|---:|---:|---:|---:|
+| Existing engine_load | 883 / 866 | 76,222 | 357,528 | 4.001030029 |
+| Stock floor | 883 / 867 | 76,228 | 357,529 | 4.001043864 |
+| Floor plus arithmetic pooling | 883 / 867 | 76,228 | 357,530 | 4.000285685 |
+| Floor plus arithmetic pooling and FLOW weight 4 | 883 / 876 | 76,228 | 357,531 | 4.000613818 |
+
+Removing the named pooled rows from either new export recovers the
+entire exact stock-floor protobuf, including its original hint,
+variables, and constraints. Both selected assignments lower to the
+same 883 tape and pass native dataflow plus both ABIs at seeds 123 and
+9241. The default-off export is byte-identical to the original, and
+its complete native fixed replay also passes.
+
+The arithmetic row has 579 nonzero presence coefficients and capacity
+60 per tick. The FLOW-weighted row has 762 and capacity 64. Both cancel
+3,816 shift terms that occur in the separate engine counts. The
+arithmetic-only row retains the stock bound on this source. The
+additional FLOW-priced row exposes the resource trade and raises the
+observed bound by nine cycles at the same budget. The native pooled
+form uses the full exact per-engine maps. The separate
+[whole-calendar study](whole-service.md) derives its smaller charged
+subset from exported clock implications.
+
+The reduced test checks 16 selector/horizon cases at ALU/VALU/FLOW
+capacities 3/2/2, with a paid exterior ALU reservation outside makespan.
+Each feasible original case also fixes all original solver variables
+before checking the strengthened model. It exercises cancellation
+and declines a missing engine capacity, a negative price, and integer
+overflow. The CLI regression checks the optional default and rejects
+negative prices in both argument parsing and native tuning.
+
+Use the repository solver lease and the native extension for these
+commands. Supply new output paths.
+
+```sh
+study=docs/research/joint-bias-model
+python "$study/build.py" expanded "$scratch/pooled-arithmetic" --pool-flow-weight 0
+python "$study/build.py" expanded "$scratch/pooled-flow4" --pool-flow-weight 4
+```
+
+[Exact native pooling receipts](native-pooling-receipt.json)

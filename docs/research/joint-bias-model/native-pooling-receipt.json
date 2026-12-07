@@ -1,0 +1,119 @@
+{
+  "pooled-arith": {
+    "model_sha256": "53ad9130b1ec04a2b0effc8e350dd29d7adae2ae7baa71b7ecf4ae593b97bce8",
+    "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+    "cycles": 883,
+    "peak_scratch": 1224,
+    "replay": {
+      "cycles": 883,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 883
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 883
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 883
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 883
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+    },
+    "pooled_issue_flow_weight": 0,
+    "variables": 76228,
+    "constraints": 357530,
+    "bound": 867,
+    "deterministic_time_target": 4,
+    "deterministic_time_consumed": 4.000285684834791
+  },
+  "pooled-flow": {
+    "model_sha256": "2869e68acb991c0ee50386a553947d2e1f251cd705f498d99752987d5419f1e0",
+    "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+    "cycles": 883,
+    "peak_scratch": 1224,
+    "replay": {
+      "cycles": 883,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 883
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 883
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 883
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 883
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+    },
+    "pooled_issue_flow_weight": 4,
+    "variables": 76228,
+    "constraints": 357531,
+    "bound": 876,
+    "deterministic_time_target": 4,
+    "deterministic_time_consumed": 4.000613817566793
+  },
+  "pooled-off-replay": {
+    "model_sha256": "d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713",
+    "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+    "cycles": 883,
+    "peak_scratch": 1224,
+    "replay": {
+      "cycles": 883,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 883
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 883
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 883
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 883
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+    },
+    "pooled_issue_flow_weight": null,
+    "variables": 76228,
+    "constraints": 357529
+  }
+}
