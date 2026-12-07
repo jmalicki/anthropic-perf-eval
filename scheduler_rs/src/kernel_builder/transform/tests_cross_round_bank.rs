@@ -540,3 +540,43 @@ fn packet_payload_route_refuses_unavailable_and_overlapping_ordinals() {
         assert!(reason.contains("ordinal"), "{reason}");
     }
 }
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packet_payload_offer_rejects_faults_added_after_the_bank_lease() {
+    use crate::kernel_builder::config::TransformKind;
+    use crate::types::SsaOp;
+
+    for memory_fault in [false, true] {
+        let mut ctx = fixture();
+        ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+        ctx.run_greedy_pipeline(true).unwrap();
+        let reload = ctx.ops.iter().position(|op| op.packet_bank_predicates.is_some()).unwrap();
+        let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let dest = VReg::scalar(ctx.vreg_count);
+        ctx.vreg_count += 1;
+        if memory_fault {
+            let mut load = SsaOp::new(
+                id + 1,
+                Engine::Load,
+                Opcode::Load,
+                Some(VReg::scalar(ctx.vreg_count)),
+                vec![Operand::VReg(dest)],
+            );
+            ctx.vreg_count += 1;
+            // A nominally disjoint footprint cannot prove the physical address.
+            load.mem_loc = Some(MemLocation::word(MemRegion::Tree, 4000));
+            let pointer = SsaOp::new(id, Engine::Load, Opcode::Const, Some(dest), vec![Operand::Imm(4000)]);
+            ctx.ops.splice(reload + 1..reload + 1, [pointer, load]);
+        } else {
+            let zero = Operand::VReg(ctx.zero_vreg.unwrap());
+            let div = SsaOp::new(id, Engine::Alu, Opcode::Div, Some(dest), vec![zero.clone(), zero]);
+            ctx.ops.insert(reload + 1, div);
+        }
+        let reason = super::packet_payload_choice::offer(&mut ctx, 0, 0).unwrap_err();
+        let expected =
+            if memory_fault { "may access memory out of bounds" } else { "may stop before a temporary restore" };
+        assert!(reason.contains(expected), "{reason}");
+        assert!(ctx.alt_groups.is_empty());
+    }
+}

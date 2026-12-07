@@ -1,6 +1,7 @@
 //! Whole-kernel alternatives for an authenticated, leased four-field packet bank.
 
 use super::graph::SsaGraph;
+use super::temporary_memory::TemporaryMemory;
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::memory_deps::surviving_bank_edges;
@@ -99,6 +100,83 @@ fn check_routing(ctx: &PipelineContext, index: usize, stores: &[SsaOp], p: VReg,
     Ok(())
 }
 
+fn bank_fields(stores: &[SsaOp]) -> Result<Vec<VReg>, String> {
+    stores
+        .iter()
+        .map(|op| match op.srcs.as_slice() {
+            [Operand::VReg(_), Operand::VReg(value)] if op.opcode == Opcode::Store => Ok(*value),
+            _ => Err("invalid bank payload".into()),
+        })
+        .collect()
+}
+
+fn check_totality(ctx: &PipelineContext) -> Result<(), String> {
+    let compiler = &ctx.config.compiler;
+    let (n_nodes, batch_size) = compiler
+        .transform_n_nodes
+        .zip(compiler.transform_batch_size)
+        .ok_or("packet payload choices require a complete benchmark layout")?;
+    let mut next_vreg = ctx.vreg_count;
+    let mut fresh = |vector| {
+        let id = next_vreg;
+        next_vreg += 1;
+        if vector {
+            VReg::vector(id)
+        } else {
+            VReg::scalar(id)
+        }
+    };
+    let mut next_op = ctx.ops.iter().map(|op| op.id).max().ok_or("empty packet program")? + 1;
+    let mut groups = ctx.vector_group_lanes.clone();
+    let mut analysis = Vec::new();
+    for (index, op) in ctx.ops.iter().enumerate() {
+        analysis.push(op.clone());
+        let Some((p, q)) = op.packet_bank_predicates else { continue };
+        let (Opcode::Vload, Some(output)) = (op.opcode, op.dest) else {
+            return Err("invalid marked packet reload".into());
+        };
+        let stores = &ctx.ops[index.checked_sub(4 * VLEN).ok_or("short bank writes")?..index];
+        let fields = bank_fields(stores)?;
+        check_routing(ctx, index, stores, p, q)?;
+        // Keep the physical reload in the bounds proof, but derive its result
+        // from the same lane choices as its authenticated preceding writes.
+        analysis.last_mut().unwrap().dest = Some(fresh(true));
+        let predicates = groups.entry(p).or_insert_with(|| (0..VLEN).map(|_| fresh(false)).collect()).clone();
+        if predicates.len() != VLEN {
+            return Err("invalid packet predicate width".into());
+        }
+        let mut emit = |opcode, output, srcs: [VReg; 3]| {
+            analysis.push(SsaOp::new(
+                next_op,
+                Engine::Flow,
+                opcode,
+                Some(output),
+                srcs.into_iter().map(Operand::VReg).collect(),
+            ));
+            next_op += 1;
+        };
+        let chosen: [VReg; 2] = std::array::from_fn(|half| {
+            let pack = fresh(true);
+            let lanes = (0..VLEN)
+                .map(|lane| {
+                    let dest = fresh(false);
+                    emit(
+                        Opcode::Select,
+                        dest,
+                        [predicates[lane], fields[(2 * half + 1) * VLEN + lane], fields[2 * half * VLEN + lane]],
+                    );
+                    dest
+                })
+                .collect();
+            groups.insert(pack, lanes);
+            pack
+        });
+        emit(Opcode::Vselect, output, [q, chosen[1], chosen[0]]);
+    }
+    TemporaryMemory::check_totality(&analysis, &groups, ctx.zero_vreg, n_nodes, batch_size)
+        .map_err(|rejection| rejection.0)
+}
+
 pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) -> Result<(), String> {
     if !ctx.alt_groups.is_empty() {
         return Err("packet payload choices require independent whole-kernel operations".into());
@@ -124,13 +202,8 @@ pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) ->
     }
     check_routing(ctx, index, stores, p, q)?;
     let zero = ctx.zero_vreg.ok_or("missing packet copy zero")?;
-    let fields: Vec<_> = stores
-        .iter()
-        .map(|op| match op.srcs.as_slice() {
-            [Operand::VReg(_), Operand::VReg(value)] => Ok(*value),
-            _ => Err("invalid bank payload"),
-        })
-        .collect::<Result<_, _>>()?;
+    let fields = bank_fields(stores)?;
+    check_totality(ctx)?;
     let inline_ops: Vec<_> = stores.iter().map(|op| op.id).chain([load.id]).collect();
     let mut next = ctx.vreg_count.max(reserved);
     let mut fresh = |vector: bool| {

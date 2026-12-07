@@ -7,6 +7,8 @@
 //! every temporary word they read. Recompute the analysis after edits.
 //! As with other transforms, the supplied problem shape must describe the executing image.
 
+use std::collections::HashMap;
+
 use std::ops::Range;
 
 use super::super::SsaProgram;
@@ -15,7 +17,7 @@ use super::graph::SsaGraph;
 use super::rule::Rejection;
 use super::supplied_affine_select::{constant_producers, valid_constant_menus};
 use super::values::{reserved_zero_vector_equality, Address, MemoryLayout, ValueFacts};
-use crate::types::{ConstEncoding, MemLocation, MemOffset, MemRegion, Opcode, VLEN};
+use crate::types::{ConstEncoding, MemLocation, MemOffset, MemRegion, Opcode, SsaOp, VReg, VLEN};
 
 /// Physical backing and the original store which ends any observable difference in memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,15 +51,57 @@ impl TemporaryMemory {
     /// Discover addresses from definitions. The header pointer words and array lengths
     /// describe both the upstream and development layouts. Caller supplies their shape.
     pub fn analyze(program: &SsaProgram, n_nodes: usize, batch_size: usize) -> Result<Self, Rejection> {
-        Self::analyze_with_bounds(program, n_nodes, batch_size, false)
+        Self::analyze_with_bounds(
+            &program.ops,
+            &program.vector_group_lanes,
+            program.zero_vreg,
+            n_nodes,
+            batch_size,
+            false,
+        )
     }
 
     pub(super) fn analyze_bounded(program: &SsaProgram, n_nodes: usize, batch_size: usize) -> Result<Self, Rejection> {
-        Self::analyze_with_bounds(program, n_nodes, batch_size, true)
+        Self::analyze_with_bounds(
+            &program.ops,
+            &program.vector_group_lanes,
+            program.zero_vreg,
+            n_nodes,
+            batch_size,
+            true,
+        )
+    }
+
+    /// Recheck that no instruction in the current program can observe a
+    /// temporary bank through a pause, trap, or corrupted header pointer.
+    pub(super) fn check_totality(
+        ops: &[SsaOp],
+        groups: &HashMap<VReg, Vec<VReg>>,
+        zero: Option<VReg>,
+        n_nodes: usize,
+        batch_size: usize,
+    ) -> Result<(), Rejection> {
+        let memory = Self::analyze_with_bounds(ops, groups, zero, n_nodes, batch_size, true)?;
+        let array_start = -memory.layout.n_nodes.unwrap();
+        for access in &memory.accesses {
+            let Some(physical) = access.physical.as_ref() else {
+                return Err(Rejection(format!(
+                    "op {} ({}) may access memory out of bounds",
+                    ops[access.index].id,
+                    access.opcode.as_str()
+                )));
+            };
+            if access.writes && physical.start < array_start {
+                return Err(Rejection(format!("op {} may change header pointers", ops[access.index].id)));
+            }
+        }
+        Ok(())
     }
 
     fn analyze_with_bounds(
-        program: &SsaProgram,
+        ops: &[SsaOp],
+        groups: &HashMap<VReg, Vec<VReg>>,
+        zero: Option<VReg>,
         n_nodes: usize,
         batch_size: usize,
         infer_bounds: bool,
@@ -67,25 +111,22 @@ impl TemporaryMemory {
         if 8 + n_nodes as u128 + 2 * batch_size as u128 > 1u128 << 32 {
             return Err(Rejection("problem arrays exceed the word address space".into()));
         }
-        if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
+        if ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
             return Err(Rejection("temporary memory requires straight-line SSA".into()));
         }
-        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-        let zero = program.zero_vreg;
+        let graph = SsaGraph::new(ops, groups);
         if infer_bounds {
             if zero.is_some_and(|v| {
                 !v.is_scalar()
                     || graph.def_index(v).is_some()
-                    || program.vector_group_lanes.iter().any(|(group, lanes)| *group == v || lanes.contains(&v))
+                    || groups.iter().any(|(group, lanes)| *group == v || lanes.contains(&v))
             }) {
                 return Err(Rejection("temporary memory requires a genuine reserved zero".into()));
             }
             // A pause or arithmetic trap could expose dirty memory before any
             // covering restore, regardless of the address footprints.
-            if let Some(op) = program
-                .ops
-                .iter()
-                .find(|op| matches!(op.opcode, Opcode::Pause | Opcode::Div | Opcode::Mod | Opcode::Cdiv))
+            if let Some(op) =
+                ops.iter().find(|op| matches!(op.opcode, Opcode::Pause | Opcode::Div | Opcode::Mod | Opcode::Cdiv))
             {
                 return Err(Rejection(format!(
                     "op {} ({}) may stop before a temporary restore",
@@ -93,8 +134,7 @@ impl TemporaryMemory {
                     op.opcode.as_str(),
                 )));
             }
-            if let Some(op) =
-                program.ops.iter().find(|op| !valid_operand_kinds(op) && !reserved_zero_vector_equality(op, zero))
+            if let Some(op) = ops.iter().find(|op| !valid_operand_kinds(op) && !reserved_zero_vector_equality(op, zero))
             {
                 return Err(Rejection(format!(
                     "op {} ({}) does not have supported scratch and literal operands",
@@ -104,7 +144,7 @@ impl TemporaryMemory {
             }
         }
         let layout = MemoryLayout::problem_with_tree(n_nodes, batch_size);
-        let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+        let facts = ValueFacts::compute(&graph, zero, &layout, &[]);
         let bounds = if infer_bounds {
             // Surgery can add constants and regenerate options from
             // surviving tags. Even a name unused by the original menus
@@ -129,7 +169,7 @@ impl TemporaryMemory {
             None
         };
         let mut accesses = Vec::new();
-        for (index, op) in program.ops.iter().enumerate().filter(|(_, op)| op.is_memory_op()) {
+        for (index, op) in ops.iter().enumerate().filter(|(_, op)| op.is_memory_op()) {
             let width = if matches!(op.opcode, Opcode::Vload | Opcode::Vstore) { VLEN as i64 } else { 1 };
             // LoadOffset dereferences the pointer held in the selected scratch lane.
             let address = match op.opcode {
@@ -164,7 +204,7 @@ impl TemporaryMemory {
                 writes: op.writes_memory(),
             });
         }
-        Ok(Self { layout, accesses, op_count: program.ops.len(), infer_bounds })
+        Ok(Self { layout, accesses, op_count: ops.len(), infer_bounds })
     }
 
     /// Verify that a fixed packet may be saved and overwritten between two original ops.
