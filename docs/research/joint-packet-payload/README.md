@@ -20,3 +20,11 @@ Native open fixture replay checks every final memory word under both headers and
 | 96 more output rows | 76 / 74 | 60 / 58 | 58 / 58 | 87 / 58 | 58 |
 
 Each cell gives incumbent / lower bound. Selecting copied vectors adds only the single implementation equality to the open program. Its 58-cycle feasible schedule and the open lower bound of 58 therefore close the spread fixture. The cold open run itself returned 87. [Exact arm budgets and source hashes](paired.json).
+
+The full site-14 source includes the optional parallel-mux rule as in the parent study. Both register routes compete against the original bank with all 12,833 inline operations. Previously unobserved sink writes preserve their exemption only after checking a surviving covering write on the graph without the optional stores or reload. Rebuilding every alias edge without that exemption rejected the original hint and cold search returned UNKNOWN at 2.001539 deterministic units. The surviving-source check instead accepts the internal 908-cycle hint. Cold search selected the original bank at **908 / 883** in 2.00106 deterministic units. Physical replay verified 844 FLOW, 1,279 STORE, 1,671 LOAD, 5,422 VALU, 9,483 ALU and 1,353 peak live words. The 883 lower bound covers the complete native emission model for this one-site choice. [Full physical receipt](full-cold.json).
+
+```sh
+CPSAT_EXPORT_MODEL="$OUT/full.pb" python docs/research/selected-packet-payloads/build.py "$OUT/cold" --parallel-mux --joint-site 14 --budget 2
+```
+
+The full source hash is `e3ba517411c38491889f23f658180ad334814a5d51f7f20adf5eb2db8228eae5`. It has 73,379 variables and 404,624 constraints.
