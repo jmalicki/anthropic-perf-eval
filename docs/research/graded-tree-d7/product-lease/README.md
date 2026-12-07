@@ -37,3 +37,59 @@ cmp "$s/placement.json" "$out/placement.json"
 PYTHONPATH=. python "$s/check.py" "$out/source.json" "$out/audit.json" "$out/placement.json"
 PYTHONPATH=. python "$s/suppliers.py" "$out/source.json" "$out/audit.json" "$out/placement.json" > "$out/retimed-stage.json"
 ```
+
+## Physical producer and path-correlated checks
+
+[PR #815](https://github.com/jmalicki/anthropic-perf-eval/pull/815) materializes all 40 records and consumes their four outgoing pointer fields. The best of its original emitted calendars takes 1,354 cycles. Reapplying the first-use scheduler and scratch allocator gives **998 cycles**, with a peak of 1,158 live scratch words. It checks 147,456 reaching reads and preserves the producer's written memory on both ABIs. All eight machine replays and all nine vendored tests pass at 998. With the same two-unit deterministic budget used on the 886 control, CP-SAT returned 998 with a lower bound of 996 on this fixed physical graph, consuming 2.819272 deterministic units. The first incumbent appeared at 0.016196.
+
+The four-field implementation removes the arithmetic used to reconstruct each R7 address. It also copies four scalar fields from each of 256 independent D5 loads into contiguous vector operands, charging 1,024 scalar copies. Across the complete program it executes 11,898 ALU and 5,146 VALU issues, or 53,066 arithmetic lanes. This is 624 more than the 886 control. Its current scalar encoding alone needs at least 992 cycles, even with scratch rebinding. Between these two complete programs the 886 control therefore wins regardless of the remaining two cycles of fixed-graph search on the 998 tape. The choice of how to move the loaded fields to the next vector consumer changes that conclusion.
+
+The physical verifier follows actual instructions, bundle read/write timing and possible memory origins. At each mapped load it proves that the candidate's address is the prescribed function of the source address **on the same input**. It compares every demanded payload to the source at that address. Only then can both runs use a shared symbolic result for that read. For a stored pointer the checker additionally proves its actual memory word equals the header-relative continuation on every admitted D5 row. Fresh independent values stand in for unobserved padding. The paired branch proof uses 32-bit Z3 bit-vectors with arbitrary words standing in for shared hash expressions. It checks all 256 final Values and prohibits writes to the header or the protected Tree suffix. A negative control swaps the last R7 select's data arms. The possible addresses remain the same; the correlated check produces a counterexample.
+
+On each ABI the vector and compacted vector tapes use nine distinct UNSAT queries for 1,536 address obligations after renaming equivalent variables. The scalar and hybrid tapes use 36. All four have 256 structurally equal final Values terms per ABI. The independent earlier lifetime receipts can also be reproduced without the full producer. [Physical digests and solver receipt](physical-proof.json)
+
+Set `consumer` to the output directory of the [physical producer at d90ce84c](https://github.com/jmalicki/anthropic-perf-eval/blob/d90ce84c10218e5604b7f2d294b9c100407d5975/docs/research/graded-tree-d7/product-lease/consumer.md). Use the following checks on its packed tape and the original tagged source. Run the final CP-SAT command under the repository solver slot.
+
+```sh
+PYTHONPATH=. python "$s/verify_tape.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$consumer/vector-packed.json" "$consumer/vector-packed-provenance.json"
+PYTHONPATH=. python "$s/reject_swapped_route.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$consumer/vector-packed.json" "$consumer/vector-packed-provenance.json"
+study="$PWD/docs/research/graded-tree-d7"
+(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/first_use_retime.py" "$consumer/vector-packed.json" "$out/998.json")
+PYTHONPATH=. python "$study/pure_replay.py" "$out/998.json"
+PYTHONPATH=. python "$study/pure_replay.py" "$out/998.json" --grader
+(cd "$retimer" && PYTHONPATH=. python docs/research/vectorize-scalar-users/full.py "$out/998.json" "$out/fixed-998" --arms original --budget 2)
+```
+
+## A single base and two reusable banks
+
+[PR #817](https://github.com/jmalicki/anthropic-perf-eval/pull/817) stores only the first outgoing pointer in each D5 row. Eight scalar STOREs collect the per-item bases for a group. A VLOAD returns those eight bases as one vector, and two FMAs select the D7 addresses. This fits the entire lookup table and both banks in Indices. Keeping the input Values resident in memory is legal for this implementation.
+
+The resulting **923-cycle** tape passes the same relational proof on both ABIs. At a new bank VLOAD the verifier obtains each of the eight symbolic words from the actual reaching STORE in the emitted program. This covers all 256 bank words. It then proves the original and new D7 and R9 addresses agree on the same branch decisions, and compares all 256 output words. The full emitted counts are 10,642 ALU, 5,212 VALU, 1,685 LOAD, 887 FLOW and 372 STORE.
+
+Even if every group gets its own private bank and scratch reuse is free, the 887 FLOW instructions must issue at least ten ticks before program completion. That gives a floor of **897** for these instruction encodings on the source graph. Giving the groups private banks removes 480 memory edges and leaves the 314-tick dependency path, the 897 bound and the 928-cycle greedy value-graph schedule unchanged. The private-bank model diagnoses memory ordering; the program itself uses two banks.
+
+The port experiment materializes an immediate addition with a literal LOAD whenever the addition has the same proven constant result on both ABIs. It changes 12 FLOW issues into 12 LOAD issues and checks symbolic equality of all written memory before rescheduling. With the same first-use scheduler and scratch reallocator this program reaches **912 cycles**. It passes four seeds per ABI and all nine vendored tests. This experiment concerns the single-base program. The tagged 886 tape remains faster. [Two-slot proof and matched scheduling receipts](single-base.json)
+
+Set `bank` to the output directory of the [single-base producer at 5b54b394](https://github.com/jmalicki/anthropic-perf-eval/blob/5b54b39465270b1b0db545a2cec4d2e8d061f868/docs/research/graded-tree-d7/product-lease/base-bank.md). For `verify_tape.py`, use the two-slot tape/provenance pair produced there; the same command accepts the retimed pair when supplied with the updated slot mapping. The bank binding diagnostic uses the schedule before retiming.
+
+```sh
+PYTHONPATH=. python "$s/verify_tape.py" "$out/source.json" "$out/audit.json" "$s/placement.json" "$bank/bank.json" "$bank/bank-provenance.json"
+(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/product-lease/bank_binding.py" "$bank/bank.json" "$bank/bank-provenance.json")
+PYTHONPATH=. python "$s/literal_port.py" "$bank/bank.json" "$out/literal-bank.json"
+(cd "$retimer" && PYTHONPATH=.:docs/research/vectorize-scalar-users python "$study/first_use_retime.py" "$out/literal-bank.json" "$out/912.json")
+PYTHONPATH=. python "$study/pure_replay.py" "$out/912.json"
+PYTHONPATH=. python "$study/pure_replay.py" "$out/912.json" --grader
+```
+
+## Comparing the work with the 861 reference
+
+The existing lane-role tracer follows each actual address operand to the corresponding benchmark round. It counts scalar copies that transport a pointer as arithmetic work. The following R5 and R7 counts agree at seeds 123 and 9241. The 998 program has no multiply-add that computes an R7 address, but assembling the selected pointer still consumes 1,024 arithmetic lanes in that round.
+
+| Program | R5 address lanes | R7 address lanes | All arithmetic lanes |
+| --- | ---: | ---: | ---: |
+| Archived 861 | 256 | 0 | 51,499 |
+| Tagged 886 | 512 | 448 | 52,442 |
+| Four outgoing fields, 998 | 256 | 1,024 | 53,066 |
+| Single base, 912 | 256 | 512 | 52,338 |
+
+The full four-field program matches the reference's R5 work and then pays the extra cost in R7 operand transport. The single-base program recovers half of those R7 lanes. Its 52,338 arithmetic lanes exceed the 860-cycle capacity by 738 even before other resource and dependency constraints. Reproduce the census with `python -m scripts.lane_role_attribution wrapper.json --seeds 123 9241 --target-cycles 860`, using a JSON object whose `instrs` list is the physical tape. [Per-seed role counts and tape digests](single-base.json)

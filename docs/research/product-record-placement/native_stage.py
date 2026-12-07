@@ -19,9 +19,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpsat", type=float, help="matched native deterministic budget per layout")
     parser.add_argument("--shape", nargs=3, type=int, metavar=("HEIGHT", "BATCH", "ROUNDS"), default=(6, 136, 7))
+    parser.add_argument("--groups-in-flight", type=int, help="bound live greedy groups on every arm")
+    parser.add_argument("--greedy-barriers", choices=("round", "none"), default="round")
     args = parser.parse_args()
     if args.cpsat is not None and (not math.isfinite(args.cpsat) or args.cpsat <= 0):
         parser.error("--cpsat must be finite and positive")
+    if args.groups_in_flight is not None and args.groups_in_flight < 1:
+        parser.error("--groups-in-flight must be positive")
     h, n, rounds = args.shape
     options = dict(
         forest_height=h,
@@ -32,9 +36,12 @@ def main():
         values_only=True,
         use_greedy=True,
         greedy_priority="wavefront",
+        greedy_barriers=args.greedy_barriers,
         use_git_sha=False,
         select_bit_source="path",
     )
+    if args.groups_in_flight is not None:
+        options["greedy_groups_in_flight"] = args.groups_in_flight
     rows = None  # Use the normal compiler input and its default access selection.
     ctx = SimpleNamespace(forest_height=h, n_groups=n // 8, rounds=rounds)
     with TemporaryDirectory() as d:
@@ -66,6 +73,8 @@ def main():
         trials = list(recipes.items())
         if args.cpsat:
             requested = ("native", "packed/mirrored", "relative/parent-cursor")
+            if "signed-product/parent-cursor" in recipes:
+                requested += ("signed-product/parent-cursor",)
             arms.extend({"name": name, "status": "unavailable"} for name in requested if name not in recipes)
             trials = [(name, recipes[name]) for name in requested if name in recipes]
             trials += [("open:" + name, recipes[name]) for name in open_names]
@@ -75,8 +84,11 @@ def main():
                 trial.update(
                     use_greedy=False,
                     cpsat_workers=1,
+                    cpsat_random_seed=0,
                     cpsat_objective="makespan",
                     cpsat_deterministic_time=args.cpsat,
+                    cpsat_time_limit=240,
+                    cpsat_greedy_alap_slack=15,
                     cpsat_interleave=False,
                 )
             print("solving", name, file=sys.stderr, flush=True)
@@ -101,7 +113,7 @@ def main():
                 {
                     k: v
                     for k, v in stats.items()
-                    if k.startswith("cpsat") or k in ("solver_status", "solver_bound", "solver_objective")
+                    if k.startswith("cpsat") or k in ("solver_status", "solver_bound", "solver_objective", "lb_cycles")
                 }
                 if args.cpsat
                 else {}
@@ -125,6 +137,8 @@ def main():
             json.dumps(
                 {
                     "shape": [h, n, rounds],
+                    **({"greedy_barriers": args.greedy_barriers} if args.greedy_barriers != "round" else {}),
+                    **({"groups_in_flight": args.groups_in_flight} if args.groups_in_flight is not None else {}),
                     "scope": scope,
                     "recipes": recipes,
                     "ranking_status": selection["status"],

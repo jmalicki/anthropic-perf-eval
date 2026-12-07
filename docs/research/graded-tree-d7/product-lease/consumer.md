@@ -23,6 +23,7 @@ These are source-calendar controls with no optimization solve. Even with ideal s
 Generate the unstripped 1,180-bundle source and corresponding address audit by following [the lease study](README.md). The exact source instruction digest is `52d69679aa1f8a8880f5a3314e2653810ba214aa5b16ecfc29ad46617d9cd732`. From the repository root, with fresh output paths and the project's Python, run
 
 ```sh
+# Set out to the directory containing source.json and audit.json from the preceding lease study.
 s=docs/research/graded-tree-d7/product-lease
 PYTHONPATH=. python "$s/consumer.py" "$out/source.json" "$out/audit.json" "$s/placement.json" \
   "$out/vector-packed.json" --mode vector --compact --provenance "$out/vector-packed-provenance.json"
