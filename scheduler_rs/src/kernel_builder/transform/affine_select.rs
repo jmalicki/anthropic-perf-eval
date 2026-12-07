@@ -504,6 +504,7 @@ mod tests {
             schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SelectChoiceMode,
             SsaCpsatConfig, SsaCpsatHints,
         };
+        use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
         use crate::kernel_builder::transform::{interp, tests_lowered_fixture::replay_lowered_fixture};
         use std::io::Write;
         for pressure in [false, true] {
@@ -576,20 +577,21 @@ mod tests {
                     *high = (*high).max(*count);
                 }
                 let ops = resolve(&expansion, &result.cycle_assignments, resolution).unwrap();
-                let allocation = assign_addresses(
-                    &ops,
-                    &AddressAssignConfig {
-                        fixed_vregs: ctx.zero_vreg.into_iter().map(|vreg| (vreg, 0)).collect(),
-                        zero_vreg: ctx.zero_vreg,
-                        vreg_def: ops.iter().enumerate().filter_map(|(i, op)| Some((op.dest?, i))).collect(),
-                        vector_group_lanes: ctx.vector_group_lanes.clone(),
-                        ..Default::default()
-                    },
-                )
-                .unwrap();
-                assert!(!allocation.budget_exceeded);
-                assert!(verify_no_address_conflicts(&allocation.live_intervals, &allocation.vreg_to_addr).is_empty());
-                let lowered = lower_ssa_ops(&ops, &allocation.vreg_to_addr).unwrap();
+                let vreg_def = ops.iter().enumerate().filter_map(|(i, op)| Some((op.dest?, i))).collect();
+                let program = SsaProgram {
+                    ops,
+                    vreg_def,
+                    vreg_count: ctx.vreg_count,
+                    const_alternatives: ctx.const_alternatives.clone(),
+                    zero_vreg: ctx.zero_vreg,
+                    vector_group_lanes: ctx.vector_group_lanes.clone(),
+                };
+                let mut placed = PipelineContext::new(program, PipelineConfig::default());
+                placed.final_decisions.const_choice_encoding = result.const_choice_encoding.clone();
+                placed.run_pass(&AssignAddressesPass).unwrap();
+                assert!(!placed.final_metrics.budget_exceeded);
+                placed.run_pass(&LowerToOpsPass).unwrap();
+                let lowered = placed.lowered_ops.as_ref().unwrap();
                 let original = SsaProgram {
                     ops: ctx.ops.clone(),
                     vreg_def: ctx.vreg_def.clone(),
@@ -602,7 +604,7 @@ mod tests {
                     let mut memory: Vec<_> = (0..128).map(|i| seed.wrapping_add(i * 7919)).collect();
                     let mut expected = memory.clone();
                     interp::run(&original, &mut expected).unwrap();
-                    replay_lowered_fixture(&lowered, &mut memory);
+                    replay_lowered_fixture(lowered, &mut memory);
                     assert_eq!(memory, expected);
                 }
                 writeln!(
@@ -612,7 +614,7 @@ mod tests {
                     result.makespan,
                     result.lb_cycles,
                     resolution.chosen[0],
-                    allocation.peak_live,
+                    placed.final_metrics.peak_live,
                     result.solve_stats
                 )
                 .unwrap();
