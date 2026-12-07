@@ -10,6 +10,12 @@ use std::collections::{HashMap, HashSet};
 use crate::types::{Engine, MemEdgeKind, Opcode, Operand, SsaOp, VReg, VLEN};
 
 const STRIDE: usize = 2;
+
+/// Whether another VLOAD in this parity chain overwrites the selected field.
+pub(super) fn overlaps_next_packet(tail: bool, field: usize) -> bool {
+    if tail { field < VLEN - STRIDE } else { field >= STRIDE }
+}
+
 pub(crate) const PACKETS: usize = VLEN / STRIDE;
 const WINDOW: usize = VLEN + STRIDE * (PACKETS - 1);
 
@@ -153,9 +159,9 @@ pub(crate) fn scratch_edges(
                 .ok_or_else(|| format!("missing field aliases for packet {:?}", packet))?;
             for (field, &reg) in fields.iter().enumerate() {
                 let clobber = if select.tail {
-                    (field < VLEN - STRIDE && i > 0).then(|| loads[i - 1])
+                    (overlaps_next_packet(true, field) && i > 0).then(|| loads[i - 1])
                 } else {
-                    (field >= STRIDE && i + 1 < PACKETS).then(|| loads[i + 1])
+                    (overlaps_next_packet(false, field) && i + 1 < PACKETS).then(|| loads[i + 1])
                 };
                 packet_fields.insert(reg, (loads[i], clobber));
             }

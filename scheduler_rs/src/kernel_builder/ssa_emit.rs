@@ -2055,7 +2055,7 @@ impl SsaTickTockKernelBuilder {
         };
         // An overlapping child readout can overwrite the loaded anchor
         // before the grandchild hash. Save that word immediately there.
-        let direct_field = table.anchor.filter(|a| a.direct_words && !strided)
+        let direct_field = table.anchor.filter(|a| a.direct_words && (!a.raw_tree || !strided))
             .map(|a| table.read_prefix() + a.field);
         let mut direct_words = [self.zero_vreg.unwrap(); VLEN];
         let pointers: Vec<_> = table.anchor.filter(|_| direct_field.is_none() && !bank_anchors && single_bank.is_none())
@@ -2075,7 +2075,14 @@ impl SsaTickTockKernelBuilder {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + table.field(role + 1)], zero, lanes[lane]);
             }
             if let Some(field) = direct_field {
-                direct_words[lane] = words[field];
+                let parity = self.emit.current_round.and_then(|round| self.config.spec.packet_strided_parity(round + 1, g));
+                let overlaps = parity.is_some_and(|p| p == 2 || p == lane % 2);
+                let overwritten = ordinal + 2 < VLEN && super::packet_select::overlaps_next_packet(reversed, field);
+                direct_words[lane] = if overlaps && overwritten {
+                    self.emit.emit_alu(Opcode::Add, words[field], zero)
+                } else {
+                    words[field]
+                };
             }
             for (field, (_, lanes)) in &pointers {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + *field], zero, lanes[lane]);
@@ -2651,6 +2658,20 @@ impl SsaTickTockKernelBuilder {
                                     let half = self.emit_packet_anchor_bank(offset, left, &rows);
                                     let step = self.v_constant(-table.signed_stride());
                                     self.emit.emit_fma(right, step, half)
+                                }
+                                words if words.len() == VLEN => {
+                                    // Each scalar consumes its own loaded address. Only aliases overwritten
+                                    // by the child readout were copied when the parent packet was read.
+                                    let step = table.signed_stride();
+                                    let high = self.select_constants(right, 4 * step, 3 * step);
+                                    let low = self.select_constants(right, 2 * step, step);
+                                    let delta = self.select_2way(left, high, low);
+                                    let digits = self.emit.decompose_vector(delta);
+                                    let (pointer, lanes) = self.emit.fresh_vector_group();
+                                    for ((&word, digit), lane) in words.iter().zip(digits).zip(lanes) {
+                                        self.emit.emit_alu_into(Opcode::Sub, word, digit, lane);
+                                    }
+                                    pointer
                                 }
                                 [lr, rr] => {
                                     let half = self.select_2way(left, *lr, *rr);
