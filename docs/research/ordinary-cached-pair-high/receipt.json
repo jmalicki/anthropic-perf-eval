@@ -279,6 +279,116 @@
       }
     ]
   },
+  "reduced_cpsat": {
+    "forced": {
+      "bound": 39,
+      "cycles": 39,
+      "deterministic_time": 0.0063018032504067595,
+      "recipe": "broadcast",
+      "replay": {
+        "cycles": 39,
+        "dataflow": "  PROVED - final stored words match the SSA program for all inputs",
+        "samples": [
+          {
+            "cycles": 39,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 39,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 39,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 39,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst",
+        "values_only": true
+      },
+      "scope": "emission",
+      "status": "Optimal"
+    },
+    "open": {
+      "bound": 39,
+      "cycles": 39,
+      "deterministic_time": 0.0063018032504067595,
+      "recipe": "broadcast",
+      "replay": {
+        "cycles": 39,
+        "dataflow": "  PROVED - final stored words match the SSA program for all inputs",
+        "samples": [
+          {
+            "cycles": 39,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 39,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 39,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 39,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst",
+        "values_only": true
+      },
+      "scope": "emission",
+      "status": "Optimal"
+    },
+    "original": {
+      "bound": 39,
+      "cycles": 39,
+      "deterministic_time": 0.023613878452153833,
+      "recipe": "sum",
+      "replay": {
+        "cycles": 39,
+        "dataflow": "  PROVED - final stored words match the SSA program for all inputs",
+        "samples": [
+          {
+            "cycles": 39,
+            "layout": "problem",
+            "seed": 123
+          },
+          {
+            "cycles": 39,
+            "layout": "problem",
+            "seed": 9241
+          },
+          {
+            "cycles": 39,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123
+          },
+          {
+            "cycles": 39,
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241
+          }
+        ],
+        "score_kind": "sampled_frozen_max_not_proven_worst",
+        "values_only": true
+      },
+      "scope": "emission",
+      "status": "Optimal"
+    }
+  },
   "selected_tape_sha256": "b83a4d15eb38717fee3e0da6060b99514bb21dfb5bc6e87aae448f6149eb17e3",
   "ties": {
     "selected": "sum",

@@ -46,3 +46,13 @@ python generate_ssa_kernel.py --use-greedy --index-form mirrored \
   --auto-cached-pair-high --physical-scratch-retime \
   --save-kernel selected.kernel.json --output-json selected.ssa.json
 ```
+
+The reduced h3/b8/r3 native CP-SAT comparison uses one worker, seed zero
+and 0.25 deterministic units per arm. Original sum, forced broadcast, and
+open selection each prove 39 cycles and pass symbolic and dual-ABI physical
+replay. Their actual deterministic times are 0.023614, 0.006302 and 0.006302.
+The open compiler selects broadcast from a 46-versus-45 greedy screen, then
+solves that emission. The solver's bound applies to its selected emission.
+The two fixed solves independently prove 39 is also optimal across both
+encodings in this reduced example. Run
+`python docs/research/ordinary-cached-pair-high/reduced.py "$OUTPUT"`.
