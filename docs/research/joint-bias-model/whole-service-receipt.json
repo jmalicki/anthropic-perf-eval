@@ -402,5 +402,75 @@
       "weighted_work": 54895,
       "evidence": "docs/studies/public-861-endpoint-bound.md"
     }
+  },
+  "unrelated_mux_bank_transfer": {
+    "source_sha256": "99a18625007052f2ebd596c0c7986eb6332df547357ef4cf0f67fa8b2f4968f7",
+    "ordinary_assignment_sha256": "a61b65c86bea06a3ab7897a0646c6ffafb67ca467a3cb060a45599fc78a59da3",
+    "ordinary_incumbent": 886,
+    "group_arities": {
+      "2": 94,
+      "3": 1
+    },
+    "unpriced_intervals": {},
+    "intervals_priced": 44838,
+    "weighted_row_sha256": "df828b4e747043db458ff7fe920ae36acf270ea3b3f7a867ced31984f16fa006",
+    "row_constants_and_terms": [
+      55397,
+      716
+    ],
+    "requested_deterministic_time": 2,
+    "input_keeps_all_menus": true,
+    "stock": {
+      "status": "FEASIBLE",
+      "dt": 2.0002730253473926,
+      "budget": 2,
+      "bound": 879.0,
+      "branches": 8370,
+      "wall_backstop_uncertain": false,
+      "cycles": 886.0,
+      "matches_ordinary_assignment": true
+    },
+    "pooled": {
+      "status": "FEASIBLE",
+      "dt": 2.000375733347999,
+      "budget": 2,
+      "bound": 879.0,
+      "branches": 8360,
+      "wall_backstop_uncertain": false,
+      "cycles": 886.0,
+      "matches_ordinary_assignment": true
+    },
+    "standalone_pooled_projection": {
+      "status": "OPTIMAL",
+      "dt": 0.003686637900000001,
+      "budget": 0.25,
+      "bound": 56177.0,
+      "branches": 390,
+      "wall_backstop_uncertain": false,
+      "min_weighted_work": 56177,
+      "resource_capacity": 64,
+      "weighted_constant": 55397,
+      "signed_coefficients": 716,
+      "minimum_minus_1_feasibility": {
+        "status": "INFEASIBLE",
+        "dt": 0.0014299750000000017,
+        "budget": 0.25,
+        "bound": 0.0,
+        "branches": 0,
+        "wall_backstop_uncertain": false
+      },
+      "incumbent_work": 56235,
+      "unpriced_intervals": {},
+      "charge_only_floor": 878
+    },
+    "separate_endpoint_certificate": {
+      "source_model_sha256": "99a18625007052f2ebd596c0c7986eb6332df547357ef4cf0f67fa8b2f4968f7",
+      "prior_receipt_sha256": "cdab428be81d86c5aca2d62d4abdffcc8b996c4e394829a47da4fac2b3c8a505",
+      "horizon_excluded": 881,
+      "proved_floor": 882,
+      "necessary_interior_arithmetic": 52681,
+      "available_interior_arithmetic": 52659,
+      "projection_deterministic_time": 0.012000853499999315
+    }
   }
 }

@@ -224,16 +224,41 @@ def raw_minimum(source, pooled_row, fixed, budget):
     }
 
 
+def compare_pooled(source, pooled, makespan, witness, budget):
+    # All comparisons use an identical checked full hint. Changing the
+    # hint supplies search information without restricting a choice.
+    source.solution_hint.Clear()
+    source.solution_hint.vars.extend(range(len(source.variables)))
+    source.solution_hint.values.extend(witness)
+    controls = {}
+    for name in ("stock", "pooled"):
+        model = load_model(source)
+        if name == "pooled":
+            append(model, [pooled], makespan, witness, model.get_int_var_from_proto_index)
+        validity = model.validate()
+        if validity:
+            raise ValueError(validity)
+        row, solution = solve(model, budget)
+        if solution is not None:
+            assert_witness(source, solution)
+            row["matches_ordinary_assignment"] = solution == witness
+        controls[name] = row
+    return controls
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--expected-sha", required=True)
+    p.add_argument("--witness", type=Path, help="checked full assignment for --compare-pooled")
+    p.add_argument("--expected-witness-sha")
     p.add_argument("--old-count", type=int, required=True)
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--full", action="store_true")
     mode.add_argument("--check-only", action="store_true")
     mode.add_argument("--raw-work", action="store_true")
+    mode.add_argument("--compare-pooled", action="store_true")
     p.add_argument("--cover-consumers", action="store_true")
     p.add_argument("--budget", type=float, default=4)
     if not __debug__:
@@ -244,7 +269,17 @@ def main():
     raw = a.model.read_bytes()
     assert sha256(raw).hexdigest() == a.expected_sha
     source = cp_model_pb2.CpModelProto.FromString(raw)
-    witness = hint_values(source)
+    if a.compare_pooled:
+        if a.witness is None or a.expected_witness_sha is None:
+            p.error("--compare-pooled requires --witness and --expected-witness-sha")
+        assignment_data = a.witness.read_bytes()
+        if sha256(assignment_data).hexdigest() != a.expected_witness_sha:
+            raise ValueError("witness file does not match the expected SHA256")
+        witness = json.loads(assignment_data)
+    else:
+        if a.witness is not None or a.expected_witness_sha is not None:
+            p.error("a supplied witness is only used for --compare-pooled")
+        witness = hint_values(source)
     assert_witness(source, witness)
     makespan, intervals, omitted = actual_intervals(source, witness, cover_consumers=a.cover_consumers)
     if a.raw_work and omitted:
@@ -285,6 +320,11 @@ def main():
                 (a.out / f"{name}.solution.json").write_text(json.dumps(assigned) + "\n")
             report[name] = row
             print(name, row, flush=True)
+    elif a.compare_pooled:
+        (pooled_row,) = (row for row in all_rows if row[0] == "1alu+8valu+4flow")
+        report["witness_sha256"] = a.expected_witness_sha
+        report["pooled_row_sha256"] = sha256(json.dumps(pooled_row).encode()).hexdigest()
+        report["transfer"] = compare_pooled(source, pooled_row, makespan, witness, a.budget)
     elif a.raw_work:
         (pooled_row,) = (row for row in all_rows if row[0] == "1alu+8valu+4flow")
         report["raw-open"] = raw_minimum(source, pooled_row, (), a.budget)

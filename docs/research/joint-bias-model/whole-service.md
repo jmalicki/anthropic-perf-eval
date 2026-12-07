@@ -50,3 +50,24 @@ python "$study/whole_service.py" "$OUT/shallow/model.pb" "$OUT/enhanced-compact"
 ```
 
 For native replay, place the original export at `REPLAY/model.pb` and the chosen complete assignment at `REPLAY/solution.json`. Invoke `build.py expanded OUT --replay REPLAY` or the corresponding `shallow` arm with the native extension on the Python path. The native replayer checks exact source protobuf bytes before allocation.
+
+## Transfer control with a mux and payload bank
+
+The staged 886 input from the [pressure warm-start compiler experiment](https://github.com/jmalicki/anthropic-perf-eval/blob/01f6d4543bc1bfcb45fbe54efd72a2329a93c7cf/docs/research/native-arm-pressure/README.md#compiler-entry) contains 94 binary mux choices and one three-arm payload-bank choice. It uses the typed graded 888 plan. Automatic bank discovery and schedule generation supply the checked 886 assignment. The stock and one-row runs receive this same complete assignment as a hint and preserve all 95 menus. The pooled coefficient and its source proof are unchanged in meaning from the bias study.
+
+| Arm | Incumbent / CP-SAT lower bound | Deterministic time | Branches |
+| --- | ---: | ---: | ---: |
+| Stock | 886 / 879 | 2.000273025 | 8,370 |
+| One pooled row | 886 / 879 | 2.000375733 | 8,360 |
+
+Both arms retain the exact complete assignment that had already lowered and replayed on both ABIs. The Boolean pooled projection prices all 44,838 modeled issue intervals and proves 56,177 raw units, which implies only 878 cycles at capacity 64. The 879 in the table is the bound returned by the full CP-SAT search on this source at the matched budget. A separate [endpoint and port-window certificate](https://github.com/jmalicki/anthropic-perf-eval/blob/74e43a3c0924c485a7c409ac80b1261959ce59c1/docs/research/dependent-packet-mux/interior_service.py), re-derived on this exact public model, proves 882 by requiring 52,681 arithmetic lanes against capacity 52,659 at horizon 881. The transfer solve includes the single whole-calendar row only. The stronger endpoint certificate is a separate result.
+
+Start with the retained native `model.pb` and complete compiler-generated `solution.json` from the 886 pressure-warm replay directory. To regenerate those files, use the linked compiler entry at the pinned revision with `stage1-graded-888-plan.json` and `cpsat_pressure_warm=2.0`. Supply the plan's R3 address forms and fill missing R4/R15 strided-select entries with two levels as in the public control. Retain `final/model.pb` and `final/solution.json` from the pressure-warm temporary directory before the replay returns. The transfer driver checks both hashes, verifies every assignment coordinate against the source, and uses the complete assignment in both arms.
+
+```sh
+python "$study/whole_service.py" "$INPUT/model.pb" "$OUT/transfer" \
+  --expected-sha 99a18625007052f2ebd596c0c7986eb6332df547357ef4cf0f67fa8b2f4968f7 \
+  --witness "$INPUT/solution.json" \
+  --expected-witness-sha a61b65c86bea06a3ab7897a0646c6ffafb67ca467a3cb060a45599fc78a59da3 \
+  --compare-pooled --cover-consumers --old-count 95 --budget 2
+```
