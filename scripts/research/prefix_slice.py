@@ -169,8 +169,57 @@ def touched_words(bundles: list[dict]) -> set[int]:
     return words
 
 
+def retired_capture_registers(thinned, timeline, live_outs, groups, used):
+    """Allocate captures only after the donor and every inserted capture finish reading a block."""
+    from scripts.inspect_schedule import slot_effects
+
+    last = [-1] * frozen.SCRATCH_SIZE
+    for tick, bundle in zip(timeline, thinned, strict=True):
+        for engine, slots in bundle.items():
+            for slot in slots:
+                writes, reads = slot_effects(engine, list(slot))
+                for base, width in (*writes, *reads):
+                    for word in range(base, base + width):
+                        last[word] = tick
+    for token, (_, word) in live_outs.values():
+        last[word] = max(last[word], token[0])
+
+    blocks = range(VLEN, frozen.SCRATCH_SIZE - VLEN + 1, VLEN)
+    deadlines = {base: max(last[base : base + VLEN]) for base in blocks}
+    restore = next((base for base in blocks if deadlines[base] < 0), None)
+    if restore is None:
+        raise ValueError("UNAVAILABLE: no untouched restore vector")
+    reserved = {0, *range(restore, restore + VLEN)}
+    occupied = used | reserved
+    head = [word for word in range(1, frozen.SCRATCH_SIZE) if word not in occupied][:3]
+    if len(head) != 3:
+        raise ValueError("UNAVAILABLE: no untouched store header registers")
+    reserved.update(head)
+    starts = {g: min(live_outs[VLEN * g + lane][0][0] for lane in range(VLEN)) for g in range(groups)}
+    captures = {}
+    for g in sorted(starts, key=starts.get):
+        legal = [
+            base for base in blocks if deadlines[base] < starts[g] and reserved.isdisjoint(range(base, base + VLEN))
+        ]
+        if not legal:
+            raise ValueError(f"UNAVAILABLE: no retired capture vector for group {g}")
+        base = max(legal, key=deadlines.get)
+        captures[g] = base
+        reserved.update(range(base, base + VLEN))
+    tail = [w for w in range(1, frozen.SCRATCH_SIZE) if w not in reserved]
+    if len(tail) < 2 * groups:
+        raise ValueError("UNAVAILABLE: no store address registers")
+    return restore, captures, iter(head + tail)
+
+
 def store_ops(
-    live_addr: dict[int, int], groups: int, restore: int, used: set[int], one_slot: dict[int, bool] | None = None
+    live_addr: dict[int, int],
+    groups: int,
+    restore: int,
+    used: set[int],
+    one_slot: dict[int, bool] | None = None,
+    *,
+    retired=None,
 ) -> tuple[list[dict], dict[int, list], dict[int, list[dict]]]:
     """(head, captures, stores), one op per bundle. The head reads the values pointer before the
     slice runs (public tapes may overwrite the header: the 880 stores into header words) and
@@ -181,21 +230,22 @@ def store_ops(
     one_slot = one_slot if one_slot is not None else {}
     vectors = (w for w in range(VLEN, frozen.SCRATCH_SIZE - VLEN, VLEN) if not used & set(range(w, w + VLEN)))
     found = list(itertools.islice(vectors, groups + 1))
-    if len(found) < groups + 1:
-        raise ValueError(
-            f"UNAVAILABLE: the slice leaves {len(found)} free aligned 8-word blocks in scratch; the store "
-            f"path needs {groups + 1} (one capture vector per group and the restore constant)"
-        )
-    k_vector, group_vectors = found[0], found[1:]
-    for w in (k_vector, *group_vectors):
-        used = used | set(range(w, w + VLEN))
-    free = (w for w in range(1, frozen.SCRATCH_SIZE) if w not in used)
+    if len(found) == groups + 1:
+        k_vector = found[0]
+        group_vectors = dict(enumerate(found[1:]))
+        for w in found:
+            used = used | set(range(w, w + VLEN))
+        free = (w for w in range(1, frozen.SCRATCH_SIZE) if w not in used)
+    elif retired is not None:
+        k_vector, group_vectors, free = retired(used)
+    else:
+        raise ValueError(f"UNAVAILABLE: {len(found)} free capture blocks, need {groups + 1}")
     six, pointer, k_scalar = next(free), next(free), next(free)
     head = [("load", ("const", six, 6)), ("load", ("load", pointer, six))]
     if restore:
         head += [("load", ("const", k_scalar, restore)), ("valu", ("vbroadcast", k_vector, k_scalar))]
     captures, stores = {}, {}
-    for g in range(groups):
+    for g in group_vectors:
         lanes = [live_addr[VLEN * g + lane] for lane in range(VLEN)]
         offset, address, out = next(free), next(free), group_vectors[g]
         if one_slot.get(g, True) and restore and lanes == list(range(lanes[0], lanes[0] + VLEN)):
@@ -226,10 +276,15 @@ def with_stores(tape: dict, kept: set, live_outs: dict, groups: int, restore: in
             n += 1
     one_slot = {g: len({live_outs[VLEN * g + lane][0] for lane in range(VLEN)}) == 1 for g in range(groups)}
     head, captures, stores = store_ops(
-        {i: node[1][1] for i, node in live_outs.items()}, groups, restore, touched_words(thinned), one_slot
+        {i: node[1][1] for i, node in live_outs.items()},
+        groups,
+        restore,
+        touched_words(thinned),
+        one_slot,
+        retired=lambda used: retired_capture_registers(thinned, index, live_outs, groups, used),
     )
     after = {}
-    for g in range(groups):
+    for g in captures:
         last = max(index[live_outs[VLEN * g + lane][0][0]] for lane in range(VLEN))
         for lane, bundle in captures[g]:
             at = last if lane is None else index[live_outs[VLEN * g + lane][0][0]]
@@ -238,7 +293,7 @@ def with_stores(tape: dict, kept: set, live_outs: dict, groups: int, restore: in
     for t, bundle in enumerate(thinned):
         program.append(bundle)
         program.extend(after.get(t, []))
-    return program + [bundle for g in range(groups) for bundle in stores[g]]
+    return program + [bundle for tail in stores.values() for bundle in tail]
 
 
 def check(tape: dict, bundles: list[dict], groups: int, rounds: int, seeds) -> int:

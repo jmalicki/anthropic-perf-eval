@@ -254,6 +254,10 @@ def match_sites(d):
                 bits=[g.def_of[v]["id"] for v in order],
                 cone=cone,
                 offsets={k: (o["id"] if o else None) for k, o in offs.items()},
+                odd_offsets={
+                    k: op["id"] if (op := _offset_def(g, base_scalar, stride * k, a["id"])) else None
+                    for k in (1, 3, 5, 7)
+                },
                 two=two["id"] if two else None,
                 bcast3=[g.def_of[v]["id"] for v in reads3],
                 region=a.get("region"),
@@ -284,6 +288,20 @@ def _templates(refs):
         "out": "addr",
     }
     return b, c
+
+
+def full_offset_template(bits, even, odd):
+    """Seven FLOW choices over eight already available scaled offsets."""
+    offsets = {2 * k: v for k, v in even.items()} | odd
+    b0, b1, b2 = bits
+
+    def mux(name, bit, yes, no):
+        return {"id": name, "engine": "flow", "preds": [bit, yes, no], "words": 8}
+
+    ops = [mux(f"low{i}", b0, offsets[i + 4], offsets[i]) for i in range(4)]
+    ops += [mux("even", b1, "low2", "low0"), mux("odd", b1, "low3", "low1")]
+    ops.append(mux("addr", b2, "odd", "even"))
+    return {"ops": ops, "out": "addr"}
 
 
 def fold(inst, sched, d):
@@ -318,7 +336,7 @@ def fold(inst, sched, d):
             return nm
         op = g.ops.get(op_id)
         t0 = inst["provenance"]["t0"]
-        if op is None or op["cycle"] >= t0:
+        if op is None or op.get("cycle") is None or not 0 <= op["cycle"] < t0:
             return None
         # An operand needed only by b or c may have no baseline reader inside the
         # window. Its value still has to be live at entry in the source.
@@ -414,6 +432,12 @@ def fold(inst, sched, d):
             "readers": addr_site.get("readers", []),
             "ext": {"address_forms": {"dest_vreg": s["dest"], "cone": s["cone"], "region": s["region"]}},
         }
+        # A window can reuse whole-graph offset setup only if every extra broadcast
+        # is already present and available as an input or operation in this cut.
+        if all(op_id is not None for op_id in s["odd_offsets"].values()):
+            odd = {k: ref(v) for k, v in s["odd_offsets"].items()}
+            if all(v is not None for v in odd.values()):
+                new["alts"]["d"] = full_offset_template(refs["bits"], refs["off"], odd)
         # source placement: the emitted cover is alternative a
         for i in s["cone"] + [s["address"]]:
             enc = sched["encoding"].pop(str(i))
@@ -509,7 +533,7 @@ def materialise(choices, d):
     counts = collections.Counter(site_key(s) for s in sites)
     out = {}
     for sid, enc in choices.items():
-        if enc not in ("a", "b", "c"):
+        if enc not in ("a", "b", "c", "d"):
             raise ValueError(f"site {sid}: unknown address form {enc!r}")
         if str(sid) not in by_addr:
             raise ValueError(f"site {sid} is not a matched three-bit address site of this emission")
@@ -581,8 +605,8 @@ def implements(scheduler, encoding, baseline):
 
         (base_scalar,) = map(_vid, bops[s["offsets"][0]]["srcs"])
 
-        def is_offset(v, index):
-            word = 2 * index * s["stride"] % M
+        def is_offset(v, index, factor=2):
+            word = factor * index * s["stride"] % M
             if word == 0 and v == bsrcs[2]:
                 return True
             vector = def_of.get(v)
@@ -627,6 +651,19 @@ def implements(scheduler, encoding, baseline):
                     and _vid(t["srcs"][2]) == bits[2]
                     and check_offsets(select_arms(srcs[2], bits[0]), 2, 0)
                 )
+        if enc == "d" and op is not None:
+
+            def tree_matches(v, level, offset):
+                if level < 0:
+                    return is_offset(v, offset, factor=1)
+                arms = select_arms(v, bits[level])
+                return (
+                    arms is not None
+                    and tree_matches(arms[0], level - 1, offset + (4 >> level))
+                    and tree_matches(arms[1], level - 1, offset)
+                )
+
+            ok = tree_matches(s["dest"], 2, 0)
         if recorded.get(s["dest"], "a") != enc:
             ok = False
         (checked if ok else bad).append(f"site {sid}={enc}" + ("" if ok else ": kernel does not implement it"))

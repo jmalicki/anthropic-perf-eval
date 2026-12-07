@@ -93,26 +93,13 @@ impl Plan {
         if !whole_kernel || ops.iter().all(|op| op.vector_const_alternatives.is_none()) {
             return Ok(Plan::default());
         }
-        let def: HashMap<VReg, usize> = ops.iter().enumerate().filter_map(|(i, op)| Some((op.dest?, i))).collect();
-        let constant_of = |i: usize| -> Option<i64> {
-            let op = &ops[i];
-            if !matches!(op.opcode, Opcode::ConstChoice | Opcode::Const) {
-                return None;
-            }
-            Some(word(op.produces_constant.or_else(|| op.srcs.first()?.as_imm())?))
-        };
-        // First broadcast of each constant value: the vector a Derive operand names.
-        let mut vector_of: BTreeMap<i64, usize> = BTreeMap::new();
-        for (i, op) in ops.iter().enumerate() {
-            if op.opcode != Opcode::Vbroadcast {
-                continue;
-            }
-            let Some(root) = op.srcs.first().and_then(Operand::as_vreg).and_then(|v| def.get(&v).copied()) else {
-                continue;
-            };
-            if let Some(v) = constant_of(root) {
-                vector_of.entry(v).or_insert(i);
-            }
+        let empty = HashMap::new();
+        let certified = crate::kernel_builder::transform::vector_constants::broadcast_literals(
+            ops, vector_group_lanes.unwrap_or(&empty), true,
+        );
+        let mut vector_of = BTreeMap::new();
+        for (&idx, &(_, value)) in &certified {
+            vector_of.entry(value).or_insert(idx);
         }
         let mut sites = Vec::new();
         for (i, op) in ops.iter().enumerate() {
@@ -123,12 +110,10 @@ impl Plan {
                     op.id, alts, op.opcode
                 ));
             }
-            let root = op
-                .srcs
-                .first()
-                .and_then(Operand::as_vreg)
-                .and_then(|v| def.get(&v).copied())
-                .ok_or_else(|| format!("op {}: offering vbroadcast has no scalar producer in the model", op.id))?;
+            let Some(&(root, value)) = certified.get(&i) else { continue };
+            if crate::kernel_builder::transform::vector_constants::encoding_of(value).as_ref() != Some(&alts[1]) {
+                continue;
+            }
             let alt = match &alts[1] {
                 VecConstEncoding::Ones => AltOperands::Ones,
                 VecConstEncoding::Derive { opcode, operands } => {
@@ -153,7 +138,7 @@ impl Plan {
             .unwrap_or_default();
         let mut readers: HashMap<VReg, Vec<usize>> = HashMap::new();
         for (i, op) in ops.iter().enumerate() {
-            for v in op.reads().chain(op.keep_live.iter().flatten().copied()) {
+            for v in op.reads().chain(op.keep_live.iter().flatten().copied()).chain(op.delta_vreg) {
                 readers.entry(v).or_default().push(i);
             }
         }
@@ -161,15 +146,26 @@ impl Plan {
         let mut optional_roots: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         let roots: BTreeSet<usize> =
             if roots_optional { sites.iter().map(|s| s.root).collect() } else { BTreeSet::new() };
+        // Deleting a root cannot discard an independent issue requirement
+        // or a materialized external value. Real scalar reads by the
+        // offering broadcast are the only ordinary edges removed with it.
+        let broadcast_edges: HashSet<_> = sites.iter().map(|site| (ops[site.idx].id, ops[site.root].id)).collect();
+        let protected: HashSet<_> = ops.iter().flat_map(|reader| {
+            reader.dep_ids.iter().filter(|id| !broadcast_edges.contains(&(reader.id, **id)))
+                .chain(&reader.fma_only_deps).chain(&reader.vselect_only_deps)
+                .chain(reader.mem_deps.iter().map(|(id,_)| id)).copied()
+        }).collect();
         for root in roots {
             let op = &ops[root];
             let Some(dest) = op.dest else { continue };
-            if op.opcode != Opcode::ConstChoice || op.keep_live.is_some() || lanes.contains(&dest) {
+            if op.opcode != Opcode::ConstChoice || op.keep_live.is_some() || lanes.contains(&dest) || op.live_out
+                || !op.dep_ids.is_empty() || !op.mem_deps.is_empty() || !op.fma_only_deps.is_empty()
+                || !op.vselect_only_deps.is_empty() || protected.contains(&op.id) {
                 continue;
             }
             let rs = readers.get(&dest).map_or(&[] as &[usize], Vec::as_slice);
             let positions: Option<Vec<usize>> = rs.iter().map(|r| site_pos.get(r).copied()).collect();
-            if let Some(positions) = positions.filter(|p| !p.is_empty()) {
+            if let Some(positions) = positions.filter(|p| !p.is_empty() && p.iter().all(|&pos| sites[pos].root == root)) {
                 optional_roots.insert(root, positions);
             }
         }
@@ -188,7 +184,7 @@ impl Plan {
     pub(crate) fn relaxed_ops(&self, ops: &[SsaOp]) -> Vec<SsaOp> {
         let mut out = ops.to_vec();
         for s in &self.sites {
-            out[s.idx].dep_ids.clear();
+            out[s.idx].dep_ids.remove(&ops[s.root].id);
         }
         out
     }
@@ -481,7 +477,7 @@ pub(crate) fn resolve_in_place(
     resolution: &Resolution,
     zero: Option<VReg>,
 ) -> Result<Vec<SsaOp>, String> {
-    let plan = Plan::find(ops, None, true, false)?;
+    let plan = Plan::find(ops, None, true, true)?;
     let by_id: HashMap<usize, usize> = ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
     for id in &resolution.alternative_taken {
         if !plan.sites.iter().any(|s| ops[s.idx].id == *id) {
@@ -494,16 +490,16 @@ pub(crate) fn resolve_in_place(
             continue;
         }
         let op = &mut out[s.idx];
+        op.dep_ids.remove(&ops[s.root].id);
         match &s.alt {
             AltOperands::Ones => {
                 op.opcode = Opcode::Eq;
                 op.srcs = zero.map_or_else(Vec::new, |z| vec![Operand::VReg(z), Operand::VReg(z)]);
-                op.dep_ids.clear();
             }
             AltOperands::Derive { opcode, operands } => {
                 op.opcode = *opcode;
                 op.srcs = operands.iter().map(|&o| Operand::VReg(ops[o].dest.expect("vector operand"))).collect();
-                op.dep_ids = operands.iter().map(|&o| ops[o].id).collect();
+                op.dep_ids.extend(operands.iter().map(|&o| ops[o].id));
             }
         }
     }
@@ -516,6 +512,9 @@ pub(crate) fn resolve_in_place(
     }
     for id in &resolution.absent_roots {
         let i = *by_id.get(id).ok_or_else(|| format!("absent root {} is not an op", id))?;
+        if !plan.optional_roots.contains_key(&i) {
+            return Err(format!("absent root {} cannot be removed", id));
+        }
         let dest = ops[i].dest;
         if let Some(reader) = out.iter().find(|op| {
             !resolution.absent_roots.contains(&op.id)
@@ -548,10 +547,12 @@ mod tests {
         let out = VReg::vector(5);
         let mut c1 = SsaOp::new(1, Engine::Load, Opcode::ConstChoice, Some(s1), vec![Operand::Imm(1)]);
         c1.produces_constant = Some(1);
+        c1.const_alternatives=Some(vec![crate::types::ConstEncoding::Load,crate::types::ConstEncoding::AddImm{value:1}]);
         let mut b1 = vb(2, v1, s1);
         b1.vector_const_alternatives = Some(vec![VecConstEncoding::Broadcast, VecConstEncoding::Ones]);
         let mut c2 = SsaOp::new(3, Engine::Load, Opcode::ConstChoice, Some(s2), vec![Operand::Imm(2)]);
         c2.produces_constant = Some(2);
+        c2.const_alternatives=Some(vec![crate::types::ConstEncoding::Load,crate::types::ConstEncoding::AddImm{value:2}]);
         let mut b2 = vb(4, v2, s2);
         b2.vector_const_alternatives = Some(vec![
             VecConstEncoding::Broadcast,
@@ -560,6 +561,45 @@ mod tests {
         let mut r = SsaOp::new(5, Engine::Valu, Opcode::Add, Some(out), vec![Operand::VReg(v1), Operand::VReg(v2)]);
         r.dep_ids.extend([2, 4]);
         (vec![c1, b1, c2, b2, r], zero)
+    }
+
+    #[test]
+    fn refuses_nominal_one_with_a_physically_different_alu_encoding() {
+        use crate::kernel_builder::ssa_lower::{lower_ssa_ops_with_shift, LoweringContext};
+        use crate::types::{AluDeriveInfo, ConstChoiceEncoding, ConstEncoding, SlotVal};
+        let (mut ops, zero) = program();
+        ops.truncate(2);
+        let two = VReg::scalar(10);
+        let mut supplier = SsaOp::new(0, Engine::Load, Opcode::Const, Some(two), vec![Operand::Imm(2)]);
+        supplier.produces_constant = Some(2);
+        ops.insert(0, supplier);
+        ops[1].const_alternatives.as_mut().unwrap().push(ConstEncoding::Add { a_value: 2, b_value: 2 });
+        let encoding = ConstChoiceEncoding::AluDerive(AluDeriveInfo { left_op_id: 0, right_op_id: 0, opcode: Opcode::Add });
+        let lowered = lower_ssa_ops_with_shift(&LoweringContext {
+            ssa_ops: &ops,
+            vreg_to_addr: &[(two, 8), (VReg::scalar(1), 9), (VReg::vector(2), 16)].into(),
+            shifted_ops: &Default::default(), const_choice_encoding: &[(1, encoding)].into(),
+            select_choice_encoding: &Default::default(), shifted_alu_cycles: &Default::default(),
+            eliminated_vbroadcast_ops: &Default::default(), eliminated_vb_to_scalar_producer: &Default::default(),
+            cse_groups: None, cse_group_results: None,
+        }).unwrap();
+        assert_eq!(lowered[1].slot.as_slice(), &[SlotVal::Str("+".into()), SlotVal::Int(9), SlotVal::Int(8), SlotVal::Int(8)]);
+        assert!(Plan::find(&ops, None, true, true).unwrap().sites.is_empty());
+        let choice = Resolution { alternative_taken: [2].into(), absent_roots: Default::default() };
+        assert!(resolve(ops, &choice, Some(zero)).is_err());
+    }
+
+    #[test]
+    fn taking_an_alternative_keeps_independent_issue_order() {
+        let (mut ops, zero) = program();
+        let unrelated = SsaOp::new(0, Engine::Load, Opcode::Const, Some(VReg::scalar(10)), vec![Operand::Imm(7)]);
+        ops.insert(0, unrelated);
+        ops[2].dep_ids.insert(0);
+        let plan = Plan::find(&ops, None, true, true).unwrap();
+        assert!(plan.relaxed_ops(&ops)[2].dep_ids.contains(&0));
+        let choice = Resolution { alternative_taken: [2].into(), absent_roots: [1].into() };
+        let resolved = resolve(ops, &choice, Some(zero)).unwrap();
+        assert!(resolved.iter().find(|op| op.id == 2).unwrap().dep_ids.contains(&0));
     }
 
     #[test]
@@ -670,6 +710,7 @@ mod cpsat_tests {
         mut config: SsaCpsatConfig,
         hints: SsaCpsatHints<'_>,
     ) -> crate::cpsat_scheduler::SsaCpsatResult {
+        let hints = SsaCpsatHints { zero_reserved: true, ..hints };
         config.time_limit_secs = 30.0;
         config.deterministic_time_limit = Some(1.0);
         config.force_zero_gap = true;
@@ -770,7 +811,7 @@ mod cpsat_tests {
         let mut config = SsaCpsatConfig::default();
         config.tuning.makespan_lower_bound =
             Some(CertifiedLowerBound { value: 3, certificate_sha256: None, ssa_sha256: None });
-        let error = schedule_ssa_cpsat(&ops, config, SsaCpsatHints::default(), None).unwrap_err();
+        let error = schedule_ssa_cpsat(&ops, config, SsaCpsatHints { zero_reserved: true, ..Default::default() }, None).unwrap_err();
         assert!(error.contains("certified makespan lower bound cannot be used with vector-constant alternatives"));
     }
 
@@ -782,7 +823,8 @@ mod cpsat_tests {
         first_root.const_alternatives = None;
         let first_root = first_root.id;
         let second_root = ops.iter_mut().find(|op| op.produces_constant == Some(2)).unwrap();
-        second_root.dep_ids.insert(first_root);
+        // The public root may disappear only when it has no independent ordering obligations.
+        let _ = first_root;
         let second_root = second_root.id;
         let derived = ops
             .iter()

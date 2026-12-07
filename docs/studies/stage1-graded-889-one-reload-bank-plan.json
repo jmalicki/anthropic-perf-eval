@@ -1,0 +1,522 @@
+{
+  "format": "emission-plan/1",
+  "rounds": 16,
+  "groups": 32,
+  "forest_height": 10,
+  "access": [
+    "bits",
+    "bits-flow",
+    "bits-flow",
+    {
+      "gather": 2,
+      "bits-flow": 30
+    },
+    [
+      "gather",
+      "gather",
+      "gather",
+      "gather",
+      "gather",
+      "gather",
+      "bits-flow",
+      "gather",
+      "gather",
+      "gather",
+      "gather",
+      "gather",
+      "bits-flow",
+      "bits-flow",
+      "bits-flow",
+      "bits-flow",
+      "gather",
+      "gather",
+      "gather",
+      "gather",
+      "gather",
+      "gather",
+      "gather",
+      "gather",
+      "bits-flow",
+      "bits-flow",
+      "bits-flow",
+      "bits-flow",
+      "bits-flow",
+      "gather",
+      "bits-flow",
+      "bits-flow"
+    ],
+    "gather",
+    "gather",
+    "gather",
+    "gather",
+    "gather",
+    "gather",
+    "bits",
+    "bits-flow",
+    "bits-flow",
+    "bits-flow",
+    {
+      "gather": 30,
+      "bits-flow": 2
+    }
+  ],
+  "packet_groups": 32,
+  "packet_levels": 3,
+  "packet_layout": "child-first",
+  "packet_third_level_groups": 32,
+  "shallow_packet_groups": [
+    32,
+    32
+  ],
+  "raw_root_groups": 32,
+  "transform": [
+    "coalesce-loads",
+    "pure-cse",
+    "affine-packet-address",
+    "two-bit-path",
+    "pack-xor",
+    "packet-grandchild-bank",
+    "vector-constants",
+    "hash-tail-fold",
+    "header-read",
+    "pointer-increments"
+  ],
+  "early_branch_bit_groups": null,
+  "route_lane_site": null,
+  "pure_cse_classes": null,
+  "pure_cse_signature": null,
+  "pack_xor_prefix": [
+    0,
+    0,
+    0,
+    0,
+    32,
+    0,
+    32,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    32
+  ],
+  "affine_packet_limit": 32,
+  "two_bit_path_prefix": [
+    0,
+    30,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "packet_grandchild_bank_limit": 32,
+  "deep_pointer_mode": "window-flow",
+  "deep_pointer_prefix": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    32,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "packet_address_reuse_prefix": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    32,
+    0,
+    0,
+    32,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "packet_address_flow_bias": true,
+  "build_options": {
+    "rounds": 16,
+    "use_greedy": true,
+    "greedy_barriers": "none",
+    "greedy_priority": "wavefront",
+    "greedy_split_shift": true,
+    "pressure_inflation_threshold": 0.95,
+    "greedy_load_priority": "final-last",
+    "greedy_groups_in_flight": 32,
+    "greedy_stagger_cycles": 10,
+    "merge_hash_stages": true,
+    "index_form": "mirrored",
+    "greedy_justify": 10,
+    "greedy_flow_priority": "chain-first",
+    "greedy_alu_priority": "native-first",
+    "reassociate_gather_xor": true,
+    "index_early_terms": "final",
+    "select_xor_pushdown": "none",
+    "select_bit_source": "path",
+    "values_only": true,
+    "packet_groups": 32,
+    "packet_levels": 3,
+    "packet_layout": "child-first",
+    "packet_third_level_groups": 32,
+    "shallow_packet_groups": [
+      32,
+      32
+    ],
+    "raw_root_groups": 32,
+    "transform": [
+      "coalesce-loads",
+      "pure-cse",
+      "affine-packet-address",
+      "two-bit-path",
+      "pack-xor",
+      "packet-grandchild-bank",
+      "vector-constants",
+      "hash-tail-fold",
+      "header-read",
+      "pointer-increments"
+    ],
+    "early_branch_bit_groups": null,
+    "route_lane_site": null,
+    "pure_cse_classes": null,
+    "pure_cse_signature": null,
+    "pack_xor_prefix": [
+      0,
+      0,
+      0,
+      0,
+      32,
+      0,
+      32,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      32
+    ],
+    "affine_packet_limit": 32,
+    "two_bit_path_prefix": [
+      0,
+      30,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "packet_grandchild_bank_limit": 32,
+    "deep_pointer_mode": "window-flow",
+    "deep_pointer_prefix": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      32,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "packet_address_reuse_prefix": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      32,
+      0,
+      0,
+      32,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "packet_address_flow_bias": true,
+    "execution_contract": "graded",
+    "cached_pair_high": "broadcast",
+    "packet_strided_selects": [
+      [
+        15,
+        31,
+        2
+      ],
+      [
+        15,
+        30,
+        2
+      ],
+      [
+        15,
+        26,
+        2
+      ],
+      [
+        15,
+        29,
+        2
+      ],
+      [
+        15,
+        24,
+        2
+      ],
+      [
+        15,
+        25,
+        2
+      ],
+      [
+        15,
+        27,
+        2
+      ],
+      [
+        15,
+        28,
+        2
+      ],
+      [
+        4,
+        30,
+        2
+      ],
+      [
+        4,
+        31,
+        2
+      ],
+      [
+        4,
+        20,
+        2
+      ],
+      [
+        4,
+        24,
+        2
+      ],
+      [
+        4,
+        29,
+        2
+      ],
+      [
+        4,
+        21,
+        2
+      ],
+      [
+        4,
+        26,
+        2
+      ],
+      [
+        4,
+        0,
+        2
+      ]
+    ],
+    "packet_grandchild_shared_sink": true,
+    "packet_child_shared_bank_sites": [
+      [
+        6,
+        1
+      ],
+      [
+        6,
+        2
+      ]
+    ],
+    "packet_grandchild_reload_banks": 1
+  },
+  "incumbent": {
+    "cycles": 889,
+    "contract": "graded (execution_contract graded: no pause bundles; valid on the upstream tests)",
+    "instr_sha256": "749b917f55f0101d9fa438e6f79ea06aea2a23c8256b045a80479b0601cab11c",
+    "kernel_sha256": "3d4776c799d1ec155cfb64bbf84fe76f2b2c0238f47aecb9dbc07ed5c9f3a11f",
+    "address_encoding": "aabbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "greedy_settings": "stagger 10, groups in flight 32, justify 10",
+    "recipe": "stage1-graded-889-plan.json capped at one reload bank, with stagger 10",
+    "resources": {
+      "arithmetic_lanes": 53043,
+      "load_slots": 1660,
+      "peak_scratch_words": 1429
+    }
+  },
+  "packet_strided_selects": [
+    [
+      15,
+      31,
+      2
+    ],
+    [
+      15,
+      30,
+      2
+    ],
+    [
+      15,
+      26,
+      2
+    ],
+    [
+      15,
+      29,
+      2
+    ],
+    [
+      15,
+      24,
+      2
+    ],
+    [
+      15,
+      25,
+      2
+    ],
+    [
+      15,
+      27,
+      2
+    ],
+    [
+      15,
+      28,
+      2
+    ],
+    [
+      4,
+      30,
+      2
+    ],
+    [
+      4,
+      31,
+      2
+    ],
+    [
+      4,
+      20,
+      2
+    ],
+    [
+      4,
+      24,
+      2
+    ],
+    [
+      4,
+      29,
+      2
+    ],
+    [
+      4,
+      21,
+      2
+    ],
+    [
+      4,
+      26,
+      2
+    ],
+    [
+      4,
+      0,
+      2
+    ]
+  ],
+  "packet_grandchild_shared_sink": true,
+  "packet_child_shared_bank_sites": [
+    [
+      6,
+      1
+    ],
+    [
+      6,
+      2
+    ]
+  ],
+  "packet_grandchild_reload_banks": 1,
+  "address_forms": {
+    "r3.g2": "b",
+    "r3.g3": "b",
+    "r3.g4": "b",
+    "r3.g5": "b",
+    "r3.g6": "b",
+    "r3.g7": "b",
+    "r3.g8": "b",
+    "r3.g9": "b",
+    "r3.g10": "b",
+    "r3.g11": "b",
+    "r3.g12": "b",
+    "r3.g13": "b",
+    "r3.g14": "b",
+    "r3.g15": "b",
+    "r3.g16": "b",
+    "r3.g17": "b",
+    "r3.g18": "b",
+    "r3.g19": "b",
+    "r3.g20": "b",
+    "r3.g21": "b",
+    "r3.g22": "b",
+    "r3.g23": "b",
+    "r3.g24": "b",
+    "r3.g25": "b",
+    "r3.g26": "b",
+    "r3.g27": "b",
+    "r3.g28": "b",
+    "r3.g29": "b",
+    "r3.g30": "b",
+    "r3.g31": "b"
+  }
+}

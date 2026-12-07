@@ -1,0 +1,19 @@
+{
+  "source_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+  "model_sha256": "a3801b3c7be7ad4f28cb3b1636037cdc6bbbfc59233431b84faccab71cdb13d8",
+  "setup_guard": 51251,
+  "setup_task": 2361,
+  "setup_early_terms": 3,
+  "constraint_counts": {
+    "bool_or": 507,
+    "linear": 399
+  },
+  "width": 3,
+  "status": "OPTIMAL",
+  "maximum": 82.0,
+  "best_bound": 82.0,
+  "budget": 2,
+  "deterministic_time": 0.056021800206383976,
+  "branches": 7397,
+  "conflicts": 57
+}

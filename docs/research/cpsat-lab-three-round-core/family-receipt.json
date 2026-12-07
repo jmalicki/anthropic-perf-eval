@@ -1,0 +1,931 @@
+{
+  "runs": [
+    {
+      "sha256": "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34",
+      "strategy": "single deletions and greedy cumulative deletion",
+      "seed": 0,
+      "budget_per_run": 0.2
+    },
+    {
+      "phase": "control",
+      "removed": [],
+      "removed_counts": {},
+      "status": "INFEASIBLE",
+      "dtime": 0.002213200999999169,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "scratch",
+      "removed": [
+        "scratch"
+      ],
+      "removed_counts": {
+        "scratch": 1345
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.001392535999999918,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "capacity",
+      "removed": [
+        "capacity"
+      ],
+      "removed_counts": {
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.002133086999999245,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "no_overlap",
+      "removed": [
+        "no_overlap"
+      ],
+      "removed_counts": {
+        "no_overlap": 1
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.002213200999999169,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "cumul_valu",
+      "removed": [
+        "cumul_valu"
+      ],
+      "removed_counts": {
+        "cumul_valu": 1
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.00220581099999917,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "cumul_alu",
+      "removed": [
+        "cumul_alu"
+      ],
+      "removed_counts": {
+        "cumul_alu": 1
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0019001309999994724,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "cumul_load",
+      "removed": [
+        "cumul_load"
+      ],
+      "removed_counts": {
+        "cumul_load": 1
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.002203710999999171,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "cumul_store",
+      "removed": [
+        "cumul_store"
+      ],
+      "removed_counts": {
+        "cumul_store": 1
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.004837684999999016,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "cumul_flow",
+      "removed": [
+        "cumul_flow"
+      ],
+      "removed_counts": {
+        "cumul_flow": 1
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.002213200999999169,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "shift",
+      "removed": [
+        "shift"
+      ],
+      "removed_counts": {
+        "shift": 2192
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0017710369999994644,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "lane",
+      "removed": [
+        "lane"
+      ],
+      "removed_counts": {
+        "lane": 1190
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0014880369999997858,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "completion",
+      "removed": [
+        "completion"
+      ],
+      "removed_counts": {
+        "completion": 850
+      },
+      "status": "UNKNOWN",
+      "dtime": 0.20002175693138896,
+      "branches": 16893,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "prec",
+      "removed": [
+        "prec"
+      ],
+      "removed_counts": {
+        "prec": 431
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0024914919999989957,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "max",
+      "removed": [
+        "max"
+      ],
+      "removed_counts": {
+        "max": 275
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0021389189999992436,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "makespan",
+      "removed": [
+        "makespan"
+      ],
+      "removed_counts": {
+        "makespan": 224
+      },
+      "status": "UNKNOWN",
+      "dtime": 0.20007475030630667,
+      "branches": 8887,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "consumer",
+      "removed": [
+        "consumer"
+      ],
+      "removed_counts": {
+        "consumer": 184
+      },
+      "status": "UNKNOWN",
+      "dtime": 0.2000846918882268,
+      "branches": 33793,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "select",
+      "removed": [
+        "select"
+      ],
+      "removed_counts": {
+        "select": 56
+      },
+      "status": "UNKNOWN",
+      "dtime": 0.2000318186937669,
+      "branches": 8521,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "cse",
+      "removed": [
+        "cse"
+      ],
+      "removed_counts": {
+        "cse": 48
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0022076129999991693,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "const",
+      "removed": [
+        "const"
+      ],
+      "removed_counts": {
+        "const": 21
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0021573429999992328,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "unnamed",
+      "removed": [
+        "unnamed"
+      ],
+      "removed_counts": {
+        "unnamed": 2083
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0017058469999996315,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "single",
+      "trial": "other",
+      "removed": [
+        "other"
+      ],
+      "removed_counts": {
+        "other": 1
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.002133086999999245,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "scratch",
+      "removed": [
+        "scratch"
+      ],
+      "removed_counts": {
+        "scratch": 1345
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.001392535999999918,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "capacity",
+      "removed": [
+        "capacity",
+        "scratch"
+      ],
+      "removed_counts": {
+        "scratch": 1345,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0013107619999999454,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "no_overlap",
+      "removed": [
+        "capacity",
+        "no_overlap",
+        "scratch"
+      ],
+      "removed_counts": {
+        "no_overlap": 1,
+        "scratch": 1345,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0013107619999999454,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "cumul_valu",
+      "removed": [
+        "capacity",
+        "cumul_valu",
+        "no_overlap",
+        "scratch"
+      ],
+      "removed_counts": {
+        "cumul_valu": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0012321189999999703,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "cumul_alu",
+      "removed": [
+        "capacity",
+        "cumul_alu",
+        "cumul_valu",
+        "no_overlap",
+        "scratch"
+      ],
+      "removed_counts": {
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0004167560000000048,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "cumul_load",
+      "removed": [
+        "capacity",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_valu",
+        "no_overlap",
+        "scratch"
+      ],
+      "removed_counts": {
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.00019011899999999682,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "cumul_store",
+      "removed": [
+        "capacity",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "no_overlap",
+        "scratch"
+      ],
+      "removed_counts": {
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0008778579999999728,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "cumul_flow",
+      "removed": [
+        "capacity",
+        "cumul_alu",
+        "cumul_flow",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "no_overlap",
+        "scratch"
+      ],
+      "removed_counts": {
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "cumul_flow": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "capacity": 4
+      },
+      "status": "OPTIMAL",
+      "dtime": 0.0016221199999999858,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": 52.0
+    },
+    {
+      "phase": "greedy",
+      "trial": "shift",
+      "removed": [
+        "capacity",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "no_overlap",
+        "scratch",
+        "shift"
+      ],
+      "removed_counts": {
+        "shift": 2192,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0005155039999999992,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "lane",
+      "removed": [
+        "capacity",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "no_overlap",
+        "scratch",
+        "shift"
+      ],
+      "removed_counts": {
+        "lane": 1190,
+        "shift": 2192,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0002971920000000002,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "completion",
+      "removed": [
+        "capacity",
+        "completion",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "no_overlap",
+        "scratch",
+        "shift"
+      ],
+      "removed_counts": {
+        "completion": 850,
+        "lane": 1190,
+        "shift": 2192,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "capacity": 4
+      },
+      "status": "OPTIMAL",
+      "dtime": 0.00016478800000000032,
+      "branches": 47,
+      "backstop_seconds": 120,
+      "incumbent": 52.0
+    },
+    {
+      "phase": "greedy",
+      "trial": "prec",
+      "removed": [
+        "capacity",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "no_overlap",
+        "prec",
+        "scratch",
+        "shift"
+      ],
+      "removed_counts": {
+        "prec": 431,
+        "lane": 1190,
+        "shift": 2192,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "capacity": 4
+      },
+      "status": "OPTIMAL",
+      "dtime": 0.00018154940000000115,
+      "branches": 37,
+      "backstop_seconds": 120,
+      "incumbent": 52.0
+    },
+    {
+      "phase": "greedy",
+      "trial": "max",
+      "removed": [
+        "capacity",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "max",
+        "no_overlap",
+        "scratch",
+        "shift"
+      ],
+      "removed_counts": {
+        "lane": 1190,
+        "shift": 2192,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "max": 275,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.0002965520000000002,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "makespan",
+      "removed": [
+        "capacity",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "makespan",
+        "max",
+        "no_overlap",
+        "scratch",
+        "shift"
+      ],
+      "removed_counts": {
+        "lane": 1190,
+        "shift": 2192,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "makespan": 224,
+        "max": 275,
+        "capacity": 4
+      },
+      "status": "OPTIMAL",
+      "dtime": 0.00016183400000000048,
+      "branches": 40,
+      "backstop_seconds": 120,
+      "incumbent": 33.0
+    },
+    {
+      "phase": "greedy",
+      "trial": "consumer",
+      "removed": [
+        "capacity",
+        "consumer",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "max",
+        "no_overlap",
+        "scratch",
+        "shift"
+      ],
+      "removed_counts": {
+        "lane": 1190,
+        "shift": 2192,
+        "consumer": 184,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "max": 275,
+        "capacity": 4
+      },
+      "status": "OPTIMAL",
+      "dtime": 0.00014766800000000019,
+      "branches": 39,
+      "backstop_seconds": 120,
+      "incumbent": 52.0
+    },
+    {
+      "phase": "greedy",
+      "trial": "select",
+      "removed": [
+        "capacity",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "max",
+        "no_overlap",
+        "scratch",
+        "select",
+        "shift"
+      ],
+      "removed_counts": {
+        "lane": 1190,
+        "shift": 2192,
+        "select": 56,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "max": 275,
+        "capacity": 4
+      },
+      "status": "OPTIMAL",
+      "dtime": 0.00031394251670445456,
+      "branches": 64,
+      "backstop_seconds": 120,
+      "incumbent": 52.0
+    },
+    {
+      "phase": "greedy",
+      "trial": "cse",
+      "removed": [
+        "capacity",
+        "cse",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "max",
+        "no_overlap",
+        "scratch",
+        "shift"
+      ],
+      "removed_counts": {
+        "lane": 1190,
+        "shift": 2192,
+        "cse": 48,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "max": 275,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.00028178400000000134,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "const",
+      "removed": [
+        "capacity",
+        "const",
+        "cse",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "max",
+        "no_overlap",
+        "scratch",
+        "shift"
+      ],
+      "removed_counts": {
+        "lane": 1190,
+        "shift": 2192,
+        "const": 21,
+        "cse": 48,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "max": 275,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.00028082400000000135,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "unnamed",
+      "removed": [
+        "capacity",
+        "const",
+        "cse",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "max",
+        "no_overlap",
+        "scratch",
+        "shift",
+        "unnamed"
+      ],
+      "removed_counts": {
+        "unnamed": 2083,
+        "lane": 1190,
+        "shift": 2192,
+        "const": 21,
+        "cse": 48,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "max": 275,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.00019317400000000282,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "greedy",
+      "trial": "other",
+      "removed": [
+        "capacity",
+        "const",
+        "cse",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "max",
+        "no_overlap",
+        "other",
+        "scratch",
+        "shift",
+        "unnamed"
+      ],
+      "removed_counts": {
+        "unnamed": 2083,
+        "lane": 1190,
+        "shift": 2192,
+        "const": 21,
+        "cse": 48,
+        "cumul_valu": 1,
+        "cumul_alu": 1,
+        "cumul_load": 1,
+        "cumul_store": 1,
+        "no_overlap": 1,
+        "scratch": 1345,
+        "max": 275,
+        "other": 1,
+        "capacity": 4
+      },
+      "status": "INFEASIBLE",
+      "dtime": 0.00017621400000000206,
+      "branches": 0,
+      "backstop_seconds": 120,
+      "incumbent": null
+    },
+    {
+      "phase": "final",
+      "removed": [
+        "capacity",
+        "const",
+        "cse",
+        "cumul_alu",
+        "cumul_load",
+        "cumul_store",
+        "cumul_valu",
+        "lane",
+        "max",
+        "no_overlap",
+        "other",
+        "scratch",
+        "shift",
+        "unnamed"
+      ]
+    }
+  ]
+}

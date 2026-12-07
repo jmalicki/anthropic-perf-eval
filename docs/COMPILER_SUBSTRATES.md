@@ -334,6 +334,8 @@ a `Heuristic` removal voids that, and the result must say "optimal for the restr
 
 ### 4.3 Prior art
 
+The [vectorization literature audit](research/vectorization-prior-work.md) compares the gather experiments with work on scalar/vector resource balance, integrated VLIW code generation, and schedule-aware extraction of equivalent expressions.
+
 | System | What it does | Relation | Source status |
 |---|---|---|---|
 | Denali (Joshi, Nelson, Randall, PLDI 2002, doi:10.1145/512529.512566) | Builds an E-graph of equivalent expressions from user axioms, then encodes the cycle-level choice as SAT and searches for the shortest program | The closest ancestor of S2+S3+S7: alternatives from proved axioms, choice and timing in one solver. Optimal only relative to the axioms, exactly as our "optimal for the offered alternatives" | Verified (paper page and listing, web) |

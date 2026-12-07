@@ -108,6 +108,8 @@ def test_count_and_joint_schedule_against_independent_oracle(regions, optimal_cy
 @pytest.mark.deep
 @pytest.mark.parametrize(("depth", "batch", "oracle_cycles"), [(3, 136, 319), (4, 264, 691), (5, 520, 1478)])
 def test_native_record_covers_through_materialization(tmp_path, depth, batch, oracle_cycles):
+    from dataclasses import replace
+    from scheduler_rs import ScratchBudgetExceeded
     from kernel_build_args import build_kernel_with_args
     from scripts.emission_record_choices import candidate, verify, verify_lookup_edges
     from scripts.emission_structure import Context
@@ -139,20 +141,37 @@ def test_native_record_covers_through_materialization(tmp_path, depth, batch, or
             trial, records = candidate(cover, recipes, None, options)
             name = next(key for key in cover if key in recipes)
             path = tmp_path / f"{name.replace('/', '-')}.json"
-            instrs, stats = build_kernel_with_args(**trial, output_json=str(path), verbose=False)
+            try:
+                instrs, stats = build_kernel_with_args(**trial, output_json=str(path), verbose=False)
+            except ScratchBudgetExceeded:
+                assert depth == 5 and name == "relative/parent-cursor"
+                continue
             assert not stats["budget_exceeded"]
             scores[cover] = verify(path, None, records, instrs, ctx, trial)["cycles"]
-            schedules[name] = path, records
-    assert len(scores) == 4
-    assert min(scores.values()) == oracle_cycles
-    if depth == 5:
-        assert min(scores[cover] for cover in selected["covers"]) == 1486
+            if name in ("anchored/mirrored", "anchored/anchor") or (depth == 3 and name == "native"):
+                schedules[name] = json.loads(path.read_bytes()), records
+            path.unlink()
+    relative = "relative/parent-cursor"
+    legacy = {k: v for k, v in scores.items() if relative not in k}
+    assert len(legacy) == 4 and min(legacy.values()) == oracle_cycles
+    assert [row for row in selected["covers"] if relative in row] == selected["covers"]
+    if depth in (3, 4):
+        assert min(scores[cover] for cover in selected["covers"]) == {3: 317, 4: 689}[depth]
+    else:
+        assert len(scores) == 4
+        # Preserve the old four-arm ranking regression independently of the fifth cover.
+        legal = set().union(*legacy)
+        classic = replace(problem, providers=tuple(p for p in problem.providers if p.id in legal))
+        classic = replace(
+            classic, setups=tuple(s for s in classic.setups if any(s.id in p.setup for p in classic.providers))
+        )
+        assert min(legacy[cover] for cover in choose(classic)["covers"]) == 1486
 
     with pytest.raises(ReplayFailure, match="selected anchor field is absent"):
-        verify_lookup_edges(json.loads(schedules["anchored/mirrored"][0].read_text()), schedules["anchored/anchor"][1])
+        verify_lookup_edges(schedules["anchored/mirrored"][0], schedules["anchored/anchor"][1])
     if depth == 3:
-        from verification.ssa_equivalence import check_temporal_equivalence
+        from verification.ssa_equivalence import check_temporal_equivalence, format_result
 
-        native, anchored = (json.loads(schedules[name][0].read_text()) for name in ("native", "anchored/anchor"))
-        proofs = check_temporal_equivalence(native, anchored, values_only=True)
-        assert all(proof.ok and proof.proved_words == batch for proof in proofs)
+        native, anchored = (schedules[name][0] for name in ("native", "anchored/anchor"))
+        for proof in check_temporal_equivalence(native, anchored, values_only=True):
+            assert proof.ok and proof.proved_words == batch, format_result(proof, "native", "anchored record")

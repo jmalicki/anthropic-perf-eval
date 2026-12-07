@@ -557,6 +557,11 @@ pub struct SsaCpsatHints<'a> {
     pub const_add_imm_hints: Option<&'a HashSet<usize>>,
     /// Segment mode: (VReg, op index of last use); adds fixed [0, end] intervals to scratch (per-section feasibility).
     pub initial_live: Option<&'a [(VReg, usize)]>,
+    /// A cut clock and exterior reservations shared by every choice of encoding.
+    pub issue_calendar: Option<&'a crate::kernel_builder::subprogram::IssueCalendar>,
+    /// First readable cycle of each cut live-in, including fixed-address values.
+    /// Synthetic shared SUBs read their own subset of these values.
+    pub live_in_ready: Option<&'a HashMap<VReg, i32>>,
     /// Segment mode: VRegs defined in this segment but last-used in a later section. Their scratch interval must extend to segment end (max cycle).
     pub live_out_vregs: Option<&'a HashSet<VReg>>,
     /// Segment mode: VRegs defined in the previous section but last-used in a later section (live for the whole of this segment). Their scratch interval is [0, segment_end].
@@ -581,6 +586,9 @@ pub struct SsaCpsatHints<'a> {
     pub zero_reserved: bool,
     /// Alternative groups offered to the solver (alt_groups.rs); whole-kernel solves only.
     pub alt_groups: Option<&'a [super::alt_groups::AltGroup]>,
+    /// Fix the implementation of every offered group for a matched scheduling control.
+    /// Supply no inline greedy hint when fixing a non-inline implementation.
+    pub fixed_alt_choices: Option<&'a [usize]>,
 }
 
 /// Result from SSA CP-SAT scheduling with VALU shift decisions
@@ -595,7 +603,9 @@ pub struct SsaCpsatResult {
     pub status: CpsatStatus,
     /// Time spent solving (seconds)
     pub solve_time_secs: f64,
-    /// Optimality gap (0.0 = optimal)
+    /// Native solver response diagnostics. Absent when a solve was unnecessary.
+    pub(crate) solve_stats: Option<super::window::WindowSolveStats>,
+    /// Makespan gap relative to the incumbent (0.0 when the integer makespan is proved).
     pub gap: f64,
     /// Set of op IDs that should be shifted from VALU to ALU
     pub shifted_ops: HashSet<usize>,
@@ -610,8 +620,10 @@ pub struct SsaCpsatResult {
     pub empty_cycle_count: usize,
     /// True when makespan equals capacity lower bound (structural bound caused the gap).
     pub makespan_driven_by_capacity: bool,
-    /// Proven lower bound on makespan (cycles). When status is Optimal, equals makespan; when Feasible, solver's best_bound in cycles.
+    /// Proven lower bound from CP-SAT's objective bound, converted to cycles.
     pub lb_cycles: Option<usize>,
+    /// Scope of `lb_cycles`, including any heuristic search restrictions on issue dates.
+    pub lb_scope: &'static str,
     /// Op IDs of vbroadcasts that were eliminated (not emitted; consumers use scalar producer).
     pub eliminated_vbroadcast_ops: HashSet<usize>,
     /// For each eliminated vb op ID, the op ID of its scalar producer (for lowering).
@@ -656,12 +668,16 @@ pub fn compute_ssa_asap(ops: &[SsaOp], shiftable_set: &HashSet<usize>) -> HashMa
         in_degree.insert(op.id, op.dep_ids.len() + op.mem_deps.len() + fma_only(op));
     }
 
-    // Start with ops that have no dependencies
+    // Start with ops that have no dependencies. An op's own earliest issue cycle (set only on
+    // readers of a live-in of a cut sub-program) is its starting value either way.
     let mut queue: VecDeque<usize> = VecDeque::new();
     for op in ops {
+        if let Some(release) = op.earliest_issue {
+            asap.insert(op.id, release.max(0));
+        }
         if in_degree[&op.id] == 0 {
             queue.push_back(op.id);
-            asap.insert(op.id, 0);
+            asap.entry(op.id).or_insert(0);
         }
     }
 

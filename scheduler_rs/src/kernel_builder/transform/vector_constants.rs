@@ -22,7 +22,7 @@
 //! Proof obligations: the identities above (`verification/rewrites.py`, R32-vector-constants), `x == x` = 1 lane-wise (the dataflow checker folds `a == a` to 1), dataflow
 //! replay of the emitted kernel.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::kernel_builder::SsaProgram;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
@@ -196,6 +196,41 @@ mod tests {
     }
 }
 
+/// Return broadcasts whose typed, unique scalar supplier has the same value
+/// under every encoding. Exclude assembled registers from both ends of a
+/// broadcast: the scalar and the full vector must have one actual definition.
+pub(crate) fn broadcast_literals(
+    ops: &[SsaOp],
+    lanes: &HashMap<VReg, Vec<VReg>>,
+    zero_reserved: bool,
+) -> BTreeMap<usize, (usize, i64)> {
+    let graph = SsaGraph::new(ops, lanes);
+    let aliases: HashSet<_> = lanes.iter().flat_map(|(v, members)| std::iter::once(v).chain(members)).copied().collect();
+    let (known, _) = super::values::safe_literals(&graph, zero_reserved, &HashSet::new());
+    ops.iter().enumerate().filter_map(|(idx, op)| {
+        let [Operand::VReg(scalar)] = op.srcs.as_slice() else { return None };
+        let dest = op.dest?;
+        if op.engine != Engine::Valu || op.opcode != Opcode::Vbroadcast || !dest.is_vector()
+            || !scalar.is_scalar() || graph.is_redefined(dest) || aliases.contains(&dest) || aliases.contains(scalar)
+            || op.keep_live.is_some() || op.trace_id.is_some() || op.mem_loc.is_some()
+            || !op.vselect_only_deps.is_empty() || !op.fma_only_deps.is_empty()
+        {
+            return None;
+        }
+        Some((idx, (graph.def_index(*scalar)?, i64::from(*known.get(scalar)?))))
+    }).collect()
+}
+
+pub(crate) fn encoding_of(value: i64) -> Option<crate::types::VecConstEncoding> {
+    use crate::types::VecConstEncoding;
+    let (opcode, inputs) = derivation(value)?;
+    Some(if opcode == Opcode::Eq {
+        VecConstEncoding::Ones
+    } else {
+        VecConstEncoding::Derive {opcode, operands: inputs.to_vec()}
+    })
+}
+
 /// Rule name of the choice form (`--transform vector-constants-choice`).
 pub const VECTOR_CONSTANTS_CHOICE_RULE: &str = "vector-constants-choice";
 
@@ -214,40 +249,21 @@ pub(crate) fn apply_vector_constant_offers(mut program: SsaProgram) -> Result<(S
     }
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     let live = graph.live();
-    let constant: BTreeMap<VReg, i64> = program
-        .ops
-        .iter()
-        .filter(|op| matches!(op.opcode, Opcode::ConstChoice | Opcode::Const))
-        .filter_map(|op| Some((op.dest?, word(op.produces_constant.or_else(|| op.srcs.first()?.as_imm())?))))
-        .collect();
-    // Live broadcasts of table values: op index -> value; and the values present.
-    let sites: Vec<(usize, i64)> = program
-        .ops
-        .iter()
-        .enumerate()
-        .filter(|&(i, op)| {
-            live[i]
-                && op.opcode == Opcode::Vbroadcast
-                && op.keep_live.is_none()
-                && op.trace_id.is_none()
-                && op.dest.is_some_and(|d| !program.vector_group_lanes.contains_key(&d))
-        })
-        .filter_map(|(i, op)| {
-            let v = *constant.get(&op.srcs.first()?.as_vreg()?)?;
-            derivation(v).map(|_| (i, v))
-        })
-        .collect();
+    let zero_reserved = program.zero_vreg.is_some_and(|zero| zero.is_scalar() && graph.def_index(zero).is_none()
+        && !program.vector_group_lanes.iter().any(|(vector, lanes)| *vector == zero || lanes.contains(&zero)));
+    if !zero_reserved {
+        return Ok((program, report));
+    }
+    let sites: Vec<_> = broadcast_literals(&program.ops, &program.vector_group_lanes, zero_reserved)
+        .into_iter().filter(|(idx, (_, value))| live[*idx] && derivation(*value).is_some())
+        .map(|(idx, (_, value))| (idx, value)).collect();
     let present: std::collections::BTreeSet<i64> = sites.iter().map(|&(_, v)| v).collect();
     let mut offered = 0;
     for &(i, v) in &sites {
-        let (opcode, srcs) = derivation(v).expect("table value");
-        let alt = if opcode == Opcode::Eq {
-            Some(VecConstEncoding::Ones)
-        } else if srcs.iter().all(|s| present.contains(s)) {
-            Some(VecConstEncoding::Derive { opcode, operands: srcs.to_vec() })
-        } else {
-            None
-        };
+        let alt = encoding_of(v).filter(|encoding| match encoding {
+            VecConstEncoding::Derive {operands, ..} => operands.iter().all(|s| present.contains(s)),
+            _ => true,
+        });
         if let Some(alt) = alt {
             program.ops[i].vector_const_alternatives = Some(vec![VecConstEncoding::Broadcast, alt]);
             offered += 1;

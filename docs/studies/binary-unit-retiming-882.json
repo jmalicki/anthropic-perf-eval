@@ -1,0 +1,8 @@
+{
+  "horizon": 882,
+  "earlier": 883,
+  "later": 883,
+  "prices": [
+    {"resource": "alu", "start": 153, "stop": 789, "weight": 1}
+  ]
+}

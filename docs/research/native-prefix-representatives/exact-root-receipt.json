@@ -1,0 +1,655 @@
+{
+  "construction": {
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "baseline_sha256": "70e11b6531db206cac21eb2b3f9872ccd225115df6a625bb2d5998f7661c2ed0",
+    "exact_sha256": "488a6deea03122f894009edb05274efece3964fca92d53f173602712b739c5ef",
+    "candidate_sha256": "53064f756072f0ce0a3af4d4814fa8569ec1dbcc47cd81db279f9f898410d187",
+    "horizon": 882,
+    "form": "direct",
+    "exact_service_added_variables": 5177,
+    "exact_service_added_rows": 12523,
+    "compact_service_added_variables": 3008,
+    "compact_service_added_rows": 8185,
+    "optimistic_prefix": {
+      "width": 14,
+      "issue_terms": 3007,
+      "guarded_issues": 2169,
+      "potential_lanes": 5807,
+      "hinted_lanes": 638,
+      "new_variables": 3008,
+      "new_rows": 8184,
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+    },
+    "hint_makespan": 883,
+    "hint_assignment_verified_without_search": true,
+    "required_prefix_before_optional": 691,
+    "startup_deficit_at_target": 53
+  },
+  "root": {
+    "schema_version": 1,
+    "stage": "root",
+    "projections": [
+      "makespan",
+      "prefix_core_work_3",
+      "arithmetic_drain_credit_882",
+      "prefix_core_work_14",
+      "^c\\d+$",
+      "^shift_\\d+$",
+      "^select_choice_\\d+$"
+    ],
+    "fixes": {},
+    "upper": {
+      "makespan": 882
+    },
+    "deterministic_budget_per_arm": 4,
+    "baseline": {
+      "sha256": "488a6deea03122f894009edb05274efece3964fca92d53f173602712b739c5ef",
+      "ortools_version": "9.15.6755",
+      "status": "UNKNOWN",
+      "deterministic_time": 0.6529566854982475,
+      "budget_reached": false,
+      "branches": 0,
+      "integer_propagations": 144992,
+      "lp_iterations": 1000,
+      "parameters": "random_seed: 0\nmax_deterministic_time: 4\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+      "within_arm": {
+        "makespan": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 11150,
+          "candidate_values": 1,
+          "removed_values": 11149,
+          "added_values": 0,
+          "newly_fixed": 1,
+          "released": 0,
+          "examples": [
+            {
+              "name": "makespan",
+              "baseline": [
+                878,
+                12027
+              ],
+              "candidate": [
+                882,
+                882
+              ]
+            }
+          ]
+        },
+        "prefix_core_work_3": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 216,
+          "candidate_values": 44,
+          "removed_values": 172,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "prefix_core_work_3",
+              "baseline": [
+                0,
+                215
+              ],
+              "candidate": [
+                31,
+                74
+              ]
+            }
+          ]
+        },
+        "arithmetic_drain_credit_882": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 65,
+          "candidate_values": 6,
+          "removed_values": 59,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "arithmetic_drain_credit_882",
+              "baseline": [
+                0,
+                64
+              ],
+              "candidate": [
+                24,
+                24,
+                32,
+                32,
+                40,
+                40,
+                48,
+                48,
+                56,
+                56,
+                64,
+                64
+              ]
+            }
+          ]
+        },
+        "prefix_core_work_14": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 5808,
+          "candidate_values": 5117,
+          "removed_values": 691,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "prefix_core_work_14",
+              "baseline": [
+                0,
+                5807
+              ],
+              "candidate": [
+                691,
+                5807
+              ]
+            }
+          ]
+        },
+        "^c\\d+$": {
+          "variables": 12027,
+          "relations": {
+            "tighter": 12027
+          },
+          "baseline_values": 142224891,
+          "candidate_values": 8271646,
+          "removed_values": 133953245,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "c10000",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            },
+            {
+              "name": "c10001",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            },
+            {
+              "name": "c10002",
+              "baseline": [
+                167,
+                11991
+              ],
+              "candidate": [
+                167,
+                846
+              ]
+            },
+            {
+              "name": "c10003",
+              "baseline": [
+                165,
+                11991
+              ],
+              "candidate": [
+                165,
+                846
+              ]
+            },
+            {
+              "name": "c10004",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            }
+          ]
+        },
+        "^shift_\\d+$": {
+          "variables": 3816,
+          "relations": {
+            "equal": 3816
+          },
+          "baseline_values": 7632,
+          "candidate_values": 7632,
+          "removed_values": 0,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": []
+        },
+        "^select_choice_\\d+$": {
+          "variables": 256,
+          "relations": {
+            "equal": 256
+          },
+          "baseline_values": 512,
+          "candidate_values": 512,
+          "removed_values": 0,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": []
+        }
+      }
+    },
+    "candidate": {
+      "sha256": "8fbf5a02a82fc167684d40016be622745300f9aaddb946e03e3abae3f9134ea6",
+      "ortools_version": "9.15.6755",
+      "status": "UNKNOWN",
+      "deterministic_time": 0.6515558904982038,
+      "budget_reached": false,
+      "branches": 0,
+      "integer_propagations": 144992,
+      "lp_iterations": 1000,
+      "parameters": "random_seed: 0\nmax_deterministic_time: 4\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+      "within_arm": {
+        "makespan": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 11150,
+          "candidate_values": 1,
+          "removed_values": 11149,
+          "added_values": 0,
+          "newly_fixed": 1,
+          "released": 0,
+          "examples": [
+            {
+              "name": "makespan",
+              "baseline": [
+                878,
+                12027
+              ],
+              "candidate": [
+                882,
+                882
+              ]
+            }
+          ]
+        },
+        "prefix_core_work_3": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 216,
+          "candidate_values": 44,
+          "removed_values": 172,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "prefix_core_work_3",
+              "baseline": [
+                0,
+                215
+              ],
+              "candidate": [
+                31,
+                74
+              ]
+            }
+          ]
+        },
+        "arithmetic_drain_credit_882": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 65,
+          "candidate_values": 6,
+          "removed_values": 59,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "arithmetic_drain_credit_882",
+              "baseline": [
+                0,
+                64
+              ],
+              "candidate": [
+                24,
+                24,
+                32,
+                32,
+                40,
+                40,
+                48,
+                48,
+                56,
+                56,
+                64,
+                64
+              ]
+            }
+          ]
+        },
+        "prefix_core_work_14": {
+          "variables": 1,
+          "relations": {
+            "tighter": 1
+          },
+          "baseline_values": 5808,
+          "candidate_values": 5117,
+          "removed_values": 691,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "prefix_core_work_14",
+              "baseline": [
+                0,
+                5807
+              ],
+              "candidate": [
+                691,
+                5807
+              ]
+            }
+          ]
+        },
+        "^c\\d+$": {
+          "variables": 12027,
+          "relations": {
+            "tighter": 12027
+          },
+          "baseline_values": 142224891,
+          "candidate_values": 8271646,
+          "removed_values": 133953245,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "c10000",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            },
+            {
+              "name": "c10001",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            },
+            {
+              "name": "c10002",
+              "baseline": [
+                167,
+                11991
+              ],
+              "candidate": [
+                167,
+                846
+              ]
+            },
+            {
+              "name": "c10003",
+              "baseline": [
+                165,
+                11991
+              ],
+              "candidate": [
+                165,
+                846
+              ]
+            },
+            {
+              "name": "c10004",
+              "baseline": [
+                166,
+                11991
+              ],
+              "candidate": [
+                166,
+                846
+              ]
+            }
+          ]
+        },
+        "^shift_\\d+$": {
+          "variables": 3816,
+          "relations": {
+            "equal": 3816
+          },
+          "baseline_values": 7632,
+          "candidate_values": 7632,
+          "removed_values": 0,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": []
+        },
+        "^select_choice_\\d+$": {
+          "variables": 256,
+          "relations": {
+            "equal": 256
+          },
+          "baseline_values": 512,
+          "candidate_values": 512,
+          "removed_values": 0,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": []
+        }
+      }
+    },
+    "between_arms": {
+      "makespan": {
+        "variables": 1,
+        "relations": {
+          "equal": 1
+        },
+        "baseline_values": 1,
+        "candidate_values": 1,
+        "removed_values": 0,
+        "added_values": 0,
+        "newly_fixed": 0,
+        "released": 0,
+        "examples": []
+      },
+      "prefix_core_work_3": {
+        "variables": 1,
+        "relations": {
+          "equal": 1
+        },
+        "baseline_values": 44,
+        "candidate_values": 44,
+        "removed_values": 0,
+        "added_values": 0,
+        "newly_fixed": 0,
+        "released": 0,
+        "examples": []
+      },
+      "arithmetic_drain_credit_882": {
+        "variables": 1,
+        "relations": {
+          "equal": 1
+        },
+        "baseline_values": 6,
+        "candidate_values": 6,
+        "removed_values": 0,
+        "added_values": 0,
+        "newly_fixed": 0,
+        "released": 0,
+        "examples": []
+      },
+      "prefix_core_work_14": {
+        "variables": 1,
+        "relations": {
+          "equal": 1
+        },
+        "baseline_values": 5117,
+        "candidate_values": 5117,
+        "removed_values": 0,
+        "added_values": 0,
+        "newly_fixed": 0,
+        "released": 0,
+        "examples": []
+      },
+      "^c\\d+$": {
+        "variables": 12027,
+        "relations": {
+          "equal": 12027
+        },
+        "baseline_values": 8271646,
+        "candidate_values": 8271646,
+        "removed_values": 0,
+        "added_values": 0,
+        "newly_fixed": 0,
+        "released": 0,
+        "examples": []
+      },
+      "^shift_\\d+$": {
+        "variables": 3816,
+        "relations": {
+          "equal": 3816
+        },
+        "baseline_values": 7632,
+        "candidate_values": 7632,
+        "removed_values": 0,
+        "added_values": 0,
+        "newly_fixed": 0,
+        "released": 0,
+        "examples": []
+      },
+      "^select_choice_\\d+$": {
+        "variables": 256,
+        "relations": {
+          "equal": 256
+        },
+        "baseline_values": 512,
+        "candidate_values": 512,
+        "removed_values": 0,
+        "added_values": 0,
+        "newly_fixed": 0,
+        "released": 0,
+        "examples": []
+      }
+    }
+  },
+  "domain_totals": {
+    "baseline": {
+      "domains_sha256": "bf40499e28bd6c19d493e22b323f788c89a7b448028c469fcac8ddfa6a4d48c7",
+      "named_domains": {
+        "makespan": {
+          "makespan": [
+            882,
+            882
+          ]
+        },
+        "prefix_core_work_3": {
+          "prefix_core_work_3": [
+            31,
+            74
+          ]
+        },
+        "arithmetic_drain_credit_882": {
+          "arithmetic_drain_credit_882": [
+            24,
+            24,
+            32,
+            32,
+            40,
+            40,
+            48,
+            48,
+            56,
+            56,
+            64,
+            64
+          ]
+        },
+        "prefix_core_work_14": {
+          "prefix_core_work_14": [
+            691,
+            5807
+          ]
+        }
+      }
+    },
+    "candidate": {
+      "domains_sha256": "bf40499e28bd6c19d493e22b323f788c89a7b448028c469fcac8ddfa6a4d48c7",
+      "named_domains": {
+        "makespan": {
+          "makespan": [
+            882,
+            882
+          ]
+        },
+        "prefix_core_work_3": {
+          "prefix_core_work_3": [
+            31,
+            74
+          ]
+        },
+        "arithmetic_drain_credit_882": {
+          "arithmetic_drain_credit_882": [
+            24,
+            24,
+            32,
+            32,
+            40,
+            40,
+            48,
+            48,
+            56,
+            56,
+            64,
+            64
+          ]
+        },
+        "prefix_core_work_14": {
+          "prefix_core_work_14": [
+            691,
+            5807
+          ]
+        }
+      }
+    }
+  }
+}

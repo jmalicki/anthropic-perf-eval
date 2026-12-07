@@ -335,6 +335,210 @@ fn route_pairs(windows: &[Window]) -> Vec<RouteArms> {
 
 /// Apply the first N compiler-discovered candidates per consumer round, in SSA order.
 /// No prefix selects all matched sites. Untagged sites participate only in all-sites mode.
+/// Recover the same physical child views as the direct packet emitter, from
+/// the real VLOAD aliases and the two exclusive identity packs.
+fn packed_packet_sources(graph: &SsaGraph, site: &PackXor, live: &[bool]) -> Option<([VReg; VLEN], bool)> {
+    let mut packets = [site.select.dest; VLEN];
+    let mut loads = [0; VLEN];
+    let mut first_field = None;
+    let mut location = None;
+    for lane in 0..VLEN {
+        let (packet, left) = graph.element_of(site.arms[0][lane])?;
+        let (other, right) = graph.element_of(site.arms[1][lane])?;
+        if packet != other
+            || right != left + 1
+            || !matches!(left, 0 | 6)
+            || first_field.is_some_and(|field| left != field)
+            || packets[..lane].contains(&packet)
+        {
+            return None;
+        }
+        let index = graph.def_index(packet)?;
+        let producer = &graph.ops[index];
+        let fields = graph.group_lanes(packet)?;
+        if graph.is_kept_live(packet) || fields.iter().any(|&field| graph.is_kept_live(field)) {
+            return None;
+        }
+        if producer.engine != Engine::Load
+            || producer.opcode != Opcode::Vload
+            || fields.len() != VLEN
+            || producer.trace_id.is_some()
+        {
+            return None;
+        }
+        let footprint = producer.mem_loc.filter(|loc| loc.width == VLEN as u32)?;
+        if location.is_some_and(|old| old != footprint) {
+            return None;
+        }
+        first_field = Some(left);
+        location = Some(footprint);
+        packets[lane] = packet;
+        loads[lane] = index;
+    }
+    let tail = first_field? == 6;
+    for lane in 0..VLEN {
+        let next = if tail { lane.checked_sub(2) } else { (lane + 2 < VLEN).then_some(lane + 2) };
+        if next.is_some_and(|next| loads[lane] >= loads[next]) {
+            return None;
+        }
+        let fields = graph.group_lanes(packets[lane])?;
+        let removed_copies = [site.select.when_true, site.select.when_false]
+            .map(|arm| graph.group_lanes(arm).and_then(|lanes| graph.def_index(lanes[lane])));
+        if removed_copies
+            .iter()
+            .any(|index| index.is_none_or(|i| graph.ops[i].live_out || graph.ops[i].earliest_issue.is_some()))
+        {
+            return None;
+        }
+        for &reader in graph.readers(loads[lane]) {
+            if !live[reader] || removed_copies.contains(&Some(reader)) {
+                continue;
+            }
+            let op = &graph.ops[reader];
+            for reg in op.reads().chain(op.keep_live.iter().flatten().copied()).chain(op.delta_vreg) {
+                if reg == packets[lane] {
+                    return None;
+                }
+                if let Some(field) = fields.iter().position(|&v| v == reg) {
+                    if !matches!(op.engine, Engine::Alu | Engine::Store)
+                        || next.is_some_and(|next| {
+                            super::super::packet_select::overlaps_next_packet(tail, field) && reader >= loads[next]
+                        })
+                    {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+    Some((packets, tail))
+}
+
+pub(crate) fn apply_strided_pack_xor(
+    program: SsaProgram,
+    layout: MemoryLayout,
+) -> Result<(SsaProgram, TransformOutcome), String> {
+    let unchanged = |program, reason: String| {
+        let summary = format!("strided pack XOR: {reason}");
+        (program, TransformOutcome { sites: 0, summary, refused: Some(reason) })
+    };
+    if let Err(reason) = Surgery::check(&program) {
+        return Ok(unchanged(program, reason));
+    }
+    if program.ops.iter().any(|op| !op.vselect_only_deps.is_empty() || !op.fma_only_deps.is_empty()) {
+        return Ok(unchanged(program, "conditional issue dependencies require the original packs".into()));
+    }
+    let (Some(zero), Some(nodes)) = (program.zero_vreg, layout.n_nodes) else {
+        return Ok(unchanged(program, "needs the logical memory shape and reserved zero".into()));
+    };
+    if let Err(reason) = TemporaryMemory::check_totality(
+        &program.ops,
+        &program.vector_group_lanes,
+        Some(zero),
+        nodes as usize,
+        layout.batch_size as usize,
+    ) {
+        return Ok(unchanged(program, reason.0));
+    }
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let facts = ValueFacts::compute(&graph, Some(zero), &layout, &[]);
+    let live = graph.live();
+    let mut owned: HashSet<_> = super::super::packet_select::selections(&program.ops)
+        .filter_map(|op| super::super::packet_select::PacketSelect::parse(op).ok())
+        .flat_map(|select| select.packets)
+        .collect();
+    let mut matches = 0;
+    let mut candidates = Vec::new();
+    for (xor, &is_live) in live.iter().enumerate() {
+        if !is_live {
+            continue;
+        }
+        let Some(site) = PackXor::find(&graph, &facts, xor, zero) else { continue };
+        let op = &graph.ops[xor];
+        let Some(dest) = op.dest.filter(|&v| !op.live_out && op.earliest_issue.is_none() && !graph.is_kept_live(v))
+        else {
+            continue;
+        };
+        if graph.group_lanes(dest).is_some_and(|lanes| {
+            lanes.len() != VLEN || lanes.iter().any(|lane| !lane.is_scalar())
+        }) {
+            continue;
+        }
+        let select = &graph.ops[site.select.index];
+        if select.live_out
+            || select.earliest_issue.is_some()
+            || !select.vselect_only_deps.is_empty()
+            || !select.fma_only_deps.is_empty()
+        {
+            continue;
+        }
+        matches += 1;
+        let Some((packets, tail)) = packed_packet_sources(&graph, &site, &live) else { continue };
+        if packets.iter().any(|v| owned.contains(v)) {
+            continue;
+        }
+        owned.extend(packets);
+        candidates.push((site, dest, packets, tail));
+    }
+    let sites = candidates.len();
+    if sites == 0 {
+        return Ok(unchanged(program, format!("0 legal readouts of {matches} packed XOR matches")));
+    }
+    let original = SsaProgram {
+        ops: program.ops.clone(),
+        vreg_def: program.vreg_def.clone(),
+        vreg_count: program.vreg_count,
+        const_alternatives: program.const_alternatives.clone(),
+        zero_vreg: program.zero_vreg,
+        vector_group_lanes: program.vector_group_lanes.clone(),
+    };
+    let mut edit = Surgery::new(program)?;
+    for (site, dest, packets, tail) in candidates {
+        let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[site.xor]) };
+        let incoming = edit.vector_lanes(site.value);
+        let output = edit.vector_lanes(dest);
+        for parity in 0..2 {
+            let (picked, selected) = edit.fresh_decomposed_vector();
+            let srcs = std::iter::once(Operand::VReg(site.select.cond))
+                .chain((parity..VLEN).step_by(2).map(|i| Operand::VReg(packets[i])))
+                .chain(std::iter::once(Operand::Imm((parity + 2 * usize::from(tail)) as i64)))
+                .collect();
+            edit.insert_before(
+                site.xor,
+                SsaOp::new(0, Engine::Flow, Opcode::DemandedPacketSelect, Some(picked), srcs),
+                &stamp,
+            );
+            for lane in (parity..VLEN).step_by(2) {
+                edit.insert_before(
+                    site.xor,
+                    SsaOp::new(
+                        0,
+                        Engine::Alu,
+                        Opcode::Xor,
+                        Some(output[lane]),
+                        vec![Operand::VReg(incoming[lane]), Operand::VReg(selected[lane])],
+                    ),
+                    &stamp,
+                );
+            }
+        }
+        edit.remove(site.xor);
+    }
+    match edit.finish_preserving_faults()? {
+        Finished::Done(program, report) => {
+            if let Err(reason) = super::super::packet_select::scratch_edges(&program.ops, &program.vector_group_lanes) {
+                return Ok(unchanged(original, reason));
+            }
+            let summary = format!(
+                "strided pack XOR: {sites} legal readouts of {matches} packed XOR matches; {} cascaded",
+                report.cascaded.len()
+            );
+            Ok((program, TransformOutcome { sites, summary, refused: None }))
+        }
+        Finished::Refused(program, reason) => Ok(unchanged(program, reason)),
+    }
+}
+
 pub(crate) fn apply_pack_xor(
     program: SsaProgram,
     layout: MemoryLayout,
@@ -573,6 +777,48 @@ mod tests {
     use crate::kernel_builder::config::{IndexForm, ProblemSpec};
     use crate::kernel_builder::transform::tests::{clone_program, raw_program};
     use crate::kernel_builder::transform::tests_interp::{memory, run};
+
+    #[test]
+    fn strided_readout_preserves_late_packet_field_observers() {
+        let spec = ProblemSpec {
+            forest_height: 4,
+            n_nodes: 31,
+            rounds: 5,
+            batch_size: 32,
+            values_only: true,
+            shallow_packet_groups: vec![4],
+            packet_child_first: true,
+            index_form: IndexForm::Mirrored,
+            ..ProblemSpec::default()
+        };
+        let original = raw_program(&spec);
+        let layout = MemoryLayout::problem_with_tree(31, 32);
+        let (trial, result) = apply_strided_pack_xor(clone_program(&original), layout.clone()).unwrap();
+        assert_eq!(result.sites, 4, "{}", result.summary);
+        assert_eq!(super::super::super::packet_select::selections(&trial.ops).count(), 8);
+        assert!(super::super::super::packet_select::scratch_edges(&trial.ops, &trial.vector_group_lanes).is_ok());
+
+        let zero = original.zero_vreg.unwrap();
+        let graph = SsaGraph::new(&original.ops, &original.vector_group_lanes);
+        let facts = ValueFacts::compute(&graph, Some(zero), &layout, &[]);
+        let site = (0..original.ops.len()).find_map(|i| PackXor::find(&graph, &facts, i, zero)).unwrap();
+        let (packet, field) = graph.element_of(site.arms[0][0]).unwrap();
+        assert_eq!(field, 0);
+        let protected = graph.group_lanes(packet).unwrap()[2];
+
+        let mut partial_output = clone_program(&original);
+        let output = graph.ops[site.xor].dest.unwrap();
+        let lane = VReg::scalar(partial_output.vreg_count as u32);
+        partial_output.vreg_count += 1;
+        partial_output.vector_group_lanes.insert(output, vec![lane]);
+        let (_, refused) = apply_strided_pack_xor(partial_output, layout.clone()).unwrap();
+        assert_eq!(refused.sites, 3, "{}", refused.summary);
+
+        let mut late_observer = clone_program(&original);
+        late_observer.ops.iter_mut().rfind(|op| op.opcode == Opcode::Vstore).unwrap().keep_live = Some(vec![protected]);
+        let (_, refused) = apply_strided_pack_xor(late_observer, layout).unwrap();
+        assert_eq!(refused.sites, 3, "{}", refused.summary);
+    }
 
     #[test]
     fn banked_child_arms_preserve_the_frame_and_pay_each_arm() {

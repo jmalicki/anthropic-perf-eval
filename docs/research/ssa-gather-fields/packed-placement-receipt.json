@@ -1,0 +1,369 @@
+{
+  "aliased_original_outputs": 64,
+  "annotation": {
+    "group": 31,
+    "iter": 3,
+    "phase": "tree_access",
+    "round": 14,
+    "tree_depth": 3
+  },
+  "available_offers": 4,
+  "baseline_issues": {
+    "alu": 10471,
+    "flow": 861,
+    "load": 1655,
+    "store": 95,
+    "valu": 5273
+  },
+  "child_xor_ticks": [
+    872,
+    873,
+    872,
+    873,
+    873,
+    873,
+    873,
+    873
+  ],
+  "cut": 854,
+  "fixed_issue_engine_floors": {
+    "baseline": {
+      "alu": 873,
+      "flow": 861,
+      "load": 828,
+      "store": 48,
+      "valu": 879
+    },
+    "trial": {
+      "alu": 877,
+      "flow": 864,
+      "load": 830,
+      "store": 48,
+      "valu": 880
+    }
+  },
+  "free_words_before_each_allocation": {
+    "broadcast": 1056,
+    "key": 1040,
+    "left": 1015,
+    "partial_key": 1048,
+    "right": 1007,
+    "root": 1041,
+    "scalars": 1032,
+    "state": 1076,
+    "table": 1124
+  },
+  "inserted_child_select_source_tick": 871,
+  "kernel_sha256": "d282b6b6b705427dfad2ebf1f29a06e04421fc46de2663552d84b884ebb41213",
+  "key_bases": [
+    913,
+    433,
+    1
+  ],
+  "key_issue_dates": [
+    [
+      831,
+      831,
+      831,
+      831,
+      831,
+      831,
+      831,
+      831
+    ],
+    [
+      842,
+      842,
+      842,
+      842,
+      842,
+      842,
+      842,
+      842
+    ],
+    [
+      853,
+      853,
+      853,
+      853,
+      853,
+      853,
+      853,
+      853
+    ]
+  ],
+  "key_to_row": [
+    7,
+    6,
+    5,
+    4,
+    3,
+    2,
+    1,
+    0
+  ],
+  "placement_census": {
+    "accepted group": 4,
+    "at least one original key lane overwritten at every cut": 60
+  },
+  "removed_source_slots": [
+    [
+      851,
+      "flow",
+      0
+    ],
+    [
+      852,
+      "flow",
+      0
+    ],
+    [
+      853,
+      "flow",
+      0
+    ],
+    [
+      854,
+      "valu",
+      0
+    ],
+    [
+      855,
+      "load",
+      0
+    ],
+    [
+      855,
+      "load",
+      1
+    ],
+    [
+      857,
+      "load",
+      0
+    ],
+    [
+      857,
+      "load",
+      1
+    ],
+    [
+      858,
+      "load",
+      0
+    ],
+    [
+      858,
+      "load",
+      1
+    ],
+    [
+      859,
+      "load",
+      0
+    ],
+    [
+      859,
+      "load",
+      1
+    ],
+    [
+      871,
+      "flow",
+      0
+    ],
+    [
+      872,
+      "flow",
+      0
+    ]
+  ],
+  "replay": [
+    {
+      "abi": "problem",
+      "baseline_cycles": 883,
+      "seed": 0,
+      "trial_cycles": 903,
+      "trial_issues": {
+        "alu": 10523,
+        "flow": 864,
+        "load": 1659,
+        "store": 95,
+        "valu": 5275
+      }
+    },
+    {
+      "abi": "problem",
+      "baseline_cycles": 883,
+      "seed": 1,
+      "trial_cycles": 903,
+      "trial_issues": {
+        "alu": 10523,
+        "flow": 864,
+        "load": 1659,
+        "store": 95,
+        "valu": 5275
+      }
+    },
+    {
+      "abi": "problem",
+      "baseline_cycles": 883,
+      "seed": 67,
+      "trial_cycles": 903,
+      "trial_issues": {
+        "alu": 10523,
+        "flow": 864,
+        "load": 1659,
+        "store": 95,
+        "valu": 5275
+      }
+    },
+    {
+      "abi": "problem",
+      "baseline_cycles": 883,
+      "seed": 123,
+      "trial_cycles": 903,
+      "trial_issues": {
+        "alu": 10523,
+        "flow": 864,
+        "load": 1659,
+        "store": 95,
+        "valu": 5275
+      }
+    },
+    {
+      "abi": "problem",
+      "baseline_cycles": 883,
+      "seed": 9241,
+      "trial_cycles": 903,
+      "trial_issues": {
+        "alu": 10523,
+        "flow": 864,
+        "load": 1659,
+        "store": 95,
+        "valu": 5275
+      }
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "baseline_cycles": 883,
+      "seed": 0,
+      "trial_cycles": 903,
+      "trial_issues": {
+        "alu": 10523,
+        "flow": 864,
+        "load": 1659,
+        "store": 95,
+        "valu": 5275
+      }
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "baseline_cycles": 883,
+      "seed": 1,
+      "trial_cycles": 903,
+      "trial_issues": {
+        "alu": 10523,
+        "flow": 864,
+        "load": 1659,
+        "store": 95,
+        "valu": 5275
+      }
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "baseline_cycles": 883,
+      "seed": 67,
+      "trial_cycles": 903,
+      "trial_issues": {
+        "alu": 10523,
+        "flow": 864,
+        "load": 1659,
+        "store": 95,
+        "valu": 5275
+      }
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "baseline_cycles": 883,
+      "seed": 123,
+      "trial_cycles": 903,
+      "trial_issues": {
+        "alu": 10523,
+        "flow": 864,
+        "load": 1659,
+        "store": 95,
+        "valu": 5275
+      }
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "baseline_cycles": 883,
+      "seed": 9241,
+      "trial_cycles": 903,
+      "trial_issues": {
+        "alu": 10523,
+        "flow": 864,
+        "load": 1659,
+        "store": 95,
+        "valu": 5275
+      }
+    }
+  ],
+  "root_xor_ticks": [
+    856,
+    856,
+    858,
+    858,
+    859,
+    859,
+    860,
+    860
+  ],
+  "scratch_bases": {
+    "broadcast": 33,
+    "key": 246,
+    "left": 193,
+    "partial_key": 137,
+    "right": 265,
+    "root": 185,
+    "scalars": 201,
+    "state": 369,
+    "table": 319
+  },
+  "source_sha256": "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b",
+  "table_base_indices_relative": 0,
+  "table_source_writers": [
+    151,
+    161,
+    171
+  ],
+  "table_tree_origin_field_order": [
+    15,
+    16,
+    7,
+    17,
+    18,
+    8,
+    19,
+    20,
+    9,
+    21,
+    22,
+    10,
+    23,
+    24,
+    11,
+    25,
+    26,
+    12,
+    27,
+    28,
+    13,
+    29,
+    30,
+    14
+  ],
+  "trial_instrs_sha256": "4744e3d7be07db9edd2ef2e36aac2977b662d873ccda693cd1c3f96379441acd",
+  "trial_program_bundles": 1155
+}

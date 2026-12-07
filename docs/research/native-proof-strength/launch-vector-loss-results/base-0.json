@@ -1,0 +1,35 @@
+{
+  "query_sha256": "99ee419158b1930ff9f5adb460906f173f7e536e17716e48c91f99cfc53af94f",
+  "status": "UNKNOWN",
+  "budget": 4,
+  "deterministic_time": 2.310151975434202,
+  "branches": 8242,
+  "domains": {
+    "shift_10": [
+      0,
+      1
+    ],
+    "shift_11": [
+      0,
+      1
+    ],
+    "shift_12": [
+      0,
+      1
+    ],
+    "measured_optional_jobs": [
+      0,
+      5
+    ],
+    "measured_other_shifts": [
+      903,
+      918
+    ],
+    "total_shifted_ops": [
+      905,
+      918
+    ]
+  },
+  "arm": "base",
+  "fixed_k2_s907": false
+}

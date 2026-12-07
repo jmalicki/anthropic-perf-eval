@@ -37,9 +37,6 @@ def lift_tape(code: list[dict], layouts: list[MemLayout]) -> Graph:
     ops = decode(code, split_binary=False)
     if not ops or not layouts:
         raise ValueError("expected a nonempty instruction tape and at least one layout")
-    for op in ops:
-        if any(not 0 <= word < problem.SCRATCH_SIZE for word in (*op.reads, *op.writes)):
-            raise ValueError("scratch operand out of bounds")
     graph = lift(code, layouts[0])
     for layout in layouts[1:]:
         other = lift(code, layout)

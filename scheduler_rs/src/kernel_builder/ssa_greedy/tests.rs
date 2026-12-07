@@ -4242,6 +4242,10 @@ fn test_fixed_fma_selects_get_their_latency_and_two_vector_slots() {
     assert!(!budget_exceeded);
     assert!(agreement.agrees(), "live-word counter disagrees: {}", agreement);
 
+    let fixed_fma_ops = fixed.keys().copied().collect();
+    let (_, peak, _) = interval_liveness_curve(ops, None, &lane_cycles, &fixed_fma_ops, &HashMap::new()).unwrap();
+    assert_eq!(agreement.counter_cycle_end_peak, peak, "count the fixed FMA temporaries and their readers");
+
     for (&s, &r) in selects.iter().zip(&readers) {
         assert!(
             ops[r].cycle >= ops[s].cycle + 2,
@@ -4264,6 +4268,38 @@ fn test_fixed_fma_selects_get_their_latency_and_two_vector_slots() {
         }
     }
     assert!(valu.values().all(|&n| n <= 6), "vector slots over capacity: {:?}", valu);
+}
+
+/// A two-op select uses the last scratch vector first for the SUB and then for its result.
+#[test]
+fn test_fixed_fma_selects_fit_at_exact_scratch_budget() {
+    let mut emit = SsaEmitContext::new();
+    let one = emit.emit_const(1);
+    let five = emit.emit_const(5);
+    let three = emit.emit_const(3);
+    let cond = emit.emit_vbroadcast(one);
+    let true_val = emit.emit_vbroadcast(five);
+    let false_val = emit.emit_vbroadcast(three);
+    let select = emit.emit_select_choice(cond, true_val, false_val);
+    let select_id = emit.ops.last().unwrap().id;
+    emit.emit_vstore_imm(64, select);
+    compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+
+    let fixed = [(select_id, SelectChoiceEncoding::Fma)].into_iter().collect();
+    let scratch_budget = 4 * VLEN;
+    let (outcome, agreement) = schedule_ssa_greedy_shaped(
+        &mut emit.ops,
+        GreedyRunConfig { scratch_budget, ..Default::default() },
+        GreedyRecords::shifts_only(&mut HashSet::new()),
+        GreedyFixedChoices { fixed_select_choice_encoding: Some(&fixed), ..Default::default() },
+        &mut GreedyDiagnostics::new(false),
+        &GreedyShape::default(),
+        &mut HashMap::new(),
+    )
+    .expect("greedy schedules the select");
+    assert!(!outcome.budget_exceeded, "three operands and one temporary fit in {scratch_budget} words");
+    assert_eq!(agreement.interval_peak, scratch_budget);
+    assert!(agreement.agrees(), "{agreement}");
 }
 
 // =========================================================================
@@ -4484,6 +4520,25 @@ fn test_greedy_respects_memory_edges() {
         free[ix.load_after].cycle,
         free[ix.store_word0].cycle
     );
+}
+
+#[test]
+fn ordered_store_slots_greedy_keeps_intermediate_reads() {
+    use crate::kernel_builder::memory_deps::{
+        compute_memory_dependencies, order_tied_stores, test_programs::overlapping_stores,
+    };
+    for intermediate in [false, true] {
+        for ties in [false, true] {
+            let (mut ops, [first, second, read]) = overlapping_stores(intermediate);
+            compute_memory_dependencies(&mut ops).unwrap();
+            if ties {
+                assert_eq!(order_tied_stores(&mut ops, Some((255, 16))), 1);
+            }
+            schedule_ssa_greedy_with_shift_budget(&mut ops, false, &mut HashSet::new(), 1536).unwrap();
+            assert_eq!(ops[first].cycle == ops[second].cycle, ties && !intermediate);
+            assert!(ops[read].cycle > ops[second].cycle);
+        }
+    }
 }
 
 /// The first chain by emission order feeds the last store, which must wait for the

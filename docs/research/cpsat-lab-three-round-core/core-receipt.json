@@ -1,0 +1,465 @@
+{
+  "source_sha256": "fcbf5951f3ed721bade7d1a87326ff0f8c95ccbf9fefdb123a0da33dbd24ba34",
+  "assumption_core": {
+    "status": "INFEASIBLE",
+    "dtime": 0.0030681898999993934,
+    "assumptions": 1745,
+    "core_size": 112,
+    "constraints": [
+      {
+        "index": 351,
+        "name": "prec_raw_271_266"
+      },
+      {
+        "index": 355,
+        "name": "prec_raw_274_267"
+      },
+      {
+        "index": 359,
+        "name": "prec_raw_277_268"
+      },
+      {
+        "index": 363,
+        "name": "prec_raw_280_269"
+      },
+      {
+        "index": 375,
+        "name": "prec_raw_287_282"
+      },
+      {
+        "index": 379,
+        "name": "prec_raw_290_283"
+      },
+      {
+        "index": 383,
+        "name": "prec_raw_293_284"
+      },
+      {
+        "index": 387,
+        "name": "prec_raw_296_285"
+      },
+      {
+        "index": 397,
+        "name": "prec_raw_302_298"
+      },
+      {
+        "index": 400,
+        "name": "prec_raw_304_299"
+      },
+      {
+        "index": 403,
+        "name": "prec_raw_306_300"
+      },
+      {
+        "index": 406,
+        "name": "prec_raw_308_301"
+      },
+      {
+        "index": 3869,
+        "name": "completion_ge_start_237"
+      },
+      {
+        "index": 3873,
+        "name": "completion_ge_alu_237_7"
+      },
+      {
+        "index": 4019,
+        "name": "completion_ge_start_245"
+      },
+      {
+        "index": 4023,
+        "name": "completion_ge_alu_245_7"
+      },
+      {
+        "index": 4169,
+        "name": "completion_ge_start_253"
+      },
+      {
+        "index": 4173,
+        "name": "completion_ge_alu_253_7"
+      },
+      {
+        "index": 4319,
+        "name": "completion_ge_start_261"
+      },
+      {
+        "index": 4323,
+        "name": "completion_ge_alu_261_7"
+      },
+      {
+        "index": 4349,
+        "name": "completion_ge_start_262"
+      },
+      {
+        "index": 4379,
+        "name": "completion_ge_start_263"
+      },
+      {
+        "index": 4409,
+        "name": "completion_ge_start_264"
+      },
+      {
+        "index": 4439,
+        "name": "completion_ge_start_265"
+      },
+      {
+        "index": 4499,
+        "name": "completion_ge_start_271"
+      },
+      {
+        "index": 4529,
+        "name": "completion_ge_start_272"
+      },
+      {
+        "index": 4589,
+        "name": "completion_ge_start_274"
+      },
+      {
+        "index": 4619,
+        "name": "completion_ge_start_275"
+      },
+      {
+        "index": 4679,
+        "name": "completion_ge_start_277"
+      },
+      {
+        "index": 4709,
+        "name": "completion_ge_start_278"
+      },
+      {
+        "index": 4769,
+        "name": "completion_ge_start_280"
+      },
+      {
+        "index": 4799,
+        "name": "completion_ge_start_281"
+      },
+      {
+        "index": 4859,
+        "name": "completion_ge_start_287"
+      },
+      {
+        "index": 4889,
+        "name": "completion_ge_start_288"
+      },
+      {
+        "index": 4949,
+        "name": "completion_ge_start_290"
+      },
+      {
+        "index": 4979,
+        "name": "completion_ge_start_291"
+      },
+      {
+        "index": 5039,
+        "name": "completion_ge_start_293"
+      },
+      {
+        "index": 5069,
+        "name": "completion_ge_start_294"
+      },
+      {
+        "index": 5129,
+        "name": "completion_ge_start_296"
+      },
+      {
+        "index": 5159,
+        "name": "completion_ge_start_297"
+      },
+      {
+        "index": 5189,
+        "name": "completion_ge_start_302"
+      },
+      {
+        "index": 5219,
+        "name": "completion_ge_start_303"
+      },
+      {
+        "index": 5249,
+        "name": "completion_ge_start_304"
+      },
+      {
+        "index": 5279,
+        "name": "completion_ge_start_305"
+      },
+      {
+        "index": 5309,
+        "name": "completion_ge_start_306"
+      },
+      {
+        "index": 5339,
+        "name": "completion_ge_start_307"
+      },
+      {
+        "index": 5369,
+        "name": "completion_ge_start_308"
+      },
+      {
+        "index": 5399,
+        "name": "completion_ge_start_309"
+      },
+      {
+        "index": 5429,
+        "name": "completion_ge_start_310"
+      },
+      {
+        "index": 5459,
+        "name": "completion_ge_start_311"
+      },
+      {
+        "index": 5489,
+        "name": "completion_ge_start_312"
+      },
+      {
+        "index": 5519,
+        "name": "completion_ge_start_313"
+      },
+      {
+        "index": 7860,
+        "name": "consumer_after_completion_262_237"
+      },
+      {
+        "index": 7862,
+        "name": "consumer_after_completion_263_245"
+      },
+      {
+        "index": 7864,
+        "name": "consumer_after_completion_264_253"
+      },
+      {
+        "index": 7866,
+        "name": "consumer_after_completion_265_261"
+      },
+      {
+        "index": 7867,
+        "name": "consumer_after_completion_266_262"
+      },
+      {
+        "index": 7868,
+        "name": "consumer_after_completion_267_263"
+      },
+      {
+        "index": 7869,
+        "name": "consumer_after_completion_268_264"
+      },
+      {
+        "index": 7870,
+        "name": "consumer_after_completion_269_265"
+      },
+      {
+        "index": 7872,
+        "name": "consumer_after_completion_272_271"
+      },
+      {
+        "index": 7874,
+        "name": "consumer_after_completion_275_274"
+      },
+      {
+        "index": 7876,
+        "name": "consumer_after_completion_278_277"
+      },
+      {
+        "index": 7878,
+        "name": "consumer_after_completion_281_280"
+      },
+      {
+        "index": 7879,
+        "name": "consumer_after_completion_282_272"
+      },
+      {
+        "index": 7880,
+        "name": "consumer_after_completion_283_275"
+      },
+      {
+        "index": 7881,
+        "name": "consumer_after_completion_284_278"
+      },
+      {
+        "index": 7882,
+        "name": "consumer_after_completion_285_281"
+      },
+      {
+        "index": 7884,
+        "name": "consumer_after_completion_288_287"
+      },
+      {
+        "index": 7886,
+        "name": "consumer_after_completion_291_290"
+      },
+      {
+        "index": 7888,
+        "name": "consumer_after_completion_294_293"
+      },
+      {
+        "index": 7890,
+        "name": "consumer_after_completion_297_296"
+      },
+      {
+        "index": 7891,
+        "name": "consumer_after_completion_298_288"
+      },
+      {
+        "index": 7892,
+        "name": "consumer_after_completion_299_291"
+      },
+      {
+        "index": 7893,
+        "name": "consumer_after_completion_300_294"
+      },
+      {
+        "index": 7894,
+        "name": "consumer_after_completion_301_297"
+      },
+      {
+        "index": 7895,
+        "name": "consumer_after_completion_303_302"
+      },
+      {
+        "index": 7896,
+        "name": "consumer_after_completion_305_304"
+      },
+      {
+        "index": 7897,
+        "name": "consumer_after_completion_307_306"
+      },
+      {
+        "index": 7898,
+        "name": "consumer_after_completion_309_308"
+      },
+      {
+        "index": 7899,
+        "name": "consumer_after_completion_310_303"
+      },
+      {
+        "index": 7900,
+        "name": "consumer_after_completion_311_305"
+      },
+      {
+        "index": 7901,
+        "name": "consumer_after_completion_312_307"
+      },
+      {
+        "index": 7902,
+        "name": "consumer_after_completion_313_309"
+      },
+      {
+        "index": 7903,
+        "name": "consumer_after_completion_315_310"
+      },
+      {
+        "index": 7904,
+        "name": "consumer_after_completion_317_311"
+      },
+      {
+        "index": 7905,
+        "name": "consumer_after_completion_319_312"
+      },
+      {
+        "index": 7906,
+        "name": "consumer_after_completion_321_313"
+      },
+      {
+        "index": 8154,
+        "name": "select_fma_extra_234_236"
+      },
+      {
+        "index": 8155,
+        "name": "select_prec_236_dep_234_opt"
+      },
+      {
+        "index": 8156,
+        "name": "select_fma_extra_236_237"
+      },
+      {
+        "index": 8157,
+        "name": "select_prec_237_dep_236_opt"
+      },
+      {
+        "index": 8165,
+        "name": "select_prec_237_7_dep_236_opt"
+      },
+      {
+        "index": 8166,
+        "name": "select_fma_extra_242_244"
+      },
+      {
+        "index": 8167,
+        "name": "select_prec_244_dep_242_opt"
+      },
+      {
+        "index": 8168,
+        "name": "select_fma_extra_244_245"
+      },
+      {
+        "index": 8169,
+        "name": "select_prec_245_dep_244_opt"
+      },
+      {
+        "index": 8177,
+        "name": "select_prec_245_7_dep_244_opt"
+      },
+      {
+        "index": 8178,
+        "name": "select_fma_extra_250_252"
+      },
+      {
+        "index": 8179,
+        "name": "select_prec_252_dep_250_opt"
+      },
+      {
+        "index": 8180,
+        "name": "select_fma_extra_252_253"
+      },
+      {
+        "index": 8181,
+        "name": "select_prec_253_dep_252_opt"
+      },
+      {
+        "index": 8189,
+        "name": "select_prec_253_7_dep_252_opt"
+      },
+      {
+        "index": 8190,
+        "name": "select_fma_extra_258_260"
+      },
+      {
+        "index": 8191,
+        "name": "select_prec_260_dep_258_opt"
+      },
+      {
+        "index": 8192,
+        "name": "select_fma_extra_260_261"
+      },
+      {
+        "index": 8193,
+        "name": "select_prec_261_dep_260_opt"
+      },
+      {
+        "index": 8201,
+        "name": "select_prec_261_7_dep_260_opt"
+      },
+      {
+        "index": 10965,
+        "name": "makespan_ge_c_315"
+      },
+      {
+        "index": 10966,
+        "name": "makespan_ge_c_317"
+      },
+      {
+        "index": 10967,
+        "name": "makespan_ge_c_319"
+      },
+      {
+        "index": 10968,
+        "name": "makespan_ge_c_321"
+      }
+    ]
+  },
+  "direct_feasibility_check": {
+    "status": "INFEASIBLE",
+    "dtime": 4.420499999999997e-05,
+    "branches": 0,
+    "core_rows": 112
+  }
+}
