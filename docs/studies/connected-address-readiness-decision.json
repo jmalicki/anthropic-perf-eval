@@ -1,0 +1,3646 @@
+{
+  "base_revision": "54554455b249044e9570ed6c1d8448bc10aed01a",
+  "resolved_seed_sha256": "fddc5b390a6fd6c184649bdc3c1faa5519f3a5191b4a364360c47e7a3bd9f8f9",
+  "basic": {
+    "issues": {
+      "alu": 10456,
+      "valu": 5283,
+      "load": 1654,
+      "store": 95,
+      "flow": 844
+    },
+    "cycles": 885,
+    "flow_reserve": 9,
+    "lane_slack": 71,
+    "static_bests": {
+      "valu": 399,
+      "alu": 272,
+      "load": 829,
+      "store": 198,
+      "flow": 853,
+      "alu+valu": 881
+    }
+  },
+  "calibration_builds": {
+    "singletons": 18,
+    "equal_count_twins": 6,
+    "new_early_stage_for_rank": 0
+  },
+  "singleton_inputs": [
+    {
+      "site": [
+        5,
+        0
+      ],
+      "packet_issue": 68,
+      "role": "training",
+      "native": {
+        "issues": {
+          "alu": 10402,
+          "valu": 5291,
+          "load": 1655,
+          "store": 95,
+          "flow": 847
+        },
+        "cycles": 887,
+        "flow_reserve": 8,
+        "lane_slack": 154,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        5,
+        3
+      ],
+      "packet_issue": 83,
+      "role": "holdout",
+      "native": {
+        "issues": {
+          "alu": 10402,
+          "valu": 5291,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 887,
+        "flow_reserve": 9,
+        "lane_slack": 130,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        5,
+        7
+      ],
+      "packet_issue": 144,
+      "role": "training",
+      "native": {
+        "issues": {
+          "alu": 10458,
+          "valu": 5284,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 80,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        5,
+        11
+      ],
+      "packet_issue": 236,
+      "role": "holdout",
+      "native": {
+        "issues": {
+          "alu": 10458,
+          "valu": 5284,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 80,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        5,
+        15
+      ],
+      "packet_issue": 337,
+      "role": "training",
+      "native": {
+        "issues": {
+          "alu": 10466,
+          "valu": 5283,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 60,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        5,
+        19
+      ],
+      "packet_issue": 435,
+      "role": "holdout",
+      "native": {
+        "issues": {
+          "alu": 10442,
+          "valu": 5286,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 88,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        5,
+        23
+      ],
+      "packet_issue": 547,
+      "role": "training",
+      "native": {
+        "issues": {
+          "alu": 10442,
+          "valu": 5286,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 95,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        5,
+        27
+      ],
+      "packet_issue": 643,
+      "role": "holdout",
+      "native": {
+        "issues": {
+          "alu": 10434,
+          "valu": 5287,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 116,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        5,
+        31
+      ],
+      "packet_issue": 733,
+      "role": "training",
+      "native": {
+        "issues": {
+          "alu": 10466,
+          "valu": 5283,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 73,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        7,
+        0
+      ],
+      "packet_issue": 116,
+      "role": "training",
+      "native": {
+        "issues": {
+          "alu": 10418,
+          "valu": 5289,
+          "load": 1655,
+          "store": 95,
+          "flow": 847
+        },
+        "cycles": 887,
+        "flow_reserve": 8,
+        "lane_slack": 137,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        7,
+        3
+      ],
+      "packet_issue": 129,
+      "role": "holdout",
+      "native": {
+        "issues": {
+          "alu": 10426,
+          "valu": 5288,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 114,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        7,
+        7
+      ],
+      "packet_issue": 214,
+      "role": "training",
+      "native": {
+        "issues": {
+          "alu": 10434,
+          "valu": 5287,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 108,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        7,
+        11
+      ],
+      "packet_issue": 297,
+      "role": "holdout",
+      "native": {
+        "issues": {
+          "alu": 10442,
+          "valu": 5286,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 104,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        7,
+        15
+      ],
+      "packet_issue": 407,
+      "role": "training",
+      "native": {
+        "issues": {
+          "alu": 10434,
+          "valu": 5287,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 114,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        7,
+        19
+      ],
+      "packet_issue": 507,
+      "role": "holdout",
+      "native": {
+        "issues": {
+          "alu": 10490,
+          "valu": 5280,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 885,
+        "flow_reserve": 9,
+        "lane_slack": 27,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        7,
+        23
+      ],
+      "packet_issue": 614,
+      "role": "training",
+      "native": {
+        "issues": {
+          "alu": 10466,
+          "valu": 5283,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 71,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        7,
+        27
+      ],
+      "packet_issue": 703,
+      "role": "holdout",
+      "native": {
+        "issues": {
+          "alu": 10458,
+          "valu": 5284,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 71,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "site": [
+        7,
+        31
+      ],
+      "packet_issue": 764,
+      "role": "training",
+      "native": {
+        "issues": {
+          "alu": 10450,
+          "valu": 5285,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 90,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 855,
+          "alu+valu": 881
+        }
+      }
+    }
+  ],
+  "heldout_interpolation": [
+    {
+      "site": [
+        5,
+        3
+      ],
+      "estimated": 139,
+      "actual": 130,
+      "abs_error": 9
+    },
+    {
+      "site": [
+        5,
+        11
+      ],
+      "estimated": 70,
+      "actual": 80,
+      "abs_error": 10
+    },
+    {
+      "site": [
+        5,
+        19
+      ],
+      "estimated": 76,
+      "actual": 88,
+      "abs_error": 12
+    },
+    {
+      "site": [
+        5,
+        27
+      ],
+      "estimated": 84,
+      "actual": 116,
+      "abs_error": 32
+    },
+    {
+      "site": [
+        7,
+        3
+      ],
+      "estimated": 133,
+      "actual": 114,
+      "abs_error": 19
+    },
+    {
+      "site": [
+        7,
+        11
+      ],
+      "estimated": 111,
+      "actual": 104,
+      "abs_error": 7
+    },
+    {
+      "site": [
+        7,
+        19
+      ],
+      "estimated": 93,
+      "actual": 27,
+      "abs_error": 66
+    },
+    {
+      "site": [
+        7,
+        27
+      ],
+      "estimated": 82,
+      "actual": 71,
+      "abs_error": 11
+    }
+  ],
+  "first_scalar_gap_cycles": [
+    144,
+    146,
+    153
+  ],
+  "graph_twins": [
+    {
+      "label": "early-clustered",
+      "round": 5,
+      "count": 8,
+      "sites": [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          5,
+          3
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          5,
+          7
+        ]
+      ],
+      "native": {
+        "issues": {
+          "alu": 10474,
+          "valu": 5275,
+          "load": 1656,
+          "store": 95,
+          "flow": 860
+        },
+        "cycles": 884,
+        "flow_reserve": 9,
+        "lane_slack": 46,
+        "static_bests": {
+          "valu": 398,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 869,
+          "alu+valu": 880
+        }
+      }
+    },
+    {
+      "label": "distributed",
+      "round": 5,
+      "count": 8,
+      "sites": [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          5,
+          13
+        ],
+        [
+          5,
+          17
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          31
+        ]
+      ],
+      "native": {
+        "issues": {
+          "alu": 10418,
+          "valu": 5282,
+          "load": 1656,
+          "store": 95,
+          "flow": 860
+        },
+        "cycles": 885,
+        "flow_reserve": 9,
+        "lane_slack": 103,
+        "static_bests": {
+          "valu": 398,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 869,
+          "alu+valu": 880
+        }
+      }
+    },
+    {
+      "label": "late-clustered",
+      "round": 5,
+      "count": 8,
+      "sites": [
+        [
+          5,
+          24
+        ],
+        [
+          5,
+          25
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          27
+        ],
+        [
+          5,
+          28
+        ],
+        [
+          5,
+          29
+        ],
+        [
+          5,
+          30
+        ],
+        [
+          5,
+          31
+        ]
+      ],
+      "native": {
+        "issues": {
+          "alu": 10418,
+          "valu": 5282,
+          "load": 1656,
+          "store": 95,
+          "flow": 860
+        },
+        "cycles": 885,
+        "flow_reserve": 9,
+        "lane_slack": 113,
+        "static_bests": {
+          "valu": 398,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 869,
+          "alu+valu": 880
+        }
+      }
+    },
+    {
+      "label": "early-clustered",
+      "round": 7,
+      "count": 5,
+      "sites": [
+        [
+          7,
+          0
+        ],
+        [
+          7,
+          1
+        ],
+        [
+          7,
+          2
+        ],
+        [
+          7,
+          3
+        ],
+        [
+          7,
+          4
+        ]
+      ],
+      "native": {
+        "issues": {
+          "alu": 10426,
+          "valu": 5284,
+          "load": 1656,
+          "store": 95,
+          "flow": 854
+        },
+        "cycles": 885,
+        "flow_reserve": 9,
+        "lane_slack": 113,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 863,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "label": "distributed",
+      "round": 7,
+      "count": 5,
+      "sites": [
+        [
+          7,
+          0
+        ],
+        [
+          7,
+          7
+        ],
+        [
+          7,
+          15
+        ],
+        [
+          7,
+          23
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      "native": {
+        "issues": {
+          "alu": 10434,
+          "valu": 5283,
+          "load": 1656,
+          "store": 95,
+          "flow": 854
+        },
+        "cycles": 885,
+        "flow_reserve": 9,
+        "lane_slack": 93,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 863,
+          "alu+valu": 881
+        }
+      }
+    },
+    {
+      "label": "late-clustered",
+      "round": 7,
+      "count": 5,
+      "sites": [
+        [
+          7,
+          27
+        ],
+        [
+          7,
+          28
+        ],
+        [
+          7,
+          29
+        ],
+        [
+          7,
+          30
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      "native": {
+        "issues": {
+          "alu": 10378,
+          "valu": 5290,
+          "load": 1656,
+          "store": 95,
+          "flow": 854
+        },
+        "cycles": 886,
+        "flow_reserve": 9,
+        "lane_slack": 173,
+        "static_bests": {
+          "valu": 399,
+          "alu": 273,
+          "load": 830,
+          "store": 198,
+          "flow": 863,
+          "alu+valu": 881
+        }
+      }
+    }
+  ],
+  "deterministic_time_per_solve": 10,
+  "prior_matched_diagnostics": {
+    "control": {
+      "issues": {
+        "alu": 10474,
+        "valu": 5275,
+        "load": 1656,
+        "store": 95,
+        "flow": 860
+      },
+      "cycles": 884,
+      "flow_reserve": 9,
+      "lane_slack": 46,
+      "static_bests": {
+        "valu": 398,
+        "alu": 273,
+        "load": 830,
+        "store": 198,
+        "flow": 869,
+        "alu+valu": 880
+      },
+      "scalar_slack_cycles_128_to_255": 11
+    },
+    "pick-4": {
+      "issues": {
+        "alu": 10428,
+        "valu": 5283,
+        "load": 1656,
+        "store": 95,
+        "flow": 860
+      },
+      "cycles": 885,
+      "flow_reserve": 9,
+      "lane_slack": 92,
+      "static_bests": {
+        "valu": 399,
+        "alu": 273,
+        "load": 830,
+        "store": 198,
+        "flow": 869,
+        "alu+valu": 881
+      },
+      "scalar_slack_cycles_128_to_255": 73
+    },
+    "pick-0": {
+      "issues": {
+        "alu": 10330,
+        "valu": 5285,
+        "load": 1656,
+        "store": 95,
+        "flow": 876
+      },
+      "cycles": 886,
+      "flow_reserve": 9,
+      "lane_slack": 210,
+      "static_bests": {
+        "valu": 397,
+        "alu": 273,
+        "load": 830,
+        "store": 198,
+        "flow": 885,
+        "alu+valu": 879
+      },
+      "scalar_slack_cycles_128_to_255": 151
+    }
+  },
+  "rounding_and_handoff_arms": {
+    "rounded": {
+      "gaps": [
+        144,
+        146,
+        153
+      ],
+      "gap_slots": 27,
+      "boot_tail": 309,
+      "early": {
+        "5": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            1
+          ],
+          [
+            5,
+            2
+          ],
+          [
+            5,
+            3
+          ],
+          [
+            5,
+            4
+          ],
+          [
+            5,
+            5
+          ],
+          [
+            5,
+            6
+          ],
+          [
+            5,
+            7
+          ]
+        ],
+        "7": [
+          [
+            7,
+            0
+          ],
+          [
+            7,
+            1
+          ],
+          [
+            7,
+            2
+          ],
+          [
+            7,
+            3
+          ],
+          [
+            7,
+            4
+          ]
+        ]
+      },
+      "positive_singleton_median": {
+        "5": 9,
+        "7": 37
+      },
+      "launch_handoffs": [
+        [
+          [
+            5,
+            0
+          ],
+          [
+            7,
+            0
+          ]
+        ],
+        [
+          [
+            5,
+            1
+          ],
+          [
+            7,
+            1
+          ]
+        ],
+        [
+          [
+            5,
+            2
+          ],
+          [
+            7,
+            2
+          ]
+        ],
+        [
+          [
+            5,
+            3
+          ],
+          [
+            7,
+            3
+          ]
+        ],
+        [
+          [
+            5,
+            4
+          ],
+          [
+            7,
+            4
+          ]
+        ]
+      ],
+      "solver": {
+        "flow-and-ramp": [
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 883,
+            "deterministic_time": 0.0036400859916928445,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                12
+              ],
+              [
+                5,
+                16
+              ],
+              [
+                5,
+                17
+              ],
+              [
+                5,
+                19
+              ],
+              [
+                5,
+                20
+              ],
+              [
+                5,
+                23
+              ],
+              [
+                5,
+                24
+              ],
+              [
+                5,
+                25
+              ],
+              [
+                5,
+                28
+              ]
+            ]
+          },
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 883,
+            "deterministic_time": 0.0038695766897995586,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                12
+              ],
+              [
+                5,
+                16
+              ],
+              [
+                5,
+                17
+              ],
+              [
+                5,
+                19
+              ],
+              [
+                5,
+                20
+              ],
+              [
+                5,
+                23
+              ],
+              [
+                5,
+                24
+              ],
+              [
+                5,
+                25
+              ],
+              [
+                5,
+                28
+              ]
+            ]
+          },
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 883,
+            "deterministic_time": 0.0038648403644969713,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                12
+              ],
+              [
+                5,
+                16
+              ],
+              [
+                5,
+                17
+              ],
+              [
+                5,
+                19
+              ],
+              [
+                5,
+                20
+              ],
+              [
+                5,
+                23
+              ],
+              [
+                5,
+                24
+              ],
+              [
+                5,
+                25
+              ],
+              [
+                5,
+                28
+              ]
+            ]
+          },
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 883,
+            "deterministic_time": 0.0040866509373011185,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                12
+              ],
+              [
+                5,
+                16
+              ],
+              [
+                5,
+                17
+              ],
+              [
+                5,
+                19
+              ],
+              [
+                5,
+                20
+              ],
+              [
+                5,
+                23
+              ],
+              [
+                5,
+                24
+              ],
+              [
+                5,
+                25
+              ],
+              [
+                5,
+                28
+              ]
+            ]
+          }
+        ],
+        "with-readiness": [
+          {
+            "objective": 877,
+            "status": "OPTIMAL",
+            "selection_score": 884,
+            "deterministic_time": 0.003780283581532407,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                5,
+                7
+              ],
+              [
+                5,
+                8
+              ],
+              [
+                5,
+                9
+              ],
+              [
+                5,
+                10
+              ],
+              [
+                5,
+                11
+              ],
+              [
+                5,
+                12
+              ],
+              [
+                5,
+                15
+              ],
+              [
+                5,
+                16
+              ]
+            ]
+          },
+          {
+            "objective": 877,
+            "status": "OPTIMAL",
+            "selection_score": 884,
+            "deterministic_time": 0.003992894183033036,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                5,
+                7
+              ],
+              [
+                5,
+                8
+              ],
+              [
+                5,
+                9
+              ],
+              [
+                5,
+                11
+              ],
+              [
+                5,
+                12
+              ],
+              [
+                5,
+                15
+              ],
+              [
+                5,
+                16
+              ],
+              [
+                5,
+                17
+              ]
+            ]
+          },
+          {
+            "objective": 877,
+            "status": "OPTIMAL",
+            "selection_score": 884,
+            "deterministic_time": 0.004217363611806388,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                5,
+                7
+              ],
+              [
+                5,
+                8
+              ],
+              [
+                5,
+                9
+              ],
+              [
+                5,
+                10
+              ],
+              [
+                5,
+                12
+              ],
+              [
+                5,
+                13
+              ],
+              [
+                5,
+                14
+              ],
+              [
+                5,
+                17
+              ]
+            ]
+          },
+          {
+            "objective": 877,
+            "status": "OPTIMAL",
+            "selection_score": 884,
+            "deterministic_time": 0.00443281709694338,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                5,
+                7
+              ],
+              [
+                5,
+                8
+              ],
+              [
+                5,
+                9
+              ],
+              [
+                5,
+                10
+              ],
+              [
+                5,
+                12
+              ],
+              [
+                5,
+                13
+              ],
+              [
+                5,
+                14
+              ],
+              [
+                5,
+                25
+              ]
+            ]
+          }
+        ]
+      },
+      "control": {
+        "issues": {
+          "alu": 10474,
+          "valu": 5275,
+          "load": 1656,
+          "store": 95,
+          "flow": 860
+        },
+        "cycles": 884,
+        "scratch_peak": 1235,
+        "dataflow_proved": true,
+        "instr_sha256": "03078db45b7f5412c0a939a90b565c7569274ed76017c6640ab56b09c34c875c"
+      },
+      "whole_native_portfolio": [
+        {
+          "tag": "pick-0",
+          "ranking": "flow-and-ramp",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              28
+            ]
+          ],
+          "issues": {
+            "alu": 10266,
+            "valu": 5295,
+            "load": 1656,
+            "store": 95,
+            "flow": 872
+          },
+          "cycles": 887,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1239,
+          "dataflow_proved": true,
+          "instr_sha256": "df7a30588d11f878a780731826984759365f7ae308e637a33035f7599a377c65",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-1",
+          "ranking": "flow-and-ramp",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              28
+            ]
+          ],
+          "issues": {
+            "alu": 10354,
+            "valu": 5285,
+            "load": 1656,
+            "store": 95,
+            "flow": 870
+          },
+          "cycles": 885,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1239,
+          "dataflow_proved": true,
+          "instr_sha256": "43b8188b78aa55ae35fee064092577b9a515eea52b0dcf3abd7260f4ff801b7a",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-2",
+          "ranking": "flow-and-ramp",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              28
+            ]
+          ],
+          "issues": {
+            "alu": 10330,
+            "valu": 5288,
+            "load": 1656,
+            "store": 95,
+            "flow": 870
+          },
+          "cycles": 886,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1245,
+          "dataflow_proved": true,
+          "instr_sha256": "b2fba05f23402516d1e906b66be64e5ba254634efe3de1d2f07b831bc47b6c48",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-3",
+          "ranking": "flow-and-ramp",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              28
+            ]
+          ],
+          "issues": {
+            "alu": 10314,
+            "valu": 5291,
+            "load": 1656,
+            "store": 95,
+            "flow": 868
+          },
+          "cycles": 886,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1240,
+          "dataflow_proved": true,
+          "instr_sha256": "36681a5cb293f4f2c4168f5f32c9964c70812555f3bcf4fb5bf9b70bc74abe9c",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-4",
+          "ranking": "with-readiness",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ]
+          ],
+          "issues": {
+            "alu": 9986,
+            "valu": 5329,
+            "load": 1656,
+            "store": 95,
+            "flow": 874
+          },
+          "cycles": 893,
+          "native_work_floor": 877,
+          "projected_work_floor": 877,
+          "scratch_peak": 1237,
+          "dataflow_proved": true,
+          "instr_sha256": "ac304934a833c9d5778e25c2701ed1184ff1c323079a06a814694b63d7a55795",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-5",
+          "ranking": "with-readiness",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              17
+            ]
+          ],
+          "issues": {
+            "alu": 10066,
+            "valu": 5319,
+            "load": 1656,
+            "store": 95,
+            "flow": 874
+          },
+          "cycles": 891,
+          "native_work_floor": 877,
+          "projected_work_floor": 877,
+          "scratch_peak": 1213,
+          "dataflow_proved": true,
+          "instr_sha256": "5a6f1e72d1bbbf6aa6be9ce5b010e0063aa6fc023075d29c34eee10a9ed5e1b2",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-6",
+          "ranking": "with-readiness",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              17
+            ]
+          ],
+          "issues": {
+            "alu": 10010,
+            "valu": 5326,
+            "load": 1656,
+            "store": 95,
+            "flow": 874
+          },
+          "cycles": 892,
+          "native_work_floor": 877,
+          "projected_work_floor": 877,
+          "scratch_peak": 1218,
+          "dataflow_proved": true,
+          "instr_sha256": "a5bd1b244a7ccd2d938be26da797668fb65ace0bb672b7204e0184dd1951e458",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-7",
+          "ranking": "with-readiness",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              25
+            ]
+          ],
+          "issues": {
+            "alu": 10010,
+            "valu": 5326,
+            "load": 1656,
+            "store": 95,
+            "flow": 874
+          },
+          "cycles": 892,
+          "native_work_floor": 877,
+          "projected_work_floor": 877,
+          "scratch_peak": 1253,
+          "dataflow_proved": true,
+          "instr_sha256": "aaea5a9a3dfb0092a6d15f51341874d3376e76bb89954e007099777d8b788450",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-8",
+          "ranking": "early-clustered-twin",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ]
+          ],
+          "issues": {
+            "alu": 10474,
+            "valu": 5275,
+            "load": 1656,
+            "store": 95,
+            "flow": 860
+          },
+          "cycles": 884,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1235,
+          "dataflow_proved": true,
+          "instr_sha256": "03078db45b7f5412c0a939a90b565c7569274ed76017c6640ab56b09c34c875c",
+          "exact_incumbent_tape": true
+        },
+        {
+          "tag": "pick-9",
+          "ranking": "distributed-twin",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              17
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "issues": {
+            "alu": 10418,
+            "valu": 5282,
+            "load": 1656,
+            "store": 95,
+            "flow": 860
+          },
+          "cycles": 885,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1264,
+          "dataflow_proved": true,
+          "instr_sha256": "e247345aeb7bda9622bac3ffe86290d052feb5a8fcace7a2f06e61a7212b14ba",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-10",
+          "ranking": "late-clustered-twin",
+          "sites": [
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ],
+            [
+              5,
+              26
+            ],
+            [
+              5,
+              27
+            ],
+            [
+              5,
+              28
+            ],
+            [
+              5,
+              29
+            ],
+            [
+              5,
+              30
+            ],
+            [
+              5,
+              31
+            ]
+          ],
+          "issues": {
+            "alu": 10418,
+            "valu": 5282,
+            "load": 1656,
+            "store": 95,
+            "flow": 860
+          },
+          "cycles": 885,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1302,
+          "dataflow_proved": true,
+          "instr_sha256": "be409c5e4a08f66bfad7d96dc1f0699b73f4b5f9ece6ec0880b0f05920840934",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-11",
+          "ranking": "early-clustered-twin",
+          "sites": [
+            [
+              7,
+              0
+            ],
+            [
+              7,
+              1
+            ],
+            [
+              7,
+              2
+            ],
+            [
+              7,
+              3
+            ],
+            [
+              7,
+              4
+            ]
+          ],
+          "issues": {
+            "alu": 10426,
+            "valu": 5284,
+            "load": 1656,
+            "store": 95,
+            "flow": 854
+          },
+          "cycles": 885,
+          "native_work_floor": 879,
+          "projected_work_floor": 879,
+          "scratch_peak": 1232,
+          "dataflow_proved": true,
+          "instr_sha256": "ecb85803af8fc69c0e5a7069c42fa1ea99d7bf8b943b3d4d8d9803af1afdbda5",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-12",
+          "ranking": "distributed-twin",
+          "sites": [
+            [
+              7,
+              0
+            ],
+            [
+              7,
+              7
+            ],
+            [
+              7,
+              15
+            ],
+            [
+              7,
+              23
+            ],
+            [
+              7,
+              31
+            ]
+          ],
+          "issues": {
+            "alu": 10434,
+            "valu": 5283,
+            "load": 1656,
+            "store": 95,
+            "flow": 854
+          },
+          "cycles": 885,
+          "native_work_floor": 879,
+          "projected_work_floor": 879,
+          "scratch_peak": 1256,
+          "dataflow_proved": true,
+          "instr_sha256": "d87c72525bcc357bba4d01e9626d92810c2a2a2d7b040fb4c69dff9d9eeb17d8",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-13",
+          "ranking": "late-clustered-twin",
+          "sites": [
+            [
+              7,
+              27
+            ],
+            [
+              7,
+              28
+            ],
+            [
+              7,
+              29
+            ],
+            [
+              7,
+              30
+            ],
+            [
+              7,
+              31
+            ]
+          ],
+          "issues": {
+            "alu": 10378,
+            "valu": 5290,
+            "load": 1656,
+            "store": 95,
+            "flow": 854
+          },
+          "cycles": 886,
+          "native_work_floor": 879,
+          "projected_work_floor": 879,
+          "scratch_peak": 1231,
+          "dataflow_proved": true,
+          "instr_sha256": "a55ab6c7efbab50255a211d9495df19fe8ead57c1fcc88c79d82837bc55db494",
+          "exact_incumbent_tape": false
+        }
+      ]
+    },
+    "handoff": {
+      "gaps": [
+        144,
+        146,
+        153
+      ],
+      "gap_slots": 27,
+      "boot_tail": 309,
+      "early": {
+        "5": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            1
+          ],
+          [
+            5,
+            2
+          ],
+          [
+            5,
+            3
+          ],
+          [
+            5,
+            4
+          ],
+          [
+            5,
+            5
+          ],
+          [
+            5,
+            6
+          ],
+          [
+            5,
+            7
+          ]
+        ],
+        "7": [
+          [
+            7,
+            0
+          ],
+          [
+            7,
+            1
+          ],
+          [
+            7,
+            2
+          ],
+          [
+            7,
+            3
+          ],
+          [
+            7,
+            4
+          ]
+        ]
+      },
+      "positive_singleton_median": {
+        "5": 9,
+        "7": 37
+      },
+      "launch_handoffs": [
+        [
+          [
+            5,
+            0
+          ],
+          [
+            7,
+            0
+          ]
+        ],
+        [
+          [
+            5,
+            1
+          ],
+          [
+            7,
+            1
+          ]
+        ],
+        [
+          [
+            5,
+            2
+          ],
+          [
+            7,
+            2
+          ]
+        ],
+        [
+          [
+            5,
+            3
+          ],
+          [
+            7,
+            3
+          ]
+        ],
+        [
+          [
+            5,
+            4
+          ],
+          [
+            7,
+            4
+          ]
+        ]
+      ],
+      "solver": {
+        "flow-and-ramp": [
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 52935,
+            "deterministic_time": 0.003630273591692849,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                9
+              ],
+              [
+                5,
+                10
+              ],
+              [
+                5,
+                15
+              ],
+              [
+                5,
+                16
+              ],
+              [
+                5,
+                18
+              ],
+              [
+                5,
+                21
+              ],
+              [
+                5,
+                22
+              ],
+              [
+                5,
+                23
+              ],
+              [
+                5,
+                24
+              ],
+              [
+                5,
+                25
+              ]
+            ]
+          },
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 52935,
+            "deterministic_time": 0.003874564589799554,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                8
+              ],
+              [
+                5,
+                10
+              ],
+              [
+                5,
+                12
+              ],
+              [
+                5,
+                13
+              ],
+              [
+                5,
+                14
+              ],
+              [
+                5,
+                18
+              ],
+              [
+                5,
+                19
+              ],
+              [
+                5,
+                20
+              ],
+              [
+                5,
+                23
+              ],
+              [
+                5,
+                26
+              ]
+            ]
+          },
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 52935,
+            "deterministic_time": 0.00409352358790628,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                8
+              ],
+              [
+                5,
+                10
+              ],
+              [
+                5,
+                12
+              ],
+              [
+                5,
+                13
+              ],
+              [
+                5,
+                14
+              ],
+              [
+                5,
+                18
+              ],
+              [
+                5,
+                19
+              ],
+              [
+                5,
+                20
+              ],
+              [
+                5,
+                23
+              ],
+              [
+                5,
+                26
+              ]
+            ]
+          },
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 52935,
+            "deterministic_time": 0.0043128965860129995,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                8
+              ],
+              [
+                5,
+                10
+              ],
+              [
+                5,
+                12
+              ],
+              [
+                5,
+                13
+              ],
+              [
+                5,
+                14
+              ],
+              [
+                5,
+                18
+              ],
+              [
+                5,
+                19
+              ],
+              [
+                5,
+                20
+              ],
+              [
+                5,
+                23
+              ],
+              [
+                5,
+                26
+              ]
+            ]
+          }
+        ],
+        "with-readiness": [
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 53027,
+            "deterministic_time": 0.002987146969230789,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                5,
+                7
+              ]
+            ]
+          },
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 53028,
+            "deterministic_time": 0.003192796546153866,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                5,
+                7
+              ],
+              [
+                5,
+                8
+              ]
+            ]
+          },
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 53028,
+            "deterministic_time": 0.0031683173153846346,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                5,
+                7
+              ],
+              [
+                5,
+                9
+              ]
+            ]
+          },
+          {
+            "objective": 878,
+            "status": "OPTIMAL",
+            "selection_score": 53028,
+            "deterministic_time": 0.0033691871949832427,
+            "sites": [
+              [
+                5,
+                0
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                5,
+                2
+              ],
+              [
+                5,
+                3
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                5,
+                7
+              ],
+              [
+                5,
+                10
+              ]
+            ]
+          }
+        ]
+      },
+      "control": {
+        "issues": {
+          "alu": 10474,
+          "valu": 5275,
+          "load": 1656,
+          "store": 95,
+          "flow": 860
+        },
+        "cycles": 884,
+        "scratch_peak": 1235,
+        "dataflow_proved": true,
+        "instr_sha256": "03078db45b7f5412c0a939a90b565c7569274ed76017c6640ab56b09c34c875c"
+      },
+      "whole_native_portfolio": [
+        {
+          "tag": "pick-0",
+          "ranking": "flow-and-ramp",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              9
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              15
+            ],
+            [
+              5,
+              16
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              21
+            ],
+            [
+              5,
+              22
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              24
+            ],
+            [
+              5,
+              25
+            ]
+          ],
+          "issues": {
+            "alu": 10298,
+            "valu": 5291,
+            "load": 1656,
+            "store": 95,
+            "flow": 872
+          },
+          "cycles": 887,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1218,
+          "dataflow_proved": true,
+          "instr_sha256": "ca1a5c4232d636efd4b56344e4c43c096b8902c2590c4c2dcbe64128c55147d7",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-1",
+          "ranking": "flow-and-ramp",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              26
+            ]
+          ],
+          "issues": {
+            "alu": 10290,
+            "valu": 5292,
+            "load": 1656,
+            "store": 95,
+            "flow": 872
+          },
+          "cycles": 887,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1205,
+          "dataflow_proved": true,
+          "instr_sha256": "d417d3f958f63c3bd42691c7b185ce8e002ff2c084b17bdd67e798c4beff4b8f",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-2",
+          "ranking": "flow-and-ramp",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              26
+            ]
+          ],
+          "issues": {
+            "alu": 10250,
+            "valu": 5297,
+            "load": 1656,
+            "store": 95,
+            "flow": 872
+          },
+          "cycles": 887,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1264,
+          "dataflow_proved": true,
+          "instr_sha256": "0eafbd72d0cd6942ac6229bc38319aac1a1225fc546bdef212ff7e33b5b1a28d",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-3",
+          "ranking": "flow-and-ramp",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              5,
+              10
+            ],
+            [
+              5,
+              12
+            ],
+            [
+              5,
+              13
+            ],
+            [
+              5,
+              14
+            ],
+            [
+              5,
+              18
+            ],
+            [
+              5,
+              19
+            ],
+            [
+              5,
+              20
+            ],
+            [
+              5,
+              23
+            ],
+            [
+              5,
+              26
+            ]
+          ],
+          "issues": {
+            "alu": 10218,
+            "valu": 5301,
+            "load": 1656,
+            "store": 95,
+            "flow": 872
+          },
+          "cycles": 888,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1232,
+          "dataflow_proved": true,
+          "instr_sha256": "9b6afa76afc9a27c6e31e2dad7a0976bc910b13368724a1cfa8248c5b0d50d99",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-4",
+          "ranking": "with-readiness",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ]
+          ],
+          "issues": {
+            "alu": 10474,
+            "valu": 5275,
+            "load": 1656,
+            "store": 95,
+            "flow": 860
+          },
+          "cycles": 884,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1235,
+          "dataflow_proved": true,
+          "instr_sha256": "03078db45b7f5412c0a939a90b565c7569274ed76017c6640ab56b09c34c875c",
+          "exact_incumbent_tape": true
+        },
+        {
+          "tag": "pick-5",
+          "ranking": "with-readiness",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              8
+            ]
+          ],
+          "issues": {
+            "alu": 10346,
+            "valu": 5290,
+            "load": 1656,
+            "store": 95,
+            "flow": 862
+          },
+          "cycles": 886,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1232,
+          "dataflow_proved": true,
+          "instr_sha256": "1a521e38ad299b22b9137f91244052b379ced169d5b8a4ef1e6d22eea94c417e",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-6",
+          "ranking": "with-readiness",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              9
+            ]
+          ],
+          "issues": {
+            "alu": 10434,
+            "valu": 5279,
+            "load": 1656,
+            "store": 95,
+            "flow": 862
+          },
+          "cycles": 884,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1240,
+          "dataflow_proved": true,
+          "instr_sha256": "902bedcc0de1ec6f13b6cdc7a72894ae573d449ea459f8896f4fe056be3a0d78",
+          "exact_incumbent_tape": false
+        },
+        {
+          "tag": "pick-7",
+          "ranking": "with-readiness",
+          "sites": [
+            [
+              5,
+              0
+            ],
+            [
+              5,
+              1
+            ],
+            [
+              5,
+              2
+            ],
+            [
+              5,
+              3
+            ],
+            [
+              5,
+              4
+            ],
+            [
+              5,
+              5
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              5,
+              10
+            ]
+          ],
+          "issues": {
+            "alu": 10418,
+            "valu": 5281,
+            "load": 1656,
+            "store": 95,
+            "flow": 862
+          },
+          "cycles": 885,
+          "native_work_floor": 878,
+          "projected_work_floor": 878,
+          "scratch_peak": 1272,
+          "dataflow_proved": true,
+          "instr_sha256": "23881bf9448f06fff71e74b11658ace507b3b4a9c4c0fdda3325ca7d5b43a279",
+          "exact_incumbent_tape": false
+        }
+      ]
+    }
+  },
+  "strict_884_validation": {
+    "tape_hashes": [
+      "03078db45b7f5412c0a939a90b565c7569274ed76017c6640ab56b09c34c875c",
+      "902bedcc0de1ec6f13b6cdc7a72894ae573d449ea459f8896f4fe056be3a0d78"
+    ],
+    "upstream_passed": 2,
+    "frozen_frame_passed": 2
+  }
+}

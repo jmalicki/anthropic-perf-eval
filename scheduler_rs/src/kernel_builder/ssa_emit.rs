@@ -27,13 +27,25 @@ pub(super) enum GatherNodeForm {
     Stage5Adjusted,
 }
 
+#[derive(Clone, Copy)]
+enum PacketCarryScale {
+    Fma(VReg),
+    Add,
+    Sub,
+}
+
 /// Packed constants shared across all groups for one address carry.
 struct PacketAddressTerms {
-    scale: VReg,
+    scale: PacketCarryScale,
     biases: Vec<VReg>,
     tail: Vec<VReg>,
     full: Vec<VReg>,
     uses_saved_digit: bool,
+}
+
+enum ShallowScratchReadout {
+    LeafMux([[(VReg, VReg); 4]; 3]),
+    Polynomial { coefficients: [[VReg; 8]; 3], bits: usize },
 }
 
 fn inverse_odd_word(value: u32) -> u32 {
@@ -76,7 +88,7 @@ impl SsaTickTockKernelBuilder {
             self.emit_packet_setup(self.config.spec.shallow_packet_table());
         }
         let record_tables: Vec<_> = self.config.spec.packet_records.iter()
-            .map(|record| record.table(self.config.spec.batch_size)).collect();
+            .map(|record| self.config.spec.packet_table(record)).collect();
         let mut tree_restores = std::collections::BTreeMap::<usize, Vec<_>>::new();
         let mut final_tree_restores = Vec::new();
         if self.config.spec.two_hop_stored_prefix() {
@@ -1694,10 +1706,13 @@ impl SsaTickTockKernelBuilder {
         let (width, origin) = if table.terminal_two_hop && table.depth == 3 {
             (TerminalTwoHop::PITCH as i64, TerminalTwoHop::CENTER as i64)
         } else {
-            (table.stride() as i64, table.start_offset())
+            (table.signed_stride(), table.carry_origin())
         };
+        let (width, rank_bits) = table.signed_product.map_or((width, table.depth), |placement| {
+            (placement.pitch as i64, table.depth - 2)
+        });
         let stride = self.v_constant(if mirrored { -width } else { width });
-        let shift = width * ((1i64 << table.depth) - 1);
+        let shift = width * ((1i64 << rank_bits) - 1);
         let bias = origin + if mirrored { shift } else { -shift };
         let offset = self.emit.emit_const_choice(bias.abs());
         // The table's own memory: tree words for a tree-resident table (setup writes it at
@@ -1705,6 +1720,15 @@ impl SsaTickTockKernelBuilder {
         let storage = self.packet_storage_base(table.region);
         let base = self.emit.emit_alu(if bias >= 0 { Opcode::Add } else { Opcode::Sub }, storage, offset);
         (stride, self.emit.emit_vbroadcast(base))
+    }
+
+    fn emit_signed_packet_hop(&mut self, group: usize, depth: usize, base: VReg, steps: [i64; 2]) -> VReg {
+        let first = self.ctx.path_bits[group][depth - 2];
+        let step = self.select_constants(first, steps[1], steps[0]);
+        let not_one = self.v_constant(!1i64);
+        let lazy = self.ctx.all_val[group].unwrap();
+        let signed = self.emit.emit_valu(Opcode::Or, lazy, not_one);
+        self.emit.emit_fma(step, signed, base)
     }
 
     /// Biases for mirrored D3 bit pairs before the final low-bit FMA.
@@ -1738,20 +1762,27 @@ impl SsaTickTockKernelBuilder {
         depth: usize,
         target_base: VReg,
         offset: u32,
-        stride: u32,
+        stride: i64,
         full_bias: bool,
     ) -> PacketAddressTerms {
         let k = depth - old.depth;
         let span = 1u32 << k;
         let (numerator, divisor) = old.carry_scale_terms(stride, k).expect("validated packet carry scale");
         let multiplier = numerator.wrapping_mul(inverse_odd_word(divisor));
+        let stride_word = stride as u32;
         let bias = offset
-            .wrapping_add(stride * (span - 1))
-            .wrapping_sub(multiplier.wrapping_mul(old.start_offset() as u32));
+            .wrapping_add(stride_word.wrapping_mul(span - 1))
+            .wrapping_sub(multiplier.wrapping_mul(old.carry_origin() as u32));
         let index_base = self.packet_storage_base(old.region);
         let factor = multiplier.wrapping_sub(u32::from(index_base == target_base));
-        let factor = self.emit.emit_const_choice(factor as i64);
-        let product = self.emit.emit_alu(Opcode::Mul, index_base, factor);
+        let product = match factor {
+            0 => None,
+            1 => Some(index_base),
+            _ => {
+                let factor = self.emit.emit_const_choice(factor as i64);
+                Some(self.emit.emit_alu(Opcode::Mul, index_base, factor))
+            }
+        };
         let mut adjusted_bias = |offset| {
             let constant = self.emit.emit_const_choice(offset as i64);
             let input = if index_base == target_base {
@@ -1759,7 +1790,7 @@ impl SsaTickTockKernelBuilder {
             } else {
                 self.emit.emit_alu(Opcode::Add, target_base, constant)
             };
-            let scalar = self.emit.emit_alu(Opcode::Sub, input, product);
+            let scalar = product.map_or(input, |product| self.emit.emit_alu(Opcode::Sub, input, product));
             self.emit.emit_vbroadcast(scalar)
         };
         if let Some(layout) = old.shared.filter(|l| k == 4 && l.joint_digit_stride.is_some()) {
@@ -1768,16 +1799,16 @@ impl SsaTickTockKernelBuilder {
             // The saved auxiliary is step * q + displacement. With zero displacement
             // we keep q directly and use one FMA for each of the two D7 outputs.
             let step_inverse = if displacement == 0 { 1 } else { inverse_odd_word(step as u32) };
-            let coefficient = 0u32.wrapping_sub(4u32.wrapping_mul(stride).wrapping_mul(step_inverse));
+            let coefficient = 0u32.wrapping_sub(4u32.wrapping_mul(stride_word).wrapping_mul(step_inverse));
             let base = bias.wrapping_sub(coefficient.wrapping_mul(displacement as u32));
-            let low_biases = vec![adjusted_bias(base), adjusted_bias(base.wrapping_sub(2 * stride))];
+            let low_biases = vec![adjusted_bias(base), adjusted_bias(base.wrapping_sub(2u32.wrapping_mul(stride_word)))];
             let paired = if full_bias {
-                vec![low_biases[0], adjusted_bias(base.wrapping_sub(stride)), low_biases[1],
-                     adjusted_bias(base.wrapping_sub(3 * stride))]
+                vec![low_biases[0], adjusted_bias(base.wrapping_sub(stride_word)), low_biases[1],
+                     adjusted_bias(base.wrapping_sub(3u32.wrapping_mul(stride_word)))]
             } else { Vec::new() };
             return PacketAddressTerms {
-                scale: self.v_constant(multiplier as i64), biases: low_biases,
-                tail: vec![self.v_constant(coefficient as i64), self.v_constant(-(stride as i64))],
+                scale: PacketCarryScale::Fma(self.v_constant(multiplier as i64)), biases: low_biases,
+                tail: vec![self.v_constant(coefficient as i64), self.v_constant(-stride)],
                 full: paired, uses_saved_digit: true,
             };
         }
@@ -1787,10 +1818,10 @@ impl SsaTickTockKernelBuilder {
             && index_base != target_base && k == 3 && stride == 1;
         let biases = if wide {
             (0..4)
-                .map(|prefix| adjusted_bias(bias.wrapping_sub(stride * (prefix << 1))))
+                .map(|prefix| adjusted_bias(bias.wrapping_sub(stride_word.wrapping_mul(prefix << 1))))
                 .collect()
         } else {
-            let left = adjusted_bias(bias.wrapping_sub(stride * (span / 2)));
+            let left = adjusted_bias(bias.wrapping_sub(stride_word.wrapping_mul(span / 2)));
             let right = adjusted_bias(bias);
             vec![right, left]
         };
@@ -1798,18 +1829,35 @@ impl SsaTickTockKernelBuilder {
             debug_assert_eq!(k, 2);
             // Reuse the two baseline arm constants. Additional constants
             // pay only for the low-bit-one offsets, once for the whole round.
-            vec![biases[0], adjusted_bias(bias.wrapping_sub(stride)),
-                 biases[1], adjusted_bias(bias.wrapping_sub(3 * stride))]
+            vec![biases[0], adjusted_bias(bias.wrapping_sub(stride_word)),
+                 biases[1], adjusted_bias(bias.wrapping_sub(3u32.wrapping_mul(stride_word)))]
         } else {
             Vec::new()
         };
-        let scale = self.v_constant(multiplier as i64);
+        let scale = match (old.unit_carry, multiplier) {
+            (true, 1) => PacketCarryScale::Add,
+            (true, u32::MAX) => PacketCarryScale::Sub,
+            _ => PacketCarryScale::Fma(self.v_constant(multiplier as i64)),
+        };
         let tail = if wide {
             Vec::new()
         } else {
-            (0..k - 1).rev().map(|bit| self.v_constant(-((stride as i64) << bit))).collect()
+            (0..k - 1).rev().map(|bit| self.v_constant(-(stride << bit))).collect()
         };
         PacketAddressTerms { scale, biases, tail, full, uses_saved_digit: false }
+    }
+
+    fn emit_scaled_packet_address(
+        emit: &mut super::emit_ssa::SsaEmitContext,
+        address: VReg,
+        scale: PacketCarryScale,
+        bias: VReg,
+    ) -> VReg {
+        match scale {
+            PacketCarryScale::Fma(weight) => emit.emit_fma(address, weight, bias),
+            PacketCarryScale::Add => emit.emit_valu(Opcode::Add, bias, address),
+            PacketCarryScale::Sub => emit.emit_valu(Opcode::Sub, bias, address),
+        }
     }
 
     fn emit_reused_packet_address(
@@ -1841,7 +1889,7 @@ impl SsaTickTockKernelBuilder {
             } else {
                 self.emit.emit_vselect(first, narrow[1], narrow[0])
             };
-            let base = self.emit.emit_fma(old_address, *scale, bias);
+            let base = Self::emit_scaled_packet_address(&mut self.emit, old_address, *scale, bias);
             let address = self.emit.emit_fma(digit, tail[0], base);
             return if full_bias { address } else { self.emit.emit_fma(second, tail[1], address) };
         }
@@ -1856,7 +1904,7 @@ impl SsaTickTockKernelBuilder {
             }
             _ => unreachable!("packet address bias cardinality"),
         };
-        let mut address = self.emit.emit_fma(old_address, *scale, bias);
+        let mut address = Self::emit_scaled_packet_address(&mut self.emit, old_address, *scale, bias);
         if full_bias {
             return address;
         }
@@ -1882,12 +1930,16 @@ impl SsaTickTockKernelBuilder {
         original
     }
 
+    fn shallow_scratch_word(&self, table: PacketTable, row: usize, field: usize) -> VReg {
+        self.ctx.shallow_packet_words[table.row_position(row) * table.stride() + table.field(field)]
+    }
+
     /// Keep the existing three-word packet contract, but share the staged scalar
     /// words across groups. A complemented path bit chooses the left half.
     fn shallow_scratch_leaves(&mut self, table: PacketTable) -> [[(VReg, VReg); 4]; 3] {
         std::array::from_fn(|field| std::array::from_fn(|pair| {
-            let left = self.ctx.shallow_packet_words[(2 * pair) * table.stride() + table.field(field)];
-            let right = self.ctx.shallow_packet_words[(2 * pair + 1) * table.stride() + table.field(field)];
+            let left = self.shallow_scratch_word(table, 2 * pair, field);
+            let right = self.shallow_scratch_word(table, 2 * pair + 1, field);
             let left_or_delta = if field * 4 + pair < self.config.spec.shallow_scratch_fma_leaves {
                 self.emit.emit_alu(Opcode::Sub, left, right)
             } else {
@@ -1899,21 +1951,73 @@ impl SsaTickTockKernelBuilder {
         }))
     }
 
-    fn emit_shallow_scratch_parent(&mut self, group: usize, leaves: &[[(VReg, VReg); 4]; 3]) {
-        let path: [VReg; 3] = self.ctx.path_bits[group][..3].try_into().unwrap();
-        let [parent, left, right] = std::array::from_fn(|field| {
-            let [ll, lr, rl, rr] = std::array::from_fn(|pair| {
-                let (left, right) = leaves[field][pair];
-                if field * 4 + pair < self.config.spec.shallow_scratch_fma_leaves {
-                    self.emit.emit_fma(path[2], left, right)
-                } else {
-                    self.emit.emit_vselect(path[2], left, right)
-                }
+    fn prepare_shallow_scratch(&mut self, table: PacketTable) -> ShallowScratchReadout {
+        let bits = self.config.spec.shallow_scratch_polynomial_bits;
+        if bits == 0 {
+            return ShallowScratchReadout::LeafMux(self.shallow_scratch_leaves(table));
+        }
+        let oldest_leaf_first = self.config.spec.shallow_scratch_polynomial_early;
+        let coefficients = std::array::from_fn(|field| {
+            // A one means left, so a path's bit pattern is the reverse heap row.
+            let mut coefficients: [VReg; 8] = std::array::from_fn(|mask: usize| {
+                let path = if oldest_leaf_first { mask.reverse_bits() >> (usize::BITS - 3) } else { mask };
+                self.shallow_scratch_word(table, 7 - path, field)
             });
-            let first = self.emit.emit_vselect(path[1], ll, lr);
-            let last = self.emit.emit_vselect(path[1], rl, rr);
-            self.emit.emit_vselect(path[0], first, last)
+            // Finite differences in Z/(2^32). For two bits the high bit still
+            // selects one of two independent coefficient tables.
+            for bit in 0..bits {
+                let flag = 1 << bit;
+                for mask in 0..coefficients.len() {
+                    if mask & flag != 0 {
+                        coefficients[mask] = self.emit.emit_alu(
+                            Opcode::Sub, coefficients[mask], coefficients[mask ^ flag],
+                        );
+                    }
+                }
+            }
+            coefficients.map(|value| self.emit.emit_vbroadcast(value))
         });
+        ShallowScratchReadout::Polynomial { coefficients, bits }
+    }
+
+    fn evaluate_shallow_polynomial(&mut self, path: &[VReg], coefficients: &[VReg], bits: usize) -> VReg {
+        let Some((&bit, rest)) = path.split_first() else {
+            return coefficients[0];
+        };
+        let (base, high) = coefficients.split_at(coefficients.len() / 2);
+        let base = self.evaluate_shallow_polynomial(rest, base, bits);
+        let high = self.evaluate_shallow_polynomial(rest, high, bits);
+        if path.len() <= bits {
+            self.emit.emit_fma(bit, high, base)
+        } else {
+            self.emit.emit_vselect(bit, high, base)
+        }
+    }
+
+    fn emit_shallow_scratch_parent(&mut self, group: usize, readout: &ShallowScratchReadout) {
+        let path: [VReg; 3] = self.ctx.path_bits[group][..3].try_into().unwrap();
+        let [parent, left, right] = match readout {
+            ShallowScratchReadout::LeafMux(leaves) => std::array::from_fn(|field| {
+                let [ll, lr, rl, rr] = std::array::from_fn(|pair| {
+                    let (left, right) = leaves[field][pair];
+                    if field * 4 + pair < self.config.spec.shallow_scratch_fma_leaves {
+                        self.emit.emit_fma(path[2], left, right)
+                    } else {
+                        self.emit.emit_vselect(path[2], left, right)
+                    }
+                });
+                let first = self.emit.emit_vselect(path[1], ll, lr);
+                let last = self.emit.emit_vselect(path[1], rl, rr);
+                self.emit.emit_vselect(path[0], first, last)
+            }),
+            ShallowScratchReadout::Polynomial { coefficients, bits } => {
+                let mut path = path;
+                if self.config.spec.shallow_scratch_polynomial_early {
+                    path.reverse();
+                }
+                coefficients.map(|field| self.evaluate_shallow_polynomial(&path, &field, *bits))
+            }
+        };
         let incoming = self.ctx.all_val[group].unwrap();
         self.ctx.all_val[group] = Some(self.emit.emit_valu(Opcode::Xor, parent, incoming));
         self.ctx.packet_children[group] = vec![left, right];
@@ -2045,7 +2149,7 @@ impl SsaTickTockKernelBuilder {
         };
         // An overlapping child readout can overwrite the loaded anchor
         // before the grandchild hash. Save that word immediately there.
-        let direct_field = table.anchor.filter(|a| a.direct_words && !strided)
+        let direct_field = table.anchor.filter(|a| a.direct_words && (!a.raw_tree || !strided))
             .map(|a| table.read_prefix() + a.field);
         let scalar_descendants = table.anchor.filter(|a| a.scalar_descendant_select)
             .map(|a| table.read_prefix() + a.field);
@@ -2071,7 +2175,14 @@ impl SsaTickTockKernelBuilder {
                 self.emit.emit_alu_into(Opcode::Add, words[table.read_prefix() + table.field(role + 1)], zero, lanes[lane]);
             }
             if let Some(field) = direct_field {
-                direct_words[lane] = words[field];
+                let parity = self.emit.current_round.and_then(|round| self.config.spec.packet_strided_parity(round + 1, g));
+                let overlaps = parity.is_some_and(|p| p == 2 || p == lane % 2);
+                let overwritten = ordinal + 2 < VLEN && super::packet_select::overlaps_next_packet(reversed, field);
+                direct_words[lane] = if overlaps && overwritten {
+                    self.emit.emit_alu(Opcode::Add, words[field], zero)
+                } else {
+                    words[field]
+                };
             }
             if let Some(field) = scalar_descendants {
                 descendant_words.extend_from_slice(&words[field..field + 4]);
@@ -2498,11 +2609,14 @@ impl SsaTickTockKernelBuilder {
         // (`check_packet_records`); each group reads the table `packet_visit_for` names.
         let record = self.emit.current_round.and_then(|rnd| self.config.spec.record_visit(rnd));
         let family = self.emit.current_round.and_then(|rnd| self.config.spec.family_visit(rnd));
-        let scratch_groups = &self.config.spec.shallow_scratch_groups;
-        let scratch_packet = self.emit.current_round.is_some_and(|round| {
-            usize::from(round) + 2 == self.config.spec.rounds && tree_depth == 3
-        }) && scratch_groups.iter().any(|&group| self.emits_group(group, n_groups));
-        let scratch_leaves = scratch_packet.then(|| self.shallow_scratch_leaves(family.unwrap().0));
+        let scratch_table = self.emit.current_round
+            .filter(|&round| round + 2 == self.config.spec.rounds && tree_depth == 3)
+            .and_then(|round| {
+                self.config.spec.shallow_scratch_groups.iter()
+                    .find(|&&group| self.emits_group(group, n_groups))
+                    .and_then(|&group| self.config.spec.shallow_scratch_table(round, group))
+            });
+        let scratch_leaves = scratch_table.map(|table| self.prepare_shallow_scratch(table));
         let record_terms = record
             .filter(|(table, _, _)| tree_depth == table.depth)
             .map(|(table, _, _)| self.packet_address_terms(table));
@@ -2552,7 +2666,11 @@ impl SsaTickTockKernelBuilder {
                 // Carries land in the family's table, or in the record table when the family
                 // is inactive; record users beside the family never carry (checked).
                 let (target_base, offset, stride) = match self.config.spec.carry_visit(round) {
-                    Some((next, _, _)) => (self.ctx.idx_p.unwrap(), next.start_offset() as u32, next.stride() as u32),
+                    Some((next, _, _)) => (
+                        self.packet_storage_base(next.region),
+                        next.carry_origin() as u32,
+                        next.signed_stride(),
+                    ),
                     None => {
                         let lane = self.config.spec.deep_pointer_mode.window_lane().unwrap_or(0);
                         (forest_p, (level_last_index(tree_depth) / 2 - lane as i64) as u32, 1)
@@ -2663,13 +2781,27 @@ impl SsaTickTockKernelBuilder {
                                     } else {
                                         let rows = std::mem::take(&mut self.ctx.packet_anchor_rows[g]);
                                         let half = self.emit_packet_anchor_bank(offset, left, &rows);
-                                        let step = self.v_constant(-(table.stride() as i64));
+                                        let step = self.v_constant(-table.signed_stride());
                                         self.emit.emit_fma(right, step, half)
                                     }
                                 }
+                                words if words.len() == VLEN => {
+                                    // Each scalar consumes its own loaded address. Only aliases overwritten
+                                    // by the child readout were copied when the parent packet was read.
+                                    let step = table.signed_stride();
+                                    let high = self.select_constants(right, 4 * step, 3 * step);
+                                    let low = self.select_constants(right, 2 * step, step);
+                                    let delta = self.select_2way(left, high, low);
+                                    let digits = self.emit.decompose_vector(delta);
+                                    let (pointer, lanes) = self.emit.fresh_vector_group();
+                                    for ((&word, digit), lane) in words.iter().zip(digits).zip(lanes) {
+                                        self.emit.emit_alu_into(Opcode::Sub, word, digit, lane);
+                                    }
+                                    pointer
+                                }
                                 [lr, rr] => {
                                     let half = self.select_2way(left, *lr, *rr);
-                                    let step = self.v_constant(-(table.stride() as i64));
+                                    let step = self.v_constant(-table.signed_stride());
                                     self.emit.emit_fma(right, step, half)
                                 }
                                 [anchor] => {
@@ -2683,7 +2815,7 @@ impl SsaTickTockKernelBuilder {
                                     } else {
                                         self.emit.emit_fma(left, self.ctx.v_2.unwrap(), right)
                                     };
-                                    let negative_stride = self.v_constant(-(table.stride() as i64));
+                                    let negative_stride = self.v_constant(-table.signed_stride());
                                     self.emit.emit_fma(digit, negative_stride, *anchor)
                                 }
                                 [ll, lr, rl, rr] => {
@@ -2741,18 +2873,24 @@ impl SsaTickTockKernelBuilder {
                                 self.ctx.two_hop_rank[g] = Some(self.emit.emit_fma(digit, weight, rank));
                             }
                             self.emit.emit_fma(step, factor, grandparent)
+                        } else if let Some(placement) = table.signed_product {
+                            // The high mirrored prefix selects a tile. The two low bits address
+                            // its parent row with the same signed digit used by the relative child.
+                            let prefix = if tree_depth == 3 {
+                                self.ctx.path_bits[g][0]
+                            } else {
+                                let two = self.ctx.v_2.unwrap();
+                                self.emit.emit_valu(Opcode::Shr, self.ctx.all_idx[g].unwrap(), two)
+                            };
+                            let tile = self.emit.emit_fma(prefix, stride, base);
+                            self.emit_signed_packet_hop(g, tree_depth, tile, placement.strides)
                         } else if let Some(placement) = table.bilinear {
                             // Chain part C: p = FMA(select(b, s1, s0), lazy | !1, p_grandparent)
                             // (R31: lazy | !1 = b' - 2; R38: equals BilinearPlacement::start).
                             let (visited, grandparent) = self.ctx.packet_address[g]
                                 .expect("a bilinear record's users visit the record two levels up");
                             debug_assert_eq!(visited + 2, round);
-                            let first = self.ctx.path_bits[g][tree_depth - 2];
-                            let step = self.select_constants(first, placement.strides[1], placement.strides[0]);
-                            let not_one = self.v_constant(!1i64);
-                            let lazy = self.ctx.all_val[g].unwrap();
-                            let signed = self.emit.emit_valu(Opcode::Or, lazy, not_one);
-                            self.emit.emit_fma(step, signed, grandparent)
+                            self.emit_signed_packet_hop(g, tree_depth, grandparent, placement.strides)
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix && self.config.spec.in_family(g))
                         {
