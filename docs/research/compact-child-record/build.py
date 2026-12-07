@@ -86,7 +86,7 @@ def emit(out, direct, plan, options):
     (out / "receipt.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
-def build(out, direct, r9_full_bias=0, preserve_bias_selects=False):
+def build(out, direct, r9_full_bias=0, preserve_bias_selects=False, *, post_transform=(), verbose=False):
     plan, options = compact_options(direct)
     if preserve_bias_selects:
         options["transform"].remove("parallel-mux-fma")
@@ -97,6 +97,9 @@ def build(out, direct, r9_full_bias=0, preserve_bias_selects=False):
             *options["packet_address_full_bias_sites"],
             *((9, group) for group in range(r9_full_bias)),
         ]
+    options["transform"].extend(post_transform)
+    if verbose:
+        options["verbose"] = True
     return emit(out, direct, plan, options)
 
 
@@ -106,5 +109,14 @@ if __name__ == "__main__":
     parser.add_argument("--direct", action="store_true")
     parser.add_argument("--r9-full-bias", type=int, default=0)
     parser.add_argument("--preserve-bias-selects", action="store_true")
+    parser.add_argument("--post-transform", action="append", default=[])
+    parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
-    build(args.output, args.direct, args.r9_full_bias, args.preserve_bias_selects)
+    build(
+        args.output,
+        args.direct,
+        args.r9_full_bias,
+        args.preserve_bias_selects,
+        post_transform=args.post_transform,
+        verbose=args.verbose,
+    )

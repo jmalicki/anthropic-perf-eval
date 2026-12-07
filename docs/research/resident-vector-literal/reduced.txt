@@ -1,0 +1,5 @@
+resident literal long_vector=false original cycles=6 LOAD=5 deterministic=0.000005802400000000002
+resident literal long_vector=false resident cycles=7 LOAD=4 deterministic=0.0000022380000000000013
+resident literal long_vector=true original cycles=8 LOAD=5 deterministic=0.000007149800000000004
+resident literal long_vector=true resident cycles=8 LOAD=4 deterministic=0.000002688000000000001
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1114 filtered out

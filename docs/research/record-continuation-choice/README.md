@@ -10,13 +10,13 @@ The normal compiler supports this form through the opt-in `scalar_descendant_sel
 
 The normal build emits two transformed groups in a 264-item, nine-round kernel. D5 additions count both child copies and pointer transport. The R7 arithmetic column counts only address formation, and the FLOW column counts the corresponding address selects.
 
-| Anchor | Whole cycles | D5 ALU adds | R7 address lanes | R7 FLOW selects |
-| --- | ---: | ---: | ---: | ---: |
-| One base | 1,260 | 48 | 24 | 4 vector |
-| Four fields, vector selection | 1,292 | 96 | 0 | 6 vector |
-| Four fields, scalar selection | 1,292 | 32 | 0 | 48 scalar |
+| Anchor | Bundle positions | Charged cycles | D5 ALU adds | R7 address lanes | R7 FLOW selects |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One base | 1,260 | 1,252 | 48 | 24 | 4 vector |
+| Four fields, vector selection | 1,292 | 1,284 | 96 | 0 | 6 vector |
+| Four fields, scalar selection | 1,292 | 1,284 | 32 | 0 | 48 scalar |
 
-Keeping the fields in place saves 64 ALU copies and costs 42 FLOW issues relative to vector selection. The separate packet-to-packet anchored build validates the same lowering at 358 cycles for 88 items. Each tape passed an independent physical-to-SSA check and full graded reference replay for three case sets on each ABI, including branch coverage across the eligible subtree. The runner also checks rejection when scalar selection requests a one-field anchor. [Compiler issue counts](receipt.json)
+Keeping the fields in place saves 64 ALU copies and costs 42 FLOW issues relative to vector selection. The receipt's `cycles` field counts all serialized bundle positions. Each 264-item tape contains eight empty bundles that the simulators skip. The separate packet-to-packet anchored build validates the same lowering for 88 items with 358 bundle positions and 352 charged cycles. Each tape passed an independent physical-to-SSA check and full graded reference replay for three case sets on each ABI, including branch coverage across the eligible subtree. The runner also checks rejection when scalar selection requests a one-field anchor. [Compiler issue counts](receipt.json)
 
 ## Reduced physical choices
 
