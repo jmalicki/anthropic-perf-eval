@@ -802,7 +802,8 @@ mod key_tests {
         let bias = VReg::scalar(2);
         let decoy = VReg::vector(3);
         let actual = VReg::vector(4);
-        let constant = SsaOp::new(0, Engine::Load, Opcode::Const, Some(distance), vec![Operand::Imm(12)]);
+        let mut constant = SsaOp::new(0, Engine::Load, Opcode::Const, Some(distance), vec![Operand::Imm(12)]);
+        constant.produces_constant = Some(12);
         let sum = mk(Engine::Alu, Opcode::Sub, bias, &[base, distance]);
         let mut unrelated = mk(Engine::Valu, Opcode::Vbroadcast, decoy, &[distance]);
         unrelated.delta_vreg = Some(bias);
