@@ -1943,6 +1943,12 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if let Some(ordinal) = cpsat_config.tuning.packed_xor_choice {
+            if window_probe_spec.is_none() {
+                crate::kernel_builder::transform::packed_xor_choice::offer(&mut ctx, ordinal, &cse_groups, cpsat_config.select_choice_mode).map_err(KernelBuilderError::Other)?;
+                ctx.transform_sites.push(("packed-xor-choice".into(), 1));
+            }
+        }
         if let Some(ordinal) = cpsat_config.tuning.packet_payload_choice {
             if window_probe_spec.is_none() {
                 let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
