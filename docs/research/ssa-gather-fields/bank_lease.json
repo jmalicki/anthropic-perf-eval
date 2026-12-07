@@ -1,0 +1,137 @@
+{
+  "banks": [
+    39,
+    47
+  ],
+  "width": 8,
+  "producer_sha256": "cc165749e4a6492d8d18fe0a9232d78b7d847a324a2fc54e43881121a2bf6bbb",
+  "baseline_sha256": "4d4dea9a1fcb682e88cb842fe9a6f095f0e8f4372470cbff45c254fa6a61367d",
+  "banked_sha256": "cc15c6a6c6f53381f8a3384c4202fefb047cfeec5613757499a55a9b132b3c65",
+  "baseline_cycles": 1173,
+  "banked_cycles": 1226,
+  "peak": 1484,
+  "layouts": [
+    {
+      "header": 7,
+      "same_memory_ops": 1736,
+      "raw_native_loads": [
+        [
+          49,
+          [
+            "vload",
+            673,
+            634
+          ],
+          39
+        ],
+        [
+          50,
+          [
+            "vload",
+            689,
+            681
+          ],
+          47
+        ]
+      ],
+      "bank_operations": {
+        "header_setup": 1,
+        "snapshots": 2,
+        "captures": 256,
+        "reloads": 32,
+        "restores": 2
+      },
+      "last_bank_reloads": [
+        1078,
+        137
+      ],
+      "restore_ticks": [
+        1225,
+        1225
+      ],
+      "first_protected_value_store": 1112,
+      "baseline_raw_native_loads": [
+        [
+          29,
+          [
+            "vload",
+            673,
+            634
+          ],
+          39
+        ],
+        [
+          30,
+          [
+            "vload",
+            689,
+            681
+          ],
+          47
+        ]
+      ],
+      "checked_early_restore_tick": 1079
+    },
+    {
+      "header": 8,
+      "same_memory_ops": 1736,
+      "raw_native_loads": [
+        [
+          49,
+          [
+            "vload",
+            673,
+            634
+          ],
+          39
+        ],
+        [
+          50,
+          [
+            "vload",
+            689,
+            681
+          ],
+          47
+        ]
+      ],
+      "bank_operations": {
+        "header_setup": 1,
+        "snapshots": 2,
+        "captures": 256,
+        "reloads": 32,
+        "restores": 2
+      },
+      "last_bank_reloads": [
+        1078,
+        137
+      ],
+      "restore_ticks": [
+        1225,
+        1225
+      ],
+      "first_protected_value_store": 1112,
+      "baseline_raw_native_loads": [
+        [
+          29,
+          [
+            "vload",
+            673,
+            634
+          ],
+          39
+        ],
+        [
+          30,
+          [
+            "vload",
+            689,
+            681
+          ],
+          47
+        ]
+      ],
+      "checked_early_restore_tick": 1079
+    }
+  ]
+}

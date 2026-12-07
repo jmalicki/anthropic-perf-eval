@@ -14,24 +14,16 @@ HERE = Path(__file__).resolve().parent
 
 
 def source():
-    raw = (
-        HERE.parent / "interleaved-pooled-retiming" / "dual16-887.json.gz"
-    ).read_bytes()
+    raw = (HERE.parent / "interleaved-pooled-retiming" / "dual16-887.json.gz").read_bytes()
     ref = json.loads((HERE / "compiler.json").read_bytes())["dual16-887.json.gz"]
     if sha256(raw).hexdigest() != ref["source_file_sha256"]:
         raise ValueError("unknown dual16 source")
     packs = []
     terms, stores, accesses = lift(json.loads(gzip.decompress(raw)), vector_fmas=packs)
-    low = {
-        a[0] for op, a in terms.nodes if op == "load" and scaled_bit(terms, a[0], -4)
-    }
+    low = {a[0] for op, a in terms.nodes if op == "load" and scaled_bit(terms, a[0], -4)}
     high = {n for n in low if scaled_bit(terms, terms.nodes[n][1][2], -8)}
     groups = [tuple(p) for p in packs if set(p) & low]
-    if (
-        len(groups) != 32
-        or sorted(n for p in groups for n in p) != sorted(low)
-        or len(high) != 128
-    ):
+    if len(groups) != 32 or sorted(n for p in groups for n in p) != sorted(low) or len(high) != 128:
         raise ValueError("ambiguous pointer vector membership")
     if any(len(p) != 8 or len(set(p) & high) not in (0, 8) for p in groups):
         raise ValueError("unsupported mixed vector")
@@ -43,14 +35,8 @@ def rewrite(src, stores, groups, mode):
     if mode not in ("four-fields", "pair", "pair-free-high", "free-final"):
         raise ValueError("unknown late-pointer route")
     active = {n for group in groups for n in group}
-    indexed = sorted(
-        (node, op, args, data) for (op, args, data), node in src.index.items()
-    )
-    sites = {
-        a[0]: data[0]
-        for _, op, a, data in indexed
-        if op == "load" and a[0] in active and data[1] == 0
-    }
+    indexed = sorted((node, op, args, data) for (op, args, data), node in src.index.items())
+    sites = {a[0]: data[0] for _, op, a, data in indexed if op == "load" and a[0] in active and data[1] == 0}
     uses = {n: Counter() for n in active}
     for _, op, a, _ in indexed:
         for operand in a:
@@ -93,11 +79,7 @@ def rewrite(src, stores, groups, mode):
                 shifted = out.select(pred, grant((n, "P11")), grant((n, "P01")))
                 ids[n] = out.select(bit(args), shifted, under_high)
             else:
-                base = (
-                    grant(mid)
-                    if mode == "pair-free-high" and high_op != "select"
-                    else ids[mid]
-                )
+                base = grant(mid) if mode == "pair-free-high" and high_op != "select" else ids[mid]
                 lanes = [out.term("load", (base,), (sites[n], j)) for j in range(8)]
                 new_loads[n] = bit(args), lanes
                 # The even row's padding supplies base - 4 at zero producer cost;
@@ -108,11 +90,7 @@ def rewrite(src, stores, groups, mode):
             lane = data[1]
             if n in live and lane not in (5, 6, 7):
                 raise ValueError("unsupported old packet padding observer")
-            ids[n] = (
-                out.select(pred, lanes[lane - 4], lanes[lane])
-                if lane in (5, 6, 7)
-                else out.literal(0)
-            )
+            ids[n] = out.select(pred, lanes[lane - 4], lanes[lane]) if lane in (5, 6, 7) else out.literal(0)
         elif op == "constant":
             ids[n] = out.literal(src.constants[n])
         elif op == "load":
@@ -167,15 +145,8 @@ def transactions(midpoints, *, flexible=False):
 
 def old_layout_capacity():
     # Five-field producer offsets from native_d5_five_fields.layout (PR 695).
-    parent = [
-        235 + 5 * (b >> 2) + (30 if b & 2 else 20) * (2 - (b & 1))
-        for b in range(7, -1, -1)
-    ]
-    starts = [
-        parent[r // 4] + (50 if h & 2 else -120) * (2 - (h & 1))
-        for r in range(32)
-        for h in [3 - r % 4]
-    ]
+    parent = [235 + 5 * (b >> 2) + (30 if b & 2 else 20) * (2 - (b & 1)) for b in range(7, -1, -1)]
+    starts = [parent[r // 4] + (50 if h & 2 else -120) * (2 - (h & 1)) for r in range(32) for h in [3 - r % 4]]
     words = {s + lane for s in starts for lane in range(8)}
     return {
         "addressable_from_old_d5_reads": len(words),
@@ -186,10 +157,7 @@ def old_layout_capacity():
 def run():
     data = source()
     measurements = {
-        k: {
-            mode: price(*data, k, mode)
-            for mode in ("pair", "pair-free-high", "four-fields", "free-final")
-        }
+        k: {mode: price(*data, k, mode) for mode in ("pair", "pair-free-high", "four-fields", "free-final")}
         for k in (0, 9, 13, 14, 16, 27, 32)
     }
     return {

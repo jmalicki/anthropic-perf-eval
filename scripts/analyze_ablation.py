@@ -14,6 +14,11 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+if __package__:
+    from .ablation_proof import arm_proof
+else:  # Standalone script invocation.
+    from ablation_proof import arm_proof
+
 
 def load_results(json_path: str) -> Dict[str, Any]:
     """Load ablation results from JSON file."""
@@ -111,7 +116,7 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     """Print detailed metrics for a single arm."""
     label = "BASELINE" if is_baseline else f"arm {idx}"
     name = result["arm_name"]
-    status = result.get("solver_status", "?")
+    status, bound, gap = arm_proof(result)
 
     print(f"\n{idx}. [{label}] {name}")
     if result.get("extra_args"):
@@ -143,9 +148,9 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     if result.get("solve_time_secs"):
         print(f"   Solve time: {result['solve_time_secs']:.2f}s")
     if result.get("solver_status"):
-        print(f"   Solver status: {result['solver_status']}")
-    if result.get("optimality_gap") is not None:
-        print(f"   Optimality gap: {result['optimality_gap']:.4f}")
+        print(f"   Solver status: {status}")
+    if gap is not None:
+        print(f"   Optimality gap: {gap:.4f}")
     if result.get("solver_iterations"):
         print(f"   Branches: {result['solver_iterations']}")
     if result.get("solution_count"):
@@ -156,7 +161,7 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
             f"   Time to feasibility: {result['time_to_feasibility']:.2f}s "
             f"({result['time_to_feasibility'] / rounds:.2f}s/round)"
         )
-    if result.get("time_to_optimum"):
+    if status == "OPTIMAL" and result.get("time_to_optimum"):
         rounds = result.get("rounds", 1)
         print(f"   Time to optimum: {result['time_to_optimum']:.2f}s ({result['time_to_optimum'] / rounds:.2f}s/round)")
 
@@ -170,7 +175,10 @@ def print_arm_detail(idx: int, result: Dict[str, Any], is_baseline: bool):
     print(f"   VALU shifted: {json_data.get('valu_shifted', 0)} ops")
     print(f"   Budget exceeded: {json_data.get('budget_exceeded', False)}")
     if json_data.get("lb_cycles") is not None:
-        print(f"   Lower bound cycles (this emission): {json_data['lb_cycles']}")
+        if bound:
+            print(f"   Lower bound cycles (scope {bound[1]}): {bound[0]}")
+        else:
+            print("   Solver bound unverified (missing scope provenance)")
 
     # Liveness analysis
     if "liveness_curve" in json_data:
@@ -275,7 +283,7 @@ def print_comparison(results: List[Dict[str, Any]]):
             indicator = "better" if better else ("worse" if diff > 0 else "same")
             print(f"  Makespan: {b_makespan} -> {r_makespan} ({diff:+d} cycles, {pct:+.1f}%, {indicator})")
         elif b_makespan is not None:
-            print(f"  Makespan: {b_makespan} -> -- ({r.get('solver_status', '?')})")
+            print(f"  Makespan: {b_makespan} -> -- ({arm_proof(r)[0]})")
         elif r_makespan is not None:
             print(f"  Makespan: -- -> {r_makespan}")
 
@@ -358,7 +366,7 @@ def print_summary_table(results: List[Dict[str, Any]]):
     for i, r in enumerate(results):
         name = r["arm_name"]
         makespan = r.get("makespan")
-        status = r.get("solver_status", "?")
+        status = arm_proof(r)[0]
         solve = r.get("solve_time_secs")
         json_data = r.get("json_data") or {}
         peak = json_data.get("peak_live_words", "")

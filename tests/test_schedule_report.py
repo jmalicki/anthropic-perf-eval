@@ -209,6 +209,32 @@ def test_cpsat_bound_is_labelled_as_emission_scoped(cpsat):
     assert "CP-SAT bound for this emission (lb_cycles)" in sr.format_report(rep)
 
 
+@pytest.mark.parametrize(
+    "scope, label",
+    [
+        ("greedy_alap_restricted", "the greedy-ALAP-restricted search"),
+        ("declared_symmetry_restricted", "the declared-symmetry-restricted search"),
+        (
+            "greedy_alap_and_declared_symmetry_restricted",
+            "the search restricted by both greedy ALAP and declared symmetry",
+        ),
+        ("local_window", "the local scheduling window"),
+        ("local_window_greedy_alap_restricted", "the local window with greedy ALAP deadlines"),
+        ("emission", "the recorded model with unspecified scope"),
+        (None, "the recorded model with unspecified scope"),
+    ],
+)
+def test_schedule_report_preserves_restricted_bound_scope(greedy, scope, label):
+    sched, _ = greedy
+    sched = {**sched, "lb_cycles": sched["total_cycles"]}
+    if scope is not None:
+        sched["lb_scope"] = scope
+    report = sr.format_report(sr.analyze(sched))
+    assert f"CP-SAT bound for {label} (lb_cycles)" in report
+    assert "CP-SAT bound for this emission" not in report
+    assert "proof unverified" in report and "optimal within that scope" not in report
+
+
 @pytest.mark.parametrize("fixture", ["greedy", pytest.param("cpsat", marks=pytest.mark.deep)])
 def test_scratch_usage_is_between_liveness_and_pool_bound(fixture, request):
     """The allocator uses at least the per-cycle peak of 8*vectors + scalars (no layout can do
