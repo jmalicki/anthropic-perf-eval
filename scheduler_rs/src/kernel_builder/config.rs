@@ -1955,7 +1955,7 @@ impl ProblemSpec {
                 return Err(format!("packet anchor bank at depth {} needs leading half or descendant anchors", record.depth));
             };
             if anchor.per_descendant {
-                let table = record.table(self.batch_size);
+                let table = self.packet_table(record);
                 if table.region != MemRegion::Indices || record.shared.is_some() || record.bilinear.is_some()
                     || record.terminal_two_hop || table.read_end().checked_add(2).is_none_or(|end| end > self.batch_size)
                 {
