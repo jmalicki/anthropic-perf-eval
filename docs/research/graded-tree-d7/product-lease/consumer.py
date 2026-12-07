@@ -418,6 +418,8 @@ def compact(tape):
 
 
 def main():
+    if not __debug__:
+        raise SystemExit("The physical consumer checks require Python assertions. Disable optimized mode.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("audit", type=Path)
