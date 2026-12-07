@@ -12,13 +12,15 @@ The tighter source window is independently checked. A 64-word Indices fixture pe
 
 These are ordinary compiler builds with the same packet layout and bank users in each pair. The two small fixtures keep their shared child/continuation bank. The full 16-round fixtures use the separate bank leases from the parent study. Each emitted tape passes physical dataflow and three full-width reference and frame profiles per ABI.
 
-| Case | Routed groups | Shifted-load cycles | View cycles | Shifted LOAD | View LOAD | View peak scratch |
+| Case | Routed groups | Shifted-load bundle positions | View bundle positions | Shifted LOAD | View LOAD | View peak scratch |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Raw Tree continuation | 2 | 400 | 386 | 382 | 366 | 862 |
 | Anchored packet continuation | 2 | 641 | 628 | 628 | 612 | 1,304 |
 | Full shared-alignment layout | 2 | 1,025 | 1,018 | 1,964 | 1,948 | 1,238 |
 | Full shared-alignment layout | 8 | 1,155 | 1,142 | 2,024 | 1,961 | 1,199 |
 | Full shared-alignment layout | 32 | Scratch allocation fails | 1,149 | — | 2,011 | 1,522 |
+
+In the two small fixtures, both arms have six empty bundles. The raw Tree control charges 394 cycles with shifted loads and 380 with source views. The anchored packet control charges 635 and 622 cycles, respectively. The full tapes have no empty bundles, so their charged cycles equal their bundle counts.
 
 The eight-group arm removes 64 shifted VLOADs and emits one additional unrelated LOAD through scheduling and constant materialization. The 32-group view arm issues 59,669 arithmetic lanes, 489 FLOW and 1,215 STORE. Its shifted-load predecessor attempted 3,778 live scratch words. The unrouted full fallback remains executable at 1,018 cycles. None of these calendars approaches the public 861 on a matched whole-program source.
 
