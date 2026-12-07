@@ -1,0 +1,21 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "model_sha256": "cf9f01233c9b76a6f691bb27bfcda11f367bb8de5ab6ef961d9d18e58e02c4ec",
+  "target": 882,
+  "tested_shifts": 905,
+  "selected_optional_vectors": 0,
+  "compulsory_alu_total": 10479,
+  "compulsory_alu_first_seven": 16,
+  "compulsory_alu_after_first_seven": 10463,
+  "middle_alu_slots": 10464,
+  "drain_alu_slots_under_equality": 0,
+  "middle_alu_slack_for_noncore": 1,
+  "known_selected_noncore_alu": [],
+  "known_selected_noncore_alu_not_issued_before_seven": 0,
+  "noncore_alu_issues_with_absent_mode_guards": 0,
+  "known_disabled_noncore_alu_issues": 3,
+  "specific_mode_assignment_passes_this_alu_count_check": true,
+  "original_schedule_extension_checked": false,
+  "early_issue_clock_count": 66,
+  "early_issue_guard_count": 26
+}

@@ -174,7 +174,8 @@ mod tests {
                 assert!(splat.lanes.iter().any(|&(e, _)| e == engine));
             }
             assert_eq!(splat.lanes.iter().map(|&(_, cycle)| cycle).max(), Some(2));
-            assert!(ctx.ops.iter().all(|op| op.dest != Some(literal)));
+            let root = ctx.ops.iter().find(|op| op.dest == Some(literal)).expect("ordered scalar must remain");
+            assert!(root.dep_ids.contains(&delay));
             ctx.run_pass(&AssignAddressesPass).unwrap();
             ctx.run_pass(&LowerToOpsPass).unwrap();
             let mut bundles = vec![BTreeMap::<&str, Vec<Vec<serde_json::Value>>>::new(); expected];

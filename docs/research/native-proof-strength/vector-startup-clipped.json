@@ -1,0 +1,1 @@
+{"source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7", "horizon": 882, "width": 4, "minimum_core_vectors": 15, "exact_one_source_rows": [235422, 235443, 235483], "variables": 2663, "constraints": 6806, "status": "INFEASIBLE", "deterministic_budget": 4.0, "deterministic_time": 0.5504940266003082, "branches": 34747, "conflicts": 381}

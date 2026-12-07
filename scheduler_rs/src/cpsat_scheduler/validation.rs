@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use super::cse_groups::{CseGroup, CseGroupResult};
+use super::cse_groups::CseGroupResult;
 use super::op_times::ScheduledTimes;
 use crate::types::{ConstChoiceEncoding, Engine, MachineConfig, Opcode, SelectChoiceEncoding, SsaOp, VLEN};
 
@@ -721,7 +721,8 @@ pub(crate) fn verify_memory_precedence(ops: &[SsaOp], cycle_assignments: &[i32])
 #[cfg(feature = "cpsat")]
 pub(crate) fn verify_cse_sub_precedence(
     ops: &[SsaOp],
-    groups: &[CseGroup],
+    producers: &[Vec<usize>],
+    live_in_ready: &[i32],
     results: &[CseGroupResult],
     cycle_assignments: &[i32],
     shifted_ops: &HashSet<usize>,
@@ -729,21 +730,24 @@ pub(crate) fn verify_cse_sub_precedence(
     select_choice_encoding: &HashMap<usize, SelectChoiceEncoding>,
 ) {
     let times = ScheduledTimes::new(ops, cycle_assignments, shifted_ops, shifted_alu_cycles, select_choice_encoding);
-    for (g, (group, res)) in groups.iter().zip(results.iter()).enumerate() {
+    for (g, (inputs, res)) in producers.iter().zip(results).enumerate() {
         if !res.sub_active {
             continue;
         }
-        for (name, producer_idx) in [("true_val", group.producer_true_idx), ("false_val", group.producer_false_idx)] {
-            let Some(idx) = producer_idx else {
-                continue;
-            };
+        assert!(
+            res.sub_cycle >= live_in_ready[g],
+            "BUG: CSE group {} shared SUB at cycle {} reads a live-in first ready at cycle {}",
+            g,
+            res.sub_cycle,
+            live_in_ready[g],
+        );
+        for &idx in inputs {
             let visible = times.visible(idx);
             assert!(
                 res.sub_cycle >= visible,
-                "BUG: CSE group {} shared SUB at cycle {} reads {} from op id={}, result visible at cycle {}",
+                "BUG: CSE group {} shared SUB at cycle {} reads op id={}, result visible at cycle {}",
                 g,
                 res.sub_cycle,
-                name,
                 ops[idx].id,
                 visible
             );

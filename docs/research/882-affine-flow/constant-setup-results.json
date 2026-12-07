@@ -1,0 +1,193 @@
+{
+  "auto": {
+    "parent_sha256": "0d2cf43ddb60e7bb25d4dcec57f9fc1ef4af12adfce743efdc2f68db6f5cab6e",
+    "result_sha256": "46db7878329fe29afcc94abff0f6283fc02bf3b7f2eca2dfcec8aba19ae89f6c",
+    "candidate_count": 2,
+    "chosen": {
+      "goal": [
+        3,
+        "valu",
+        [
+          "multiply_add",
+          1489,
+          1489,
+          57,
+          1528
+        ]
+      ],
+      "mode": "scalar-lanes",
+      "removed": [
+        [
+          2,
+          "valu",
+          [
+            "-",
+            1489,
+            1528,
+            33
+          ]
+        ],
+        [
+          3,
+          "valu",
+          [
+            "multiply_add",
+            1489,
+            1489,
+            57,
+            1528
+          ]
+        ]
+      ],
+      "inserted": [
+        [
+          1,
+          "alu",
+          [
+            "-",
+            1489,
+            4,
+            1
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            "-",
+            1490,
+            4,
+            1
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            "-",
+            1491,
+            4,
+            1
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            "-",
+            1492,
+            4,
+            1
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            "-",
+            1493,
+            4,
+            1
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            "-",
+            1494,
+            4,
+            1
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            "-",
+            1495,
+            4,
+            1
+          ]
+        ],
+        [
+          1,
+          "alu",
+          [
+            "-",
+            1496,
+            4,
+            1
+          ]
+        ]
+      ],
+      "lanes_saved": 8
+    },
+    "rejected": []
+  },
+  "splat": {
+    "parent_sha256": "0d2cf43ddb60e7bb25d4dcec57f9fc1ef4af12adfce743efdc2f68db6f5cab6e",
+    "result_sha256": "83f33a0e1e7a0d47fa864a58924be9f69cfeb0fa339661f2ffd648ff14b9f122",
+    "candidate_count": 1,
+    "chosen": {
+      "goal": [
+        3,
+        "valu",
+        [
+          "multiply_add",
+          1489,
+          1489,
+          57,
+          1528
+        ]
+      ],
+      "mode": "scalar-and-broadcast",
+      "removed": [
+        [
+          2,
+          "valu",
+          [
+            "-",
+            1489,
+            1528,
+            33
+          ]
+        ],
+        [
+          3,
+          "valu",
+          [
+            "multiply_add",
+            1489,
+            1489,
+            57,
+            1528
+          ]
+        ]
+      ],
+      "inserted": [
+        [
+          1,
+          "alu",
+          [
+            "-",
+            1489,
+            4,
+            1
+          ]
+        ],
+        [
+          2,
+          "valu",
+          [
+            "vbroadcast",
+            1489,
+            1489
+          ]
+        ]
+      ],
+      "lanes_saved": 7
+    },
+    "rejected": []
+  }
+}

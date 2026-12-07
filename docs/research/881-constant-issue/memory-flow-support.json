@@ -1,0 +1,57 @@
+{
+  "instruction_sha256": "b7a87c948961d47829f6904c09d2f95417409a5ce4c93fc16314921af721996e",
+  "stores": [
+    1176,
+    1204,
+    1220,
+    1261,
+    1262,
+    1291,
+    1292,
+    1357
+  ],
+  "loads": [
+    2185,
+    16084
+  ],
+  "child_parent_table": {
+    "first_index_offset": 120,
+    "first_parent": 127,
+    "records": 128,
+    "xor": 3042594569
+  },
+  "witnesses": [
+    {"seed": 9, "store": 1176, "load": 2185, "lane": 0, "header_words": 7},
+    {"seed": 9, "store": 1220, "load": 2185, "lane": 2, "header_words": 7},
+    {"seed": 22, "store": 1261, "load": 2185, "lane": 1, "header_words": 7},
+    {"seed": 33, "store": 1291, "load": 2185, "lane": 1, "header_words": 7},
+    {"seed": 68, "store": 1357, "load": 2185, "lane": 0, "header_words": 7},
+    {"seed": 78, "store": 1292, "load": 2185, "lane": 1, "header_words": 7},
+    {"seed": 121, "store": 1204, "load": 2185, "lane": 0, "header_words": 7},
+    {"seed": 134, "store": 1262, "load": 2185, "lane": 0, "header_words": 7},
+    {"seed": 0, "store": 1220, "load": 16084, "lane": 0, "header_words": 7},
+    {"seed": 3, "store": 1291, "load": 16084, "lane": 0, "header_words": 7},
+    {"seed": 3, "store": 1261, "load": 16084, "lane": 2, "header_words": 7},
+    {"seed": 7, "store": 1357, "load": 16084, "lane": 0, "header_words": 7},
+    {"seed": 25, "store": 1262, "load": 16084, "lane": 1, "header_words": 7},
+    {"seed": 37, "store": 1204, "load": 16084, "lane": 0, "header_words": 7},
+    {"seed": 45, "store": 1292, "load": 16084, "lane": 0, "header_words": 7},
+    {"seed": 132, "store": 1176, "load": 16084, "lane": 0, "header_words": 7},
+    {"seed": 9, "store": 1176, "load": 2185, "lane": 0, "header_words": 8},
+    {"seed": 9, "store": 1220, "load": 2185, "lane": 2, "header_words": 8},
+    {"seed": 22, "store": 1261, "load": 2185, "lane": 1, "header_words": 8},
+    {"seed": 33, "store": 1291, "load": 2185, "lane": 1, "header_words": 8},
+    {"seed": 68, "store": 1357, "load": 2185, "lane": 0, "header_words": 8},
+    {"seed": 78, "store": 1292, "load": 2185, "lane": 1, "header_words": 8},
+    {"seed": 121, "store": 1204, "load": 2185, "lane": 0, "header_words": 8},
+    {"seed": 134, "store": 1262, "load": 2185, "lane": 0, "header_words": 8},
+    {"seed": 0, "store": 1220, "load": 16084, "lane": 0, "header_words": 8},
+    {"seed": 3, "store": 1291, "load": 16084, "lane": 0, "header_words": 8},
+    {"seed": 3, "store": 1261, "load": 16084, "lane": 2, "header_words": 8},
+    {"seed": 7, "store": 1357, "load": 16084, "lane": 0, "header_words": 8},
+    {"seed": 25, "store": 1262, "load": 16084, "lane": 1, "header_words": 8},
+    {"seed": 37, "store": 1204, "load": 16084, "lane": 0, "header_words": 8},
+    {"seed": 45, "store": 1292, "load": 16084, "lane": 0, "header_words": 8},
+    {"seed": 132, "store": 1176, "load": 16084, "lane": 0, "header_words": 8}
+  ]
+}

@@ -77,6 +77,49 @@ pub struct CseGroup {
     pub sub_temp_vreg: VReg,
 }
 
+#[cfg(feature = "cpsat")]
+impl CseGroup {
+    /// Resolve both vector operands to all local definitions of their scratch words.
+    /// An assembled vector has one scalar definition per lane, and a segment live-in
+    /// may have no local definition.
+    pub(crate) fn input_producers(
+        &self,
+        definitions: &HashMap<VReg, usize>,
+        aliases: &crate::kernel_builder::round_budget::ScratchAliases,
+    ) -> Vec<usize> {
+        let mut producers: Vec<_> = [&self.true_val, &self.false_val]
+            .into_iter()
+            .flat_map(|value| aliases.resolve(value))
+            .filter_map(|owner| definitions.get(owner).copied())
+            .collect();
+        producers.sort_unstable();
+        producers.dedup();
+        producers
+    }
+}
+
+/// Project shared SUB indices to a rewritten SSA order. Group order and
+/// temporary VRegs identify the corresponding solver results.
+pub(crate) fn remap_cse_indices(groups: &mut Vec<CseGroup>, old_to_new: &[Option<usize>]) -> Result<(), String> {
+    let remap = |old: usize| {
+        old_to_new
+            .get(old)
+            .copied()
+            .flatten()
+            .ok_or_else(|| format!("shared SUB references removed SSA op at index {old}"))
+    };
+    let mut remapped = groups.clone();
+    for group in &mut remapped {
+        for index in &mut group.consumer_indices {
+            *index = remap(*index)?;
+        }
+        group.producer_true_idx = group.producer_true_idx.map(remap).transpose()?;
+        group.producer_false_idx = group.producer_false_idx.map(remap).transpose()?;
+    }
+    *groups = remapped;
+    Ok(())
+}
+
 /// Result from CP-SAT for one CSE group (Phase A: no sub_shift).
 #[derive(Debug, Clone, Default)]
 pub struct CseGroupResult {
@@ -139,7 +182,7 @@ pub fn build_cse_groups(ops: &[SsaOp]) -> Vec<CseGroup> {
         if complex_phi {
             eprintln!(
                 "CSE group (true_val={:?}, false_val={:?}): operands have multiple producers or no single def (multi-def/phi); \
-                 tagging as complex-phi, using conservative dependency handling",
+                 resolving their scratch-lane producers in the model",
                 true_val, false_val
             );
         }

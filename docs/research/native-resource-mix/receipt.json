@@ -1,0 +1,325 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "makespan_upper": 882,
+  "hint_makespan": 883,
+  "arithmetic_floor": 52655,
+  "exact_engine_rows": {
+    "cumul_alu": {
+      "offset": 3239,
+      "capacity": 12,
+      "count_terms": [
+        {
+          "family": "const_choice_enc_",
+          "coefficient": 1,
+          "count": 3
+        },
+        {
+          "family": "shift_",
+          "coefficient": 8,
+          "count": 3816
+        }
+      ],
+      "deadlines_requiring_guard_disjunction": 0
+    },
+    "cumul_valu": {
+      "offset": 6177,
+      "capacity": 6,
+      "count_terms": [
+        {
+          "family": "cse_sub_active_",
+          "coefficient": 1,
+          "count": 67
+        },
+        {
+          "family": "select_choice_",
+          "coefficient": 1,
+          "count": 256
+        },
+        {
+          "family": "shift_",
+          "coefficient": -1,
+          "count": 3816
+        }
+      ],
+      "deadlines_requiring_guard_disjunction": 67
+    },
+    "cumul_flow": {
+      "offset": 849,
+      "capacity": 1,
+      "count_terms": [
+        {
+          "family": "const_choice_",
+          "coefficient": 1,
+          "count": 30
+        },
+        {
+          "family": "const_choice_enc_",
+          "coefficient": 1,
+          "count": 3
+        },
+        {
+          "family": "select_choice_",
+          "coefficient": -1,
+          "count": 256
+        }
+      ],
+      "deadlines_requiring_guard_disjunction": 0
+    },
+    "cumul_load": {
+      "offset": 1664,
+      "capacity": 2,
+      "count_terms": [
+        {
+          "family": "const_choice_",
+          "coefficient": -1,
+          "count": 30
+        },
+        {
+          "family": "const_choice_enc_",
+          "coefficient": 1,
+          "count": 3
+        }
+      ],
+      "deadlines_requiring_guard_disjunction": 0
+    },
+    "cumul_store": {
+      "offset": 95,
+      "capacity": 2,
+      "count_terms": [],
+      "deadlines_requiring_guard_disjunction": 0
+    }
+  },
+  "unbalanced_arithmetic_guards_by_penalty": {
+    "1": 3,
+    "8": 323
+  },
+  "hint_choice_arithmetic": 52655,
+  "close_selected_precedences": true,
+  "engines": {
+    "cumul_alu": {
+      "issues": 10471,
+      "available": 10584,
+      "window_projection_feasible": true,
+      "tightest_window": [
+        0,
+        1
+      ],
+      "contained": 0,
+      "capacity_slack": 12,
+      "overloaded_windows": 0,
+      "witness_sha256": "29d19da2b3ca534e74aa8747817de4d5f26e41ded6224cda4126d020e9cb6a11"
+    },
+    "cumul_valu": {
+      "issues": 5273,
+      "available": 5292,
+      "window_projection_feasible": true,
+      "tightest_window": [
+        0,
+        1
+      ],
+      "contained": 0,
+      "capacity_slack": 6,
+      "overloaded_windows": 0,
+      "witness_sha256": "8c9f2d838ef4c9946972c0c904473ccc02ccffedb89e0ed9afb344529b3a4e06"
+    },
+    "cumul_flow": {
+      "issues": 861,
+      "available": 882,
+      "window_projection_feasible": true,
+      "tightest_window": [
+        0,
+        1
+      ],
+      "contained": 0,
+      "capacity_slack": 1,
+      "overloaded_windows": 0,
+      "witness_sha256": "551d76b2e1159b6cfb8617ca5bf88c447f1b68bdef0af038d4bb288bfbc882e3"
+    },
+    "cumul_load": {
+      "issues": 1655,
+      "available": 1764,
+      "window_projection_feasible": true,
+      "tightest_window": [
+        0,
+        1
+      ],
+      "contained": 0,
+      "capacity_slack": 2,
+      "overloaded_windows": 0,
+      "witness_sha256": "808957d8fb5d5efa0bde5cdfbab030578423b90cce136e8e9a3ce889767b7efd"
+    },
+    "cumul_store": {
+      "issues": 95,
+      "available": 1764,
+      "window_projection_feasible": true,
+      "tightest_window": [
+        0,
+        1
+      ],
+      "contained": 0,
+      "capacity_slack": 2,
+      "overloaded_windows": 0,
+      "witness_sha256": "396d5acc3c2f4a45b8d359d2a994f3564182f80670085b9a71d44af491356c81"
+    }
+  },
+  "other_horizons": {
+    "880": {
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "makespan_upper": 880,
+      "hint_makespan": 883,
+      "arithmetic_floor": 52655,
+      "unbalanced_arithmetic_guards_by_penalty": {
+        "1": 3,
+        "8": 323
+      },
+      "hint_choice_arithmetic": 52655,
+      "close_selected_precedences": true,
+      "engines": {
+        "cumul_alu": {
+          "issues": 10471,
+          "available": 10560,
+          "window_projection_feasible": true,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "contained": 0,
+          "capacity_slack": 12,
+          "overloaded_windows": 0,
+          "witness_sha256": "29d19da2b3ca534e74aa8747817de4d5f26e41ded6224cda4126d020e9cb6a11"
+        },
+        "cumul_valu": {
+          "issues": 5273,
+          "available": 5280,
+          "window_projection_feasible": false,
+          "tightest_window": [
+            1,
+            879
+          ],
+          "contained": 5272,
+          "capacity_slack": -4,
+          "overloaded_windows": 1
+        },
+        "cumul_flow": {
+          "issues": 861,
+          "available": 880,
+          "window_projection_feasible": true,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "contained": 0,
+          "capacity_slack": 1,
+          "overloaded_windows": 0,
+          "witness_sha256": "551d76b2e1159b6cfb8617ca5bf88c447f1b68bdef0af038d4bb288bfbc882e3"
+        },
+        "cumul_load": {
+          "issues": 1655,
+          "available": 1760,
+          "window_projection_feasible": true,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "contained": 0,
+          "capacity_slack": 2,
+          "overloaded_windows": 0,
+          "witness_sha256": "808957d8fb5d5efa0bde5cdfbab030578423b90cce136e8e9a3ce889767b7efd"
+        },
+        "cumul_store": {
+          "issues": 95,
+          "available": 1760,
+          "window_projection_feasible": true,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "contained": 0,
+          "capacity_slack": 2,
+          "overloaded_windows": 0,
+          "witness_sha256": "396d5acc3c2f4a45b8d359d2a994f3564182f80670085b9a71d44af491356c81"
+        }
+      }
+    },
+    "881": {
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "makespan_upper": 881,
+      "hint_makespan": 883,
+      "arithmetic_floor": 52655,
+      "unbalanced_arithmetic_guards_by_penalty": {
+        "1": 3,
+        "8": 323
+      },
+      "hint_choice_arithmetic": 52655,
+      "close_selected_precedences": true,
+      "engines": {
+        "cumul_alu": {
+          "issues": 10471,
+          "available": 10572,
+          "window_projection_feasible": true,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "contained": 0,
+          "capacity_slack": 12,
+          "overloaded_windows": 0,
+          "witness_sha256": "29d19da2b3ca534e74aa8747817de4d5f26e41ded6224cda4126d020e9cb6a11"
+        },
+        "cumul_valu": {
+          "issues": 5273,
+          "available": 5286,
+          "window_projection_feasible": true,
+          "tightest_window": [
+            1,
+            880
+          ],
+          "contained": 5272,
+          "capacity_slack": 2,
+          "overloaded_windows": 0,
+          "witness_sha256": "8c9f2d838ef4c9946972c0c904473ccc02ccffedb89e0ed9afb344529b3a4e06"
+        },
+        "cumul_flow": {
+          "issues": 861,
+          "available": 881,
+          "window_projection_feasible": true,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "contained": 0,
+          "capacity_slack": 1,
+          "overloaded_windows": 0,
+          "witness_sha256": "551d76b2e1159b6cfb8617ca5bf88c447f1b68bdef0af038d4bb288bfbc882e3"
+        },
+        "cumul_load": {
+          "issues": 1655,
+          "available": 1762,
+          "window_projection_feasible": true,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "contained": 0,
+          "capacity_slack": 2,
+          "overloaded_windows": 0,
+          "witness_sha256": "808957d8fb5d5efa0bde5cdfbab030578423b90cce136e8e9a3ce889767b7efd"
+        },
+        "cumul_store": {
+          "issues": 95,
+          "available": 1762,
+          "window_projection_feasible": true,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "contained": 0,
+          "capacity_slack": 2,
+          "overloaded_windows": 0,
+          "witness_sha256": "396d5acc3c2f4a45b8d359d2a994f3564182f80670085b9a71d44af491356c81"
+        }
+      }
+    }
+  },
+  "unrestricted_strengthened_sha256": "3dc9d10ce65c9773bda28c6b9222270cc3e94ad756dcb5b3f83029b2bd7b08ec"
+}
