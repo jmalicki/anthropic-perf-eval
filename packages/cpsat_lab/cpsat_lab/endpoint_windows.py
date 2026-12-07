@@ -20,6 +20,8 @@ def supported(graph, capacities):
 
 
 def weighted_paths(graph, capacities, *, max_relaxations=250_000):
+    if type(max_relaxations) is not int or max_relaxations < 0:
+        raise ValueError("expected a nonnegative integer relaxation limit")
     if len(graph.edges) > max_relaxations or not supported(graph, capacities):
         return None
     incoming = defaultdict(dict)
@@ -45,8 +47,11 @@ def prune_endpoints(
     probe. The independent proof checker starts from the graph's full horizon
     windows, so archived proofs should start there as well.
     """
-    if len(low) != graph.n or len(high) != graph.n or min(max_probes, max_probe_jobs, max_relaxations) < 0:
-        raise ValueError("invalid issue windows or probe budget")
+    limits = (max_probes, max_probe_jobs, max_relaxations)
+    if any(type(limit) is not int or limit < 0 for limit in limits):
+        raise ValueError("expected nonnegative integer work limits")
+    if len(low) != graph.n or len(high) != graph.n:
+        raise ValueError("invalid issue windows")
     if any(type(t) is not int or t < 0 for t in low) or any(type(t) is not int for t in high):
         raise ValueError("expected integer issue windows")
     lo, hi = list(low), list(high)

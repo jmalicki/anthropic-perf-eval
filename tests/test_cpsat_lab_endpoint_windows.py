@@ -69,3 +69,6 @@ def test_budget_returns_only_replayed_domains_and_backward_edges_are_rejected():
     cyclic = original | {"edges": [*original["edges"], ["release shipment", "crate red", 0]]}
     with pytest.raises(ValueError, match="forward edges"):
         diagnose_endpoint_windows(cyclic)
+    for name, invalid in (("max_probes", 0.5), ("max_probe_jobs", True), ("max_relaxations", -1)):
+        with pytest.raises(ValueError, match="nonnegative integer"):
+            diagnose_endpoint_windows(original, **{name: invalid})
