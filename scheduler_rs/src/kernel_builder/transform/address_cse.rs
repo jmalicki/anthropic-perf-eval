@@ -175,7 +175,7 @@ pub(crate) fn apply_address_cse(program: SsaProgram, layout: MemoryLayout) -> Re
             return Ok((program, report));
         }
     }
-    let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    let facts = ValueFacts::compute_for_address_cse(&graph, program.zero_vreg, &layout);
     let protected = protected_registers(&program);
     let assembled_lanes: HashSet<_> = program
         .vector_group_lanes

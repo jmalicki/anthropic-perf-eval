@@ -413,6 +413,21 @@ impl ValueFacts {
     /// # Returns
     /// The facts.
     pub fn compute(graph: &SsaGraph, zero: Option<VReg>, layout: &MemoryLayout, assumptions: &[Assumption]) -> Self {
+        Self::compute_inner(graph, zero, layout, assumptions, false)
+    }
+
+    /// Late address CSE runs after pointer increments have been lowered to FLOW.
+    pub(super) fn compute_for_address_cse(graph: &SsaGraph, zero: Option<VReg>, layout: &MemoryLayout) -> Self {
+        Self::compute_inner(graph, zero, layout, &[], true)
+    }
+
+    fn compute_inner(
+        graph: &SsaGraph,
+        zero: Option<VReg>,
+        layout: &MemoryLayout,
+        assumptions: &[Assumption],
+        immediate_addresses: bool,
+    ) -> Self {
         let n = graph.ops.len();
         let mut facts = Self::empty(n, zero);
         let initial_zero = assumptions.contains(&Assumption::InitialIndicesZero);
@@ -424,7 +439,7 @@ impl ValueFacts {
             let (value, assumed) = facts.evaluate(graph, op, layout, initial_zero && !stored);
             facts.known[i] = value.map(|v| v & MASK);
             facts.assumed[i] = value.is_some() && assumed;
-            facts.addresses[i] = facts.address_of(graph, op, header_clobbered);
+            facts.addresses[i] = facts.address_of(graph, op, header_clobbered, immediate_addresses);
             facts.header_vload[i] = !header_clobbered
                 && op.opcode == Opcode::Vload
                 && op.mem_loc == Some(MemLocation::block(MemRegion::Header, 0, 8))
@@ -556,7 +571,13 @@ impl ValueFacts {
 
     /// The address op `op`'s result holds, from the addresses and constants of the ops before
     /// it (memoised per op by `compute`, so add chains cost linear time).
-    fn address_of(&self, graph: &SsaGraph, op: &SsaOp, header_clobbered: bool) -> Option<Address> {
+    fn address_of(
+        &self,
+        graph: &SsaGraph,
+        op: &SsaOp,
+        header_clobbered: bool,
+        immediate_addresses: bool,
+    ) -> Option<Address> {
         let dest = op.dest?;
         if !dest.is_scalar() || graph.is_redefined(dest) {
             return None;
@@ -583,7 +604,7 @@ impl ValueFacts {
                 }
                 None
             }
-            (Engine::Flow, Opcode::AddImm) => {
+            (Engine::Flow, Opcode::AddImm) if immediate_addresses => {
                 let [Operand::VReg(src), Operand::Imm(offset)] = op.srcs.as_slice() else {
                     return None;
                 };
