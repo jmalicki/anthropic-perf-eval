@@ -26,7 +26,20 @@ A reduced program uses an independently needed vector 9 for a scalar result. The
 | Cold | 6 / 5 | 7 / 4 |
 | Longer vector tail | 8 / 5 | 8 / 4 |
 
-Each native solve reaches its makespan bound with one worker, seed zero, and a one-unit deterministic budget. All four runs consume less than 0.000008 deterministic units. The flag forces eligible reuse. A joint CP choice between issuing the scalar and reusing its lane is outside this experiment. [Reduced native receipts](reduced.txt)
+Each native solve reaches its makespan bound with one worker, seed zero, and a one-unit deterministic budget. All four runs consume less than 0.000008 deterministic units. [Reduced native receipts](reduced.txt)
+
+### Open choice
+
+The reduced native scheduler offers one group with two implementations. The first issues the scalar LOAD and its original consumers. The second has the same ALU consumers read the existing vector lane. The resident implementation issues neither a literal LOAD nor a scalar copy. The allocator lowers the chosen graph and all six configurations pass whole-memory replay.
+
+| Workload | Original cycles / LOAD | Forced reuse cycles / LOAD | Open cycles / LOAD | Open choice |
+|---|---:|---:|---:|---|
+| Cold | 6 / 5 | 7 / 4 | 6 / 5 | Scalar LOAD |
+| In-place update of eight gathered words | 11 / 17 | 10 / 16 | 10 / 16 | Live vector lane |
+
+The update reads eight input words, adds the shared bias to each, and writes them back. It also stores the independently needed vector. Every LOAD has at least two issues following it on a path to an observed STORE. Therefore 16 LOADs require at least eight two-port ticks plus two tail ticks, and 17 require nine plus two. The open solve sees the common projected LOAD row and proves the ten-cycle bound. All arms use the same one-worker, seed-zero, makespan-only configuration with a one-unit deterministic budget and the projected head/tail floor enabled. The open update uses 0.443048 deterministic units. [Open native receipts](open.txt)
+
+The production flag forces eligible reuse. The open test uses plain scalar LOADs and independent scalar ALU consumers, with both forms present in one CP model. Offering all full-kernel literal menus and their existing solver choices together remains separate work.
 
 ## Reproduction
 

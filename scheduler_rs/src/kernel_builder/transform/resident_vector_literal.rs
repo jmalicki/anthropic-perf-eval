@@ -323,4 +323,211 @@ mod tests {
             assert_eq!(load_counts[0], load_counts[1] + 1);
         }
     }
+    #[cfg(feature = "cpsat")]
+    fn load_bound_fixture() -> SsaProgram {
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let mut addresses = vec![zero];
+        addresses.extend((1..=8).map(|word| emit.emit_const_force(word)));
+        // The observed vector depends on the output address as a number.
+        // Even that address LOAD therefore has an arithmetic tail before STORE.
+        let ones = emit.emit_vbroadcast(addresses[1]);
+        let eights = emit.emit_vbroadcast(addresses[8]);
+        let uniform_nine = emit.emit_fma(ones, eights, ones);
+        let literal = emit.emit_const_force(9);
+        let updates: Vec<_> = addresses[..8]
+            .iter()
+            .enumerate()
+            .map(|(word, &address)| {
+                let location = MemLocation::word(MemRegion::Values, word as i64);
+                emit.set_next_mem_loc(location);
+                let value = emit.emit_load(address);
+                emit.emit_alu(Opcode::Add, value, literal)
+            })
+            .collect();
+        for (word, (&address, updated)) in addresses[..8].iter().zip(updates).enumerate() {
+            emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, word as i64));
+            emit.emit_store(address, updated);
+        }
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 8, VLEN as u32));
+        emit.emit_vstore(addresses[8], uniform_nine);
+        SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: emit.zero_vreg,
+            vector_group_lanes: emit.vector_group_lanes,
+        }
+    }
+
+    /// Put the two forms of the affected consumers into one native choice.
+    ///
+    /// Both arms execute each original ALU user once. The resident arm
+    /// reads the lane directly and has no copy or literal issue. The small
+    /// fixtures have independent scalar users and a plain Const; choice
+    /// promotion and arbitrary interacting consumer groups are separate.
+    #[cfg(feature = "cpsat")]
+    fn open_control(program: &mut SsaProgram) -> crate::cpsat_scheduler::alt_groups::AltGroup {
+        use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+        use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
+        use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
+
+        let (edited, report) = apply(clone_program(program)).unwrap();
+        assert_eq!(report.n_sites(), 1);
+        let (literal, word) = program
+            .ops
+            .iter()
+            .find_map(|op| {
+                let dest = op.dest.filter(VReg::is_scalar)?;
+                (op.opcode == Opcode::Const && !edited.vreg_def.contains_key(&dest)).then_some((op.id, dest))
+            })
+            .unwrap();
+        program.vector_group_lanes = edited.vector_group_lanes.clone();
+        program.vreg_count = edited.vreg_count;
+        compute_ssa_dependencies(
+            &mut program.ops,
+            &program.vreg_def,
+            program.zero_vreg,
+            Some(&program.vector_group_lanes),
+        );
+        materialize_memory_dependencies(&mut program.ops).unwrap();
+        let edited_by_dest: BTreeMap<_, _> = edited.ops.iter().filter_map(|op| Some((op.dest?, op))).collect();
+        let mut inline = vec![literal];
+        let mut outputs = Vec::new();
+        let mut template = Vec::new();
+        let mut template_outputs = Vec::new();
+        let start_id = program.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        for user in program.ops.iter().filter(|op| op.reads().any(|operand| operand == word)) {
+            let dest = user.dest.unwrap();
+            assert_eq!(user.engine, Engine::Alu);
+            assert!(supported(user, dest) && user.mem_deps.is_empty());
+            assert!(!user.dep_ids.iter().any(|id| inline.contains(id) && *id != literal));
+            inline.push(user.id);
+            outputs.push(dest);
+            let fresh = VReg::scalar(program.vreg_count);
+            program.vreg_count += 1;
+            let mut replacement = user.clone();
+            replacement.id = start_id + template.len();
+            replacement.dest = Some(fresh);
+            replacement.srcs = edited_by_dest[&dest].srcs.clone();
+            template.push(replacement);
+            template_outputs.push(fresh);
+        }
+        compute_ssa_dependencies(
+            &mut template,
+            &program.vreg_def,
+            program.zero_vreg,
+            Some(&program.vector_group_lanes),
+        );
+        assert!(template.iter().all(|op| !op.dep_ids.contains(&literal)));
+        AltGroup {
+            inline_ops: inline,
+            outputs: outputs.clone(),
+            implementations: vec![
+                AltImpl { name: "literal".into(), ops: vec![], outputs },
+                AltImpl { name: "live-vector-lane".into(), ops: template, outputs: template_outputs },
+            ],
+            address_bindings: vec![],
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn open_native_choice_preserves_cold_and_wins_under_load_pressure() {
+        use crate::address_assign::{
+            assign_addresses, lower_ssa_ops, verify_no_address_conflicts, AddressAssignConfig,
+        };
+        use crate::cpsat_scheduler::alt_groups::apply_resolution;
+        use crate::cpsat_scheduler::{
+            schedule_ssa_cpsat, CpsatObjective, CpsatStatus, CpsatTuning, MakespanRows, SsaCpsatConfig, SsaCpsatHints,
+        };
+        use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
+
+        for (name, fixture, makespans, stock_loads, winner) in [
+            ("cold", fixture(false, false, false), [6, 7], 5, 0),
+            ("in-place-gather", load_bound_fixture(), [11, 10], 17, 1),
+        ] {
+            for (mode, fixed) in [("original", Some([0])), ("resident", Some([1])), ("open", None)] {
+                let mut program = clone_program(&fixture);
+                let groups = [open_control(&mut program)];
+                let cfg = SsaCpsatConfig {
+                    deterministic_time_limit: Some(1.0),
+                    force_zero_gap: true,
+                    verbose: false,
+                    tuning: CpsatTuning {
+                        objective: CpsatObjective::Makespan,
+                        makespan_rows: MakespanRows::Floor,
+                        workers: 1,
+                        random_seed: Some(0),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                let solution = schedule_ssa_cpsat(
+                    &program.ops,
+                    cfg,
+                    SsaCpsatHints {
+                        alt_groups: Some(&groups),
+                        fixed_alt_choices: fixed.as_ref().map(|v| v.as_slice()),
+                        vector_group_lanes: Some(&program.vector_group_lanes),
+                        zero_reserved: program.zero_vreg.is_some(),
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .unwrap()
+                .expect("a feasible native calendar");
+                let resolution = solution.alt_resolution.as_ref().unwrap();
+                let choice = fixed.map_or(winner, |v| v[0]);
+                assert_eq!(resolution.chosen, [choice]);
+                assert!(matches!(solution.status, CpsatStatus::Optimal));
+                assert_eq!(solution.makespan, makespans[choice]);
+                assert_eq!(solution.lb_cycles, Some(makespans[choice]));
+                apply_resolution(
+                    &mut program.ops,
+                    &mut program.vreg_def,
+                    &groups,
+                    Some(&program.vector_group_lanes),
+                    &solution.cycle_assignments,
+                    Some(resolution),
+                    &mut solution.schedule_constraints.clone(),
+                    &mut Vec::new(),
+                )
+                .unwrap();
+                Surgery::check_graph(&program, true).unwrap();
+                let fixed_vregs = program.zero_vreg.map(|zero| (zero, 0)).into_iter().collect();
+                let assignment = assign_addresses(
+                    &program.ops,
+                    &AddressAssignConfig {
+                        fixed_vregs,
+                        zero_vreg: program.zero_vreg,
+                        vector_group_lanes: program.vector_group_lanes.clone(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                assert!(!assignment.budget_exceeded);
+                assert!(verify_no_address_conflicts(&assignment.live_intervals, &assignment.vreg_to_addr).is_empty());
+                let tape = lower_ssa_ops(&program.ops, &assignment.vreg_to_addr).unwrap();
+                let load = tape.iter().filter(|op| op.engine == Engine::Load).count();
+                assert_eq!(load, stock_loads - choice);
+                for seed in [0u32, 1, 123, u32::MAX] {
+                    let mut initial = [0u32; 16];
+                    for (word, value) in initial.iter_mut().enumerate() {
+                        *value = seed.wrapping_add((word as u32).wrapping_mul(0xb55a4f09));
+                    }
+                    let mut expected = initial;
+                    interp::run(&fixture, &mut expected).unwrap();
+                    replay_lowered_fixture(&tape, &mut initial);
+                    assert_eq!(initial, expected);
+                }
+                eprintln!(
+                    "resident open fixture={name} arm={mode} choice={choice} cycles={} bound={} LOAD={load} scratch={} deterministic={}",
+                    solution.makespan, solution.lb_cycles.unwrap(), assignment.peak_live,
+                    solution.solve_stats.as_ref().unwrap().deterministic_time,
+                );
+            }
+        }
+    }
 }
