@@ -1913,6 +1913,10 @@ impl SsaTickTockKernelBuilder {
                 return Err(error);
             }
         };
+        if window_probe_spec.is_none() && ctx.ops.iter().any(|op| op.parallel_mux_choice) {
+            let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            crate::kernel_builder::transform::collected_field_select::offer_groups(&mut ctx, reserved);
+        }
         if cpsat_config.tuning.boolean_select_fma {
             if window_probe_spec.is_some() {
                 return Err(KernelBuilderError::Other(

@@ -333,6 +333,8 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_bank_limit": None,
     "packet_grandchild_bank_sites": None,
     "packet_grandchild_shared_sink": False,
+    "packet_bank_payload_select_groups": None,
+    "packet_bank_register_select_groups": None,
     "packet_grandchild_reload_banks": None,
     "packet_child_shared_bank_sites": None,
     "packet_child_dedicated_bank": False,
@@ -356,10 +358,10 @@ EMISSION_DEFAULTS = {
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
-                   "memory-forward", "loaded-address-field", "collected-field-select-delta", "collected-field-select-fma",
+                   "memory-forward", "loaded-address-field", "collected-field-select-delta", "parallel-mux-delta", "parallel-mux-fma", "collected-field-select-fma",
                    "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
-                   "vector-constants", "vector-constants-choice", "hash-tail-fold"]
+                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "observed-vload-lanes", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
+                   "compact-child-staging", "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
 _SITE_KEY = re.compile(r"r([0-9]+)\.g([0-9]+)")
@@ -540,7 +542,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
                             "standard, where the flag is an error). These rules assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail and early-select-bit applies the same identity to cached select predicates (proof: R19). "
                             "pure-cse reuses earlier equal pure computations. address-cse shares equal scalar addresses after "
-                            "memory lowering. late-pure-cse repeats discovery after deferred packet "
+                            "memory lowering. observed-vload-lanes omits memory edges affecting only proven dead VLOAD columns. late-pure-cse repeats discovery after deferred packet "
                             "addresses are installed. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
                             "with the stored SSA value. coalesce-loads: group adjacent scalar reads into an "
                             "in-bounds vector load when the memory version is unchanged. header-read: read the header pointers with one "
@@ -555,16 +557,17 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default. "
                             "memory-bank-select keeps qualifying vector selects under the conservative cost policy. "
                             "memory-bank-select-force-one materializes one qualifying site for experiments. "
+                            "snapshot-table routes one packed row of scalar selects through saved and restored Tree packets. "
                             "route-lanes-scratch-one writes one select's producer lanes directly into vector "
                             "scratch (or use --route-lane-sites to choose a subset). route-lanes-bank-one uses scalar stores into restored output words "
                             "followed by a vector reload. route-lanes-bank-sites reports legal bank sites in "
                             "the schedule JSON's route_lane_report without editing SSA. "
-                            "Use any memory-bank-select or route-lanes mode as the last transform. "
+                            "Use any memory-bank-select, snapshot-table, or route-lanes mode as the last transform. "
                             "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
                             "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--address-forms", dest="address_forms", type=_address_forms_arg, default=argparse.SUPPRESS,
                        help="Address form per three-bit packet address site: JSON object (or a path to one) "
-                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b, c or d "
+                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b, c, d or e "
                             "(count-bounds producer; "
                             "transform/address_forms.rs). Absent = the emitted program, byte-identical")
     group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
@@ -678,7 +681,7 @@ def emission_options(get) -> dict:
     if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
         options["values_only"] = False
     terminal_transform = next(
-        (name for name in reversed(options["transform"] or ()) if name not in ("late-pure-cse", "address-cse")), None
+        (name for name in reversed(options["transform"] or ()) if name not in ("late-pure-cse", "address-cse", "observed-vload-lanes")), None
     )
     missing = object()
     route_site = get("route_lane_site", missing)
@@ -786,6 +789,16 @@ def emission_options(get) -> dict:
     if share_sink and "packet-grandchild-bank" not in (options["transform"] or []):
         raise ValueError("packet_grandchild_shared_sink requires packet-grandchild-bank")
     options["packet_grandchild_shared_sink"] = bool(share_sink)
+    for name in ("packet_bank_payload_select_groups", "packet_bank_register_select_groups"):
+        value = get(name, None)
+        if value is None and isinstance(plan, dict):
+            value = plan.get(name, plan.get("build_options", {}).get(name))
+        if value is not None and (not isinstance(value, (list, tuple)) or
+                                  any(type(i) is not int or i < 0 for i in value) or len(set(value)) != len(value)):
+            raise ValueError(f"{name} must be a list of distinct nonnegative group ordinals")
+        if value and "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError(f"{name} requires packet-grandchild-bank")
+        options[name] = list(value) if value else None
     reload_banks = options["packet_grandchild_reload_banks"]
     if reload_banks is None and isinstance(plan, dict):
         reload_banks = plan.get("packet_grandchild_reload_banks", plan.get("build_options", {}).get(
@@ -857,11 +870,11 @@ def emission_options(get) -> dict:
     if forms is None and isinstance(plan, dict):
         forms = plan.get("address_forms", plan.get("build_options", {}).get("address_forms"))
     if forms is not None and not isinstance(forms, dict):
-        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b', 'c' or 'd'")
+        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b', 'c', 'd' or 'e'")
     address_forms = {}
     for key, form in (forms or {}).items():
         norm = address_form_key(key)
-        if norm in address_forms or form not in ("a", "b", "c", "d"):
+        if norm in address_forms or form not in ("a", "b", "c", "d", "e"):
             raise ValueError(f"invalid or duplicate address_forms choice {key!r}: {form!r}")
         address_forms[norm] = form
     options["address_forms"] = address_forms or None

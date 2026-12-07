@@ -1,0 +1,539 @@
+{
+  "ordinary": {
+    "four": false,
+    "force": true,
+    "sites": 0,
+    "cycles": 883,
+    "peak": 1224,
+    "slots": {
+      "load": 1655,
+      "store": 95,
+      "flow": 861,
+      "alu": 10471,
+      "valu": 5273
+    },
+    "digest": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+    "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 0 changed/0 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written"
+  },
+  "greedy": {
+    "0": {
+      "four": true,
+      "force": false,
+      "sites": 0,
+      "cycles": 910,
+      "peak": 1343,
+      "slots": {
+        "load": 1746,
+        "store": 115,
+        "flow": 814,
+        "alu": 10564,
+        "valu": 5419
+      },
+      "digest": "f6a0ae8fad919d7d522e188367278c8e92e79c14485abe705ce46f49f4a9dd92",
+      "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "limit": 0,
+      "roles": [
+        {
+          "seed": 123,
+          "arithmetic": 53916,
+          "arithmetic_roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 3344,
+            "tree preprocessing": 543,
+            "broadcast": 232,
+            "constant/setup": 389
+          },
+          "address_by_round": {
+            "3": 272,
+            "5": 256,
+            "7": 1280,
+            "9": 512,
+            "10": 256,
+            "14": 768
+          }
+        },
+        {
+          "seed": 9241,
+          "arithmetic": 53916,
+          "arithmetic_roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 3344,
+            "tree preprocessing": 543,
+            "broadcast": 232,
+            "constant/setup": 389
+          },
+          "address_by_round": {
+            "3": 272,
+            "5": 256,
+            "7": 1280,
+            "9": 512,
+            "10": 256,
+            "14": 768
+          }
+        }
+      ]
+    },
+    "1": {
+      "four": true,
+      "force": true,
+      "sites": 1,
+      "cycles": 911,
+      "peak": 1404,
+      "slots": {
+        "load": 1750,
+        "store": 147,
+        "flow": 816,
+        "alu": 10620,
+        "valu": 5413
+      },
+      "digest": "e6c87f8bd335d2cfbce4213016718efc99b49860af6ae9b99d5e07620ce7c53d",
+      "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "limit": 1,
+      "roles": [
+        {
+          "seed": 123,
+          "arithmetic": 53924,
+          "arithmetic_roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 3318,
+            "tree preprocessing": 543,
+            "broadcast": 232,
+            "constant/setup": 405,
+            "dead": 18
+          },
+          "address_by_round": {
+            "3": 272,
+            "5": 256,
+            "7": 1254,
+            "9": 512,
+            "10": 256,
+            "14": 768
+          }
+        },
+        {
+          "seed": 9241,
+          "arithmetic": 53924,
+          "arithmetic_roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 3318,
+            "tree preprocessing": 543,
+            "broadcast": 232,
+            "constant/setup": 405,
+            "dead": 18
+          },
+          "address_by_round": {
+            "3": 272,
+            "5": 256,
+            "7": 1254,
+            "9": 512,
+            "10": 256,
+            "14": 768
+          }
+        }
+      ]
+    },
+    "4": {
+      "four": true,
+      "force": true,
+      "sites": 4,
+      "cycles": 950,
+      "peak": 1425,
+      "slots": {
+        "load": 1755,
+        "store": 243,
+        "flow": 816,
+        "alu": 10137,
+        "valu": 5477
+      },
+      "digest": "1d1f8aa91fcb26bd69c3b929ecccb93578a846b028b876806361fa4c3ffb8627",
+      "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "limit": 4,
+      "roles": [
+        {
+          "seed": 123,
+          "arithmetic": 53953,
+          "arithmetic_roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 3240,
+            "tree preprocessing": 543,
+            "broadcast": 232,
+            "constant/setup": 458,
+            "dead": 72
+          },
+          "address_by_round": {
+            "3": 272,
+            "5": 256,
+            "7": 1176,
+            "9": 512,
+            "10": 256,
+            "14": 768
+          }
+        },
+        {
+          "seed": 9241,
+          "arithmetic": 53953,
+          "arithmetic_roles": {
+            "hash": 40960,
+            "hash C5 repair": 768,
+            "node xor": 4096,
+            "parity": 3584,
+            "index/address": 3240,
+            "tree preprocessing": 543,
+            "broadcast": 232,
+            "constant/setup": 458,
+            "dead": 72
+          },
+          "address_by_round": {
+            "3": 272,
+            "5": 256,
+            "7": 1176,
+            "9": 512,
+            "10": 256,
+            "14": 768
+          }
+        }
+      ]
+    }
+  },
+  "single_reload_window": {
+    "2": {
+      "four": true,
+      "force": true,
+      "sites": 2,
+      "cycles": 949,
+      "peak": 1426,
+      "slots": {
+        "load": 1754,
+        "store": 179,
+        "flow": 813,
+        "alu": 10020,
+        "valu": 5487
+      },
+      "digest": "f2721d021c6913fec9f0582b2594c0910097e0a082ac88daa89a010f43e347ca",
+      "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "limit": 2,
+      "reload_banks": 1
+    },
+    "4": {
+      "status": "greedy allocation failed",
+      "detail": "RuntimeError: SSA build failed: no 14-word scratch window for VReg { id: 7450, width: Vector } over issue 768\u20134320"
+    },
+    "16": {
+      "status": "greedy allocation failed",
+      "detail": "RuntimeError: SSA build failed: no 14-word scratch window for VReg { id: 7135, width: Vector } over issue 147\u20131006"
+    },
+    "32": {
+      "status": "greedy allocation failed",
+      "detail": "RuntimeError: SSA build failed: no 14-word scratch window for VReg { id: 7135, width: Vector } over issue 147\u20131006"
+    }
+  },
+  "default_sixteen_failure": "RuntimeError: SSA build failed: no 14-word scratch window for VReg { id: 7205, width: Vector } over issue 185\u2013990",
+  "native_replay": {
+    "original": {
+      "four": true,
+      "force": false,
+      "sites": 0,
+      "cycles": 910,
+      "peak": 1343,
+      "slots": {
+        "load": 1746,
+        "store": 115,
+        "flow": 814,
+        "alu": 10564,
+        "valu": 5419
+      },
+      "digest": "f6a0ae8fad919d7d522e188367278c8e92e79c14485abe705ce46f49f4a9dd92",
+      "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "limit": 0
+    },
+    "forced": {
+      "four": true,
+      "force": true,
+      "sites": 1,
+      "cycles": 911,
+      "peak": 1404,
+      "slots": {
+        "load": 1750,
+        "store": 147,
+        "flow": 816,
+        "alu": 10620,
+        "valu": 5413
+      },
+      "digest": "e6c87f8bd335d2cfbce4213016718efc99b49860af6ae9b99d5e07620ce7c53d",
+      "memory_contract": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 384 changed/384 written; indices 256 changed/256 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "limit": 1
+    }
+  },
+  "full_cpsat": [
+    {
+      "original": {
+        "source_sha256": "716ba91963b5ca9fc6c1d3eea35b0223b8155c37d1846278feec1561adef0926",
+        "budget": 2,
+        "status": "FEASIBLE",
+        "cycles": 910,
+        "bound": 899,
+        "deterministic_time": 2.117368767386606,
+        "branches": 8866,
+        "assignment_sha256": "fb3f0f23e59e0c4e64d5de0da13892d3c1222223e536bc2ce8c144f0811ef9e5"
+      },
+      "forced": {
+        "source_sha256": "eae138e41b8019b88831531e36499cd231ea18b211bf00f13fbe89dab2ff8635",
+        "budget": 2,
+        "status": "FEASIBLE",
+        "cycles": 911,
+        "bound": 899,
+        "deterministic_time": 2.099667532378052,
+        "branches": 8894,
+        "assignment_sha256": "4b49743f1b9ee64c94409b002d45b9e95e6b333cbc4c9231c70487f207d175a7"
+      },
+      "open-original": {
+        "source_sha256": "716ba91963b5ca9fc6c1d3eea35b0223b8155c37d1846278feec1561adef0926",
+        "budget": 1.0,
+        "status": "UNKNOWN",
+        "cycles": null,
+        "bound": 899,
+        "deterministic_time": 1.0015873982526264,
+        "branches": 0
+      },
+      "open-forced": {
+        "source_sha256": "eae138e41b8019b88831531e36499cd231ea18b211bf00f13fbe89dab2ff8635",
+        "budget": 1.0,
+        "status": "UNKNOWN",
+        "cycles": null,
+        "bound": 899,
+        "deterministic_time": 1.0015369862527193,
+        "branches": 0
+      },
+      "open": {
+        "bound": 899,
+        "cycles": null,
+        "deterministic_time": 2.0031243845053455,
+        "budget": 2
+      }
+    },
+    {
+      "original": {
+        "source_sha256": "716ba91963b5ca9fc6c1d3eea35b0223b8155c37d1846278feec1561adef0926",
+        "budget": 4.0,
+        "status": "FEASIBLE",
+        "cycles": 910,
+        "bound": 899,
+        "deterministic_time": 4.001293696001369,
+        "branches": 9586,
+        "assignment_sha256": "fb3f0f23e59e0c4e64d5de0da13892d3c1222223e536bc2ce8c144f0811ef9e5"
+      },
+      "forced": {
+        "source_sha256": "eae138e41b8019b88831531e36499cd231ea18b211bf00f13fbe89dab2ff8635",
+        "budget": 4.0,
+        "status": "FEASIBLE",
+        "cycles": 911,
+        "bound": 899,
+        "deterministic_time": 4.001134046497766,
+        "branches": 9614,
+        "assignment_sha256": "4b49743f1b9ee64c94409b002d45b9e95e6b333cbc4c9231c70487f207d175a7"
+      },
+      "open-original": {
+        "source_sha256": "716ba91963b5ca9fc6c1d3eea35b0223b8155c37d1846278feec1561adef0926",
+        "budget": 2.0,
+        "status": "FEASIBLE",
+        "cycles": 910,
+        "bound": 899,
+        "deterministic_time": 2.117368767386606,
+        "branches": 8866,
+        "assignment_sha256": "fb3f0f23e59e0c4e64d5de0da13892d3c1222223e536bc2ce8c144f0811ef9e5"
+      },
+      "open-forced": {
+        "source_sha256": "eae138e41b8019b88831531e36499cd231ea18b211bf00f13fbe89dab2ff8635",
+        "budget": 2.0,
+        "status": "FEASIBLE",
+        "cycles": 911,
+        "bound": 899,
+        "deterministic_time": 2.0996675323780516,
+        "branches": 8894,
+        "assignment_sha256": "4b49743f1b9ee64c94409b002d45b9e95e6b333cbc4c9231c70487f207d175a7"
+      },
+      "open": {
+        "bound": 899,
+        "cycles": 910,
+        "deterministic_time": 4.217036299764658,
+        "budget": 4.0
+      }
+    }
+  ],
+  "source_proofs": {
+    "proof_source": "de5664aa9894dc19a883974ec323f027da71ba0e",
+    "models": {
+      "original": {
+        "sha256": "716ba91963b5ca9fc6c1d3eea35b0223b8155c37d1846278feec1561adef0926",
+        "source_domain_floor": 899,
+        "unconditional_endpoint_floor": 902,
+        "endpoint_rhs": 54108,
+        "core_arithmetic_lanes": 53916,
+        "split": {
+          "candidate_guards": 32,
+          "minimum_shared_uses": 32,
+          "producers": [
+            "c4092",
+            "completion_c4093"
+          ]
+        },
+        "case_rows": [
+          {
+            "literal": 52174,
+            "active_row_indices": [
+              19695,
+              241030,
+              288500,
+              288569
+            ],
+            "optional_interior_lanes": 8,
+            "rhs": 54124,
+            "startup_service": [
+              16,
+              48,
+              88,
+              148
+            ],
+            "unowned_credit": 8
+          },
+          {
+            "literal": -52175,
+            "active_row_indices": [
+              232737,
+              241028,
+              288501,
+              288568
+            ],
+            "optional_interior_lanes": 0,
+            "rhs": 54124,
+            "startup_service": [
+              16,
+              48,
+              88,
+              148
+            ],
+            "unowned_credit": 0
+          }
+        ],
+        "unconditional_split_floor": 903,
+        "matched_2dt": [
+          {
+            "added_floor": null,
+            "objective_cap": null,
+            "status": "FEASIBLE",
+            "deterministic_budget": 2,
+            "deterministic_time": 2.117368767386606,
+            "branches": 8866,
+            "bound": 899.0,
+            "cycles": 910,
+            "same_as_physical_witness": true
+          },
+          {
+            "added_floor": 903,
+            "objective_cap": null,
+            "status": "FEASIBLE",
+            "deterministic_budget": 2,
+            "deterministic_time": 2.117367003386606,
+            "branches": 8866,
+            "bound": 903.0,
+            "cycles": 910,
+            "same_as_physical_witness": true
+          }
+        ]
+      },
+      "forced": {
+        "sha256": "eae138e41b8019b88831531e36499cd231ea18b211bf00f13fbe89dab2ff8635",
+        "source_domain_floor": 899,
+        "unconditional_endpoint_floor": 902,
+        "endpoint_rhs": 54116,
+        "core_arithmetic_lanes": 53924,
+        "split": {
+          "candidate_guards": 32,
+          "minimum_shared_uses": 32,
+          "producers": [
+            "c4093",
+            "completion_c4094"
+          ]
+        },
+        "case_rows": [
+          {
+            "literal": 52237,
+            "active_row_indices": [
+              19778,
+              245284,
+              292767,
+              292836
+            ],
+            "optional_interior_lanes": 8,
+            "rhs": 54132,
+            "startup_service": [
+              16,
+              48,
+              88,
+              148
+            ],
+            "unowned_credit": 8
+          },
+          {
+            "literal": -52238,
+            "active_row_indices": [
+              236938,
+              245282,
+              292768,
+              292835
+            ],
+            "optional_interior_lanes": 0,
+            "rhs": 54132,
+            "startup_service": [
+              16,
+              48,
+              88,
+              148
+            ],
+            "unowned_credit": 0
+          }
+        ],
+        "unconditional_split_floor": 903,
+        "matched_2dt": [
+          {
+            "added_floor": null,
+            "objective_cap": null,
+            "status": "FEASIBLE",
+            "deterministic_budget": 2,
+            "deterministic_time": 2.099667532378052,
+            "branches": 8894,
+            "bound": 899.0,
+            "cycles": 911,
+            "same_as_physical_witness": true
+          },
+          {
+            "added_floor": 903,
+            "objective_cap": null,
+            "status": "FEASIBLE",
+            "deterministic_budget": 2,
+            "deterministic_time": 2.0996535293780516,
+            "branches": 8894,
+            "bound": 903.0,
+            "cycles": 911,
+            "same_as_physical_witness": true
+          }
+        ]
+      }
+    }
+  }
+}
