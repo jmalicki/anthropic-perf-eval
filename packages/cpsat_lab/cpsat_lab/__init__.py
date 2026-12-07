@@ -40,6 +40,7 @@ from .resource_lags import (
 )
 from .resource_prices import UnitWindowPrice, price_unit_window
 from .suites import Probe, SuiteResult, run_suite
+from .unit_alternatives import UnitAlternative, UnitAlternativeModel, build_unit_alternatives
 from .weighted_work import ActivationCharge, ActivationImplication, WeightedResourceWork, weighted_resource_work
 from .window_cover import WindowCover, add_unit_window_cover
 from .window_screen import OptionalWindowScreen, screen_optional_windows
@@ -68,6 +69,8 @@ __all__ = [
     "ResourceLagStep",
     "ResourceLagWitness",
     "SuiteResult",
+    "UnitAlternative",
+    "UnitAlternativeModel",
     "UnitWindowPrice",
     "WeightedResourceWork",
     "WindowCover",
@@ -77,6 +80,7 @@ __all__ = [
     "apply_choice_resource_span",
     "audit_boolean_separator",
     "build_boolean_lp",
+    "build_unit_alternatives",
     "case_issue_floor",
     "check_boolean_lp_bound",
     "check_boolean_lp_point",
