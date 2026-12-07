@@ -699,7 +699,8 @@ impl ProblemSpec {
             && table.region == crate::types::MemRegion::Indices
             && table.shared.is_none()
             && table.anchor.is_none()
-            && table.bilinear.is_none()
+            // The retained setup lanes use dense physical row indexing.
+            && !table.is_scattered()
             && table.tree_lease.is_none()
             && !table.terminal_two_hop
             && !(record && self.family_active()))
