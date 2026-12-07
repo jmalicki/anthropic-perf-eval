@@ -3,12 +3,13 @@
 import argparse
 from collections import Counter
 import hashlib
+from itertools import product
 import json
 import sys
 from pathlib import Path
 
 from problem import SLOT_LIMITS, VLEN
-from solver.count_bounds.affine_gather_sources import register
+from solver.count_bounds.affine_gather_sources import Affine, register
 from solver.live_work import minimum_granted_groups, project_word_dependencies, reach
 
 
@@ -47,7 +48,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def inputs_for(graph, index, visit):
+def inputs_for(graph, index, visit, *, rank_groups=None):
     """Bind the two-bit relative gather recurrence to physical reaching definitions."""
     previous = address_groups(index, graph, 3) if visit == 5 else {}
     require(visit in (5, 9), "unsupported address layout")
@@ -118,7 +119,26 @@ def inputs_for(graph, index, visit):
         require({w for w, _ in operand(final, 2, "multiply_add")} == {graph.refs[inner["id"]]}, "bad inner FMA")
         require({w for w, _ in operand(inner, 2, "vselect")} == {graph.refs[select["id"]]}, "bad bias choice")
         row = operand(inner, 0, "multiply_add")
-        require({w for w, _ in row} == previous[group], "row does not address the previous packet")
+        if {w for w, _ in row} != previous[group]:
+            require(rank_groups is not None, "row does not address the previous packet")
+            (earlier,) = [
+                addr
+                for addr, loads in index.gathers.items()
+                if index.ops[loads[0]]["source_info"]["round"] == 3
+                and index.ops[loads[0]]["source_info"]["group"] == group
+            ]
+            require({graph.refs[index.op(earlier)["id"]]} == previous[group], "wrong physical R3 gather input")
+            rank = register(inner["srcs"][0])
+            require(register(index.op(earlier)["srcs"][0]) == rank, "R3 and R5 do not use the same rank")
+            require({w for w, _ in row} == {graph.refs[index.op(rank)["id"]]}, "wrong reaching rank definition")
+            roots, bits = index.leaves(earlier)
+            require(not roots and len(bits) == 3, "expected three R3 path bits")
+            values = [
+                index.arm(rank, None, dict(zip(bits, assignment, strict=True)))
+                for assignment in product(range(2), repeat=3)
+            ]
+            require(values == list(map(Affine, range(8))), "R5 input does not encode the canonical R3 rank")
+            rank_groups.add(group)
         sites[group] = (bit(select, 0), bit(final, 0), row)
     return sites
 
@@ -204,9 +224,17 @@ def interior_frontier(words, parents, roots, free, groups, weights, mapping, cap
 def store_budget(graph, frontiers, horizon):
     # Relax all routing and timing details to necessary cohort cardinalities.
     r5_min, r9_min, joint_min = (frontiers[key]["minimum_groups"] for key in ("5", "9", "either"))
-    candidates = [(n5, n9) for n5 in range(r5_min, 33) for n9 in range(r9_min, 33) if n5 + n9 >= joint_min]
     retained = sum(ref[1] == "store" for ref in graph.effects)
     capacity = horizon * SLOT_LIMITS["store"]
+    if None in (r5_min, r9_min, joint_min):
+        return dict(
+            retained=retained,
+            capacity=capacity,
+            available=capacity - retained,
+            prices=[],
+            reason="arithmetic already exceeds the interior capacity with free routing",
+        )
+    candidates = [(n5, n9) for n5 in range(r5_min, 33) for n9 in range(r9_min, 33) if n5 + n9 >= joint_min]
     prices = []
     for per5, per9 in ((8, 8), (12, 12), (24, 0), (32, 0), (8, 24), (24, 8)):
         cost, n5, n9 = min((per5 * n5 + per9 * n9, n5, n9) for n5, n9 in candidates)
@@ -222,7 +250,7 @@ def store_budget(graph, frontiers, horizon):
     return dict(retained=retained, capacity=capacity, available=capacity - retained, prices=prices)
 
 
-def measure(program):
+def measure(program, *, inventory=False):
     source = json.loads((program / "ssa.json").read_bytes())
     tape = json.loads((program / "kernel.json").read_bytes())["instrs"]
     physical = Physical(source, tape)
@@ -289,6 +317,8 @@ def measure(program):
             additional_ops=dict(sorted(Counter(f"{r[1]}.{physical.slot(r)[0]}" for r in extra).items())),
             thresholds=[],
         )
+        if inventory:
+            row["retained_engine_issues"] = dict(sorted(Counter(ref[1] for ref in live).items()))
         for price in (0, VLEN, 2 * VLEN):
             sol = minimum_granted_groups(
                 parents,
@@ -328,5 +358,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("program", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument(
+        "--inventory", action="store_true", help="Include surviving issues by engine for each free interface"
+    )
     args = p.parse_args()
-    args.output.write_text(json.dumps(measure(args.program), indent=2) + "\n")
+    args.output.write_text(json.dumps(measure(args.program, inventory=args.inventory), indent=2) + "\n")
