@@ -11,7 +11,7 @@ import numpy as np
 
 from problem import HASH_STAGES
 from verification.kernel_dataflow import ssa_values
-from verification.ssa_equivalence import Layout, NormTerms, _TemporalMemory, well_formed
+from verification.ssa_equivalence import Layout, NormTerms, _TemporalMemory, recorded_shape, well_formed
 
 
 MASK = 0xB55A4F09
@@ -86,6 +86,7 @@ def setup_words(source, terms, layout):
 
 
 def verify(schedule, *, upstream, compact):
+    require(recorded_shape(schedule) == (16, 256, 10), "unexpected native benchmark shape")
     layout = Layout.from_params(16, 256, 10, upstream=upstream)
     terms = NormTerms(layout, layout.sample_images(2, 0), temporal_memory=True)
     source = well_formed(schedule, "source")
