@@ -236,6 +236,8 @@ def choices(a, b, round_index, group):
 
 
 def main():
+    if not __debug__:
+        raise SystemExit("bank route verification requires Python assertions")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("private", type=Path)
     parser.add_argument("exchange", type=Path)
