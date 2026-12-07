@@ -115,3 +115,35 @@ all-choice raw minimum and both maximum-plus-one cutoffs.
 ```sh
 python "$study/endpoint_service.py" "$OUT/expanded/model.pb" "$OUT/endpoint-service-receipt.json"
 ```
+
+Pass `--aggregate-ports` to regenerate the simultaneous five-port Boolean
+assignment. The driver evaluates Boolean source rows against the returned
+coordinates and counts issues using the original signed intervals. The
+4,838-coordinate witness has SHA256
+`d6515ab8e153beb1fa694c449a2a5d599ac749192b22dab2f98b2e24834878c1`.
+It uses 56,057 weighted units. Because one assignment meets every port cap
+simultaneously, no nonnegative reweighting of those caps can rule out 876 in
+the aggregate projection.
+
+To measure native search after verification, pass `--native-budget 4` and
+`--native-assignment FILE`. The control reuses all five whole-calendar rows and
+adds exactly the derived makespan inequality. With `--total-budget 4`, the driver
+subtracts the consumed raw and endpoint proof solve time before native search.
+Proof extraction and replay validation are separate from deterministic solver
+time. The optional five-port feasibility solve is an independent diagnostic and
+does not enter the proof or charged native comparison.
+
+| Expanded model | Incumbent / native lower bound | Proof DT charged | Native DT | Branches |
+| --- | ---: | ---: | ---: | ---: |
+| Five whole-calendar rows | 883 / 876 | 0 | 4.000795119 | 10,020 |
+| Five rows and endpoint cutoff, same search budget | 883 / 877 | 0.062306338 | 4.000794016 | 10,020 |
+
+The equal-total control requested 3.937693662 deterministic units for native
+search after 0.062306338 of proof solving. Native search consumed 3.938301609
+units in 9,522 branches and again returned 883/877. The end-to-end solve effort
+was 4.000607947 units, including CP-SAT's small budget overrun.
+
+All three controls return the exact same complete native assignment.
+Its SHA256 is `561bbed14652fa5052b632c40d0914a1f1e67e42a4c6b7f74e4e64e8c2a84062`.
+It already lowered to the verified 883 tape on both ABIs. The one-cycle increase
+in the search bound comes from exposing the derived cutoff directly.

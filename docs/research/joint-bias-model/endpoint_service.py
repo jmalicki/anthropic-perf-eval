@@ -2,7 +2,7 @@
 
 import argparse
 from base64 import b64encode
-from collections import Counter
+from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from math import isfinite
@@ -13,26 +13,103 @@ from ortools.sat.python import cp_model
 
 from choice_lags import add_choice_lags
 from endpoint import objective_cap, tighten
-from cpsat_lab._model import snapshot
-from joint_flow import hint_values, replay
+from cpsat_lab._model import load_model, snapshot
+from joint_flow import active, hint_values, in_domain, replay
 from prefix import CAPACITY, project, task_list
-from service import clause
+from service import boolean_projection, clause
 from startup_choices import encoding_rows
-from whole_service import actual_intervals, assert_witness, raw_minimum, solve, whole_rows
+from whole_service import actual_intervals, append, assert_witness, group_info, raw_minimum, solve, whole_rows
 
 WEIGHT = {"cumul_alu": 1, "cumul_valu": 8, "cumul_flow": 4}
 BUNDLE_CAPACITY = sum(CAPACITY[e] * k for e, k in WEIGHT.items())
 SOURCE_SHA = "d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713"
 
 
-def raw_work(source, budget):
-    witness = hint_values(source)
-    assert_witness(source, witness)
+def all_choice_prices(source, witness):
     makespan, intervals, omitted = actual_intervals(source, witness, cover_consumers=True)
     if omitted or len(intervals) != 43_394:
         raise ValueError("source-relative proof did not cover all native issues")
     (pooled,) = (r for r in whole_rows(source, makespan, intervals) if r[0] == "1alu+8valu+4flow")
-    return raw_minimum(source, pooled, (), budget)
+    return pooled, intervals
+
+
+def check_boolean_rows(source, values):
+    for row in source.constraints:
+        kind = row.WhichOneof("constraint")
+        if kind == "linear" and set(row.linear.vars) <= values.keys():
+            if active(row.enforcement_literal, values):
+                actual = sum(k * values[i] for i, k in zip(row.linear.vars, row.linear.coeffs, strict=True))
+                if not in_domain(actual, row.linear.domain):
+                    raise ValueError(f"Boolean witness violates {row.name}")
+        elif kind in ("bool_or", "bool_and", "exactly_one", "at_most_one") and active(row.enforcement_literal, values):
+            literals = getattr(row, kind).literals
+            count = sum(active([literal], values) for literal in literals)
+            valid = {
+                "bool_or": count > 0,
+                "bool_and": count == len(literals),
+                "exactly_one": count == 1,
+                "at_most_one": count <= 1,
+            }
+            if not valid[kind]:
+                raise ValueError(f"Boolean witness violates {row.name}")
+
+
+def aggregate_ports(source, intervals, horizon, budget):
+    projection, coordinates, literal = boolean_projection(source)
+    charges = defaultdict(Counter)
+    for engine, _, guard, _, _ in intervals:
+        charges[engine][guard] += 1
+    if CAPACITY.keys() != charges.keys():
+        raise ValueError("expected all five native ports")
+    capacity = {engine: ports * horizon for engine, ports in CAPACITY.items()}
+    for engine, costs in charges.items():
+        projection.add(sum(fee if g is None else fee * literal(g) for g, fee in costs.items()) <= capacity[engine])
+    status, assignment = solve(projection, budget)
+    if assignment is None:
+        raise ValueError(f"aggregate witness was not found: {status}")
+    values = {i: assignment[v.index] for i, v in coordinates.items()}
+    check_boolean_rows(source, values)
+    usage = {
+        engine: sum(fee for g, fee in costs.items() if g is None or active([g], values))
+        for engine, costs in charges.items()
+    }
+    if any(usage[engine] > cap for engine, cap in capacity.items()):
+        raise ValueError("aggregate witness exceeded port capacity")
+    witness_text = json.dumps(dict(sorted(values.items())), separators=(",", ":")) + "\n"
+    status.pop("cycles", None)
+    status.pop("bound", None)
+    return {
+        "horizon": horizon,
+        "solver": status,
+        "capacity": capacity,
+        "usage": usage,
+        "weighted_work": sum(WEIGHT.get(engine, 0) * count for engine, count in usage.items()),
+        "witness_coordinates": len(values),
+        "witness_sha256": sha256(witness_text.encode()).hexdigest(),
+        "selected_arms": [next(j for j, g in enumerate(group) if values[g]) for group in group_info(source)],
+    }
+
+
+def native_control(source, hint, floor, budget, output):
+    makespan, intervals, _ = actual_intervals(source, hint)
+    if floor > hint[makespan]:
+        raise ValueError("endpoint floor rejects the checked source incumbent")
+    model = load_model(source)
+    var = model.get_int_var_from_proto_index
+    append(model, whole_rows(source, makespan, intervals), makespan, hint, var)
+    model.add(var(makespan) >= floor)
+    if validation := model.validate():
+        raise ValueError(validation)
+    status, assignment = solve(model, budget)
+    if assignment is None:
+        raise ValueError(f"native solve lost the checked source witness: {status}")
+    assert_witness(source, assignment)
+    if assignment[makespan] < floor:
+        raise ValueError("native solve returned an assignment outside the checked floor")
+    text = json.dumps(assignment) + "\n"
+    output.write_text(text)
+    status["assignment_sha256"] = sha256(text.encode()).hexdigest()
+    return status
 
 
 def packed_bits(witness):
@@ -175,6 +252,11 @@ def main():
     cli.add_argument("--head-width", type=int, default=2)
     cli.add_argument("--tail-width", type=int, default=1)
     cli.add_argument("--skip-cutoff-check", action="store_true")
+    cli.add_argument("--aggregate-ports", action="store_true")
+    native = cli.add_mutually_exclusive_group()
+    native.add_argument("--native-budget", type=float)
+    native.add_argument("--total-budget", type=float, help="charge the cutoff solves against a shared budget")
+    cli.add_argument("--native-assignment", type=Path)
     args = cli.parse_args()
     if not __debug__:
         cli.error("endpoint verification requires Python assertions")
@@ -182,12 +264,27 @@ def main():
         cli.error("expected positive, disjoint windows")
     if not isfinite(args.budget) or args.budget <= 0:
         cli.error("expected a positive finite deterministic budget")
+    native_budget = args.native_budget if args.native_budget is not None else args.total_budget
+    if native_budget is not None and (not isfinite(native_budget) or native_budget <= 0):
+        cli.error("expected a positive finite native or total deterministic budget")
+    if (native_budget is None) != (args.native_assignment is None):
+        cli.error("--native-assignment must be given with a native or total budget")
     raw = args.model.read_bytes()
     if sha256(raw).hexdigest() != SOURCE_SHA:
         raise ValueError("expected the exact expanded bias source")
     source = cp_model_pb2.CpModelProto.FromString(raw)
-    work = raw_work(source, args.budget)
-    diag = diagnose(source, args.horizon, args.head_width, args.tail_width, args.budget, not args.skip_cutoff_check)
+    hint = hint_values(source)
+    assert_witness(source, hint)
+    pooled, intervals = all_choice_prices(source, hint)
+    work = raw_minimum(source, pooled, (), args.budget)
+    diag = diagnose(
+        cp_model_pb2.CpModelProto.FromString(raw),
+        args.horizon,
+        args.head_width,
+        args.tail_width,
+        args.budget,
+        not args.skip_cutoff_check,
+    )
     report = {
         "source_model_sha256": SOURCE_SHA,
         "weighted_bundle_capacity": BUNDLE_CAPACITY,
@@ -196,6 +293,24 @@ def main():
     } | diag
     if not args.skip_cutoff_check and work["min_weighted_work"] > diag["total_service_upper"]:
         report["makespan_lower_bound"] = args.horizon + 1
+    if args.aggregate_ports:
+        report["aggregate_ports"] = aggregate_ports(source, intervals, args.horizon, args.budget)
+    if native_budget is not None:
+        if "makespan_lower_bound" not in report:
+            raise ValueError("the native comparison requires a freshly verified endpoint floor")
+        proof_dt = (
+            work["dt"]
+            + work["minimum_minus_1_feasibility"]["dt"]
+            + sum(e["dt"] + e["one_unit_above_infeasible"]["dt"] for e in diag["endpoints"].values())
+        )
+        search_budget = native_budget - proof_dt if args.total_budget is not None else native_budget
+        if search_budget <= 0:
+            raise ValueError("no deterministic budget left after the cutoff solves")
+        report["native_control"] = native_control(
+            source, hint, report["makespan_lower_bound"], search_budget, args.native_assignment
+        )
+        report["native_control"]["proof_dt"] = proof_dt
+        report["native_control"]["total_dt"] = report["native_control"]["dt"] + proof_dt
     args.receipt.write_text(json.dumps(report, indent=2) + "\n")
 
 
