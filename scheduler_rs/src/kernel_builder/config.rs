@@ -1911,8 +1911,8 @@ impl ProblemSpec {
                         value-block tenant, at depth {}", record.depth));
                 }
             }
-            if record.digit_flow && record.lookup != RecordLookup::Anchor {
-                return Err(format!("digit_flow needs an anchor lookup at depth {}", record.depth));
+            if record.digit_flow && record.lookup != RecordLookup::Anchor && record.bilinear.is_none() {
+                return Err(format!("digit_flow needs an anchor or bilinear lookup at depth {}", record.depth));
             }
             if record.continue_pointer_flow && !record.continue_pointer {
                 return Err(format!("continue_pointer_flow needs continue_pointer at depth {}", record.depth));
