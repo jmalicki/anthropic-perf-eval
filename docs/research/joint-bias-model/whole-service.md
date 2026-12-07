@@ -1,0 +1,44 @@
+# Joint presence and whole-calendar service in #518
+
+The full graded 883 input has 62 pre-existing structural choices. The expanded model adds 88 packet-bias choices. Every added bias arm exchanges eight arithmetic lanes for two FLOW issues after its private original bias select retires. Any R9 replacement uses the same two optional VALU setup operations. The prices depend on which issues actually enter the native cumulatives.
+
+| Source | Whole-calendar rows added | Incumbent / CP-SAT lower bound | Deterministic time |
+| --- | --- | ---: | ---: |
+| Compact, 62 choices | No | 883 / 880 | 4.0025 |
+| Compact, 62 choices | Yes | 883 / 880 | 4.0014 |
+| Expanded, 150 choices | No | 883 / 867 | 4.0010 |
+| Expanded, 150 choices | Yes | 883 / 876 | 4.0008 |
+| Expanded, all 88 added choices fixed to original | No | 883 / 867 | 4.0009 |
+| Expanded, all 88 added choices fixed to original | Yes | 883 / 878 | 4.0009 |
+
+Every arm uses one worker, seed zero and a four-unit deterministic budget. The expanded open run retains all 150 menus and selects their original arms for the reported incumbent. Native replay loads the full solver assignment against the source export, lowers it and checks both headers at seeds 123 and 9241. The enhanced assignments lower to the same ordered 883 tape as the control, including the expanded open assignment whose coordinates differ from the earlier fixed run. The stored-word proof covers the benchmark headers and zero initial Indices on both ABIs. The receipt contains exact model and tape digests and deterministic times.
+
+## Why the rows hold
+
+For each cumulative with capacity C, the checker reads the actual interval rows and unit demands. Each charged interval has unit duration and a start in [0, M), where M is the original makespan variable. The clock proof uses the signed difference constraints in the exported model and, where needed, an implication conditioned on the actual interval presence literal. A fully verified source assignment supplies nonnegative arc slacks for Dijkstra. The potential cancels when converting the distances back into inequalities, so the proof places no dates from that assignment into the solve. An omitted interval contributes zero to its resource estimate.
+
+On each resource, the sum of the charged issue indicators is at most C times M. The pooled row adds arithmetic lanes and four times FLOW against capacity 64 per tick. It prices mandatory and optional issue indicators directly. For a negative presence literal, its term is the weight times (1 − x). Each shared optional operation has one interval and gets one charge even if several arms require it. The original Boolean ownership constraints remain in the model. Five whole-calendar inequalities survive the source-domain redundancy check. The original choice declarations, horizon, liveness, dependencies and complete embedded hint remain intact.
+
+The separate Boolean relaxation copies the source Boolean constraints and discards clocks except for M. It certifies 876 with the single pooled row. With all five rows it certifies 876 for open and 878 for the 88-original slice. The relaxation caps M at the verified incumbent 883, which still contains every candidate that could beat these floors. The five rows in the actual 4-DT experiment conservatively omit 67 optional CSE suppliers. Authenticating each supplier's selected-consumer cover prices all 67 in the separate relaxation and gives the same two floors. None of those suppliers issues in the checked 883 tape. This certificate is scoped to the exact native protobuf. For example, it does not establish that 876 is feasible or that the reported 883 incumbent is optimal in the expanded family.
+
+The independent two-menu control enumerates exact horizons 4, 3, 3 and 5. Its source and projected solves match all four. Removing its shared setup charge weakens the open relaxation from 3 to 2. The reduced fixture uses only unit issues, resource caps and actual alternative and shared-setup clauses.
+
+## Reproduce
+
+Use a native module that emits the named source digests with `build.py`. Run the solve and native replay commands in separate Python processes. The checker validates the source hash and authenticates all coordinates of its embedded feasible 883 hint, including fixed coordinates omitted from hint storage. It checks each resulting solver assignment against the original native constraints.
+
+```sh
+study=docs/research/joint-bias-model
+export PYTHONPATH=".:packages/cpsat_lab:docs/research/native-proof-strength:docs/research/joint-packet-payload"
+python "$study/whole_service_control.py"
+python "$study/whole_service.py" "$OUT/expanded/model.pb" "$OUT/projection" --old-count 62 --budget .25 \
+  --expected-sha d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713
+python "$study/whole_service.py" "$OUT/expanded/model.pb" "$OUT/covered" --old-count 62 --budget .25 --cover-consumers \
+  --expected-sha d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713
+python "$study/whole_service.py" "$OUT/expanded/model.pb" "$OUT/enhanced-expanded" --old-count 62 --budget 4 --full \
+  --expected-sha d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713
+python "$study/whole_service.py" "$OUT/shallow/model.pb" "$OUT/enhanced-compact" --old-count 62 --budget 4 --full \
+  --expected-sha ad492b3032ef1fe35345615070aa4e64c7e7ba7b062ead72ea32b2bdbee62203
+```
+
+For native replay, place the original export at `REPLAY/model.pb` and the chosen complete assignment at `REPLAY/solution.json`. Invoke `build.py expanded OUT --replay REPLAY` or the corresponding `shallow` arm with the native extension on the Python path. The native replayer checks exact source protobuf bytes before allocation.

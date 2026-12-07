@@ -74,6 +74,11 @@ at `k = 5..8` outside R9. At `k = 0` it is 878. The full open
 model can change other encodings, including the shallow choices. The
 frozen-count result applies to the slice above.
 
+The [whole-calendar service study](joint-bias-model/whole-service.md)
+adds five source-derived presence rows to the expanded graph. Its
+matched open bound is 876, and the slice with all 88 new groups fixed
+original reaches 878. Both enhanced assignments physically replay at 883.
+
 ## Reduced and historical controls
 
 A reduced native fixture has two eligible sites and lacks the shifted
