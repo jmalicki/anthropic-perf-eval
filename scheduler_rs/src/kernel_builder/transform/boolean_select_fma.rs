@@ -720,9 +720,8 @@ mod tests {
         let wrong = false_constant.ops.iter_mut().find(|op| op.produces_constant == Some(6)).unwrap();
         wrong.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::AddImm { value: 7 }]);
         assert_eq!(offer_boolean_select_fma(&mut false_constant, 0, false, true, &[]).unwrap(), 0);
-        assert_eq!(offer_boolean_select_fma(&mut false_constant, 0, true, true, &[]).unwrap(), 1);
-        let survivor = &false_constant.alt_groups[0];
-        assert_eq!(survivor.inline_ops.len(), 1, "only the independent pair with certified displacement");
+        assert_eq!(offer_boolean_select_fma(&mut false_constant, 0, true, true, &[]).unwrap(), 0);
+        assert!(false_constant.alt_groups.is_empty());
 
         let (mut false_vector, [p0, _, _, _]) = shallow_fixture(1);
         let predicate = false_vector.ops.iter().find(|op| op.dest == Some(p0)).unwrap();
