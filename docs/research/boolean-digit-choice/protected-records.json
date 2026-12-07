@@ -1,0 +1,43 @@
+[
+  {
+    "depth": 3,
+    "offset": 0,
+    "fields": [
+      2,
+      0,
+      1
+    ],
+    "lease_values": false,
+    "tree_resident": 7,
+    "tree_resident_restore": true
+  },
+  {
+    "depth": 5,
+    "offset": 0,
+    "fields": [
+      2,
+      0,
+      1
+    ],
+    "lease_values": false,
+    "stride": 4,
+    "anchor": {
+      "field": 3,
+      "target_depth": 7,
+      "chain_setup_offsets": true
+    }
+  },
+  {
+    "depth": 7,
+    "offset": 128,
+    "fields": [
+      0,
+      1,
+      2
+    ],
+    "lease_values": true,
+    "lookbehind": true,
+    "lookup": "anchor",
+    "digit_flow": false
+  }
+]

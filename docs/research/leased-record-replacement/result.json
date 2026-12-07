@@ -1,0 +1,123 @@
+{
+  "arms": {
+    "existing": {
+      "alu": 10471,
+      "cycles": 883,
+      "flow": 861,
+      "load": 1655,
+      "samples": [
+        {
+          "cycles": 883,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 883,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 883,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 883,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "store": 95,
+      "valu": 5273
+    },
+    "relative/reindexed": {
+      "alu": 10707,
+      "cycles": 901,
+      "flow": 779,
+      "load": 1654,
+      "samples": [
+        {
+          "cycles": 901,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 901,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 901,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 901,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "store": 95,
+      "valu": 5379
+    },
+    "released-dense": {
+      "alu": 10652,
+      "cycles": 896,
+      "flow": 746,
+      "load": 1652,
+      "samples": [
+        {
+          "cycles": 896,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 896,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 896,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 896,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "store": 95,
+      "valu": 5351
+    }
+  },
+  "ranking": {
+    "baseline": [
+      "existing"
+    ],
+    "covers": [
+      [
+        "existing"
+      ]
+    ],
+    "deterministic_time": 1.13e-06,
+    "higher_count_covers_unresolved": true,
+    "model_sizes": {
+      "constraints": 11,
+      "intervals": 0,
+      "variables": 7
+    },
+    "objective": 878,
+    "objective_lower": 878.0,
+    "status": "OPTIMAL",
+    "tie_status": "EXHAUSTED",
+    "ties_complete": true
+  },
+  "scope": {
+    "gather_cursors": 192,
+    "owned_store_packs": 15
+  }
+}

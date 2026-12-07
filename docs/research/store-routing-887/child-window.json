@@ -1,0 +1,78 @@
+{
+  "propagated_proof": {
+    "bound": 982,
+    "target": 981,
+    "engine": "flow",
+    "first_tick": 970,
+    "last_tick": 970,
+    "capacity": 1,
+    "available_slots": 1,
+    "required_issues": 2
+  },
+  "propagation_rounds": 1,
+  "final_members": [
+    {
+      "engine": "flow",
+      "opcode": "vselect",
+      "original_tick": 971
+    },
+    {
+      "engine": "flow",
+      "opcode": "vselect",
+      "original_tick": 972
+    }
+  ],
+  "proof": {
+    "bound": 981,
+    "target": 980,
+    "engine": "store",
+    "first_tick": 83,
+    "last_tick": 845,
+    "capacity": 2,
+    "available_slots": 1526,
+    "required_issues": 1528
+  },
+  "roles": {
+    "R6": 512,
+    "R7": 1000,
+    "vector setup or output": 16
+  },
+  "groups_with_source_labels": {
+    "R7": {
+      "0": 32,
+      "1": 32,
+      "2": 32,
+      "3": 32,
+      "4": 32,
+      "5": 32,
+      "6": 32,
+      "7": 32,
+      "8": 32,
+      "9": 32,
+      "10": 32,
+      "11": 32,
+      "12": 32,
+      "13": 32,
+      "14": 32,
+      "15": 32,
+      "16": 32,
+      "17": 32,
+      "18": 32,
+      "19": 32,
+      "20": 32,
+      "21": 32,
+      "22": 32,
+      "23": 32,
+      "24": 32,
+      "25": 32,
+      "26": 32,
+      "27": 32,
+      "28": 32,
+      "29": 32,
+      "30": 24,
+      "31": 16
+    }
+  },
+  "capacity_at_860_if_windows_held": 1286,
+  "excess_at_860_if_windows_held": 242
+}

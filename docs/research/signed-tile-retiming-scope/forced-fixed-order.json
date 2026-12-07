@@ -1,0 +1,49 @@
+{
+  "source_sha256": "b63f313af10ce98c4b2912483f0a7adb0e43d52c5179cfbfb0784616e5b59e07",
+  "shape": {
+    "height": 6,
+    "batch": 88,
+    "rounds": 7
+  },
+  "modes": {
+    "fixed_scratch": {
+      "edges": 14014,
+      "path": 205,
+      "engine_window": {
+        "bound": 205,
+        "side": "head",
+        "threshold": 204,
+        "engine": "store",
+        "work": 1,
+        "capacity": 2
+      },
+      "two_sided_window_bound": null
+    },
+    "released_scratch_order": {
+      "edges": 7609,
+      "path": 85,
+      "engine_window": {
+        "bound": 157,
+        "side": "head",
+        "threshold": 7,
+        "engine": "valu",
+        "work": 898,
+        "capacity": 6
+      },
+      "two_sided_window_bound": 159
+    },
+    "data_only": {
+      "edges": 7578,
+      "path": 85,
+      "engine_window": {
+        "bound": 157,
+        "side": "head",
+        "threshold": 7,
+        "engine": "valu",
+        "work": 898,
+        "capacity": 6
+      },
+      "two_sided_window_bound": 159
+    }
+  }
+}

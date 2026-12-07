@@ -163,7 +163,7 @@ def study():
             aligned=True,
             stream_anchor=True,
             slim=native_d5_one_anchor,
-            r5_groups=range(8, 8 + n),
+            r5_groups=iter(range(8, 8 + n)),
             d9_groups=range(m),
         )
         arm = f"r5-{n}-r9-{m}"

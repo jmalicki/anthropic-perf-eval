@@ -1,0 +1,258 @@
+{
+  "source": "ordinary complete native SSA generated from each declared compiler shape",
+  "base_commit": "e12878062a3c208294b00159bf01eb9e570cfb0e",
+  "native_extension_sha256": "52b7ffb65a3d45e6c993c19243e9e201070e58260d027aa20bf9ffbc5b59a050",
+  "driver_sha256": "48e90e32683fbec7a3d88f173cd6bd2e072e70796ca0831c29871723ca971b59",
+  "signed_product_index_layout": [
+    {
+      "depth": 3,
+      "fields": [
+        0,
+        1,
+        2
+      ],
+      "offset": 38,
+      "signed_product": {
+        "pitch": 80,
+        "strides": [
+          -3,
+          3
+        ]
+      }
+    },
+    {
+      "bilinear": {
+        "source_offset": 38,
+        "source_signed_product": {
+          "pitch": 80,
+          "strides": [
+            -3,
+            3
+          ]
+        },
+        "source_stride": 3,
+        "strides": [
+          -16,
+          16
+        ]
+      },
+      "depth": 5,
+      "fields": [
+        2,
+        0,
+        1
+      ],
+      "offset": 0
+    }
+  ],
+  "read_extent_words": 164,
+  "physical_replay": {
+    "layouts": [
+      "problem",
+      "upstream.tests.frozen_problem"
+    ],
+    "seeds": [
+      123,
+      9241
+    ],
+    "observed_frame": "header, tree, Values, and trailing allocation"
+  },
+  "measured": [
+    {
+      "shape": [
+        6,
+        168,
+        7
+      ],
+      "open_candidates": [
+        "relative/parent-cursor"
+      ],
+      "ranking_status": "OPTIMAL",
+      "ranking_score": 316,
+      "ranking_bound": 316.0,
+      "ranking_deterministic_time": 1.6230000000000002e-05,
+      "programs": [
+        {
+          "name": "native",
+          "cycles": 620,
+          "issues": {
+            "alu": 1543,
+            "flow": 162,
+            "load": 564,
+            "store": 21,
+            "valu": 2434
+          },
+          "sha256": "56b2ba38138bf842798bdaf7a21ed97dd6bdfc752239fd7000a9997a7f89ad51",
+          "physical_replay_count": 4
+        },
+        {
+          "name": "packed/mirrored",
+          "cycles": 512,
+          "issues": {
+            "alu": 2685,
+            "flow": 142,
+            "load": 406,
+            "store": 36,
+            "valu": 2067
+          },
+          "sha256": "e24aef171a399f8990da36e93ace7f8076c4034b40730d8d4ca637734e80c2b4",
+          "physical_replay_count": 4
+        },
+        {
+          "name": "anchored/mirrored",
+          "cycles": 514,
+          "issues": {
+            "alu": 2686,
+            "flow": 145,
+            "load": 411,
+            "store": 37,
+            "valu": 2069
+          },
+          "sha256": "0c587e1f5fa763ae150dbf4e53bfb54e747ba870f80a993abf40d9e8539b8f5a",
+          "physical_replay_count": 4
+        },
+        {
+          "name": "anchored/anchor",
+          "cycles": 511,
+          "issues": {
+            "alu": 2853,
+            "flow": 145,
+            "load": 411,
+            "store": 37,
+            "valu": 2047
+          },
+          "sha256": "71776d0bc2322a9d883c756646fa348b700d4de67bd7203f15704d635d5d85ab",
+          "physical_replay_count": 4
+        },
+        {
+          "name": "relative/parent-cursor",
+          "cycles": 506,
+          "issues": {
+            "alu": 2684,
+            "flow": 163,
+            "load": 407,
+            "store": 36,
+            "valu": 2028
+          },
+          "sha256": "21809e2e4100bd7e047d1f22a4dca323949b81c9cc166620a27cdacc7c6d038f",
+          "physical_replay_count": 4
+        },
+        {
+          "name": "signed-product/parent-cursor",
+          "cycles": 507,
+          "issues": {
+            "alu": 2721,
+            "flow": 185,
+            "load": 407,
+            "store": 41,
+            "valu": 2032
+          },
+          "sha256": "a4cd32b993b30edcbe7798b090dbaeb686d076478f530c9742960a3533f26c53",
+          "physical_replay_count": 4
+        }
+      ]
+    },
+    {
+      "shape": [
+        10,
+        256,
+        16
+      ],
+      "greedy_barriers": "none",
+      "groups_in_flight": 8,
+      "open_candidates": [
+        "packed/mirrored",
+        "anchored/mirrored"
+      ],
+      "ranking_status": "OPTIMAL",
+      "ranking_score": 1101,
+      "ranking_bound": 1101.0,
+      "ranking_deterministic_time": 1.9183e-05,
+      "programs": [
+        {
+          "name": "native",
+          "cycles": 1479,
+          "issues": {
+            "alu": 5858,
+            "flow": 478,
+            "load": 2119,
+            "store": 32,
+            "valu": 8152
+          },
+          "sha256": "67dc07c595e60d2be3267745773ad5176e6dc5b024b29a514cf918f0dd3feda1",
+          "physical_replay_count": 4
+        },
+        {
+          "name": "packed/mirrored",
+          "cycles": 1210,
+          "issues": {
+            "alu": 9720,
+            "flow": 380,
+            "load": 1876,
+            "store": 47,
+            "valu": 7036
+          },
+          "sha256": "4eae44223678cc2eb23e1875e76ac06b5b7740a6dcdc23d4a1ff7828b36ec722",
+          "physical_replay_count": 4
+        },
+        {
+          "name": "anchored/mirrored",
+          "cycles": 1211,
+          "issues": {
+            "alu": 9689,
+            "flow": 383,
+            "load": 1881,
+            "store": 48,
+            "valu": 7042
+          },
+          "sha256": "ef52a335155134900ce687ce0a6df70173ee36b82b274ffcd6aba56f0abe1a40",
+          "physical_replay_count": 4
+        },
+        {
+          "name": "anchored/anchor",
+          "cycles": 1213,
+          "issues": {
+            "alu": 10120,
+            "flow": 383,
+            "load": 1881,
+            "store": 48,
+            "valu": 7051
+          },
+          "sha256": "c5d9b609fd88a58fc82268db9f079fc1c8af7165841b585f4cf159b7d9742fe4",
+          "physical_replay_count": 4
+        },
+        {
+          "name": "relative/parent-cursor",
+          "cycles": 1228,
+          "issues": {
+            "alu": 9135,
+            "flow": 412,
+            "load": 1877,
+            "store": 47,
+            "valu": 7144
+          },
+          "sha256": "5cedbffe7d0aaab22e340b12764fa9e56f4303c0bdfa32373a56b134909ec9cc",
+          "physical_replay_count": 4
+        },
+        {
+          "name": "signed-product/parent-cursor",
+          "cycles": 1233,
+          "issues": {
+            "alu": 9452,
+            "flow": 476,
+            "load": 1878,
+            "store": 52,
+            "valu": 7177
+          },
+          "sha256": "250c684c85f799f86bceb5e14c30bc6727133d484f121d035f559a35ce050747",
+          "physical_replay_count": 4
+        }
+      ]
+    }
+  ],
+  "default_round_barrier_full_signed_product": {
+    "status": "scratch_budget_exceeded",
+    "peak_live": 1765,
+    "budget": 1536
+  }
+}

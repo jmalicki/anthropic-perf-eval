@@ -22,6 +22,8 @@ The pass identifies the lazy hash and self-equality mask source in the original 
 
 All 256 preexisting branch-mask lanes remain in rounds 0, 1, 3, 11 and 12. The signed OR handles the late digit in rounds 2, 4 and 13. Eight old mask lanes in group 2 of round 2 still reach one staging VSTORE and eight in group 4 of round 4 reach two staging VSTOREs. They are fully charged, as are all newly issued ORs. No old round-13 masks survive.
 
+The interleaved layout requires its marked instruction identities through lowering. The full study rejects combining it with joint R5 or lifetime extension.
+
 Use the [original source archive](../ssa-gather-fields/README.md#reproduction) and run from the repository root with assertions enabled.
 
 ```sh

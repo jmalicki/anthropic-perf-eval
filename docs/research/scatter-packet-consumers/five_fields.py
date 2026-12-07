@@ -31,7 +31,7 @@ def main():
         stream_anchor=True,
         interleaved=True,
         d9_groups=range(32),
-        two_anchor_groups=groups,
+        two_anchor_groups=iter(groups),
         dual_reload=dual,
     )
     for stage, body in (("raw", tape), ("compacted", schedule(tape))):
