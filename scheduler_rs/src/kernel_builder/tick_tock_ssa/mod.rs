@@ -128,6 +128,7 @@ pub struct SsaScheduleResult {
     pub early_branch_bit_sites: Vec<(u32, u32)>,
     pub shared_route_report: Option<crate::kernel_builder::transform::shared_route::SharedRouteReport>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
+    pub packet_bank_selection: Option<crate::kernel_builder::transform::packet_grandchild_bank::BankSelectionReport>,
     pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
     /// Live-ins and live-outs when the schedule is of a cut (`kernel_builder::subprogram`);
     /// None for a whole kernel.
@@ -738,6 +739,7 @@ pub fn export_partial_result_on_error(
         early_branch_bit_sites: ctx.early_branch_bit_sites.clone(),
         shared_route_report: ctx.shared_route_report.clone(),
         route_lane_report: ctx.route_lane_report.clone(),
+        packet_bank_selection: ctx.packet_bank_selection.clone(),
         pure_cse: ctx.pure_cse.clone(),
         subprogram: ctx.subprogram.clone(),
     };
