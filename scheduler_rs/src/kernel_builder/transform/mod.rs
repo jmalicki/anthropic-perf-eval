@@ -85,6 +85,7 @@ pub(crate) mod tests_lowered_fixture;
 #[cfg(all(test, feature = "cpsat"))]
 mod tests_packet_field_lease;
 pub(crate) mod pack_xor;
+pub(crate) mod xor_masks;
 pub(crate) mod packet_grandchild_bank;
 pub(crate) mod packet_payload_choice;
 #[cfg(feature = "cpsat")]

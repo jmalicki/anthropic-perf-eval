@@ -106,12 +106,26 @@ def test_unplaceable_packet_window_keeps_original(options, monkeypatch):
     assert selected["packet_groups"] == base["packet_groups"]
 
 
-def test_automatic_layout_rejects_external_bound(options):
+@pytest.mark.parametrize("policy", ["auto_packet_band", "auto_xor_masks"])
+def test_automatic_layout_rejects_external_bound(options, policy):
     with pytest.raises(ValueError, match="makespan certificate from another emission"):
         args_to_build_kwargs(
             None,
             use_git_sha=False,
-            auto_packet_band=True,
+            **{policy: True},
             cpsat_makespan_lower_bound={"value": 1087, "certificate_sha256": "abc", "ssa_sha256": "def"},
             **options,
         )
+
+
+def test_xor_mask_selector_keeps_an_already_raw_input(options, tmp_path):
+    settings = dict(options, forest_height=3, batch_size=16, rounds=2, raw_root_groups=2)
+    original, _ = build_kernel_with_args(**settings, verbose=False, use_git_sha=False)
+    path = tmp_path / "selected.json"
+    chosen, _ = build_kernel_with_args(
+        **settings, auto_xor_masks=True, verbose=False, use_git_sha=False, output_json=str(path)
+    )
+    receipt = json.loads(path.read_text())["run_options"]["auto_xor_masks"]
+    assert receipt["selected"] == "original"
+    assert receipt["trials"][1]["transform_sites"]["cancel-xor-masks"] == 0
+    assert chosen == original
