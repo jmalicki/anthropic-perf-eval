@@ -1,0 +1,32 @@
+{
+  "dataflow": "dataflow replay: 18375 kernel ops over 885 bundles against 71088 SSA values\n  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+  "coefficient_pairs": [
+    [
+      33,
+      3925396509
+    ],
+    [
+      16896,
+      2899272192
+    ]
+  ],
+  "pairs": 512,
+  "removed": 7,
+  "construction": {
+    "load": 3,
+    "alu": 15
+  },
+  "additional_bundles": 0,
+  "solves": [
+    {
+      "extra_bundles": 0,
+      "status": "OPTIMAL",
+      "deterministic_time": 0.00033194033333333356,
+      "deterministic_budget": 2.0,
+      "branches": 63
+    }
+  ],
+  "addressed_words": 1285,
+  "result_sha256": "84c12d763a649c16d5391ac1d45994bddab4ab7a405eeb3c37defeb11ef0b332",
+  "cycles": 885
+}

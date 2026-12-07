@@ -1,0 +1,44 @@
+{
+  "memory_sites": [],
+  "register_sites": [],
+  "parallel_mux": true,
+  "engine_issues": {
+    "load": 1671,
+    "valu": 5293,
+    "flow": 842,
+    "alu": 10517,
+    "store": 1279
+  },
+  "arithmetic_lanes": 52861,
+  "peak_live_words": 1448,
+  "kernel_sha256": "bb1374549315d2add3d50e22717a69fea2f6d786bcb4c9ad01016aa3f8949e61",
+  "ssa_sha256": "4b34233421574a7380763645129644e9139aa8e8be156afad5ce03f2b6dc93a0",
+  "replay": {
+    "cycles": 887,
+    "samples": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 887
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 887
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 887
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 887
+      }
+    ],
+    "score_kind": "sampled_frozen_max_not_proven_worst",
+    "values_only": true,
+    "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+  }
+}

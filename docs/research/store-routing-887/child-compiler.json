@@ -1,0 +1,36 @@
+{
+  "cycles": 983,
+  "weighted_arithmetic": 52954,
+  "engines": {
+    "load": 1690,
+    "flow": 810,
+    "valu": 5542,
+    "alu": 8618,
+    "store": 1599
+  },
+  "peak_scratch": 1481,
+  "ssa_sha256": "41be522f37cc3d915410a5b0e95466f981994125ff1f3e0814d2794789d45525",
+  "tape_sha256": "5163a4a34700387ec295d6ca72ea3cf19a7b9c04054323a5416a1466a6bfe8fb",
+  "samples": [
+    {
+      "layout": "problem",
+      "seed": 123,
+      "cycles": 983
+    },
+    {
+      "layout": "problem",
+      "seed": 9241,
+      "cycles": 983
+    },
+    {
+      "layout": "upstream.tests.frozen_problem",
+      "seed": 123,
+      "cycles": 983
+    },
+    {
+      "layout": "upstream.tests.frozen_problem",
+      "seed": 9241,
+      "cycles": 983
+    }
+  ]
+}

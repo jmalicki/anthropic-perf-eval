@@ -1,0 +1,57 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "status": "FEASIBLE",
+  "budget": 8.0,
+  "deterministic_time": 8.000265856433927,
+  "backstop_seconds": 900,
+  "stop": "dtime",
+  "branches": 148722,
+  "conflicts": 1237,
+  "objective": 638.0,
+  "bound": 1371.0,
+  "solutions": [
+    [
+      638.0,
+      1886.0,
+      0.1419175349994628
+    ]
+  ],
+  "boundary": 34,
+  "width": 14,
+  "early_ops": 498,
+  "extra_released_ops": [
+    7132,
+    7133
+  ],
+  "free_original_variables": 13900,
+  "source_variables": 71133,
+  "prefix": {
+    "width": 14,
+    "clock_events": 3007,
+    "issue_terms": 3007,
+    "guarded_issues": 2169,
+    "potential_lanes": 5807,
+    "hinted_lanes": 638,
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+  },
+  "hint_counts": {
+    "core_alu": 86,
+    "core_valu": 69,
+    "core_weighted": 638,
+    "all_alu": 86,
+    "all_valu": 69
+  },
+  "calendar": {
+    "resource_intervals_removed": 48759,
+    "fixed_calendar_segments": 906
+  },
+  "candidate_counts": {
+    "core_alu": 86,
+    "core_valu": 69,
+    "core_weighted": 638,
+    "all_alu": 86,
+    "all_valu": 69
+  },
+  "source_verified": true,
+  "recounted_core_work": 638
+}

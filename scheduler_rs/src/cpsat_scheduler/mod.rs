@@ -168,6 +168,10 @@ pub(crate) mod op_times;
 #[cfg(feature = "cpsat")]
 mod flow_pair_bound;
 #[cfg(feature = "cpsat")]
+mod guarded_flow_service;
+#[cfg(feature = "cpsat")]
+mod terminal_store_bound;
+#[cfg(feature = "cpsat")]
 mod fork_join;
 #[cfg(feature = "cpsat")]
 mod issue_hint;
@@ -179,6 +183,7 @@ pub(crate) mod group_symmetry;
 pub(crate) mod symmetry_ordering;
 pub mod window;
 pub mod alt_groups;
+pub mod vector_const_choice;
 #[cfg(test)]
 mod tests;
 

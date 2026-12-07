@@ -1,0 +1,392 @@
+[
+  {
+    "mode": "original",
+    "cycles": 888,
+    "instruction_sha256": "afe2e6cf873d1492aef727473702b166443977d365d5a4031a7cba89f31b2554",
+    "arithmetic": 52999,
+    "ports": {
+      "load": 1672,
+      "flow": 860,
+      "valu": 5303,
+      "alu": 10575,
+      "store": 1279
+    },
+    "peak": 1501,
+    "transform_sites": [
+      [
+        "coalesce-loads",
+        1
+      ],
+      [
+        "pure-cse",
+        34
+      ],
+      [
+        "affine-packet-address",
+        32
+      ],
+      [
+        "two-bit-path",
+        30
+      ],
+      [
+        "pack-xor",
+        80
+      ],
+      [
+        "packet-grandchild-bank",
+        32
+      ],
+      [
+        "vector-constants",
+        9
+      ],
+      [
+        "hash-tail-fold",
+        32
+      ],
+      [
+        "header-read",
+        3
+      ],
+      [
+        "pointer-increments",
+        73
+      ],
+      [
+        "packet-address-reuse",
+        64
+      ],
+      [
+        "address-forms",
+        30
+      ],
+      [
+        "address-forms-requested",
+        30
+      ]
+    ],
+    "replay_series": [
+      [
+        "frozen7",
+        123
+      ],
+      [
+        "frozen7",
+        9241
+      ],
+      [
+        "local8",
+        123
+      ],
+      [
+        "local8",
+        9241
+      ]
+    ],
+    "paid_alias_definitions": [
+      [
+        {
+          "vreg": "v32713_s",
+          "pc": 2
+        },
+        {
+          "vreg": "v116_s",
+          "pc": 2
+        }
+      ],
+      [
+        {
+          "vreg": "v32750_s",
+          "pc": 5
+        },
+        {
+          "vreg": "v118_s",
+          "pc": 4
+        }
+      ],
+      [
+        {
+          "vreg": "v124_s",
+          "pc": 7
+        },
+        {
+          "vreg": "v32824_s",
+          "pc": 7
+        }
+      ],
+      [
+        {
+          "vreg": "v32787_s",
+          "pc": 12
+        },
+        {
+          "vreg": "v121_s",
+          "pc": 4
+        }
+      ],
+      [
+        {
+          "vreg": "v32915_s",
+          "pc": 17
+        },
+        {
+          "vreg": "v127_s",
+          "pc": 10
+        }
+      ]
+    ]
+  },
+  {
+    "mode": "late-pure-cse",
+    "cycles": 890,
+    "instruction_sha256": "cca25229d32fb9566a24681825e03b8f6e34aa953d795723fd31a5aae3c94a10",
+    "arithmetic": 52996,
+    "ports": {
+      "load": 1672,
+      "flow": 860,
+      "valu": 5314,
+      "alu": 10484,
+      "store": 1279
+    },
+    "peak": 1494,
+    "transform_sites": [
+      [
+        "coalesce-loads",
+        1
+      ],
+      [
+        "pure-cse",
+        34
+      ],
+      [
+        "affine-packet-address",
+        32
+      ],
+      [
+        "two-bit-path",
+        30
+      ],
+      [
+        "pack-xor",
+        80
+      ],
+      [
+        "packet-grandchild-bank",
+        32
+      ],
+      [
+        "vector-constants",
+        9
+      ],
+      [
+        "hash-tail-fold",
+        32
+      ],
+      [
+        "header-read",
+        3
+      ],
+      [
+        "pointer-increments",
+        73
+      ],
+      [
+        "packet-address-reuse",
+        64
+      ],
+      [
+        "late-pure-cse",
+        3
+      ],
+      [
+        "address-forms",
+        30
+      ],
+      [
+        "address-forms-requested",
+        30
+      ]
+    ],
+    "replay_series": [
+      [
+        "frozen7",
+        123
+      ],
+      [
+        "frozen7",
+        9241
+      ],
+      [
+        "local8",
+        123
+      ],
+      [
+        "local8",
+        9241
+      ]
+    ],
+    "paid_alias_definitions": [
+      [
+        {
+          "vreg": "v116_s",
+          "pc": 5
+        }
+      ],
+      [
+        {
+          "vreg": "v118_s",
+          "pc": 5
+        }
+      ],
+      [
+        {
+          "vreg": "v124_s",
+          "pc": 6
+        }
+      ],
+      [
+        {
+          "vreg": "v32787_s",
+          "pc": 14
+        },
+        {
+          "vreg": "v121_s",
+          "pc": 6
+        }
+      ],
+      [
+        {
+          "vreg": "v32915_s",
+          "pc": 18
+        },
+        {
+          "vreg": "v127_s",
+          "pc": 10
+        }
+      ]
+    ]
+  },
+  {
+    "mode": "address-cse",
+    "cycles": 889,
+    "instruction_sha256": "ecb91fd8ab79fdc88abc202b34669e36a97c7036c90ebfed27002987873298c3",
+    "arithmetic": 52994,
+    "ports": {
+      "load": 1670,
+      "flow": 860,
+      "valu": 5304,
+      "alu": 10562,
+      "store": 1279
+    },
+    "peak": 1498,
+    "transform_sites": [
+      [
+        "coalesce-loads",
+        1
+      ],
+      [
+        "pure-cse",
+        34
+      ],
+      [
+        "affine-packet-address",
+        32
+      ],
+      [
+        "two-bit-path",
+        30
+      ],
+      [
+        "pack-xor",
+        80
+      ],
+      [
+        "packet-grandchild-bank",
+        32
+      ],
+      [
+        "vector-constants",
+        9
+      ],
+      [
+        "hash-tail-fold",
+        32
+      ],
+      [
+        "header-read",
+        3
+      ],
+      [
+        "pointer-increments",
+        73
+      ],
+      [
+        "packet-address-reuse",
+        64
+      ],
+      [
+        "address-forms",
+        30
+      ],
+      [
+        "address-forms-requested",
+        30
+      ],
+      [
+        "address-cse",
+        5
+      ]
+    ],
+    "replay_series": [
+      [
+        "frozen7",
+        123
+      ],
+      [
+        "frozen7",
+        9241
+      ],
+      [
+        "local8",
+        123
+      ],
+      [
+        "local8",
+        9241
+      ]
+    ],
+    "paid_alias_definitions": [
+      [
+        {
+          "vreg": "v116_s",
+          "pc": 5
+        }
+      ],
+      [
+        {
+          "vreg": "v118_s",
+          "pc": 5
+        }
+      ],
+      [
+        {
+          "vreg": "v124_s",
+          "pc": 7
+        }
+      ],
+      [
+        {
+          "vreg": "v121_s",
+          "pc": 6
+        }
+      ],
+      [
+        {
+          "vreg": "v127_s",
+          "pc": 11
+        }
+      ]
+    ]
+  }
+]

@@ -241,6 +241,18 @@ def test_fma_with_non_boolean_factor_is_not_a_select():
     assert T.defs[T.fma(bit, b, a)][0] == "sel"
 
 
+def test_signed_low_bit_exposes_the_bounded_address():
+    terms, layout = _terms()
+    value = terms.mem(terms.const(layout.values_p))
+    bit = terms.binop("&", value, terms.const(1))
+    mask = terms.const(0xFFFF_FFFE)
+    for left, right in ((mask, value), (value, mask)):
+        signed = terms.binop("|", left, right)
+        address = terms.fma(signed, terms.const(-3), terms.const(10))
+        assert address == terms.linear(16, [(bit, -3)])
+        assert terms.iv[address] == (13, 16)
+
+
 def test_constant_select_arms_require_a_bit_to_be_affine():
     T, layout = _terms()
     raw = T.mem(T.const(layout.values_p))
@@ -290,6 +302,18 @@ def test_guarded_two_bit_path_select_normalizes_to_mirror_update():
     assert path(first, second) == T.fma(first, two, second)
     assert T.defs[path(a, second)][0] == "sel"
     assert T.defs[path(first, b)][0] == "sel"
+
+
+def test_two_select_digit_with_dynamic_or_wrapping_weight():
+    terms, layout = _terms()
+    words = [terms.mem(terms.const(layout.values_p + i)) for i in range(3)]
+    high, low = [terms.binop("&", value, terms.const(1)) for value in words[:2]]
+    for delta in (words[2], terms.const(0xFFFF_FFFF)):
+        upper = terms.binop("+", delta, terms.const(1))
+        inner = terms.select(low, upper, delta)
+        assert terms.select(high, inner, low) == terms.fma(high, delta, low)
+        wrong = terms.select(low, terms.binop("+", delta, terms.const(2)), delta)
+        assert terms.select(high, wrong, low) != terms.fma(high, delta, low)
 
 
 def test_precondition_folding_matches_layout():
@@ -1192,3 +1216,14 @@ def test_temporal_select_can_move_before_reads_of_the_same_initial_image():
     rewritten = terms.select(bit, memory.load(a), memory.load(b))
     assert terms.defs[rewritten] == ("sel", bit, terms.mem(a), terms.const(97))
     assert rewritten != expected
+
+
+def test_repeated_selector_in_priority_overwrite():
+    terms, layout = _terms()
+    first, second, independent = [terms.mem(terms.const(layout.values_p + i)) for i in range(3)]
+    ff, tf, ft, tt = [terms.const(value) for value in (100, 1, 252, 8)]
+    low = terms.sel(first, tf, ff)
+    prior = terms.sel(second, ft, low)
+    selected = terms.sel(second, terms.sel(first, tt, prior), prior)
+    assert selected == terms.sel(second, terms.sel(first, tt, ft), low)
+    assert selected != terms.sel(second, terms.sel(independent, tt, ft), low)

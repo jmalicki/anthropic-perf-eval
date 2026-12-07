@@ -1,0 +1,865 @@
+{
+  "cases": [
+    {
+      "final": 0,
+      "mask": 0,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 1,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 2,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 3,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 4,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 5,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 6,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 7,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 8,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 9,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 10,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 11,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 12,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 13,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 14,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 15,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 16,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 17,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 18,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 19,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 20,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 21,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 22,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 23,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 24,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 25,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 26,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 27,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 28,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 29,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 30,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 31,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 32,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 33,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 34,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 35,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 36,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 37,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 38,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 39,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 40,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 41,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 42,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 43,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 44,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 45,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 46,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 47,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 48,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 49,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 50,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 51,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 52,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 53,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 54,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 55,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 56,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 57,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 58,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 59,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 60,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 61,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 62,
+      "rounds": 4
+    },
+    {
+      "final": 2,
+      "mask": 63,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 64,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 65,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 66,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 67,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 68,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 69,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 70,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 71,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 72,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 73,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 74,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 75,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 76,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 77,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 78,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 79,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 80,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 81,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 82,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 83,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 84,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 85,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 86,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 87,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 88,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 89,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 90,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 91,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 92,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 93,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 94,
+      "rounds": 4
+    },
+    {
+      "final": 2,
+      "mask": 95,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 96,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 97,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 98,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 99,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 100,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 101,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 102,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 103,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 104,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 105,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 106,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 107,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 108,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 109,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 110,
+      "rounds": 4
+    },
+    {
+      "final": 2,
+      "mask": 111,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 112,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 113,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 114,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 115,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 116,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 117,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 118,
+      "rounds": 4
+    },
+    {
+      "final": 2,
+      "mask": 119,
+      "rounds": 4
+    },
+    {
+      "final": 0,
+      "mask": 120,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 121,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 122,
+      "rounds": 4
+    },
+    {
+      "final": 2,
+      "mask": 123,
+      "rounds": 4
+    },
+    {
+      "final": 1,
+      "mask": 124,
+      "rounds": 4
+    },
+    {
+      "final": 2,
+      "mask": 125,
+      "rounds": 4
+    },
+    {
+      "final": 2,
+      "mask": 126,
+      "rounds": 4
+    },
+    {
+      "final": 3,
+      "mask": 127,
+      "rounds": 4
+    }
+  ],
+  "final_steps": [
+    [
+      -1,
+      3546,
+      6879,
+      123,
+      37,
+      23
+    ],
+    [
+      -1,
+      3546,
+      7075,
+      124,
+      13,
+      28
+    ],
+    [
+      -1,
+      3546,
+      7075,
+      126,
+      13,
+      28
+    ],
+    [
+      -1,
+      3546,
+      7075,
+      128,
+      13,
+      28
+    ]
+  ],
+  "intermediate_steps": [
+    [
+      997,
+      3546,
+      7075,
+      28,
+      16,
+      11
+    ],
+    [
+      1011,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1013,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1018,
+      3546,
+      7075,
+      26,
+      14,
+      11
+    ],
+    [
+      1030,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1032,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1037,
+      3546,
+      7075,
+      26,
+      14,
+      11
+    ],
+    [
+      1049,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1051,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1056,
+      3546,
+      7075,
+      26,
+      14,
+      11
+    ],
+    [
+      1068,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1070,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1075,
+      3546,
+      7075,
+      26,
+      14,
+      11
+    ],
+    [
+      1087,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1089,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1094,
+      3546,
+      7075,
+      26,
+      14,
+      11
+    ],
+    [
+      1106,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1108,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1113,
+      3546,
+      7075,
+      26,
+      14,
+      11
+    ],
+    [
+      1125,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1127,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ],
+    [
+      1132,
+      3546,
+      7075,
+      26,
+      14,
+      11
+    ],
+    [
+      1144,
+      3546,
+      7075,
+      23,
+      11,
+      11
+    ]
+  ],
+  "source_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c"
+}

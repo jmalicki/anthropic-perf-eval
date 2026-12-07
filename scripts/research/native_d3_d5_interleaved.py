@@ -24,15 +24,11 @@ def d5_start(row):
     return d3_start(parent) + (40 if h3 else -40) * (2 - h4)
 
 
-LAYOUT = native_d5_one_anchor.Layout(
-    tuple(map(d3_start, range(8))), tuple(map(d5_start, range(32))), (31, 71)
-)
+LAYOUT = native_d5_one_anchor.Layout(tuple(map(d3_start, range(8))), tuple(map(d5_start, range(32))), (31, 71))
 
 
 def build(archive):
-    return native_d5_one_anchor.build(
-        archive, layout=LAYOUT, install_address_routes=False
-    )
+    return native_d5_one_anchor.build(archive, layout=LAYOUT, install_address_routes=False)
 
 
 def main():

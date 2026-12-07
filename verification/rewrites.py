@@ -1200,7 +1200,7 @@ def check_select_forms(ctx=None) -> tuple[str, str, float, dict]:
     select(c, t, t) = t for every c; for cond in {0, 1}, multiply_add(cond, d, f) =
     select(cond, f + d, f) (R4 with t = f + d, R5) and cond * d = select(cond, d, 0).
     A select over constants is f + c * (t - f) when c is a bit.
-    For two bits c and f, the shifted path is select(c, select(f, 3, 2), f).
+    For Boolean c and f, c*d + f selects between f and one of the consecutive words d, d+1.
     """
     c, t, f, d = _bv("c"), _bv("t"), _bv("f"), _bv("d")
     tt, tf, ft, ff = map(_bv, ("tt", "tf", "ft", "ff"))
@@ -1218,7 +1218,7 @@ def check_select_forms(ctx=None) -> tuple[str, str, float, dict]:
         And(boolean, Or(d == _const(0), d == _const(1)), tt - tf == ft - ff,
             ff + c * (tf - ff) + d * (ft - ff) != sel(c, sel(d, tt, tf), sel(d, ft, ff))),
         And(boolean, Or(f == _const(0), f == _const(1)),
-            _const(2) * c + f != sel(c, sel(f, _const(3), _const(2)), f)),
+            d * c + f != sel(c, sel(f, d + _const(1), d), f)),
         ctx=ctx,
     )
 
@@ -1567,7 +1567,27 @@ def check_delta_select_fma_form_needs_boolean(ctx=None) -> tuple[str, str, float
     return ("R40-delta-select-fma-form-needs-boolean", str(solver.check()), 0.0, _stats(solver))
 
 
+def check_signed_mask_record_bounds(ctx=None) -> tuple[str, str, float, dict]:
+    """An arbitrary word OR a sign-set mask stays in its signed interval.
+
+    For the four-field record, the two finite signed factors produce four
+    possible displacements modulo the machine word. The R3 row varies
+    independently across its eight admitted values.
+    """
+    x, mask, pred, row = (_bv(name) for name in ("x", "mask", "pred", "row"))
+    masked = x | mask
+    bit = pred & _const(1)
+    multiplier = x | _const(-2)
+    bias = bit * _const(112) + _const(-56)
+    offset = _const(112) + _const(7) * row + bias * multiplier
+    return _refute("signed-mask-record-bounds",
+                   And(mask < 0, Or(masked < mask, masked >= 0)),
+                   And(ULT(row, _const(8)), Or(ULT(_const(273), offset), URem(offset, _const(7)) != 0)),
+                   ctx=ctx)
+
+
 REWRITE_CHECKS = [
+    ("signed-mask-record-bounds", "Signed mask range and relative record offsets", check_signed_mask_record_bounds),
     ("R1-hash-fma-fusion", "Hash stages 0/2/4 equal one multiply_add", check_hash_fma_fusion),
     ("R2-stage5-xor-deferral", "Stage-5 constant deferred into the next round's node XOR", check_stage5_xor_deferral),
     ("R3-branch-offset", "Branch on the optimised-form value picks the reference child", check_branch_offset_on_optimised_value),
