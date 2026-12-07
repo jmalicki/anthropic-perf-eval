@@ -124,6 +124,8 @@ def main():
                         help="Maximum movement from the original physical issue tick (default: 1)")
     parser.add_argument("--physical-dead-store-producers", action="store_true",
                         help="After allocation, remove pure producers with no path to any observed memory word")
+    parser.add_argument("--physical-scratch-retime", action="store_true",
+                        help="Try checked physical scratch relocation and retiming, retaining the shorter tape")
     parser.add_argument("--physical-partial-splats", action="store_true",
                         help="After allocation, lower splats with unobserved lanes without moving issue bundles")
 
@@ -194,7 +196,7 @@ def main():
             return 2
 
     if (args.physical_operand_sharing is not None or args.scalar_issue_dtime is not None
-            or args.physical_dead_store_producers or args.physical_partial_splats):
+            or args.physical_dead_store_producers or args.physical_partial_splats or args.physical_scratch_retime):
         schedule = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
         if args.save_kernel is None and args.validate:
             args.save_kernel = "kernel_to_validate.json"
@@ -375,9 +377,11 @@ def main():
                 if postpass is None:
                     selection["schedule_role"] = "native pre-selection scheduler mapping"
                 postpass = append_physical_postpass(postpass, selection)
+    score_stats = stats
     for enabled, rewrite in (
         (args.physical_partial_splats, lower_partial_splats),
         (args.physical_dead_store_producers, retire_dead_store_producers),
+        (args.physical_scratch_retime, retime_physical_scratch),
     ):
         if not enabled:
             continue
@@ -389,6 +393,8 @@ def main():
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
         if stage:
+            if rewrite is retime_physical_scratch:
+                score_stats = stats | {"cycles": stats["cycles"] + stage["after"] - stage["before"]}
             postpass = append_physical_postpass(postpass, stage)
     if postpass:
         schedule = Path(output_json_path)
@@ -396,7 +402,7 @@ def main():
         data["physical_postpass"] = postpass
         schedule.write_text(json.dumps(data))
     try:
-        counts = scored_cycle_counts(instrs, stats, forest_height=args.forest_height, batch_size=args.batch_size,
+        counts = scored_cycle_counts(instrs, score_stats, forest_height=args.forest_height, batch_size=args.batch_size,
                                      rounds=args.rounds, values_only=indices_unobserved)
         accounting_error = None
     except CycleAccountingError as e:
@@ -442,6 +448,7 @@ def main():
         "physical operand sharing": "Pre-sharing schedule JSON",
         "scalar issue selection": "Pre-selection schedule JSON",
         "physical dead store producers": "Pre-retirement schedule JSON",
+        "physical scratch retiming": "Native pre-retiming schedule JSON",
         "physical partial splats": "Pre-scalarization schedule JSON",
         "physical post-allocation passes": "Native pre-pass schedule JSON",
     }.get(postpass["kind"], "Schedule JSON") if postpass else "Schedule JSON"
@@ -621,6 +628,14 @@ def retire_dead_store_producers(instrs, args):
     return apply_physical_word_rewrite(
         instrs, args, module="dead_packet_store_lanes", kind="physical dead store producers",
         schedule_role="native pre-retirement scheduler mapping", options=("--transitive",), counts=("retired",),
+    )
+
+
+def retime_physical_scratch(instrs, args):
+    return apply_physical_word_rewrite(
+        instrs, args, module="retime_scratch", kind="physical scratch retiming",
+        schedule_role="native pre-retiming scheduler mapping", counts=("before", "after", "vector_shifts", "calendars"),
+        options=("--scratch-size", str(args.scratch_budget_override or MACHINE_SCRATCH_SIZE)),
     )
 
 
