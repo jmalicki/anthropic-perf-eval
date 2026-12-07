@@ -22,6 +22,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::kernel_builder::pipeline::passes::transform::TransformOutcome;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::super::SsaProgram;
@@ -29,6 +30,7 @@ use super::graph::SsaGraph;
 use super::select_bits::{BitForm, BitPaths};
 use super::supplied_affine_select::{constant_producers, valid_constant_menus};
 use super::surgery::{Finished, Stamp, Surgery};
+use super::temporary_memory::TemporaryMemory;
 use super::values::{MemoryLayout, ValueFacts};
 
 /// Key of an address-form choice.
@@ -485,10 +487,78 @@ fn emit_rank_carry(surgery: &mut Surgery, carry: RankCarry, offsets: &mut BTreeM
     surgery.remove(carry.consumer);
 }
 
+/// Run the mixed arithmetic/select cover only where its bias already has a
+/// live producer. Native layout screening can keep the ordinary cover when
+/// the extra FLOW issue lengthens the paid physical schedule.
+pub(crate) fn apply_automatic_mixed(
+    program: SsaProgram,
+    layout: MemoryLayout,
+) -> Result<(SsaProgram, TransformOutcome), String> {
+    let unchanged = |program, reason: String| {
+        let summary = format!("packet-address-mixed: {reason}");
+        (program, TransformOutcome { sites: 0, summary, refused: Some(reason) })
+    };
+    if let Err(reason) = Surgery::check(&program) {
+        return Ok(unchanged(program, reason));
+    }
+    if let Some(op) = program.ops.iter().find(|op| {
+        op.trace_id.is_some()
+            || op.earliest_issue.is_some()
+            || op.live_out
+            || !op.vselect_only_deps.is_empty()
+            || !op.fma_only_deps.is_empty()
+            || op.engine == Engine::Debug
+            || (op.opcode == Opcode::Vselect && op.srcs.len() != 3)
+    }) {
+        let reason = format!(
+            "op {} ({:?}) has explicit observations, conditional dependencies or an invalid select",
+            op.id, op.opcode,
+        );
+        return Ok(unchanged(program, reason));
+    }
+    let Some(nodes) = layout.n_nodes else {
+        return Ok(unchanged(program, "needs the logical memory shape".into()));
+    };
+    if let Err(reason) = TemporaryMemory::check_totality(
+        &program.ops, &program.vector_group_lanes, program.zero_vreg, nodes as usize, layout.batch_size as usize,
+    ) {
+        return Ok(unchanged(program, reason.0));
+    }
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let values = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    let live = graph.live();
+    let choices: BTreeMap<_, _> = discover(&program, &layout).into_iter().filter_map(|site| {
+        if graph.ops[site.address].keep_live.is_some() {
+            return None;
+        }
+        let bias = existing_offset(&program, &graph, &values, site.base_scalar, site.stride_value.wrapping_mul(4), site.address)?;
+        if !live[graph.def_index(bias)?] {
+            return None;
+        }
+        Some((AddressFormKey::Vreg(graph.ops[site.address].dest?.id), 'c'))
+    }).collect();
+    if choices.is_empty() {
+        return Ok(unchanged(program, "no exclusive path with a live high-bit bias".into()));
+    }
+    match apply_forms(program.clone(), layout, &choices, true) {
+        Ok((program, summary, sites)) => Ok((program, TransformOutcome { sites, summary, refused: None })),
+        Err(reason) => Ok(unchanged(program, reason)),
+    }
+}
+
 pub(crate) fn apply_address_forms(
     program: SsaProgram,
     layout: MemoryLayout,
     choices: &BTreeMap<AddressFormKey, char>,
+) -> Result<(SsaProgram, String, usize), String> {
+    apply_forms(program, layout, choices, choices.values().any(|&form| form == 'e'))
+}
+
+fn apply_forms(
+    program: SsaProgram,
+    layout: MemoryLayout,
+    choices: &BTreeMap<AddressFormKey, char>,
+    preserve_faults: bool,
 ) -> Result<(SsaProgram, String, usize), String> {
     if let Some((k, c)) = choices.iter().find(|(_, c)| !"abcde".contains(**c)) {
         return Err(format!("address_forms: site {k}: unknown form {c:?} (expected a, b, c, d or e)"));
@@ -685,7 +755,7 @@ pub(crate) fn apply_address_forms(
         counts,
         created_offsets
     );
-    let result = if choices.values().any(|&form| form == 'e') {
+    let result = if preserve_faults {
         surgery.finish_preserving_faults()
     } else {
         surgery.finish_or_refuse()

@@ -145,6 +145,7 @@ pub fn apply_transform_with(
             &[],
         )?,
         TransformKind::CancelXorMasks => crate::kernel_builder::transform::xor_masks::apply(program, layout()?)?,
+        TransformKind::PacketAddressMixed => crate::kernel_builder::transform::address_forms::apply_automatic_mixed(program, layout()?)?,
         TransformKind::PackXorStrided => crate::kernel_builder::transform::pack_xor::apply_strided_pack_xor(program, layout()?)?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
@@ -286,7 +287,7 @@ impl Pass for TransformPass {
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
         // These consumers need the live addresses selected by the deferred packet pass.
         let after_addresses = |kind: &TransformKind| matches!(
-            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse | TransformKind::ResidentVectorLiteral
+            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse | TransformKind::ResidentVectorLiteral | TransformKind::PacketAddressMixed
         );
         if transforms.contains(&TransformKind::ResidentVectorLiteral) {
             if !ctx.config.forced_shift_ids().is_empty() {
@@ -297,6 +298,17 @@ impl Pass for TransformPass {
                 !config.tuning.choice_restrictions.is_empty() || config.tuning.makespan_lower_bound.is_some()
             }) {
                 return Err("resident-vector-literal requires scheduling certificates for the transformed graph".into());
+            }
+        }
+        if transforms.contains(&TransformKind::PacketAddressMixed) {
+            if !ctx.config.forced_shift_ids().is_empty() || !ctx.config.compiler.address_forms.is_empty() {
+                return Err("packet-address-mixed requires scheduling choices for the discovered graph".into());
+            }
+            #[cfg(feature = "cpsat")]
+            if ctx.config.cpsat.as_ref().is_some_and(|config| {
+                !config.tuning.choice_restrictions.is_empty() || config.tuning.makespan_lower_bound.is_some()
+            }) {
+                return Err("packet-address-mixed requires scheduling certificates for the transformed graph".into());
             }
         }
         let late: Vec<_> = transforms.iter().copied().filter(after_addresses).collect();
@@ -518,6 +530,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::EarlySelectBit) => " (no qualifying branch bit for a live cached select predicate)".into(),
                         (None, TransformKind::PacketGrandchildBank) => format!(" ({})", outcome.summary),
                         (None, TransformKind::CancelXorMasks) => " (no exclusive common-mask intermediate)".into(),
+                        (None, TransformKind::PacketAddressMixed) => " (no exclusive three-bit packet address)".into(),
                         (None, TransformKind::PackXorStrided) => " (no legal overlapping packet fields)".into(),
                         (None, TransformKind::PackXor) => " (no selected exclusive lane packs feeding vector XOR)".into(),
                         (None, TransformKind::SharedRoute) => String::new(),

@@ -89,7 +89,23 @@ def choose(options):
                         ]
                     )
 
-    return _screen(options, candidates, metadata, "auto_packet_band", {"legal_layouts": len(layouts)})
+    selected, receipt = _screen(options, candidates, metadata, "auto_packet_band", {"legal_layouts": len(layouts)})
+    if (
+        receipt["selected"] != "original"
+        and selected.get("packet_levels") == 3
+        and selected.get("packet_address_reuse_prefix")
+        and selected.get("select_choice") in {"optimize", "vselect"}
+        and not selected.get("address_forms")
+    ):
+        selected, receipt["address_cover"] = choose_address_cover(selected)
+    return selected, receipt
+
+
+def choose_address_cover(options):
+    """Price the discovered mixed form against the same already selected layout."""
+    mixed = [*options.get("transform", []), "packet-address-mixed"]
+    candidates = [({}, [], "original"), ({}, mixed, "mixed")]
+    return _screen(options, candidates, json.loads(options["run_options_json"]), "auto_packet_address_cover", {})
 
 
 def choose_xor_masks(options):
