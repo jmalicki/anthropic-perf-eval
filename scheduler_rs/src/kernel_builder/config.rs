@@ -705,7 +705,8 @@ impl ProblemSpec {
             && table.region == crate::types::MemRegion::Indices
             && table.shared.is_none()
             && table.anchor.is_none()
-            && table.bilinear.is_none()
+            // The retained setup lanes use dense physical row indexing.
+            && !table.is_scattered()
             && table.tree_lease.is_none()
             && !table.terminal_two_hop
             && !(record && self.family_active()))
@@ -2232,10 +2233,10 @@ pub struct CompilerConfig {
     /// each lane at its own cycle (default: false, the greedy that feeds CP-SAT makes no
     /// split shifts).
     pub cpsat_split_shift_hint: bool,
-    /// When CP-SAT follows: the greedy that feeds it uses its bounds only for the pressure
-    /// policy, as the greedy-only pipeline does (`GreedyBoundsUsage::PolicyOnly`), so the warm
-    /// start is the greedy-only schedule (default: false, `Full`: ASAP deferral, clamping and
-    /// capacity deferral, a different and usually longer schedule).
+    /// When CP-SAT follows: use bounds only for pressure policy and budget that policy
+    /// against assignable scratch words, as the greedy-only pipeline does. Matching
+    /// encoding options can then carry over the standalone calendar. The default
+    /// (`Full`) uses ASAP deferral, clamping and capacity deferral.
     pub cpsat_greedy_policy_bounds: bool,
     /// When the greedy shifts a vector op to the scalar ALU (default: `WhenFull`).
     pub greedy_shift_policy: GreedyShiftPolicyKind,
@@ -2400,6 +2401,8 @@ pub enum TransformKind {
     MemoryBankSelect,
     /// Materialize one legal vector select regardless of cost, for experiments.
     MemoryBankSelectForceOne,
+    /// Stage a packed scalar select row in two restored Tree packets.
+    SnapshotTable,
     /// Route one eligible select's producer lanes into a scratch vector group.
     RouteLanesScratchOne,
     /// Route one eligible select's producer lanes through a restored output slice.
@@ -2438,7 +2441,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 39] = [
+    pub const ALL: [TransformKind; 40] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2459,6 +2462,7 @@ impl TransformKind {
         TransformKind::CoalesceLoads,
         TransformKind::MemoryBankSelect,
         TransformKind::MemoryBankSelectForceOne,
+        TransformKind::SnapshotTable,
         TransformKind::RouteLanesScratchOne,
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
@@ -2518,6 +2522,7 @@ impl TransformKind {
             TransformKind::CoalesceLoads => "coalesce-loads",
             TransformKind::MemoryBankSelect => "memory-bank-select",
             TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",
+            TransformKind::SnapshotTable => "snapshot-table",
             TransformKind::RouteLanesScratchOne => "route-lanes-scratch-one",
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",

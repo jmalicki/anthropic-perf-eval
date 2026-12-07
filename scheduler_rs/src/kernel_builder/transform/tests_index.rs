@@ -96,6 +96,7 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             | TransformKind::CoalesceLoads
             | TransformKind::MemoryBankSelect
             | TransformKind::MemoryBankSelectForceOne
+            | TransformKind::SnapshotTable
             | TransformKind::RouteLanesScratchOne
             | TransformKind::RouteLanesBankOne
             | TransformKind::RouteLanesBankSites
