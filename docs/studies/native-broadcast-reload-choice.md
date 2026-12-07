@@ -103,3 +103,21 @@ uv run python -m scripts.research.native_broadcast_reload --mode off --out /tmp/
 uv run python -m scripts.research.native_broadcast_reload --mode choose --out /tmp/reload-choose
 uv run python -m scripts.research.native_broadcast_reload --mode force --out /tmp/reload-force
 ```
+
+### Interaction with other compiler controls
+
+Set the reload options on a whole-kernel CP-SAT build. Greedy layout
+screening and the plan driver's address-source prebuild use the original
+instruction set and clear the reload options for those trials. The chosen
+source keeps the caller's options for its final solve. The native binding
+rejects the options on a callable cut, where the whole-kernel matcher
+cannot run.
+
+The native model rejects fixed-graph makespan certificates and certified
+encoding restrictions when there are live structural alternatives. Those
+proofs were derived from the original program rather than the model with
+optional producers and template dependencies. The guard leaves manual
+encoding controls available. The reduced structural-selection fixture
+proves seven cycles on the original graph and five with the alternatives
+open. Its valid original seven-cycle floor is accepted on the unchanged
+graph and rejected on the expanded graph.

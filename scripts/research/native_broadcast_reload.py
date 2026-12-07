@@ -19,7 +19,8 @@ def plan_options(path, out):
     encoding = plan["incumbent"].get("address_encoding")
     if encoding is not None:
         raw_path = out / "address-source.ssa.json"
-        build_kernel_with_args(**(options | {"use_greedy": True}), output_json=str(raw_path), verbose=False)
+        prebuild = dict(options, use_greedy=True, broadcast_reload_limit=0, force_broadcast_reload=False)
+        build_kernel_with_args(**prebuild, output_json=str(raw_path), verbose=False)
         graph = json.loads(raw_path.read_text())
         sites = sorted(match_sites(graph), key=lambda site: site["region"]["group"])
         if len(sites) != len(encoding):

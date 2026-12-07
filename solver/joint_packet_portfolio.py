@@ -32,6 +32,8 @@ def place(options, folder, *, emit_only=False):
     trial = dict(
         options,
         use_cpsat=False,
+        broadcast_reload_limit=0,
+        force_broadcast_reload=False,
         force_zero_gap=None,
         enable_scratch_tightening=None,
         output_json=str(output),

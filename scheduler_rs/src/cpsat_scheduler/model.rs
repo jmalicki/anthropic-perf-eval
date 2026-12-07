@@ -631,6 +631,14 @@ pub fn schedule_ssa_cpsat(
     // edge touching an optional op removed, so they hold for every choice.
     let alt_exp: Option<super::alt_groups::Expansion> = match hints.alt_groups {
         Some(groups) if !groups.is_empty() && hints.initial_live.is_none() && window.is_none() => {
+            // The certificate's graph digest includes the original op rows.
+            // Structural templates and their optional producers are separate.
+            if tuning.makespan_lower_bound.is_some() {
+                return Err("a certified makespan lower bound cannot be used with structural alternatives".into());
+            }
+            if tuning.choice_restrictions.is_certified() && !tuning.choice_restrictions.is_empty() {
+                return Err("certified choice restrictions cannot be used with structural alternatives".into());
+            }
             let roots = |op: &SsaOp| matches!(op.engine, Engine::Store) || op.trace_id.is_some();
             let expansion = super::alt_groups::Expansion::build(ops, groups, &roots, hints.vector_group_lanes)?;
             if let Some(shared) = cse_groups.filter(|groups| !groups.is_empty()) {
@@ -719,6 +727,9 @@ pub fn schedule_ssa_cpsat(
     if !vc_plan.sites.is_empty() {
         if tuning.makespan_lower_bound.is_some() {
             return Err("a certified makespan lower bound cannot be used with vector-constant alternatives".into());
+        }
+        if tuning.choice_restrictions.is_certified() && !tuning.choice_restrictions.is_empty() {
+            return Err("certified choice restrictions cannot be used with vector-constant alternatives".into());
         }
     }
     let joint = alt_exp.is_some() && !vc_plan.sites.is_empty();

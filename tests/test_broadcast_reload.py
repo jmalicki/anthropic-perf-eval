@@ -50,3 +50,104 @@ def test_two_staged_broadcasts_replay_with_a_restored_values_window(tmp_path):
     proof = check(tape, graph)
     assert proof.ok, proof.findings[:1]
     assert simulate_samples(shape | {"instrs": tape})["cycles"] == len(tape)
+
+
+def test_native_rejects_full_graph_bounds_and_certified_restrictions_on_reload():
+    options = {
+        "forest_height": 5,
+        "rounds": 3,
+        "batch_size": 16,
+        "values_only": True,
+        "no_cse_groups": True,
+        "cpsat_deterministic_time": 2.0,
+        "cpsat_workers": 1,
+        "cpsat_random_seed": 0,
+        "index_form": "mirrored",
+        "greedy_barriers": "none",
+        "execution_contract": "graded",
+        "memory_contract": "frame-preserving",
+        "verbose": False,
+    }
+    # A trivial valid bound suffices to exercise the native binding's guard
+    # without routing a falsified certificate through the CLI's proof reader.
+    floor = {"value": 1}
+    original, _ = build_kernel_with_args(**options)
+    checked, _ = build_kernel_with_args(**options, cpsat_makespan_lower_bound=floor)
+    assert len(checked) == len(original)
+    with pytest.raises(RuntimeError, match="certified makespan lower bound.*structural alternatives"):
+        build_kernel_with_args(**options, broadcast_reload_limit=2, cpsat_makespan_lower_bound=floor)
+
+    # Both current and archived count-bounds payloads carry provenance.
+    for provenance in (
+        {"certified": True},
+        {"scope": "FULL PROGRAM; instance sha256 " + "a" * 64 + "; U=50 (incumbent)"},
+    ):
+        restriction = {"fix_not": {"0": ["load"]}, **provenance}
+        with pytest.raises(RuntimeError, match="certified choice restrictions.*structural alternatives"):
+            build_kernel_with_args(**options, broadcast_reload_limit=2, choice_restrictions=restriction)
+
+    manual = {
+        "fix_not": {"0": ["load"]},
+        "scope": "manual forcing of a complete encoding vector (oracle, not certified)",
+    }
+    tape, stats = build_kernel_with_args(**options, broadcast_reload_limit=2, choice_restrictions=manual)
+    assert dict(stats["transform_sites"])["broadcast-reload-offers"] == 2
+    assert simulate_samples(options | {"instrs": tape})["cycles"] == len(tape)
+
+
+def test_native_rejects_reload_controls_before_parsing_a_cut():
+    import scheduler_rs
+
+    with pytest.raises(ValueError, match="broadcast reload requires whole-kernel CP-SAT"):
+        scheduler_rs.build_tick_tock_kernel_ssa(
+            5, 63, 16, 3, use_cpsat=True, subprogram_json="{}", broadcast_reload_limit=1, force_broadcast_reload=True
+        )
+
+
+@pytest.mark.parametrize("policy", ["auto_xor_masks", "auto_cached_pair_high"])
+def test_greedy_screen_turns_off_reload_without_losing_final_choice(policy):
+    kwargs = {
+        "forest_height": 4,
+        "batch_size": 8,
+        "rounds": 3,
+        "execution_contract": "graded",
+        "memory_contract": "frame-preserving",
+        "values_only": True,
+        "cpsat_deterministic_time": 1.0,
+        "cpsat_workers": 1,
+        "verbose": False,
+        "broadcast_reload_limit": 2,
+        policy: True,
+    }
+    _, stats = build_kernel_with_args(**kwargs)
+    assert "broadcast-reload-offers" in dict(stats["transform_sites"])
+
+
+def test_saved_plan_reload_flags_do_not_reach_greedy_address_prebuild(tmp_path, monkeypatch):
+    from scripts.research import native_broadcast_reload
+
+    path = tmp_path / "plan.json"
+    path.write_text(
+        json.dumps(
+            {
+                "forest_height": 5,
+                "groups": 2,
+                "rounds": 3,
+                "build_options": {"broadcast_reload_limit": 2, "force_broadcast_reload": True},
+                "incumbent": {"address_encoding": []},
+            }
+        )
+    )
+
+    def build(*, output_json, **kwargs):
+        assert kwargs["use_greedy"]
+        assert kwargs["broadcast_reload_limit"] == 0 and not kwargs["force_broadcast_reload"]
+        from pathlib import Path
+
+        Path(output_json).write_text("{}")
+
+    monkeypatch.setattr(native_broadcast_reload, "build_kernel_with_args", build)
+    monkeypatch.setattr(native_broadcast_reload, "match_sites", lambda _: [])
+    monkeypatch.setattr(native_broadcast_reload, "materialise", lambda *_: {})
+    options = native_broadcast_reload.plan_options(path, tmp_path)
+    assert options["broadcast_reload_limit"] == 2 and options["force_broadcast_reload"]

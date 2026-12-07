@@ -143,7 +143,7 @@ def _screen(options, candidates, metadata, receipt_key, fields, *, score=None):
         updates = dict(layout, transform=rules) if layout or rules else {}
         variant = dict(options, **updates)
         variant_metadata = dict(metadata, **updates)
-        trial = dict(variant, use_cpsat=False)
+        trial = dict(variant, use_cpsat=False, broadcast_reload_limit=0, force_broadcast_reload=False)
         if options["use_cpsat"]:
             trial["greedy_const_policy"] = "default"
             if not options["cpsat_split_shift_hint"]:

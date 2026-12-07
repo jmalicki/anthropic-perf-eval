@@ -460,7 +460,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     if force_broadcast_reload && broadcast_reload_limit == 0 {
         return Err(pyo3::exceptions::PyValueError::new_err("forced broadcast reload requires a positive offer limit"));
     }
-    if broadcast_reload_limit != 0 && (!use_cpsat || emit_only) {
+    if broadcast_reload_limit != 0 && (!use_cpsat || emit_only || subprogram_json.is_some()) {
         return Err(pyo3::exceptions::PyValueError::new_err("broadcast reload requires whole-kernel CP-SAT"));
     }
     let speculative_build = speculative_build || (origin_speculative && origin_certificate_json.is_some());

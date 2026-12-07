@@ -1809,6 +1809,41 @@ mod cpsat_tests {
     }
 
     #[test]
+    fn fixed_graph_certificate_rejects_live_structural_choices() {
+        use crate::cpsat_scheduler::config::CertifiedLowerBound;
+        use crate::cpsat_scheduler::{CpsatStatus, CpsatTuning};
+
+        let (ops, groups) = selects(4);
+        let solve = |groups, makespan_lower_bound| {
+            schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig {
+                    deterministic_time_limit: Some(1.0),
+                    verbose: false,
+                    tuning: CpsatTuning { workers: 1, random_seed: Some(0), makespan_lower_bound, ..Default::default() },
+                    ..Default::default()
+                },
+                SsaCpsatHints { alt_groups: groups, ..Default::default() },
+                None,
+            )
+        };
+        // Three loads require two ticks. Four dependent FLOW selects and
+        // one final store require five more on the original graph.
+        let original = solve(None, None).unwrap().unwrap();
+        assert_eq!((original.status, original.makespan, original.lb_cycles), (CpsatStatus::Optimal, 7, Some(7)));
+        let open = solve(Some(&groups), None).unwrap().unwrap();
+        assert_eq!((open.status, open.makespan, open.lb_cycles), (CpsatStatus::Optimal, 5, Some(5)));
+
+        let certificate = CertifiedLowerBound { value: 7, certificate_sha256: None, ssa_sha256: None };
+        let unchanged = solve(Some(&[]), Some(certificate.clone())).unwrap().unwrap();
+        assert_eq!((unchanged.status, unchanged.makespan, unchanged.lb_cycles), (CpsatStatus::Optimal, 7, Some(7)));
+        assert_eq!(
+            solve(Some(&groups), Some(certificate)).unwrap_err(),
+            "a certified makespan lower bound cannot be used with structural alternatives"
+        );
+    }
+
+    #[test]
     fn alternative_groups_require_constant_makespan_rows() {
         use crate::cpsat_scheduler::{CpsatTuning, MakespanRows};
 
