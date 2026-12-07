@@ -85,7 +85,7 @@ step reads the freshly compiled SSA and uses its producer graph. It needs
 no schedule coordinates or manually specified address sites.
 
 ```sh
-export PYTHONPATH=.
+export PYTHONPATH=".:${PYTHONPATH:-}"
 test -n "$OUT"
 study=docs/research/ordinary-mixed-packet-address
 sh "$study/build.sh" "$OUT/original"

@@ -136,6 +136,8 @@
   "public_composition": {
     "band": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-fused-shared-cancel",
     "base_commit": "15a99779d74a39c639dbbe9c535eae0ab851bfce",
+    "confirmed_main_base": "dcb41b453ebc610f1b1d962f3f0641cb059fbe17",
+    "confirmed_native_commit": "11c0342812a6e4d1ab06f6b9860182ed499ed904",
     "cover": {
       "selected": "mixed",
       "trials": [
@@ -217,6 +219,7 @@
       "schedule_role": "native pre-retiming scheduler mapping",
       "vector_shifts": 91
     },
+    "same_kernel_json_on_confirmation": true,
     "symbolic": {
       "7": {
         "loads": 13065,
