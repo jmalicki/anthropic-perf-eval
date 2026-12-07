@@ -1205,6 +1205,7 @@ def test_temporal_select_can_move_before_reads_of_the_same_initial_image():
     assert terms.defs[rewritten] == ("sel", bit, terms.mem(a), terms.const(97))
     assert rewritten != expected
 
+
 def test_repeated_selector_in_priority_overwrite():
     terms, layout = _terms()
     first, second, independent = [terms.mem(terms.const(layout.values_p + i)) for i in range(3)]

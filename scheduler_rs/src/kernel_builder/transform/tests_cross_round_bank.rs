@@ -517,8 +517,25 @@ fn matched_scalar_payload_bank_routes() {
             replay_spread(&ctx, rows);
             let extra = ctx.cpsat_extra.as_ref().unwrap();
             let (stats, status) = extra.solve.as_ref().unwrap();
-            eprintln!("arm memory={memory} register={register} spread={rows} {} bound={:?} {status:?} dtime={}",
-                      metrics(&ctx),extra.lb_cycles,stats.deterministic_time);
+            eprintln!(
+                "arm memory={memory} register={register} spread={rows} {} bound={:?} {status:?} dtime={}",
+                metrics(&ctx),
+                extra.lb_cycles,
+                stats.deterministic_time
+            );
         }
+    }
+}
+
+#[test]
+fn packet_payload_route_refuses_unavailable_and_overlapping_ordinals() {
+    use crate::kernel_builder::config::TransformKind;
+    for (memory, registers) in [(vec![1], vec![]), (vec![0], vec![0]), (vec![], vec![0, 0])] {
+        let mut ctx = fixture_with_spread(0);
+        ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+        ctx.config.compiler.packet_bank_payload_select_groups = memory;
+        ctx.config.compiler.packet_bank_register_select_groups = registers;
+        let reason = ctx.run_greedy_pipeline(true).unwrap_err();
+        assert!(reason.contains("ordinal"), "{reason}");
     }
 }

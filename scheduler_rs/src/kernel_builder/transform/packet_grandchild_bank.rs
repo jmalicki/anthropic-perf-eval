@@ -822,14 +822,7 @@ pub(crate) fn apply(
         if register_select_groups.contains(&ordinal) {
             lower_register_select(&mut edit, site);
         } else {
-            lower(
-                &mut edit,
-                site,
-                pair,
-                pointers,
-                child_route,
-                payload_select_groups.contains(&ordinal),
-            );
+            lower(&mut edit, site, pair, pointers, child_route, payload_select_groups.contains(&ordinal));
         }
     }
     match edit.finish_or_refuse()? {
@@ -979,8 +972,8 @@ mod tests {
             None,
             &[],
             false,
-            0,
-            0,
+            &[],
+            &[],
         )
         .unwrap();
         assert_eq!(report.sites, 2, "{}", report.summary);
