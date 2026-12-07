@@ -71,6 +71,8 @@ pub(crate) mod constant_materialization;
 pub(crate) mod pure_cse;
 #[cfg(feature = "cpsat")]
 pub(crate) mod resident_scalar_const;
+#[cfg(all(test, feature = "cpsat"))]
+mod reversible_uniform;
 pub(crate) mod rematerialize;
 #[cfg(all(test,feature="cpsat"))]
 mod tests_stock_rematerialization;

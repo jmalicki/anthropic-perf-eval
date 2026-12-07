@@ -25,3 +25,24 @@ d=docs/research/temporal-uniform-bank
 PYTHONPATH=. python scripts/build_slot.py run --slot S --who uniform-bank --purpose uniform-bank --minutes 5 -- \
   python "$d/study.py" "$SOURCE/all-children/a-carry/kernel.json" "$d/refs.json" --output "$OUT"
 ```
+
+## Native implementation choice
+
+The reduced native test offers a single typed broadcast replacement through the existing alternative-group model. The save, eight scalar stores, uniform reload and restore are present only when that implementation is selected. All issue ports and live scratch ranges are modeled by the ordinary scheduler and allocator. The effect proof gives each potentially overlapping original memory operation an edge on the appropriate side of the lease, based on physical bounds. It preserves separate explicit ordering dependencies. The verifier refuses possible trapping operations and banks outside Tree.
+
+The native bank uses a verified Tree header pointer. Its relative address is fixed on both layouts, so the compiler's existing frame checker can prove that its VSTORE restores every saved word. The eight scalar addresses use the original pointer and seven paid FLOW immediates. The full physical witness instead uses absolute addresses that mean different Tree offsets on frozen7 and local8. Encoding those locations as a plain two-offset annotation does not prove that all the saves and restores select the same ABI-dependent address. The existing native frame checker declines that encoding.
+
+| Reduced fixture | Original | Forced bank | Open | Open choice |
+|---|---:|---:|---:|---|
+| Cold | 6 | 13 | 6 | Broadcast |
+| Six concurrent dependent arithmetic chains | 21 | 20 | 20 | Bank |
+| Cold with later Tree reader and explicit order | 8 | 15 | 8 | Broadcast |
+
+All nine native makespan bounds equal their incumbents. In the pressure case, forcing the bank drops VALU from 82 to 81, raises FLOW from 1 to 8, raises LOAD from 5 to 7 and raises STORE from 1 to 10. Allocated live scratch rises from 65 to 74 words. Across the nine solves, 72 physical replays compare the entire image to the original SSA for both headers and four input words per arm. Solves use 1 deterministic unit each with a single worker, seed zero and a makespan objective. The measured maximum consumed deterministic time was 0.04414. [Native receipts](native.txt)
+
+The test constructs a candidate at a specified SSA site. Candidate discovery on a full kernel, simultaneous overlapping leases and normal pipeline activation remain future integration work. The reduced result establishes that a movable calendar can repay the reversible supplier when VALU dominates. The 983-cycle result and full-program arithmetic limit apply to the separate fixed-date experiment above.
+
+```sh
+BUILD_FROM_PROJECT_ROOT=1 cargo test --manifest-path scheduler_rs/Cargo.toml \
+  --features cpsat --lib reversible_uniform -- --nocapture
+```
