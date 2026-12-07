@@ -455,6 +455,7 @@ pub(crate) fn offer_groups(ctx: &mut crate::kernel_builder::pipeline::PipelineCo
             eprintln!("parallel mux group {} inline {} FMA {}", ctx.alt_groups.len(), op.id, fma.id);
         }
         ctx.alt_groups.push(AltGroup {
+            conditional_scratch_input: None,
             inline_ops: vec![op.id],
             outputs: vec![dest],
             address_bindings: vec![],

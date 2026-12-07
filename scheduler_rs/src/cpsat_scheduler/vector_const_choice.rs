@@ -950,7 +950,7 @@ pub(crate) fn apply_solver_result(
         ops,
         vreg_def,
         Some(lanes),
-        &expanded.ops,
+        &expanded,
         resolved,
         &mut result.schedule_constraints,
         cse_groups,
@@ -1531,6 +1531,7 @@ mod cpsat_tests {
         };
         let original = vec![source.dest.unwrap(), VReg::vector(30)];
         let groups = vec![AltGroup {
+            conditional_scratch_input: None,
             inline_ops: vec![source.id, 30],
             address_bindings: vec![],
             outputs: original.clone(),
@@ -1584,6 +1585,7 @@ mod cpsat_tests {
             op
         };
         let groups = vec![AltGroup {
+            conditional_scratch_input: None,
             address_bindings: vec![],
             inline_ops: [a, b, c].iter().map(|reg| emit.ops[emit.vreg_def[reg]].id).collect(),
             outputs: vec![c],
@@ -1700,6 +1702,7 @@ mod cpsat_tests {
         let alt_id = emit.peek_op_id();
         let alt_output = emit.fresh_vector();
         let groups = vec![AltGroup {
+            conditional_scratch_input: None,
             address_bindings: vec![],
             inline_ops: vec![one_id],
             outputs: vec![one],
@@ -1802,6 +1805,7 @@ mod cpsat_tests {
         );
         copy.dep_ids.insert(root.id);
         let groups = [AltGroup {
+            conditional_scratch_input: None,
             address_bindings: vec![],
             inline_ops: vec![site.id],
             outputs: vec![inline_out],

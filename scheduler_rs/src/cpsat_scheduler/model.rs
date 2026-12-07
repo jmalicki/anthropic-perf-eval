@@ -2862,7 +2862,7 @@ pub fn schedule_ssa_cpsat(
             scratch_readers_by_vreg(ops, &vreg_def_op, hints.vector_group_lanes);
         if let Some(e) = &alt_exp {
             for &(tv, r) in &e.output_reads {
-                let list = scratch_readers.entry(tv).or_default();
+                let list = scratch_readers.entry(e.output_owner(tv)).or_default();
                 if !list.contains(&r) {
                     list.push(r);
                     list.sort_unstable();
@@ -2899,8 +2899,12 @@ pub fn schedule_ssa_cpsat(
                 })
             }).collect();
             for &(template, reader) in &e.output_reads {
-                if let Some(&form) = one_form.get(&(inline_of[&template], reader)) {
-                    one_form.insert((template, reader), form);
+                // A packed owner remains live for all possible uses of its
+                // lanes in the selected arm.
+                if e.output_owner(template) == template {
+                    if let Some(&form) = one_form.get(&(inline_of[&template], reader)) {
+                        one_form.insert((template, reader), form);
+                    }
                 }
             }
         }
@@ -3012,7 +3016,7 @@ pub fn schedule_ssa_cpsat(
         // readers (their srcs name the inline VReg).
         if let Some(e) = &alt_exp {
             for &(tv, r) in &e.output_reads {
-                vreg_last_use.entry(tv).or_insert(r);
+                vreg_last_use.entry(e.output_owner(tv)).or_insert(r);
             }
         }
         // Collect VRegs that have both definition and use (all defined VRegs when DCE ran)
@@ -3080,7 +3084,6 @@ pub fn schedule_ssa_cpsat(
             // The value of each size_vars entry (not every live VReg gets one: the window
             // probe leaves some out).
             let mut size_var_vregs: Vec<VReg> = Vec::new();
-
             // Scratch model `pools`: a write group (alias with no definer, lanes written one by
             // one) is one 8-word value for address assignment, so it is one vector here, live
             // from its first lane write to its last lane's end. Lanes then contribute to the
@@ -3096,6 +3099,34 @@ pub fn schedule_ssa_cpsat(
                         }
                         for lane in lanes {
                             pool_group_of_lane.insert(*lane, *group);
+                        }
+                    }
+                }
+            }
+            // Conditional write groups use the same min-start / max-end block as
+            // the allocator. Mandatory load lanes remain independent on the scalar arm.
+            let mut conditional_groups = HashMap::new();
+            if let (Some(expansion), Some(vars)) = (&alt_exp, &alt_vars) {
+                if scratch_pools && !expansion.conditional_assemblies.is_empty() {
+                    return Err("conditional gather assemblies require the word scratch model".into());
+                }
+                for (&owner, words) in &expansion.retained_assemblies {
+                    for &lane in words {
+                        if !vreg_last_use.contains_key(&lane) || pool_group_of_lane.insert(lane, owner).is_some() {
+                            return Err("existing gathered vector needs distinct modeled scalar writers".into());
+                        }
+                    }
+                }
+                for assembly in &expansion.conditional_assemblies {
+                    let present = vars.u[assembly.group][assembly.implementation];
+                    let selected = hints.fixed_alt_choices.map_or(0, |choices| choices[assembly.group]);
+                    conditional_groups.insert(assembly.alias, (present, selected == assembly.implementation, assembly.implementation == 0));
+                    for &(lane, _) in &assembly.lanes {
+                        if !vreg_last_use.contains_key(&lane) {
+                            return Err("conditional assembly contains a scratch writer without a modeled interval".into());
+                        }
+                        if pool_group_of_lane.insert(lane, assembly.alias).is_some() {
+                            return Err("one vector lane has multiple conditional assemblies".into());
                         }
                     }
                 }
@@ -3414,7 +3445,6 @@ pub fn schedule_ssa_cpsat(
                 if let Some(start_var) = start_aux {
                     scratch_shifted_start_vars.push((start_var, def_idx));
                 }
-
                 // Create a size variable: size = end - start
                 // Size must be >= 1 (def and last_use could be same cycle)
                 let size = model
@@ -3429,15 +3459,19 @@ pub fn schedule_ssa_cpsat(
 
                 size_vars.push((size, def_idx, last_use_idx));
                 size_var_vregs.push(*vreg);
+                let mut scalar_presence = alt_def_presence;
                 if let Some(group) = pool_group_of_lane.get(vreg) {
                     let (group_end, end_hint) = if is_live_out {
-                        (end_for_interval + i64::from(group_live_out_offset),
+                        (end_for_interval.clone() + i64::from(group_live_out_offset),
                          hinted_segment_end.map(|e| e + group_live_out_offset))
                     } else {
-                        (end_for_interval, hinted_live_end.get(vreg).copied())
+                        (end_for_interval.clone(), hinted_live_end.get(vreg).copied())
                     };
                     pool_group_lanes.entry(*group).or_default().push((start, group_end, def_idx, end_hint));
-                    continue;
+                    match conditional_groups.get(group) {
+                        Some(&(present, _, false)) => scalar_presence = Some(!present),
+                        _ => continue,
+                    }
                 }
                 let interval = scratch_interval(
                     &mut model,
@@ -3447,7 +3481,7 @@ pub fn schedule_ssa_cpsat(
                     end_for_interval,
                     ScratchFrom::Write,
                     if is_live_out { ScratchTo::SegmentEnd } else { ScratchTo::LastRead },
-                    vc_presence.or(alt_def_presence),
+                    vc_presence.or(scalar_presence),
                 );
                 scratch_intervals.push(interval);
 
@@ -3539,6 +3573,12 @@ pub fn schedule_ssa_cpsat(
                     LinearExpr::from(g_start) + LinearExpr::from(g_size),
                     LinearExpr::from(g_end),
                 );
+                let group_mode = conditional_groups.get(group);
+                if let Some(&(present, _, _)) = group_mode {
+                    model.only_enforce_if(c, [present]);
+                    let absent = model.add_eq(g_size, 1);
+                    model.only_enforce_if(absent, [!present]);
+                }
                 model.set_constraint_name(c, &format!("pool_group_size_{}", group.id));
                 let interval = scratch_interval(
                     &mut model,
@@ -3548,7 +3588,7 @@ pub fn schedule_ssa_cpsat(
                     LinearExpr::from(g_end),
                     ScratchFrom::Write,
                     ScratchTo::LastRead,
-                    None,
+                    group_mode.map(|&(present, _, _)| present),
                 );
                 scratch_intervals.push(interval);
                 scratch_demands.push(VLEN as i64);
@@ -3566,8 +3606,11 @@ pub fn schedule_ssa_cpsat(
                         .max(start_hint + 1);
                     model.add_hint(g_start, start_hint as i64);
                     model.add_hint(g_end, end_hint as i64);
-                    model.add_hint(g_size, (end_hint - start_hint) as i64);
-                    pool_group_hints.push((start_hint, end_hint));
+                    let selected = group_mode.is_none_or(|&(_, selected, _)| selected);
+                    model.add_hint(g_size, if selected { i64::from(end_hint - start_hint) } else { 1 });
+                    if selected {
+                        pool_group_hints.push((start_hint, end_hint));
+                    }
                 }
             }
 
@@ -3946,9 +3989,17 @@ pub fn schedule_ssa_cpsat(
                         events.push((after_seg(max_hint + 1), -size));
                     }
                 }
+                if !conditional_groups.is_empty() {
+                    for &(start, end) in &pool_group_hints {
+                        events.push((at_write(start), VLEN as i64));
+                        events.push((after_read(end), -(VLEN as i64)));
+                    }
+                }
                 for vreg in &live_vregs {
                     let def_idx = vreg_def_op[vreg];
-                    if !present_in_hint(def_idx) {
+                    let grouped = !conditional_groups.is_empty() && pool_group_of_lane.get(vreg).is_some_and(|alias|
+                        conditional_groups.get(alias).is_none_or(|&(_, selected, _)| selected));
+                    if grouped || !present_in_hint(def_idx) {
                         continue;
                     }
                     let last_use_idx = vreg_last_use[vreg];

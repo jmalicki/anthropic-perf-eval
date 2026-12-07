@@ -172,6 +172,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_resident_scalar_const", "resident_scalar_const"),
     ("cpsat_constant_materialization", "constant_materialization"),
     ("cpsat_shared_constant_dag", "shared_constant_dag"),
+    ("cpsat_gather_pack_choice", "gather_pack_choice"),
     ("cpsat_select_precedence_pairs", "select_precedence_pairs"),
     ("cpsat_flow_pair_bound", "flow_pair_bound"),
     ("cpsat_guarded_flow_service", "guarded_flow_service"),
@@ -1157,6 +1158,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Offer packed and register-assembled XOR alternatives for this eligible select.")
     group.add_argument("--cpsat-packet-payload-choice", type=_non_negative_int, default=None, metavar="ORDINAL",
                        help="Offer bank, direct-register and copied-vector implementations for this eligible packet bank.")
+    group.add_argument("--cpsat-gather-pack-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Let whole-kernel CP-SAT pack eight scalar gather users into a vector operation.")
     group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-constant-materialization", action=argparse.BooleanOptionalAction, default=None,

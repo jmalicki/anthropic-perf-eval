@@ -252,6 +252,7 @@ pub(super) fn append(
             };
             let out = emit(Engine::Valu, code, true, [x, mask].map(Operand::VReg).to_vec());
             groups.push(AltGroup {
+                conditional_scratch_input: None,
                 inline_ops: vec![op.id],
                 outputs: vec![dest],
                 address_bindings: vec![],

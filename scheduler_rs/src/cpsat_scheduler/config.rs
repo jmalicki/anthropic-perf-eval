@@ -435,6 +435,8 @@ pub struct CpsatTuning {
     pub loaded_address_field_choice: bool,
     /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
     pub unit_fma_choice: bool,
+    /// Offer one packed vector instruction for eight compatible scalar gather consumers.
+    pub gather_pack_choice: bool,
     /// Factor the common XOR across an eligible packed select at this ordinal.
     pub packed_xor_choice: Option<usize>,
     /// Offer a four-field bank and packed scalar alternatives at the selected reload ordinal.
@@ -607,6 +609,7 @@ impl Default for CpsatTuning {
             affine_bit_join: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
+            gather_pack_choice: false,
             packet_payload_choice: None,
             packed_xor_choice: None,
             constant_materialization: false,
