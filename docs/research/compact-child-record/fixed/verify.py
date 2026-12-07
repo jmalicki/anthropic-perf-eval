@@ -1,4 +1,5 @@
 """Check the fixed compact-child-record schedule and its 884-cycle exclusion."""
+
 import argparse
 from hashlib import sha256
 import json
