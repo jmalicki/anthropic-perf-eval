@@ -119,5 +119,7 @@ proofs were derived from the original program rather than the model with
 optional producers and template dependencies. The guard leaves manual
 encoding controls available. The reduced structural-selection fixture
 proves seven cycles on the original graph and five with the alternatives
-open. Its valid original seven-cycle floor is accepted on the unchanged
-graph and rejected on the expanded graph.
+open. The test obtains seven from the exact original native solve using
+one worker, seed zero and one deterministic unit per arm. That value is
+accepted as a floor on the unchanged graph and rejected on the expanded
+graph.

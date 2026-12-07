@@ -1820,7 +1820,12 @@ mod cpsat_tests {
                 SsaCpsatConfig {
                     deterministic_time_limit: Some(1.0),
                     verbose: false,
-                    tuning: CpsatTuning { workers: 1, random_seed: Some(0), makespan_lower_bound, ..Default::default() },
+                    tuning: CpsatTuning {
+                        workers: 1,
+                        random_seed: Some(0),
+                        makespan_lower_bound,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
                 SsaCpsatHints { alt_groups: groups, ..Default::default() },
