@@ -233,7 +233,6 @@ def audit(tape, seed):
                 successes[rnd, item] = sorted(used)
         result = dict(
             failures=len(failures),
-            first=[repr(f) for f in failures[:3]],
             owners=Counter(
                 (rnd, tape[pc]["store"][issue][0])
                 for (rnd, item), used in successes.items()
@@ -247,7 +246,9 @@ def audit(tape, seed):
                 unique[rnd, tape[pc][engine][issue][0]].add((pc, engine, issue))
         result["physical_slots"] = {str(k): len(v) for k, v in unique.items()}
         report["reversed_slots" if reversed_in_bundle else "vendor_slots"] = result
-        if not reversed_in_bundle:
+        if reversed_in_bundle:
+            report["order_probe"] = next(f for f in failures if len(f) == 8)
+        else:
             assert not failures, failures[:1]
             report.update(
                 reads=reads,
@@ -261,13 +262,19 @@ def audit(tape, seed):
     return report
 
 
-def store_certificate(tape, report):
-    homes = {(rnd, item): home for _, item, _, rnd, home in report["reads"]}
-    row = {item: d5 for _, item, d5, _, _ in report["reads"]}
+def store_roles(report):
     roles = {}
     for key, events in report["success"].items():
         for ref, _ in events:
-            assert roles.setdefault(ref, key) == key
+            if roles.setdefault(ref, key) != key:
+                raise ValueError("conflicting store role")
+    return roles
+
+
+def store_certificate(tape, report):
+    homes = {(rnd, item): home for _, item, _, rnd, home in report["reads"]}
+    row = {item: d5 for _, item, d5, _, _ in report["reads"]}
+    roles = store_roles(report)
     selectors = defaultdict(set)
     banks = set(homes.values())
     unknown_sink_overlaps = set()
@@ -341,8 +348,8 @@ def store_certificate(tape, report):
             )
         )
     return dict(
-        banks=sorted(banks),
-        sinks_touching_bank=sorted(unknown_sink_overlaps),
+        bank_word_count=len(banks),
+        sink_overlap_count=len(unknown_sink_overlaps),
         address_selects={r: len(sel) for r, sel in selectors.items()},
         read_ranges={
             rnd: [
@@ -373,10 +380,7 @@ def designed_inputs(tree):
 
 
 def realize(tape, report):
-    roles = {}
-    for key, events in report["success"].items():
-        for ref, _ in events:
-            assert roles.setdefault(ref, key) == key
+    roles = store_roles(report)
     routes = {ref: paths for ref, paths in report["stores"] if ref in roles}
     destinations = defaultdict(set)
     bits_at = defaultdict(list)
@@ -388,6 +392,7 @@ def realize(tape, report):
     rng = random.Random(12807)
     tree = machine.Tree(10, [rng.getrandbits(32) for _ in range(2047)])
     targeted = designed_inputs(tree)
+    read, _, _, home, store, _, _, _ = report["order_probe"]
     observed = {}
     for flags, inputs in targeted.items():
 
@@ -399,12 +404,11 @@ def realize(tape, report):
                         ref = pc, "store", issue
                         if ref in routes:
                             destinations[ref].add(core.scratch[addr])
+                if pc == read[0]:
+                    observed[flags] = self.mem[home]
                 super().step(bundle, core)
                 for addr, (rnd, _) in bits_at[pc]:
                     assert core.scratch[addr] == flags[rnd - 5]
-                if pc == 91:
-                    addr = bundle["load"][1][2]
-                    observed[flags] = self.mem[core.scratch[addr] + 2]
 
         memory = machine.build_mem_image(tree, machine.Input([0] * 256, inputs, 16))
         final = list(machine.reference_kernel2(memory.copy(), {}))[-1]
@@ -421,28 +425,24 @@ def realize(tape, report):
 
     # Reverse just the first concrete overlapping bundle and observe the earlier
     # load before any later hash corruption can change the address expressions.
-    flags = 1, 0
-    mem = machine.build_mem_image(tree, machine.Input([0] * 256, targeted[flags], 16))
-    variant = machine.Machine(mem, tape, machine.DebugInfo({}))
-    core = variant.cores[0]
-    for pc in range(91):
-        bundle = tape[pc]
-        if pc == 85:
-            bundle = bundle | {"store": list(reversed(bundle["store"]))}
-        variant.step(bundle, core)
-    base = core.scratch[tape[91]["load"][1][2]]
-    wrong = variant.mem[base + 2]
-    assert wrong != observed[flags]
-    return dict(
-        designed_profiles=len(targeted),
-        store_domains=len(destinations),
-        wrong_order_probe=dict(
-            reversed_store_pc=85, read_pc=91, word=base + 2, original=observed[flags], reversed=wrong
-        ),
-    )
+    for flags, inputs in targeted.items():
+        memory = machine.build_mem_image(tree, machine.Input([0] * 256, inputs, 16))
+        variant = machine.Machine(memory, tape, machine.DebugInfo({}))
+        core = variant.cores[0]
+        for pc, bundle in enumerate(tape[: read[0]]):
+            if pc == store[0]:
+                bundle = bundle | {"store": list(reversed(bundle["store"]))}
+            variant.step(bundle, core)
+        if variant.mem[home] != observed[flags]:
+            break
+    else:
+        raise ValueError("no concrete profile witnesses the reversed store order")
+    return dict(designed_profiles=len(targeted), store_domains=len(destinations), wrong_order_detected=True)
 
 
 def main():
+    if not __debug__:
+        raise SystemExit("This proof requires Python assertions. Disable optimized mode.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("public", type=Path)
     parser.add_argument("seed", type=int)

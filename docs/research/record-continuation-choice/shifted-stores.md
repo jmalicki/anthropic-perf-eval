@@ -16,13 +16,13 @@ Let `x` and `y` be the low bits of the lazy hashes at rounds 5 and 6. They are t
 | R7 | Odd | 6 | `H` | `y = 1` |
 | R7 | Odd | 5 | `H` | `x = 1` and `y = 1` |
 
-Field numbers denote exact reaching scratch versions, including payloads that have already been partially overwritten by the time a later view is written. Only the named useful source lanes need to survive. The two banks occupy absolute words 2065–2072 and 2081–2088 under the frozen header. The disabled-store footprints never touch either bank. The D6 reload reads field `1 − x` for each item. The R7 reload reads its complete continuation pointer from field `4 − x + 2y`.
+Field numbers denote exact reaching scratch versions, including payloads that have already been partially overwritten by the time a later view is written. Only the named useful source lanes need to survive. The two banks occupy sixteen distinct words under the frozen header. The disabled-store footprints never touch either bank. The D6 reload reads field `1 − x` for each item. The R7 reload reads its complete continuation pointer from field `4 − x + 2y`.
 
 The first transfer of control is at PC 772. Every D6 reload is at PC 91–651 and every R7 reload is at PC 116–675, on the fixed instruction prefix. The proof names the port and item from each seeded reference trace, then checks physical def/use identities and structurally matches all 512 bit producers to the 32-bit lazy hash expression. It treats each branch independently when walking guarded stores backwards from every reload word. It includes any stores that can alias under abstract finite address values and checks that the last writer always supplies the correct scratch version. This succeeds for all 512 read words even if bits of different items can vary independently. The claim concerns the pinned frozen tape and its fixed prefix. It does not assume that the later PCs or memory frame match the second ABI.
 
 There are 1,152 distinct STORE issues in these routes. Four constructed complete input profiles on one fixed tree realize all four local bit pairs at every item and exercise each physical store's entire address set. These witnesses establish exact local destinations without using sample frequencies as a proof of cross-item independence. The per-slot map can be regenerated with `--details`.
 
-The original compressed calendar relies on the vendored simulator's within-bundle write priority as well as inter-bundle order. The load sees pre-bundle RAM. A colliding STORE later in the same slot list replaces the earlier pending word. Reversing this priority invalidates 241 read words in the independent-bit proof. Reversing just the two STORE slots at PC 85 on a constructed input changes the pre-load value at PC 91, address 2067, from 242 to 3,853,871,938. The original tape gives the correct final values for all four constructed profiles.
+The original compressed calendar relies on the vendored simulator's within-bundle write priority as well as inter-bundle order. The load sees pre-bundle RAM. A colliding STORE later in the same slot list replaces the earlier pending word. Reversing this priority invalidates 241 read words in the independent-bit proof. Reversing one colliding STORE pair changes an observed bank word on a constructed input. The checker derives the colliding pair and read from the failed last-writer proof. The original tape gives the correct final values for all four constructed profiles.
 
 ## Compare with the 912 two-bank producer
 
@@ -42,6 +42,7 @@ A compiler alternative can treat a short-lived bank as a guarded projection from
 Set `public` to the original frozen 861 archive and `two_bank` to the 912 tape reproduced from the linked study. Use the project Python from the repository root. The runner checks both instruction digests before replay. The optional map lists physical store positions, exact source versions, condition cones and all four local destinations.
 
 ```sh
+out=$(mktemp -d)
 study=docs/research/record-continuation-choice
 PYTHONPATH=. python "$study/shifted_stores.py" "$public" 123 --two-bank "$two_bank" --details "$out/stores.json"
 PYTHONPATH=. python "$study/shifted_stores.py" "$public" 9241 --two-bank "$two_bank"
