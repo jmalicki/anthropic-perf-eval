@@ -1,66 +1,27 @@
 """Compare the compact model and a literal-fixed slice of the expanded model."""
 
 import argparse
-import hashlib
 import json
+import math
 from pathlib import Path
 
+from audit import alternatives, read_arm
 from cpsat_lab._model import load_model
 from ortools import __version__
-from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
 
-def load(path):
-    raw = (path / "model.pb").read_bytes()
-    receipt = json.loads((path / "receipt.json").read_text())
-    assert hashlib.sha256(raw).hexdigest() == receipt["model_sha256"]
-    model = load_model(cp_model_pb2.CpModelProto.FromString(raw))
-    return model, receipt
+def completion(response, proved, budget, wall_backstop):
+    if proved:
+        return "proved"
+    if response.wall_time >= wall_backstop:
+        return "incomplete-wall-backstop"
+    if response.deterministic_time >= budget:
+        return "deterministic-budget"
+    return "incomplete"
 
 
-def groups(model):
-    result = {}
-    for row in model.proto.constraints:
-        if not row.name.startswith("alt_one_"):
-            continue
-        group = int(row.name.removeprefix("alt_one_"))
-        literals = list(row.exactly_one.literals)
-        names = [model.proto.variables[lit].name for lit in literals]
-        assert names == [f"alt_{group}_{arm}" for arm in range(len(names))]
-        result[group] = literals
-    assert list(result) == list(range(len(result)))
-    return result
-
-
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("shallow", type=Path)
-parser.add_argument("expanded", type=Path)
-parser.add_argument("out", type=Path)
-args = parser.parse_args()
-args.out.mkdir()
-compact, left = load(args.shallow)
-expanded, right = load(args.expanded)
-before, after = groups(compact), groups(expanded)
-left_stats = dict(left["transform_sites"])
-right_stats = dict(right["transform_sites"])
-assert len(before) == left_stats["factored-shallow-addresses"] == right_stats["factored-shallow-addresses"]
-new_count = right_stats["packet-full-bias-choice"]
-assert new_count > 0 and list(after.keys())[: len(before)] == list(before.keys())
-assert all(len(before[g]) == len(after[g]) for g in before)
-assert len(after) == len(before) + new_count
-late = [after[g] for g in range(len(before), len(after))]
-assert all(len(lits) == 2 for lits in late)
-fixed = cp_model.CpModel()
-fixed.proto.copy_from(expanded.proto)
-for literals in late:
-    fixed.add(fixed.get_bool_var_from_proto_index(literals[0]) == 1)
-
-for mode, model, model_dir, source, selectors in [
-    ("compact", compact, args.shallow, left, before),
-    ("expanded", expanded, args.expanded, right, after),
-    ("fixed-expanded", fixed, args.expanded, right, after),
-]:
+def solve(mode, model, source_dir, source, selectors, out, wall_backstop):
     solver = cp_model.CpSolver()
     p = solver.parameters
     p.num_workers = 1
@@ -70,31 +31,92 @@ for mode, model, model_dir, source, selectors in [
     p.linearization_level = 2
     p.cp_model_probing_level = 2
     p.max_deterministic_time = 4
-    p.max_time_in_seconds = 480
+    p.max_time_in_seconds = wall_backstop
     status = solver.solve(model)
+    if status == cp_model.MODEL_INVALID:
+        raise ValueError(f"{mode}: solver rejected the model")
     response = solver.response_proto
     incumbent = status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+    finish = completion(
+        response, status in (cp_model.OPTIMAL, cp_model.INFEASIBLE), p.max_deterministic_time, wall_backstop
+    )
+    names = {v.name: i for i, v in enumerate(model.proto.variables)}
+    selected = None
+    if incumbent:
+        selected = []
+        for choices in selectors.values():
+            (picked,) = (i for i, name in enumerate(choices) if response.solution[names[name]] == 1)
+            selected.append(picked)
     row = dict(
         mode=mode,
         solver=__version__,
         status=solver.status_name(status),
+        completion=finish,
         bound=response.best_objective_bound,
         incumbent=response.objective_value if incumbent else None,
         consumed_deterministic_time=response.deterministic_time,
-        requested_deterministic_time=4,
+        requested_deterministic_time=p.max_deterministic_time,
         variable_count=len(model.proto.variables),
         source_model_sha256=source["model_sha256"],
         constraint_count=len(model.proto.constraints),
-        selected=[next(i for i, lit in enumerate(lits) if response.solution[lit]) for lits in selectors.values()]
-        if incumbent
-        else None,
+        selected=selected,
     )
-    dest = args.out / mode
+    dest = out / mode
     dest.mkdir()
     (dest / "receipt.json").write_text(json.dumps(row, indent=2) + "\n")
     if incumbent:
-        # An assignment for the literal-fixed model also satisfies the source model.
-        # Keep exact native proto bytes for the native replay API.
-        (dest / "model.pb").write_bytes((model_dir / "model.pb").read_bytes())
+        # Keep the original proto bytes for native replay. The checked
+        # assignment also satisfies the model before the new pins.
+        (dest / "model.pb").write_bytes((source_dir / "model.pb").read_bytes())
         (dest / "solution.json").write_text(json.dumps(list(response.solution)) + "\n")
     print(json.dumps(row), flush=True)
+    return row
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("shallow", type=Path)
+    parser.add_argument("expanded", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--wall-backstop", type=float, default=480)
+    args = parser.parse_args()
+    if not math.isfinite(args.wall_backstop) or args.wall_backstop <= 0:
+        parser.error("wall backstop must be positive and finite")
+
+    compact, left = read_arm(args.shallow)
+    expanded, right = read_arm(args.expanded)
+    before, after = alternatives(compact), alternatives(expanded)
+    left_stats = dict(left["transform_sites"])
+    right_stats = dict(right["transform_sites"])
+    if (
+        len(before) != left_stats["factored-shallow-addresses"]
+        or len(before) != right_stats["factored-shallow-addresses"]
+    ):
+        raise ValueError("shallow group count differs from the native receipts")
+    new_count = right_stats["packet-full-bias-choice"]
+    if new_count <= 0 or len(after) != len(before) + new_count:
+        raise ValueError("expanded group count differs from the native receipt")
+    if any(before[g] != after[g] for g in before):
+        raise ValueError("the native shallow choices differ across the two models")
+    late = [after[g] for g in range(len(before), len(after))]
+    if any(len(lits) != 2 for lits in late):
+        raise ValueError("each new group must have exactly two choices")
+    fixed = load_model(expanded)
+    by_name = {v.name: i for i, v in enumerate(fixed.proto.variables)}
+    original_arm = [by_name[lits[0]] for lits in late]
+    for index in original_arm:
+        fixed.add(fixed.get_bool_var_from_proto_index(index) == 1)
+
+    args.out.mkdir()
+    rows = [
+        solve("compact", load_model(compact), args.shallow, left, before, args.out, args.wall_backstop),
+        solve("expanded", load_model(expanded), args.expanded, right, after, args.out, args.wall_backstop),
+        solve("fixed-expanded", fixed, args.expanded, right, after, args.out, args.wall_backstop),
+    ]
+    if rows[-1]["selected"] is not None and any(rows[-1]["selected"][-new_count:]):
+        raise ValueError("the checked assignment violates an original-arm pin")
+    return int(any(row["completion"].startswith("incomplete") for row in rows))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -26,10 +26,19 @@ def alternatives(proto):
             group = int(row.name.rsplit("_", 1)[1])
             if group in groups:
                 raise ValueError("repeated native group")
-            literals = tuple(names[lit] for lit in row.exactly_one.literals)
+            indices = row.exactly_one.literals
+            if (
+                row.WhichOneof("constraint") != "exactly_one"
+                or not indices
+                or any(not 0 <= lit < len(names) for lit in indices)
+            ):
+                raise ValueError("invalid alternative group row")
+            literals = tuple(names[lit] for lit in indices)
             if literals != tuple(f"alt_{group}_{i}" for i in range(len(literals))):
                 raise ValueError("unrecognized native alternative literals")
             groups[group] = literals
+    if list(groups) != list(range(len(groups))):
+        raise ValueError("native alternative groups must be consecutive and ordered")
     return groups
 
 
@@ -82,7 +91,8 @@ def audit(compact_dir, expanded_dir):
             and upper[i] == {before}
         ]
         ((bias, predecessor),) = bias_edges
-        assert ops[bias]["engine"] == "flow" and ops[predecessor]["engine"] == "valu"
+        if ops[bias]["engine"] != "flow" or ops[predecessor]["engine"] != "valu":
+            raise ValueError("unexpected engine assignment in the bias cone")
         round_no = ops[predecessor]["region"]["round"]
         counts[round_no] += 1
         groups_by_round[round_no].add(after)
@@ -93,7 +103,8 @@ def audit(compact_dir, expanded_dir):
         matching = [round_no for round_no, literals in groups_by_round.items() if readers == literals]
         (round_no,) = matching
         setup.setdefault(round_no, []).append(i)
-    assert sum(map(len, setup.values())) == dict(offered["transform_sites"])["packet-full-bias-setup"]
+    if sum(map(len, setup.values())) != dict(offered["transform_sites"])["packet-full-bias-setup"]:
+        raise ValueError("shared setup count differs from the native receipt")
     return {"groups": counts, "shared_optional_setup": setup, "retired_bias_vselect_per_new_arm": 1}
 
 
