@@ -170,7 +170,8 @@ pub struct PacketAnchor {
     /// Store addresses into the original heap rather than a descendant packet table.
     #[serde(default)]
     pub raw_tree: bool,
-    /// Consume the individual loaded words directly in the numeric address readout.
+    /// Consume loaded scalar words in the numeric address readout. For a record target the
+    /// stored word denotes one row past the rightmost sibling, never an actual memory read.
     #[serde(default)]
     pub direct_words: bool,
     pub field: usize,
@@ -218,11 +219,26 @@ pub struct SharedRecord {
     pub signed_steps: Option<[i64; 2]>,
     /// Affine displacement per mirrored two-bit digit, shared with the next pointer.
     pub joint_digit_stride: Option<i64>,
+    /// Fold the joint displacement into one signed Boolean before widening the digit.
+    #[serde(default)]
+    pub signed_digit_bias: bool,
     pub parent_fields: [usize; 3],
     pub descendant_fields: [[usize; 3]; 4],
 }
 
 impl SharedRecord {
+    /// The contribution -4 can be folded into the high bit and -2 into the low bit.
+    pub(super) fn signed_digit_offset(self) -> Option<i64> {
+        if !self.signed_digit_bias {
+            return None;
+        }
+        let step = self.joint_digit_stride?;
+        let last = i64::try_from(self.starts[3]).ok()?;
+        let parent = i64::try_from(self.legacy_start).ok()?;
+        let displacement = last.checked_sub(parent)?;
+        [-4, -2].into_iter().find(|&offset| step.checked_mul(offset) == Some(displacement))
+    }
+
     pub(super) fn lanes(self, role: usize) -> [usize; 4] {
         std::array::from_fn(|case| self.descendant_fields[case][role] - self.starts[case])
     }
@@ -251,7 +267,8 @@ impl SharedRecord {
         let in_window = |start, fields: [usize; 3]| {
             start < self.row_words && fields.iter().all(|field| (start..start + VLEN).contains(field))
         };
-        if !(15..=32).contains(&self.row_words)
+        if (self.signed_digit_bias && self.signed_digit_offset().is_none())
+            || !(15..=32).contains(&self.row_words)
             || self.digit_stride != [0, 0]
             || !in_window(self.legacy_start, self.parent_fields)
         {
@@ -289,7 +306,7 @@ impl SharedRecord {
         if self.uses_signed_lookup() {
             return self.valid_windows();
         }
-        if !(15..=32).contains(&self.row_words)
+        if self.signed_digit_bias || !(15..=32).contains(&self.row_words)
             || self.legacy_start > self.row_words - VLEN
             || self.starts.iter().any(|&start| start > self.row_words - VLEN)
             || self.digit_stride.iter().any(|&digit| digit >= self.row_words)
@@ -1032,7 +1049,11 @@ impl SsaTickTockKernelBuilder {
                     } else {
                         let target = target.expect("validated anchor has a target packet table");
                         let (region, offset) = target.storage_at(target.stride() * target.row_position(4 * parent + child));
-                        (region, offset as i64 - target.read_prefix() as i64)
+                        // A direct word is a numeric landmark one row beyond the last sibling.
+                        // Its four nonzero displacements avoid an extra zero-vector supplier,
+                        // and it can coincide with the next block's setup-store address.
+                        let bias = if anchor.direct_words { target.signed_stride() } else { 0 };
+                        (region, offset as i64 - target.read_prefix() as i64 + bias)
                     };
                     let mut source = self.packet_storage_base(region);
                     let mut increment = offset;

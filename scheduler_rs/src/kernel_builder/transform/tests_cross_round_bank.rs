@@ -540,3 +540,102 @@ fn packet_payload_route_refuses_unavailable_and_overlapping_ordinals() {
         assert!(reason.contains("ordinal"), "{reason}");
     }
 }
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packet_payload_offer_rejects_faults_added_after_the_bank_lease() {
+    use crate::kernel_builder::config::TransformKind;
+    use crate::types::SsaOp;
+
+    for memory_fault in [false, true] {
+        let mut ctx = fixture();
+        ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+        ctx.run_greedy_pipeline(true).unwrap();
+        let reload = ctx.ops.iter().position(|op| op.packet_bank_predicates.is_some()).unwrap();
+        let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let dest = VReg::scalar(ctx.vreg_count);
+        ctx.vreg_count += 1;
+        if memory_fault {
+            let mut load = SsaOp::new(
+                id + 1,
+                Engine::Load,
+                Opcode::Load,
+                Some(VReg::scalar(ctx.vreg_count)),
+                vec![Operand::VReg(dest)],
+            );
+            ctx.vreg_count += 1;
+            // A nominally disjoint footprint cannot prove the physical address.
+            load.mem_loc = Some(MemLocation::word(MemRegion::Tree, 4000));
+            let pointer = SsaOp::new(id, Engine::Load, Opcode::Const, Some(dest), vec![Operand::Imm(4000)]);
+            ctx.ops.splice(reload + 1..reload + 1, [pointer, load]);
+        } else {
+            let zero = Operand::VReg(ctx.zero_vreg.unwrap());
+            let div = SsaOp::new(id, Engine::Alu, Opcode::Div, Some(dest), vec![zero.clone(), zero]);
+            ctx.ops.insert(reload + 1, div);
+        }
+        let reason = super::packet_payload_choice::offer(&mut ctx, 0, 0).unwrap_err();
+        let expected =
+            if memory_fault { "may access memory out of bounds" } else { "may stop before a temporary restore" };
+        assert!(reason.contains(expected), "{reason}");
+        assert!(ctx.alt_groups.is_empty());
+    }
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packet_payload_offer_checks_actual_observers_and_exact_restores() {
+    use crate::kernel_builder::config::TransformKind;
+    use crate::types::{MemOffset, SsaOp};
+
+    for add_observer in [true, false] {
+        let mut ctx = fixture();
+        ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+        ctx.run_greedy_pipeline(true).unwrap();
+        let reload = ctx.ops.iter().position(|op| op.packet_bank_predicates.is_some()).unwrap();
+        if add_observer {
+            let ptr = ctx.ops[reload].srcs[0].clone();
+            let id = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+            let mut reader = SsaOp::new(id, Engine::Load, Opcode::Load, Some(VReg::scalar(ctx.vreg_count)), vec![ptr]);
+            ctx.vreg_count += 1;
+            // View the actual bank while disguising the metadata as disjoint.
+            reader.mem_loc = Some(MemLocation::word(MemRegion::Tree, 0));
+            ctx.ops.insert(reload + 1, reader);
+        } else {
+            let first_routed_store = &ctx.ops[reload - 3 * VLEN];
+            let loc = first_routed_store.mem_loc.unwrap();
+            let MemOffset::Pair { second, .. } = loc.offset else { panic!("expected routed bank STORE") };
+            let sink = MemLocation::block(loc.region, second, VLEN as u32);
+            let restore =
+                ctx.ops.iter().rposition(|op| op.opcode == Opcode::Vstore && op.mem_loc == Some(sink)).unwrap();
+            let other = ctx
+                .ops
+                .iter()
+                .find(|op| {
+                    op.opcode == Opcode::Vstore
+                        && op.mem_loc == Some(MemLocation::block(MemRegion::Values, 0, VLEN as u32))
+                })
+                .unwrap();
+            ctx.ops[restore].srcs[0] = other.srcs[0].clone();
+        }
+        let reason = super::packet_payload_choice::offer(&mut ctx, 0, 0).unwrap_err();
+        let expected =
+            if add_observer { "unauthenticated packet bank footprint" } else { "lacks a definite physical restore" };
+        assert!(reason.contains(expected), "{reason}");
+        assert!(ctx.alt_groups.is_empty());
+    }
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packet_payload_offer_preserves_independently_observed_reload() {
+    use crate::kernel_builder::config::TransformKind;
+
+    let mut ctx = fixture();
+    ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+    ctx.run_greedy_pipeline(true).unwrap();
+    let reload = ctx.ops.iter_mut().find(|op| op.packet_bank_predicates.is_some()).unwrap();
+    reload.trace_id = Some("the bank reload is observable".into());
+    let reason = super::packet_payload_choice::offer(&mut ctx, 0, 0).unwrap_err();
+    assert!(reason.contains("independent observation"), "{reason}");
+    assert!(ctx.alt_groups.is_empty());
+}

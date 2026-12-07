@@ -1426,6 +1426,8 @@ pub struct SsaOp {
     /// Points to the original SelectChoice op's ID.
     /// None for regular ops or the SelectChoice op itself.
     pub select_choice_parent: Option<usize>,
+    /// Direct delta SelectChoice proved by the parallel mux pass.
+    pub parallel_mux_choice: bool,
 
     /// For SelectChoice ops WITHOUT delta: VReg to hold the sub temp result.
     /// When FMA path is chosen without a precomputed delta, we emit:
@@ -1816,6 +1818,7 @@ impl SsaOp {
             const_alternatives: None,
             needs_subtraction: true, // Default: subtraction needed (false_val != 0)
             delta_vreg: None,        // Default: no precomputed delta
+            parallel_mux_choice: false,
             select_choice_parent: None, // Default: not part of SelectChoice expansion
             sub_temp_vreg: None, // Default: no sub temp needed (set for SelectChoice without delta)
             trace_id: None,

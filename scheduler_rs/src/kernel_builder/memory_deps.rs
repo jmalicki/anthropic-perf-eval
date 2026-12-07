@@ -23,6 +23,7 @@
 //! compiler may subsequently mark eligible real-store WAW edges as ordered STORE ties.
 
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
+use std::ops::Range;
 
 use crate::types::{Engine, MemEdgeKind, MemLocation, MemOffset, MemRegion, Op, Opcode, PrecedenceOffset, SsaOp};
 
@@ -39,6 +40,8 @@ pub struct MemDepStats {
     pub kept: usize,
     /// Pairs aliasing only an unobserved sink, excluded before candidate generation.
     pub dead_sink_waw: usize,
+    /// LOAD/STORE edges omitted after proving disjoint observed words.
+    pub undemanded_load_edges: usize,
 }
 
 impl MemDepStats {
@@ -48,10 +51,15 @@ impl MemDepStats {
             "memory edges: {} computed, {} implied by data dependencies, {} kept ({} memory ops)",
             self.computed, self.implied, self.kept, self.memory_ops
         );
-        if self.dead_sink_waw == 0 {
+        let counts = if self.dead_sink_waw == 0 {
             counts
         } else {
             format!("{counts}; {} dead sink WAW pairs", self.dead_sink_waw)
+        };
+        if self.undemanded_load_edges == 0 {
+            counts
+        } else {
+            format!("{counts}; {} edges affect only undemanded LOAD lanes", self.undemanded_load_edges)
         }
     }
 }
@@ -239,7 +247,7 @@ pub fn compute_memory_dependencies_with_sinks(
     ops: &mut [SsaOp],
     shape: Option<(usize, usize)>,
 ) -> Result<MemDepStats, String> {
-    compute_memory_edges(ops, shape, true)
+    compute_memory_edges(ops, shape, true, None)
 }
 
 /// Permit a same-cycle tie only for actual main-memory STOREs in source order.
@@ -318,7 +326,7 @@ pub(crate) fn check_ordered_store_slots(ops: &[SsaOp], lowered: &[Op]) -> Result
 /// Keep existing edges too, including any ordering supplied by the caller.
 pub(crate) fn materialize_memory_dependencies(ops: &mut [SsaOp]) -> Result<(), String> {
     let original: Vec<_> = ops.iter().map(|op| op.mem_deps.clone()).collect();
-    compute_memory_edges(ops, None, false)?;
+    compute_memory_edges(ops, None, false, None)?;
     for (op, extra) in ops.iter_mut().zip(original) {
         op.mem_deps.extend(extra);
         op.mem_deps.sort_unstable();
@@ -339,7 +347,7 @@ pub(crate) fn surviving_bank_edges(
         return materialize_memory_dependencies(ops);
     }
     let mut kept: Vec<_> = ops.iter().filter(|op| !removed.contains(&op.id)).cloned().collect();
-    compute_memory_edges(&mut kept, shape, false)?;
+    compute_memory_edges(&mut kept, shape, false, None)?;
     if ordered {
         order_tied_stores(&mut kept, shape);
     }
@@ -354,10 +362,36 @@ pub(crate) fn surviving_bank_edges(
     Ok(())
 }
 
+/// Actual observed words and full physically bounded store words, both
+/// relative to the same index base on both ABI layouts.
+#[derive(Default)]
+pub(crate) struct ObservedLoads {
+    pub loads: HashMap<usize, Vec<Range<i64>>>,
+    pub stores: HashMap<usize, Range<i64>>,
+}
+
+impl ObservedLoads {
+    fn disjoint(&self, load: usize, store: usize) -> bool {
+        let (Some(load), Some(store)) = (self.loads.get(&load), self.stores.get(&store)) else {
+            return false;
+        };
+        load.iter().all(|range| range.end <= store.start || store.end <= range.start)
+    }
+}
+
+pub(crate) fn compute_memory_dependencies_with_observed_loads(
+    ops: &mut [SsaOp],
+    shape: Option<(usize, usize)>,
+    observed: &ObservedLoads,
+) -> Result<MemDepStats, String> {
+    compute_memory_edges(ops, shape, true, Some(observed))
+}
+
 fn compute_memory_edges(
     ops: &mut [SsaOp],
     shape: Option<(usize, usize)>,
     prune_implied: bool,
+    observed: Option<&ObservedLoads>,
 ) -> Result<MemDepStats, String> {
     for op in ops.iter_mut() {
         op.mem_deps.clear();
@@ -407,6 +441,14 @@ fn compute_memory_edges(
                 (true, true) => MemEdgeKind::Waw,
             };
             if !src_loc.may_alias(&tgt_loc) {
+                continue;
+            }
+            if observed.is_some_and(|proof| match kind {
+                MemEdgeKind::Raw => proof.disjoint(ops[tgt].id, ops[src].id),
+                MemEdgeKind::War => proof.disjoint(ops[src].id, ops[tgt].id),
+                MemEdgeKind::Waw | MemEdgeKind::OrderedWaw => false,
+            }) {
+                stats.undemanded_load_edges += 1;
                 continue;
             }
             if kind == MemEdgeKind::Waw
@@ -964,7 +1006,7 @@ mod tests {
         for &s in &stores {
             assert!(ops[s].mem_deps.is_empty(), "the scatter stores write distinct words");
         }
-        assert_eq!(stats, MemDepStats { memory_ops: 11, computed: 17, implied: 0, kept: 17, dead_sink_waw: 0 });
+        assert_eq!(stats, MemDepStats { memory_ops: 11, computed: 17, implied: 0, kept: 17, ..Default::default() });
         assert_eq!((MemEdgeKind::Raw.latency(), MemEdgeKind::War.latency(), MemEdgeKind::Waw.latency()), (1, 0, 1));
     }
 
