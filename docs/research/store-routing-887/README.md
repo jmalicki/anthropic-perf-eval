@@ -85,7 +85,7 @@ On the matched 32-rank source, using the rank directly reduced the interior arit
 
 The extra banks cost 320 STORE and 20 LOAD issues. Arithmetic fell from 53,114 to 52,954 lanes, while the compiler’s initial schedule rose from 891 to 983 cycles. The forced tape issues 5,542 vector and 8,618 scalar arithmetic instructions and 810 FLOW instructions. Grouping more arithmetic on the vector engine alone requires at least 924 cycles for those fixed encodings. Dataflow, final outputs and protected memory passed on both headers. Reusing the selected R7 backing for all 32 child routes instead of a separate child bank caused the allocator to refuse a contiguous 14-word window. This refusal covers that placement. [Physical counts and replay](child-compiler.json)
 
-Matched CP-SAT runs used one worker with a two-unit deterministic budget. The fixed 12-group tape closed at 891/891. The fixed 32-group tape reached 983/981. Letting eligible scalar octets combine into vector operations and eligible vector operations split into scalar operations returned 891/889 and 983/981 respectively. Propagating saturated windows through dependencies on the fixed 32-group program raised the bound to 982 at the same deterministic budget. To finish in 981 cycles two FLOW instructions would both have to issue at tick 970, when only one fits. Each incumbent replayed on both headers. [Retiming results and consumed deterministic time](child-retiming.json)
+Matched CP-SAT runs used one worker with a two-unit deterministic budget. The fixed 12-group tape closed at 891/891. The fixed 32-group tape reached 983/981. Letting eligible scalar octets combine into vector operations and eligible vector operations split into scalar operations returned 891/889 and 983/981 respectively. Propagating saturated windows through dependencies on the fixed 32-group program raised the bound to 982 at the same deterministic budget. To finish in 981 cycles two FLOW instructions would both have to issue at tick 970, when only one fits. A separate fixed decision run at horizon 982 consumed 8.000028 deterministic units and returned UNKNOWN. The remaining one-cycle gap is open. Each incumbent replayed on both headers. [982 decision](child-982.json) · [Retiming results and consumed deterministic time](child-retiming.json)
 
 The fixed 32-group program has a 963-cycle critical path. At a target of 980, 1,528 STORE issues have to land between ticks 83 and 845 inclusive. Two STORE slots per tick give only 1,526 slots. Of these issues, 512 serve R6, 1,000 serve R7 and 16 are vector setup or output stores. At 860 the same earliest and latest offsets permit just 1,286 issues, a deficit of 242. Replacing either route can change these deadlines. Charging the overlapping R6 and R7 lifetimes exposes an obstruction that a whole-program STORE count misses. [Checked interval and constituent writes](child-window.json)
 
@@ -124,4 +124,12 @@ PYTHONPATH=. python "$d/rank.py" "$OUT/child-arm.json" "$OUT/full-child-rank.jso
 PYTHONPATH=. python "$d/retime_children.py" "$BASE/a-carry/kernel.json" "$OUT/all-children/a-carry/kernel.json" \
   "$OUT/child-retimings" "$OUT/child-retiming.json"
 PYTHONPATH=. python "$d/child_window.py" "$OUT/all-children/a-carry" "$OUT/child-retimings/forced-fixed.json" "$OUT/child-retimings/forced-propagated.json" "$OUT/child-window.json"
+```
+
+The fixed decision run uses the same full forced kernel in the solver slot. A solver status of UNKNOWN leaves the horizon unresolved.
+
+```sh
+PYTHONPATH=. python -m scripts.reschedule_kernel "$OUT/all-children/a-carry/kernel.json" --both-headers \
+  --workers 1 --hint original --target-horizon 982 --cpsat-deterministic-time 8 \
+  --cpsat-propagate-mandatory-windows --cpsat-window-escape --seeds 0 --json "$OUT/decision-982.json" -q
 ```
