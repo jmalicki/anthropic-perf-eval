@@ -1,0 +1,770 @@
+{
+  "results": {
+    "fixed-window-old": {
+      "choice": {
+        "address_forms": {
+          "a": 6,
+          "b": 26
+        },
+        "child_sites": [
+          [
+            6,
+            4
+          ],
+          [
+            6,
+            5
+          ],
+          [
+            6,
+            17
+          ],
+          [
+            6,
+            25
+          ]
+        ],
+        "deterministic_time": 0.0010084087511938204,
+        "objective_lower_bound": 88052786.0,
+        "pressure": 880,
+        "status": "OPTIMAL",
+        "work": {
+          "alu": 2914,
+          "flow": 880,
+          "lanes": 52786,
+          "load": 1677,
+          "store": 1151,
+          "valu": 6234
+        }
+      },
+      "native": 941,
+      "native_sha256": "da0ad47f1ae220fcf69188ded52f054f0ce585e045435e163157beea5e88bfc4",
+      "peak_scratch": 1411,
+      "physical": 936,
+      "physical_sha256": "77da1a8de4317944d87425e05127865283df6cd7c346b10be24a957ac7130310",
+      "requested_deterministic_time": 1.0,
+      "score": {
+        "address_forms": {
+          "a": 6,
+          "b": 26
+        },
+        "child_sites": [
+          [
+            6,
+            4
+          ],
+          [
+            6,
+            17
+          ],
+          [
+            6,
+            25
+          ]
+        ],
+        "deterministic_time": 0.0003229494877639487,
+        "objective_lower_bound": 880.0,
+        "pressure": 880,
+        "status": "OPTIMAL",
+        "work": {
+          "alu": 2930,
+          "flow": 880,
+          "lanes": 52794,
+          "load": 1676,
+          "store": 1135,
+          "valu": 6233
+        }
+      },
+      "ssa_sha256": "ed546bba94e91e038b9a647c80c2507e4ed9fe5a8cf3103b180c565381112629",
+      "symbolic": [
+        {
+          "final_words": 504,
+          "header": 7,
+          "loads": 13097,
+          "stores": 1592
+        },
+        {
+          "final_words": 504,
+          "header": 8,
+          "loads": 13097,
+          "stores": 1592
+        }
+      ],
+      "work": {
+        "alu": 9090,
+        "flow": 892,
+        "lanes": 52786,
+        "load": 1665,
+        "store": 1151,
+        "valu": 5462
+      }
+    },
+    "fixed-window-priced": {
+      "choice": {
+        "address_forms": {
+          "a": 6,
+          "b": 26
+        },
+        "child_sites": [
+          [
+            6,
+            4
+          ],
+          [
+            6,
+            5
+          ],
+          [
+            6,
+            17
+          ],
+          [
+            6,
+            25
+          ]
+        ],
+        "deterministic_time": 0.0010084087511938204,
+        "objective_lower_bound": 88052786.0,
+        "pressure": 880,
+        "status": "OPTIMAL",
+        "work": {
+          "alu": 2914,
+          "flow": 880,
+          "lanes": 52786,
+          "load": 1677,
+          "store": 1151,
+          "valu": 6234
+        }
+      },
+      "native": 941,
+      "native_sha256": "da0ad47f1ae220fcf69188ded52f054f0ce585e045435e163157beea5e88bfc4",
+      "peak_scratch": 1411,
+      "physical": 936,
+      "physical_sha256": "77da1a8de4317944d87425e05127865283df6cd7c346b10be24a957ac7130310",
+      "requested_deterministic_time": 1.0,
+      "score": {
+        "address_forms": {
+          "a": 6,
+          "b": 26
+        },
+        "child_sites": [
+          [
+            6,
+            4
+          ],
+          [
+            6,
+            17
+          ],
+          [
+            6,
+            25
+          ]
+        ],
+        "deterministic_time": 0.0003229494877639487,
+        "objective_lower_bound": 880.0,
+        "pressure": 880,
+        "status": "OPTIMAL",
+        "work": {
+          "alu": 2930,
+          "flow": 880,
+          "lanes": 52794,
+          "load": 1676,
+          "store": 1135,
+          "valu": 6233
+        }
+      },
+      "ssa_sha256": "ed546bba94e91e038b9a647c80c2507e4ed9fe5a8cf3103b180c565381112629",
+      "symbolic": [
+        {
+          "final_words": 504,
+          "header": 7,
+          "loads": 13097,
+          "stores": 1592
+        },
+        {
+          "final_words": 504,
+          "header": 8,
+          "loads": 13097,
+          "stores": 1592
+        }
+      ],
+      "work": {
+        "alu": 9090,
+        "flow": 892,
+        "lanes": 52786,
+        "load": 1665,
+        "store": 1151,
+        "valu": 5462
+      }
+    },
+    "ordinary": {
+      "native": 932,
+      "native_sha256": "d4c562eb840537d2235c2cfec3c4b2341be4674b603e9550b5a90b2ee1d80775",
+      "physical": 929,
+      "physical_sha256": "b4009ae5726b7e1060a4020b08978bbd8963be09b5521d0ee04fbb8564406f54",
+      "ssa_sha256": "3b6307ca62940acd68015a8f7c44d8bc513ba73589924b91601b6047815b1618",
+      "symbolic": [
+        {
+          "final_words": 504,
+          "header": 7,
+          "loads": 13065,
+          "stores": 1528
+        },
+        {
+          "final_words": 504,
+          "header": 8,
+          "loads": 13065,
+          "stores": 1528
+        }
+      ]
+    },
+    "soft-window-old": {
+      "choice": {
+        "address_forms": {
+          "a": 7,
+          "b": 25
+        },
+        "child_sites": [
+          [
+            6,
+            3
+          ],
+          [
+            6,
+            4
+          ],
+          [
+            6,
+            5
+          ],
+          [
+            6,
+            7
+          ],
+          [
+            6,
+            8
+          ],
+          [
+            6,
+            9
+          ],
+          [
+            6,
+            11
+          ],
+          [
+            6,
+            12
+          ],
+          [
+            6,
+            13
+          ],
+          [
+            6,
+            14
+          ],
+          [
+            6,
+            15
+          ],
+          [
+            6,
+            16
+          ],
+          [
+            6,
+            17
+          ],
+          [
+            6,
+            18
+          ],
+          [
+            6,
+            19
+          ],
+          [
+            6,
+            20
+          ],
+          [
+            6,
+            21
+          ],
+          [
+            6,
+            22
+          ],
+          [
+            6,
+            23
+          ],
+          [
+            6,
+            24
+          ],
+          [
+            6,
+            25
+          ],
+          [
+            6,
+            26
+          ],
+          [
+            6,
+            27
+          ],
+          [
+            6,
+            28
+          ],
+          [
+            6,
+            29
+          ],
+          [
+            6,
+            30
+          ],
+          [
+            6,
+            31
+          ]
+        ],
+        "deterministic_time": 1.0000403547216152,
+        "objective_lower_bound": 87752586.0,
+        "pressure": 877,
+        "status": "FEASIBLE",
+        "work": {
+          "alu": 2546,
+          "flow": 877,
+          "lanes": 52618,
+          "load": 1700,
+          "store": 1519,
+          "valu": 6259
+        }
+      },
+      "native": 983,
+      "native_sha256": "b1f50444746186e0903632065dd7af43444e56f2b1b4b165f3b7ae136fad2aed",
+      "peak_scratch": 1478,
+      "physical": 983,
+      "physical_sha256": "b1f50444746186e0903632065dd7af43444e56f2b1b4b165f3b7ae136fad2aed",
+      "requested_deterministic_time": 1.0,
+      "score": {
+        "address_forms": {
+          "a": 7,
+          "b": 25
+        },
+        "child_sites": [
+          [
+            6,
+            0
+          ],
+          [
+            6,
+            1
+          ],
+          [
+            6,
+            2
+          ],
+          [
+            6,
+            3
+          ],
+          [
+            6,
+            4
+          ],
+          [
+            6,
+            5
+          ],
+          [
+            6,
+            6
+          ],
+          [
+            6,
+            7
+          ],
+          [
+            6,
+            8
+          ],
+          [
+            6,
+            9
+          ],
+          [
+            6,
+            10
+          ],
+          [
+            6,
+            11
+          ],
+          [
+            6,
+            12
+          ],
+          [
+            6,
+            13
+          ],
+          [
+            6,
+            14
+          ],
+          [
+            6,
+            16
+          ],
+          [
+            6,
+            19
+          ],
+          [
+            6,
+            20
+          ],
+          [
+            6,
+            21
+          ],
+          [
+            6,
+            22
+          ],
+          [
+            6,
+            23
+          ],
+          [
+            6,
+            24
+          ],
+          [
+            6,
+            25
+          ],
+          [
+            6,
+            27
+          ],
+          [
+            6,
+            29
+          ],
+          [
+            6,
+            30
+          ],
+          [
+            6,
+            31
+          ]
+        ],
+        "deterministic_time": 0.0006276071581946029,
+        "objective_lower_bound": 877.0,
+        "pressure": 877,
+        "status": "OPTIMAL",
+        "work": {
+          "alu": 2546,
+          "flow": 877,
+          "lanes": 52618,
+          "load": 1700,
+          "store": 1519,
+          "valu": 6259
+        }
+      },
+      "ssa_sha256": "40fcacc6b8a8703f2732366b7117a64049fb976f147d29d4f024e5e4fdc05123",
+      "symbolic": [
+        {
+          "final_words": 504,
+          "header": 7,
+          "loads": 13281,
+          "stores": 1960
+        },
+        {
+          "final_words": 504,
+          "header": 8,
+          "loads": 13281,
+          "stores": 1960
+        }
+      ],
+      "work": {
+        "alu": 7538,
+        "flow": 889,
+        "lanes": 52618,
+        "load": 1688,
+        "store": 1519,
+        "valu": 5635
+      }
+    },
+    "soft-window-priced": {
+      "choice": {
+        "address_forms": {
+          "a": 7,
+          "b": 25
+        },
+        "child_sites": [
+          [
+            6,
+            3
+          ],
+          [
+            6,
+            4
+          ],
+          [
+            6,
+            5
+          ],
+          [
+            6,
+            13
+          ],
+          [
+            6,
+            14
+          ],
+          [
+            6,
+            16
+          ],
+          [
+            6,
+            17
+          ],
+          [
+            6,
+            18
+          ],
+          [
+            6,
+            19
+          ],
+          [
+            6,
+            20
+          ],
+          [
+            6,
+            21
+          ],
+          [
+            6,
+            22
+          ],
+          [
+            6,
+            23
+          ],
+          [
+            6,
+            24
+          ],
+          [
+            6,
+            25
+          ],
+          [
+            6,
+            26
+          ],
+          [
+            6,
+            27
+          ],
+          [
+            6,
+            29
+          ],
+          [
+            6,
+            30
+          ],
+          [
+            6,
+            31
+          ]
+        ],
+        "deterministic_time": 1.0000039378149046,
+        "objective_lower_bound": 87852634.0,
+        "pressure": 878,
+        "status": "FEASIBLE",
+        "work": {
+          "alu": 2658,
+          "flow": 877,
+          "lanes": 52674,
+          "load": 1693,
+          "store": 1407,
+          "valu": 6252
+        }
+      },
+      "native": 947,
+      "native_sha256": "7bdb156a73c829a12ed2012691a99c7123276af1fa5dc5dc760e47dcac4a172a",
+      "peak_scratch": 1455,
+      "physical": 946,
+      "physical_sha256": "303cc5c38d7186b2ce6be14116b73ee7be508835cd55363d3a56e84e651cd882",
+      "requested_deterministic_time": 1.0,
+      "score": {
+        "address_forms": {
+          "a": 7,
+          "b": 25
+        },
+        "child_sites": [
+          [
+            6,
+            0
+          ],
+          [
+            6,
+            1
+          ],
+          [
+            6,
+            2
+          ],
+          [
+            6,
+            3
+          ],
+          [
+            6,
+            4
+          ],
+          [
+            6,
+            5
+          ],
+          [
+            6,
+            6
+          ],
+          [
+            6,
+            8
+          ],
+          [
+            6,
+            9
+          ],
+          [
+            6,
+            11
+          ],
+          [
+            6,
+            13
+          ],
+          [
+            6,
+            15
+          ],
+          [
+            6,
+            17
+          ],
+          [
+            6,
+            18
+          ],
+          [
+            6,
+            19
+          ],
+          [
+            6,
+            20
+          ],
+          [
+            6,
+            21
+          ],
+          [
+            6,
+            22
+          ],
+          [
+            6,
+            23
+          ],
+          [
+            6,
+            25
+          ],
+          [
+            6,
+            26
+          ],
+          [
+            6,
+            27
+          ],
+          [
+            6,
+            29
+          ],
+          [
+            6,
+            30
+          ],
+          [
+            6,
+            31
+          ]
+        ],
+        "deterministic_time": 0.0006630953581946016,
+        "objective_lower_bound": 878.0,
+        "pressure": 878,
+        "status": "OPTIMAL",
+        "work": {
+          "alu": 2578,
+          "flow": 877,
+          "lanes": 52634,
+          "load": 1698,
+          "store": 1487,
+          "valu": 6257
+        }
+      },
+      "ssa_sha256": "6cb4fade76e7158e0c5dead7ad14d04e1b29d59b8f4b87c99673b532770e697f",
+      "symbolic": [
+        {
+          "final_words": 504,
+          "header": 7,
+          "loads": 13225,
+          "stores": 1848
+        },
+        {
+          "final_words": 504,
+          "header": 8,
+          "loads": 13225,
+          "stores": 1848
+        }
+      ],
+      "work": {
+        "alu": 8930,
+        "flow": 889,
+        "lanes": 52674,
+        "load": 1681,
+        "store": 1407,
+        "valu": 5468
+      }
+    }
+  },
+  "source": "e1d3a694760a03ed4829394f20d91ca63237b0d36999811977d68a0cdc9c07bf",
+  "window": [
+    60,
+    104
+  ],
+  "winners": {
+    "old": "ordinary",
+    "priced": "ordinary"
+  }
+}
