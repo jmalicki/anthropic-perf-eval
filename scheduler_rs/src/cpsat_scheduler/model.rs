@@ -711,7 +711,11 @@ pub fn schedule_ssa_cpsat(
         initial_live.is_none() && live_out_vregs.is_none() && window.is_none() && hints.zero_reserved,
         const_choice_mode == ConstChoiceMode::Optimize,
         alt_exp.as_ref(),
+        tuning.vector_literal_splats,
     )?;
+    if !vc_plan.splat_values.is_empty() && tuning.makespan_rows != MakespanRows::None {
+        return Err("makespan rows do not model literal splat alternatives".to_string());
+    }
     if !vc_plan.sites.is_empty() {
         if tuning.makespan_lower_bound.is_some() {
             return Err("a certified makespan lower bound cannot be used with vector-constant alternatives".into());
@@ -1302,7 +1306,7 @@ pub fn schedule_ssa_cpsat(
         }
     };
     // Vector-constant choice literals, created after every other variable (none without sites)
-    let vc_vars = vc_plan.create_vars(&mut model);
+    let vc_vars = vc_plan.create_vars(&mut model, times, alt_vars.as_ref(), horizon, hints.zero_reserved);
     let vc_group_operands = if joint {
         let exp = alt_exp.as_ref().expect("group expansion");
         let vars = alt_vars.as_ref().expect("group variables");
@@ -2400,12 +2404,23 @@ pub fn schedule_ssa_cpsat(
             if eliminable_vb_set.contains(&idx) || !in_cumulative(idx) {
                 continue;
             }
-            valu_intervals.push(alt_interval(&mut model, idx));
+            valu_intervals.push(if let Some(splat) = vc_vars.literal_splats.get(&idx) {
+                model.new_optional_fixed_size_interval_var(times[idx].issue(), 1, splat.valu)
+            } else {
+                alt_interval(&mut model, idx)
+            });
             valu_demands.push(1);
         }
         // Add optional VALU intervals for eliminable vbroadcasts (presence = !eliminate_vb)
         for (vb_idx, _, _) in eliminable_vbs.iter().filter(|(i, _, _)| in_cumulative(*i)) {
             if let Some(&iv) = valu_optional_vb_intervals.get(vb_idx) {
+                let iv = if let Some(splat) = vc_vars.literal_splats.get(vb_idx) {
+                    let kept_valu = model.new_bool_var_with_name(format!("vc_retained_valu_{vb_idx}"));
+                    let eliminate = eliminate_vb_vars[vb_idx];
+                    model.add_eq(LinearExpr::from(kept_valu) + eliminate, splat.valu);
+                    model.add_hint(kept_valu, i64::from(!eliminate_vbroadcast_hints.is_some_and(|s| s.contains(&ops[*vb_idx].id))));
+                    model.new_optional_fixed_size_interval_var(times[*vb_idx].issue(), 1, kept_valu)
+                } else { iv };
                 valu_intervals.push(iv);
                 valu_demands.push(1);
             }
@@ -2554,6 +2569,11 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
+        for splat in vc_vars.literal_splats.values() {
+            load_intervals.extend(splat.loads.iter().copied());
+            load_demands.extend(std::iter::repeat_n(1, splat.loads.len()));
+        }
+
         if track_load(Some(OptionalConstraintGroup::CapacityLoad)) {
             engine_loads.push(EngineLoad::collect(&model, Engine::Load, load_cap, load_intervals.iter().copied()));
         }
@@ -2646,6 +2666,11 @@ pub fn schedule_ssa_cpsat(
                 flow_intervals.push(iv);
                 flow_demands.push(1);
             }
+        }
+
+        for splat in vc_vars.literal_splats.values() {
+            flow_intervals.extend(splat.flows.iter().copied());
+            flow_demands.extend(std::iter::repeat_n(1, splat.flows.len()));
         }
 
         if verbose {
@@ -3381,7 +3406,11 @@ pub fn schedule_ssa_cpsat(
                 // address_assign.rs logic (def_cycle = min(alu_cycles)). `first_write` creates a start
                 // variable no later than any lane and equal to the issue cycle when not shifted; the
                 // objective pushes it up to the minimum.
-                let (start, start_aux) = times[def_idx].first_write(&mut model, def_idx, horizon);
+                let (start, start_aux) = if let Some(splat) = vc_vars.literal_splats.get(&def_idx) {
+                    (splat.first_write, Some(splat.first_write))
+                } else {
+                    times[def_idx].first_write(&mut model, def_idx, horizon)
+                };
                 if let Some(start_var) = start_aux {
                     scratch_shifted_start_vars.push((start_var, def_idx));
                 }
@@ -4342,7 +4371,7 @@ pub fn schedule_ssa_cpsat(
         .filter(|&&idx| !cse_consumer_set.contains(&idx) && ops[idx].select_fma_valu_ops(false) == 1)
         .count() as i64;
     let cap_result = compute_capacity_lower_bound_global(
-        (valu_count - eliminable_vbs.len() as i64).max(0),
+        (valu_count - eliminable_vbs.len() as i64 - vc_vars.literal_splats.len() as i64).max(0),
         alu_count,
         (load_count - optional_load_roots - n_nway_const).max(0),
         store_count,
@@ -4612,6 +4641,9 @@ pub fn schedule_ssa_cpsat(
             // An eliminated vbroadcast issues no VALU op but is in valu_count.
             for v in eliminate_vb_vars.values() {
                 select_valu_contrib = select_valu_contrib - LinearExpr::from(*v);
+            }
+            for splat in vc_vars.literal_splats.values() {
+                select_valu_contrib = select_valu_contrib - LinearExpr::from(splat.selected);
             }
             let lhs = LinearExpr::from(makespan) * valu_cap + s.clone() - select_valu_contrib;
             let rhs = model.new_int_var([(valu_count, valu_count)]);
@@ -5836,6 +5868,9 @@ pub fn schedule_ssa_cpsat(
                     .map(|(s, _)| ops[s.idx].id)
                     .collect(),
                 derive_inputs: vc_group_operands.as_ref().map_or_else(Default::default, |j| j.chosen_inputs(ops, &response)),
+                splats: vc_vars.literal_splats.iter().filter_map(|(&idx, splat)| {
+                    Some((ops[idx].id, splat.extract(&response)?))
+                }).collect(),
                 absent_roots: vc_vars
                     .present
                     .iter()
@@ -6269,7 +6304,7 @@ pub fn schedule_ssa_cpsat(
             // Solution breadcrumbs: log Flow audit when verbose (before validation)
             if verbose {
                 let (flow_rows, flow_per_cycle, _) =
-                    build_flow_audit(ops, &cycle_assignments, &const_choice_encoding, &select_choice_encoding);
+                    build_flow_audit(check_ops, check_cycles, &const_choice_encoding, &select_choice_encoding);
                 eprintln!(
                     "[Flow solution breadcrumbs] Total Flow-contributing ops: {}",
                     flow_rows.len()

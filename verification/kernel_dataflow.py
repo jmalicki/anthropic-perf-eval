@@ -340,6 +340,8 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
         width = VLEN if op["dest"].endswith("_v") else 1
         if opcode in ("const_choice", "const"):
             return [terms.const(srcs[0]["Imm"])]
+        if opcode == "vector_literal_splat":
+            return [terms.const(srcs[0]["Imm"])] * VLEN
         if opcode == "vbroadcast":
             return operand(srcs[0]) * VLEN
         if opcode == "load":

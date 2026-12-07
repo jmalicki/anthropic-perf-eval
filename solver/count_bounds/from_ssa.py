@@ -224,6 +224,10 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm"), *, add
     if t1 <= t0:
         raise CutRefused("empty window")
     opts = d.get("run_options") or {}
+    if (opts.get("cpsat_tuning") or {}).get("vector_literal_splats") or any(
+        op.get("literal_splat_lanes") for op in d["ssa_ops"]
+    ):
+        raise CutRefused("per-lane vector literal splats are not modelled by the atomic SSA cut")
     if opts.get("greedy_split_shift") or opts.get("cpsat_split_shift_hint"):
         raise CutRefused(
             "split shifts are not modelled by the atomic SSA cut; use a witnessed physical region "

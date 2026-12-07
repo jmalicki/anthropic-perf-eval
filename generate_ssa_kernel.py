@@ -219,6 +219,8 @@ def main():
 
     if getattr(args, "values_only", None) is False and "values-only" in (args.transform or []):
         parser.error("--full-output cannot be combined with --transform values-only")
+    if args.cpsat_vector_literal_splats and (args.count_bounds or args.cpsat_bound_stage):
+        parser.error("the certificate stages do not model per-lane vector literal splats")
     if args.count_bounds:
         if args.use_greedy:
             parser.error("--count-bounds restricts the CP-SAT model; drop --use-greedy")
