@@ -795,6 +795,33 @@ mod key_tests {
     }
 
     #[test]
+    fn existing_offset_requires_the_physical_broadcast_input() {
+        use super::{existing_offset, MemoryLayout, Operand, SsaProgram, ValueFacts};
+        let base = VReg::scalar(0);
+        let distance = VReg::scalar(1);
+        let bias = VReg::scalar(2);
+        let decoy = VReg::vector(3);
+        let actual = VReg::vector(4);
+        let constant = SsaOp::new(0, Engine::Load, Opcode::Const, Some(distance), vec![Operand::Imm(12)]);
+        let sum = mk(Engine::Alu, Opcode::Sub, bias, &[base, distance]);
+        let mut unrelated = mk(Engine::Valu, Opcode::Vbroadcast, decoy, &[distance]);
+        unrelated.delta_vreg = Some(bias);
+        let supply = mk(Engine::Valu, Opcode::Vbroadcast, actual, &[bias]);
+        let program = SsaProgram {
+            ops: vec![constant, sum, unrelated, supply],
+            vreg_def: Default::default(),
+            vreg_count: 5,
+            const_alternatives: Vec::new(),
+            zero_vreg: Some(base),
+            vector_group_lanes: Default::default(),
+        };
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let values = ValueFacts::compute(&graph, Some(base), &MemoryLayout::problem(8), &[]);
+        assert_eq!(existing_offset(&program, &graph, &values, base, (-12i32) as u32, 3), None);
+        assert_eq!(existing_offset(&program, &graph, &values, base, (-12i32) as u32, 4), Some(actual));
+    }
+
+    #[test]
     fn carries_linear_bias_through_wrapping_product() {
         let scalar = |id| VReg::scalar(id);
         let base = scalar(1);
