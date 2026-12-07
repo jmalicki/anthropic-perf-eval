@@ -107,6 +107,14 @@ The matched open ablation below keeps presolve on, complete hints, seed 0 and on
 
 All five runs reproduce the same record tape on both ABIs. In this matched experiment, independent resource calendars improve the lower bound by one cycle. The initial UNKNOWN differs from this model in further guarded precedence rows and remains unexplained by either static domain change alone. The machine-readable receipt records deterministic work and branch counts. [Ablation receipt](unit-alternative-receipt.json)
 
+### Source-derived endpoint floors
+
+The 219-cycle original and 201-cycle records witnesses have 3,211 and 3,186 issues respectively. The proof authenticates both instruction digests and retains all 20,770 and 22,386 edges in their fixed-scratch and conservative memory chronology graphs. Resource-aware predecessor and successor windows prove 219 for the original and 198 for records. The records horizon 198 would require 355 VALU issues in ticks 67 through 125, which have 354 slots. Records therefore needs at least 199. Exactly one arm must run, so the common lower bound is 199.
+
+Adding each proved guarded floor and the unconditional 199 row leaves the open CP-SAT model at 201/199 in 2.001733 deterministic units with 67,922 branches. The matched base is 201/175 at 2.002681 units with 68,357 branches. Both outputs are the same physically replayed records tape. The records-only checks with every proved issue release and drain row return UNKNOWN at 199 and 200 after their two-unit limits. Neither target is excluded and no shorter tape was found.
+
+The proof pass is separate from the solver budget. It checks both whole graphs and does about 53.7 million ancestor-lag merges for the original and 57.0 million for records across both directions, then verifies a capacity overload at horizon 198. An independent histogram recurrence reproduces both complete window digests. The result concerns these fixed instruction and scratch bindings with the retained memory chronology. [Endpoint and solver receipt](endpoint-layout-receipt.json)
+
 ## Charged physical work
 
 | Issue owner | Change in ALU-equivalent lanes | LOAD | STORE | FLOW |
@@ -201,6 +209,15 @@ PYTHONPATH=. python docs/research/ordinary-record-chain/census.py \
 ```
 
 For the open ablation use those same two height-6 input tapes and `--open-only --budget 2`. Run once with the default guarded encoding and once with `--separate-blocks`, each with default precedence domains and with `--no-precedence-domains`. The final control uses `--no-precedence-domains --weak-floor` with guarded intervals. Give each invocation a fresh output directory. The archived runs use OR-Tools 9.15.6755 and `PYTHONHASHSEED=17`.
+
+On the same two height-6 inputs, add `--open-only --budget 2 --separate-blocks --endpoint-floors` to rerun the strengthened open solve. The two optional checks use only the record input.
+
+```sh
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/endpoint_feasibility.py \
+  short-chain.kernel.json 199 200 --out feasibility --budget 2
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/verify_endpoint_windows.py \
+  short-original.kernel.json short-chain.kernel.json
+```
 
 The census takes the native kernel and corresponding native SSA at the
 same clocks. When physical retiming changes clocks, omit

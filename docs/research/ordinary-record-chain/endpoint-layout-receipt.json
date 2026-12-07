@@ -1,0 +1,158 @@
+{
+  "base_open": {
+    "arm": "open",
+    "bound": 175.0,
+    "branches": 68357,
+    "code_sha256": "f9015324cd63b2588f3cabfde64d8aacb8ad2e5cb977cea0459abbaa3f1b44f9",
+    "common_path_floor": 174,
+    "cycles": 201,
+    "deterministic_time": 2.0026813270577124,
+    "edges": 22386,
+    "forced": null,
+    "inputs": [
+      "7857d211d70743045f30406d154c06f070ee1213ac02fc79aaa62618369b635e",
+      "f9015324cd63b2588f3cabfde64d8aacb8ad2e5cb977cea0459abbaa3f1b44f9"
+    ],
+    "issues": 3186,
+    "objective": 201,
+    "objective_domain_lower": 174,
+    "precedence_domains": true,
+    "presolve": true,
+    "replays": 4,
+    "selected": 1,
+    "separate_blocks": true,
+    "status": "FEASIBLE",
+    "witness_horizon": 219
+  },
+  "controls": {
+    "budget": 2,
+    "ortools": "9.15.6755",
+    "pythonhashseed": 17,
+    "seed": 0,
+    "workers": 1
+  },
+  "independent_window_replay": [
+    {
+      "backward": {
+        "histogram_cells": 173888844,
+        "lag_merges": 25450856,
+        "resource_cohorts": 15378
+      },
+      "digest": "465c56ce627d3dc4f0566bb8bde7cc918ec071df8499543182356a6bd36c4fd6",
+      "floor": 219,
+      "forward": {
+        "histogram_cells": 117497068,
+        "lag_merges": 28212968,
+        "resource_cohorts": 15143
+      },
+      "tape": "7857d211d70743045f30406d154c06f070ee1213ac02fc79aaa62618369b635e"
+    },
+    {
+      "backward": {
+        "histogram_cells": 174507054,
+        "lag_merges": 27281632,
+        "resource_cohorts": 15779
+      },
+      "digest": "1066111d417cb9e24fb6185a8a0c72e5dc03d2ffa0605c2f5470b71d997c25f4",
+      "floor": 198,
+      "forward": {
+        "histogram_cells": 105986522,
+        "lag_merges": 29718584,
+        "resource_cohorts": 15052
+      },
+      "tape": "f9015324cd63b2588f3cabfde64d8aacb8ad2e5cb977cea0459abbaa3f1b44f9"
+    }
+  ],
+  "proved_endpoint_open": {
+    "arm": "open",
+    "bound": 199.0,
+    "branches": 67922,
+    "code_sha256": "f9015324cd63b2588f3cabfde64d8aacb8ad2e5cb977cea0459abbaa3f1b44f9",
+    "common_endpoint_floor": 199,
+    "common_path_floor": 174,
+    "cycles": 201,
+    "deterministic_time": 2.0017329805037347,
+    "edges": 22386,
+    "endpoint_floors": [
+      {
+        "complete_resource_floor": 219,
+        "endpoint_windows_sha256": "465c56ce627d3dc4f0566bb8bde7cc918ec071df8499543182356a6bd36c4fd6",
+        "fixed_graph_sha256": "ea96967995d4b8d95529f1791eb25025962bfbad0f4bce7ab5cd795d87e61da9",
+        "floor": 219,
+        "horizon": 219,
+        "instruction_sha256": "7857d211d70743045f30406d154c06f070ee1213ac02fc79aaa62618369b635e",
+        "joined_endpoint": {
+          "op": 2023,
+          "release": 108,
+          "trailing": 110
+        },
+        "path_floor": 219,
+        "resource_overloads": [],
+        "retained_edges": 20770,
+        "source_edges": 20770,
+        "source_issues": 3211
+      },
+      {
+        "complete_resource_floor": 198,
+        "endpoint_windows_sha256": "1066111d417cb9e24fb6185a8a0c72e5dc03d2ffa0605c2f5470b71d997c25f4",
+        "fixed_graph_sha256": "33578ad987c031f31c15210323c68b4b7c208175bff0fb6aa4543a4ea9a21ae6",
+        "floor": 199,
+        "horizon": 201,
+        "instruction_sha256": "f9015324cd63b2588f3cabfde64d8aacb8ad2e5cb977cea0459abbaa3f1b44f9",
+        "joined_endpoint": {
+          "op": 0,
+          "release": 0,
+          "trailing": 197
+        },
+        "path_floor": 198,
+        "resource_overloads": [
+          {
+            "available_slots": 354,
+            "horizon": 198,
+            "interval": [
+              67,
+              125
+            ],
+            "job_count": 355,
+            "jobs_sha256": "cfb8f765abc9c7eb78036c7bc0e6b7077e40c72aad6b2d62d8eb2ee3925e6145",
+            "resource": "valu"
+          }
+        ],
+        "retained_edges": 22386,
+        "source_edges": 22386,
+        "source_issues": 3186
+      }
+    ],
+    "forced": null,
+    "inputs": [
+      "7857d211d70743045f30406d154c06f070ee1213ac02fc79aaa62618369b635e",
+      "f9015324cd63b2588f3cabfde64d8aacb8ad2e5cb977cea0459abbaa3f1b44f9"
+    ],
+    "issues": 3186,
+    "objective": 201,
+    "objective_domain_lower": 174,
+    "physical_replays": 4,
+    "precedence_domains": true,
+    "presolve": true,
+    "selected": 1,
+    "separate_blocks": true,
+    "status": "FEASIBLE",
+    "witness_horizon": 219
+  },
+  "records_cutoff_checks": [
+    {
+      "bound": 199.0,
+      "branches": 154356,
+      "deterministic_time": 2.0000277813783023,
+      "horizon": 199,
+      "status": "UNKNOWN"
+    },
+    {
+      "bound": 199.0,
+      "branches": 63184,
+      "deterministic_time": 2.0000229479318903,
+      "horizon": 200,
+      "status": "UNKNOWN"
+    }
+  ]
+}

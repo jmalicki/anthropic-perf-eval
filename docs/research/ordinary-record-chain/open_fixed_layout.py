@@ -33,7 +33,17 @@ def physical_graph(tape):
     return Graph(ops, edges, len(order), raw, order, layouts[0])
 
 
-def solve(tapes, forced, budget, *, presolve=True, separate_blocks=False, precedence_domains=True, weak_floor=False):
+def solve(
+    tapes,
+    forced,
+    budget,
+    *,
+    presolve=True,
+    separate_blocks=False,
+    precedence_domains=True,
+    weak_floor=False,
+    endpoint_floors=False,
+):
     shape = ("forest_height", "batch_size", "rounds", "values_only")
     contexts = {
         (tuple(tape[key] for key in shape), json.dumps(MemoryContract.from_record(tape).to_json(), sort_keys=True))
@@ -61,6 +71,21 @@ def solve(tapes, forced, budget, *, presolve=True, separate_blocks=False, preced
     if weak_floor:
         placement.model.proto.variables[placement.end.index].domain[0] = 1
 
+    endpoint = None
+    if endpoint_floors:
+        from endpoint_layout_floor import certify
+
+        endpoint = [
+            certify(graph, SLOT_LIMITS, instruction_digest(tape["instrs"]))
+            for graph, tape in zip(graphs, tapes, strict=True)
+        ]
+        # Every schedule selects exactly one arm. Proofs derive all the dates
+        # from that arm's fixed graph; they add no assumptions on its clocks.
+        for literal, proof in zip(placement.selected, endpoint, strict=True):
+            placement.model.add(placement.end >= proof["floor"]).only_enforce_if(literal)
+        common_floor = min(proof["floor"] for proof in endpoint)
+        placement.model.add(placement.end >= common_floor)
+
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 0
@@ -81,6 +106,9 @@ def solve(tapes, forced, budget, *, presolve=True, separate_blocks=False, preced
         "objective_domain_lower": 1 if weak_floor else placement.common_floor,
         "witness_horizon": placement.horizon,
     }
+    if endpoint is not None:
+        receipt["endpoint_floors"] = endpoint
+        receipt["common_endpoint_floor"] = common_floor
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None, receipt
     selected = [i for i, option in enumerate(placement.selected) if solver.boolean_value(option)]
@@ -113,6 +141,9 @@ def main():
     parser.add_argument("--precedence-domains", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--open-only", action="store_true")
     parser.add_argument("--weak-floor", action="store_true", help="use only the trivial initial objective lower bound")
+    parser.add_argument(
+        "--endpoint-floors", action="store_true", help="derive resource-aware floors from both complete graphs"
+    )
     args = parser.parse_args()
     tapes = [json.loads(path.read_bytes()) for path in args.inputs]
     args.out.mkdir(exist_ok=False)
@@ -126,6 +157,7 @@ def main():
             separate_blocks=args.separate_blocks,
             precedence_domains=args.precedence_domains,
             weak_floor=args.weak_floor,
+            endpoint_floors=args.endpoint_floors,
         )
         if tape is not None:
             (args.out / f"{label}.json").write_text(json.dumps(tape) + "\n")
