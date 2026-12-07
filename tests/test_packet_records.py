@@ -466,7 +466,8 @@ def test_joint_digit_feeds_four_level_tree_pointer(displacement, tmp_path):
 
 
 @pytest.mark.parametrize("reverse_rows", [False, True])
-def test_terminal_scratch_uses_the_selected_standalone_record(reverse_rows, tmp_path):
+@pytest.mark.parametrize(("polynomial_bits", "oldest_first"), [(0, True), (2, True), (3, True), (2, False), (3, False)])
+def test_terminal_scratch_uses_the_selected_standalone_record(tmp_path, polynomial_bits, oldest_first, reverse_rows):
     options = {
         "forest_height": 4,
         "batch_size": 32,
@@ -481,7 +482,11 @@ def test_terminal_scratch_uses_the_selected_standalone_record(reverse_rows, tmp_
     path = tmp_path / "schedule.json"
     kwargs = args_to_build_kwargs(**options, output_json=str(path), use_git_sha=False)
     instructions, _ = build_tick_tock_kernel_ssa(
-        **(kwargs | {"verbose": False}), _shallow_scratch_groups=[0], _shallow_scratch_fma_leaves=2
+        **(kwargs | {"verbose": False}),
+        _shallow_scratch_groups=[0],
+        _shallow_scratch_fma_leaves=0 if polynomial_bits else 2,
+        _shallow_scratch_polynomial_bits=polynomial_bits,
+        _shallow_scratch_polynomial_early=oldest_first,
     )
     ops = json.loads(path.read_text())["ssa_ops"]
     visits = [
