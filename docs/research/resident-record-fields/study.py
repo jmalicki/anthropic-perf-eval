@@ -129,7 +129,10 @@ def check(rows, homes, order, tags, tape):
             mem = model.build_mem_image(forest, inp)
             base = mem[4]
             if seed == 123:
-                mem[base : base + len(forest.values)] = list(range(1, len(forest.values) + 1))
+                tree_words = range(1, len(forest.values) + 1)
+            else:
+                tree_words = [random.getrandbits(32) for _ in forest.values]
+            mem[base : base + len(forest.values)] = tree_words
             expected = mem.copy()
             for row, j in zip(rows, order, strict=True):
                 for src, dest, tag in zip(row, homes[j], tags, strict=True):
