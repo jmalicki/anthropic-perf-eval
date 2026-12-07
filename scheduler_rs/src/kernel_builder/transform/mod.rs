@@ -73,7 +73,6 @@ pub(crate) mod affine_select;
 #[cfg(feature = "cpsat")]
 pub(crate) mod carrier_rebias;
 pub(crate) mod supplied_affine_select;
-#[cfg(feature = "cpsat")]
 pub(crate) mod unit_fma;
 #[cfg(feature = "cpsat")]
 pub(crate) mod constant_materialization;

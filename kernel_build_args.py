@@ -380,7 +380,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
                    "memory-forward", "loaded-address-field", "collected-field-select-delta", "parallel-mux-delta", "parallel-mux-fma", "collected-field-select-fma",
                    "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "affine-bit-join", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "pack-xor-strided", "cancel-xor-masks", "packet-address-mixed", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
+                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "affine-bit-join", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "unit-scale-fma", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "pack-xor-strided", "cancel-xor-masks", "packet-address-mixed", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
                    "compact-child-staging", "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
@@ -570,7 +570,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
                             "standard, where the flag is an error). These rules assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail and early-select-bit applies the same identity to cached select predicates (proof: R19). "
                             "pure-cse reuses earlier equal pure computations. address-cse shares equal scalar addresses after "
-                            "memory lowering. observed-vload-lanes omits memory edges affecting only proven dead VLOAD columns. late-pure-cse repeats discovery after deferred packet "
+                            "memory lowering. unit-scale-fma lowers proven unit multipliers after address placement. "
+                            "observed-vload-lanes omits memory edges affecting only proven dead VLOAD columns. late-pure-cse repeats discovery after deferred packet "
                             "addresses are installed. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
                             "with the stored SSA value. coalesce-loads: group adjacent scalar reads into an "
                             "in-bounds vector load when the memory version is unchanged. header-read: read the header pointers with one "
@@ -731,7 +732,7 @@ def emission_options(get) -> dict:
     if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
         options["values_only"] = False
     terminal_transform = next(
-        (name for name in reversed(options["transform"] or ()) if name not in ("late-pure-cse", "address-cse", "observed-vload-lanes", "resident-vector-literal")), None
+        (name for name in reversed(options["transform"] or ()) if name not in ("late-pure-cse", "address-cse", "unit-scale-fma", "observed-vload-lanes", "resident-vector-literal")), None
     )
     missing = object()
     route_site = get("route_lane_site", missing)
@@ -1193,7 +1194,7 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--cpsat-gather-pack-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Let whole-kernel CP-SAT pack eight scalar gather users into a vector operation.")
     group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
-                       help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
+                       help="Offer addition or subtraction in place of vector multiply-add by one or minus one in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-constant-materialization", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer alternate SSA scalar constants and broadcasts from proven header lanes.")
     group.add_argument("--cpsat-shared-constant-dag", action=argparse.BooleanOptionalAction, default=None,
