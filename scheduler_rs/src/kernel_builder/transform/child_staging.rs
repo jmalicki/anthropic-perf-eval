@@ -348,6 +348,7 @@ pub(crate) fn offer(ctx: &mut crate::kernel_builder::pipeline::PipelineContext) 
         }
         materialize_memory_dependencies(&mut projected)?;
         let group = AltGroup {
+            conditional_scratch_input: None,
             inline_ops,
             outputs: source_outputs.clone(),
             implementations: vec![

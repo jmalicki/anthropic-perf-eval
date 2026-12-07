@@ -174,6 +174,7 @@ pub(crate) fn offer_loaded_address_field(
     let group = AltGroup {
         inline_ops: vec![program.ops[pack.index].id],
         outputs: Vec::new(),
+        conditional_scratch_input: None,
         address_bindings: pack
             .replacements
             .iter()
@@ -549,6 +550,7 @@ mod tests {
                 groups.push(AltGroup {
                     inline_ops: vec![id],
                     outputs: Vec::new(),
+                    conditional_scratch_input: None,
                     address_bindings: Vec::new(),
                     implementations: ["pause", "omit"]
                         .into_iter()

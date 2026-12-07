@@ -1933,6 +1933,14 @@ impl SsaTickTockKernelBuilder {
             let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             crate::kernel_builder::transform::collected_field_select::offer_groups(&mut ctx, reserved);
         }
+        if cpsat_config.tuning.gather_pack_choice && !cpsat_config.scratch_pools && window_probe_spec.is_none() {
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = ctx.offer_gather_pack_choices(first_vreg).map_err(KernelBuilderError::Other)?;
+            if verbose {
+                eprintln!("  Gather packing: {count} alternative sites");
+            }
+            ctx.transform_sites.push(("gather-pack-choice".into(), count));
+        }
         let factored_shallow = cpsat_config.tuning.factored_shallow_addresses;
         if cpsat_config.tuning.boolean_select_fma || factored_shallow {
             if window_probe_spec.is_some() {
@@ -2155,6 +2163,7 @@ impl SsaTickTockKernelBuilder {
         }
 
         if cpsat_result.alt_resolution.is_some() {
+            ctx.discard_unused_gather_pack_inputs();
             ctx.alt_groups.clear();
         }
 

@@ -426,14 +426,43 @@ impl PipelineContext {
     ///   → [Per-section feasibility] → Barriers → CP-SAT → Filter → Addresses → Lower
     #[cfg(feature = "cpsat")]
     pub fn run_cpsat_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
-        if self.config.compiler.has_transforms() {
-            self.run_pass(&TransformPass)?;
+        self.run_unplaced_pipeline(enable_dce)?;
+        self.run_cpsat_after_unplaced()
+    }
+
+    /// Attach gather alternatives after ordinary hint preparation and barrier elision.
+    #[cfg(feature = "cpsat")]
+    pub(crate) fn offer_gather_pack_choices(&mut self, first_free_vreg: u32) -> Result<usize, String> {
+        if self.subprogram.is_some() || self.ops.iter().any(|op| op.cycle >= 0) || !self.alt_groups.is_empty() {
+            return Ok(0);
         }
-        self.run_pass(&ComputeDependenciesPass)?;
-        if enable_dce {
-            self.run_pass(&DcePass)?;
-            self.run_pass(&ComputeDependenciesPass)?;
+        let source = SsaProgram {
+            ops: self.ops.clone(),
+            vreg_def: self.vreg_def.clone(),
+            vreg_count: self.vreg_count.max(first_free_vreg),
+            const_alternatives: self.const_alternatives.clone(),
+            zero_vreg: self.zero_vreg,
+            vector_group_lanes: self.vector_group_lanes.clone(),
+        };
+        let offers = crate::kernel_builder::transform::gather_pack::discover(&source)?;
+        for offer in offers {
+            self.vreg_count = offer.next_vreg_id;
+            self.vector_group_lanes.extend(offer.aliases);
+            self.alt_groups.push(offer.group);
         }
+        Ok(self.alt_groups.len())
+    }
+
+    #[cfg(feature = "cpsat")]
+    pub(crate) fn discard_unused_gather_pack_inputs(&mut self) {
+        crate::kernel_builder::transform::gather_pack::prune_unused_inputs(
+            &self.ops, &self.alt_groups, &mut self.vector_group_lanes,
+        );
+    }
+
+    /// Continue ordinary CP-SAT scheduling after a checked unplaced rewrite.
+    #[cfg(feature = "cpsat")]
+    pub fn run_cpsat_after_unplaced(&mut self) -> Result<(), String> {
         self.run_pass(&ComputeBoundsPass)?;
         self.run_pass(&GreedySchedulePass)?;
 

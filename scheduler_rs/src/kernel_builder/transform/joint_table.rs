@@ -261,6 +261,7 @@ pub fn offer(
         }
     }
     let group = AltGroup {
+        conditional_scratch_input: None,
         inline_ops: inline[span].iter().map(|op| op.id).collect(),
         outputs: original_outputs.clone(),
         implementations: vec![
