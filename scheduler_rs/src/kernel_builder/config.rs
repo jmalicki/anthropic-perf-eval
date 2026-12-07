@@ -2493,6 +2493,8 @@ pub struct CompilerConfig {
     pub packet_grandchild_cpsat_seed_bounded: bool,
     /// Route selected children through a distinct reload bank.
     pub packet_child_dedicated_bank: bool,
+    /// Exchange the two leased windows between child and descendant writes.
+    pub packet_child_exchanged_bank_sites: Vec<(usize, usize)>,
     /// Omit sink-only WAW edges with an unobserved interval and guaranteed restore.
     pub relax_dead_sink_waw: bool,
     /// Permit tied, program-ordered real STORE slots in straight-line SSA.
@@ -2843,6 +2845,7 @@ impl Default for CompilerConfig {
             packet_grandchild_cpsat_choice: false,
             packet_grandchild_cpsat_seed_bounded: false,
             packet_child_dedicated_bank: false,
+            packet_child_exchanged_bank_sites: Vec::new(),
             relax_dead_sink_waw: false,
             allow_ordered_store_ties: false,
             packet_child_shared_bank_sites: Vec::new(),
@@ -3112,6 +3115,19 @@ impl KernelConfig {
                 return Err(format!("early_branch_bit_groups requires {} counts from 0 to {}",
                     self.spec.rounds, self.spec.n_groups()));
             }
+        }
+        let mut exchanged = std::collections::HashSet::new();
+        if self.compiler.packet_child_exchanged_bank_sites.iter().any(|site| {
+            !self.compiler.packet_child_shared_bank_sites.contains(site) || !exchanged.insert(site)
+        }) {
+            return Err("exchanged child banks require distinct selected child sites".into());
+        }
+        if !exchanged.is_empty()
+            && (self.compiler.packet_grandchild_cpsat_choice
+                || !self.compiler.packet_bank_payload_select_groups.is_empty()
+                || !self.compiler.packet_bank_register_select_groups.is_empty())
+        {
+            return Err("exchanged child banks require fixed ordinary store routing".into());
         }
         if self.compiler.packet_child_dedicated_bank && self.compiler.packet_child_shared_bank_sites.is_empty() {
             return Err("packet_child_dedicated_bank requires selected child sites".into());
