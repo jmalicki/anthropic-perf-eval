@@ -10,6 +10,7 @@ from scripts.research.scratch_order_cut import decode, straight_line_slot_effect
 from scripts.research.scratch_version_layout import ScratchLayout, allocate
 
 CAPACITY = {engine: SLOT_LIMITS[engine] for engine in ("alu", "valu", "load", "store", "flow")}
+FAULTING_ARITHMETIC = {"//", "cdiv", "%"}
 
 
 @dataclass(frozen=True)
@@ -104,11 +105,15 @@ class LaneMaterializations:
             options = []
             for index in range(len(self.tape[tick].get(engine, ()))):
                 donor = tick, engine, index
+                slot = self.slot(donor)
+                # A changed fault clock changes which stores have committed.
+                if slot[0] in FAULTING_ARITHMETIC:
+                    continue
                 region = self.region.with_selection((donor,), start=start, stop=stop)
                 ((lo, hi),) = region.donor_bounds(self.tape)
                 for new_tick in range(lo, hi + 1):
                     if new_tick != tick and len(self.tape[new_tick].get(engine, ())) < CAPACITY[engine]:
-                        options.append((donor, Emission(new_tick, engine, self.slot(donor), donor, donor)))
+                        options.append((donor, Emission(new_tick, engine, slot, donor, donor)))
             return tuple(options)
 
         groups = []
@@ -154,8 +159,10 @@ class LaneMaterializations:
         if producer is None or set(self.region.versions[source, producer]) != {ref}:
             return False
         slot = self.slot(producer)
-        return self.region.effects[producer][0] == {source} and (
-            producer[1] in ("alu", "flow") or producer[1] == "load" and slot[0] == "const"
+        return (
+            slot[0] not in FAULTING_ARITHMETIC
+            and self.region.effects[producer][0] == {source}
+            and (producer[1] in ("alu", "flow") or producer[1] == "load" and slot[0] == "const")
         )
 
     def _add_producer(self, ref, producer, source, live, bounds, options):
@@ -240,6 +247,8 @@ class LaneMaterializations:
         if len(set(removed)) != len(removed):
             raise ValueError("alternatives remove the same issue")
         removed = set(removed)
+        if any(self.slot(ref)[0] in FAULTING_ARITHMETIC for ref in removed):
+            raise ValueError("cannot remove or relocate a potentially faulting arithmetic issue")
         added = defaultdict(list)
         for option in alternatives:
             for op in option.emitted:

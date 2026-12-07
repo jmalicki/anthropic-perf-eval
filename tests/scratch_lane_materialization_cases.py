@@ -97,3 +97,48 @@ def test_guard_bundle_retains_precommit_predicate_and_coissued_read():
     prefix, live = split_guard(tape)
     assert prefix == tape[:1]
     assert live == [0, 9, 11, 15]
+
+
+@pytest.mark.parametrize("opcode", ["//", "cdiv", "%"])
+def test_neighbor_donors_keep_faults_at_their_original_bundle(opcode):
+    from dataclasses import replace
+
+    from upstream.tests import frozen_problem
+
+    tape = [
+        {"load": [("const", 50, 19)]},
+        {"store": [("store", 0, 50)]},
+        {
+            "valu": [("vbroadcast", 16, 50)],
+            "alu": [(opcode, 99, 80, 81), *(("|", word, 80, 80) for word in range(100, 111))],
+        },
+        {"store": [("store", 0, 23)]},
+    ]
+    plan = LaneMaterializations(tape)
+    (group,) = plan.discover(neighbor_radius=1)
+    fault = (2, "alu", 0)
+    assert all(fault not in choice.removed for choice in group.alternatives)
+    safe = next(
+        choice
+        for choice in group.alternatives
+        if any(op.tick == 1 and op.read_from == (2, "alu", 1) for op in choice.emitted)
+    )
+    lowered = plan.emit([safe])
+    for machine_type, debug_type in ((Machine, DebugInfo), (frozen_problem.Machine, frozen_problem.DebugInfo)):
+        for code in (tape, lowered):
+            model = machine_type([0] * 16, code, debug_type({}))
+            with pytest.raises(ZeroDivisionError):
+                model.run()
+            assert model.mem[0] == 19 and model.cycle == 2
+
+    donor = (2, "alu", 1)
+    stale = replace(
+        safe,
+        removed=tuple(fault if ref == donor else ref for ref in safe.removed),
+        emitted=tuple(
+            replace(op, slot=plan.slot(fault), producer=fault, read_from=fault) if op.read_from == donor else op
+            for op in safe.emitted
+        ),
+    )
+    with pytest.raises(ValueError, match="potentially faulting"):
+        plan.emit([stale])
