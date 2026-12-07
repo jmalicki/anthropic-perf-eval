@@ -39,3 +39,7 @@ cp "$OUT/full.pb" "$OUT/replay/model.pb"
 gzip -dc docs/research/joint-packet-payload/887-assignment.json.gz > "$OUT/replay/solution.json"
 CPSAT_REPLAY_DIR="$OUT/replay" python docs/research/selected-packet-payloads/build.py "$OUT/bank887" --parallel-mux --joint-site 14
 ```
+
+A matched two-unit solve with the entire verified assignment supplied as a hint returned **887 / 883**, bank selected, at 2.001056 deterministic units. The resulting 73,379 values were identical to the supplied witness. Cold and warm use the same source model, worker, seed, resource rows and objective. Reproduce with `PYTHONPATH=. python docs/research/joint-packet-payload/warm.py "$OUT/full.pb"`.
+
+Native replay regenerated the exact source bytes on the review branch with the optional mux discovery overlay, validated all 73,379 values, and lowered the 887-cycle assignment. Both header layouts passed physical replay at both seeds; the native dataflow verifier proved final stores match the compiled SSA for its admitted inputs. [Full warm physical receipt](full-warm.json).
