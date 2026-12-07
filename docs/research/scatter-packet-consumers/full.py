@@ -73,10 +73,25 @@ def build(
     d9_groups=(),
     r5_groups=(),
     interleaved=False,
+    two_anchor_groups=(),
+    dual_reload=False,
 ):
     r5_groups = tuple(r5_groups)
+    two_anchor_groups = tuple(two_anchor_groups)
     if interleaved and (r5_groups or extend):
         raise ValueError("interleaved layout cannot combine with joint R5 or lifetime extension")
+    if two_anchor_groups and (
+        not interleaved
+        or not stream_anchor
+        or not aligned
+        or slim is None
+        or slim.LAYOUT.fields != 5
+        or embed
+        or extend
+    ):
+        raise ValueError("two-anchor groups require the five-field interleaved streaming layout")
+    if dual_reload and not two_anchor_groups:
+        raise ValueError("dual reload requires selected groups")
     tape, ssa, staged, prefix, report = (
         slim.build(archive) if slim else producer.build(archive, aligned=True) if aligned else producer.build(archive)
     )
@@ -94,9 +109,10 @@ def build(
 
         r5_reference, r5_sites = source_sites(ssa, staged, slim.NEGATIVE_FOUR, r5_groups)
     if interleaved:
-        from interleaved import mark, check_layout
+        from interleaved import mark, check_layout, DEFAULT_PARAMS
 
-        check_layout(slim.LAYOUT)
+        params = getattr(slim, "PARAMS", DEFAULT_PARAMS)
+        check_layout(slim.LAYOUT, params)
         interleaved_sites = mark(ssa, staged)
     d9_sites = r9(tape, ssa, staged, int(aligned))
     idx = Index(ssa)
@@ -123,7 +139,7 @@ def build(
         if interleaved:
             from interleaved import rewrite as stage_tables
 
-            code, removed, d9_selected = stage_tables(code, extra, interleaved_sites, d9_selected)
+            code, removed, d9_selected = stage_tables(code, extra, interleaved_sites, d9_selected, params)
         if r5_groups:
             from joint_r5 import rewrite as lift_r5
 
@@ -132,12 +148,18 @@ def build(
             from joint_d9 import rewrite
 
             code = rewrite(code, extra, d9_selected)
+        if two_anchor_groups:
+            from stream import forward_captures
+
+            code, survivors = forward_captures(code, extra)
         layout = ScratchLayout(code, extra.next)
         physical = layout.lower(allocate(layout, 1536, repack_one=True))
         verify_versions(code, physical, extra.next, 1536)
         cert = verify(code, physical, source_words=extra.next, budget=1536)
         if interleaved:
             cert["interleaved"] = removed
+        if two_anchor_groups:
+            cert["captured_lanes"] = survivors
         return physical, cert
 
     if stream_anchor:
@@ -157,6 +179,8 @@ def build(
             bank_pointers=report.get("bank_pointers") if embed else None,
             bank_offsets=tuple(sorted(report["bank_pointers"])) if interleaved else (159, 167),
             extend=extend,
+            two_anchor_groups=set(two_anchor_groups),
+            dual_reload=dual_reload,
         )
     return consume(
         staged,

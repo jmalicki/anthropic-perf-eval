@@ -23,7 +23,8 @@ class Layout:
 
     d3: tuple[int, ...]
     d5: tuple[int, ...]
-    banks: tuple[int, int]
+    banks: tuple[int, ...]
+    fields: int = 4
 
     def destination(self, word):
         if word < 24:
@@ -45,10 +46,16 @@ class Layout:
 
     def restore_packs(self):
         cells = [start + field for start in self.d3 for field in range(3)]
-        cells += [start + field for start in self.d5 for field in range(4)]
-        if len(cells) != 152 or len(set(cells)) != len(cells) or min(cells) < 7 or max(cells) >= 511:
+        cells += [start + field for start in self.d5 for field in range(self.fields)]
+        if (
+            self.fields not in (4, 5)
+            or len(cells) != 24 + 32 * self.fields
+            or len(set(cells)) != len(cells)
+            or min(cells) < 7
+            or max(cells) >= 511
+        ):
             raise ValueError("Invalid or overlapping D3 and D5 fields")
-        if len(self.d3) != 8 or len(self.d5) != 32 or len(set(self.banks)) != 2:
+        if len(self.d3) != 8 or len(self.d5) != 32 or len(set(self.banks)) != len(self.banks) or len(self.banks) < 2:
             raise ValueError("Unexpected logical row or bank count")
         stores = {7 + (cell - 7) // 8 * 8 for cell in cells}
         if any(offset < 7 or offset >= 511 or (offset - 7) % 8 or offset in stores for offset in self.banks):
@@ -120,19 +127,21 @@ def build(archive, *, layout=ORDINARY, install_address_routes=True):
     shared = set()
     anchors = {}
     for row in range(32):
-        _, (token,) = calendar.effects[addresses["slab", 16 * row + 8]][1][0]
-        shared.add(token)
-        birth = births[token]
-        assert len(calendar.effects[birth][0]) == 1 and birth[0] <= 54
-        anchors["tree", layout.d5[row] + 3] = birth
-    assert len(shared) == len(anchors) == 32
+        for field in range(3, layout.fields):
+            offset = 16 * row + (8 if field == 3 else 0)
+            _, (token,) = calendar.effects[addresses["slab", offset]][1][0]
+            shared.add(token)
+            birth = births[token]
+            assert len(calendar.effects[birth][0]) == 1 and birth[0] <= 54
+            anchors["tree", layout.d5[row] + field] = birth
+    assert len(shared) == len(anchors) == 32 * (layout.fields - 3)
 
     demand = defaultdict(list)
     for r, sites in packets.items():
         for key, starts in sites:
             for old in starts:
                 region, base = layout.packet_start(r, old)
-                for lane in range(5, 8) if r == 7 else range(4 if r == 5 else 3):
+                for lane in range(5, 8) if r == 7 else range(layout.fields if r == 5 else 3):
                     demand[region, base + lane].append(key[0])
     assert all(max(demand["slab", w], default=-1) < tick for w, tick in finals.items())
     ready = {layout.destination(w): births[token][0] + 1 for w, (_, token) in stage.items()}
@@ -195,7 +204,7 @@ def build(archive, *, layout=ORDINARY, install_address_routes=True):
         "bank_offsets": list(layout.banks),
         "bank_pointers": {w: raw_pointers[w] for w in layout.banks},
         "tree_stage_stores": [(offset, assignments["tree", offset]) for offset in sorted(staged_packs)],
-        "shared_slab_bases": 32,
+        "shared_slab_bases": len(shared),
         "anchor_formation_issues": 0,
         "scratch_packed_stage_max": physical["packing_max_scratch_word"],
         "setup_counts": dict(Counter(engine for bundle in body for engine, slots in bundle.items() for _ in slots)),
