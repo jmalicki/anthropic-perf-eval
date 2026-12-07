@@ -17,8 +17,8 @@ from joint_flow import hint_values, replay
 from prefix import CAPACITY, task_list
 from service import boolean_projection
 
-WEIGHTS = ({engine: 1} for engine in CAPACITY)
-WEIGHTS = (*WEIGHTS, {"cumul_alu": 1, "cumul_valu": 8}, {"cumul_alu": 1, "cumul_valu": 8, "cumul_flow": 4})
+POOLED_WEIGHT = {"cumul_alu": 1, "cumul_valu": 8, "cumul_flow": 4}
+WEIGHTS = (*({engine: 1} for engine in CAPACITY), {"cumul_alu": 1, "cumul_valu": 8}, POOLED_WEIGHT)
 
 
 def tail_bounds(n, objective, ordinary, witness):
@@ -112,18 +112,24 @@ def normalized(counts):
     return base, tuple((i, n) for i, n in sorted(terms.items()) if n)
 
 
+def whole_row(intervals, price):
+    name = "+".join(f"{weight}{engine.removeprefix('cumul_')}" for engine, weight in price.items())
+    capacity = sum(CAPACITY[engine] * weight for engine, weight in price.items())
+    counts = Counter()
+    for engine, _, guard, _, _ in intervals:
+        counts[guard] += price.get(engine, 0)
+    base, terms = normalized(counts)
+    return name, capacity, 0, 0, base, terms
+
+
 def whole_rows(source, makespan, intervals):
     floor = source.variables[makespan].domain[0]
     rows = []
     for price in WEIGHTS:
-        name = "+".join(f"{weight}{engine.removeprefix('cumul_')}" for engine, weight in price.items())
-        capacity = sum(CAPACITY[engine] * weight for engine, weight in price.items())
-        counts = Counter()
-        for engine, _, guard, _, _ in intervals:
-            counts[guard] += price.get(engine, 0)
-        base, terms = normalized(counts)
+        row = whole_row(intervals, price)
+        _, capacity, _, _, base, terms = row
         if base + sum(max(fee, 0) for _, fee in terms) > capacity * floor:
-            rows.append((name, capacity, 0, 0, base, terms))
+            rows.append(row)
     return rows
 
 
@@ -246,6 +252,20 @@ def compare_pooled(source, pooled, makespan, witness, budget):
     return controls
 
 
+def choice_summary(menus, assignment, old_count):
+    selected = []
+    for group in menus:
+        active = [arm for arm, g in enumerate(group) if assignment[g]]
+        if len(active) != 1:
+            raise ValueError("projected witness must choose exactly one arm in each native menu")
+        selected.append(active[0])
+    return {
+        "selected": selected,
+        "nonoriginal_arms": sum(arm != 0 for arm in selected),
+        "nonoriginal_new_arms": sum(arm != 0 for arm in selected[old_count:]),
+    }
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model", type=Path)
@@ -321,12 +341,12 @@ def main():
             report[name] = row
             print(name, row, flush=True)
     elif a.compare_pooled:
-        (pooled_row,) = (row for row in all_rows if row[0] == "1alu+8valu+4flow")
+        pooled_row = whole_row(intervals, POOLED_WEIGHT)
         report["witness_sha256"] = a.expected_witness_sha
         report["pooled_row_sha256"] = sha256(json.dumps(pooled_row).encode()).hexdigest()
         report["transfer"] = compare_pooled(source, pooled_row, makespan, witness, a.budget)
     elif a.raw_work:
-        (pooled_row,) = (row for row in all_rows if row[0] == "1alu+8valu+4flow")
+        pooled_row = whole_row(intervals, POOLED_WEIGHT)
         report["raw-open"] = raw_minimum(source, pooled_row, (), a.budget)
         if fixed:
             report["raw-fixed"] = raw_minimum(source, pooled_row, fixed, a.budget)
@@ -344,9 +364,16 @@ def main():
 
                 append(proj, prices, makespan, witness, var)
                 proj.minimize(m)
-                row, _ = solve(proj, a.budget)
-                report[f"{price_label}-{'fixed' if freeze else 'open'}"] = row
-                print(price_label, freeze, row, flush=True)
+                projected_menus = [[lit(g).index for g in group] for group in menu]
+                row, assignment = solve(proj, a.budget)
+                label = f"{price_label}-{'fixed' if freeze else 'open'}"
+                if assignment is not None:
+                    row.update(choice_summary(projected_menus, assignment, a.old_count))
+                    assignment_text = json.dumps(assignment) + "\n"
+                    row["assignment_sha256"] = sha256(assignment_text.encode()).hexdigest()
+                    (a.out / f"{label}.solution.json").write_text(assignment_text)
+                report[label] = row
+                print(label, row, flush=True)
     (a.out / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

@@ -132,7 +132,9 @@
         "status": "OPTIMAL",
         "deterministic_time": 0.0005218589999999996,
         "branches": 0,
-        "nonoriginal_arms": 0
+        "nonoriginal_arms": 150,
+        "nonoriginal_new_arms": 88,
+        "projection_assignment_sha256": "dc7d0756b22218b15273a21c8104d17f229ed010e970ff18f6a55bb5b179b6fb"
       },
       "weighted-whole-fixed": {
         "incumbent": 876.0,
@@ -140,7 +142,9 @@
         "status": "OPTIMAL",
         "deterministic_time": 0.00031130000000000594,
         "branches": 0,
-        "nonoriginal_arms": 0
+        "nonoriginal_arms": 1,
+        "nonoriginal_new_arms": 0,
+        "projection_assignment_sha256": "2acb134816753e75f0b02a1cf8d3ca8189051ff761a4a8e0ff1a817b6fb9e1dd"
       },
       "five-whole-open": {
         "incumbent": 876.0,
@@ -148,7 +152,9 @@
         "status": "OPTIMAL",
         "deterministic_time": 0.05834524743941191,
         "branches": 456,
-        "nonoriginal_arms": 0
+        "nonoriginal_arms": 137,
+        "nonoriginal_new_arms": 75,
+        "projection_assignment_sha256": "ec7b6f819b4c57953a74ec3ac2b36f1247054a3de54a4cb5b2f444e4379614c3"
       },
       "five-whole-fixed": {
         "incumbent": 878.0,
@@ -156,11 +162,13 @@
         "status": "OPTIMAL",
         "deterministic_time": 0.0034745411999999197,
         "branches": 185,
-        "nonoriginal_arms": 0
+        "nonoriginal_arms": 2,
+        "nonoriginal_new_arms": 0,
+        "projection_assignment_sha256": "4efd9b8d4d22c9cedd2060060963994a1097d2515908b90d59d8f05f762d56d4"
       },
       "row_sha256": "854611a14ee26207f8714d756841846f45df58e07cf0dbe49061c1605fea2998",
       "requested_deterministic_budget": 0.25,
-      "assignment_sources": "complete export hint (fixed coordinates filled from domain)"
+      "assignment_sources": "checked complete native hint sets horizon cap; separately solved ownership-projection assignments are retained"
     },
     "complete_guard_coverage": {
       "omitted": {},
@@ -170,7 +178,9 @@
         "status": "OPTIMAL",
         "deterministic_time": 0.0038364297000000034,
         "branches": 390,
-        "nonoriginal_arms": 0
+        "nonoriginal_arms": 118,
+        "nonoriginal_new_arms": 56,
+        "projection_assignment_sha256": "6390d48eb8fb6f1085d00dedc4d005e99272a62d4fd4b6936e8055595e8b50c5"
       },
       "weighted-whole-fixed": {
         "incumbent": 876.0,
@@ -178,7 +188,9 @@
         "status": "OPTIMAL",
         "deterministic_time": 0.0035767896999999976,
         "branches": 390,
-        "nonoriginal_arms": 0
+        "nonoriginal_arms": 62,
+        "nonoriginal_new_arms": 0,
+        "projection_assignment_sha256": "9412fb530d22a92728ced96e4524d4a048e3fcfa805a691e6b8398ea95ac7602"
       },
       "five-whole-open": {
         "incumbent": 876.0,
@@ -186,7 +198,9 @@
         "status": "OPTIMAL",
         "deterministic_time": 0.03357098427304784,
         "branches": 890,
-        "nonoriginal_arms": 0
+        "nonoriginal_arms": 137,
+        "nonoriginal_new_arms": 75,
+        "projection_assignment_sha256": "0ca45835cf41b8af4f90eec38c581452cd9bee94b61461ccf94a16308cdea264"
       },
       "five-whole-fixed": {
         "incumbent": 878.0,
@@ -194,11 +208,13 @@
         "status": "OPTIMAL",
         "deterministic_time": 0.013059625999999684,
         "branches": 582,
-        "nonoriginal_arms": 0
+        "nonoriginal_arms": 2,
+        "nonoriginal_new_arms": 0,
+        "projection_assignment_sha256": "3005b39dae83b17daec4a7106e0520776effe9d1d29d6062e920ea1b53b99eef"
       },
       "row_sha256": "bb268e52fccbf02a5ac6cdef7900cd463b534e9d0b33e42d7b8f4bf0aacf21a3",
       "requested_deterministic_budget": 0.25,
-      "assignment_sources": "complete export hint (fixed coordinates filled from domain)"
+      "assignment_sources": "checked complete native hint sets horizon cap; separately solved ownership-projection assignments are retained"
     }
   },
   "reduced_control": {
@@ -471,6 +487,26 @@
       "necessary_interior_arithmetic": 52681,
       "available_interior_arithmetic": 52659,
       "projection_deterministic_time": 0.012000853499999315
+    }
+  },
+  "raw_work_redundant_row_control": {
+    "status": "OPTIMAL",
+    "dt": 1.4899999999999995e-06,
+    "budget": 0.05,
+    "bound": 20.0,
+    "branches": 0,
+    "wall_backstop_uncertain": false,
+    "min_weighted_work": 20,
+    "resource_capacity": 64,
+    "weighted_constant": 0,
+    "signed_coefficients": 5,
+    "minimum_minus_1_feasibility": {
+      "status": "INFEASIBLE",
+      "dt": 0.0,
+      "budget": 0.05,
+      "bound": 0.0,
+      "branches": 0,
+      "wall_backstop_uncertain": false
     }
   }
 }

@@ -21,9 +21,21 @@ On each resource, the sum of the charged issue indicators is at most C times M. 
 
 The separate Boolean relaxation copies the source Boolean constraints and discards clocks except for M. It certifies 876 with the single pooled row. With all five rows it certifies 876 for open and 878 for the 88-original slice. The relaxation caps M at the verified incumbent 883, which still contains every candidate that could beat these floors. The five rows in the actual 4-DT experiment conservatively omit 67 optional CSE suppliers. Authenticating each supplier's selected-consumer cover prices all 67 in the separate relaxation and gives the same two floors. None of those suppliers issues in the checked 883 tape. This certificate is scoped to the exact native protobuf. For example, it does not establish that 876 is feasible or that the reported 883 incumbent is optimal in the expanded family.
 
+The five-row open Boolean witness selects 137 nonoriginal arms, including
+75 of the 88 newer menus, with either coverage. The corresponding fixed
+witness changes two earlier menus and none of the 88 newer ones. These
+counts come from the solved Boolean coordinates. The full native 883
+assignments use the original arm for every menu. The Boolean driver
+writes each projection's assignment and its digest.
+
 ## Raw work across the full choice set
 
 With the native Boolean ownership constraints retained, minimizing ALU + 8 × VALU + 4 × FLOW directly gives **56,041** charged units across all 150 menus. The complete-coverage projection prices all 43,394 native unit intervals. It reaches an optimum in 0.002386 deterministic units, and a separate feasibility solve at or below 56,040 is infeasible in 0.000723 units. The slice fixing the 88 newer choices to their original arms has the same raw floor. This projection omits timeline constraints and separate resource budgets, so its minimizing selection does not establish a realizable schedule.
+
+The raw-work objective exists even if a pooled scheduling row is redundant
+at the source floor. The two-menu fixture at fixed makespan 5 drops every
+projected service row and still certifies raw minimum 20, with a separate
+infeasible cutoff at 19.
 
 The stock machine supplies at most 64 of these units per tick, or **55,040** at horizon 860. This native family needs to retire at least **1,001 charged units** to fit that pooled service limit. For comparison, the [measured public 861 tape](../../studies/public-861-endpoint-bound.md) spends 51,499 arithmetic lanes and 849 FLOW issues, or **54,895** units under the same price. Its observed work provides a separate comparison and does not change the native-family certificate.
 

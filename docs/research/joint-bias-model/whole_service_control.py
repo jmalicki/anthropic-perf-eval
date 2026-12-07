@@ -5,15 +5,21 @@ import json
 from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 from cpsat_lab._model import snapshot
-from whole_service import append, actual_intervals, assert_witness, solve, whole_rows
+from whole_service import (
+    POOLED_WEIGHT,
+    append,
+    actual_intervals,
+    assert_witness,
+    raw_minimum,
+    solve,
+    whole_row,
+    whole_rows,
+)
 from prefix import CAPACITY
 from service import boolean_projection
 
 if not __debug__:
     raise SystemExit("whole-calendar controls require Python assertions")
-
-if not __debug__:
-    raise SystemExit("the service control requires Python assertions")
 
 m = cp_model.CpModel()
 end = m.new_int_var(1, 5, "makespan")
@@ -85,4 +91,14 @@ lost, _ = solve(p, 0.05)
 assert lost["cycles"] == 2
 receipt["open"] = native
 receipt["shared_setup_omitted"] = lost
+# A larger lower bound makes all pooled resource inequalities redundant,
+# while the complete Boolean ownership graph still has a raw objective.
+source.variables[end_i].domain[:] = [5, 5]
+witness[end_i] = 5
+assert_witness(source, witness)
+assert not whole_rows(source, end_i, intervals)
+standalone = raw_minimum(source, whole_row(intervals, POOLED_WEIGHT), (), 0.05)
+assert standalone["min_weighted_work"] == 20
+assert standalone["minimum_minus_1_feasibility"]["status"] == "INFEASIBLE"
+receipt["redundant_row_raw_work"] = standalone
 print(json.dumps(receipt, indent=2))
