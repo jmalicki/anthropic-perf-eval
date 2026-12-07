@@ -368,7 +368,7 @@ fn write_and_reload<const N: usize>(
 
 struct ChildChoice {
     select: Site,
-    incoming: VReg,
+    incoming: Option<VReg>,
     payloads: [Vec<VReg>; 2],
 }
 
@@ -428,7 +428,42 @@ impl ChildChoice {
                 return None;
             }
             let incoming = (*groups.get(&input_left)?)?;
-            Some(Self { select, incoming, payloads: [left, right] })
+            Some(Self { select, incoming: Some(incoming), payloads: [left, right] })
+        })
+    }
+
+    /// In canonical SSA the two packet columns may still feed the select directly.
+    /// Replacing that select with a reload preserves every use of the selected value.
+    fn from_packed_fields(graph: &SsaGraph, facts: &ValueFacts, leaf: &PacketChoice, zero: VReg) -> Option<Self> {
+        let predicate = graph.def_index(leaf.first)?;
+        graph.readers(predicate).iter().find_map(|&at| {
+            let select = plain_select(graph, facts, at)?;
+            let op = &graph.ops[at];
+            if at >= leaf.at
+                || select.cond != leaf.first
+                || select.when_true == select.when_false
+                || op.live_out
+                || op.earliest_issue.is_some()
+                || !op.mem_deps.is_empty()
+                || op.select_choice_parent.is_some()
+                || !op.vselect_only_deps.is_empty()
+                || !op.fma_only_deps.is_empty()
+            {
+                return None;
+            }
+            let left = unpack(graph, select.when_false, at, zero)?;
+            let right = unpack(graph, select.when_true, at, zero)?;
+            for (lane, (&false_word, &true_word)) in left.iter().zip(&right).enumerate() {
+                let packet = graph.element_of(leaf.payloads[0][lane])?.0;
+                if false_word == true_word
+                    || graph.element_of(false_word)?.0 != packet
+                    || graph.element_of(true_word)?.0 != packet
+                    || leaf.payloads.iter().any(|arm| arm[lane] == false_word || arm[lane] == true_word)
+                {
+                    return None;
+                }
+            }
+            Some(Self { select, incoming: None, payloads: [left, right] })
         })
     }
 }
@@ -448,18 +483,22 @@ fn lower_child(edit: &mut Surgery, site: ChildChoice, pair: BankPair, shared: &A
         ),
         &stamp,
     );
-    let node = write_and_reload(edit, at, &stamp, pair, shared.bank, [shared.bank_lanes, routed], site.payloads, None);
-    edit.insert_before(
-        at,
-        SsaOp::new(
-            0,
-            Engine::Valu,
-            Opcode::Xor,
-            Some(site.select.dest),
-            vec![Operand::VReg(site.incoming), Operand::VReg(node)],
-        ),
-        &stamp,
-    );
+    let reload_dest = site.incoming.is_none().then_some(site.select.dest);
+    let node =
+        write_and_reload(edit, at, &stamp, pair, shared.bank, [shared.bank_lanes, routed], site.payloads, reload_dest);
+    if let Some(incoming) = site.incoming {
+        edit.insert_before(
+            at,
+            SsaOp::new(
+                0,
+                Engine::Valu,
+                Opcode::Xor,
+                Some(site.select.dest),
+                vec![Operand::VReg(incoming), Operand::VReg(node)],
+            ),
+            &stamp,
+        );
+    }
     edit.remove(at);
     routed
 }
@@ -644,12 +683,14 @@ pub(crate) fn apply(
         let child = if remaining.is_empty() {
             None
         } else {
-            ChildChoice::find(&graph, &facts, &site, &groups).filter(|c| {
-                graph.ops[c.select.index]
-                    .region
-                    .and_then(|r| Some((r.round? as usize, r.group? as usize)))
-                    .is_some_and(|key| remaining.remove(&key))
-            })
+            ChildChoice::find(&graph, &facts, &site, &groups)
+                .or_else(|| ChildChoice::from_packed_fields(&graph, &facts, &site, zero))
+                .filter(|c| {
+                    graph.ops[c.select.index]
+                        .region
+                        .and_then(|r| Some((r.round? as usize, r.group? as usize)))
+                        .is_some_and(|key| remaining.remove(&key))
+                })
         };
         if let Some(c) = &child {
             let start = c.select.index;
