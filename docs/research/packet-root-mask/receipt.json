@@ -1,0 +1,3653 @@
+{
+  "control-broadcast-cancel": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "2": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1136,
+      "flow/vselect": 64,
+      "valu/&": 306,
+      "valu/multiply_add": 128
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1136,
+        "arithmetic": 4608,
+        "fixed_issue_floor": 95,
+        "flow": 64,
+        "valu": 434
+      },
+      "hash": {
+        "alu": 4696,
+        "arithmetic": 40704,
+        "fixed_issue_floor": 751,
+        "valu": 4501
+      },
+      "init": {
+        "alu": 8,
+        "arithmetic": 136,
+        "fixed_issue_floor": 7,
+        "flow": 7,
+        "load": 12,
+        "valu": 16
+      },
+      "load_data": {
+        "alu": 338,
+        "arithmetic": 338,
+        "fixed_issue_floor": 35,
+        "flow": 4,
+        "load": 69,
+        "store": 31
+      },
+      "store_data": {
+        "alu": 24,
+        "arithmetic": 512,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 61
+      },
+      "tree_access": {
+        "alu": 1813,
+        "arithmetic": 4013,
+        "fixed_issue_floor": 789,
+        "flow": 579,
+        "load": 1578,
+        "store": 1024,
+        "valu": 275
+      },
+      "valu_selection_init": {
+        "alu": 10,
+        "arithmetic": 90,
+        "fixed_issue_floor": 2,
+        "valu": 10
+      },
+      "xor": {
+        "alu": 1680,
+        "arithmetic": 2824,
+        "fixed_issue_floor": 160,
+        "flow": 160,
+        "valu": 143
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 1024,
+        "arithmetic": 3080,
+        "fixed_issue_floor": 86,
+        "valu": 257
+      },
+      "1": {
+        "alu": 544,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 58,
+        "flow": 32,
+        "valu": 348
+      },
+      "10": {
+        "alu": 464,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 326
+      },
+      "11": {
+        "alu": 584,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 52,
+        "valu": 311
+      },
+      "12": {
+        "alu": 640,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 304
+      },
+      "13": {
+        "alu": 712,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 295
+      },
+      "14": {
+        "alu": 296,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 128,
+        "flow": 96,
+        "load": 256,
+        "valu": 379
+      },
+      "15": {
+        "alu": 312,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 64,
+        "flow": 64,
+        "valu": 281
+      },
+      "2": {
+        "alu": 464,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 358
+      },
+      "3": {
+        "alu": 588,
+        "arithmetic": 3364,
+        "fixed_issue_floor": 129,
+        "flow": 1,
+        "load": 258,
+        "valu": 347
+      },
+      "4": {
+        "alu": 640,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 64,
+        "flow": 64,
+        "valu": 304
+      },
+      "5": {
+        "alu": 531,
+        "arithmetic": 3611,
+        "fixed_issue_floor": 129,
+        "flow": 34,
+        "load": 258,
+        "valu": 385
+      },
+      "6": {
+        "alu": 912,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 76,
+        "flow": 32,
+        "valu": 302
+      },
+      "7": {
+        "alu": 324,
+        "arithmetic": 3116,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 33,
+        "store": 1024,
+        "valu": 349
+      },
+      "8": {
+        "alu": 570,
+        "arithmetic": 4162,
+        "fixed_issue_floor": 131,
+        "flow": 128,
+        "load": 261,
+        "valu": 449
+      },
+      "9": {
+        "alu": 720,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 358
+      },
+      "setup-or-final": {
+        "alu": 380,
+        "arithmetic": 1076,
+        "fixed_issue_floor": 41,
+        "flow": 11,
+        "load": 81,
+        "store": 63,
+        "valu": 87
+      }
+    },
+    "cycles": 936,
+    "instruction_digest": "4ce2f44a1aff18f08066cfbe6ef69c754838769dfdebf706d50301c970652e0f",
+    "issued": {
+      "alu": 9705,
+      "arithmetic": 53225,
+      "fixed_issue_floor": 907,
+      "flow": 814,
+      "load": 1659,
+      "store": 1087,
+      "valu": 5440
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "c155fcc9de082d0df24de33986c0d63749c88fafab64367f804c2ecfaf85b074",
+    "portfolio": null,
+    "replay": {
+      "cycles": 936,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 936,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 936,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 936,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 936,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-broadcast-open": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "2": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1136,
+      "flow/vselect": 64,
+      "valu/&": 306,
+      "valu/multiply_add": 128
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1136,
+        "arithmetic": 4608,
+        "fixed_issue_floor": 95,
+        "flow": 64,
+        "valu": 434
+      },
+      "hash": {
+        "alu": 4696,
+        "arithmetic": 40704,
+        "fixed_issue_floor": 751,
+        "valu": 4501
+      },
+      "init": {
+        "alu": 8,
+        "arithmetic": 136,
+        "fixed_issue_floor": 7,
+        "flow": 7,
+        "load": 12,
+        "valu": 16
+      },
+      "load_data": {
+        "alu": 338,
+        "arithmetic": 338,
+        "fixed_issue_floor": 35,
+        "flow": 4,
+        "load": 69,
+        "store": 31
+      },
+      "store_data": {
+        "alu": 24,
+        "arithmetic": 512,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 61
+      },
+      "tree_access": {
+        "alu": 1813,
+        "arithmetic": 4013,
+        "fixed_issue_floor": 789,
+        "flow": 579,
+        "load": 1578,
+        "store": 1024,
+        "valu": 275
+      },
+      "valu_selection_init": {
+        "alu": 10,
+        "arithmetic": 90,
+        "fixed_issue_floor": 2,
+        "valu": 10
+      },
+      "xor": {
+        "alu": 1680,
+        "arithmetic": 2824,
+        "fixed_issue_floor": 160,
+        "flow": 160,
+        "valu": 143
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 1024,
+        "arithmetic": 3080,
+        "fixed_issue_floor": 86,
+        "valu": 257
+      },
+      "1": {
+        "alu": 544,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 58,
+        "flow": 32,
+        "valu": 348
+      },
+      "10": {
+        "alu": 464,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 326
+      },
+      "11": {
+        "alu": 584,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 52,
+        "valu": 311
+      },
+      "12": {
+        "alu": 640,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 304
+      },
+      "13": {
+        "alu": 712,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 295
+      },
+      "14": {
+        "alu": 296,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 128,
+        "flow": 96,
+        "load": 256,
+        "valu": 379
+      },
+      "15": {
+        "alu": 312,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 64,
+        "flow": 64,
+        "valu": 281
+      },
+      "2": {
+        "alu": 464,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 358
+      },
+      "3": {
+        "alu": 588,
+        "arithmetic": 3364,
+        "fixed_issue_floor": 129,
+        "flow": 1,
+        "load": 258,
+        "valu": 347
+      },
+      "4": {
+        "alu": 640,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 64,
+        "flow": 64,
+        "valu": 304
+      },
+      "5": {
+        "alu": 531,
+        "arithmetic": 3611,
+        "fixed_issue_floor": 129,
+        "flow": 34,
+        "load": 258,
+        "valu": 385
+      },
+      "6": {
+        "alu": 912,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 76,
+        "flow": 32,
+        "valu": 302
+      },
+      "7": {
+        "alu": 324,
+        "arithmetic": 3116,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 33,
+        "store": 1024,
+        "valu": 349
+      },
+      "8": {
+        "alu": 570,
+        "arithmetic": 4162,
+        "fixed_issue_floor": 131,
+        "flow": 128,
+        "load": 261,
+        "valu": 449
+      },
+      "9": {
+        "alu": 720,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 358
+      },
+      "setup-or-final": {
+        "alu": 380,
+        "arithmetic": 1076,
+        "fixed_issue_floor": 41,
+        "flow": 11,
+        "load": 81,
+        "store": 63,
+        "valu": 87
+      }
+    },
+    "cycles": 936,
+    "instruction_digest": "4ce2f44a1aff18f08066cfbe6ef69c754838769dfdebf706d50301c970652e0f",
+    "issued": {
+      "alu": 9705,
+      "arithmetic": 53225,
+      "fixed_issue_floor": 907,
+      "flow": 814,
+      "load": 1659,
+      "store": 1087,
+      "valu": 5440
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "c155fcc9de082d0df24de33986c0d63749c88fafab64367f804c2ecfaf85b074",
+    "portfolio": {
+      "legal_layouts": 13,
+      "selected": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-fused-shared-cancel",
+      "trials": [
+        {
+          "arithmetic_lanes": 56792,
+          "budget_exceeded": false,
+          "cycles": 1108,
+          "fixed_issue_floor": 1066,
+          "issues": {
+            "alu": 6568,
+            "flow": 723,
+            "load": 2131,
+            "store": 32,
+            "valu": 6278
+          },
+          "name": "original",
+          "peak_live_words": 1081,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56960,
+          "budget_exceeded": false,
+          "cycles": 1139,
+          "fixed_issue_floor": 1067,
+          "issues": {
+            "alu": 5744,
+            "flow": 339,
+            "load": 2130,
+            "store": 35,
+            "valu": 6402
+          },
+          "name": "sibling=True/descendant=0/carry=False/linked=False",
+          "peak_live_words": 993,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55936,
+          "budget_exceeded": false,
+          "cycles": 1123,
+          "fixed_issue_floor": 1065,
+          "issues": {
+            "alu": 5256,
+            "flow": 403,
+            "load": 2130,
+            "store": 35,
+            "valu": 6335
+          },
+          "name": "sibling=True/descendant=0/carry=False/linked=False/strided",
+          "peak_live_words": 1006,
+          "transform_sites": {
+            "pack-xor-strided": 64
+          }
+        },
+        {
+          "arithmetic_lanes": 56653,
+          "budget_exceeded": false,
+          "cycles": 992,
+          "fixed_issue_floor": 967,
+          "issues": {
+            "alu": 10253,
+            "flow": 755,
+            "load": 1890,
+            "store": 44,
+            "valu": 5800
+          },
+          "name": "sibling=False/descendant=2/carry=False/linked=False",
+          "peak_live_words": 1145,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55875,
+          "budget_exceeded": false,
+          "cycles": 990,
+          "fixed_issue_floor": 957,
+          "issues": {
+            "alu": 9955,
+            "flow": 851,
+            "load": 1887,
+            "store": 44,
+            "valu": 5740
+          },
+          "name": "sibling=False/descendant=2/carry=True/linked=False",
+          "peak_live_words": 1097,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55647,
+          "budget_exceeded": false,
+          "cycles": 987,
+          "fixed_issue_floor": 958,
+          "issues": {
+            "alu": 9703,
+            "flow": 883,
+            "load": 1890,
+            "store": 44,
+            "valu": 5743
+          },
+          "name": "sibling=False/descendant=2/carry=True/linked=True",
+          "peak_live_words": 1113,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56814,
+          "budget_exceeded": false,
+          "cycles": 1020,
+          "fixed_issue_floor": 988,
+          "issues": {
+            "alu": 9414,
+            "flow": 371,
+            "load": 1886,
+            "store": 47,
+            "valu": 5925
+          },
+          "name": "sibling=True/descendant=2/carry=False/linked=False",
+          "peak_live_words": 953,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56036,
+          "budget_exceeded": false,
+          "cycles": 1028,
+          "fixed_issue_floor": 989,
+          "issues": {
+            "alu": 8580,
+            "flow": 467,
+            "load": 1883,
+            "store": 47,
+            "valu": 5932
+          },
+          "name": "sibling=True/descendant=2/carry=True/linked=False",
+          "peak_live_words": 913,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55570,
+          "budget_exceeded": false,
+          "cycles": 1015,
+          "fixed_issue_floor": 977,
+          "issues": {
+            "alu": 8674,
+            "flow": 531,
+            "load": 1888,
+            "store": 47,
+            "valu": 5862
+          },
+          "name": "sibling=True/descendant=2/carry=True/linked=True",
+          "peak_live_words": 937,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 57316,
+          "budget_exceeded": false,
+          "cycles": 999,
+          "fixed_issue_floor": 968,
+          "issues": {
+            "alu": 10860,
+            "flow": 851,
+            "load": 1649,
+            "store": 60,
+            "valu": 5807
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False",
+          "peak_live_words": 1201,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56363,
+          "budget_exceeded": false,
+          "cycles": 987,
+          "fixed_issue_floor": 956,
+          "issues": {
+            "alu": 10475,
+            "flow": 851,
+            "load": 1683,
+            "store": 1084,
+            "valu": 5736
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False/bank",
+          "peak_live_words": 1429,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 56298,
+          "budget_exceeded": false,
+          "cycles": 982,
+          "fixed_issue_floor": 957,
+          "issues": {
+            "alu": 10370,
+            "flow": 846,
+            "load": 1647,
+            "store": 1084,
+            "valu": 5741
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False/bank-cleanup",
+          "peak_live_words": 1432,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 56803,
+          "budget_exceeded": false,
+          "cycles": 990,
+          "fixed_issue_floor": 959,
+          "issues": {
+            "alu": 10795,
+            "flow": 915,
+            "load": 1647,
+            "store": 60,
+            "valu": 5751
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False",
+          "peak_live_words": 1185,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55850,
+          "budget_exceeded": false,
+          "cycles": 981,
+          "fixed_issue_floor": 950,
+          "issues": {
+            "alu": 10290,
+            "flow": 915,
+            "load": 1681,
+            "store": 1084,
+            "valu": 5695
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False/bank",
+          "peak_live_words": 1389,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55785,
+          "budget_exceeded": false,
+          "cycles": 976,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10137,
+            "flow": 910,
+            "load": 1646,
+            "store": 1084,
+            "valu": 5706
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False/bank-cleanup",
+          "peak_live_words": 1392,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 56331,
+          "budget_exceeded": false,
+          "cycles": 1049,
+          "fixed_issue_floor": 1011,
+          "issues": {
+            "alu": 8131,
+            "flow": 1011,
+            "load": 1651,
+            "store": 60,
+            "valu": 6025
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True",
+          "peak_live_words": 1305,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55378,
+          "budget_exceeded": false,
+          "cycles": 1051,
+          "fixed_issue_floor": 1011,
+          "issues": {
+            "alu": 7890,
+            "flow": 1011,
+            "load": 1685,
+            "store": 1084,
+            "valu": 5936
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True/bank",
+          "peak_live_words": 1501,
+          "transform_sites": {
+            "packet-address-reuse": 32,
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55313,
+          "budget_exceeded": false,
+          "cycles": 1046,
+          "fixed_issue_floor": 1006,
+          "issues": {
+            "alu": 7601,
+            "flow": 1006,
+            "load": 1650,
+            "store": 1084,
+            "valu": 5964
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True/bank-cleanup",
+          "peak_live_words": 1504,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-address-reuse": 32,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 57485,
+          "budget_exceeded": false,
+          "cycles": 1001,
+          "fixed_issue_floor": 968,
+          "issues": {
+            "alu": 11021,
+            "flow": 467,
+            "load": 1646,
+            "store": 63,
+            "valu": 5808
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False",
+          "peak_live_words": 1121,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56532,
+          "budget_exceeded": false,
+          "cycles": 993,
+          "fixed_issue_floor": 961,
+          "issues": {
+            "alu": 10444,
+            "flow": 467,
+            "load": 1680,
+            "store": 1087,
+            "valu": 5761
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False/bank",
+          "peak_live_words": 1437,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 56481,
+          "budget_exceeded": false,
+          "cycles": 989,
+          "fixed_issue_floor": 962,
+          "issues": {
+            "alu": 10345,
+            "flow": 462,
+            "load": 1650,
+            "store": 1087,
+            "valu": 5767
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False/bank-cleanup",
+          "peak_live_words": 1440,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 56972,
+          "budget_exceeded": false,
+          "cycles": 993,
+          "fixed_issue_floor": 960,
+          "issues": {
+            "alu": 10900,
+            "flow": 531,
+            "load": 1644,
+            "store": 63,
+            "valu": 5759
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False",
+          "peak_live_words": 1097,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56019,
+          "budget_exceeded": false,
+          "cycles": 984,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10379,
+            "flow": 531,
+            "load": 1678,
+            "store": 1087,
+            "valu": 5705
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False/bank",
+          "peak_live_words": 1437,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55968,
+          "budget_exceeded": false,
+          "cycles": 978,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10328,
+            "flow": 525,
+            "load": 1650,
+            "store": 1087,
+            "valu": 5705
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False/bank-cleanup",
+          "peak_live_words": 1400,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 56262,
+          "budget_exceeded": false,
+          "cycles": 982,
+          "fixed_issue_floor": 949,
+          "issues": {
+            "alu": 10742,
+            "flow": 659,
+            "load": 1651,
+            "store": 63,
+            "valu": 5690
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True",
+          "peak_live_words": 1073,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55309,
+          "budget_exceeded": false,
+          "cycles": 973,
+          "fixed_issue_floor": 941,
+          "issues": {
+            "alu": 10149,
+            "flow": 659,
+            "load": 1685,
+            "store": 1087,
+            "valu": 5645
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/bank",
+          "peak_live_words": 1445,
+          "transform_sites": {
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55258,
+          "budget_exceeded": false,
+          "cycles": 968,
+          "fixed_issue_floor": 940,
+          "issues": {
+            "alu": 10162,
+            "flow": 654,
+            "load": 1656,
+            "store": 1087,
+            "valu": 5637
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/bank-cleanup",
+          "peak_live_words": 1440,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 54780,
+          "budget_exceeded": false,
+          "cycles": 962,
+          "fixed_issue_floor": 933,
+          "issues": {
+            "alu": 9996,
+            "flow": 751,
+            "load": 1661,
+            "store": 1087,
+            "valu": 5598
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-cleanup",
+          "peak_live_words": 1459,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 53756,
+          "budget_exceeded": false,
+          "cycles": 957,
+          "fixed_issue_floor": 925,
+          "issues": {
+            "alu": 9364,
+            "flow": 815,
+            "load": 1661,
+            "store": 1087,
+            "valu": 5549
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-strided",
+          "peak_live_words": 1426,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "pack-xor-strided": 64,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 53500,
+          "budget_exceeded": false,
+          "cycles": 953,
+          "fixed_issue_floor": 922,
+          "issues": {
+            "alu": 9284,
+            "flow": 815,
+            "load": 1661,
+            "store": 1087,
+            "valu": 5527
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-fused",
+          "peak_live_words": 1426,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "pack-xor": 32,
+            "pack-xor-strided": 64,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 53473,
+          "budget_exceeded": false,
+          "cycles": 950,
+          "fixed_issue_floor": 923,
+          "issues": {
+            "alu": 9193,
+            "flow": 815,
+            "load": 1658,
+            "store": 1087,
+            "valu": 5535
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-fused-shared",
+          "peak_live_words": 1458,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "pack-xor": 32,
+            "pack-xor-strided": 64,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 53225,
+          "budget_exceeded": false,
+          "cycles": 936,
+          "fixed_issue_floor": 907,
+          "issues": {
+            "alu": 9705,
+            "flow": 814,
+            "load": 1659,
+            "store": 1087,
+            "valu": 5440
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-fused-shared-cancel",
+          "peak_live_words": 1378,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "cancel-xor-masks": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "pack-xor": 32,
+            "pack-xor-strided": 64,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        }
+      ]
+    },
+    "replay": {
+      "cycles": 936,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 936,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 936,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 936,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 936,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-independent-broadcast-cancel": {
+    "branch_fmas_by_round": {
+      "1": 3,
+      "2": 3,
+      "3": 3
+    },
+    "branch_roles": {
+      "valu/&": 12,
+      "valu/multiply_add": 9
+    },
+    "by_phase": {
+      "branch": {
+        "arithmetic": 168,
+        "fixed_issue_floor": 4,
+        "valu": 21
+      },
+      "hash": {
+        "arithmetic": 1440,
+        "fixed_issue_floor": 30,
+        "valu": 180
+      },
+      "init": {
+        "alu": 18,
+        "arithmetic": 130,
+        "fixed_issue_floor": 10,
+        "flow": 6,
+        "load": 19,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 3,
+        "arithmetic": 3,
+        "fixed_issue_floor": 2,
+        "flow": 1,
+        "load": 3
+      },
+      "store_data": {
+        "alu": 3,
+        "arithmetic": 27,
+        "fixed_issue_floor": 2,
+        "store": 3,
+        "valu": 3
+      },
+      "tree_access": {
+        "alu": 1,
+        "arithmetic": 57,
+        "fixed_issue_floor": 34,
+        "flow": 34,
+        "load": 24,
+        "valu": 7
+      },
+      "valu_selection_init": {
+        "alu": 30,
+        "arithmetic": 206,
+        "fixed_issue_floor": 4,
+        "load": 8,
+        "valu": 22
+      },
+      "xor": {
+        "arithmetic": 152,
+        "fixed_issue_floor": 4,
+        "valu": 19
+      }
+    },
+    "by_round": {
+      "0": {
+        "arithmetic": 296,
+        "fixed_issue_floor": 7,
+        "valu": 37
+      },
+      "1": {
+        "arithmetic": 312,
+        "fixed_issue_floor": 7,
+        "flow": 3,
+        "valu": 39
+      },
+      "2": {
+        "arithmetic": 312,
+        "fixed_issue_floor": 9,
+        "flow": 9,
+        "valu": 39
+      },
+      "3": {
+        "arithmetic": 312,
+        "fixed_issue_floor": 21,
+        "flow": 21,
+        "valu": 39
+      },
+      "4": {
+        "alu": 1,
+        "arithmetic": 321,
+        "fixed_issue_floor": 12,
+        "flow": 1,
+        "load": 24,
+        "valu": 40
+      },
+      "5": {
+        "arithmetic": 264,
+        "fixed_issue_floor": 6,
+        "valu": 33
+      },
+      "setup-or-final": {
+        "alu": 54,
+        "arithmetic": 366,
+        "fixed_issue_floor": 15,
+        "flow": 7,
+        "load": 30,
+        "store": 3,
+        "valu": 39
+      }
+    },
+    "cycles": 95,
+    "instruction_digest": "4ccb67e467f5431f80d18736b9d445de771a8b26600716d3627b3fdbf3f759c1",
+    "issued": {
+      "alu": 55,
+      "arithmetic": 2183,
+      "fixed_issue_floor": 45,
+      "flow": 41,
+      "load": 54,
+      "store": 3,
+      "valu": 266
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "6d686c887ed0259a5560ef6be2f45d7c125297d79e125d4038112a0f2094baeb",
+    "portfolio": null,
+    "replay": {
+      "cycles": 95,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs",
+      "samples": [
+        {
+          "cycles": 95,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 95,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 95,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 95,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 24,
+      "forest_height": 4,
+      "rounds": 6,
+      "values_only": true
+    }
+  },
+  "control-independent-original": {
+    "branch_fmas_by_round": {
+      "1": 3,
+      "2": 3,
+      "3": 3
+    },
+    "branch_roles": {
+      "valu/&": 12,
+      "valu/multiply_add": 9
+    },
+    "by_phase": {
+      "branch": {
+        "arithmetic": 168,
+        "fixed_issue_floor": 4,
+        "valu": 21
+      },
+      "hash": {
+        "arithmetic": 1440,
+        "fixed_issue_floor": 30,
+        "valu": 180
+      },
+      "init": {
+        "alu": 18,
+        "arithmetic": 130,
+        "fixed_issue_floor": 9,
+        "flow": 7,
+        "load": 18,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 11,
+        "arithmetic": 27,
+        "fixed_issue_floor": 2,
+        "load": 4,
+        "valu": 2
+      },
+      "store_data": {
+        "alu": 3,
+        "arithmetic": 27,
+        "fixed_issue_floor": 2,
+        "store": 3,
+        "valu": 3
+      },
+      "tree_access": {
+        "alu": 1,
+        "arithmetic": 57,
+        "fixed_issue_floor": 34,
+        "flow": 34,
+        "load": 24,
+        "valu": 7
+      },
+      "valu_selection_init": {
+        "alu": 30,
+        "arithmetic": 206,
+        "fixed_issue_floor": 4,
+        "load": 8,
+        "valu": 22
+      },
+      "xor": {
+        "arithmetic": 144,
+        "fixed_issue_floor": 3,
+        "valu": 18
+      }
+    },
+    "by_round": {
+      "0": {
+        "arithmetic": 288,
+        "fixed_issue_floor": 6,
+        "valu": 36
+      },
+      "1": {
+        "arithmetic": 312,
+        "fixed_issue_floor": 7,
+        "flow": 3,
+        "valu": 39
+      },
+      "2": {
+        "arithmetic": 312,
+        "fixed_issue_floor": 9,
+        "flow": 9,
+        "valu": 39
+      },
+      "3": {
+        "arithmetic": 312,
+        "fixed_issue_floor": 21,
+        "flow": 21,
+        "valu": 39
+      },
+      "4": {
+        "alu": 1,
+        "arithmetic": 321,
+        "fixed_issue_floor": 12,
+        "flow": 1,
+        "load": 24,
+        "valu": 40
+      },
+      "5": {
+        "arithmetic": 264,
+        "fixed_issue_floor": 6,
+        "valu": 33
+      },
+      "setup-or-final": {
+        "alu": 62,
+        "arithmetic": 390,
+        "fixed_issue_floor": 15,
+        "flow": 7,
+        "load": 30,
+        "store": 3,
+        "valu": 41
+      }
+    },
+    "cycles": 96,
+    "instruction_digest": "40148f379bb5f336af3df63d40c9fe0da8713d98b0c6692cdb4de165f3a35f6d",
+    "issued": {
+      "alu": 63,
+      "arithmetic": 2199,
+      "fixed_issue_floor": 45,
+      "flow": 41,
+      "load": 54,
+      "store": 3,
+      "valu": 267
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "db45e49e0dcadb2978335f5a1afd120e0593b10406994a2572789aafcd9d3997",
+    "portfolio": null,
+    "replay": {
+      "cycles": 96,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs",
+      "samples": [
+        {
+          "cycles": 96,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 96,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 96,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 96,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 24,
+      "forest_height": 4,
+      "rounds": 6,
+      "values_only": true
+    }
+  },
+  "control-independent-raw-root": {
+    "branch_fmas_by_round": {
+      "1": 3,
+      "2": 3,
+      "3": 3
+    },
+    "branch_roles": {
+      "valu/&": 12,
+      "valu/multiply_add": 9
+    },
+    "by_phase": {
+      "branch": {
+        "arithmetic": 168,
+        "fixed_issue_floor": 4,
+        "valu": 21
+      },
+      "hash": {
+        "arithmetic": 1440,
+        "fixed_issue_floor": 30,
+        "valu": 180
+      },
+      "init": {
+        "alu": 18,
+        "arithmetic": 130,
+        "fixed_issue_floor": 10,
+        "flow": 6,
+        "load": 19,
+        "valu": 14
+      },
+      "load_data": {
+        "alu": 3,
+        "arithmetic": 3,
+        "fixed_issue_floor": 2,
+        "flow": 1,
+        "load": 3
+      },
+      "store_data": {
+        "alu": 3,
+        "arithmetic": 27,
+        "fixed_issue_floor": 2,
+        "store": 3,
+        "valu": 3
+      },
+      "tree_access": {
+        "alu": 1,
+        "arithmetic": 65,
+        "fixed_issue_floor": 34,
+        "flow": 34,
+        "load": 24,
+        "valu": 8
+      },
+      "valu_selection_init": {
+        "alu": 30,
+        "arithmetic": 206,
+        "fixed_issue_floor": 4,
+        "load": 8,
+        "valu": 22
+      },
+      "xor": {
+        "arithmetic": 144,
+        "fixed_issue_floor": 3,
+        "valu": 18
+      }
+    },
+    "by_round": {
+      "0": {
+        "arithmetic": 296,
+        "fixed_issue_floor": 7,
+        "valu": 37
+      },
+      "1": {
+        "arithmetic": 312,
+        "fixed_issue_floor": 7,
+        "flow": 3,
+        "valu": 39
+      },
+      "2": {
+        "arithmetic": 312,
+        "fixed_issue_floor": 9,
+        "flow": 9,
+        "valu": 39
+      },
+      "3": {
+        "arithmetic": 312,
+        "fixed_issue_floor": 21,
+        "flow": 21,
+        "valu": 39
+      },
+      "4": {
+        "alu": 1,
+        "arithmetic": 321,
+        "fixed_issue_floor": 12,
+        "flow": 1,
+        "load": 24,
+        "valu": 40
+      },
+      "5": {
+        "arithmetic": 264,
+        "fixed_issue_floor": 6,
+        "valu": 33
+      },
+      "setup-or-final": {
+        "alu": 54,
+        "arithmetic": 366,
+        "fixed_issue_floor": 15,
+        "flow": 7,
+        "load": 30,
+        "store": 3,
+        "valu": 39
+      }
+    },
+    "cycles": 95,
+    "instruction_digest": "4ccb67e467f5431f80d18736b9d445de771a8b26600716d3627b3fdbf3f759c1",
+    "issued": {
+      "alu": 55,
+      "arithmetic": 2183,
+      "fixed_issue_floor": 45,
+      "flow": 41,
+      "load": 54,
+      "store": 3,
+      "valu": 266
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "8ab9242fb99fd929214daa2fe9027a432c30901c05699b4922b0094a29e9e8ea",
+    "portfolio": null,
+    "replay": {
+      "cycles": 95,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs",
+      "samples": [
+        {
+          "cycles": 95,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 95,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 95,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 95,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 24,
+      "forest_height": 4,
+      "rounds": 6,
+      "values_only": true
+    }
+  },
+  "control-native-open-final": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "2": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1104,
+      "flow/vselect": 64,
+      "valu/&": 310,
+      "valu/multiply_add": 128
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1104,
+        "arithmetic": 4608,
+        "fixed_issue_floor": 92,
+        "flow": 64,
+        "valu": 438
+      },
+      "hash": {
+        "alu": 4136,
+        "arithmetic": 40704,
+        "fixed_issue_floor": 762,
+        "valu": 4571
+      },
+      "init": {
+        "alu": 16,
+        "arithmetic": 136,
+        "fixed_issue_floor": 7,
+        "flow": 6,
+        "load": 13,
+        "valu": 15
+      },
+      "load_data": {
+        "alu": 554,
+        "arithmetic": 594,
+        "fixed_issue_floor": 47,
+        "flow": 5,
+        "load": 68,
+        "store": 31,
+        "valu": 5
+      },
+      "store_data": {
+        "arithmetic": 512,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 64
+      },
+      "tree_access": {
+        "alu": 1789,
+        "arithmetic": 4013,
+        "fixed_issue_floor": 789,
+        "flow": 580,
+        "load": 1577,
+        "store": 1024,
+        "valu": 278
+      },
+      "valu_selection_init": {
+        "alu": 10,
+        "arithmetic": 90,
+        "fixed_issue_floor": 2,
+        "valu": 10
+      },
+      "xor": {
+        "alu": 1584,
+        "arithmetic": 2816,
+        "fixed_issue_floor": 160,
+        "flow": 160,
+        "valu": 154
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 976,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 82,
+        "valu": 262
+      },
+      "1": {
+        "alu": 456,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 60,
+        "flow": 32,
+        "valu": 359
+      },
+      "10": {
+        "alu": 360,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 339
+      },
+      "11": {
+        "alu": 608,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 52,
+        "valu": 308
+      },
+      "12": {
+        "alu": 888,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 74,
+        "flow": 32,
+        "valu": 273
+      },
+      "13": {
+        "alu": 736,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 292
+      },
+      "14": {
+        "alu": 264,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 128,
+        "flow": 96,
+        "load": 256,
+        "valu": 383
+      },
+      "15": {
+        "alu": 256,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 64,
+        "flow": 64,
+        "valu": 288
+      },
+      "2": {
+        "alu": 448,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 360
+      },
+      "3": {
+        "alu": 420,
+        "arithmetic": 3364,
+        "fixed_issue_floor": 129,
+        "flow": 1,
+        "load": 258,
+        "valu": 368
+      },
+      "4": {
+        "alu": 632,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 64,
+        "flow": 64,
+        "valu": 305
+      },
+      "5": {
+        "alu": 395,
+        "arithmetic": 3611,
+        "fixed_issue_floor": 129,
+        "flow": 34,
+        "load": 258,
+        "valu": 402
+      },
+      "6": {
+        "alu": 920,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 77,
+        "flow": 32,
+        "valu": 301
+      },
+      "7": {
+        "alu": 196,
+        "arithmetic": 3116,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 33,
+        "store": 1024,
+        "valu": 365
+      },
+      "8": {
+        "alu": 530,
+        "arithmetic": 4162,
+        "fixed_issue_floor": 130,
+        "flow": 129,
+        "load": 260,
+        "valu": 454
+      },
+      "9": {
+        "alu": 528,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 382
+      },
+      "setup-or-final": {
+        "alu": 580,
+        "arithmetic": 1332,
+        "fixed_issue_floor": 49,
+        "flow": 11,
+        "load": 81,
+        "store": 63,
+        "valu": 94
+      }
+    },
+    "cycles": 950,
+    "instruction_digest": "545fe2cba2dcd9debf387c9921f8f35d0b64227b67a02455e42c420b75df80bf",
+    "issued": {
+      "alu": 9193,
+      "arithmetic": 53473,
+      "fixed_issue_floor": 923,
+      "flow": 815,
+      "load": 1658,
+      "store": 1087,
+      "valu": 5535
+    },
+    "native_bound": 893,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": 2.00093,
+    "ordered_ssa_digest": "206f5d2b495437f69bc1c0ec3cf989ac062301a91df850099221720d64c6b19e",
+    "portfolio": {
+      "legal_layouts": 13,
+      "selected": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-fused-shared",
+      "trials": [
+        {
+          "arithmetic_lanes": 56792,
+          "budget_exceeded": false,
+          "cycles": 1108,
+          "fixed_issue_floor": 1066,
+          "issues": {
+            "alu": 6568,
+            "flow": 723,
+            "load": 2131,
+            "store": 32,
+            "valu": 6278
+          },
+          "name": "original",
+          "peak_live_words": 1081,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56960,
+          "budget_exceeded": false,
+          "cycles": 1139,
+          "fixed_issue_floor": 1067,
+          "issues": {
+            "alu": 5744,
+            "flow": 339,
+            "load": 2130,
+            "store": 35,
+            "valu": 6402
+          },
+          "name": "sibling=True/descendant=0/carry=False/linked=False",
+          "peak_live_words": 993,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55936,
+          "budget_exceeded": false,
+          "cycles": 1123,
+          "fixed_issue_floor": 1065,
+          "issues": {
+            "alu": 5256,
+            "flow": 403,
+            "load": 2130,
+            "store": 35,
+            "valu": 6335
+          },
+          "name": "sibling=True/descendant=0/carry=False/linked=False/strided",
+          "peak_live_words": 1006,
+          "transform_sites": {
+            "pack-xor-strided": 64
+          }
+        },
+        {
+          "arithmetic_lanes": 56653,
+          "budget_exceeded": false,
+          "cycles": 992,
+          "fixed_issue_floor": 967,
+          "issues": {
+            "alu": 10253,
+            "flow": 755,
+            "load": 1890,
+            "store": 44,
+            "valu": 5800
+          },
+          "name": "sibling=False/descendant=2/carry=False/linked=False",
+          "peak_live_words": 1145,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55875,
+          "budget_exceeded": false,
+          "cycles": 990,
+          "fixed_issue_floor": 957,
+          "issues": {
+            "alu": 9955,
+            "flow": 851,
+            "load": 1887,
+            "store": 44,
+            "valu": 5740
+          },
+          "name": "sibling=False/descendant=2/carry=True/linked=False",
+          "peak_live_words": 1097,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55647,
+          "budget_exceeded": false,
+          "cycles": 987,
+          "fixed_issue_floor": 958,
+          "issues": {
+            "alu": 9703,
+            "flow": 883,
+            "load": 1890,
+            "store": 44,
+            "valu": 5743
+          },
+          "name": "sibling=False/descendant=2/carry=True/linked=True",
+          "peak_live_words": 1113,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56814,
+          "budget_exceeded": false,
+          "cycles": 1020,
+          "fixed_issue_floor": 988,
+          "issues": {
+            "alu": 9414,
+            "flow": 371,
+            "load": 1886,
+            "store": 47,
+            "valu": 5925
+          },
+          "name": "sibling=True/descendant=2/carry=False/linked=False",
+          "peak_live_words": 953,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56036,
+          "budget_exceeded": false,
+          "cycles": 1028,
+          "fixed_issue_floor": 989,
+          "issues": {
+            "alu": 8580,
+            "flow": 467,
+            "load": 1883,
+            "store": 47,
+            "valu": 5932
+          },
+          "name": "sibling=True/descendant=2/carry=True/linked=False",
+          "peak_live_words": 913,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55570,
+          "budget_exceeded": false,
+          "cycles": 1015,
+          "fixed_issue_floor": 977,
+          "issues": {
+            "alu": 8674,
+            "flow": 531,
+            "load": 1888,
+            "store": 47,
+            "valu": 5862
+          },
+          "name": "sibling=True/descendant=2/carry=True/linked=True",
+          "peak_live_words": 937,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 57316,
+          "budget_exceeded": false,
+          "cycles": 999,
+          "fixed_issue_floor": 968,
+          "issues": {
+            "alu": 10860,
+            "flow": 851,
+            "load": 1649,
+            "store": 60,
+            "valu": 5807
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False",
+          "peak_live_words": 1201,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56363,
+          "budget_exceeded": false,
+          "cycles": 987,
+          "fixed_issue_floor": 956,
+          "issues": {
+            "alu": 10475,
+            "flow": 851,
+            "load": 1683,
+            "store": 1084,
+            "valu": 5736
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False/bank",
+          "peak_live_words": 1429,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 56298,
+          "budget_exceeded": false,
+          "cycles": 982,
+          "fixed_issue_floor": 957,
+          "issues": {
+            "alu": 10370,
+            "flow": 846,
+            "load": 1647,
+            "store": 1084,
+            "valu": 5741
+          },
+          "name": "sibling=False/descendant=3/carry=False/linked=False/bank-cleanup",
+          "peak_live_words": 1432,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 56803,
+          "budget_exceeded": false,
+          "cycles": 990,
+          "fixed_issue_floor": 959,
+          "issues": {
+            "alu": 10795,
+            "flow": 915,
+            "load": 1647,
+            "store": 60,
+            "valu": 5751
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False",
+          "peak_live_words": 1185,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55850,
+          "budget_exceeded": false,
+          "cycles": 981,
+          "fixed_issue_floor": 950,
+          "issues": {
+            "alu": 10290,
+            "flow": 915,
+            "load": 1681,
+            "store": 1084,
+            "valu": 5695
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False/bank",
+          "peak_live_words": 1389,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55785,
+          "budget_exceeded": false,
+          "cycles": 976,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10137,
+            "flow": 910,
+            "load": 1646,
+            "store": 1084,
+            "valu": 5706
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=False/bank-cleanup",
+          "peak_live_words": 1392,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 56331,
+          "budget_exceeded": false,
+          "cycles": 1049,
+          "fixed_issue_floor": 1011,
+          "issues": {
+            "alu": 8131,
+            "flow": 1011,
+            "load": 1651,
+            "store": 60,
+            "valu": 6025
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True",
+          "peak_live_words": 1305,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55378,
+          "budget_exceeded": false,
+          "cycles": 1051,
+          "fixed_issue_floor": 1011,
+          "issues": {
+            "alu": 7890,
+            "flow": 1011,
+            "load": 1685,
+            "store": 1084,
+            "valu": 5936
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True/bank",
+          "peak_live_words": 1501,
+          "transform_sites": {
+            "packet-address-reuse": 32,
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55313,
+          "budget_exceeded": false,
+          "cycles": 1046,
+          "fixed_issue_floor": 1006,
+          "issues": {
+            "alu": 7601,
+            "flow": 1006,
+            "load": 1650,
+            "store": 1084,
+            "valu": 5964
+          },
+          "name": "sibling=False/descendant=3/carry=True/linked=True/bank-cleanup",
+          "peak_live_words": 1504,
+          "transform_sites": {
+            "coalesce-loads": 2,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-address-reuse": 32,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 70,
+            "pure-cse": 41,
+            "vector-constants": 7
+          }
+        },
+        {
+          "arithmetic_lanes": 57485,
+          "budget_exceeded": false,
+          "cycles": 1001,
+          "fixed_issue_floor": 968,
+          "issues": {
+            "alu": 11021,
+            "flow": 467,
+            "load": 1646,
+            "store": 63,
+            "valu": 5808
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False",
+          "peak_live_words": 1121,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56532,
+          "budget_exceeded": false,
+          "cycles": 993,
+          "fixed_issue_floor": 961,
+          "issues": {
+            "alu": 10444,
+            "flow": 467,
+            "load": 1680,
+            "store": 1087,
+            "valu": 5761
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False/bank",
+          "peak_live_words": 1437,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 56481,
+          "budget_exceeded": false,
+          "cycles": 989,
+          "fixed_issue_floor": 962,
+          "issues": {
+            "alu": 10345,
+            "flow": 462,
+            "load": 1650,
+            "store": 1087,
+            "valu": 5767
+          },
+          "name": "sibling=True/descendant=3/carry=False/linked=False/bank-cleanup",
+          "peak_live_words": 1440,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 56972,
+          "budget_exceeded": false,
+          "cycles": 993,
+          "fixed_issue_floor": 960,
+          "issues": {
+            "alu": 10900,
+            "flow": 531,
+            "load": 1644,
+            "store": 63,
+            "valu": 5759
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False",
+          "peak_live_words": 1097,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 56019,
+          "budget_exceeded": false,
+          "cycles": 984,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10379,
+            "flow": 531,
+            "load": 1678,
+            "store": 1087,
+            "valu": 5705
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False/bank",
+          "peak_live_words": 1437,
+          "transform_sites": {
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55968,
+          "budget_exceeded": false,
+          "cycles": 978,
+          "fixed_issue_floor": 951,
+          "issues": {
+            "alu": 10328,
+            "flow": 525,
+            "load": 1650,
+            "store": 1087,
+            "valu": 5705
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=False/bank-cleanup",
+          "peak_live_words": 1400,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 56262,
+          "budget_exceeded": false,
+          "cycles": 982,
+          "fixed_issue_floor": 949,
+          "issues": {
+            "alu": 10742,
+            "flow": 659,
+            "load": 1651,
+            "store": 63,
+            "valu": 5690
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True",
+          "peak_live_words": 1073,
+          "transform_sites": {}
+        },
+        {
+          "arithmetic_lanes": 55309,
+          "budget_exceeded": false,
+          "cycles": 973,
+          "fixed_issue_floor": 941,
+          "issues": {
+            "alu": 10149,
+            "flow": 659,
+            "load": 1685,
+            "store": 1087,
+            "valu": 5645
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/bank",
+          "peak_live_words": 1445,
+          "transform_sites": {
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32
+          }
+        },
+        {
+          "arithmetic_lanes": 55258,
+          "budget_exceeded": false,
+          "cycles": 968,
+          "fixed_issue_floor": 940,
+          "issues": {
+            "alu": 10162,
+            "flow": 654,
+            "load": 1656,
+            "store": 1087,
+            "valu": 5637
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/bank-cleanup",
+          "peak_live_words": 1440,
+          "transform_sites": {
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 41,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 54780,
+          "budget_exceeded": false,
+          "cycles": 962,
+          "fixed_issue_floor": 933,
+          "issues": {
+            "alu": 9996,
+            "flow": 751,
+            "load": 1661,
+            "store": 1087,
+            "valu": 5598
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-cleanup",
+          "peak_live_words": 1459,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 53756,
+          "budget_exceeded": false,
+          "cycles": 957,
+          "fixed_issue_floor": 925,
+          "issues": {
+            "alu": 9364,
+            "flow": 815,
+            "load": 1661,
+            "store": 1087,
+            "valu": 5549
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-strided",
+          "peak_live_words": 1426,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "pack-xor-strided": 64,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 53500,
+          "budget_exceeded": false,
+          "cycles": 953,
+          "fixed_issue_floor": 922,
+          "issues": {
+            "alu": 9284,
+            "flow": 815,
+            "load": 1661,
+            "store": 1087,
+            "valu": 5527
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-fused",
+          "peak_live_words": 1426,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "pack-xor": 32,
+            "pack-xor-strided": 64,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        },
+        {
+          "arithmetic_lanes": 53473,
+          "budget_exceeded": false,
+          "cycles": 950,
+          "fixed_issue_floor": 923,
+          "issues": {
+            "alu": 9193,
+            "flow": 815,
+            "load": 1658,
+            "store": 1087,
+            "valu": 5535
+          },
+          "name": "sibling=True/descendant=3/carry=True/linked=True/affine-bank-fused-shared",
+          "peak_live_words": 1458,
+          "transform_sites": {
+            "affine-packet-address": 32,
+            "coalesce-loads": 1,
+            "hash-tail-fold": 32,
+            "header-read": 3,
+            "pack-xor": 32,
+            "pack-xor-strided": 64,
+            "packet-address-reuse": 64,
+            "packet-grandchild-bank": 32,
+            "pointer-increments": 73,
+            "pure-cse": 34,
+            "vector-constants": 8
+          }
+        }
+      ]
+    },
+    "replay": {
+      "cycles": 950,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 950,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 950,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 950,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 950,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-no-mask-open": {
+    "branch_fmas_by_round": {},
+    "branch_roles": {
+      "valu/&": 2
+    },
+    "by_phase": {
+      "branch": {
+        "arithmetic": 16,
+        "fixed_issue_floor": 1,
+        "valu": 2
+      },
+      "hash": {
+        "arithmetic": 320,
+        "fixed_issue_floor": 7,
+        "valu": 40
+      },
+      "init": {
+        "alu": 3,
+        "arithmetic": 107,
+        "fixed_issue_floor": 11,
+        "flow": 11,
+        "load": 10,
+        "valu": 13
+      },
+      "load_data": {
+        "alu": 2,
+        "arithmetic": 2,
+        "fixed_issue_floor": 2,
+        "load": 3
+      },
+      "store_data": {
+        "alu": 2,
+        "arithmetic": 18,
+        "fixed_issue_floor": 1,
+        "store": 2,
+        "valu": 2
+      },
+      "tree_access": {
+        "arithmetic": 16,
+        "fixed_issue_floor": 1,
+        "flow": 1,
+        "valu": 2
+      },
+      "valu_selection_init": {
+        "alu": 3,
+        "arithmetic": 27,
+        "fixed_issue_floor": 1,
+        "valu": 3
+      },
+      "xor": {
+        "arithmetic": 32,
+        "fixed_issue_floor": 1,
+        "valu": 4
+      }
+    },
+    "by_round": {
+      "0": {
+        "arithmetic": 200,
+        "fixed_issue_floor": 5,
+        "valu": 25
+      },
+      "1": {
+        "arithmetic": 184,
+        "fixed_issue_floor": 4,
+        "flow": 1,
+        "valu": 23
+      },
+      "setup-or-final": {
+        "alu": 10,
+        "arithmetic": 154,
+        "fixed_issue_floor": 11,
+        "flow": 11,
+        "load": 13,
+        "store": 2,
+        "valu": 18
+      }
+    },
+    "cycles": 27,
+    "instruction_digest": "298e844fa63249a6fa7162365b348ea47ae472949fe690f1f09f48cbfa044570",
+    "issued": {
+      "alu": 10,
+      "arithmetic": 538,
+      "fixed_issue_floor": 12,
+      "flow": 12,
+      "load": 13,
+      "store": 2,
+      "valu": 66
+    },
+    "native_bound": 27,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": 0.0385321,
+    "ordered_ssa_digest": "24625606ecdc8f0db0e530f53781f0a52bf1bfd9ac7786ccf0109d392d411335",
+    "portfolio": null,
+    "replay": {
+      "cycles": 27,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs",
+      "samples": [
+        {
+          "cycles": 27,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 27,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 27,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 27,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 16,
+      "forest_height": 3,
+      "rounds": 2,
+      "values_only": true
+    }
+  },
+  "control-no-mask-original": {
+    "branch_fmas_by_round": {},
+    "branch_roles": {
+      "valu/&": 2
+    },
+    "by_phase": {
+      "branch": {
+        "arithmetic": 16,
+        "fixed_issue_floor": 1,
+        "valu": 2
+      },
+      "hash": {
+        "arithmetic": 320,
+        "fixed_issue_floor": 7,
+        "valu": 40
+      },
+      "init": {
+        "alu": 3,
+        "arithmetic": 107,
+        "fixed_issue_floor": 11,
+        "flow": 11,
+        "load": 10,
+        "valu": 13
+      },
+      "load_data": {
+        "alu": 2,
+        "arithmetic": 2,
+        "fixed_issue_floor": 2,
+        "load": 3
+      },
+      "store_data": {
+        "alu": 2,
+        "arithmetic": 18,
+        "fixed_issue_floor": 1,
+        "store": 2,
+        "valu": 2
+      },
+      "tree_access": {
+        "arithmetic": 16,
+        "fixed_issue_floor": 1,
+        "flow": 1,
+        "valu": 2
+      },
+      "valu_selection_init": {
+        "alu": 3,
+        "arithmetic": 27,
+        "fixed_issue_floor": 1,
+        "valu": 3
+      },
+      "xor": {
+        "arithmetic": 32,
+        "fixed_issue_floor": 1,
+        "valu": 4
+      }
+    },
+    "by_round": {
+      "0": {
+        "arithmetic": 200,
+        "fixed_issue_floor": 5,
+        "valu": 25
+      },
+      "1": {
+        "arithmetic": 184,
+        "fixed_issue_floor": 4,
+        "flow": 1,
+        "valu": 23
+      },
+      "setup-or-final": {
+        "alu": 10,
+        "arithmetic": 154,
+        "fixed_issue_floor": 11,
+        "flow": 11,
+        "load": 13,
+        "store": 2,
+        "valu": 18
+      }
+    },
+    "cycles": 27,
+    "instruction_digest": "298e844fa63249a6fa7162365b348ea47ae472949fe690f1f09f48cbfa044570",
+    "issued": {
+      "alu": 10,
+      "arithmetic": 538,
+      "fixed_issue_floor": 12,
+      "flow": 12,
+      "load": 13,
+      "store": 2,
+      "valu": 66
+    },
+    "native_bound": 27,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": 0.0385321,
+    "ordered_ssa_digest": "24625606ecdc8f0db0e530f53781f0a52bf1bfd9ac7786ccf0109d392d411335",
+    "portfolio": null,
+    "replay": {
+      "cycles": 27,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs",
+      "samples": [
+        {
+          "cycles": 27,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 27,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 27,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 27,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 16,
+      "forest_height": 3,
+      "rounds": 2,
+      "values_only": true
+    }
+  },
+  "control-raw-root": {
+    "branch_fmas_by_round": {
+      "1": 32,
+      "2": 32,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 1136,
+      "flow/vselect": 64,
+      "valu/&": 306,
+      "valu/multiply_add": 128
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 1136,
+        "arithmetic": 4608,
+        "fixed_issue_floor": 95,
+        "flow": 64,
+        "valu": 434
+      },
+      "hash": {
+        "alu": 4696,
+        "arithmetic": 40704,
+        "fixed_issue_floor": 751,
+        "valu": 4501
+      },
+      "init": {
+        "alu": 8,
+        "arithmetic": 136,
+        "fixed_issue_floor": 7,
+        "flow": 7,
+        "load": 12,
+        "valu": 16
+      },
+      "load_data": {
+        "alu": 338,
+        "arithmetic": 338,
+        "fixed_issue_floor": 35,
+        "flow": 4,
+        "load": 69,
+        "store": 31
+      },
+      "store_data": {
+        "alu": 24,
+        "arithmetic": 512,
+        "fixed_issue_floor": 16,
+        "store": 32,
+        "valu": 61
+      },
+      "tree_access": {
+        "alu": 1813,
+        "arithmetic": 4021,
+        "fixed_issue_floor": 789,
+        "flow": 579,
+        "load": 1578,
+        "store": 1024,
+        "valu": 276
+      },
+      "valu_selection_init": {
+        "alu": 10,
+        "arithmetic": 90,
+        "fixed_issue_floor": 2,
+        "valu": 10
+      },
+      "xor": {
+        "alu": 1680,
+        "arithmetic": 2816,
+        "fixed_issue_floor": 160,
+        "flow": 160,
+        "valu": 142
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 1024,
+        "arithmetic": 3080,
+        "fixed_issue_floor": 86,
+        "valu": 257
+      },
+      "1": {
+        "alu": 544,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 58,
+        "flow": 32,
+        "valu": 348
+      },
+      "10": {
+        "alu": 464,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 326
+      },
+      "11": {
+        "alu": 584,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 52,
+        "valu": 311
+      },
+      "12": {
+        "alu": 640,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 54,
+        "flow": 32,
+        "valu": 304
+      },
+      "13": {
+        "alu": 712,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 295
+      },
+      "14": {
+        "alu": 296,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 128,
+        "flow": 96,
+        "load": 256,
+        "valu": 379
+      },
+      "15": {
+        "alu": 312,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 64,
+        "flow": 64,
+        "valu": 281
+      },
+      "2": {
+        "alu": 464,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 358
+      },
+      "3": {
+        "alu": 588,
+        "arithmetic": 3364,
+        "fixed_issue_floor": 129,
+        "flow": 1,
+        "load": 258,
+        "valu": 347
+      },
+      "4": {
+        "alu": 640,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 64,
+        "flow": 64,
+        "valu": 304
+      },
+      "5": {
+        "alu": 531,
+        "arithmetic": 3611,
+        "fixed_issue_floor": 129,
+        "flow": 34,
+        "load": 258,
+        "valu": 385
+      },
+      "6": {
+        "alu": 912,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 76,
+        "flow": 32,
+        "valu": 302
+      },
+      "7": {
+        "alu": 324,
+        "arithmetic": 3116,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 33,
+        "store": 1024,
+        "valu": 349
+      },
+      "8": {
+        "alu": 570,
+        "arithmetic": 4162,
+        "fixed_issue_floor": 131,
+        "flow": 128,
+        "load": 261,
+        "valu": 449
+      },
+      "9": {
+        "alu": 720,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 358
+      },
+      "setup-or-final": {
+        "alu": 380,
+        "arithmetic": 1076,
+        "fixed_issue_floor": 41,
+        "flow": 11,
+        "load": 81,
+        "store": 63,
+        "valu": 87
+      }
+    },
+    "cycles": 936,
+    "instruction_digest": "4ce2f44a1aff18f08066cfbe6ef69c754838769dfdebf706d50301c970652e0f",
+    "issued": {
+      "alu": 9705,
+      "arithmetic": 53225,
+      "fixed_issue_floor": 907,
+      "flow": 814,
+      "load": 1659,
+      "store": 1087,
+      "valu": 5440
+    },
+    "native_bound": null,
+    "native_bound_scope": null,
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "6b19c66c2b0757be01f2c06f9aaeeb96af859b0ec0f5ed9606d45c43a2441f7f",
+    "portfolio": null,
+    "replay": {
+      "cycles": 936,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 936,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 936,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 936,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 936,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  },
+  "control-short-forced": {
+    "branch_fmas_by_round": {},
+    "branch_roles": {
+      "valu/&": 2
+    },
+    "by_phase": {
+      "branch": {
+        "arithmetic": 16,
+        "fixed_issue_floor": 1,
+        "valu": 2
+      },
+      "hash": {
+        "arithmetic": 320,
+        "fixed_issue_floor": 7,
+        "valu": 40
+      },
+      "init": {
+        "alu": 3,
+        "arithmetic": 107,
+        "fixed_issue_floor": 11,
+        "flow": 11,
+        "load": 10,
+        "valu": 13
+      },
+      "load_data": {
+        "alu": 2,
+        "arithmetic": 2,
+        "fixed_issue_floor": 2,
+        "load": 3
+      },
+      "store_data": {
+        "alu": 2,
+        "arithmetic": 18,
+        "fixed_issue_floor": 1,
+        "store": 2,
+        "valu": 2
+      },
+      "tree_access": {
+        "arithmetic": 8,
+        "fixed_issue_floor": 1,
+        "flow": 1,
+        "valu": 1
+      },
+      "valu_selection_init": {
+        "alu": 3,
+        "arithmetic": 27,
+        "fixed_issue_floor": 1,
+        "valu": 3
+      },
+      "xor": {
+        "arithmetic": 40,
+        "fixed_issue_floor": 1,
+        "valu": 5
+      }
+    },
+    "by_round": {
+      "0": {
+        "arithmetic": 200,
+        "fixed_issue_floor": 5,
+        "valu": 25
+      },
+      "1": {
+        "arithmetic": 184,
+        "fixed_issue_floor": 4,
+        "flow": 1,
+        "valu": 23
+      },
+      "setup-or-final": {
+        "alu": 10,
+        "arithmetic": 154,
+        "fixed_issue_floor": 11,
+        "flow": 11,
+        "load": 13,
+        "store": 2,
+        "valu": 18
+      }
+    },
+    "cycles": 27,
+    "instruction_digest": "298e844fa63249a6fa7162365b348ea47ae472949fe690f1f09f48cbfa044570",
+    "issued": {
+      "alu": 10,
+      "arithmetic": 538,
+      "fixed_issue_floor": 12,
+      "flow": 12,
+      "load": 13,
+      "store": 2,
+      "valu": 66
+    },
+    "native_bound": 27,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": 0.0385516,
+    "ordered_ssa_digest": "64c1ae5715b3e07705ac814f5e2d5b90e4698c97b0059ea87d3df2be5cadb687",
+    "portfolio": null,
+    "replay": {
+      "cycles": 27,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs",
+      "samples": [
+        {
+          "cycles": 27,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 27,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 27,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 27,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 16,
+      "forest_height": 3,
+      "rounds": 2,
+      "values_only": true
+    }
+  },
+  "control-short-open": {
+    "branch_fmas_by_round": {},
+    "branch_roles": {
+      "valu/&": 2
+    },
+    "by_phase": {
+      "branch": {
+        "arithmetic": 16,
+        "fixed_issue_floor": 1,
+        "valu": 2
+      },
+      "hash": {
+        "arithmetic": 320,
+        "fixed_issue_floor": 7,
+        "valu": 40
+      },
+      "init": {
+        "alu": 3,
+        "arithmetic": 107,
+        "fixed_issue_floor": 11,
+        "flow": 11,
+        "load": 10,
+        "valu": 13
+      },
+      "load_data": {
+        "alu": 2,
+        "arithmetic": 2,
+        "fixed_issue_floor": 2,
+        "load": 3
+      },
+      "store_data": {
+        "alu": 2,
+        "arithmetic": 18,
+        "fixed_issue_floor": 1,
+        "store": 2,
+        "valu": 2
+      },
+      "tree_access": {
+        "arithmetic": 8,
+        "fixed_issue_floor": 1,
+        "flow": 1,
+        "valu": 1
+      },
+      "valu_selection_init": {
+        "alu": 3,
+        "arithmetic": 27,
+        "fixed_issue_floor": 1,
+        "valu": 3
+      },
+      "xor": {
+        "arithmetic": 40,
+        "fixed_issue_floor": 1,
+        "valu": 5
+      }
+    },
+    "by_round": {
+      "0": {
+        "arithmetic": 200,
+        "fixed_issue_floor": 5,
+        "valu": 25
+      },
+      "1": {
+        "arithmetic": 184,
+        "fixed_issue_floor": 4,
+        "flow": 1,
+        "valu": 23
+      },
+      "setup-or-final": {
+        "alu": 10,
+        "arithmetic": 154,
+        "fixed_issue_floor": 11,
+        "flow": 11,
+        "load": 13,
+        "store": 2,
+        "valu": 18
+      }
+    },
+    "cycles": 27,
+    "instruction_digest": "298e844fa63249a6fa7162365b348ea47ae472949fe690f1f09f48cbfa044570",
+    "issued": {
+      "alu": 10,
+      "arithmetic": 538,
+      "fixed_issue_floor": 12,
+      "flow": 12,
+      "load": 13,
+      "store": 2,
+      "valu": 66
+    },
+    "native_bound": 27,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": 0.0385516,
+    "ordered_ssa_digest": "64c1ae5715b3e07705ac814f5e2d5b90e4698c97b0059ea87d3df2be5cadb687",
+    "portfolio": null,
+    "replay": {
+      "cycles": 27,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs",
+      "samples": [
+        {
+          "cycles": 27,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 27,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 27,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 27,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 16,
+      "forest_height": 3,
+      "rounds": 2,
+      "values_only": true
+    }
+  },
+  "control-short-original": {
+    "branch_fmas_by_round": {},
+    "branch_roles": {
+      "valu/&": 2
+    },
+    "by_phase": {
+      "branch": {
+        "arithmetic": 16,
+        "fixed_issue_floor": 1,
+        "valu": 2
+      },
+      "hash": {
+        "arithmetic": 320,
+        "fixed_issue_floor": 7,
+        "valu": 40
+      },
+      "init": {
+        "alu": 3,
+        "arithmetic": 107,
+        "fixed_issue_floor": 10,
+        "flow": 10,
+        "load": 11,
+        "valu": 13
+      },
+      "load_data": {
+        "alu": 2,
+        "arithmetic": 18,
+        "fixed_issue_floor": 1,
+        "flow": 1,
+        "load": 2,
+        "valu": 2
+      },
+      "store_data": {
+        "alu": 2,
+        "arithmetic": 18,
+        "fixed_issue_floor": 1,
+        "store": 2,
+        "valu": 2
+      },
+      "tree_access": {
+        "arithmetic": 8,
+        "fixed_issue_floor": 1,
+        "flow": 1,
+        "valu": 1
+      },
+      "valu_selection_init": {
+        "alu": 4,
+        "arithmetic": 36,
+        "fixed_issue_floor": 1,
+        "valu": 4
+      },
+      "xor": {
+        "arithmetic": 32,
+        "fixed_issue_floor": 1,
+        "valu": 4
+      }
+    },
+    "by_round": {
+      "0": {
+        "arithmetic": 192,
+        "fixed_issue_floor": 4,
+        "valu": 24
+      },
+      "1": {
+        "arithmetic": 184,
+        "fixed_issue_floor": 4,
+        "flow": 1,
+        "valu": 23
+      },
+      "setup-or-final": {
+        "alu": 11,
+        "arithmetic": 179,
+        "fixed_issue_floor": 11,
+        "flow": 11,
+        "load": 13,
+        "store": 2,
+        "valu": 21
+      }
+    },
+    "cycles": 28,
+    "instruction_digest": "64d80dc0e6ce37f87df4e654ef89014ba1e33809ca094d48bcfc675c51fe4e8c",
+    "issued": {
+      "alu": 11,
+      "arithmetic": 555,
+      "fixed_issue_floor": 12,
+      "flow": 12,
+      "load": 13,
+      "store": 2,
+      "valu": 68
+    },
+    "native_bound": 28,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": 0.0475998,
+    "ordered_ssa_digest": "7bde40786918d78522091da9e3779a087507cd08e24c70ec069571784089f9e4",
+    "portfolio": null,
+    "replay": {
+      "cycles": 28,
+      "dataflow": "  PROVED - final stored words match the SSA program for all inputs",
+      "samples": [
+        {
+          "cycles": 28,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 28,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 28,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 28,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 16,
+      "forest_height": 3,
+      "rounds": 2,
+      "values_only": true
+    }
+  },
+  "pressure-api-full": {
+    "branch_fmas_by_round": {
+      "2": 2,
+      "8": 32,
+      "9": 32
+    },
+    "branch_roles": {
+      "alu/&": 848,
+      "flow/vselect": 68,
+      "valu/&": 342,
+      "valu/multiply_add": 66
+    },
+    "by_phase": {
+      "branch": {
+        "alu": 848,
+        "arithmetic": 4112,
+        "fixed_issue_floor": 71,
+        "flow": 68,
+        "valu": 408
+      },
+      "hash": {
+        "alu": 5552,
+        "arithmetic": 40704,
+        "fixed_issue_floor": 733,
+        "valu": 4394
+      },
+      "init": {
+        "alu": 16,
+        "arithmetic": 136,
+        "fixed_issue_floor": 8,
+        "flow": 4,
+        "load": 15,
+        "valu": 15
+      },
+      "load_data": {
+        "alu": 338,
+        "arithmetic": 338,
+        "fixed_issue_floor": 35,
+        "flow": 5,
+        "load": 69,
+        "store": 31
+      },
+      "store_data": {
+        "alu": 304,
+        "arithmetic": 512,
+        "fixed_issue_floor": 26,
+        "store": 32,
+        "valu": 26
+      },
+      "tree_access": {
+        "alu": 2536,
+        "arithmetic": 4760,
+        "fixed_issue_floor": 787,
+        "flow": 734,
+        "load": 1574,
+        "store": 1024,
+        "valu": 278
+      },
+      "unattributed": {
+        "arithmetic": 8,
+        "fixed_issue_floor": 1,
+        "flow": 1,
+        "load": 1,
+        "valu": 1
+      },
+      "valu_selection_init": {
+        "alu": 7,
+        "arithmetic": 63,
+        "fixed_issue_floor": 2,
+        "valu": 7
+      },
+      "xor": {
+        "alu": 930,
+        "arithmetic": 2226,
+        "fixed_issue_floor": 96,
+        "flow": 32,
+        "load": 12,
+        "store": 192,
+        "valu": 162
+      }
+    },
+    "by_round": {
+      "0": {
+        "alu": 720,
+        "arithmetic": 3080,
+        "fixed_issue_floor": 60,
+        "valu": 295
+      },
+      "1": {
+        "alu": 600,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 52,
+        "flow": 36,
+        "valu": 309
+      },
+      "10": {
+        "alu": 712,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 128,
+        "load": 256,
+        "valu": 295
+      },
+      "11": {
+        "alu": 600,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 52,
+        "valu": 309
+      },
+      "12": {
+        "alu": 752,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 63,
+        "flow": 32,
+        "valu": 290
+      },
+      "13": {
+        "alu": 880,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 274
+      },
+      "14": {
+        "alu": 632,
+        "arithmetic": 3328,
+        "fixed_issue_floor": 128,
+        "flow": 96,
+        "load": 256,
+        "valu": 337
+      },
+      "15": {
+        "alu": 784,
+        "arithmetic": 2560,
+        "fixed_issue_floor": 66,
+        "flow": 64,
+        "valu": 222
+      },
+      "2": {
+        "alu": 392,
+        "arithmetic": 3088,
+        "fixed_issue_floor": 96,
+        "flow": 96,
+        "valu": 337
+      },
+      "3": {
+        "alu": 596,
+        "arithmetic": 3364,
+        "fixed_issue_floor": 128,
+        "flow": 93,
+        "load": 256,
+        "valu": 346
+      },
+      "4": {
+        "alu": 592,
+        "arithmetic": 3072,
+        "fixed_issue_floor": 64,
+        "flow": 64,
+        "valu": 310
+      },
+      "5": {
+        "alu": 587,
+        "arithmetic": 3611,
+        "fixed_issue_floor": 130,
+        "flow": 33,
+        "load": 259,
+        "valu": 378
+      },
+      "6": {
+        "alu": 602,
+        "arithmetic": 3250,
+        "fixed_issue_floor": 96,
+        "flow": 32,
+        "load": 12,
+        "store": 192,
+        "valu": 331
+      },
+      "7": {
+        "alu": 187,
+        "arithmetic": 3107,
+        "fixed_issue_floor": 512,
+        "flow": 96,
+        "load": 32,
+        "store": 1024,
+        "valu": 365
+      },
+      "8": {
+        "alu": 566,
+        "arithmetic": 4398,
+        "fixed_issue_floor": 130,
+        "flow": 64,
+        "load": 259,
+        "valu": 479
+      },
+      "9": {
+        "alu": 664,
+        "arithmetic": 3584,
+        "fixed_issue_floor": 128,
+        "flow": 32,
+        "load": 256,
+        "valu": 365
+      },
+      "setup-or-final": {
+        "alu": 665,
+        "arithmetic": 1057,
+        "fixed_issue_floor": 56,
+        "flow": 10,
+        "load": 85,
+        "store": 63,
+        "valu": 49
+      }
+    },
+    "cycles": 886,
+    "instruction_digest": "426105be4705ddc3b7eb3a0de7efc56191f010d99cdb926d12c9151b7cdf2823",
+    "issued": {
+      "alu": 10531,
+      "arithmetic": 52859,
+      "fixed_issue_floor": 882,
+      "flow": 844,
+      "load": 1671,
+      "store": 1279,
+      "valu": 5291
+    },
+    "native_bound": 879,
+    "native_bound_scope": "emission",
+    "native_deterministic_work": null,
+    "ordered_ssa_digest": "177e97ad9b8ae43d527d5658e943fa8abea4e879b9d60fb422cd1c2603cd8e3a",
+    "portfolio": null,
+    "replay": {
+      "cycles": 886,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 886,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 886,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 886,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 886,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "shape": {
+      "batch_size": 256,
+      "forest_height": 10,
+      "rounds": 16,
+      "values_only": true
+    }
+  }
+}

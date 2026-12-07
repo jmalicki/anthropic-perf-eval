@@ -1,0 +1,214 @@
+[
+  {
+    "seed": 123,
+    "header": 8,
+    "issued_pointer_payload": {
+      "7": 192,
+      "6": 32
+    },
+    "pointer_bearing_child_winners": 32,
+    "pointer_bearing_pointer_winners": 64,
+    "both": 0,
+    "writers": {
+      "child": {
+        "vstore": 32,
+        "store": 32
+      },
+      "pointer": {
+        "vstore": 32,
+        "store": 32
+      }
+    },
+    "words": {
+      "child": {
+        "vstore": 32,
+        "store": 32
+      },
+      "pointer": {
+        "vstore": 32,
+        "store": 32
+      }
+    },
+    "reload_ticks": {
+      "child": [
+        752,
+        761,
+        769,
+        778,
+        793,
+        802,
+        809,
+        825
+      ],
+      "pointer": [
+        814,
+        829,
+        846,
+        856,
+        873,
+        883,
+        902,
+        910
+      ]
+    }
+  },
+  {
+    "seed": 9241,
+    "header": 8,
+    "issued_pointer_payload": {
+      "7": 192,
+      "6": 32
+    },
+    "pointer_bearing_child_winners": 32,
+    "pointer_bearing_pointer_winners": 64,
+    "both": 0,
+    "writers": {
+      "child": {
+        "vstore": 32,
+        "store": 32
+      },
+      "pointer": {
+        "vstore": 32,
+        "store": 32
+      }
+    },
+    "words": {
+      "child": {
+        "vstore": 32,
+        "store": 32
+      },
+      "pointer": {
+        "vstore": 32,
+        "store": 32
+      }
+    },
+    "reload_ticks": {
+      "child": [
+        752,
+        761,
+        769,
+        778,
+        793,
+        802,
+        809,
+        825
+      ],
+      "pointer": [
+        814,
+        829,
+        846,
+        856,
+        873,
+        883,
+        902,
+        910
+      ]
+    }
+  },
+  {
+    "seed": 123,
+    "header": 7,
+    "issued_pointer_payload": {
+      "7": 192,
+      "6": 32
+    },
+    "pointer_bearing_child_winners": 32,
+    "pointer_bearing_pointer_winners": 64,
+    "both": 0,
+    "writers": {
+      "child": {
+        "vstore": 32,
+        "store": 32
+      },
+      "pointer": {
+        "vstore": 32,
+        "store": 32
+      }
+    },
+    "words": {
+      "child": {
+        "vstore": 32,
+        "store": 32
+      },
+      "pointer": {
+        "vstore": 32,
+        "store": 32
+      }
+    },
+    "reload_ticks": {
+      "child": [
+        752,
+        761,
+        769,
+        778,
+        793,
+        802,
+        809,
+        825
+      ],
+      "pointer": [
+        814,
+        829,
+        846,
+        856,
+        873,
+        883,
+        902,
+        910
+      ]
+    }
+  },
+  {
+    "seed": 9241,
+    "header": 7,
+    "issued_pointer_payload": {
+      "7": 192,
+      "6": 32
+    },
+    "pointer_bearing_child_winners": 32,
+    "pointer_bearing_pointer_winners": 64,
+    "both": 0,
+    "writers": {
+      "child": {
+        "vstore": 32,
+        "store": 32
+      },
+      "pointer": {
+        "vstore": 32,
+        "store": 32
+      }
+    },
+    "words": {
+      "child": {
+        "vstore": 32,
+        "store": 32
+      },
+      "pointer": {
+        "vstore": 32,
+        "store": 32
+      }
+    },
+    "reload_ticks": {
+      "child": [
+        752,
+        761,
+        769,
+        778,
+        793,
+        802,
+        809,
+        825
+      ],
+      "pointer": [
+        814,
+        829,
+        846,
+        856,
+        873,
+        883,
+        902,
+        910
+      ]
+    }
+  }
+]

@@ -1,0 +1,162 @@
+{
+  "narrow": {
+    "problem/False": {
+      "alu": 32,
+      "cycles": 30,
+      "flow": 4,
+      "load": 5,
+      "store": 32,
+      "valu": 6
+    },
+    "problem/True": {
+      "alu": 32,
+      "cycles": 32,
+      "flow": 3,
+      "load": 10,
+      "store": 32,
+      "valu": 10
+    },
+    "upstream.tests.frozen_problem/False": {
+      "alu": 32,
+      "cycles": 30,
+      "flow": 4,
+      "load": 5,
+      "store": 32,
+      "valu": 6
+    },
+    "upstream.tests.frozen_problem/True": {
+      "alu": 32,
+      "cycles": 32,
+      "flow": 3,
+      "load": 10,
+      "store": 32,
+      "valu": 10
+    }
+  },
+  "source": {
+    "R7_store_pairs_tested": 1024,
+    "abis": {
+      "frozen": {
+        "active_bank_offsets": [
+          256,
+          272,
+          280,
+          288
+        ],
+        "adjacent_conflicts": 448,
+        "loaded_fields": 2048,
+        "not_refuted_fields": {},
+        "observed_payload_top_two": [
+          2
+        ],
+        "samples": 8
+      },
+      "local": {
+        "active_bank_offsets": [
+          256,
+          272,
+          280,
+          288
+        ],
+        "adjacent_conflicts": 448,
+        "loaded_fields": 2048,
+        "not_refuted_fields": {},
+        "observed_payload_top_two": [
+          2
+        ],
+        "samples": 8
+      }
+    },
+    "compiler_commit": "ae79f39fc32f9b5822d0f84e465d6028797af898",
+    "full_address_has_reload_dependency": 32,
+    "full_word_counterexample": {
+      "problem": [
+        {
+          "R8_address": 474,
+          "even_R8_address": 475,
+          "final_value": 3174097844,
+          "packed_payload_and_digit": 3042594569,
+          "routed_payload": 3042594569,
+          "tree_node_236": 0
+        },
+        {
+          "R8_address": 475,
+          "even_R8_address": 475,
+          "final_value": 203766189,
+          "packed_payload_and_digit": 3042594569,
+          "routed_payload": 895110921,
+          "tree_node_236": 2147483648
+        }
+      ],
+      "upstream.tests.frozen_problem": [
+        {
+          "R8_address": 473,
+          "even_R8_address": 474,
+          "final_value": 3174097844,
+          "packed_payload_and_digit": 3042594569,
+          "routed_payload": 3042594569,
+          "tree_node_236": 0
+        },
+        {
+          "R8_address": 474,
+          "even_R8_address": 474,
+          "final_value": 203766189,
+          "packed_payload_and_digit": 3042594569,
+          "routed_payload": 895110921,
+          "tree_node_236": 2147483648
+        }
+      ]
+    },
+    "groups": 32,
+    "kernel_sha256": "772aca7cc1426869aa4c49f37277aeca5dcbe6d212abb94c0d0c5dcce2ee589a",
+    "plan_sha256": "1427d4601aa2dcbdc7402e5b2015b4fa6ae981a1bbec1887511d9a3f65f2a191",
+    "rank_support": {
+      "example_witnesses": {
+        "0": 37,
+        "1": 8,
+        "126": 232,
+        "127": 137
+      },
+      "largest_witness_value": 649,
+      "minimum_bits_without_side_information": 37,
+      "pair_states": 137438953472,
+      "payload_values_per_path": 1073741824,
+      "reachable_paths": 128
+    },
+    "source_sha256": "570fc444bdcb4525f70d55f2a1eeab62ce66e75ceae71f0536091045a1afe93a",
+    "source_staging": {
+      "frozen": {
+        "existing_scalar_xors": 128,
+        "rows": 32,
+        "stage_vstores": 28
+      },
+      "local": {
+        "existing_scalar_xors": 128,
+        "rows": 32,
+        "stage_vstores": 28
+      }
+    }
+  },
+  "wide": {
+    "problem": {
+      "cycles_given_inputs": 31,
+      "disposable_backing_words": 128,
+      "downstream_tree_loads": 8,
+      "flow": 3,
+      "prepacked_input_words": 256,
+      "rejected_unit_pitch": true,
+      "scalar_reloads": 16,
+      "wide_stores": 32
+    },
+    "upstream.tests.frozen_problem": {
+      "cycles_given_inputs": 31,
+      "disposable_backing_words": 128,
+      "downstream_tree_loads": 8,
+      "flow": 3,
+      "prepacked_input_words": 256,
+      "rejected_unit_pitch": true,
+      "scalar_reloads": 16,
+      "wide_stores": 32
+    }
+  }
+}
