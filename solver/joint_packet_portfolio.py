@@ -8,11 +8,12 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from problem import SLOT_LIMITS, VLEN
+from problem import HASH_STAGES, SLOT_LIMITS, VLEN
 from scripts.address_forms_producer import match_sites
 from scripts.inspect_schedule import Schedule
 from scripts.research.ssa_slot_cut import IssuedGraph
-from solver.count_bounds.record_layouts import _visited_accesses, verify_shape
+from solver.count_bounds.leased_records import inventory
+from solver.count_bounds.record_layouts import verify_shape
 
 ENGINES = ("alu", "valu", "flow", "load", "store")
 PORTS = (*ENGINES, "lanes")
@@ -101,12 +102,11 @@ def covers(source):
 
 def record_chain_sites(source):
     """Match actual hash inputs and mirrored parent-to-child coordinate uses."""
-    visits = _visited_accesses(source)
     groups = source["run_options"]["batch_size"] // VLEN
-    defs, indices = {}, {}
+    _, _, _, (_, _, _, _, _, _, address, _, _, _) = inventory(source, stored_child=True)
+    defs, indices, hashes, consumers = {}, {}, {}, {}
     addresses = defaultdict(list)
-    loads = defaultdict(set)
-    cached = set()
+    loads = defaultdict(dict)
     for op in source["ssa_ops"]:
         props = region(op)
         site = props.get("round"), props.get("depth"), props.get("group")
@@ -119,18 +119,13 @@ def record_chain_sites(source):
             if op["opcode"] == "-" and dest and dest.endswith("_v"):
                 addresses[site].append((dest, operands))
             if op["opcode"] == "load" and len(operands) == 1:
-                loads[site].add(operands[0])
-        if name.startswith("tree_access:") and name != "tree_access:gather":
-            cached.add(site)
+                loads[site].setdefault(operands[0], []).append(dest)
+        if name == "hash" and dest:
+            hashes[site] = dest
+        if name == "node_xor" and all(type(value) is int for value in site):
+            consumers[site] = op
         if name == "index_step" and op["opcode"] == "multiply_add":
             indices[site] = dest, operands
-
-    address_inputs = {}
-    for site, roots in addresses.items():
-        for dest, operands in roots:
-            lanes = source["vector_group_lanes"].get(dest[1:-2], ())
-            if len(lanes) == VLEN and {f"v{lane}_s" for lane in lanes} == loads[site]:
-                address_inputs[site] = operands
 
     def broadcast_literal(value, literal):
         op = defs.get(value, {})
@@ -140,16 +135,55 @@ def record_chain_sites(source):
         scalar = defs.get(operands[0], {})
         return scalar.get("opcode") in {"const", "const_choice"} and scalar.get("srcs") == [{"Imm": literal}]
 
-    transitions = set()
-    for rnd, depth in visits:
-        if depth == 0 or (rnd - 1, depth - 1) not in visits:
+    def lane_names(word):
+        if not word.endswith("_v"):
+            return ()
+        return tuple(f"v{lane}_s" for lane in source["vector_group_lanes"].get(word[1:-2], ()))
+
+    def vreg(word):
+        return int(word[1:-2]), "vector" if word.endswith("_v") else "scalar"
+
+    visits, cached, transitions = defaultdict(set), defaultdict(set), defaultdict(set)
+    for (rnd, depth, group), op in consumers.items():
+        parts = Schedule.operand_names(op)
+        if not depth or op["opcode"] != "^" or len(parts) != 2 or parts[0] == parts[1]:
             continue
-        for group in range(groups):
-            previous = rnd - 1, depth - 1, group
+        # The state input belongs to the same item group and immediately
+        # preceding visit. Earlier traversal wraps cannot be record successors.
+        previous = rnd - 1, depth - 1, group
+        if parts[0] != hashes.get(previous):
+            continue
+        payload = defs.get(parts[1], {})
+        props = region(payload)
+        kind = props.get("kind", "")
+        if (props.get("round"), props.get("depth"), props.get("group")) != (rnd, depth, group):
+            continue
+        visit = rnd, depth
+        if kind.startswith("tree_access:") and kind != "tree_access:gather":
+            if payload.get("opcode") in {"select_choice", "vselect"}:
+                visits[visit].add(group)
+                cached[visit].add(group)
+            continue
+        if kind != "tree_access:gather" or payload.get("opcode") != "^":
+            continue
+        fields = Schedule.operand_names(payload)
+        if len(fields) != 2 or not broadcast_literal(fields[1], HASH_STAGES[-1][1]):
+            continue
+        slot = rnd, depth, group
+        load_sources = loads[slot]
+        for dest, operands in addresses[slot]:
+            if len(operands) != 2 or address(vreg(operands[0])) != (4, (1 << (depth + 1)) - 2):
+                continue
+            lane_loads = lane_names(dest)
+            if len(lane_loads) != VLEN or set(lane_loads) != load_sources.keys():
+                continue
+            values = [load_sources[lane] for lane in lane_loads]
+            if any(len(value) != 1 for value in values) or tuple(v[0] for v in values) != lane_names(fields[0]):
+                continue
+            visits[visit].add(group)
             dest, args = indices.get(previous, (None, ()))
-            operands = address_inputs.get((rnd, depth, group), ())
-            if len(args) != 3 or len(operands) != 2 or dest != operands[1] or not broadcast_literal(args[1], 2):
-                break
+            if len(args) != 3 or dest != operands[1] or not broadcast_literal(args[1], 2):
+                continue
             bit = defs.get(args[2], {})
             bit_site = region(bit)
             bit_args = Schedule.operand_names(bit)
@@ -157,20 +191,24 @@ def record_chain_sites(source):
                 bit.get("opcode") != "&"
                 or (bit_site.get("round"), bit_site.get("depth"), bit_site.get("group")) != previous
                 or len(bit_args) != 2
+                or bit_args[0] != hashes.get(previous)
                 or not broadcast_literal(bit_args[1], 1)
             ):
-                break
-            if (ancestor := indices.get((rnd - 2, depth - 2, group))) and ancestor[0] != args[0]:
-                break
-        else:
-            transitions.add((rnd, depth))
+                continue
+            ancestor = indices.get((rnd - 2, depth - 2, group))
+            if ancestor is not None and ancestor[0] == args[0]:
+                transitions[visit].add(group)
 
-    boundaries = {
-        depth
-        for rnd, depth in visits
-        if (rnd + 1, depth + 1) in transitions and all((rnd, depth, g) in cached for g in range(groups))
-    }
-    return visits, transitions, boundaries
+    all_groups = set(range(groups))
+    required = {(r, d) for r, d, _ in consumers if d}
+    # Every visit to a physical depth must agree on all group payloads,
+    # including later traversals through the same table.
+    matched = {site for site, users in visits.items() if users == all_groups}
+    incomplete_depths = {d for _, d in required - matched}
+    matched = {(r, d) for r, d in matched if d not in incomplete_depths}
+    successors = {site for site, users in transitions.items() if users == all_groups and site in matched}
+    boundaries = {d for r, d in matched if (r + 1, d + 1) in successors and cached[r, d] == all_groups}
+    return matched, successors, boundaries
 
 
 def record_chain_layouts(options, source):

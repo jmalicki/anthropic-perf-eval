@@ -273,25 +273,47 @@ def test_joint_packets_derive_its_own_address_choices(options):
         args_to_build_kwargs(**options, auto_joint_packet_portfolio=True, address_forms={"r3.g0": "b"})
 
 
-def test_record_chain_requires_the_actual_address_coordinate(options, tmp_path):
+@pytest.mark.parametrize(
+    ("kind", "rnd", "opcode", "corrupt"),
+    [
+        ("tree_access:gather", 4, "-", "swap-address"),
+        ("tree_access:gather", 4, "-", "wrong-bias"),
+        ("node_xor", 4, "^", "duplicate-state"),
+        ("node_xor", 4, "^", "duplicate-payload"),
+        ("index_step", 3, "&", "wrong-bit-input"),
+        ("index_step", 3, "multiply_add", "wrong-parent"),
+        ("tree_access:gather", 4, "^", "wrong-mask"),
+        ("tree_access:gather", 4, "^", "swap-loaded-lanes"),
+    ],
+)
+def test_record_chain_requires_actual_coordinate_and_payload(options, tmp_path, kind, rnd, opcode, corrupt):
     from solver.joint_packet_portfolio import place, record_chain_layouts
 
     native = args_to_build_kwargs(**options, use_git_sha=False, forest_height=6, batch_size=64, rounds=7)
     _, source, _ = place(native, tmp_path, emit_only=True)
     assert list(record_chain_layouts(native, source))
-    address = next(
+    op = next(
         op
         for op in source["ssa_ops"]
         if (region := op.get("region"))
-        and region["kind"] == "tree_access:gather"
-        and region["round"] == 4
+        and region["kind"] == kind
+        and region["round"] == rnd
         and region.get("group") == 0
-        and op["opcode"] == "-"
+        and op["opcode"] == opcode
     )
-    first, second = address["srcs"]
-    # Shape, region labels and the existing dependency metadata still match.
-    # The actual gathered lane addresses no longer use the required recurrence.
-    address["srcs"] = [second, first]
+    # Keep shape, region labels and dependency metadata unchanged.
+    args = op["srcs"]
+    if corrupt == "swap-address":
+        args[0], args[1] = args[1], args[0]
+    elif corrupt in {"wrong-bias", "duplicate-payload", "wrong-bit-input", "wrong-parent"}:
+        args[0] = args[1]
+    elif corrupt == "duplicate-state":
+        args[1] = args[0]
+    elif corrupt == "wrong-mask":
+        args[1] = args[0]
+    else:
+        lanes = source["vector_group_lanes"][str(args[0]["VReg"]["id"])]
+        lanes[0], lanes[1] = lanes[1], lanes[0]
     assert not list(record_chain_layouts(native, source))
 
 
