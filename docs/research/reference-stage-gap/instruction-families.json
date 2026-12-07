@@ -1,0 +1,3005 @@
+{
+  "861": {
+    "samples": [
+      {
+        "address_by_round": {
+          "10": 256,
+          "14": 224,
+          "3": 256,
+          "5": 256,
+          "9": 256
+        },
+        "address_families": [
+          {
+            "engine": "valu",
+            "inputs": [
+              "-",
+              "+",
+              "&"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "10"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "vselect"
+            ],
+            "lanes": 224,
+            "opcode": "multiply_add",
+            "round": "14"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "vselect",
+              "vload from store"
+            ],
+            "lanes": 36,
+            "opcode": "-",
+            "round": "9"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "vselect",
+              "vload from vstore"
+            ],
+            "lanes": 36,
+            "opcode": "-",
+            "round": "9"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "vload from store"
+            ],
+            "lanes": 92,
+            "opcode": "-",
+            "round": "9"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "vload from vstore"
+            ],
+            "lanes": 92,
+            "opcode": "-",
+            "round": "9"
+          }
+        ],
+        "arithmetic_lanes": 51499,
+        "changed_header_or_tree_words": 518,
+        "cycles": 861,
+        "direct_producer_issues": [
+          {
+            "distinct_issues": 95,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "10",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "10",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 39,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "10",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 28,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 189,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "14",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 28,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 53,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 53,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 0,
+            "round": "9",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 1,
+            "round": "9",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 1,
+            "round": "9",
+            "source": "vload from vstore"
+          }
+        ],
+        "reloaded_operands": [
+          {
+            "distinct_load_issues": 32,
+            "distinct_store_issues": 128,
+            "opcode": "-",
+            "operand": 1,
+            "payload_sources": {
+              "vload from vstore": 128
+            },
+            "round": "9",
+            "writer": "store"
+          },
+          {
+            "distinct_load_issues": 32,
+            "distinct_store_issues": 128,
+            "opcode": "-",
+            "operand": 1,
+            "payload_sources": {
+              "vload from vstore": 128
+            },
+            "round": "9",
+            "writer": "vstore"
+          }
+        ],
+        "roles": {
+          "broadcast": 48,
+          "constant/setup": 244,
+          "dead": 15,
+          "dispatch key": 16,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 1248,
+          "node xor": 4096,
+          "parity": 3580,
+          "select/route": 12,
+          "tree preprocessing": 512
+        },
+        "seed": 123,
+        "slots": {
+          "alu": 10307,
+          "flow": 849,
+          "load": 1684,
+          "store": 1434,
+          "valu": 5149
+        }
+      },
+      {
+        "address_by_round": {
+          "10": 256,
+          "14": 224,
+          "3": 256,
+          "5": 256,
+          "9": 256
+        },
+        "address_families": [
+          {
+            "engine": "valu",
+            "inputs": [
+              "-",
+              "+",
+              "&"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "10"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "vselect"
+            ],
+            "lanes": 224,
+            "opcode": "multiply_add",
+            "round": "14"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "vselect",
+              "vload from store"
+            ],
+            "lanes": 36,
+            "opcode": "-",
+            "round": "9"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "vselect",
+              "vload from vstore"
+            ],
+            "lanes": 36,
+            "opcode": "-",
+            "round": "9"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "vload from store"
+            ],
+            "lanes": 92,
+            "opcode": "-",
+            "round": "9"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "vload from vstore"
+            ],
+            "lanes": 92,
+            "opcode": "-",
+            "round": "9"
+          }
+        ],
+        "arithmetic_lanes": 51499,
+        "changed_header_or_tree_words": 518,
+        "cycles": 861,
+        "direct_producer_issues": [
+          {
+            "distinct_issues": 95,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "10",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "10",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 39,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "10",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 28,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 189,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "14",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 28,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 53,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 53,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 0,
+            "round": "9",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 1,
+            "round": "9",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 1,
+            "round": "9",
+            "source": "vload from vstore"
+          }
+        ],
+        "reloaded_operands": [
+          {
+            "distinct_load_issues": 32,
+            "distinct_store_issues": 128,
+            "opcode": "-",
+            "operand": 1,
+            "payload_sources": {
+              "vload from vstore": 128
+            },
+            "round": "9",
+            "writer": "store"
+          },
+          {
+            "distinct_load_issues": 32,
+            "distinct_store_issues": 128,
+            "opcode": "-",
+            "operand": 1,
+            "payload_sources": {
+              "vload from vstore": 128
+            },
+            "round": "9",
+            "writer": "vstore"
+          }
+        ],
+        "roles": {
+          "broadcast": 48,
+          "constant/setup": 241,
+          "dead": 19,
+          "dispatch key": 16,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 1248,
+          "node xor": 4096,
+          "parity": 3580,
+          "select/route": 12,
+          "tree preprocessing": 511
+        },
+        "seed": 9241,
+        "slots": {
+          "alu": 10307,
+          "flow": 849,
+          "load": 1684,
+          "store": 1434,
+          "valu": 5149
+        }
+      }
+    ],
+    "sha256": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4"
+  },
+  "864": {
+    "samples": [
+      {
+        "address_by_round": {
+          "10": 256,
+          "14": 256,
+          "3": 256,
+          "5": 256,
+          "7": 256,
+          "9": 256
+        },
+        "address_families": [
+          {
+            "engine": "valu",
+            "inputs": [
+              "-",
+              "+",
+              "&"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "10"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "14"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "vload from store",
+              "vload from store"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "7"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "vselect",
+              "multiply_add"
+            ],
+            "lanes": 136,
+            "opcode": "-",
+            "round": "9"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "multiply_add"
+            ],
+            "lanes": 120,
+            "opcode": "-",
+            "round": "9"
+          }
+        ],
+        "arithmetic_lanes": 51665,
+        "changed_header_or_tree_words": 518,
+        "cycles": 864,
+        "direct_producer_issues": [
+          {
+            "distinct_issues": 151,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "10",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "10",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 81,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "10",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 109,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "14",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 74,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 81,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "7",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "7",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "7",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 0,
+            "round": "9",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 1,
+            "round": "9",
+            "source": "multiply_add"
+          }
+        ],
+        "reloaded_operands": [
+          {
+            "distinct_load_issues": 1,
+            "distinct_store_issues": 8,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "payload_sources": {
+              "%": 256
+            },
+            "round": "7",
+            "writer": "store"
+          },
+          {
+            "distinct_load_issues": 32,
+            "distinct_store_issues": 256,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "payload_sources": {
+              "vload from vstore": 256
+            },
+            "round": "7",
+            "writer": "store"
+          }
+        ],
+        "roles": {
+          "broadcast": 48,
+          "constant/setup": 158,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 1536,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 515
+        },
+        "seed": 123,
+        "slots": {
+          "alu": 10321,
+          "flow": 851,
+          "load": 1688,
+          "store": 530,
+          "valu": 5168
+        }
+      },
+      {
+        "address_by_round": {
+          "10": 256,
+          "14": 256,
+          "3": 256,
+          "5": 256,
+          "7": 256,
+          "9": 256
+        },
+        "address_families": [
+          {
+            "engine": "valu",
+            "inputs": [
+              "-",
+              "+",
+              "&"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "10"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "14"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "|",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "vload from store",
+              "vload from store"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "7"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "vselect",
+              "multiply_add"
+            ],
+            "lanes": 136,
+            "opcode": "-",
+            "round": "9"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "multiply_add"
+            ],
+            "lanes": 120,
+            "opcode": "-",
+            "round": "9"
+          }
+        ],
+        "arithmetic_lanes": 51665,
+        "changed_header_or_tree_words": 518,
+        "cycles": 864,
+        "direct_producer_issues": [
+          {
+            "distinct_issues": 151,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "10",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "10",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 81,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "10",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 109,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "14",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 74,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 81,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "7",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "7",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "7",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 0,
+            "round": "9",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 1,
+            "round": "9",
+            "source": "multiply_add"
+          }
+        ],
+        "reloaded_operands": [
+          {
+            "distinct_load_issues": 1,
+            "distinct_store_issues": 8,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "payload_sources": {
+              "%": 256
+            },
+            "round": "7",
+            "writer": "store"
+          },
+          {
+            "distinct_load_issues": 32,
+            "distinct_store_issues": 256,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "payload_sources": {
+              "vload from vstore": 256
+            },
+            "round": "7",
+            "writer": "store"
+          }
+        ],
+        "roles": {
+          "broadcast": 48,
+          "constant/setup": 158,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 1536,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 515
+        },
+        "seed": 9241,
+        "slots": {
+          "alu": 10321,
+          "flow": 851,
+          "load": 1688,
+          "store": 530,
+          "valu": 5168
+        }
+      }
+    ],
+    "sha256": "3f4cc919d7c5b05d105b5e41ba2ea3502020a03ec1318388a1138718abf2d4f1"
+  },
+  "865": {
+    "samples": [
+      {
+        "address_by_round": {
+          "10": 256,
+          "14": 256,
+          "3": 256,
+          "5": 256,
+          "7": 256,
+          "9": 256
+        },
+        "address_families": [
+          {
+            "engine": "valu",
+            "inputs": [
+              "-",
+              "+",
+              "%"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "10"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "|",
+              "vselect",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "14"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "|",
+              "vselect",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "|",
+              "vselect",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "+",
+              "vload from store"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "7"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "-",
+            "round": "9"
+          }
+        ],
+        "arithmetic_lanes": 51704,
+        "changed_header_or_tree_words": 512,
+        "cycles": 865,
+        "direct_producer_issues": [
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "10",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "10",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "10",
+            "source": "%"
+          },
+          {
+            "distinct_issues": 256,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "14",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 256,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 256,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "7",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "7",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "7",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 0,
+            "round": "9",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 1,
+            "round": "9",
+            "source": "multiply_add"
+          }
+        ],
+        "reloaded_operands": [
+          {
+            "distinct_load_issues": 32,
+            "distinct_store_issues": 256,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "payload_sources": {
+              "vload from vstore": 256
+            },
+            "round": "7",
+            "writer": "store"
+          }
+        ],
+        "roles": {
+          "broadcast": 40,
+          "constant/setup": 209,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 1536,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 511
+        },
+        "seed": 123,
+        "slots": {
+          "alu": 10328,
+          "flow": 850,
+          "load": 1680,
+          "store": 474,
+          "valu": 5172
+        }
+      },
+      {
+        "address_by_round": {
+          "10": 256,
+          "14": 256,
+          "3": 256,
+          "5": 256,
+          "7": 256,
+          "9": 256
+        },
+        "address_families": [
+          {
+            "engine": "valu",
+            "inputs": [
+              "-",
+              "+",
+              "%"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "10"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "|",
+              "vselect",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "14"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "|",
+              "vselect",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "|",
+              "vselect",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "+",
+              "vload from store"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "7"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "-",
+            "round": "9"
+          }
+        ],
+        "arithmetic_lanes": 51704,
+        "changed_header_or_tree_words": 512,
+        "cycles": 865,
+        "direct_producer_issues": [
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "10",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "10",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "10",
+            "source": "%"
+          },
+          {
+            "distinct_issues": 256,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "14",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 256,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 256,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "|"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "7",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "7",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "7",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 0,
+            "round": "9",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 1,
+            "round": "9",
+            "source": "multiply_add"
+          }
+        ],
+        "reloaded_operands": [
+          {
+            "distinct_load_issues": 32,
+            "distinct_store_issues": 256,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "payload_sources": {
+              "vload from vstore": 256
+            },
+            "round": "7",
+            "writer": "store"
+          }
+        ],
+        "roles": {
+          "broadcast": 40,
+          "constant/setup": 209,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 1536,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 511
+        },
+        "seed": 9241,
+        "slots": {
+          "alu": 10328,
+          "flow": 850,
+          "load": 1680,
+          "store": 474,
+          "valu": 5172
+        }
+      }
+    ],
+    "sha256": "c7b31c595738d19b3e0e8ba1b91f7d226afcecd667f617615c807ab2c5401ea3"
+  },
+  "880": {
+    "samples": [
+      {
+        "address_by_round": {
+          "10": 256,
+          "14": 248,
+          "15": 3,
+          "3": 256,
+          "5": 472,
+          "8": 512,
+          "9": 256,
+          "None": 5
+        },
+        "address_families": [
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "+",
+              "&"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "10"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "+",
+              "vselect"
+            ],
+            "lanes": 248,
+            "opcode": "multiply_add",
+            "round": "14"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "&",
+              "+"
+            ],
+            "lanes": 3,
+            "opcode": "*",
+            "round": "15"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "+",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "vbroadcast",
+              "vselect"
+            ],
+            "lanes": 216,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vload from store",
+              "multiply_add"
+            ],
+            "lanes": 216,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vload from store",
+              "vselect"
+            ],
+            "lanes": 40,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "multiply_add",
+              "&"
+            ],
+            "lanes": 16,
+            "opcode": "-",
+            "round": "8"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "&"
+            ],
+            "lanes": 240,
+            "opcode": "-",
+            "round": "8"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vload from store",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "8"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "-",
+              "+",
+              "&"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "9"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "&",
+              "+"
+            ],
+            "lanes": 5,
+            "opcode": "*",
+            "round": "None"
+          }
+        ],
+        "arithmetic_lanes": 52330,
+        "changed_header_or_tree_words": 256,
+        "cycles": 880,
+        "direct_producer_issues": [
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "10",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "10",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 81,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "10",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 143,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "14",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "14",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 31,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "*",
+            "operand": 0,
+            "round": "15",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 3,
+            "opcode": "*",
+            "operand": 1,
+            "round": "15",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 95,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 69,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "vbroadcast"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 27,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 0,
+            "round": "8",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 74,
+            "opcode": "-",
+            "operand": 1,
+            "round": "8",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "8",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "8",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "8",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 46,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "9",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "9",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 95,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "9",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "*",
+            "operand": 0,
+            "round": "None",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 5,
+            "opcode": "*",
+            "operand": 1,
+            "round": "None",
+            "source": "+"
+          }
+        ],
+        "reloaded_operands": [
+          {
+            "distinct_load_issues": 1,
+            "distinct_store_issues": 8,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "payload_sources": {
+              "+": 256
+            },
+            "round": "5",
+            "writer": "store"
+          },
+          {
+            "distinct_load_issues": 2,
+            "distinct_store_issues": 4,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "payload_sources": {
+              "const": 256
+            },
+            "round": "8",
+            "writer": "store"
+          }
+        ],
+        "roles": {
+          "broadcast": 104,
+          "constant/setup": 146,
+          "hash": 40952,
+          "hash C5 repair": 1024,
+          "index/address": 2008,
+          "node xor": 4086,
+          "parity": 3600,
+          "select/route": 137,
+          "tree preprocessing": 273
+        },
+        "seed": 123,
+        "slots": {
+          "alu": 10418,
+          "flow": 843,
+          "load": 1724,
+          "store": 1591,
+          "valu": 5239
+        }
+      },
+      {
+        "address_by_round": {
+          "10": 256,
+          "14": 248,
+          "15": 2,
+          "3": 256,
+          "5": 472,
+          "8": 512,
+          "9": 256,
+          "None": 6
+        },
+        "address_families": [
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "+",
+              "&"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "10"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "+",
+              "vselect"
+            ],
+            "lanes": 248,
+            "opcode": "multiply_add",
+            "round": "14"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "&",
+              "+"
+            ],
+            "lanes": 2,
+            "opcode": "*",
+            "round": "15"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "+",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "vbroadcast",
+              "vselect"
+            ],
+            "lanes": 216,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vload from store",
+              "multiply_add"
+            ],
+            "lanes": 216,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vload from store",
+              "vselect"
+            ],
+            "lanes": 40,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "multiply_add",
+              "&"
+            ],
+            "lanes": 16,
+            "opcode": "-",
+            "round": "8"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "&"
+            ],
+            "lanes": 240,
+            "opcode": "-",
+            "round": "8"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vload from store",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "8"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "-",
+              "+",
+              "&"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "9"
+          },
+          {
+            "engine": "alu",
+            "inputs": [
+              "&",
+              "+"
+            ],
+            "lanes": 6,
+            "opcode": "*",
+            "round": "None"
+          }
+        ],
+        "arithmetic_lanes": 52330,
+        "changed_header_or_tree_words": 256,
+        "cycles": 880,
+        "direct_producer_issues": [
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "10",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "10",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 81,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "10",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 143,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "14",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "14",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 31,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "*",
+            "operand": 0,
+            "round": "15",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "*",
+            "operand": 1,
+            "round": "15",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 95,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 69,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "vbroadcast"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 27,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "-",
+            "operand": 0,
+            "round": "8",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 74,
+            "opcode": "-",
+            "operand": 1,
+            "round": "8",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "8",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "8",
+            "source": "vload from store"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "8",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 46,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "9",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "9",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 95,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "9",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "*",
+            "operand": 0,
+            "round": "None",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 6,
+            "opcode": "*",
+            "operand": 1,
+            "round": "None",
+            "source": "+"
+          }
+        ],
+        "reloaded_operands": [
+          {
+            "distinct_load_issues": 1,
+            "distinct_store_issues": 8,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "payload_sources": {
+              "+": 256
+            },
+            "round": "5",
+            "writer": "store"
+          },
+          {
+            "distinct_load_issues": 2,
+            "distinct_store_issues": 4,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "payload_sources": {
+              "const": 256
+            },
+            "round": "8",
+            "writer": "store"
+          }
+        ],
+        "roles": {
+          "broadcast": 104,
+          "constant/setup": 146,
+          "hash": 40952,
+          "hash C5 repair": 1024,
+          "index/address": 2008,
+          "node xor": 4086,
+          "parity": 3600,
+          "select/route": 137,
+          "tree preprocessing": 273
+        },
+        "seed": 9241,
+        "slots": {
+          "alu": 10418,
+          "flow": 843,
+          "load": 1724,
+          "store": 1591,
+          "valu": 5239
+        }
+      }
+    ],
+    "sha256": "40df13783044d0d9f41c58cf749978663383cef8e956a02171d736581c64cfb4"
+  },
+  "native": {
+    "samples": [
+      {
+        "address_by_round": {
+          "10": 256,
+          "14": 256,
+          "3": 272,
+          "5": 448,
+          "7": 512,
+          "9": 512
+        },
+        "address_families": [
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "+",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "10"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "-",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "14"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "-",
+              "vselect"
+            ],
+            "lanes": 240,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "-",
+              "vbroadcast"
+            ],
+            "lanes": 16,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "+",
+              "&"
+            ],
+            "lanes": 16,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "-",
+              "multiply_add"
+            ],
+            "lanes": 192,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vbroadcast",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "-",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "7"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vbroadcast",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "7"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "vbroadcast",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "9"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vbroadcast",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "9"
+          }
+        ],
+        "arithmetic_lanes": 52655,
+        "changed_header_or_tree_words": 0,
+        "cycles": 883,
+        "direct_producer_issues": [
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "10",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "10",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "10",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 102,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "14",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "14",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 51,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vbroadcast"
+          },
+          {
+            "distinct_issues": 30,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 38,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "vbroadcast"
+          },
+          {
+            "distinct_issues": 24,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 67,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "7",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "7",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "7",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "7",
+            "source": "vbroadcast"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "7",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "7",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 102,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "9",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "9",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "9",
+            "source": "vbroadcast"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "9",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "9",
+            "source": "vselect"
+          }
+        ],
+        "reloaded_operands": [],
+        "roles": {
+          "broadcast": 240,
+          "constant/setup": 240,
+          "dead": 29,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 2256,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 482
+        },
+        "seed": 123,
+        "slots": {
+          "alu": 10479,
+          "flow": 861,
+          "load": 1655,
+          "store": 95,
+          "valu": 5272
+        }
+      },
+      {
+        "address_by_round": {
+          "10": 256,
+          "14": 256,
+          "3": 272,
+          "5": 448,
+          "7": 512,
+          "9": 512
+        },
+        "address_families": [
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "+",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "10"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "-",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "14"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "-",
+              "vselect"
+            ],
+            "lanes": 240,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "-",
+              "vbroadcast"
+            ],
+            "lanes": 16,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "vselect",
+              "+",
+              "&"
+            ],
+            "lanes": 16,
+            "opcode": "multiply_add",
+            "round": "3"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "-",
+              "multiply_add"
+            ],
+            "lanes": 192,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vbroadcast",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "5"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "-",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "7"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vbroadcast",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "7"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "&",
+              "vbroadcast",
+              "multiply_add"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "9"
+          },
+          {
+            "engine": "valu",
+            "inputs": [
+              "multiply_add",
+              "vbroadcast",
+              "vselect"
+            ],
+            "lanes": 256,
+            "opcode": "multiply_add",
+            "round": "9"
+          }
+        ],
+        "arithmetic_lanes": 52655,
+        "changed_header_or_tree_words": 0,
+        "cycles": 883,
+        "direct_producer_issues": [
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "10",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "10",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "10",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 102,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "14",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "14",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "14",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 51,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "+"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "3",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vbroadcast"
+          },
+          {
+            "distinct_issues": 30,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "3",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 38,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "5",
+            "source": "vbroadcast"
+          },
+          {
+            "distinct_issues": 24,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "5",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 67,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "7",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "7",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "7",
+            "source": "-"
+          },
+          {
+            "distinct_issues": 1,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "7",
+            "source": "vbroadcast"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "7",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "7",
+            "source": "vselect"
+          },
+          {
+            "distinct_issues": 102,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "9",
+            "source": "&"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 0,
+            "round": "9",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 2,
+            "opcode": "multiply_add",
+            "operand": 1,
+            "round": "9",
+            "source": "vbroadcast"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "9",
+            "source": "multiply_add"
+          },
+          {
+            "distinct_issues": 32,
+            "opcode": "multiply_add",
+            "operand": 2,
+            "round": "9",
+            "source": "vselect"
+          }
+        ],
+        "reloaded_operands": [],
+        "roles": {
+          "broadcast": 240,
+          "constant/setup": 240,
+          "dead": 48,
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "index/address": 2256,
+          "node xor": 4096,
+          "parity": 3584,
+          "tree preprocessing": 463
+        },
+        "seed": 9241,
+        "slots": {
+          "alu": 10479,
+          "flow": 861,
+          "load": 1655,
+          "store": 95,
+          "valu": 5272
+        }
+      }
+    ],
+    "sha256": "5c09684d7d2f5b400a3518946e75f515368226a09d1243e9d156dff4b0d49b02"
+  }
+}

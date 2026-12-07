@@ -1,0 +1,56 @@
+{
+  "input": {
+    "producer_commit": "00bc2604fa083d2e82edbc659684d50b77394915",
+    "producer_arm": [
+      "bank-mutable",
+      8
+    ],
+    "cycles": 1051,
+    "clock_policy": "chronological memory order",
+    "kernel_sha256": "10ae3002a4e65513c784e9545166714fe240cb299267f552eea9adf3d6216355",
+    "scheduler_json_sha256": "3c51c33e3afa1eca9ef42c097b334d61e7d17f271016765a4567a2ba6948e325",
+    "archived_scheduler_gzip_sha256": "8a0f67eea8bd5a79c03ff7ae8b129784b82bdced68ea433d7ad9003d52b9dd6f"
+  },
+  "machines": [
+    "frozen7",
+    "local8"
+  ],
+  "replay_seeds": [
+    3,
+    7,
+    123,
+    8931
+  ],
+  "all_source_words_live": {
+    "components": 9375,
+    "checked_word_reads": 147721,
+    "cycles": 1039,
+    "peak_live_words": 1259,
+    "synchronous_shifts": 0,
+    "priority": "forward-1",
+    "memory_source": "chronological",
+    "instruction_sha": "9631a9df2352cf88a09a1570f055da8450ba1b523af75b30e059f810d50c3f3a",
+    "validated_store_views": 64,
+    "projected_store_views": 0,
+    "source_sha": "4f5bdd3ba682a645a7e093f4a051706749ad354d994135f277a46764da902c0c",
+    "physical_replays": 8,
+    "memory_contract": "graded",
+    "clocks_json_sha256": "bf18a08cc3e14f7fb66f64b4bb09ee2040776688e901291f682bec98774cc107"
+  },
+  "proved_store_views": {
+    "components": 9412,
+    "checked_word_reads": 147337,
+    "cycles": 1039,
+    "peak_live_words": 1251,
+    "synchronous_shifts": 0,
+    "priority": "forward-1",
+    "memory_source": "chronological",
+    "instruction_sha": "a5541d90981c565134ad1df9a501e80a30baafcb2537e97cf5a46c8ca09bab9b",
+    "validated_store_views": 64,
+    "projected_store_views": 64,
+    "source_sha": "4f5bdd3ba682a645a7e093f4a051706749ad354d994135f277a46764da902c0c",
+    "physical_replays": 8,
+    "memory_contract": "graded",
+    "clocks_json_sha256": "56dfe3150320a0c047084f7587d8d95378cead80d5809848472d3d136d26f9e8"
+  }
+}

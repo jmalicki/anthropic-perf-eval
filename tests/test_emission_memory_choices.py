@@ -64,6 +64,37 @@ def test_refine_honors_plan_precedence_and_direct_replay():
         assert replay["emission_plan"] == rows
 
 
+def test_refine_preserves_native_address_options_on_direct_rebuild():
+    from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES, emission_options
+
+    rows = [["bits-flow" if i in (0, 11) else "gather"] * 32 for i in range(16)]
+    transforms = ["header-read", "pointer-increments"]
+    options = {"pointer_immediate_limit": 4, "retain_index_header_lane": True}
+    plan = plan_document(
+        rows,
+        10,
+        transform=transforms,
+        pointer_immediate_limit=4,
+        build_options=options | {"pointer_immediate_limit": 2},
+    )
+    expected = options | {"transform": transforms}
+    for doc in (plan, plan_document(rows, 10, **expected, build_options=expected)):
+        seed = memory.seed_memory_options(doc, EMISSION_DEFAULTS, TRANSFORM_RULES)
+        assert seed == expected
+        assert memory.without_graph_choices(seed) == expected
+        rebuilt = emission_options({"emission_plan": doc}.get)
+        assert {key: rebuilt[key] for key in expected} == expected
+        override = emission_options(
+            {
+                "emission_plan": doc,
+                "pointer_immediate_limit": 0,
+                "retain_index_header_lane": False,
+            }.get
+        )
+        assert override["pointer_immediate_limit"] == 0
+        assert override["retain_index_header_lane"] is False
+
+
 def test_refine_preserves_deep_pointer_controls():
     from kernel_build_args import EMISSION_DEFAULTS, TRANSFORM_RULES, emission_options
 

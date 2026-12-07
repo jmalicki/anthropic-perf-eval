@@ -1,0 +1,167 @@
+{
+  "independent_selects": {
+    "cumulative": {
+      "original": {
+        "status": "OPTIMAL",
+        "branches": 262,
+        "chosen": "original",
+        "cycles": 6,
+        "bound": 6,
+        "issues": {
+          "valu": 4,
+          "flow": 6
+        },
+        "budget": 1.0,
+        "deterministic_time": 0.0015564577999999977
+      },
+      "signed": {
+        "status": "OPTIMAL",
+        "branches": 216,
+        "chosen": "signed",
+        "cycles": 5,
+        "bound": 5,
+        "issues": {
+          "valu": 5,
+          "flow": 5
+        },
+        "budget": 1.0,
+        "deterministic_time": 0.0012489309999999983
+      },
+      "open": {
+        "status": "OPTIMAL",
+        "branches": 39,
+        "chosen": "signed",
+        "cycles": 5,
+        "bound": 5,
+        "issues": {
+          "valu": 5,
+          "flow": 5
+        },
+        "budget": 1.0,
+        "deterministic_time": 3.341619999999998e-05
+      }
+    },
+    "capacity_rows": {
+      "original": {
+        "status": "OPTIMAL",
+        "branches": 259,
+        "chosen": "original",
+        "cycles": 6,
+        "bound": 6,
+        "issues": {
+          "valu": 4,
+          "flow": 6
+        },
+        "budget": 1.0,
+        "deterministic_time": 0.0015422097999999978
+      },
+      "signed": {
+        "status": "OPTIMAL",
+        "branches": 216,
+        "chosen": "signed",
+        "cycles": 5,
+        "bound": 5,
+        "issues": {
+          "valu": 5,
+          "flow": 5
+        },
+        "budget": 1.0,
+        "deterministic_time": 0.0012489289999999982
+      },
+      "open": {
+        "status": "OPTIMAL",
+        "branches": 19,
+        "chosen": "signed",
+        "cycles": 5,
+        "bound": 5,
+        "issues": {
+          "valu": 5,
+          "flow": 5
+        },
+        "budget": 1.0,
+        "deterministic_time": 2.1681399999999992e-05
+      }
+    }
+  },
+  "independent_fmas": {
+    "cumulative": {
+      "original": {
+        "status": "FEASIBLE",
+        "branches": 231409,
+        "chosen": "original",
+        "cycles": 4,
+        "bound": 3,
+        "issues": {
+          "valu": 24,
+          "flow": 1
+        },
+        "budget": 1.0,
+        "deterministic_time": 1.0000007883957576
+      },
+      "signed": {
+        "status": "FEASIBLE",
+        "branches": 86555,
+        "chosen": "signed",
+        "cycles": 5,
+        "bound": 3,
+        "issues": {
+          "valu": 25
+        },
+        "budget": 1.0,
+        "deterministic_time": 1.0000043967987635
+      },
+      "open": {
+        "status": "FEASIBLE",
+        "branches": 73720,
+        "chosen": "signed",
+        "cycles": 5,
+        "bound": 3,
+        "issues": {
+          "valu": 25
+        },
+        "budget": 1.0,
+        "deterministic_time": 1.000022203464995
+      }
+    },
+    "capacity_rows": {
+      "original": {
+        "status": "OPTIMAL",
+        "branches": 25,
+        "chosen": "original",
+        "cycles": 4,
+        "bound": 4,
+        "issues": {
+          "valu": 24,
+          "flow": 1
+        },
+        "budget": 1.0,
+        "deterministic_time": 1.0403199999999994e-05
+      },
+      "signed": {
+        "status": "OPTIMAL",
+        "branches": 26,
+        "chosen": "signed",
+        "cycles": 5,
+        "bound": 5,
+        "issues": {
+          "valu": 25
+        },
+        "budget": 1.0,
+        "deterministic_time": 1.1372999999999991e-05
+      },
+      "open": {
+        "status": "OPTIMAL",
+        "branches": 100,
+        "chosen": "original",
+        "cycles": 4,
+        "bound": 4,
+        "issues": {
+          "valu": 24,
+          "flow": 1
+        },
+        "budget": 1.0,
+        "deterministic_time": 4.9243399999999976e-05
+      }
+    }
+  }
+}
