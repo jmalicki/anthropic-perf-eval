@@ -128,6 +128,7 @@ pub struct PipelineContext {
     pub early_branch_bit_sites: Vec<(u32, u32)>,
     pub shared_route_report: Option<crate::kernel_builder::transform::shared_route::SharedRouteReport>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
+    pub packet_bank_selection: Option<crate::kernel_builder::transform::packet_grandchild_bank::BankSelectionReport>,
     pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
     /// Input of the `tree-access` transform: the emission options of the program and the
     /// record of the alternatives the emitter built next to each choice site. Set by the
@@ -224,6 +225,7 @@ impl PipelineContext {
             early_branch_bit_sites: Vec::new(),
             shared_route_report: None,
             route_lane_report: Default::default(),
+            packet_bank_selection: None,
             pure_cse: None,
             tree_access: None,
             restored_affine_tree: None,
@@ -573,6 +575,7 @@ impl PipelineContext {
             early_branch_bit_sites: self.early_branch_bit_sites,
             shared_route_report: self.shared_route_report,
             route_lane_report: self.route_lane_report,
+            packet_bank_selection: self.packet_bank_selection,
             pure_cse: self.pure_cse,
             subprogram: self.subprogram,
         })

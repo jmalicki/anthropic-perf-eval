@@ -597,6 +597,160 @@ fn lower_child(edit: &mut Surgery, site: ChildChoice, pair: BankPair, shared: &A
     routed
 }
 
+type SiteKey = (usize, usize);
+
+/// Solver choices recorded with the emitted program so the ordinary fixed route can replay them.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct BankSelectionReport {
+    pub reload_cap: usize,
+    pub used_reload_windows: usize,
+    pub child_sites: Vec<(usize, usize)>,
+    pub palettes: usize,
+    pub child_route_budget: Option<usize>,
+    pub source_order_route_scratch_words: usize,
+    pub seed_reload_cap: usize,
+    pub seed_route_scratch_words: usize,
+    pub projected_issue_pressure: i64,
+    pub projected_arithmetic_lanes: i64,
+    pub deterministic_time: f64,
+    pub portfolio: Vec<BankPlan>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct BankPlan {
+    pub reload_cap: usize,
+    pub child_sites: Vec<(usize, usize)>,
+    pub projected_issue_pressure: i64,
+    pub projected_arithmetic_lanes: i64,
+    pub source_order_route_scratch_words: usize,
+}
+
+impl From<&BankSelectionReport> for BankPlan {
+    fn from(report: &BankSelectionReport) -> Self {
+        Self {
+            reload_cap: report.reload_cap,
+            child_sites: report.child_sites.clone(),
+            projected_issue_pressure: report.projected_issue_pressure,
+            projected_arithmetic_lanes: report.projected_arithmetic_lanes,
+            source_order_route_scratch_words: report.source_order_route_scratch_words,
+        }
+    }
+}
+
+fn site_key(graph: &SsaGraph, index: usize) -> Option<SiteKey> {
+    let tag = graph.ops[index].region?;
+    Some((tag.round? as usize, tag.group? as usize))
+}
+
+struct BankAllocation {
+    pairs: Vec<BankPair>,
+    selected: Vec<(usize, usize)>, // candidate index, bank pair index
+    eligible: usize,
+}
+
+fn allocate_banks(
+    candidates: &[(PacketChoice, Vec<Window>)],
+    graph: &SsaGraph,
+    limit: Option<usize>,
+    requested: Option<&HashSet<SiteKey>>,
+    share_sink: bool,
+    max_reload_banks: usize,
+) -> Result<BankAllocation, String> {
+    let mut pairs = Vec::<BankPair>::new();
+    let mut uses = Vec::<usize>::new();
+    let mut selected = Vec::new();
+    let mut eligible = 0;
+    let mut applied = HashSet::new();
+    for (candidate, (site, windows)) in candidates.iter().enumerate() {
+        let at = site.at;
+        let available = |window: Window| windows.iter().any(|w| w.location == window.location && w.base == window.base);
+        // Cap distinct reload banks so fixed pointer vectors amortize across
+        // producer groups. Reused banks still need valid leases at each site.
+        if pairs.len() < max_reload_banks {
+            // Every reused window still needs an independent lease at this site.
+            let common = pairs.first().map(|p| p.sink).filter(|&sink| share_sink && available(sink));
+            let shared_pair = common.and_then(|sink| {
+                windows
+                    .iter()
+                    .copied()
+                    .find(|w| {
+                        w.base == sink.base
+                            && pairs.iter().all(|p| {
+                                !w.location.may_alias(&p.bank.location) && !w.location.may_alias(&p.sink.location)
+                            })
+                    })
+                    .map(|bank| BankPair { bank, sink })
+            });
+            let next = shared_pair.or_else(|| {
+                windows.iter().enumerate().find_map(|(i, &bank)| {
+                    windows[i + 1..]
+                        .iter()
+                        .copied()
+                        .filter(|sink| bank.base == sink.base && !bank.location.may_alias(&sink.location))
+                        .map(|sink| BankPair { bank, sink })
+                        .find(|&pair| pairs.iter().all(|&previous| pair.disjoint(previous)))
+                })
+            });
+            if let Some(pair) = next {
+                pairs.push(pair);
+                uses.push(0);
+            }
+        }
+        if let Some(index) =
+            (0..pairs.len()).filter(|&i| available(pairs[i].bank) && available(pairs[i].sink)).min_by_key(|&i| uses[i])
+        {
+            eligible += 1;
+            if let Some(requested) = requested {
+                // Assign pairs as in the full cover, even when this site's writes are absent.
+                // A (round, group) tag identifies a candidate only after its structure and
+                // both leases passed the same checks as the ordinary prefix.
+                uses[index] += 1;
+                if let Some(key) = site_key(graph, at).filter(|key| requested.contains(key)) {
+                    if !applied.insert(key) {
+                        return Err(format!("ambiguous grandchild bank site {key:?}"));
+                    }
+                    selected.push((candidate, index));
+                }
+            } else if limit.is_none_or(|limit| selected.len() < limit) {
+                selected.push((candidate, index));
+                uses[index] += 1;
+            }
+        }
+    }
+    if let Some(requested) = requested {
+        if &applied != requested {
+            let mut missing: Vec<_> = requested.difference(&applied).copied().collect();
+            missing.sort_unstable();
+            return Err(format!("no legal grandchild bank site for {missing:?}"));
+        }
+    }
+    Ok(BankAllocation { pairs, selected, eligible })
+}
+
+fn check_child_lease(
+    graph: &SsaGraph,
+    memory: &TemporaryMemory,
+    pair: BankPair,
+    child: &ChildChoice,
+    end: usize,
+) -> Result<(), String> {
+    let start = child.select.index;
+    for window in [pair.bank, pair.sink] {
+        if graph.def_index(window.base).is_none_or(|d| d >= start) {
+            return Err(format!("packet child {} needs an earlier bank base", child.select.dest.id));
+        }
+        let lease = memory.lease(window.location, start..end).map_err(|e| e.0)?;
+        if graph.ops[lease.overwrite_index].mem_loc != Some(window.location) {
+            return Err(format!("packet child {} has no exact covering restore", child.select.dest.id));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "cpsat")]
+#[path = "packet_bank_choice.rs"]
+mod choice;
+
 /// Apply a prefix or an explicit set of discovered sites with physical lease checks.
 /// Keep several disjoint pairs and reuse them in source order so fixed pointer
 /// vectors amortize across readers while their memory effects remain ordered.
@@ -613,16 +767,56 @@ pub(crate) fn apply(
     payload_select_groups: &[usize],
     register_select_groups: &[usize],
 ) -> Result<(SsaProgram, TransformOutcome), String> {
+    apply_with_choice(
+        program,
+        n_nodes,
+        batch_size,
+        limit,
+        explicit,
+        share_sink,
+        reload_banks,
+        child_sites,
+        dedicated,
+        payload_select_groups,
+        register_select_groups,
+        false,
+        false,
+    )
+    .map(|(program, outcome, _)| (program, outcome))
+}
+
+pub(crate) fn apply_with_choice(
+    program: SsaProgram,
+    n_nodes: usize,
+    batch_size: usize,
+    limit: Option<usize>,
+    explicit: Option<&[(usize, usize)]>,
+    share_sink: bool,
+    reload_banks: Option<usize>,
+    configured_child_sites: &[(usize, usize)],
+    dedicated: bool,
+    payload_select_groups: &[usize],
+    register_select_groups: &[usize],
+    choose_with_cpsat: bool,
+    seed_bounded: bool,
+) -> Result<(SsaProgram, TransformOutcome, Option<BankSelectionReport>), String> {
+    if dedicated && choose_with_cpsat {
+        return Err("CP-SAT packet bank selection models shared child routing".into());
+    }
+    #[cfg(not(feature = "cpsat"))]
+    if choose_with_cpsat || seed_bounded {
+        return Err("CP-SAT packet bank selection needs the cpsat feature".into());
+    }
     let routes: HashSet<_> = payload_select_groups.iter().chain(register_select_groups).copied().collect();
     if routes.len() != payload_select_groups.len() + register_select_groups.len() {
         return Err("packet payload routes must use distinct site ordinals".into());
     }
     let requested: HashSet<_> = explicit.into_iter().flatten().copied().collect();
     let unchanged = |program, summary: String, refused| {
-        if !requested.is_empty() || !child_sites.is_empty() || !routes.is_empty() {
+        if !requested.is_empty() || !configured_child_sites.is_empty() || !routes.is_empty() || choose_with_cpsat {
             return Err(format!("explicit grandchild bank sites were not applied: {summary}"));
         }
-        Ok((program, TransformOutcome { sites: 0, summary, refused }))
+        Ok((program, TransformOutcome { sites: 0, summary, refused }, None))
     };
     if explicit.is_some_and(<[_]>::is_empty) {
         return unchanged(program, "empty grandchild bank selection".into(), None);
@@ -673,85 +867,54 @@ pub(crate) fn apply(
     let matching = matched.len();
     let mut first_refusal = None;
     let max_reload_banks = reload_banks.unwrap_or(4);
-    let mut pairs = Vec::<BankPair>::new();
-    let mut uses = Vec::<usize>::new();
-    let mut selected = Vec::new();
-    let mut eligible = 0;
-    let mut applied = HashSet::new();
-    for site in matched {
-        let at = site.at;
-        let windows: Vec<_> = checked_windows(&graph, &facts, &memory, &layout, at)
-            .filter_map(|choice| match choice {
-                Ok(window) => Some(window),
-                Err(reason) => {
-                    first_refusal.get_or_insert(reason.0);
-                    None
-                }
-            })
-            .collect();
-        let available = |window: Window| windows.iter().any(|w| w.location == window.location && w.base == window.base);
-        // Cap distinct reload banks so fixed pointer vectors amortize across
-        // producer groups. Reused banks still need valid leases at each site.
-        if pairs.len() < max_reload_banks {
-            // Every reused window still needs an independent lease at this site.
-            let common = pairs.first().map(|p| p.sink).filter(|&sink| share_sink && available(sink));
-            let shared_pair = common.and_then(|sink| {
-                windows
-                    .iter()
-                    .copied()
-                    .find(|w| {
-                        w.base == sink.base
-                            && pairs.iter().all(|p| {
-                                !w.location.may_alias(&p.bank.location) && !w.location.may_alias(&p.sink.location)
-                            })
-                    })
-                    .map(|bank| BankPair { bank, sink })
-            });
-            let next = shared_pair.or_else(|| {
-                windows.iter().enumerate().find_map(|(i, &bank)| {
-                    windows[i + 1..]
-                        .iter()
-                        .copied()
-                        .filter(|sink| bank.base == sink.base && !bank.location.may_alias(&sink.location))
-                        .map(|sink| BankPair { bank, sink })
-                        .find(|&pair| pairs.iter().all(|&previous| pair.disjoint(previous)))
-                })
-            });
-            if let Some(pair) = next {
-                pairs.push(pair);
-                uses.push(0);
-            }
-        }
-        if let Some(index) =
-            (0..pairs.len()).filter(|&i| available(pairs[i].bank) && available(pairs[i].sink)).min_by_key(|&i| uses[i])
-        {
-            eligible += 1;
-            if explicit.is_some() {
-                // Assign pairs as in the full cover, even when this site's writes are absent.
-                // A (round, group) tag identifies a candidate only after its structure and
-                // both leases passed the same checks as the ordinary prefix.
-                uses[index] += 1;
-                if let Some(key) = graph.ops[at]
-                    .region
-                    .and_then(|tag| Some((tag.round? as usize, tag.group? as usize)))
-                    .filter(|key| requested.contains(key))
-                {
-                    if !applied.insert(key) {
-                        return Err(format!("ambiguous grandchild bank site {key:?}"));
+    let candidates: Vec<_> = matched
+        .into_iter()
+        .map(|site| {
+            let windows = checked_windows(&graph, &facts, &memory, &layout, site.at)
+                .filter_map(|choice| match choice {
+                    Ok(window) => Some(window),
+                    Err(reason) => {
+                        first_refusal.get_or_insert(reason.0);
+                        None
                     }
-                    selected.push((site, index));
-                }
-            } else if limit.is_none_or(|limit| selected.len() < limit) {
-                selected.push((site, index));
-                uses[index] += 1;
-            }
-        }
-    }
-    if applied != requested {
-        let mut missing: Vec<_> = requested.difference(&applied).copied().collect();
-        missing.sort_unstable();
-        return Err(format!("no legal grandchild bank site for {missing:?}"));
-    }
+                })
+                .collect();
+            (site, windows)
+        })
+        .collect();
+    let explicit_keys = explicit.map(|_| &requested);
+    let allocation = allocate_banks(&candidates, &graph, limit, explicit_keys, share_sink, max_reload_banks)?;
+    #[cfg(feature = "cpsat")]
+    let (allocation, selection_report) = if choose_with_cpsat && !allocation.selected.is_empty() {
+        let chosen = choice::choose(
+            &program,
+            &graph,
+            &facts,
+            &memory,
+            &candidates,
+            limit,
+            explicit_keys,
+            share_sink,
+            max_reload_banks,
+            allocation,
+            configured_child_sites,
+            seed_bounded,
+            n_nodes,
+            batch_size,
+            explicit,
+            payload_select_groups,
+            register_select_groups,
+            zero,
+        )?;
+        (chosen.allocation, Some(chosen.report))
+    } else {
+        (allocation, None)
+    };
+    #[cfg(not(feature = "cpsat"))]
+    let selection_report: Option<BankSelectionReport> = None;
+    let child_sites = selection_report.as_ref().map_or(configured_child_sites, |report| report.child_sites.as_slice());
+    let BankAllocation { pairs, selected, eligible } = allocation;
+    let mut candidates: Vec<_> = candidates.into_iter().map(|(site, _)| Some(site)).collect();
     let sites = selected.len();
     if routes.iter().any(|&ordinal| ordinal >= sites) {
         return Err(format!("payload route ordinal outside the {sites} selected packet bank sites"));
@@ -780,7 +943,8 @@ pub(crate) fn apply(
     let mut joint = Vec::new();
     let mut bank_earliest = BTreeMap::<usize, usize>::new();
     let mut sink_earliest = BTreeMap::<(VReg, i64), usize>::new();
-    for (site, i) in selected {
+    for (index, i) in selected {
+        let site = candidates[index].take().expect("unique selected packet site");
         let at = site.at;
         let pair = pairs[i];
         let child = if remaining.is_empty() {
@@ -900,6 +1064,7 @@ pub(crate) fn apply(
                 ),
                 refused: None,
             },
+            selection_report,
         )),
         Finished::Refused(mut program, reason) => {
             program.vreg_count = original_count;
