@@ -35,3 +35,22 @@ The focused Rust run used one worker, seed zero and a 0.5 deterministic-time bud
 | Runtime scale | 21 / 21 | 21 / 21 | 21 / 21 | 0 of 0 | 0.036953896 / 0.036953896 / 0.036953896 |
 
 The two open six-group solves consumed the deterministic budget and returned feasible schedules. Both had the original implementation available, and both left a wider gap than the original solve closed. The longer chain's open solve exercised a mixture of original and folded implementations in the same allocated program.
+
+## Native compiler comparison after reconciliation
+
+The same nine fixtures passed allocated physical replay on three memory
+inputs at source revision `8422bd0a`. The current open model chose one
+fold on the longer chain and kept an open bound in both six-group cases.
+The tests read the chosen FMA operands to count folded sites.
+
+| Native fixture | Original cycles / bound | Forced cycles / bound | Open cycles / bound | Folds in open | Original / forced / open deterministic time |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Shared readers | 21 / 21 | 23 / 23 | 23 / 20 | 0 of 6 | 0.008719955 / 0.039027886 / 0.502714860 |
+| Shared readers and longer coordinate chain | 21 / 21 | 23 / 23 | 29 / 20 | 1 of 6 | 0.195552637 / 0.205166493 / 0.692062390 |
+| Runtime scale | 21 / 21 | 21 / 21 | 21 / 21 | 0 of 0 | 0.008613272 / 0.008613272 / 0.008613272 |
+
+The requested deterministic budget remains 0.5 per arm. The consumed
+time columns include the final solver batch. The native guards also
+exercise a disagreeing constant menu, a faulting first named supplier,
+unsafe replacement-literal reuse, invalid vector operand widths, and
+conditional issue edges outside the matched expression.
