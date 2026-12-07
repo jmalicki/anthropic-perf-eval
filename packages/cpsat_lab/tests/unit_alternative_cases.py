@@ -3,9 +3,11 @@
 import itertools
 import unittest
 
+from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
 from cpsat_lab import UnitAlternative, build_unit_alternatives
+from cpsat_lab._model import snapshot
 
 
 class UnitAlternativeCases(unittest.TestCase):
@@ -78,6 +80,24 @@ class UnitAlternativeCases(unittest.TestCase):
                 self.assertEqual(solver.value(built.end), target)
                 self.assertEqual(solver.best_objective_bound, target)
                 self.assertEqual(solver.boolean_value(built.selected[0]), forced == 0)
+
+    def test_domain_ablation_has_identical_rows_objective_and_hints(self):
+        for separate in (False, True):
+            enabled, disabled = [
+                cp_model_pb2.CpModelProto.FromString(
+                    snapshot(
+                        build_unit_alternatives(
+                            self.arms, self.capacity, separate_blocks=separate, precedence_domains=domains
+                        ).model
+                    )
+                )
+                for domains in (True, False)
+            ]
+            self.assertEqual(len(enabled.variables), len(disabled.variables))
+            self.assertNotEqual(enabled, disabled)
+            for tight, open_ in zip(enabled.variables, disabled.variables, strict=True):
+                tight.domain[:] = open_.domain
+            self.assertEqual(enabled, disabled)
 
     def test_refuses_incomplete_or_physically_invalid_witness(self):
         cases = (
