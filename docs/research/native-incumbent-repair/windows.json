@@ -1,0 +1,1333 @@
+{
+  "arm": "repair",
+  "ortools_version": "9.15.6755",
+  "proposal": {
+    "changed_issue_clocks": 18326,
+    "clock_hints": 18355,
+    "deleted_tick": 1,
+    "excluded_resource_windows": {
+      "cumul_flow": {
+        "capacity": 54,
+        "demand": 55,
+        "end": 54,
+        "members": [
+          {
+            "clock": 120,
+            "clock_name": "c120",
+            "deadline": 3,
+            "guards": [],
+            "interval": 253917,
+            "release": 1
+          },
+          {
+            "clock": 155,
+            "clock_name": "c155",
+            "deadline": 3,
+            "guards": [],
+            "interval": 253919,
+            "release": 1
+          },
+          {
+            "clock": 299,
+            "clock_name": "c299",
+            "deadline": 4,
+            "guards": [],
+            "interval": 253921,
+            "release": 1
+          },
+          {
+            "clock": 1645,
+            "clock_name": "c1645",
+            "deadline": 28,
+            "guards": [],
+            "interval": 253923,
+            "release": 24
+          },
+          {
+            "clock": 1646,
+            "clock_name": "c1646",
+            "deadline": 29,
+            "guards": [],
+            "interval": 253925,
+            "release": 25
+          },
+          {
+            "clock": 1648,
+            "clock_name": "c1648",
+            "deadline": 34,
+            "guards": [],
+            "interval": 253927,
+            "release": 30
+          },
+          {
+            "clock": 1649,
+            "clock_name": "c1649",
+            "deadline": 36,
+            "guards": [],
+            "interval": 253929,
+            "release": 32
+          },
+          {
+            "clock": 2207,
+            "clock_name": "c2207",
+            "deadline": 37,
+            "guards": [],
+            "interval": 253931,
+            "release": 33
+          },
+          {
+            "clock": 2208,
+            "clock_name": "c2208",
+            "deadline": 38,
+            "guards": [],
+            "interval": 253933,
+            "release": 34
+          },
+          {
+            "clock": 2209,
+            "clock_name": "c2209",
+            "deadline": 39,
+            "guards": [],
+            "interval": 253935,
+            "release": 35
+          },
+          {
+            "clock": 2227,
+            "clock_name": "c2227",
+            "deadline": 42,
+            "guards": [],
+            "interval": 253937,
+            "release": 38
+          },
+          {
+            "clock": 2228,
+            "clock_name": "c2228",
+            "deadline": 43,
+            "guards": [],
+            "interval": 253939,
+            "release": 39
+          },
+          {
+            "clock": 2229,
+            "clock_name": "c2229",
+            "deadline": 45,
+            "guards": [],
+            "interval": 253941,
+            "release": 41
+          },
+          {
+            "clock": 2247,
+            "clock_name": "c2247",
+            "deadline": 49,
+            "guards": [],
+            "interval": 253943,
+            "release": 45
+          },
+          {
+            "clock": 2248,
+            "clock_name": "c2248",
+            "deadline": 50,
+            "guards": [],
+            "interval": 253945,
+            "release": 46
+          },
+          {
+            "clock": 2249,
+            "clock_name": "c2249",
+            "deadline": 51,
+            "guards": [],
+            "interval": 253947,
+            "release": 47
+          },
+          {
+            "clock": 3160,
+            "clock_name": "c3160",
+            "deadline": 54,
+            "guards": [],
+            "interval": 254111,
+            "release": 54
+          },
+          {
+            "clock": 0,
+            "clock_name": "c0",
+            "deadline": 12,
+            "guards": [
+              50187
+            ],
+            "interval": 235381,
+            "release": 8
+          },
+          {
+            "clock": 4,
+            "clock_name": "c4",
+            "deadline": 7,
+            "guards": [
+              50189
+            ],
+            "interval": 235389,
+            "release": 3
+          },
+          {
+            "clock": 18,
+            "clock_name": "c18",
+            "deadline": 5,
+            "guards": [
+              50193
+            ],
+            "interval": 235405,
+            "release": 1
+          },
+          {
+            "clock": 20,
+            "clock_name": "c20",
+            "deadline": 6,
+            "guards": [
+              50194
+            ],
+            "interval": 235409,
+            "release": 2
+          },
+          {
+            "clock": 27,
+            "clock_name": "c27",
+            "deadline": 10,
+            "guards": [
+              50197
+            ],
+            "interval": 235421,
+            "release": 6
+          },
+          {
+            "clock": 28,
+            "clock_name": "c28",
+            "deadline": 14,
+            "guards": [
+              50199
+            ],
+            "interval": 235426,
+            "release": 10
+          },
+          {
+            "clock": 52,
+            "clock_name": "c52",
+            "deadline": 9,
+            "guards": [
+              50207
+            ],
+            "interval": 235454,
+            "release": 5
+          },
+          {
+            "clock": 53,
+            "clock_name": "c53",
+            "deadline": 13,
+            "guards": [
+              50208
+            ],
+            "interval": 235458,
+            "release": 9
+          },
+          {
+            "clock": 87,
+            "clock_name": "c87",
+            "deadline": 18,
+            "guards": [
+              50213
+            ],
+            "interval": 235478,
+            "release": 14
+          },
+          {
+            "clock": 2170,
+            "clock_name": "c2170",
+            "deadline": 8,
+            "guards": [
+              50218
+            ],
+            "interval": 235495,
+            "release": 4
+          },
+          {
+            "clock": 3834,
+            "clock_name": "c3834",
+            "deadline": 11,
+            "guards": [
+              50221
+            ],
+            "interval": 235507,
+            "release": 7
+          },
+          {
+            "clock": 1260,
+            "clock_name": "c1260",
+            "deadline": 13,
+            "guards": [
+              -50227
+            ],
+            "interval": 235525,
+            "release": 13
+          },
+          {
+            "clock": 1261,
+            "clock_name": "c1261",
+            "deadline": 19,
+            "guards": [
+              -50229
+            ],
+            "interval": 235530,
+            "release": 15
+          },
+          {
+            "clock": 1262,
+            "clock_name": "c1262",
+            "deadline": 22,
+            "guards": [
+              -50231
+            ],
+            "interval": 235535,
+            "release": 18
+          },
+          {
+            "clock": 1263,
+            "clock_name": "c1263",
+            "deadline": 25,
+            "guards": [
+              -50233
+            ],
+            "interval": 235540,
+            "release": 21
+          },
+          {
+            "clock": 1264,
+            "clock_name": "c1264",
+            "deadline": 30,
+            "guards": [
+              -50235
+            ],
+            "interval": 235545,
+            "release": 27
+          },
+          {
+            "clock": 1265,
+            "clock_name": "c1265",
+            "deadline": 42,
+            "guards": [
+              -50237
+            ],
+            "interval": 235550,
+            "release": 40
+          },
+          {
+            "clock": 1266,
+            "clock_name": "c1266",
+            "deadline": 50,
+            "guards": [
+              -50239
+            ],
+            "interval": 235555,
+            "release": 48
+          },
+          {
+            "clock": 1680,
+            "clock_name": "c1680",
+            "deadline": 16,
+            "guards": [
+              -50291
+            ],
+            "interval": 235685,
+            "release": 13
+          },
+          {
+            "clock": 1681,
+            "clock_name": "c1681",
+            "deadline": 17,
+            "guards": [
+              -50293
+            ],
+            "interval": 235690,
+            "release": 13
+          },
+          {
+            "clock": 1682,
+            "clock_name": "c1682",
+            "deadline": 24,
+            "guards": [
+              -50295
+            ],
+            "interval": 235695,
+            "release": 24
+          },
+          {
+            "clock": 1683,
+            "clock_name": "c1683",
+            "deadline": 20,
+            "guards": [
+              -50297
+            ],
+            "interval": 235700,
+            "release": 16
+          },
+          {
+            "clock": 1684,
+            "clock_name": "c1684",
+            "deadline": 21,
+            "guards": [
+              -50299
+            ],
+            "interval": 235705,
+            "release": 17
+          },
+          {
+            "clock": 1685,
+            "clock_name": "c1685",
+            "deadline": 31,
+            "guards": [
+              -50301
+            ],
+            "interval": 235710,
+            "release": 29
+          },
+          {
+            "clock": 1686,
+            "clock_name": "c1686",
+            "deadline": 23,
+            "guards": [
+              -50303
+            ],
+            "interval": 235715,
+            "release": 19
+          },
+          {
+            "clock": 1687,
+            "clock_name": "c1687",
+            "deadline": 24,
+            "guards": [
+              -50305
+            ],
+            "interval": 235720,
+            "release": 20
+          },
+          {
+            "clock": 1688,
+            "clock_name": "c1688",
+            "deadline": 33,
+            "guards": [
+              -50307
+            ],
+            "interval": 235725,
+            "release": 31
+          },
+          {
+            "clock": 1689,
+            "clock_name": "c1689",
+            "deadline": 27,
+            "guards": [
+              -50309
+            ],
+            "interval": 235730,
+            "release": 23
+          },
+          {
+            "clock": 1690,
+            "clock_name": "c1690",
+            "deadline": 30,
+            "guards": [
+              -50311
+            ],
+            "interval": 235735,
+            "release": 26
+          },
+          {
+            "clock": 1691,
+            "clock_name": "c1691",
+            "deadline": 39,
+            "guards": [
+              -50313
+            ],
+            "interval": 235740,
+            "release": 37
+          },
+          {
+            "clock": 1692,
+            "clock_name": "c1692",
+            "deadline": 32,
+            "guards": [
+              -50315
+            ],
+            "interval": 235745,
+            "release": 28
+          },
+          {
+            "clock": 1693,
+            "clock_name": "c1693",
+            "deadline": 40,
+            "guards": [
+              -50317
+            ],
+            "interval": 235750,
+            "release": 36
+          },
+          {
+            "clock": 1694,
+            "clock_name": "c1694",
+            "deadline": 45,
+            "guards": [
+              -50319
+            ],
+            "interval": 235755,
+            "release": 43
+          },
+          {
+            "clock": 1695,
+            "clock_name": "c1695",
+            "deadline": 46,
+            "guards": [
+              -50321
+            ],
+            "interval": 235760,
+            "release": 42
+          },
+          {
+            "clock": 1696,
+            "clock_name": "c1696",
+            "deadline": 48,
+            "guards": [
+              -50323
+            ],
+            "interval": 235765,
+            "release": 44
+          },
+          {
+            "clock": 1697,
+            "clock_name": "c1697",
+            "deadline": 53,
+            "guards": [
+              -50325
+            ],
+            "interval": 235770,
+            "release": 53
+          },
+          {
+            "clock": 1698,
+            "clock_name": "c1698",
+            "deadline": 53,
+            "guards": [
+              -50327
+            ],
+            "interval": 235775,
+            "release": 49
+          },
+          {
+            "clock": 1699,
+            "clock_name": "c1699",
+            "deadline": 54,
+            "guards": [
+              -50329
+            ],
+            "interval": 235780,
+            "release": 50
+          }
+        ],
+        "original_cumulative_row": 255102,
+        "start": 1
+      },
+      "cumul_load": {
+        "capacity": 90,
+        "demand": 92,
+        "end": 44,
+        "members": [
+          {
+            "clock": 1,
+            "clock_name": "c1",
+            "deadline": 0,
+            "guards": [],
+            "interval": 250457,
+            "release": 0
+          },
+          {
+            "clock": 3,
+            "clock_name": "c3",
+            "deadline": 25,
+            "guards": [],
+            "interval": 250459,
+            "release": 21
+          },
+          {
+            "clock": 24,
+            "clock_name": "c24",
+            "deadline": 1,
+            "guards": [],
+            "interval": 250461,
+            "release": 1
+          },
+          {
+            "clock": 49,
+            "clock_name": "c49",
+            "deadline": 2,
+            "guards": [],
+            "interval": 250463,
+            "release": 1
+          },
+          {
+            "clock": 55,
+            "clock_name": "c55",
+            "deadline": 6,
+            "guards": [],
+            "interval": 250465,
+            "release": 2
+          },
+          {
+            "clock": 57,
+            "clock_name": "c57",
+            "deadline": 8,
+            "guards": [],
+            "interval": 250467,
+            "release": 4
+          },
+          {
+            "clock": 60,
+            "clock_name": "c60",
+            "deadline": 8,
+            "guards": [],
+            "interval": 250469,
+            "release": 4
+          },
+          {
+            "clock": 63,
+            "clock_name": "c63",
+            "deadline": 9,
+            "guards": [],
+            "interval": 250471,
+            "release": 5
+          },
+          {
+            "clock": 65,
+            "clock_name": "c65",
+            "deadline": 11,
+            "guards": [],
+            "interval": 250473,
+            "release": 7
+          },
+          {
+            "clock": 67,
+            "clock_name": "c67",
+            "deadline": 11,
+            "guards": [],
+            "interval": 250475,
+            "release": 7
+          },
+          {
+            "clock": 69,
+            "clock_name": "c69",
+            "deadline": 14,
+            "guards": [],
+            "interval": 250477,
+            "release": 10
+          },
+          {
+            "clock": 72,
+            "clock_name": "c72",
+            "deadline": 14,
+            "guards": [],
+            "interval": 250479,
+            "release": 10
+          },
+          {
+            "clock": 74,
+            "clock_name": "c74",
+            "deadline": 15,
+            "guards": [],
+            "interval": 250481,
+            "release": 11
+          },
+          {
+            "clock": 76,
+            "clock_name": "c76",
+            "deadline": 15,
+            "guards": [],
+            "interval": 250483,
+            "release": 11
+          },
+          {
+            "clock": 78,
+            "clock_name": "c78",
+            "deadline": 16,
+            "guards": [],
+            "interval": 250485,
+            "release": 12
+          },
+          {
+            "clock": 80,
+            "clock_name": "c80",
+            "deadline": 17,
+            "guards": [],
+            "interval": 250487,
+            "release": 13
+          },
+          {
+            "clock": 82,
+            "clock_name": "c82",
+            "deadline": 17,
+            "guards": [],
+            "interval": 250489,
+            "release": 13
+          },
+          {
+            "clock": 84,
+            "clock_name": "c84",
+            "deadline": 18,
+            "guards": [],
+            "interval": 250491,
+            "release": 14
+          },
+          {
+            "clock": 86,
+            "clock_name": "c86",
+            "deadline": 18,
+            "guards": [],
+            "interval": 250493,
+            "release": 14
+          },
+          {
+            "clock": 89,
+            "clock_name": "c89",
+            "deadline": 20,
+            "guards": [],
+            "interval": 250495,
+            "release": 16
+          },
+          {
+            "clock": 91,
+            "clock_name": "c91",
+            "deadline": 21,
+            "guards": [],
+            "interval": 250497,
+            "release": 17
+          },
+          {
+            "clock": 93,
+            "clock_name": "c93",
+            "deadline": 21,
+            "guards": [],
+            "interval": 250499,
+            "release": 17
+          },
+          {
+            "clock": 95,
+            "clock_name": "c95",
+            "deadline": 22,
+            "guards": [],
+            "interval": 250501,
+            "release": 18
+          },
+          {
+            "clock": 97,
+            "clock_name": "c97",
+            "deadline": 22,
+            "guards": [],
+            "interval": 250503,
+            "release": 18
+          },
+          {
+            "clock": 99,
+            "clock_name": "c99",
+            "deadline": 23,
+            "guards": [],
+            "interval": 250505,
+            "release": 19
+          },
+          {
+            "clock": 101,
+            "clock_name": "c101",
+            "deadline": 23,
+            "guards": [],
+            "interval": 250507,
+            "release": 19
+          },
+          {
+            "clock": 105,
+            "clock_name": "c105",
+            "deadline": 24,
+            "guards": [],
+            "interval": 250511,
+            "release": 20
+          },
+          {
+            "clock": 121,
+            "clock_name": "c121",
+            "deadline": 24,
+            "guards": [],
+            "interval": 250527,
+            "release": 20
+          },
+          {
+            "clock": 123,
+            "clock_name": "c123",
+            "deadline": 25,
+            "guards": [],
+            "interval": 250529,
+            "release": 21
+          },
+          {
+            "clock": 125,
+            "clock_name": "c125",
+            "deadline": 26,
+            "guards": [],
+            "interval": 250531,
+            "release": 22
+          },
+          {
+            "clock": 156,
+            "clock_name": "c156",
+            "deadline": 26,
+            "guards": [],
+            "interval": 250533,
+            "release": 22
+          },
+          {
+            "clock": 158,
+            "clock_name": "c158",
+            "deadline": 28,
+            "guards": [],
+            "interval": 250535,
+            "release": 24
+          },
+          {
+            "clock": 160,
+            "clock_name": "c160",
+            "deadline": 29,
+            "guards": [],
+            "interval": 250537,
+            "release": 25
+          },
+          {
+            "clock": 162,
+            "clock_name": "c162",
+            "deadline": 31,
+            "guards": [],
+            "interval": 250539,
+            "release": 27
+          },
+          {
+            "clock": 164,
+            "clock_name": "c164",
+            "deadline": 27,
+            "guards": [],
+            "interval": 250541,
+            "release": 23
+          },
+          {
+            "clock": 166,
+            "clock_name": "c166",
+            "deadline": 27,
+            "guards": [],
+            "interval": 250543,
+            "release": 23
+          },
+          {
+            "clock": 168,
+            "clock_name": "c168",
+            "deadline": 28,
+            "guards": [],
+            "interval": 250545,
+            "release": 24
+          },
+          {
+            "clock": 170,
+            "clock_name": "c170",
+            "deadline": 29,
+            "guards": [],
+            "interval": 250547,
+            "release": 25
+          },
+          {
+            "clock": 172,
+            "clock_name": "c172",
+            "deadline": 30,
+            "guards": [],
+            "interval": 250549,
+            "release": 26
+          },
+          {
+            "clock": 174,
+            "clock_name": "c174",
+            "deadline": 30,
+            "guards": [],
+            "interval": 250551,
+            "release": 26
+          },
+          {
+            "clock": 176,
+            "clock_name": "c176",
+            "deadline": 31,
+            "guards": [],
+            "interval": 250553,
+            "release": 27
+          },
+          {
+            "clock": 178,
+            "clock_name": "c178",
+            "deadline": 32,
+            "guards": [],
+            "interval": 250555,
+            "release": 28
+          },
+          {
+            "clock": 300,
+            "clock_name": "c300",
+            "deadline": 32,
+            "guards": [],
+            "interval": 250557,
+            "release": 28
+          },
+          {
+            "clock": 302,
+            "clock_name": "c302",
+            "deadline": 34,
+            "guards": [],
+            "interval": 250559,
+            "release": 30
+          },
+          {
+            "clock": 304,
+            "clock_name": "c304",
+            "deadline": 35,
+            "guards": [],
+            "interval": 250561,
+            "release": 31
+          },
+          {
+            "clock": 306,
+            "clock_name": "c306",
+            "deadline": 37,
+            "guards": [],
+            "interval": 250563,
+            "release": 33
+          },
+          {
+            "clock": 308,
+            "clock_name": "c308",
+            "deadline": 38,
+            "guards": [],
+            "interval": 250565,
+            "release": 34
+          },
+          {
+            "clock": 310,
+            "clock_name": "c310",
+            "deadline": 42,
+            "guards": [],
+            "interval": 250567,
+            "release": 38
+          },
+          {
+            "clock": 312,
+            "clock_name": "c312",
+            "deadline": 44,
+            "guards": [],
+            "interval": 250569,
+            "release": 40
+          },
+          {
+            "clock": 332,
+            "clock_name": "c332",
+            "deadline": 33,
+            "guards": [],
+            "interval": 250589,
+            "release": 29
+          },
+          {
+            "clock": 334,
+            "clock_name": "c334",
+            "deadline": 33,
+            "guards": [],
+            "interval": 250591,
+            "release": 29
+          },
+          {
+            "clock": 336,
+            "clock_name": "c336",
+            "deadline": 34,
+            "guards": [],
+            "interval": 250593,
+            "release": 30
+          },
+          {
+            "clock": 338,
+            "clock_name": "c338",
+            "deadline": 35,
+            "guards": [],
+            "interval": 250595,
+            "release": 31
+          },
+          {
+            "clock": 340,
+            "clock_name": "c340",
+            "deadline": 36,
+            "guards": [],
+            "interval": 250597,
+            "release": 32
+          },
+          {
+            "clock": 342,
+            "clock_name": "c342",
+            "deadline": 36,
+            "guards": [],
+            "interval": 250599,
+            "release": 32
+          },
+          {
+            "clock": 344,
+            "clock_name": "c344",
+            "deadline": 37,
+            "guards": [],
+            "interval": 250601,
+            "release": 33
+          },
+          {
+            "clock": 346,
+            "clock_name": "c346",
+            "deadline": 38,
+            "guards": [],
+            "interval": 250603,
+            "release": 34
+          },
+          {
+            "clock": 348,
+            "clock_name": "c348",
+            "deadline": 40,
+            "guards": [],
+            "interval": 250605,
+            "release": 36
+          },
+          {
+            "clock": 350,
+            "clock_name": "c350",
+            "deadline": 40,
+            "guards": [],
+            "interval": 250607,
+            "release": 36
+          },
+          {
+            "clock": 352,
+            "clock_name": "c352",
+            "deadline": 42,
+            "guards": [],
+            "interval": 250609,
+            "release": 38
+          },
+          {
+            "clock": 354,
+            "clock_name": "c354",
+            "deadline": 44,
+            "guards": [],
+            "interval": 250611,
+            "release": 40
+          },
+          {
+            "clock": 2174,
+            "clock_name": "c2174",
+            "deadline": 37,
+            "guards": [],
+            "interval": 250653,
+            "release": 37
+          },
+          {
+            "clock": 2176,
+            "clock_name": "c2176",
+            "deadline": 37,
+            "guards": [],
+            "interval": 250655,
+            "release": 37
+          },
+          {
+            "clock": 2178,
+            "clock_name": "c2178",
+            "deadline": 39,
+            "guards": [],
+            "interval": 250657,
+            "release": 38
+          },
+          {
+            "clock": 2180,
+            "clock_name": "c2180",
+            "deadline": 39,
+            "guards": [],
+            "interval": 250659,
+            "release": 38
+          },
+          {
+            "clock": 2182,
+            "clock_name": "c2182",
+            "deadline": 41,
+            "guards": [],
+            "interval": 250661,
+            "release": 40
+          },
+          {
+            "clock": 2184,
+            "clock_name": "c2184",
+            "deadline": 41,
+            "guards": [],
+            "interval": 250663,
+            "release": 40
+          },
+          {
+            "clock": 2186,
+            "clock_name": "c2186",
+            "deadline": 43,
+            "guards": [],
+            "interval": 250665,
+            "release": 42
+          },
+          {
+            "clock": 2188,
+            "clock_name": "c2188",
+            "deadline": 43,
+            "guards": [],
+            "interval": 250667,
+            "release": 42
+          },
+          {
+            "clock": 2191,
+            "clock_name": "c2191",
+            "deadline": 44,
+            "guards": [],
+            "interval": 250669,
+            "release": 44
+          },
+          {
+            "clock": 2193,
+            "clock_name": "c2193",
+            "deadline": 44,
+            "guards": [],
+            "interval": 250671,
+            "release": 44
+          },
+          {
+            "clock": 2,
+            "clock_name": "c2",
+            "deadline": 19,
+            "guards": [
+              -50189
+            ],
+            "interval": 235383,
+            "release": 15
+          },
+          {
+            "clock": 5,
+            "clock_name": "c5",
+            "deadline": 20,
+            "guards": [
+              -50191
+            ],
+            "interval": 235391,
+            "release": 16
+          },
+          {
+            "clock": 8,
+            "clock_name": "c8",
+            "deadline": 3,
+            "guards": [
+              -50193
+            ],
+            "interval": 235399,
+            "release": 0
+          },
+          {
+            "clock": 22,
+            "clock_name": "c22",
+            "deadline": 5,
+            "guards": [
+              -50196
+            ],
+            "interval": 235411,
+            "release": 1
+          },
+          {
+            "clock": 25,
+            "clock_name": "c25",
+            "deadline": 2,
+            "guards": [
+              -50197
+            ],
+            "interval": 235415,
+            "release": 0
+          },
+          {
+            "clock": 29,
+            "clock_name": "c29",
+            "deadline": 3,
+            "guards": [
+              -50202
+            ],
+            "interval": 235432,
+            "release": 0
+          },
+          {
+            "clock": 31,
+            "clock_name": "c31",
+            "deadline": 5,
+            "guards": [
+              -50203
+            ],
+            "interval": 235436,
+            "release": 1
+          },
+          {
+            "clock": 33,
+            "clock_name": "c33",
+            "deadline": 4,
+            "guards": [
+              -50204
+            ],
+            "interval": 235440,
+            "release": 0
+          },
+          {
+            "clock": 50,
+            "clock_name": "c50",
+            "deadline": 4,
+            "guards": [
+              50204
+            ],
+            "interval": 235445,
+            "release": 0
+          },
+          {
+            "clock": 54,
+            "clock_name": "c54",
+            "deadline": 19,
+            "guards": [
+              -50210
+            ],
+            "interval": 235460,
+            "release": 15
+          },
+          {
+            "clock": 58,
+            "clock_name": "c58",
+            "deadline": 10,
+            "guards": [
+              -50211
+            ],
+            "interval": 235464,
+            "release": 6
+          },
+          {
+            "clock": 61,
+            "clock_name": "c61",
+            "deadline": 7,
+            "guards": [
+              -50212
+            ],
+            "interval": 235468,
+            "release": 3
+          },
+          {
+            "clock": 70,
+            "clock_name": "c70",
+            "deadline": 12,
+            "guards": [
+              -50213
+            ],
+            "interval": 235472,
+            "release": 8
+          },
+          {
+            "clock": 2162,
+            "clock_name": "c2162",
+            "deadline": 6,
+            "guards": [
+              -50215
+            ],
+            "interval": 235480,
+            "release": 2
+          },
+          {
+            "clock": 2167,
+            "clock_name": "c2167",
+            "deadline": 7,
+            "guards": [
+              50215
+            ],
+            "interval": 235485,
+            "release": 3
+          },
+          {
+            "clock": 3159,
+            "clock_name": "c3159",
+            "deadline": 10,
+            "guards": [
+              -50220
+            ],
+            "interval": 235497,
+            "release": 6
+          },
+          {
+            "clock": 3832,
+            "clock_name": "c3832",
+            "deadline": 9,
+            "guards": [
+              -50221
+            ],
+            "interval": 235501,
+            "release": 5
+          },
+          {
+            "clock": 7115,
+            "clock_name": "c7115",
+            "deadline": 13,
+            "guards": [
+              -50223
+            ],
+            "interval": 235509,
+            "release": 9
+          },
+          {
+            "clock": 7117,
+            "clock_name": "c7117",
+            "deadline": 12,
+            "guards": [
+              -50224
+            ],
+            "interval": 235513,
+            "release": 8
+          },
+          {
+            "clock": 7121,
+            "clock_name": "c7121",
+            "deadline": 13,
+            "guards": [
+              -50225
+            ],
+            "interval": 235517,
+            "release": 9
+          },
+          {
+            "clock": 7126,
+            "clock_name": "c7126",
+            "deadline": 16,
+            "guards": [
+              -50226
+            ],
+            "interval": 235521,
+            "release": 12
+          }
+        ],
+        "original_cumulative_row": 253724,
+        "start": 0
+      }
+    },
+    "hint_origin": "backward precedence sweep",
+    "pre_retiming_overflow": {
+      "cumul_alu": 0,
+      "cumul_flow": 1,
+      "cumul_load": 2,
+      "cumul_store": 0,
+      "cumul_valu": 4
+    }
+  },
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "target": 882
+}

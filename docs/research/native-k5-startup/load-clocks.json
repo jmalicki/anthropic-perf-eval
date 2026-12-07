@@ -1,0 +1,378 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "horizon": 882,
+  "tight_terminal_cases": [
+    {
+      "k": 0,
+      "stores_880": 0,
+      "stores_881": 1
+    },
+    {
+      "k": 1,
+      "stores_880": 1,
+      "stores_881": 1
+    },
+    {
+      "k": 2,
+      "stores_880": 2,
+      "stores_881": 1
+    },
+    {
+      "k": 3,
+      "stores_880": 0,
+      "stores_881": 2
+    },
+    {
+      "k": 4,
+      "stores_880": 1,
+      "stores_881": 2
+    },
+    {
+      "k": 5,
+      "stores_880": 2,
+      "stores_881": 2
+    }
+  ],
+  "broadcast_gates": {
+    "c7": "c6",
+    "c9": "c8",
+    "c19": "c18",
+    "c21": "c0",
+    "c23": "c22",
+    "c26": "c25",
+    "c30": "c29",
+    "c32": "c31",
+    "c34": "c33",
+    "c7125": "c7115",
+    "c7127": "c7126"
+  },
+  "helper_gates": {
+    "c875": [
+      "c24",
+      1
+    ],
+    "c2164": [
+      "c2162",
+      0
+    ],
+    "c7132": [
+      "c28",
+      0
+    ]
+  },
+  "tick_three_vectors_requiring_c1_at_zero": [
+    "c36",
+    "c39",
+    "c40",
+    "c45",
+    "c46",
+    "c47",
+    "c48",
+    "c2166",
+    "c2169",
+    "c2172",
+    "c3836",
+    "c3838",
+    "c3840",
+    "c3842",
+    "c7120",
+    "c7124",
+    "c876",
+    "c877",
+    "c878",
+    "c880",
+    "c884",
+    "c892",
+    "c7133"
+  ],
+  "tick_two_address_gates_if_c1_delayed_one_tick": {
+    "c51": "c50",
+    "c56": "c20",
+    "c62": "c61",
+    "c71": "c70",
+    "c88": "c87",
+    "c2163": "c2162",
+    "c3833": "c3832",
+    "c7116": "c7115",
+    "c7118": "c7117",
+    "c7122": "c7121",
+    "c7131": "c28"
+  },
+  "independent_c3_fork": [
+    "c143",
+    "c153",
+    "c197",
+    "c237",
+    "c413",
+    "c573"
+  ],
+  "c1_at_one_prefix_upper": 67,
+  "c1_delayed_prefix_cohorts": [
+    {
+      "nonchain_vectors": 6,
+      "independent_fork": false
+    }
+  ],
+  "c1_delayed_tick_three_valu_upper": 5,
+  "alu_gate_requirements": {
+    "c35": [],
+    "c37": [],
+    "c38": [],
+    "c41": [],
+    "c42": [],
+    "c43": [],
+    "c44": [],
+    "c51": [],
+    "c56": [
+      "c20"
+    ],
+    "c59": [
+      "c20"
+    ],
+    "c62": [
+      "c61"
+    ],
+    "c64": [
+      "c52"
+    ],
+    "c66": [
+      "c20",
+      "c52"
+    ],
+    "c71": [
+      "c70"
+    ],
+    "c73": [
+      "c53"
+    ],
+    "c75": [
+      "c20",
+      "c53"
+    ],
+    "c79": [
+      "c53",
+      "c61"
+    ],
+    "c88": [
+      "c87"
+    ],
+    "c90": [
+      "c54"
+    ],
+    "c92": [
+      "c20",
+      "c54"
+    ],
+    "c96": [
+      "c54",
+      "c61"
+    ],
+    "c104": [
+      "c54",
+      "c70"
+    ],
+    "c122": [
+      "c120"
+    ],
+    "c124": [
+      "c120",
+      "c20"
+    ],
+    "c143": [
+      "c2",
+      "c3"
+    ],
+    "c153": [
+      "c2",
+      "c20",
+      "c3"
+    ],
+    "c157": [
+      "c155"
+    ],
+    "c159": [
+      "c155",
+      "c20"
+    ],
+    "c163": [
+      "c155",
+      "c61"
+    ],
+    "c171": [
+      "c155",
+      "c70"
+    ],
+    "c197": [
+      "c2",
+      "c3",
+      "c61"
+    ],
+    "c237": [
+      "c2",
+      "c3",
+      "c70"
+    ],
+    "c301": [
+      "c299"
+    ],
+    "c303": [
+      "c20",
+      "c299"
+    ],
+    "c307": [
+      "c299",
+      "c61"
+    ],
+    "c315": [
+      "c299",
+      "c70"
+    ],
+    "c331": [
+      "c299",
+      "c87"
+    ],
+    "c363": [
+      "c299",
+      "c5"
+    ],
+    "c413": [
+      "c2",
+      "c3",
+      "c87"
+    ],
+    "c573": [
+      "c2",
+      "c3",
+      "c5"
+    ],
+    "c2163": [],
+    "c2165": [
+      "c4"
+    ],
+    "c2168": [],
+    "c2171": [
+      "c2170"
+    ],
+    "c3833": [
+      "c3832"
+    ],
+    "c3835": [
+      "c3832",
+      "c3834"
+    ],
+    "c3837": [
+      "c27",
+      "c3832"
+    ],
+    "c3839": [
+      "c3159",
+      "c3832"
+    ],
+    "c3841": [
+      "c3832",
+      "c58"
+    ],
+    "c7116": [],
+    "c7118": [
+      "c7117"
+    ],
+    "c7119": [
+      "c7117"
+    ],
+    "c7122": [
+      "c7121"
+    ],
+    "c7123": [
+      "c7121"
+    ],
+    "c7131": []
+  },
+  "c24_dependent_alu": [
+    "c35",
+    "c37",
+    "c38",
+    "c41",
+    "c42",
+    "c43",
+    "c44"
+  ],
+  "early_gate_enumeration": [
+    {
+      "nonchain_vectors": 3,
+      "gate_budget": 2,
+      "subsets": 254,
+      "alu_upper": 16,
+      "work_upper": 64
+    },
+    {
+      "nonchain_vectors": 4,
+      "gate_budget": 1,
+      "subsets": 23,
+      "alu_upper": 14,
+      "work_upper": 70
+    },
+    {
+      "nonchain_vectors": 5,
+      "gate_budget": 0,
+      "subsets": 1,
+      "alu_upper": 12,
+      "work_upper": 76
+    }
+  ],
+  "late_c24_gate_enumeration": [
+    {
+      "nonchain_vectors": 3,
+      "gate_budget": 2,
+      "subsets": 254,
+      "alu_upper": 9,
+      "work_upper": 57
+    },
+    {
+      "nonchain_vectors": 4,
+      "gate_budget": 1,
+      "subsets": 23,
+      "alu_upper": 7,
+      "work_upper": 63
+    },
+    {
+      "nonchain_vectors": 5,
+      "gate_budget": 0,
+      "subsets": 1,
+      "alu_upper": 5,
+      "work_upper": 69
+    }
+  ],
+  "allowed_early_load_flow_gate_clocks": [
+    "c0",
+    "c1",
+    "c18",
+    "c2162",
+    "c22",
+    "c24",
+    "c25",
+    "c28",
+    "c29",
+    "c31",
+    "c33",
+    "c6",
+    "c7115",
+    "c7126",
+    "c8"
+  ],
+  "required_load_dates": {
+    "c1": 0,
+    "c24": 1
+  },
+  "required_vector_dates": {
+    "c875": 2
+  },
+  "additional_clock_upper_bounds": {
+    "c22": 1,
+    "c23": 2
+  },
+  "required_c24_fork_alu_at_tick_two": 2,
+  "postponed_clock_lower_bounds": {
+    "c2": 2,
+    "c3": 3
+  }
+}

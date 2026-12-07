@@ -1,0 +1,158 @@
+{
+  "123": {
+    "d5_direct_store_issues": {
+      "store": 256,
+      "vstore": 214
+    },
+    "d5_direct_store_words": {
+      "store": 256,
+      "vstore": 458
+    },
+    "d5_fields": {
+      "0": 374,
+      "1": 340
+    },
+    "d6_bank_loads": 32,
+    "d6_feeding_store_issues": {
+      "store": 128,
+      "vstore": 128
+    },
+    "d6_feeding_store_words": {
+      "store": 128,
+      "vstore": 128
+    },
+    "example_d5_child_store_pc": 85,
+    "rounds": {
+      "3": {
+        "vload": {
+          "demanded_lanes": 256,
+          "example_pc": 43,
+          "executed_issues": 256
+        }
+      },
+      "4": {
+        "vselect": {
+          "demanded_lanes": 256,
+          "example_pc": 57,
+          "executed_issues": 64
+        }
+      },
+      "5": {
+        "vload": {
+          "demanded_lanes": 256,
+          "example_pc": 70,
+          "executed_issues": 256
+        }
+      },
+      "6": {
+        "vload": {
+          "demanded_lanes": 256,
+          "example_pc": 91,
+          "executed_issues": 32
+        }
+      },
+      "14": {
+        "^": {
+          "demanded_lanes": 32,
+          "example_pc": 29,
+          "executed_issues": 8
+        },
+        "vload": {
+          "demanded_lanes": 224,
+          "example_pc": 549,
+          "executed_issues": 224
+        }
+      },
+      "15": {
+        "vselect": {
+          "demanded_lanes": 252,
+          "example_pc": 652,
+          "executed_issues": 59
+        },
+        "vselect-mixed-children": {
+          "demanded_lanes": 4,
+          "example_pc": 61894,
+          "executed_issues": 1
+        }
+      }
+    }
+  },
+  "9241": {
+    "d5_direct_store_issues": {
+      "store": 256,
+      "vstore": 214
+    },
+    "d5_direct_store_words": {
+      "store": 256,
+      "vstore": 458
+    },
+    "d5_fields": {
+      "0": 374,
+      "1": 340
+    },
+    "d6_bank_loads": 32,
+    "d6_feeding_store_issues": {
+      "store": 128,
+      "vstore": 128
+    },
+    "d6_feeding_store_words": {
+      "store": 128,
+      "vstore": 128
+    },
+    "example_d5_child_store_pc": 85,
+    "rounds": {
+      "3": {
+        "vload": {
+          "demanded_lanes": 256,
+          "example_pc": 43,
+          "executed_issues": 256
+        }
+      },
+      "4": {
+        "vselect": {
+          "demanded_lanes": 256,
+          "example_pc": 57,
+          "executed_issues": 64
+        }
+      },
+      "5": {
+        "vload": {
+          "demanded_lanes": 256,
+          "example_pc": 70,
+          "executed_issues": 256
+        }
+      },
+      "6": {
+        "vload": {
+          "demanded_lanes": 256,
+          "example_pc": 91,
+          "executed_issues": 32
+        }
+      },
+      "14": {
+        "^": {
+          "demanded_lanes": 32,
+          "example_pc": 29,
+          "executed_issues": 8
+        },
+        "vload": {
+          "demanded_lanes": 224,
+          "example_pc": 549,
+          "executed_issues": 224
+        }
+      },
+      "15": {
+        "vselect": {
+          "demanded_lanes": 252,
+          "example_pc": 652,
+          "executed_issues": 59
+        },
+        "vselect-mixed-children": {
+          "demanded_lanes": 4,
+          "example_pc": 61894,
+          "executed_issues": 1
+        }
+      }
+    }
+  }
+}

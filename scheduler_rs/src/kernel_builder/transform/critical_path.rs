@@ -55,13 +55,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VarType};
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VarType, VLEN};
 
 use super::super::{config::HASH_STAGES, SsaProgram};
 use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, sub, RuleReport};
 use super::rule::{AlternativeSpec, Fact, FactSource, Proposal, Rejection, Rule};
 use super::surgery::{Finished, Stamp, Surgery};
+use super::values::ValueFacts;
 
 /// Rule ids (the `--transform` spellings).
 pub const GATHER_XOR_RULE: &str = "reassociate-gather-xor";
@@ -196,10 +197,17 @@ fn proposals(graph: &SsaGraph, pred: impl Fn(&SsaOp) -> bool) -> Vec<Proposal> {
 }
 
 fn find<R: Rule>(rule: &R, graph: &SsaGraph) -> (Vec<R::Site>, BTreeMap<String, usize>) {
+    find_with(rule.propose(graph), |p| rule.match_site(graph, p))
+}
+
+fn find_with<T>(
+    proposals: Vec<Proposal>,
+    match_site: impl Fn(&Proposal) -> Result<T, Rejection>,
+) -> (Vec<T>, BTreeMap<String, usize>) {
     let mut sites = Vec::new();
     let mut rejected: BTreeMap<String, usize> = BTreeMap::new();
-    for p in rule.propose(graph) {
-        match rule.match_site(graph, &p) {
+    for p in proposals {
+        match match_site(&p) {
             Ok(site) => sites.push(site),
             Err(e) => *rejected.entry(e.0).or_default() += 1,
         }
@@ -977,36 +985,59 @@ impl Rule for EarlyBranchBitRule {
     }
 
     fn match_site(&self, graph: &SsaGraph, proposal: &Proposal) -> Result<EarlyBranchBitSite, Rejection> {
+        self.match_with(graph, proposal, |v| graph.broadcast_const(v))
+    }
+}
+
+impl EarlyBranchBitRule {
+    fn match_with(
+        &self,
+        graph: &SsaGraph,
+        proposal: &Proposal,
+        uniform: impl Fn(VReg) -> Option<i64>,
+    ) -> Result<EarlyBranchBitSite, Rejection> {
+        let is_constant = |v: VReg, k: i64| v.is_vector() && uniform(v).is_some_and(|value| value as u32 == k as u32);
         let Some(&bit) = proposal.ops.first() else { return reject("empty proposal") };
-        let Some((_, mut bit_args)) = binary(&graph.ops[bit], Opcode::And) else {
+        let Some((dest, mut bit_args)) = binary(&graph.ops[bit], Opcode::And) else {
             return reject("not a vector AND");
         };
-        if graph.broadcast_const(bit_args[0]) == Some(1) {
+        if !dest.is_vector() || !bit_args.iter().all(|v| v.is_vector()) {
+            return reject("mixed operand widths at vector AND");
+        }
+        if is_constant(bit_args[0], 1) {
             bit_args.swap(0, 1);
         }
         let [hash, mask] = bit_args;
-        if graph.broadcast_const(mask) != Some(1) || graph.is_redefined(hash) {
-            return reject("not an AND of a unique value with broadcast 1");
+        if !is_constant(mask, 1) || graph.is_redefined(hash) {
+            return reject("not an AND of a unique value with a uniform 1");
         }
         let Some((_, xor_args)) = graph.def_op(hash).and_then(|op| binary(op, Opcode::Xor)) else {
             return reject("branch source is not a vector XOR");
         };
         for [stage4, shifted] in [xor_args, [xor_args[1], xor_args[0]]] {
-            if graph.is_redefined(shifted) || graph.is_redefined(stage4) {
+            if !stage4.is_vector() || !shifted.is_vector() || graph.is_redefined(shifted) || graph.is_redefined(stage4)
+            {
                 continue;
             }
             let Some((_, [unshifted, shift])) = graph.def_op(shifted).and_then(|op| binary(op, Opcode::Shr)) else {
                 continue;
             };
-            if unshifted != stage4 || graph.broadcast_const(shift) != Some(HASH_TAIL_SHIFT) {
+            if unshifted != stage4 || !is_constant(shift, HASH_TAIL_SHIFT) {
                 continue;
             }
-            let Some((input, offset)) = fma_with_multiplier(graph, stage4, HASH_STAGE4_MULTIPLIER) else {
+            let Some(fma) = graph.def_op(stage4) else { continue };
+            let [Operand::VReg(a), Operand::VReg(b), Operand::VReg(offset)] = fma.srcs.as_slice() else { continue };
+            if fma.engine != Engine::Valu
+                || fma.opcode != Opcode::MultiplyAdd
+                || !is_constant(*offset, HASH_STAGE4_CONSTANT)
+            {
                 continue;
-            };
-            if graph.broadcast_const(offset) == Some(HASH_STAGE4_CONSTANT) {
-                let round_group = graph.ops[bit].region.and_then(|tag| tag.round.zip(tag.group));
-                return Ok(EarlyBranchBitSite { bit, round_group, input, mask, shift });
+            }
+            for (input, multiplier) in [(*a, *b), (*b, *a)] {
+                if input.is_vector() && is_constant(multiplier, HASH_STAGE4_MULTIPLIER) {
+                    let round_group = graph.ops[bit].region.and_then(|tag| tag.round.zip(tag.group));
+                    return Ok(EarlyBranchBitSite { bit, round_group, input, mask, shift });
+                }
             }
         }
         reject("no matching multiply_add and deferred-constant hash tail")
@@ -1038,17 +1069,103 @@ fn nearby_load_address(graph: &SsaGraph) -> Vec<bool> {
 
 pub fn apply_early_branch_bit(
     program: SsaProgram,
+    select: impl FnMut(&EarlyBranchBitSite) -> bool,
+) -> Result<(SsaProgram, RuleReport), String> {
+    apply_early_bit(program, EarlyBitConsumer::LoadAddress, select)
+}
+
+pub fn apply_early_select_bit(
+    program: SsaProgram,
+    select: impl FnMut(&EarlyBranchBitSite) -> bool,
+) -> Result<(SsaProgram, RuleReport), String> {
+    apply_early_bit(program, EarlyBitConsumer::SelectPredicate, select)
+}
+
+#[derive(Clone, Copy)]
+enum EarlyBitConsumer {
+    LoadAddress,
+    SelectPredicate,
+}
+
+fn select_predicate_groups<'a>(
+    graph: &'a SsaGraph<'_>,
+    bit: usize,
+    live: &'a [bool],
+) -> impl Iterator<Item = Option<u32>> + 'a {
+    let dest = graph.ops[bit].dest;
+    graph.readers(bit).iter().copied().filter_map(move |i| {
+        let op = &graph.ops[i];
+        (live[i]
+            && matches!(op.opcode, Opcode::Vselect | Opcode::SelectChoice)
+            && dest.is_some()
+            && op.srcs.first().and_then(Operand::as_vreg) == dest)
+            .then(|| op.region.and_then(|tag| tag.group))
+    })
+}
+
+fn apply_early_bit(
+    program: SsaProgram,
+    consumer: EarlyBitConsumer,
     mut select: impl FnMut(&EarlyBranchBitSite) -> bool,
 ) -> Result<(SsaProgram, RuleReport), String> {
     let rule = EarlyBranchBitRule;
+    let (name, site_class) = match consumer {
+        EarlyBitConsumer::LoadAddress => (rule.id(), "load-address-bit"),
+        EarlyBitConsumer::SelectPredicate => ("early-select-bit", "cached-select-bit"),
+    };
     let (sites, rejections) = {
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-        let (sites, rejections) = find(&rule, &graph);
-        let reaches_load = nearby_load_address(&graph);
-        let sites = sites.into_iter().filter(|site| reaches_load[site.bit] && select(site)).collect::<Vec<_>>();
+        let validate_builder = || {
+            Surgery::check(&program)?;
+            if program.zero_vreg.is_some_and(|v| {
+                !v.is_scalar()
+                    || graph.def_index(v).is_some()
+                    || graph.group_lanes(v).is_some()
+                    || graph.element_of(v).is_some()
+            }) {
+                return Err("reserved zero must have no definition or vector ownership".into());
+            }
+            if program.vector_group_lanes.iter().any(|(&v, lanes)| {
+                graph.def_index(v).is_some()
+                    && (!v.is_vector() || lanes.len() != VLEN || lanes.iter().any(|lane| !lane.is_scalar()))
+            }) {
+                return Err("defined vector groups must own eight scalar lanes".into());
+            }
+            if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
+                return Err("uniform constants require a straight-line program".into());
+            }
+            Ok(())
+        };
+        if let Err(why) = validate_builder() {
+            return Ok((program, RuleReport { rule: name, refused: Some(why), ..Default::default() }));
+        }
+        let facts = ValueFacts::uniform_words(&graph, program.zero_vreg);
+        let (sites, rejections) =
+            find_with(rule.propose(&graph), |p| rule.match_with(&graph, p, |v| facts.value(&graph, v)));
+        let sites = match consumer {
+            EarlyBitConsumer::LoadAddress => {
+                let reaches_load = nearby_load_address(&graph);
+                sites.into_iter().filter(|site| reaches_load[site.bit] && select(site)).collect::<Vec<_>>()
+            }
+            EarlyBitConsumer::SelectPredicate => {
+                let live = graph.live();
+                sites
+                    .into_iter()
+                    .filter_map(|mut site| {
+                        let mut groups = select_predicate_groups(&graph, site.bit, &live);
+                        let group = groups.next()?;
+                        if site.round_group.is_none() && groups.all(|other| other == group) {
+                            let round = graph.ops[site.bit].region.and_then(|tag| tag.round);
+                            site.round_group = round.zip(group);
+                        }
+                        select(&site).then_some(site)
+                    })
+                    .collect::<Vec<_>>()
+            }
+        };
         (sites, rejections)
     };
-    run(program, rule.id(), rejections, sites.len(), |surgery, report| {
+    run_with_finish(program, name, rejections, sites.len(), Surgery::finish_preserving_faults, |surgery, report| {
         for site in &sites {
             let old = surgery.ops()[site.bit].clone();
             let stamp = Stamp::of(&old);
@@ -1082,7 +1199,7 @@ pub fn apply_early_branch_bit(
             new.srcs = vec![Operand::VReg(shifted), Operand::VReg(site.mask)];
             surgery.insert_before(site.bit, new, &stamp);
             surgery.remove(site.bit);
-            record_delta(report, "load-address-bit", &[], added);
+            record_delta(report, site_class, &[], added);
         }
     })
 }
@@ -1169,6 +1286,17 @@ fn run(
     n_sites: usize,
     edit: impl FnOnce(&mut Surgery, &mut RuleReport),
 ) -> Result<(SsaProgram, RuleReport), String> {
+    run_with_finish(program, rule, rejections, n_sites, Surgery::finish_or_refuse, edit)
+}
+
+fn run_with_finish(
+    program: SsaProgram,
+    rule: &'static str,
+    rejections: BTreeMap<String, usize>,
+    n_sites: usize,
+    finish: impl FnOnce(Surgery) -> Result<Finished, String>,
+    edit: impl FnOnce(&mut Surgery, &mut RuleReport),
+) -> Result<(SsaProgram, RuleReport), String> {
     let mut report = RuleReport { rule, rejections, ..Default::default() };
     if n_sites == 0 {
         return Ok((program, report));
@@ -1180,7 +1308,7 @@ fn run(
     let before = dce_counts(&program).map_err(|e| report.cost_error = Some(e)).ok();
     let mut surgery = Surgery::new(program)?;
     edit(&mut surgery, &mut report);
-    let (program, surgery_report) = match surgery.finish_or_refuse()? {
+    let (program, surgery_report) = match finish(surgery)? {
         Finished::Done(program, report) => (program, report),
         Finished::Refused(program, why) => {
             report.refused = Some(why);

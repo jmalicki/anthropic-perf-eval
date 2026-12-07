@@ -63,30 +63,45 @@ def fixed_slots(graph, program):
 def cut(facts, pairs, locate, program):
     new_operands, removed = {}, set()
     arms = {arm[2] for pair in pairs for arm in pair}
+    coefficients = set()
     for pair in pairs:
         for phase, (_, _, oid, pos, m, b) in enumerate(pair):
             new_operands[locate(oid)] = (pos, phase)
-            for v in (m, b):
-                broadcast = facts.def_of[v]
-                if (
-                    broadcast["opcode"] != "vbroadcast"
-                    or any(r["id"] not in arms for r in facts.readers[v])
-                    or any(facts.readers[lane] for lane in facts.lanes.get(v, ()))
-                ):
-                    raise ValueError("coefficient broadcast has other readers")
-                source = _vid(broadcast["srcs"][0])
-                if len(facts.readers[source]) != 1:
-                    raise ValueError("coefficient literal has another reader")
-                key = locate(facts.def_of[source]["id"])
-                pc, engine, i = key
-                if program[pc][engine][i][0] not in ("const", "add_imm"):
-                    raise ValueError("literal has no removable source encoding")
-                removed.update((key, locate(broadcast["id"])))
+            coefficients.update((m, b))
+    for v in sorted(coefficients):
+        producer = facts.def_of[v]
+        if any(r["id"] not in arms for r in facts.readers[v]) or any(
+            facts.readers[lane] for lane in facts.lanes.get(v, ())
+        ):
+            raise ValueError("coefficient has other readers")
+        key = locate(producer["id"])
+        pc, engine, i = key
+        opcode = producer["opcode"]
+        if (
+            engine != "valu"
+            or program[pc][engine][i][0] != opcode
+            or opcode not in ("vbroadcast", "multiply_add")
+            or facts.const(v) is None
+        ):
+            raise ValueError("coefficient has no removable uniform producer")
+        removed.add(key)
+        if opcode == "vbroadcast":
+            source = _vid(producer["srcs"][0])
+            if source in facts.def_of and len(facts.readers[source]) == 1:
+                literal = locate(facts.def_of[source]["id"])
+                pc, engine, i = literal
+                if program[pc][engine][i][0] in ("const", "add_imm"):
+                    removed.add(literal)
     return new_operands, removed
 
 
 def compact(program, substitutions, removed):
     """Compact surviving scratch positions in order. Every vector view stays contiguous."""
+    body, band, _ = _compact(program, substitutions, removed)
+    return body, band
+
+
+def _compact(program, substitutions, removed):
     used = {0}
     surviving = []
     for pc, bundle in enumerate(program):
@@ -128,7 +143,7 @@ def compact(program, substitutions, removed):
                     continue
             copy[i] = mapping[slot[i]]
         rebuilt[pc].setdefault(engine, []).append(copy)
-    return rebuilt, band
+    return rebuilt, band, mapping
 
 
 def known_constants(prefix, reserved):
@@ -183,7 +198,7 @@ def scalar_forms(known, targets):
     }
 
 
-def initialize(prefix, targets, reserved, max_loads=None):
+def initialize(prefix, targets, reserved, max_loads=None, *, statistics=None):
     """Select the single shared constructor at a fixed prefix horizon with CP-SAT."""
     from ortools.sat.python import cp_model
 
@@ -228,6 +243,12 @@ def initialize(prefix, targets, reserved, max_loads=None):
     solver.parameters.num_workers = 1
     solver.parameters.max_deterministic_time = 2.0
     status = solver.Solve(model)
+    if statistics is not None:
+        statistics.update(
+            deterministic_time=solver.response_proto.deterministic_time,
+            deterministic_budget=solver.parameters.max_deterministic_time,
+            branches=solver.num_branches,
+        )
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return solver.StatusName(status), None
     remaining = deepcopy(targets)
@@ -242,6 +263,7 @@ def initialize(prefix, targets, reserved, max_loads=None):
             for _ in range(solver.Value(variable)):
                 addr = remaining[value].pop()
                 if engine == "alu":
+                    assert form is not None
                     op, a, b = form
                     slot = [op, addr, known[a], known[b]]
                 elif engine == "flow":
@@ -300,7 +322,30 @@ def saved_constructor(prefix, targets, band, rows):
     return dict(work)
 
 
-def materialize(kernel, graph, *, extra_cycles=0, max_loads=None, recipe=None):
+def relocated_select_bindings(graph, program, mapping, gap):
+    """Translate the physical bindings used to verify demanded packet-select lanes.
+
+    Original operation IDs and SSA semantics stay fixed. Each old select must
+    identify its original physical slot before its issue tick and scratch words
+    can be transported through the known relocation.
+    """
+    demanded = {op["id"] for op in graph["ssa_ops"] if op["opcode"] == "demanded_packet_select"}
+    if not demanded:
+        return graph
+    locate = fixed_slots(graph, program)
+    rebound = []
+    for op in graph["ops"]:
+        if op["id"] in demanded and op["opcode"] == "vselect":
+            pc, engine, idx = locate(op["id"])
+            slot = program[pc][engine][idx]
+            if engine != "flow" or slot[0] != "vselect":
+                raise ValueError("invalid original demanded-select binding")
+            op = {**op, "cycle": pc + gap, "slot": [slot[0], *(mapping[word] for word in slot[1:])]}
+        rebound.append(op)
+    return {**graph, "ops": rebound}
+
+
+def materialize(kernel, graph, *, extra_cycles=0, max_loads=None, recipe=None, verify_ssa=False):
     """Choose one matched coefficient family. Return a physical candidate for exact verification."""
     program = kernel["instrs"]
     facts, pool = families(graph)
@@ -308,7 +353,7 @@ def materialize(kernel, graph, *, extra_cycles=0, max_loads=None, recipe=None):
         raise ValueError("no pair of singly used affine arms with compatible coefficients")
     coefficients, pairs = max(pool.items(), key=lambda item: len(item[1]))
     substitutions, removed = cut(facts, pairs, fixed_slots(graph, program), program)
-    body, band = compact(program, substitutions, removed)
+    body, band, mapping = _compact(program, substitutions, removed)
     targets = defaultdict(list)
     for component in range(2):
         for lane in range(VLEN + 1):
@@ -329,8 +374,9 @@ def materialize(kernel, graph, *, extra_cycles=0, max_loads=None, recipe=None):
         base_prefix = [{} for _ in range(gap)] + body[:first]
         prefix = deepcopy(base_prefix)
         if recipe is None:
-            status, inserted = initialize(prefix, targets, band, max_loads)
-            solves.append({"extra_bundles": gap, "status": status})
+            statistics = {}
+            status, inserted = initialize(prefix, targets, band, max_loads, statistics=statistics)
+            solves.append({"extra_bundles": gap, "status": status, **statistics})
         else:
             inserted = saved_constructor(prefix, targets, band, recipe["writes"])
             if max_loads is not None and inserted.get("load", 0) > max_loads:
@@ -351,7 +397,14 @@ def materialize(kernel, graph, *, extra_cycles=0, max_loads=None, recipe=None):
         }
         if recipe is not None and recipe["result_sha256"] != witness["result_sha256"]:
             raise ValueError("replayed kernel digest differs from the recorded constructor")
+        verification = {}
+        if verify_ssa:
+            report = check(result, relocated_select_bindings(graph, program, mapping, gap))
+            if not report.ok or report.unproven_bool_conds:
+                raise ValueError(format_report(report))
+            verification["dataflow"] = format_report(report)
         return result, {
+            **verification,
             "coefficient_pairs": coefficients,
             "pairs": len(pairs),
             "removed": len(removed),
@@ -416,11 +469,13 @@ def main():
     kernel, ssa = (json.loads(path.read_text()) for path in (args.kernel, args.ssa))
     recipe = json.loads(args.use_recipe.read_text()) if args.use_recipe else None
     new, evidence = materialize(
-        kernel, ssa, extra_cycles=args.extra_cycles, max_loads=args.max_constructor_loads, recipe=recipe
+        kernel,
+        ssa,
+        extra_cycles=args.extra_cycles,
+        max_loads=args.max_constructor_loads,
+        recipe=recipe,
+        verify_ssa=True,
     )
-    report = check(new, ssa)
-    if not report.ok or report.unproven_bool_conds:
-        raise SystemExit(format_report(report))
     from solver.count_bounds.replay import simulate
 
     witness = evidence.pop("recipe")
@@ -431,7 +486,7 @@ def main():
     cycles = simulate(new)
     if args.write_recipe:
         args.write_recipe.write_text(json.dumps(witness, separators=(",", ":")) + "\n")
-    print(json.dumps(dict(evidence, cycles=cycles, dataflow=format_report(report)), indent=2))
+    print(json.dumps(dict(evidence, cycles=cycles), indent=2))
     if args.out:
         args.out.write_text(json.dumps(new) + "\n")
 

@@ -1,0 +1,25 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "active_vector_issues_considered": 444,
+  "candidates_with_early_ready_window": [
+    {
+      "clock": "c36",
+      "original_tick": 8,
+      "proved_earliest": 6,
+      "early_dates_with_room": []
+    },
+    {
+      "clock": "c39",
+      "original_tick": 7,
+      "proved_earliest": 6,
+      "early_dates_with_room": []
+    },
+    {
+      "clock": "c48",
+      "original_tick": 7,
+      "proved_earliest": 6,
+      "early_dates_with_room": []
+    }
+  ],
+  "scope": "single issue group, other original clocks and all modes fixed"
+}

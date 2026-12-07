@@ -8,7 +8,10 @@
 //!   a: keep the emitted cover (baseline);
 //!   b: low=sel(b1,off1,off0); high=sel(b1,off3,off2); pre=sel(b0,high,low); addr=madd(b2,s,pre);
 //!   c: pre=sel(b0,off2,off0); t=madd(b1,2,b2); addr=madd(t,s,pre);
-//! with off_k = base + 2*k*s (an existing broadcast of base_scalar +/- c is reused, else created).
+//!   d: select from all eight offsets using b0 first, b1 second and b2 last.
+//!   e: retain a and distribute the following affine carry over the predecessor FMA.
+//!      The carry now uses the existing dimensionless rank, with two rebased biases.
+//! For b and c, off_k = base + 2*k*s (an existing broadcast of base_scalar +/- c is reused, else created).
 //! Identities mod 2^32 for symbolic base, stride and Boolean bits: verification/address_form_templates.py.
 //! The old cone dies (Surgery's DCE) unless something else reads it.
 //! Choices: `CompilerConfig::address_forms`, keyed by [`AddressFormKey`]: preferably the site's
@@ -19,12 +22,15 @@
 
 use std::collections::BTreeMap;
 
+use crate::kernel_builder::pipeline::passes::transform::TransformOutcome;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::super::SsaProgram;
 use super::graph::SsaGraph;
 use super::select_bits::{BitForm, BitPaths};
+use super::supplied_affine_select::{constant_producers, valid_constant_menus};
 use super::surgery::{Finished, Stamp, Surgery};
+use super::temporary_memory::TemporaryMemory;
 use super::values::{MemoryLayout, ValueFacts};
 
 /// Key of an address-form choice.
@@ -279,14 +285,284 @@ fn existing_offset(
         if got != word {
             continue;
         }
+        let Some(sum) = op.dest.filter(|dest| dest.is_scalar()) else { continue };
         for &r in graph.readers(i) {
             let rop = &program.ops[r];
-            if r < before && rop.engine == Engine::Valu && rop.opcode == Opcode::Vbroadcast {
-                return rop.dest;
+            if r < before
+                && rop.engine == Engine::Valu
+                && rop.opcode == Opcode::Vbroadcast
+                && rop.srcs.as_slice() == [Operand::VReg(sum)]
+            {
+                if let Some(dest) = rop.dest.filter(|dest| dest.is_vector()) {
+                    return Some(dest);
+                }
             }
         }
     }
     None
+}
+
+// A scalar bias is decomposed without interpreting a memory read. Its base
+// remains the exact same SSA operand, so different header loads never alias here.
+#[derive(Clone, Copy)]
+struct LinearBias {
+    base: Option<VReg>,
+    scale: u32,
+    constant: u32,
+}
+
+impl LinearBias {
+    fn scaled(self, scale: u32) -> Self {
+        Self { base: self.base, scale: self.scale.wrapping_mul(scale), constant: self.constant.wrapping_mul(scale) }
+    }
+
+    fn add(self, other: Self) -> Option<Self> {
+        if self.base.is_some() && other.base.is_some() && self.base != other.base {
+            return None;
+        }
+        Some(Self {
+            base: self.base.or(other.base),
+            scale: self.scale.wrapping_add(other.scale),
+            constant: self.constant.wrapping_add(other.constant),
+        })
+    }
+}
+
+fn linear_bias(graph: &SsaGraph, v: VReg, zero: Option<VReg>, depth: u8) -> Option<LinearBias> {
+    fn literal(value: u32) -> LinearBias {
+        LinearBias { base: None, scale: 0, constant: value }
+    }
+    if depth == 0 || !v.is_scalar() {
+        return None;
+    }
+    if zero == Some(v) {
+        return Some(literal(0));
+    }
+    let def = graph.def_index(v).map(|i| &graph.ops[i]);
+    if let Some(op) = def {
+        match (op.engine, op.opcode, op.srcs.as_slice()) {
+            (Engine::Load, Opcode::Const | Opcode::ConstChoice, [Operand::Imm(n)]) => {
+                return Some(literal(*n as u32));
+            }
+            (Engine::Flow, Opcode::AddImm, [Operand::VReg(a), Operand::Imm(n)]) => {
+                return linear_bias(graph, *a, zero, depth - 1)?.add(literal(*n as u32));
+            }
+            (Engine::Alu, Opcode::Add | Opcode::Sub | Opcode::Mul, [Operand::VReg(a), Operand::VReg(b)]) => {
+                let a = linear_bias(graph, *a, zero, depth - 1)?;
+                let b = linear_bias(graph, *b, zero, depth - 1)?;
+                return match op.opcode {
+                    Opcode::Add => a.add(b),
+                    Opcode::Sub => a.add(b.scaled(u32::MAX)),
+                    Opcode::Mul if a.base.is_none() => Some(b.scaled(a.constant)),
+                    Opcode::Mul if b.base.is_none() => Some(a.scaled(b.constant)),
+                    _ => None,
+                };
+            }
+            _ => (),
+        }
+    }
+    Some(LinearBias { base: Some(v), scale: 1, constant: 0 })
+}
+
+fn broadcast_input(graph: &SsaGraph, v: VReg) -> Option<VReg> {
+    let op = &graph.ops[graph.def_index(v)?];
+    match (op.engine, op.opcode, op.srcs.as_slice()) {
+        (Engine::Valu, Opcode::Vbroadcast, [Operand::VReg(scalar)]) if scalar.is_scalar() => Some(*scalar),
+        _ => None,
+    }
+}
+
+fn vector_literal(graph: &SsaGraph, vector: VReg, zero: Option<VReg>, depth: u8) -> Option<u32> {
+    if depth == 0 || !vector.is_vector() {
+        return None;
+    }
+    if let Some(scalar) = broadcast_input(graph, vector) {
+        let form = linear_bias(graph, scalar, zero, depth - 1)?;
+        return form.base.is_none().then_some(form.constant);
+    }
+    let op = &graph.ops[graph.def_index(vector)?];
+    let (Engine::Valu, opcode, [Operand::VReg(a), Operand::VReg(b)]) = (op.engine, op.opcode, op.srcs.as_slice())
+    else {
+        return None;
+    };
+    if opcode == Opcode::Eq && Some(*a) == zero && a == b {
+        return Some(1);
+    }
+    let [a, b] = [*a, *b].map(|reg| vector_literal(graph, reg, zero, depth - 1));
+    let (a, b) = (a?, b?);
+    match opcode {
+        Opcode::Add => Some(a.wrapping_add(b)),
+        Opcode::Sub => Some(a.wrapping_sub(b)),
+        Opcode::Mul => Some(a.wrapping_mul(b)),
+        Opcode::Shl => Some(a.checked_shl(b).unwrap_or(0)),
+        _ => None,
+    }
+}
+
+struct RankCarry {
+    consumer: usize,
+    rank: VReg,
+    scale: u32,
+    pred: VReg,
+    base: VReg,
+    offsets: [u32; 2],
+    anchor: usize,
+}
+
+fn rank_carry(graph: &SsaGraph, facts: &ValueFacts, zero: Option<VReg>, site: &AddressSite) -> Option<RankCarry> {
+    let old_address = &graph.ops[site.address];
+    let [rank, _, _] = fma(old_address)?;
+    if !rank.is_vector() {
+        return None;
+    }
+    let base_bias = linear_bias(graph, site.base_scalar, zero, 12)?;
+    let address = old_address.dest?;
+    let mut candidates = graph.readers(site.address).iter().filter_map(|&consumer| {
+        let op = &graph.ops[consumer];
+        let [a, factor, bias] = fma(op)?;
+        if a != address
+            || ![factor, bias, op.dest?].into_iter().all(|v| v.is_vector())
+            || op.keep_live.as_ref().is_some_and(|v| !v.is_empty())
+        {
+            return None;
+        }
+        // Fold only an ordinary broadcast literal here. Unknown uniform
+        // expressions can carry dependencies outside the address cone.
+        let scale = linear_bias(graph, broadcast_input(graph, factor)?, zero, 12)?;
+        if scale.base.is_some() {
+            return None;
+        }
+        let select_index = graph.def_index(bias)?;
+        let select = &graph.ops[select_index];
+        let (Engine::Flow, Opcode::Vselect, [Operand::VReg(pred), Operand::VReg(t), Operand::VReg(f)]) =
+            (select.engine, select.opcode, select.srcs.as_slice())
+        else {
+            return None;
+        };
+        if ![*pred, *t, *f].into_iter().all(|v| v.is_vector()) {
+            return None;
+        }
+        let combined = |operand| {
+            base_bias.scaled(scale.constant).add(linear_bias(graph, broadcast_input(graph, operand)?, zero, 12)?)
+        };
+        let [t, f] = [combined(*t)?, combined(*f)?];
+        let base = t.base?;
+        if t.scale != 1 || f.scale != 1 || f.base != Some(base) || base_bias.base != Some(base) {
+            return None;
+        }
+        // All newly folded scalar forms depend on the same actual base.
+        // The predecessor address stays live at its original eight loads.
+        let anchor = graph.def_index(site.base)?;
+        let stride = vector_literal(graph, site.stride, zero, 12)?;
+        if Some(stride) != facts.value(graph, site.stride).map(|n| n as u32) {
+            return None;
+        }
+        Some(RankCarry {
+            consumer,
+            rank,
+            scale: scale.constant.wrapping_mul(stride),
+            pred: *pred,
+            base,
+            offsets: [t.constant, f.constant],
+            anchor,
+        })
+    });
+    let candidate = candidates.next()?;
+    candidates.next().is_none().then_some(candidate)
+}
+
+fn emit_rank_carry(surgery: &mut Surgery, carry: RankCarry, offsets: &mut BTreeMap<(VReg, u32), VReg>) {
+    let mut stamp = Stamp::of(&surgery.ops()[carry.consumer]);
+    let dest = surgery.ops()[carry.consumer].dest.unwrap();
+    stamp.symmetry_hint = None;
+    let [t, f] = carry.offsets.map(|word| {
+        *offsets.entry((carry.base, word)).or_insert_with(|| {
+            let constant = surgery.constant(word as i64, carry.anchor, &stamp);
+            let scalar = surgery.fresh(false);
+            surgery.insert_after(carry.anchor, mk(Engine::Alu, Opcode::Add, scalar, &[carry.base, constant]), &stamp);
+            surgery.broadcast(scalar, carry.anchor, &stamp)
+        })
+    });
+    let weight = surgery.vector_constant(carry.scale as i64, carry.anchor, &stamp, &stamp);
+    let bias = surgery.fresh(true);
+    surgery.insert_before(carry.consumer, mk(Engine::Flow, Opcode::Vselect, bias, &[carry.pred, t, f]), &stamp);
+    surgery.insert_before(
+        carry.consumer,
+        mk(Engine::Valu, Opcode::MultiplyAdd, dest, &[carry.rank, weight, bias]),
+        &stamp,
+    );
+    surgery.remove(carry.consumer);
+}
+
+/// Run the mixed arithmetic/select cover only where its bias already has a
+/// live producer. Native layout screening can keep the ordinary cover when
+/// the extra FLOW issue lengthens the paid physical schedule.
+pub(crate) fn apply_automatic_mixed(
+    program: SsaProgram,
+    layout: MemoryLayout,
+) -> Result<(SsaProgram, TransformOutcome), String> {
+    let unchanged = |program, reason: String| {
+        let summary = format!("packet-address-mixed: {reason}");
+        (program, TransformOutcome { sites: 0, summary, refused: Some(reason) })
+    };
+    if let Err(reason) = Surgery::check(&program) {
+        return Ok(unchanged(program, reason));
+    }
+    if let Some(op) = program.ops.iter().find(|op| {
+        op.trace_id.is_some()
+            || op.earliest_issue.is_some()
+            || op.live_out
+            || !op.vselect_only_deps.is_empty()
+            || !op.fma_only_deps.is_empty()
+            || op.engine == Engine::Debug
+            || (op.opcode == Opcode::Vselect && op.srcs.len() != 3)
+    }) {
+        let reason = format!(
+            "op {} ({:?}) has explicit observations, conditional dependencies or an invalid select",
+            op.id, op.opcode,
+        );
+        return Ok(unchanged(program, reason));
+    }
+    let Some(nodes) = layout.n_nodes else {
+        return Ok(unchanged(program, "needs the logical memory shape".into()));
+    };
+    if let Err(reason) = TemporaryMemory::check_totality(
+        &program.ops,
+        &program.vector_group_lanes,
+        program.zero_vreg,
+        nodes as usize,
+        layout.batch_size as usize,
+    ) {
+        return Ok(unchanged(program, reason.0));
+    }
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let values = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    let live = graph.live();
+    let choices: BTreeMap<_, _> = discover(&program, &layout)
+        .into_iter()
+        .filter_map(|site| {
+            if graph.ops[site.address].keep_live.is_some() {
+                return None;
+            }
+            let bias = existing_offset(
+                &program,
+                &graph,
+                &values,
+                site.base_scalar,
+                site.stride_value.wrapping_mul(4),
+                site.address,
+            )?;
+            if !live[graph.def_index(bias)?] {
+                return None;
+            }
+            Some((AddressFormKey::Vreg(graph.ops[site.address].dest?.id), 'c'))
+        })
+        .collect();
+    if choices.is_empty() {
+        return Ok(unchanged(program, "no exclusive path with a live high-bit bias".into()));
+    }
+    let (program, summary, sites) = apply_forms(program, layout, &choices, true)?;
+    Ok((program, TransformOutcome { sites, summary, refused: None }))
 }
 
 pub(crate) fn apply_address_forms(
@@ -294,8 +570,17 @@ pub(crate) fn apply_address_forms(
     layout: MemoryLayout,
     choices: &BTreeMap<AddressFormKey, char>,
 ) -> Result<(SsaProgram, String, usize), String> {
-    if let Some((k, c)) = choices.iter().find(|(_, c)| !"abc".contains(**c)) {
-        return Err(format!("address_forms: site {k}: unknown form {c:?} (expected a, b or c)"));
+    apply_forms(program, layout, choices, false)
+}
+
+fn apply_forms(
+    program: SsaProgram,
+    layout: MemoryLayout,
+    choices: &BTreeMap<AddressFormKey, char>,
+    automatic: bool,
+) -> Result<(SsaProgram, String, usize), String> {
+    if let Some((k, c)) = choices.iter().find(|(_, c)| !"abcde".contains(**c)) {
+        return Err(format!("address_forms: site {k}: unknown form {c:?} (expected a, b, c, d or e)"));
     }
     let sites = discover(&program, &layout);
     let found: Vec<String> = sites
@@ -331,15 +616,56 @@ pub(crate) fn apply_address_forms(
     if choices.values().all(|&form| form == 'a') {
         return Ok((program, format!("address forms: {} sites, baseline forms retained", sites.len()), 0));
     }
-    let offsets_existing: Vec<[Option<VReg>; 4]> = {
+    let mut carries = BTreeMap::new();
+    if choices.values().any(|&form| form == 'e') {
+        Surgery::check(&program)?;
+        if program.ops.iter().any(|op| {
+            matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)
+                || op.trace_id.is_some()
+                || op.earliest_issue.is_some()
+                || op.live_out
+                || !op.vselect_only_deps.is_empty()
+                || !op.fma_only_deps.is_empty()
+        }) || program.zero_vreg.is_some_and(|zero| {
+            !zero.is_scalar()
+                || program.ops.iter().any(|op| op.dest == Some(zero))
+                || program.vector_group_lanes.values().any(|lanes| lanes.contains(&zero))
+        }) {
+            return Err("address_forms: rank carry requires a straight-line graph with immutable zero".into());
+        }
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+        let literals_authentic = program.ops.iter().all(|op| {
+            let Some(n) = op.produces_constant else { return true };
+            match op.opcode {
+                Opcode::Const | Opcode::ConstChoice => op.srcs.as_slice() == [Operand::Imm(n)],
+                _ => op.dest.and_then(|dest| facts.value(&graph, dest)).is_some_and(|value| value as u32 == n as u32),
+            }
+        });
+        if !literals_authentic
+            || !valid_constant_menus(&graph, program.zero_vreg, &facts, &constant_producers(&graph), true)
+        {
+            return Err("address_forms: unauthenticated literal materialization in rank carry".into());
+        }
+        for (&index, _) in by_site.iter().filter(|&(_, &form)| form == 'e') {
+            let carry = rank_carry(&graph, &facts, program.zero_vreg, &sites[index])
+                .ok_or_else(|| format!("address_forms: {} has no supported affine carry", found[index]))?;
+            carries.insert(index, carry);
+        }
+    }
+    let offsets_existing: Vec<[Option<VReg>; 8]> = {
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         let values = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
         sites
             .iter()
-            .map(|site| {
-                let mut offsets = [Some(site.base), None, None, None];
+            .enumerate()
+            .map(|(si, site)| {
+                let mut offsets = [Some(site.base), None, None, None, None, None, None, None];
                 for (index, offset) in offsets.iter_mut().enumerate().skip(1) {
-                    let word = site.stride_value.wrapping_mul(2 * index as u32);
+                    if index % 2 != 0 && by_site.get(&si) != Some(&'d') {
+                        continue;
+                    }
+                    let word = site.stride_value.wrapping_mul(index as u32);
                     *offset = existing_offset(&program, &graph, &values, site.base_scalar, word, site.address);
                 }
                 offsets
@@ -349,25 +675,38 @@ pub(crate) fn apply_address_forms(
     let mut surgery = Surgery::new(program)?;
     let mut counts: BTreeMap<char, usize> = BTreeMap::new();
     let mut created_offsets = 0usize;
+    // Discovery visits consumers in SSA order. A new bias is defined at the first
+    // consumer's base broadcast, so it dominates every subsequent use of the same sum.
+    let mut emitted_offsets = BTreeMap::new();
+    let mut rank_offsets = BTreeMap::new();
     for (si, (site, existing)) in sites.iter().zip(offsets_existing).enumerate() {
         let alt = *by_site.get(&si).unwrap_or(&'a');
         *counts.entry(alt).or_default() += 1;
         if alt == 'a' {
             continue;
         }
+        if let Some(carry) = carries.remove(&si) {
+            emit_rank_carry(&mut surgery, carry, &mut rank_offsets);
+            continue;
+        }
         let stamp = Stamp::of(&surgery.ops()[site.address]);
         let mut select_stamp = stamp.clone();
         select_stamp.symmetry_hint = None;
         let dest = surgery.ops()[site.address].dest.unwrap();
-        let mut off = [site.base; 4];
-        let needed: &[usize] = if alt == 'b' { &[1, 2, 3] } else { &[2] };
+        let mut off = [site.base; 8];
+        let needed: &[usize] = match alt {
+            'd' => &[1, 2, 3, 4, 5, 6, 7],
+            'b' => &[2, 4, 6],
+            _ => &[4],
+        };
         for &k in needed {
-            off[k] = match existing[k] {
+            let word = site.stride_value.wrapping_mul(k as u32);
+            let key = (site.base_scalar, word);
+            off[k] = match existing[k].or_else(|| emitted_offsets.get(&key).copied()) {
                 Some(v) => v,
                 None => {
-                    // base_scalar + 2ks (mod 2^32), placed right before the address op.
+                    // base_scalar + ks (mod 2^32), placed beside the base broadcast.
                     created_offsets += 1;
-                    let word = site.stride_value.wrapping_mul(2 * k as u32);
                     let distance = i64::from(word as i32);
                     let base_def = {
                         let graph = SsaGraph::new(surgery.ops(), surgery.lanes());
@@ -377,7 +716,9 @@ pub(crate) fn apply_address_forms(
                     let scalar = surgery.fresh(false);
                     let opcode = if distance < 0 { Opcode::Sub } else { Opcode::Add };
                     surgery.insert_after(base_def, mk(Engine::Alu, opcode, scalar, &[site.base_scalar, c]), &stamp);
-                    surgery.broadcast(scalar, base_def, &stamp)
+                    let vector = surgery.broadcast(scalar, base_def, &stamp);
+                    emitted_offsets.insert(key, vector);
+                    vector
                 }
             };
         }
@@ -387,10 +728,27 @@ pub(crate) fn apply_address_forms(
             let high = surgery.fresh(true);
             let pre = surgery.fresh(true);
             vec![
-                mk(Engine::Flow, Opcode::Vselect, low, &[b1, off[1], off[0]]),
-                mk(Engine::Flow, Opcode::Vselect, high, &[b1, off[3], off[2]]),
+                mk(Engine::Flow, Opcode::Vselect, low, &[b1, off[2], off[0]]),
+                mk(Engine::Flow, Opcode::Vselect, high, &[b1, off[6], off[4]]),
                 mk(Engine::Flow, Opcode::Vselect, pre, &[b0, high, low]),
                 mk(Engine::Valu, Opcode::MultiplyAdd, dest, &[b2, site.stride, pre]),
+            ]
+        } else if alt == 'd' {
+            // Four first-level choices can issue when the oldest bit is ready.
+            let a = surgery.fresh(true);
+            let b = surgery.fresh(true);
+            let c = surgery.fresh(true);
+            let d = surgery.fresh(true);
+            let lo = surgery.fresh(true);
+            let hi = surgery.fresh(true);
+            vec![
+                mk(Engine::Flow, Opcode::Vselect, a, &[b0, off[4], off[0]]),
+                mk(Engine::Flow, Opcode::Vselect, b, &[b0, off[5], off[1]]),
+                mk(Engine::Flow, Opcode::Vselect, c, &[b0, off[6], off[2]]),
+                mk(Engine::Flow, Opcode::Vselect, d, &[b0, off[7], off[3]]),
+                mk(Engine::Flow, Opcode::Vselect, lo, &[b1, c, a]),
+                mk(Engine::Flow, Opcode::Vselect, hi, &[b1, d, b]),
+                mk(Engine::Flow, Opcode::Vselect, dest, &[b2, hi, lo]),
             ]
         } else {
             let two_s = surgery.constant(2, site.address.saturating_sub(1), &stamp);
@@ -398,7 +756,7 @@ pub(crate) fn apply_address_forms(
             let pre = surgery.fresh(true);
             let t = surgery.fresh(true);
             vec![
-                mk(Engine::Flow, Opcode::Vselect, pre, &[b0, off[2], off[0]]),
+                mk(Engine::Flow, Opcode::Vselect, pre, &[b0, off[4], off[0]]),
                 mk(Engine::Valu, Opcode::MultiplyAdd, t, &[b1, two, b2]),
                 mk(Engine::Valu, Opcode::MultiplyAdd, dest, &[t, site.stride, pre]),
             ]
@@ -416,18 +774,24 @@ pub(crate) fn apply_address_forms(
         counts,
         created_offsets
     );
-    match surgery.finish_or_refuse()? {
+    let result = if automatic || choices.values().any(|&form| form == 'e') {
+        surgery.finish_preserving_faults()
+    } else {
+        surgery.finish_or_refuse()
+    }?;
+    match result {
         Finished::Done(program, _) => {
             let applied = counts.iter().filter(|(&form, _)| form != 'a').map(|(_, &n)| n).sum();
             Ok((program, summary, applied))
         }
+        Finished::Refused(original, why) if automatic => Ok((original, format!("packet-address-mixed: {why}"), 0)),
         Finished::Refused(_, why) => Err(format!("joint packet address refused: {why}")),
     }
 }
 
 #[cfg(test)]
 mod key_tests {
-    use super::AddressFormKey;
+    use super::{linear_bias, mk, AddressFormKey, Engine, LinearBias, Opcode, SsaGraph, SsaOp, VReg};
 
     #[test]
     fn keys_parse_and_print() {
@@ -442,5 +806,64 @@ mod key_tests {
         for bad in ["r7", "r7.g", "g12", "x1", "-1", "r-1.g0", "r+7.g0", "r٧.g0", "v4294967296"] {
             assert!(bad.parse::<AddressFormKey>().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn existing_offset_requires_the_physical_broadcast_input() {
+        use super::{existing_offset, MemoryLayout, Operand, SsaProgram, ValueFacts};
+        let base = VReg::scalar(0);
+        let distance = VReg::scalar(1);
+        let bias = VReg::scalar(2);
+        let decoy = VReg::vector(3);
+        let actual = VReg::vector(4);
+        let mut constant = SsaOp::new(0, Engine::Load, Opcode::Const, Some(distance), vec![Operand::Imm(12)]);
+        constant.produces_constant = Some(12);
+        let sum = mk(Engine::Alu, Opcode::Sub, bias, &[base, distance]);
+        let mut unrelated = mk(Engine::Valu, Opcode::Vbroadcast, decoy, &[distance]);
+        unrelated.delta_vreg = Some(bias);
+        let supply = mk(Engine::Valu, Opcode::Vbroadcast, actual, &[bias]);
+        let program = SsaProgram {
+            ops: vec![constant, sum, unrelated, supply],
+            vreg_def: Default::default(),
+            vreg_count: 5,
+            const_alternatives: Vec::new(),
+            zero_vreg: Some(base),
+            vector_group_lanes: Default::default(),
+        };
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let values = ValueFacts::compute(&graph, Some(base), &MemoryLayout::problem(8), &[]);
+        assert_eq!(existing_offset(&program, &graph, &values, base, (-12i32) as u32, 3), None);
+        assert_eq!(existing_offset(&program, &graph, &values, base, (-12i32) as u32, 4), Some(actual));
+    }
+
+    #[test]
+    fn carries_linear_bias_through_wrapping_product() {
+        let scalar = |id| VReg::scalar(id);
+        let base = scalar(1);
+        let other = scalar(2);
+        let factor = scalar(3);
+        let product = scalar(4);
+        let negative = scalar(5);
+        let mixed = scalar(6);
+        let ops = [
+            SsaOp::new(
+                0,
+                Engine::Load,
+                Opcode::Const,
+                Some(factor),
+                vec![crate::types::Operand::Imm(i64::from(u32::MAX))],
+            ),
+            mk(Engine::Alu, Opcode::Mul, product, &[base, factor]),
+            mk(Engine::Alu, Opcode::Sub, negative, &[base, product]),
+            mk(Engine::Alu, Opcode::Add, mixed, &[negative, other]),
+        ];
+        let lanes = Default::default();
+        let zero = Some(scalar(0));
+        let graph = SsaGraph::new(&ops, &lanes);
+        let result = linear_bias(&graph, negative, zero, 12).unwrap();
+        assert_eq!((result.base, result.scale, result.constant), (Some(base), 2, 0));
+        assert!(linear_bias(&graph, mixed, zero, 12).is_none());
+        let renamed = LinearBias { base: Some(other), scale: 1, constant: 0 };
+        assert!(result.add(renamed).is_none());
     }
 }

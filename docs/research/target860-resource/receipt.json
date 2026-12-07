@@ -1,0 +1,301 @@
+{
+  "target": 860,
+  "engine_caps": {
+    "alu": 10320,
+    "valu": 5160,
+    "flow": 860,
+    "load": 1720,
+    "store": 1720
+  },
+  "ordinary_program_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+  "ordinary_schedule_sha256": "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b",
+  "reference_program_sha256": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
+  "source_graph": {
+    "source_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+    "proved_unrestricted_floor": 882,
+    "all_mode_compulsory_arithmetic_lanes": 52637,
+    "balanced_mode_groups": 3816,
+    "replayed_source_hint": 883,
+    "replayed_source_hint_issues": {
+      "alu": 10471,
+      "flow": 861,
+      "load": 1655,
+      "store": 95,
+      "valu": 5273
+    },
+    "compulsory_charge_at_least_to_change_for_860": 1037
+  },
+  "trace": [
+    {
+      "seed": 123,
+      "ordinary": {
+        "cycles": 883,
+        "issues": {
+          "alu": 10471,
+          "valu": 5273,
+          "load": 1655,
+          "store": 95,
+          "flow": 861
+        },
+        "arithmetic_lanes": 52655,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3584,
+          "index/address": 2256,
+          "tree preprocessing": 482,
+          "broadcast": 240,
+          "constant/setup": 240,
+          "dead": 29
+        },
+        "address_by_round": {
+          "3": 272,
+          "5": 448,
+          "7": 512,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        },
+        "stored_address_inputs": []
+      },
+      "reference": {
+        "cycles": 861,
+        "issues": {
+          "alu": 10307,
+          "valu": 5149,
+          "load": 1684,
+          "store": 1434,
+          "flow": 849
+        },
+        "arithmetic_lanes": 51499,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3580,
+          "select/route": 12,
+          "index/address": 1248,
+          "dispatch key": 16,
+          "tree preprocessing": 512,
+          "broadcast": 48,
+          "constant/setup": 244,
+          "dead": 15
+        },
+        "address_by_round": {
+          "3": 256,
+          "5": 256,
+          "9": 256,
+          "10": 256,
+          "14": 224
+        },
+        "stored_address_inputs": [
+          {
+            "address_producer": "-",
+            "stored_regions": [
+              "indices"
+            ],
+            "load_opcode": "vload",
+            "issues": 256
+          },
+          {
+            "address_producer": "direct",
+            "stored_regions": [
+              "indices"
+            ],
+            "load_opcode": "vload",
+            "issues": 256
+          }
+        ]
+      }
+    },
+    {
+      "seed": 9241,
+      "ordinary": {
+        "cycles": 883,
+        "issues": {
+          "alu": 10471,
+          "valu": 5273,
+          "load": 1655,
+          "store": 95,
+          "flow": 861
+        },
+        "arithmetic_lanes": 52655,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3584,
+          "index/address": 2256,
+          "tree preprocessing": 463,
+          "broadcast": 240,
+          "constant/setup": 240,
+          "dead": 48
+        },
+        "address_by_round": {
+          "3": 272,
+          "5": 448,
+          "7": 512,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        },
+        "stored_address_inputs": []
+      },
+      "reference": {
+        "cycles": 861,
+        "issues": {
+          "alu": 10307,
+          "valu": 5149,
+          "load": 1684,
+          "store": 1434,
+          "flow": 849
+        },
+        "arithmetic_lanes": 51499,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3580,
+          "select/route": 12,
+          "index/address": 1248,
+          "dispatch key": 16,
+          "tree preprocessing": 511,
+          "broadcast": 48,
+          "constant/setup": 241,
+          "dead": 19
+        },
+        "address_by_round": {
+          "3": 256,
+          "5": 256,
+          "9": 256,
+          "10": 256,
+          "14": 224
+        },
+        "stored_address_inputs": [
+          {
+            "address_producer": "-",
+            "stored_regions": [
+              "indices"
+            ],
+            "load_opcode": "vload",
+            "issues": 256
+          },
+          {
+            "address_producer": "direct",
+            "stored_regions": [
+              "indices"
+            ],
+            "load_opcode": "vload",
+            "issues": 256
+          }
+        ]
+      }
+    }
+  ],
+  "comparison": {
+    "ordinary_work": {
+      "hash_core": 40960,
+      "hash_repair": 768,
+      "node_xor": 4096,
+      "parity": 3584,
+      "index_address": 2256,
+      "broadcast": 240,
+      "route_and_dispatch": 0,
+      "setup_preprocessing_dead": 751
+    },
+    "reference_work": {
+      "hash_core": 40960,
+      "hash_repair": 768,
+      "node_xor": 4096,
+      "parity": 3580,
+      "index_address": 1248,
+      "broadcast": 48,
+      "route_and_dispatch": 28,
+      "setup_preprocessing_dead": 771
+    },
+    "reference_minus_ordinary_by_role": {
+      "hash_core": 0,
+      "hash_repair": 0,
+      "node_xor": 0,
+      "parity": -4,
+      "index_address": -1008,
+      "broadcast": -192,
+      "route_and_dispatch": 28,
+      "setup_preprocessing_dead": 20
+    },
+    "reference_minus_ordinary_issue_totals": {
+      "alu": -164,
+      "valu": -124,
+      "load": 29,
+      "store": 1339,
+      "flow": -12
+    },
+    "reference_net_lanes_saved": 1156,
+    "ordinary_net_lanes_required_at_860": 1055,
+    "minimum_old_arithmetic_operations_removed_with_zero_replacement_charge": 132,
+    "ordinary_net_flow_removal_required_at_860": 1,
+    "reference_pooled_lane_slack_at_860": 101,
+    "reference_target_slack_by_engine": {
+      "alu": 13,
+      "valu": 11,
+      "flow": 11,
+      "load": 36,
+      "store": 286
+    }
+  },
+  "binary_consumer_broadcast_forwarding": {
+    "ordinary_broadcasts": 30,
+    "structurally_eligible_broadcasts": [
+      {
+        "source_op": 892,
+        "source_scalar_vreg": 32014,
+        "bundle": 2,
+        "slot": 1,
+        "existing_scalar_users": 128,
+        "vector_binary_users": 16
+      },
+      {
+        "source_op": 12,
+        "source_scalar_vreg": 25,
+        "bundle": 3,
+        "slot": 0,
+        "existing_scalar_users": 768,
+        "vector_binary_users": 416
+      },
+      {
+        "source_op": 26,
+        "source_scalar_vreg": 39,
+        "bundle": 5,
+        "slot": 2,
+        "existing_scalar_users": 464,
+        "vector_binary_users": 38
+      },
+      {
+        "source_op": 53,
+        "source_scalar_vreg": 99,
+        "bundle": 8,
+        "slot": 0,
+        "existing_scalar_users": 112,
+        "vector_binary_users": 18
+      }
+    ],
+    "broadcasts_with_blockers_by_kind": {
+      "flow vselect": 17,
+      "valu multiply_add": 10
+    },
+    "unique_converted_valu_users": 488,
+    "introduced_alu_issues": 3904,
+    "retired_valu_issues": 492,
+    "net_arithmetic_lanes_saved": 32,
+    "resulting_issue_counts": {
+      "alu": 14375,
+      "valu": 4781,
+      "load": 1655,
+      "store": 95,
+      "flow": 861
+    },
+    "optimistic_pooled_lanes": 52623,
+    "over_860_even_with_perfect_packing": 1023
+  }
+}

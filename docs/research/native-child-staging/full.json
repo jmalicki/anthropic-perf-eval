@@ -1,0 +1,232 @@
+[
+  {
+    "canonical_sha256": "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b",
+    "address_cse": false,
+    "arms": [
+      {
+        "enabled": false,
+        "source_sha256": "0ad76faa44ad9b78eaf83f03ec6bbd633be51d6913fdbbc1367302b49ef493a5",
+        "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+        "cycles": 883,
+        "peak_live": 1224,
+        "proof": true,
+        "replay": {
+          "cycles": 883,
+          "samples": [
+            {
+              "layout": "problem",
+              "seed": 123,
+              "cycles": 883
+            },
+            {
+              "layout": "problem",
+              "seed": 9241,
+              "cycles": 883
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123,
+              "cycles": 883
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241,
+              "cycles": 883
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst"
+        },
+        "issues": {
+          "alu": 10471,
+          "flow": 861,
+          "load": 1655,
+          "store": 95,
+          "valu": 5273
+        },
+        "store_phases": {
+          "load_data": 63,
+          "store_data": 32
+        },
+        "terminal_vloads": [
+          256,
+          0
+        ],
+        "terminal_stores": [
+          0,
+          0
+        ],
+        "terminal_child_selects": 64
+      },
+      {
+        "enabled": true,
+        "source_sha256": "42187740c1e3a45fe532ce2b9325c8ab40faa082a758346ea222eb2997913bc7",
+        "tape_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+        "cycles": 883,
+        "peak_live": 1224,
+        "proof": true,
+        "replay": {
+          "cycles": 883,
+          "samples": [
+            {
+              "layout": "problem",
+              "seed": 123,
+              "cycles": 883
+            },
+            {
+              "layout": "problem",
+              "seed": 9241,
+              "cycles": 883
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123,
+              "cycles": 883
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241,
+              "cycles": 883
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst"
+        },
+        "issues": {
+          "alu": 10471,
+          "flow": 861,
+          "load": 1655,
+          "store": 95,
+          "valu": 5273
+        },
+        "store_phases": {
+          "load_data": 63,
+          "store_data": 32
+        },
+        "terminal_vloads": [
+          256,
+          0
+        ],
+        "terminal_stores": [
+          0,
+          0
+        ],
+        "terminal_child_selects": 64
+      }
+    ],
+    "native_refusal": "no ordered stride-three VSTORE stages followed by the three staged VLOADs"
+  },
+  {
+    "canonical_sha256": "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b",
+    "address_cse": true,
+    "arms": [
+      {
+        "enabled": false,
+        "source_sha256": "96b95ac5be5b388e21d865c1a86504b5585a3306232b78d3d2f1903454bbfd7a",
+        "tape_sha256": "2261e748017e846b967e74a3fb980325aeaec93b312baff3809828001f871e01",
+        "cycles": 883,
+        "peak_live": 1243,
+        "proof": true,
+        "replay": {
+          "cycles": 883,
+          "samples": [
+            {
+              "layout": "problem",
+              "seed": 123,
+              "cycles": 883
+            },
+            {
+              "layout": "problem",
+              "seed": 9241,
+              "cycles": 883
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123,
+              "cycles": 883
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241,
+              "cycles": 883
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst"
+        },
+        "issues": {
+          "alu": 10457,
+          "flow": 861,
+          "load": 1655,
+          "store": 95,
+          "valu": 5271
+        },
+        "store_phases": {
+          "load_data": 63,
+          "store_data": 32
+        },
+        "terminal_vloads": [
+          256,
+          0
+        ],
+        "terminal_stores": [
+          0,
+          0
+        ],
+        "terminal_child_selects": 64
+      },
+      {
+        "enabled": true,
+        "source_sha256": "f051a576c5f1304ea6aa4349b2fc7e3f0b84af0eff711ec63969dd2670cfd955",
+        "tape_sha256": "2261e748017e846b967e74a3fb980325aeaec93b312baff3809828001f871e01",
+        "cycles": 883,
+        "peak_live": 1243,
+        "proof": true,
+        "replay": {
+          "cycles": 883,
+          "samples": [
+            {
+              "layout": "problem",
+              "seed": 123,
+              "cycles": 883
+            },
+            {
+              "layout": "problem",
+              "seed": 9241,
+              "cycles": 883
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123,
+              "cycles": 883
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241,
+              "cycles": 883
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst"
+        },
+        "issues": {
+          "alu": 10457,
+          "flow": 861,
+          "load": 1655,
+          "store": 95,
+          "valu": 5271
+        },
+        "store_phases": {
+          "load_data": 63,
+          "store_data": 32
+        },
+        "terminal_vloads": [
+          256,
+          0
+        ],
+        "terminal_stores": [
+          0,
+          0
+        ],
+        "terminal_child_selects": 64
+      }
+    ],
+    "native_refusal": "no ordered stride-three VSTORE stages followed by the three staged VLOADs"
+  }
+]

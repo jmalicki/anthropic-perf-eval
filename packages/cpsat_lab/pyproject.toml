@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cpsat-lab"
+version = "0.1.0.dev0"
+description = "Measure what CP-SAT formulations infer about shared decisions"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["ortools>=9.15.6755,<9.16", "protobuf>=6.33.1"]
+
+[project.optional-dependencies]
+separator = ["z3-solver>=4.15,<5"]
+
+[project.scripts]
+cpsat-lab = "cpsat_lab.cli:main"
+cpsat-lab-suite = "cpsat_lab.suite_cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cpsat_lab"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/cpsat_lab", "/docs", "/examples", "/tests", "/README.md", "/pyproject.toml"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"

@@ -1,0 +1,235 @@
+diff --git a/scheduler_rs/src/cpsat_scheduler/model.rs b/scheduler_rs/src/cpsat_scheduler/model.rs
+index d86a07b9..e613fa51 100644
+--- a/scheduler_rs/src/cpsat_scheduler/model.rs
++++ b/scheduler_rs/src/cpsat_scheduler/model.rs
+@@ -674,8 +674,22 @@ pub fn schedule_ssa_cpsat(
+         }));
+     }
+
+-    // 0. Identify shiftable VALU ops (needed for precedence offsets in ASAP/ALAP)
+-    let shiftable_valu: Vec<usize> = if enable_valu_shift {
++    // Research-only synchronous issue experiment, separate from the split default.
++    let sync_setting = std::env::var("APE_EXPERIMENT_SYNC_SHIFT").unwrap_or_default();
++    let sync = matches!(sync_setting.as_str(), "project" | "literal");
++    let project_sync = sync_setting == "project";
++    if sync && (!enable_valu_shift || valu_shift_mode != ValuShiftMode::Optimize
++        || enable_vbroadcast_elimination || window.is_some() || issue_calendar.is_some()
++        || alt_exp.is_some() || forced_shifts.is_some_and(|set| !set.is_empty())
++        || initial_live.is_some() || live_out_vregs.is_some() || live_through_vregs.is_some()
++        || alu_lane_hints.is_some_and(|h| !h.is_empty())
++        || hints.shifted_lane_cycle_hints.is_some_and(|h| !h.is_empty())
++        || tuning.objective != CpsatObjective::Makespan
++        || tuning.makespan_rows != MakespanRows::None || alu_cap != 12 || valu_cap != 6)
++    {
++        return Err("experiment needs whole VALU shift hints, ordinary full-kernel makespan and standard ALU/VALU capacities".into());
++    }
++    let eligible_valu: Vec<usize> = if enable_valu_shift {
+         ops.iter()
+             .enumerate()
+             // Optional ops (alternative groups) are not shiftable (H-shift).
+@@ -685,6 +699,8 @@ pub fn schedule_ssa_cpsat(
+     } else {
+         Vec::new()
+     };
++    let resources_shiftable: HashSet<usize> = eligible_valu.iter().copied().collect();
++    let shiftable_valu = if sync { Vec::new() } else { eligible_valu.clone() };
+     let shiftable_set: HashSet<usize> = shiftable_valu.iter().copied().collect();
+
+     // The greedy schedule bounds the search (horizon, ALAP warm start, greedy-cap tightening,
+@@ -765,7 +781,7 @@ pub fn schedule_ssa_cpsat(
+         let load_count = bounds_ops.iter().filter(|op| op.engine == Engine::Load).count() as i64;
+         let store_count = bounds_ops.iter().filter(|op| op.engine == Engine::Store).count() as i64;
+         let flow_base = bounds_ops.iter().filter(|op| op.engine == Engine::Flow).count() as i64;
+-        let shiftable_count = shiftable_set.len() as i64;
++        let shiftable_count = resources_shiftable.len() as i64;
+         let const_choice_count = bounds_ops.iter().filter(|op| op.opcode == Opcode::ConstChoice).count() as i64;
+         let select_choice_count = bounds_ops.iter().filter(|op| op.opcode == Opcode::SelectChoice).count() as i64;
+         // Selects outside CSE groups whose multiply-add path is one VALU op (precomputed
+@@ -868,7 +884,7 @@ pub fn schedule_ssa_cpsat(
+             &current_alap,
+             ordering,
+             RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap },
+-            Some(&shiftable_set),
++            Some(&resources_shiftable),
+             verbose,
+         );
+         current_asap = sym_asap;
+@@ -885,7 +901,7 @@ pub fn schedule_ssa_cpsat(
+             &current_alap,
+             horizon as i32,
+             &caps,
+-            &shiftable_set,
++            &resources_shiftable,
+         );
+         if verbose {
+             eprintln!(
+@@ -2139,7 +2155,7 @@ pub fn schedule_ssa_cpsat(
+         .enumerate()
+         .filter(|(idx, op)| {
+             op.engine == Engine::Valu
+-                && !shiftable_set.contains(idx)
++                && !resources_shiftable.contains(idx)
+                 && op.opcode != Opcode::SelectChoice
+         })
+         .map(|(idx, _)| idx)
+@@ -2176,6 +2192,21 @@ pub fn schedule_ssa_cpsat(
+         }
+     };
+
++    let sync_literals: Vec<_> = if sync && !project_sync {
++        eligible_valu.iter().map(|&idx| {
++            let shift = model.new_bool_var_with_name(format!("sync_shift_{}", idx));
++            if let Some(hints) = shift_hints {
++                model.add_hint(shift, i64::from(hints.contains(&ops[idx].id)));
++            }
++            (idx, shift)
++        }).collect()
++    } else {
++        Vec::new()
++    };
++    let mut synchronous_fixed_valu: Vec<IntervalVar> = Vec::new();
++    let mut synchronous_joint: Vec<IntervalVar> = Vec::new();
++    let mut synchronous_demand: Vec<i64> = Vec::new();
++
+     // VALU cumulative: non-shiftable VALU (always present except eliminable vb) + optional vb + shiftable + SelectChoice
+     {
+         let eliminable_vb_set: HashSet<usize> =
+@@ -2233,6 +2264,15 @@ pub fn schedule_ssa_cpsat(
+         }
+
+         add_reservations(&mut model, Engine::Valu, &mut valu_intervals, &mut valu_demands);
++        if project_sync {
++            synchronous_fixed_valu.extend(valu_intervals.iter().copied());
++            synchronous_joint.extend(valu_intervals.iter().copied());
++            synchronous_demand.extend(valu_demands.iter().map(|d| d * VLEN as i64));
++        }
++        for &(idx, shift) in &sync_literals {
++            valu_intervals.push(model.new_optional_fixed_size_interval_var(times[idx].issue(), 1, !shift));
++            valu_demands.push(1);
++        }
+         if !valu_intervals.is_empty() {
+             let max_demand = *valu_demands.iter().max().unwrap_or(&0);
+             debug_assert!(
+@@ -2278,6 +2318,14 @@ pub fn schedule_ssa_cpsat(
+         }
+
+         add_reservations(&mut model, Engine::Alu, &mut alu_intervals, &mut alu_demands);
++        if project_sync {
++            synchronous_joint.extend(alu_intervals.iter().copied());
++            synchronous_demand.extend(alu_demands.iter().copied());
++        }
++        for &(idx, shift) in &sync_literals {
++            alu_intervals.push(model.new_optional_fixed_size_interval_var(times[idx].issue(), 1, shift));
++            alu_demands.push(VLEN as i64);
++        }
+         if !alu_intervals.is_empty() {
+             let max_demand = *alu_demands.iter().max().unwrap_or(&0);
+             debug_assert!(
+@@ -2291,6 +2339,15 @@ pub fn schedule_ssa_cpsat(
+         }
+     }
+
++    if project_sync && (!synchronous_joint.is_empty() || !eligible_valu.is_empty()) {
++        for &idx in &eligible_valu {
++            synchronous_joint.push(model.new_fixed_size_interval_var(times[idx].issue(), 1));
++            synchronous_demand.push(VLEN as i64);
++        }
++        let c = model.add_cumulative(synchronous_joint, synchronous_demand, alu_cap + VLEN as i64 * valu_cap);
++        model.set_constraint_name(c, "cumul_synchronous_alu_valu");
++    }
++
+     // Load cumulative: regular Load ops + optional Load intervals from ConstChoice
+     {
+         let regular_load_ops: Vec<usize> = ops
+@@ -3949,7 +4006,7 @@ pub fn schedule_ssa_cpsat(
+     let alu_count = engine_count(Engine::Alu);
+     let load_count = engine_count(Engine::Load);
+     let store_count = engine_count(Engine::Store);
+-    let shiftable_count = shiftable_set.len() as i64;
++    let shiftable_count = resources_shiftable.len() as i64;
+     let const_choice_count = const_choice_ops.len() as i64;
+     // ConstChoices with ALU-derived alternatives (one literal per encoding): each may take an
+     // ALU slot instead of Load or Flow. The floor below assigns every ConstChoice to Load or
+@@ -4188,7 +4245,18 @@ pub fn schedule_ssa_cpsat(
+                     Some(a) => a + LinearExpr::from(b),
+                 })
+             });
+-        let s = sum_shift.unwrap_or_else(|| LinearExpr::from(zero_var));
++        let s = if project_sync {
++            let total = model.new_int_var_with_name([(0, shiftable_count)], "sync_total_shifts".to_string());
++            if let Some(hints) = shift_hints {
++                let count = eligible_valu.iter().filter(|&&i| hints.contains(&ops[i].id)).count();
++                model.add_hint(total, count as i64);
++            }
++            LinearExpr::from(total)
++        } else if sync {
++            sync_literals.iter().fold(LinearExpr::default(), |sum, (_, v)| sum + LinearExpr::from(*v))
++        } else {
++            sum_shift.unwrap_or_else(|| LinearExpr::from(zero_var))
++        };
+         let z = sum_select_fma.unwrap_or_else(|| LinearExpr::from(zero_var));
+         let y = sum_const_add_imm.unwrap_or_else(|| LinearExpr::from(zero_var));
+
+@@ -5132,6 +5200,12 @@ pub fn schedule_ssa_cpsat(
+         eprintln!("[window probe]   solve: {} at {} deterministic time", stop, response.deterministic_time);
+         *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(solve_stats);
+     }
++    if std::env::var_os("APE_SHIFT_EXPERIMENT_TRACE").is_some() {
++        eprintln!("[sync experiment] {} status={:?} stop={} dtime={} vars={} constraints={} branches={} conflicts={} best={} bound={}",
++            if sync { &sync_setting } else { "split" }, status, stop, response.deterministic_time,
++            num_variables, num_constraints, response.num_branches, response.num_conflicts, response.objective_value,
++            response.best_objective_bound);
++    }
+     let solve_time = start_time.elapsed().as_secs_f64();
+     if matches!(stop, WALL_BACKSTOP | EARLY_STOP) {
+         eprintln!(
+@@ -5176,7 +5250,39 @@ pub fn schedule_ssa_cpsat(
+             }
+
+             // Extract shift decisions: ForceAlu => all shiftable; ForceValu => none; Optimize => from solver
+-            let shifted_ops: HashSet<usize> = match valu_shift_mode {
++            let shifted_ops: HashSet<usize> = if project_sync {
++                // Count actual fixed VALU intervals, including chosen SelectChoice/CSE modes.
++                let mut occupancy = vec![0i64; actual_makespan as usize];
++                for iv in synchronous_fixed_valu {
++                    let row = &model.proto().constraints[iv.0 as usize];
++                    let present = row.enforcement_literal.iter().all(|&lit| {
++                        if lit >= 0 { response.solution[lit as usize] != 0 }
++                        else { response.solution[(-lit - 1) as usize] == 0 }
++                    });
++                    if present {
++                        let Some(cp_sat::proto::constraint_proto::Constraint::Interval(ref interval)) = row.constraint else {
++                            return Err("projected shift reconstruction: expected interval".into());
++                        };
++                        let start = interval.start.as_ref().ok_or("projected shift interval has no start")?;
++                        let tick = start.offset + start.vars.iter().zip(&start.coeffs)
++                            .map(|(&var, &coef)| coef * response.solution[var as usize]).sum::<i64>();
++                        *occupancy.get_mut(tick as usize).ok_or("projected shift interval outside schedule")? += 1;
++                    }
++                }
++                let mut shifted = HashSet::new();
++                for &idx in &eligible_valu {
++                    let used = &mut occupancy[cycle_assignments[idx] as usize];
++                    if *used == valu_cap {
++                        shifted.insert(ops[idx].id);
++                    } else {
++                        *used += 1;
++                    }
++                }
++                shifted
++            } else if sync {
++                sync_literals.iter().filter(|(_, var)| var.solution_value(&response))
++                    .map(|(idx, _)| ops[*idx].id).collect()
++            } else { match valu_shift_mode {
+                 ValuShiftMode::ForceAlu => shiftable_valu.iter().map(|&idx| ops[idx].id).collect(),
+                 ValuShiftMode::ForceValu => HashSet::new(),
+                 ValuShiftMode::Optimize => {
+@@ -5190,7 +5296,7 @@ pub fn schedule_ssa_cpsat(
+                             .collect()
+                     }
+                 }
+-            };
++            }};
+
+             // Debug: Extract shift decisions for high-impact ops
+             let high_impact_op_ids: HashSet<usize> = [244, 287, 291, 285, 323, 289, 262]
