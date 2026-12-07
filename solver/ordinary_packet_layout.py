@@ -103,7 +103,7 @@ def choose(options):
 
 def choose_address_cover(options):
     """Price the discovered mixed form against the same already selected layout."""
-    mixed = [*options.get("transform", []), "packet-address-mixed"]
+    mixed = [*(options.get("transform") or ()), "packet-address-mixed"]
     candidates = [({}, [], "original"), ({}, mixed, "mixed")]
     return _screen(options, candidates, json.loads(options["run_options_json"]), "auto_packet_address_cover", {})
 
