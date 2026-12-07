@@ -29,3 +29,16 @@ def test_granted_output_without_inputs_is_free():
         project_word_dependencies(order, inputs, outputs, {1: {12: [(0, 11)]}})
     with pytest.raises(ValueError, match="no earlier word version"):
         project_word_dependencies((1, 0, 2), inputs, outputs, {})
+
+
+def test_infeasible_arithmetic_frontier_still_reports_store_capacity():
+    from importlib import import_module
+    from types import SimpleNamespace
+
+    store_budget = import_module("docs.research.parallel-mux-service.pointer_inputs").store_budget
+    graph = SimpleNamespace(effects={(0, "store", 0): (set(), set())})
+    no_solution = {key: {"minimum_groups": None} for key in ("5", "9", "either")}
+    result = store_budget(graph, no_solution, 3)
+    assert result["available"] == 5
+    assert not result["prices"]
+    assert "arithmetic" in result["reason"]

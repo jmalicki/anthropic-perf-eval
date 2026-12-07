@@ -204,9 +204,17 @@ def interior_frontier(words, parents, roots, free, groups, weights, mapping, cap
 def store_budget(graph, frontiers, horizon):
     # Relax all routing and timing details to necessary cohort cardinalities.
     r5_min, r9_min, joint_min = (frontiers[key]["minimum_groups"] for key in ("5", "9", "either"))
-    candidates = [(n5, n9) for n5 in range(r5_min, 33) for n9 in range(r9_min, 33) if n5 + n9 >= joint_min]
     retained = sum(ref[1] == "store" for ref in graph.effects)
     capacity = horizon * SLOT_LIMITS["store"]
+    if None in (r5_min, r9_min, joint_min):
+        return dict(
+            retained=retained,
+            capacity=capacity,
+            available=capacity - retained,
+            prices=[],
+            reason="arithmetic already exceeds the interior capacity with free routing",
+        )
+    candidates = [(n5, n9) for n5 in range(r5_min, 33) for n9 in range(r9_min, 33) if n5 + n9 >= joint_min]
     prices = []
     for per5, per9 in ((8, 8), (12, 12), (24, 0), (32, 0), (8, 24), (24, 8)):
         cost, n5, n9 = min((per5 * n5 + per9 * n9, n5, n9) for n5, n9 in candidates)
@@ -222,7 +230,7 @@ def store_budget(graph, frontiers, horizon):
     return dict(retained=retained, capacity=capacity, available=capacity - retained, prices=prices)
 
 
-def measure(program):
+def measure(program, *, inventory=False):
     source = json.loads((program / "ssa.json").read_bytes())
     tape = json.loads((program / "kernel.json").read_bytes())["instrs"]
     physical = Physical(source, tape)
@@ -289,6 +297,8 @@ def measure(program):
             additional_ops=dict(sorted(Counter(f"{r[1]}.{physical.slot(r)[0]}" for r in extra).items())),
             thresholds=[],
         )
+        if inventory:
+            row["retained_engine_issues"] = dict(sorted(Counter(ref[1] for ref in live).items()))
         for price in (0, VLEN, 2 * VLEN):
             sol = minimum_granted_groups(
                 parents,
@@ -328,5 +338,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("program", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument(
+        "--inventory", action="store_true", help="Include surviving issues by engine for each free interface"
+    )
     args = p.parse_args()
-    args.output.write_text(json.dumps(measure(args.program), indent=2) + "\n")
+    args.output.write_text(json.dumps(measure(args.program, inventory=args.inventory), indent=2) + "\n")
