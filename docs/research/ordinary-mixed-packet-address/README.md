@@ -58,9 +58,27 @@ inferred from the small arithmetic difference. The rank-carry control loses
 even after the same retiming stage, so this comparison retains the ordinary
 arm and ranks the executable outcomes.
 
+The automatic portfolio screens the mixed cover after selecting the packet
+layout. It compares two executable schedules for the same layout and
+keeps the original on a tie or a failed scratch allocation. The native
+rule authenticates the stored memory contract and checks for a live bias.
+It discovers sites by expression and producer relationships before
+computing dependencies. A ten-round independent control has no qualifying
+live bias, so the rule retains the exact 673-cycle tape.
+
 ## Reproduction
 
-The build driver fixes the layout selected by the original automatic band
+Run the ordinary layout command from the parent study with
+`--auto-packet-band`. The native cover trials and selected option appear
+under `run_options.auto_packet_address_cover` in the emitted SSA JSON.
+With [the physical scratch retiming change](https://github.com/jmalicki/anthropic-perf-eval/pull/912)
+at `1743e7ad613b3f9c11c642a6ccdc772d1eb4a91a`, add
+`--physical-scratch-retime`. A fresh run of that public entry selects 936
+over the other packet layouts, selects the mixed witness at 932 over the
+original cover, then issues the same 929-cycle instruction tape reported
+here.
+
+For a direct original-versus-mixed comparison, the build driver fixes the layout selected by the original automatic band
 portfolio, so the alternatives compare the same storage. The discovery
 step reads the freshly compiled SSA and uses its producer graph. It needs
 no schedule coordinates or manually specified address sites.
@@ -73,6 +91,7 @@ sh "$study/build.sh" "$OUT/original"
 python "$study/discover.py" "$OUT/original/ssa.json" \
   --forms "$OUT/mixed.json" --sites "$OUT/sites.json"
 sh "$study/build.sh" "$OUT/mixed" --address-forms "$OUT/mixed.json"
+sh "$study/build.sh" "$OUT/native-mixed" --transform packet-address-mixed
 ```
 
 Use the pinned physical retiming implementation at commit
@@ -87,3 +106,11 @@ python "$study/replay.py" "$OUT/mixed/ssa.json" "$OUT/mixed/kernel.json" \
 
 The discovered SSA destination keys reproduced the exact form-C tape that
 was first measured through the existing explicit native form interface.
+
+The independent refusal is reproducible with the same build driver and a
+shorter canonical traversal.
+
+```sh
+sh "$study/build.sh" "$OUT/short" --rounds 10 --shallow-packet-groups 32 \
+  --packet-address-reuse-prefix 0 0 0 0 0 32 0 0 32 0 --transform packet-address-mixed
+```
