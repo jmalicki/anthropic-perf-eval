@@ -341,6 +341,7 @@ impl<'a> AddressBounds<'a> {
         if !valid_operand_kinds(def) || def.opcode != Opcode::Vselect {
             return None;
         }
+        let [_, yes, no] = def.srcs.as_slice() else { return None };
         let arm = |source: &Operand| {
             let value = source.as_vreg()?;
             // On a decomposed vector, only use a lane with its own definition.
@@ -351,7 +352,7 @@ impl<'a> AddressBounds<'a> {
             }
             self.vector_select_lane(value, lane, depth - 1).or_else(|| self.reg(value))
         };
-        arm(&def.srcs[1])?.union(arm(&def.srcs[2])?)
+        arm(yes)?.union(arm(no)?)
     }
 
     /// Stored-pointer bound of lane `lane` of load op `index` (docs/research/deep-pointer-word.md;
@@ -818,6 +819,15 @@ mod tests {
         let bounds = AddressBounds::compute(&graph, &facts, &layout);
         assert_eq!(bounds.reg(groups[&routed][3]).unwrap().words(0, 2), Some(vec![15, 47]));
         assert!(bounds.reg(routed).unwrap().words(0, 2).is_none());
+
+        for arity in 0..3 {
+            let mut malformed = ops.clone();
+            malformed.last_mut().unwrap().srcs.truncate(arity);
+            let graph = SsaGraph::new(&malformed, &groups);
+            let facts = ValueFacts::compute(&graph, None, &layout, &[]);
+            let bounds = AddressBounds::compute(&graph, &facts, &layout);
+            assert!(bounds.reg(groups[&routed][3]).is_none());
+        }
     }
 
     #[test]

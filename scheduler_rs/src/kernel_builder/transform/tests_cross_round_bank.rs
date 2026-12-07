@@ -624,3 +624,18 @@ fn packet_payload_offer_checks_actual_observers_and_exact_restores() {
         assert!(ctx.alt_groups.is_empty());
     }
 }
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packet_payload_offer_preserves_independently_observed_reload() {
+    use crate::kernel_builder::config::TransformKind;
+
+    let mut ctx = fixture();
+    ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+    ctx.run_greedy_pipeline(true).unwrap();
+    let reload = ctx.ops.iter_mut().find(|op| op.packet_bank_predicates.is_some()).unwrap();
+    reload.trace_id = Some("the bank reload is observable".into());
+    let reason = super::packet_payload_choice::offer(&mut ctx, 0, 0).unwrap_err();
+    assert!(reason.contains("independent observation"), "{reason}");
+    assert!(ctx.alt_groups.is_empty());
+}

@@ -208,6 +208,14 @@ pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) ->
     let load = &ctx.ops[index];
     let (p, q) = load.packet_bank_predicates.ok_or("missing bank predicates")?;
     let output = load.dest.ok_or("missing packet bank output")?;
+    if load.trace_id.is_some()
+        || load.keep_live.is_some()
+        || load.earliest_issue.is_some()
+        || load.live_out
+        || load.produces_constant.is_some()
+    {
+        return Err("packet reload has an independent observation or issue constraint".into());
+    }
     let stores = &ctx.ops[index.checked_sub(4 * VLEN).ok_or("short bank writes")?..index];
     if load.opcode != Opcode::Vload
         || stores.iter().any(|op| {
