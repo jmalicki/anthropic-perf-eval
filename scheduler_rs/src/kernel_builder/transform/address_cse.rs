@@ -204,7 +204,7 @@ pub(crate) fn apply_address_cse(program: SsaProgram, layout: MemoryLayout) -> Re
             (Engine::Load, Opcode::Load) => {
                 leaders.entry(key).or_insert(dest);
             }
-            (Engine::Alu, Opcode::Add)
+            (Engine::Alu, Opcode::Add) | (Engine::Flow, Opcode::AddImm)
                 if supported(op, dest)
                     && op.produces_constant.is_none()
                     && op.vector_const_alternatives.is_none()
@@ -328,6 +328,15 @@ mod tests {
     }
 
     fn fixture(clobber: bool, aliases: bool) -> (SsaProgram, VReg, VReg) {
+        fixture_with_immediates(clobber, aliases, false, false)
+    }
+
+    fn fixture_with_immediates(
+        clobber: bool,
+        aliases: bool,
+        first_imm: bool,
+        later_imm: bool,
+    ) -> (SsaProgram, VReg, VReg) {
         let mut e = SsaEmitContext::new();
         let zero = e.reserve_zero_vreg();
         e.set_next_mem_loc(MemLocation::block(MemRegion::Header, 0, 8));
@@ -335,8 +344,12 @@ mod tests {
         let lanes = e.decompose_vector(header);
         let indices = lanes[5];
         let values = lanes[6];
-        let cross = e.emit_const_choice(BATCH as i64 + 2);
-        let first = e.emit_alu(Opcode::Add, indices, cross);
+        let first = if first_imm {
+            e.emit_add_imm(indices, BATCH as i64 + 2)
+        } else {
+            let cross = e.emit_const_choice(BATCH as i64 + 2);
+            e.emit_alu(Opcode::Add, indices, cross)
+        };
         e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 2));
         let one = e.emit_load(first);
         e.set_next_mem_loc(MemLocation::word(MemRegion::Indices, 0));
@@ -350,8 +363,12 @@ mod tests {
         } else {
             values
         };
-        let two = e.emit_const_choice(2);
-        let later = e.emit_alu(Opcode::Add, two, next_values);
+        let later = if later_imm {
+            e.emit_add_imm(next_values, 2)
+        } else {
+            let two = e.emit_const_choice(2);
+            e.emit_alu(Opcode::Add, two, next_values)
+        };
         // When the scalar is a member of an assembled vector, the vector's
         // implicit lane uses are outside Surgery's explicit rename.
         let later_read = if aliases {
@@ -378,38 +395,42 @@ mod tests {
     #[test]
     fn equal_cross_region_addresses_share_with_both_header_sizes() {
         let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
-        let (program, first, later) = fixture(false, false);
-        let (result, report) = apply_address_cse(clone_program(&program), layout).unwrap();
-        assert_eq!(report.n_sites(), 1);
-        assert!(!result.vreg_def.contains_key(&later));
-        assert_eq!(
-            result.ops.iter().filter(|op| op.opcode == Opcode::Load && op.srcs == [Operand::VReg(first)]).count(),
-            2
-        );
-        for tree in [7, 8] {
-            let indices = tree + NODES;
-            let values = indices + BATCH;
-            let mut before: Vec<u32> = (0..128).collect();
-            before[4..7].copy_from_slice(&[tree as u32, indices as u32, values as u32]);
-            let mut after = before.clone();
-            interp::run(&program, &mut before).unwrap();
-            interp::run(&result, &mut after).unwrap();
-            assert_eq!(before, after);
-            assert_eq!(&after[indices..indices + 2], &[(values + 2) as u32; 2]);
+        for (first_imm, later_imm) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (program, first, later) = fixture_with_immediates(false, false, first_imm, later_imm);
+            let (result, report) = apply_address_cse(clone_program(&program), layout).unwrap();
+            assert_eq!(report.n_sites(), 1);
+            assert!(!result.vreg_def.contains_key(&later));
+            assert_eq!(
+                result.ops.iter().filter(|op| op.opcode == Opcode::Load && op.srcs == [Operand::VReg(first)]).count(),
+                2
+            );
+            for tree in [7, 8] {
+                let indices = tree + NODES;
+                let values = indices + BATCH;
+                let mut before: Vec<u32> = (0..128).collect();
+                before[4..7].copy_from_slice(&[tree as u32, indices as u32, values as u32]);
+                let mut after = before.clone();
+                interp::run(&program, &mut before).unwrap();
+                interp::run(&result, &mut after).unwrap();
+                assert_eq!(before, after);
+                assert_eq!(&after[indices..indices + 2], &[(values + 2) as u32; 2]);
+            }
         }
     }
 
     #[test]
     fn header_reload_after_clobber_has_no_canonical_address() {
-        let (program, _, later) = fixture(true, false);
-        let (result, report) = apply_address_cse(program, MemoryLayout::problem_with_tree(NODES, BATCH)).unwrap();
-        assert_eq!(report.n_sites(), 0);
-        assert!(result.vreg_def.contains_key(&later));
-        let indices = 7 + NODES;
-        let mut memory: Vec<u32> = (0..128).collect();
-        memory[4..7].copy_from_slice(&[7, indices as u32, (indices + BATCH) as u32]);
-        interp::run(&result, &mut memory).unwrap();
-        assert_eq!(memory[indices + 1], 92);
+        for later_imm in [false, true] {
+            let (program, _, later) = fixture_with_immediates(true, false, false, later_imm);
+            let (result, report) = apply_address_cse(program, MemoryLayout::problem_with_tree(NODES, BATCH)).unwrap();
+            assert_eq!(report.n_sites(), 0);
+            assert!(result.vreg_def.contains_key(&later));
+            let indices = 7 + NODES;
+            let mut memory: Vec<u32> = (0..128).collect();
+            memory[4..7].copy_from_slice(&[7, indices as u32, (indices + BATCH) as u32]);
+            interp::run(&result, &mut memory).unwrap();
+            assert_eq!(memory[indices + 1], 92);
+        }
     }
 
     #[test]

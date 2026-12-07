@@ -583,6 +583,13 @@ impl ValueFacts {
                 }
                 None
             }
+            (Engine::Flow, Opcode::AddImm) => {
+                let [Operand::VReg(src), Operand::Imm(offset)] = op.srcs.as_slice() else {
+                    return None;
+                };
+                let base = self.address(graph, *src)?;
+                src.is_scalar().then_some(Address { word: base.word, offset: base.offset.wrapping_add(*offset) & MASK })
+            }
             _ => None,
         }
     }
