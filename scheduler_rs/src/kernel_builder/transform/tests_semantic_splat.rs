@@ -355,3 +355,53 @@ fn stock_machine_parallel_valu_chains() {
         eprintln!("six VALU {name}: {result:?}");
     }
 }
+
+#[test]
+fn external_floor_is_scoped_to_real_alternating_offers() {
+    use crate::cpsat_scheduler::config::CertifiedLowerBound;
+    for block in [false, true] {
+        let mut ctx = fixture(Engine::Valu);
+        if block {
+            for op in &mut ctx.ops {
+                if op.opcode == Opcode::Vbroadcast {
+                    op.live_out = true;
+                }
+            }
+        }
+        let count = super::semantic_splat::offer(&mut ctx, &[]).unwrap();
+        assert_eq!(count, if block { 0 } else { CASES });
+        let result = schedule_ssa_cpsat(
+            &ctx.ops,
+            SsaCpsatConfig {
+                machine: MachineConfig { valu_slots: 1, ..Default::default() },
+                enable_valu_shift: false,
+                deterministic_time_limit: Some(1.0),
+                force_zero_gap: true,
+                verbose: false,
+                tuning: CpsatTuning {
+                    workers: 1,
+                    random_seed: Some(0),
+                    objective: CpsatObjective::Makespan,
+                    makespan_lower_bound: Some(CertifiedLowerBound {
+                        value: 26,
+                        ssa_sha256: None,
+                        certificate_sha256: None,
+                    }),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            SsaCpsatHints { alt_groups: Some(&ctx.alt_groups), ..Default::default() },
+            None,
+        );
+        if !block {
+            assert_eq!(
+                result.unwrap_err(),
+                "a certified makespan lower bound cannot be used with structural alternatives"
+            );
+        } else {
+            let s = result.unwrap().unwrap();
+            assert_eq!((s.status, s.makespan, s.lb_cycles), (CpsatStatus::Optimal, 26, Some(26)));
+        }
+    }
+}
