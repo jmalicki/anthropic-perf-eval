@@ -311,6 +311,22 @@ impl Expansion {
                     {
                         continue;
                     }
+                    // A private scalar lane of an ordinary vector definition stays
+                    // within its implementation. Its base and scratch lifetime are
+                    // still those of the vector owner, never a group output rename.
+                    if kind.is_none()
+                        && owners.len() == 1
+                        && owner.is_vector()
+                        && !v.is_vector()
+                        && optional[d] == optional[i]
+                        && matches!(optional[d], Some(Optional::Impl { .. }))
+                    {
+                        if !op.dep_ids.contains(&out[d].id) {
+                            return Err(format!("op {} lacks the RAW edge for its private vector lane {:?}", op.id, v));
+                        }
+                        readers[d].push(i);
+                        continue;
+                    }
                     // A scalar lane of a decomposed vector is a direct use of its
                     // vector owner. Treat declared group outputs exactly like direct
                     // vector reads, including the chosen template's dependencies.
@@ -327,6 +343,10 @@ impl Expansion {
                         continue;
                     }
                     if let Some(Optional::Impl { g, k }) = optional[d] {
+                        if kind.is_none() && optional[i] == optional[d] && out[i].dep_ids.contains(&out[d].id) {
+                            readers[d].push(i);
+                            continue;
+                        }
                         return Err(format!(
                             "group {} implementation {}: op {} references {:?} through unsupported {} {:?}",
                             g,
@@ -384,6 +404,8 @@ impl Expansion {
             uses.sort_unstable();
             uses.dedup();
         }
+        let conditional_bank =
+            groups.iter().any(|g| g.inline_ops.iter().any(|id| out[idx_of[id]].packet_bank_predicates.is_some()));
         // Track the demand cones of the marked mux implementations without changing
         // producer eligibility in independent alternative families.
         let mux_groups: Vec<_> = groups
@@ -394,13 +416,15 @@ impl Expansion {
             optional.iter().map(|owner| matches!(owner, Some(Optional::Impl{g,..}) if mux_groups[*g])).collect();
         let mut named_tags = BTreeSet::new();
         let mut memory_order = BTreeSet::new();
-        if mux_groups.contains(&true) {
+        if conditional_bank || mux_groups.contains(&true) {
             // ALU encodings name suppliers by tag outside ordinary SSA operand reads.
             named_tags.extend(
                 out.iter()
                     .flat_map(|op| op.const_alternatives.iter().flatten())
                     .flat_map(|encoding| encoding.dependencies()),
             );
+        }
+        if mux_groups.contains(&true) {
             memory_order
                 .extend(out.iter().flat_map(|op| op.mem_deps.iter().flat_map(move |(source, _)| [*source, op.id])));
         }
@@ -440,8 +464,11 @@ impl Expansion {
                     continue;
                 }
                 if op.opcode == Opcode::SelectChoice
-                    || (op.opcode == Opcode::ConstChoice && !(feeds_mux && binary))
-                    || (!address_bindings.is_empty() && (op.live_out || !pure))
+                    || (op.opcode == Opcode::ConstChoice && (conditional_bank || !(feeds_mux && binary)))
+                    || ((!address_bindings.is_empty() || conditional_bank) && (op.live_out || !pure))
+                    || (conditional_bank
+                        && (op.earliest_issue.is_some()
+                            || op.produces_constant.is_some_and(|tag| named_tags.contains(&tag))))
                 {
                     continue;
                 }

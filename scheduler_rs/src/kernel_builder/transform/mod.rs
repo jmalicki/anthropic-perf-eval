@@ -55,6 +55,7 @@ pub mod memory_bank_select;
 pub(crate) mod snapshot_table;
 pub(crate) mod loaded_address_field;
 pub(crate) mod collected_field_select;
+pub(crate) mod child_staging;
 pub(crate) mod dead_vstore_padding;
 pub mod memory_forward;
 pub(crate) mod observed_loads;
@@ -70,7 +71,10 @@ pub(crate) mod supplied_affine_select;
 pub(crate) mod unit_fma;
 #[cfg(feature = "cpsat")]
 pub(crate) mod constant_materialization;
+#[cfg(feature = "cpsat")]
+mod constant_dag;
 pub(crate) mod pure_cse;
+pub(crate) mod resident_vector_literal;
 #[cfg(feature = "cpsat")]
 pub(crate) mod resident_scalar_const;
 pub(crate) mod rematerialize;
@@ -81,7 +85,11 @@ pub(crate) mod tests_lowered_fixture;
 #[cfg(all(test, feature = "cpsat"))]
 mod tests_packet_field_lease;
 pub(crate) mod pack_xor;
+pub(crate) mod xor_masks;
 pub(crate) mod packet_grandchild_bank;
+pub(crate) mod packet_payload_choice;
+#[cfg(feature = "cpsat")]
+pub(crate) mod packed_xor_choice;
 pub mod report;
 pub mod rule;
 pub(crate) mod route_produced_lanes;

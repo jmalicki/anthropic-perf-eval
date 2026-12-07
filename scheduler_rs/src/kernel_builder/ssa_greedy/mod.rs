@@ -2536,7 +2536,9 @@ fn schedule_ssa_greedy_core(
     // SCHEDULER_DEADLOCK_DUMP=path: write the state at the first cycle `stall` forces (the
     // `deadlock_dump_path` block at the budget force below). A debugging aid; off unless the
     // variable is set.
-    let deadlock_dump_path = std::env::var("SCHEDULER_DEADLOCK_DUMP").ok();
+    let deadlock_dump_path = std::env::var("SCHEDULER_DEADLOCK_DUMP")
+        .ok()
+        .filter(|_| !crate::speculative_build::SpeculativeBuild::active());
     let mut deadlock_dumped = false;
 
     // Initialize with ops that have no dependencies (excluding dead stores)

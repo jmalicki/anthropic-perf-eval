@@ -625,6 +625,71 @@ impl ProblemSpec {
         PacketTable { depth: 3, levels: 2, offset, aligned: false, reverse_rows: false, unit_carry: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, signed_product: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
+    /// The ordinary sibling and descendant layouts that fit the actual input lease.
+    /// No group, visit, or address label is supplied by the caller.
+    pub(crate) fn ordinary_packet_layouts(&self) -> Vec<Self> {
+        use crate::kernel_builder::memory_contract::benchmark::INDICES;
+        if !self.values_only
+            || !self.memory_contract.may_write(INDICES)
+            || self.forest_height >= 31
+            || self.batch_size < VLEN
+            || self.batch_size % VLEN != 0
+        {
+            return Vec::new();
+        }
+        let visits =
+            if self.rounds >= 5 && self.forest_height >= 4 { 1 + (self.rounds - 5) / self.tree_height() } else { 0 };
+        let mut result = Vec::new();
+        for levels in [0, 2, 3] {
+            for shallow in [false, true] {
+                if (levels == 0 && !shallow) || (shallow && visits == 0) {
+                    continue;
+                }
+                let mut candidate = Self {
+                    packet_groups: if levels == 0 { 0 } else { self.n_groups() },
+                    packet_levels: levels.max(2),
+                    packet_child_first: true,
+                    shallow_packet_groups: if shallow { vec![self.n_groups(); visits] } else { Vec::new() },
+                    ..self.clone()
+                };
+                if candidate.check_access_plan().is_err() {
+                    continue;
+                }
+                result.push(candidate.clone());
+                if levels == 0 || self.n_nodes != (1usize << (self.forest_height + 1)) - 1 {
+                    continue;
+                }
+
+                candidate.deep_pointer_mode = DeepPointerMode::WindowFlow;
+                if candidate.check_critical_path_options().is_err()
+                    || !candidate.deep_pointer_plan().0.iter().flatten().any(|&active| active)
+                {
+                    continue;
+                }
+                result.push(candidate.clone());
+
+                let mut prefix = vec![0; self.rounds];
+                for round in 1..self.rounds {
+                    prefix[round] = self.n_groups();
+                    candidate.packet_address_reuse_prefix = Some(prefix.clone());
+                    if candidate.check_critical_path_options().is_err() {
+                        prefix[round] = 0;
+                    }
+                }
+                if prefix.iter().all(|&n| n == 0) {
+                    continue;
+                }
+                candidate.packet_address_reuse_prefix = Some(prefix);
+                candidate.packet_address_flow_bias = true;
+                if candidate.check_critical_path_options().is_err() {
+                    candidate.packet_address_flow_bias = false;
+                }
+                result.push(candidate);
+            }
+        }
+        result
+    }
+
     pub(super) fn packet_table(&self, record: &PacketRecord) -> PacketTable {
         let mut table = record.unlinked_table(self.batch_size);
         if let Some(placement) = table.bilinear.as_mut() {
@@ -807,6 +872,8 @@ impl ProblemSpec {
                     && table.bilinear.is_none()
                     && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
                         table.depth == source.depth + 2
+                            || (table.depth == source.depth + 4
+                                && source.shared.is_some_and(|layout| layout.joint_digit_stride.is_some()))
                     })
             }) || (self.carry_visit(round).is_none()
                 && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
@@ -2247,6 +2314,8 @@ pub struct CompilerConfig {
     /// After lowering, verify no two ops in the same cycle write overlapping scratch (return Err so
     /// export_partial_result_on_error can run). Default true. Disable via CLI --no-verify-scratch-conflict for debugging.
     pub verify_same_cycle_scratch: bool,
+    /// Export a partially scheduled program after an error in ordinary builds.
+    pub export_error_json: bool,
     /// When true with greedy-only, use Full bounds (ASAP deferral, clamping, capacity deferral).
     /// Used for comparing PolicyOnly vs Full greedy (feasibility investigation).
     pub greedy_use_full_bounds: bool,
@@ -2471,6 +2540,8 @@ pub enum TransformKind {
     PointerIncrements,
     /// Elide scalar sources of VSTORE words that no observer can read.
     DeadVstorePadding,
+    /// Compact an exclusive three-field spill whose root is already consumed.
+    CompactChildStaging,
     /// Consider a vector select backed by restored output memory under the conservative cost policy.
     MemoryBankSelect,
     /// Materialize one legal vector select regardless of cost, for experiments.
@@ -2497,7 +2568,11 @@ pub enum TransformKind {
     AddressCse,
     /// Order VLOADs only against stores that can affect demanded lanes.
     ObservedVloadLanes,
+    /// Reuse an already-required uniform vector lane as a scalar literal.
+    ResidentVectorLiteral,
     PackXor,
+    PackXorStrided,
+    CancelXorMasks,
     PacketGrandchildBank,
     SharedRoute,
     /// Small lane-uniform constant vectors derived from a dependency-free ones vector
@@ -2517,7 +2592,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 43] = [
+    pub const ALL: [TransformKind; 47] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2551,13 +2626,17 @@ impl TransformKind {
         TransformKind::LatePureCse,
         TransformKind::AddressCse,
         TransformKind::ObservedVloadLanes,
+        TransformKind::ResidentVectorLiteral,
         TransformKind::PackXor,
+        TransformKind::PackXorStrided,
+        TransformKind::CancelXorMasks,
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
         TransformKind::HeaderRead,
         TransformKind::HeaderLoadForward,
         TransformKind::PointerIncrements,
         TransformKind::DeadVstorePadding,
+        TransformKind::CompactChildStaging,
         TransformKind::VectorConstants,
         TransformKind::VectorConstantsChoice,
         TransformKind::HashTailFold,
@@ -2614,13 +2693,17 @@ impl TransformKind {
             TransformKind::LatePureCse => "late-pure-cse",
             TransformKind::AddressCse => "address-cse",
             TransformKind::ObservedVloadLanes => "observed-vload-lanes",
+            TransformKind::ResidentVectorLiteral => "resident-vector-literal",
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
+            TransformKind::PackXorStrided => "pack-xor-strided",
+            TransformKind::CancelXorMasks => "cancel-xor-masks",
             TransformKind::SharedRoute => "shared-route",
             TransformKind::HeaderRead => "header-read",
             TransformKind::HeaderLoadForward => "header-load-forward",
             TransformKind::PointerIncrements => "pointer-increments",
             TransformKind::DeadVstorePadding => "dead-vstore-padding",
+            TransformKind::CompactChildStaging => "compact-child-staging",
             TransformKind::VectorConstants => "vector-constants",
             TransformKind::VectorConstantsChoice => "vector-constants-choice",
             TransformKind::HashTailFold => "hash-tail-fold",
@@ -2651,6 +2734,7 @@ impl Default for CompilerConfig {
             enable_ssa_dce: true,
             scheduling_pressure_policy: PressurePolicyKind::default(),
             verify_same_cycle_scratch: true,
+            export_error_json: true,
             greedy_use_full_bounds: false,
             enable_const_choice_hint_pass: false,
             enable_select_choice_hint_pass: false,
@@ -2924,12 +3008,14 @@ impl KernelConfig {
         // Coalescing checks the whole load footprint and intervening writes.
         // RouteLanesScratchOne routes through scalar selects without allocating a memory bank.
         // PackXor is scratch-only when no child-arm bank is requested.
+        // Child staging proves disjointness from all other original effects and stays in Indices.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
-                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
+                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::RouteLanesScratchOne | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::HeaderLoadForward | TransformKind::PointerIncrements
-                    | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
+                    | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit
+                    | TransformKind::CompactChildStaging));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
             return Err("leasing input values for packet records requires exclusive native memory effects".into());
         }
@@ -2946,7 +3032,7 @@ impl KernelConfig {
         }
 
         if let Some(sites) = &self.compiler.route_lane_sites {
-            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma));
+            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma));
             if self.compiler.route_lane_site.is_some() || terminal != Some(&TransformKind::RouteLanesScratchOne) {
                 return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
             }
@@ -3039,6 +3125,9 @@ impl KernelConfig {
         }
         if self.compiler.transforms.iter().filter(|&&t| t == TransformKind::AddressCse).count() > 1 {
             return Err("--transform address-cse may be given only once".into());
+        }
+        if self.compiler.transforms.iter().filter(|&&t| t == TransformKind::ResidentVectorLiteral).count() > 1 {
+            return Err("--transform resident-vector-literal may be given only once".into());
         }
         let pure_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::PureCse).count();
         if pure_cse_count > 1 {

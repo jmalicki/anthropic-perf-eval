@@ -228,6 +228,8 @@ def test_forced_shifts_reach_cpsat_as_a_feasible_hint(tmp_path, monkeypatch):
 @pytest.mark.deep
 def test_forced_shifts_are_preserved_by_section_repair(tmp_path, monkeypatch):
     """Cycle scratch accounting forces a later section to repair and rebase its lanes."""
+    import subprocess
+
     from scripts.diff_cpsat_models import load
 
     instance = dict(SMALL, forest_height=5, n_nodes=63, rounds=3)
@@ -244,7 +246,7 @@ def test_forced_shifts_are_preserved_by_section_repair(tmp_path, monkeypatch):
     export_dir = tmp_path / "models"
     monkeypatch.setenv("CPSAT_EXPORT_MODEL_DIR", str(export_dir))
     monkeypatch.delenv("CPSAT_REPLAY_DIR", raising=False)
-    sched, log = _forced_shift_build(
+    sched, _ = _forced_shift_build(
         tmp_path,
         forced,
         forest_height=5,
@@ -258,7 +260,8 @@ def test_forced_shifts_are_preserved_by_section_repair(tmp_path, monkeypatch):
         cpsat_deterministic_time=3.0,
     )
 
-    models = [load(str(path)) for path in sorted(export_dir.glob("model_*.pb"))]
+    paths = sorted(export_dir.glob("model_*.pb"))
+    models = [load(str(path)) for path in paths]
     sections = [model for model in models if model.name.startswith("section_")]
     assert [model.name for model in sections] == ["section_1_feasibility"]
     model = sections[0]
@@ -274,10 +277,21 @@ def test_forced_shifts_are_preserved_by_section_repair(tmp_path, monkeypatch):
     }
     assert shifts and fixed == shifts
 
-    assert models[-1].name == "full_kernel_optimization"
+    full = models[-1]
+    assert full.name == "full_kernel_optimization"
+    hints = dict(zip(full.solution_hint.vars, full.solution_hint.values, strict=True))
+    assert all(index in hints or var.domain[0] == var.domain[-1] for index, var in enumerate(full.variables))
 
-    hint_lines = [line for line in log.splitlines() if line.startswith("The solution hint is")]
-    assert hint_lines and "complete and is feasible" in hint_lines[-1], hint_lines
+    # The section model can leave a shifted op's completion clock later than
+    # its last lane. Validate the actual full hint independently of solver logs.
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.check_cpsat_hint", str(paths[-1]), "--deterministic-time", "0.1"],
+        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
     assert all(str(op_id) in sched["shifted_alu_cycles"] for op_id in forced)
 
 
